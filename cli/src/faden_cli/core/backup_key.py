@@ -183,6 +183,44 @@ def key_step(install_dir: Path, *, yes: bool, deploy: bool) -> None:
     record_event("backup.key.create", "install", key.id, metadata={"replaced": False, "left_on_server": False})
 
 
+def upgrade_step(install_dir: Path, *, yes: bool) -> None:
+    """The backup key in ``faden upgrade``, before its backup: made when the install has none.
+
+    The upgrade's backup holds every key and database of the install, and it is what going back restores: from
+    this release on it is encrypted, so an install without a backup key gets one first. Someone at the terminal
+    keeps its recovery key now; unattended (``-y``), or when they would rather not now, the recovery key is
+    left on the server (owner-only) until ``faden backup key confirm``, with a warning, and the upgrade goes on
+    (D48: unattended upgrades keep working). A restore finds a recovery key left on the server by itself.
+    """
+    if recipient(install_dir) is not None or pending(install_dir) is not None:
+        if note := reminder(install_dir):
+            warning(note)
+        return
+    console.print("\n[bold cyan]Backup encryption[/bold cyan]")
+    console.print(
+        "  The upgrade's backup, and every backup from now on, is encrypted to a backup key, made now. It opens\n"
+        "  only with its recovery key, which belongs off this server (a password manager, a sheet in a safe)."
+    )
+    left = yes or not click.confirm("  Show the recovery key now, to keep it off this server?", default=True)
+    if not left:
+        try:
+            key = create(install_dir, unattended=False)
+        except click.Abort:
+            left = True
+        else:
+            success(f"The upgrade's backup and every backup from now on are encrypted to the backup key {key.id}.")
+    if left:
+        key = create(install_dir, unattended=True)
+        info(f"The upgrade's backup and every backup from now on are encrypted to the backup key {key.id}.")
+        warning(reminder(install_dir) or "")
+    from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
+
+    record_event(
+        "backup.key.create", "install", key.id,
+        metadata={"replaced": False, "left_on_server": left, "by": "upgrade"},
+    )
+
+
 def confirm(install_dir: Path) -> bool:
     """Prove the copy of a key an unattended deploy left behind, then remove it from the server."""
     path = pending(install_dir)
