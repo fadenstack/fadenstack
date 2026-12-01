@@ -56,7 +56,10 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(compose, "foreign_containers", lambda ctx: [])
     monkeypatch.setattr(compose, "pull", lambda ctx: 0)
     monkeypatch.setattr(compose, "service_names", lambda ctx: [])
-    monkeypatch.setattr(upgrade_module, "compose_up", lambda *a, **k: state.up_rc)
+    # PostgreSQL starts for the key check; up_rc is what the restart of the services after it returns.
+    monkeypatch.setattr(
+        upgrade_module, "compose_up", lambda *a, **k: 0 if k.get("services") == ["postgres"] else state.up_rc,
+    )
     monkeypatch.setattr(clickhouse, "drop_stale_logs", lambda ctx: [])
     monkeypatch.setattr(bootstrap, "wait_for_backend", lambda *a, **k: state.healthy)
     from faden_cli.commands import deploy, up  # noqa: PLC0415

@@ -544,35 +544,52 @@ def key_precheck(ctx: ComposeContext, release: str | None, *, start_postgres: bo
     throwaway container of the image this upgrade installs (pulled when it is not here; a failed pull stops
     the upgrade, as the pull of step 4 would), with the install's ``.env``, secret files and network, its
     entrypoint replaced: no migration runs, nothing is written (``core.one_off``). A table or column the
-    database does not have yet is "not checked". A key that does not open what it sealed stops the upgrade
-    before the backup key, the backup and any file change: that was so before the upgrade, and going back
-    would bring back the same keys. A source checkout builds its images later: the ones built last are used,
-    if they carry the check. *start_postgres*: PostgreSQL is started first (not by ``--dry-run``).
+    database does not have yet, a key the older ``.env`` has empty (the upgrade fills it) and an image without
+    the check (a source checkout builds its images later, and the ones built last are used) are "not checked"
+    and let the upgrade go on. Everything else fails closed, before the backup key, the backup and any file
+    change: a key that does not open what it sealed (that was so before the upgrade, and going back would bring
+    back the same keys), and a check that could not run at all: PostgreSQL not started, ``docker compose
+    config`` failing, a tool that crashed, timed out or could not reach the database. There is no way to skip
+    it. *start_postgres*: PostgreSQL is started first (not by ``--dry-run``).
     """
     from faden_cli.core import key_check, one_off  # noqa: PLC0415
 
     version, pull = (__version__, True) if release is not None else (None, False)
     what = f"release {__version__}'s images (pulled when not on this server)" if pull else "the images built last"
     console.print(f"  [dim]Opening the stored data with the keys in .env, in {what}; read only…[/dim]")
-    if start_postgres:
-        compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60)
+    if start_postgres and compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60) != 0:
+        error(f"PostgreSQL did not start, so the keys could not be checked. Nothing was changed.\n  {_CHECK_AGAIN}")
+        return Precheck(ok=False, checked=False)
     try:
         result, specs = key_check.precheck(ctx, ctx.profiles, version=version, pull=pull)
     except key_check.PullError as exc:
         error(f"{exc}. Nothing was changed: the images are needed for the key check and the upgrade.")
         return Precheck(ok=False, checked=False)
     except one_off.OneOffError as exc:
-        warning(f"The keys could not be checked before the upgrade ({exc}); the upgrade checks them at its end.")
-        return Precheck(ok=True, checked=False)
+        error(f"The keys could not be checked: {key_check.redact(str(exc))}. Nothing was changed.\n  {_CHECK_AGAIN}")
+        return Precheck(ok=False, checked=False)
     for line in result.unchecked:
         info(line)
     if result.failed:
         _report_unreadable(result, specs)
         return Precheck(ok=False, checked=False)
+    if result.errors:
+        error(
+            "The keys could not be checked, so the upgrade does not start. Nothing was changed:\n"
+            + "\n".join(f"    {line}" for line in result.errors) + f"\n  {_CHECK_AGAIN}"
+        )
+        return Precheck(ok=False, checked=False)
     checked = bool(result.passed) and len(result.passed) == len(key_check.services_for(ctx.profiles))
     if checked:
         success("The keys in .env open the stored data.")
     return Precheck(ok=True, checked=checked)
+
+
+#: What to do when the key check before the upgrade could not run.
+_CHECK_AGAIN = (
+    "Fix what it names: is PostgreSQL running and healthy (`faden status`, `faden logs postgres`)? Then check "
+    "again with `faden upgrade --dry-run`, and upgrade."
+)
 
 
 def _report_unreadable(result: object, specs: dict[str, object]) -> None:

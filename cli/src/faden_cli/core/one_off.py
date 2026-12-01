@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -128,10 +129,10 @@ def ensure_image(image: str, *, pull: bool, runner: Runner | None = None) -> str
     return None if pulled.returncode == 0 else f"{image} could not be pulled: {_tail(pulled.stderr or pulled.stdout)}"
 
 
-def command(spec: Spec, module: str, args: tuple[str, ...], env_file: str) -> list[str]:
-    """The ``docker run`` of *module* in a throwaway container of *spec*: no entrypoint, no app, no port."""
+def command(spec: Spec, module: str, args: tuple[str, ...], env_file: str, name: str) -> list[str]:
+    """The ``docker run`` of *module* in a throwaway container of *spec* named *name*: no entrypoint, no app."""
     cmd = [
-        _docker(), "run", "--rm",
+        _docker(), "run", "--rm", "--name", name,
         "--label", f"{LABEL}={spec.service}",
         "--read-only", "--tmpfs", "/tmp",
         "--entrypoint", "python",
@@ -148,17 +149,39 @@ def command(spec: Spec, module: str, args: tuple[str, ...], env_file: str) -> li
 def run(
     spec: Spec, module: str, args: tuple[str, ...] = (), *, runner: Runner | None = None, timeout: int = TIMEOUT,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``python -m <module> <args>`` in a throwaway container of *spec*; its output, never shown to anyone."""
+    """Run ``python -m <module> <args>`` in a throwaway container of *spec*; its output, never shown to anyone.
+
+    The container has a name of its own and is removed however this ends: a timeout or Ctrl-C ends only the
+    ``docker`` client, and the container would run on. Removing it ends its connection to PostgreSQL, which
+    rolls back whatever its transaction had not committed.
+    """
     run_ = runner or subprocess.run
+    # One KEY=VALUE per line, as `docker run --env-file` reads them: a value over lines cannot go so, and is
+    # refused by name rather than left out (the tool would then run without it).
+    over_lines = sorted(key for key, value in spec.environment.items() if "\n" in value or "\r" in value)
+    if over_lines:
+        msg = (
+            f"{', '.join(over_lines)} in the environment of {spec.service} holds more than one line, which a "
+            "throwaway container cannot be given; nothing was run"
+        )
+        raise OneOffError(msg)
+    name = f"faden-oneoff-{secrets.token_hex(6)}"
     fd, env_file = tempfile.mkstemp(prefix="faden-one-off-", suffix=".env")  # owner-only (0600) on POSIX
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            # One KEY=VALUE per line, as `docker run --env-file` reads them; a value over lines cannot go so.
-            handle.writelines(f"{key}={value}\n" for key, value in spec.environment.items() if "\n" not in value)
+            handle.writelines(f"{key}={value}\n" for key, value in spec.environment.items())
         return run_(
-            command(spec, module, args, env_file),
+            command(spec, module, args, env_file, name),
             capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=timeout,
         )
     finally:
         with contextlib.suppress(OSError):
             Path(env_file).unlink()
+        remove(name, runner=run_)
+
+
+def remove(name: str, *, runner: Runner | None = None) -> None:
+    """``docker rm -f`` the throwaway container *name*; quiet when it is gone already (``--rm``)."""
+    run_ = runner or subprocess.run
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired, OneOffError):
+        run_([_docker(), "rm", "-f", name], capture_output=True, text=True, check=False, timeout=60)

@@ -22,6 +22,7 @@ opens (``tools.clear_unreadable``, ``faden secrets clear-unreadable``).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -85,11 +86,14 @@ class Result:
     unchecked: list[str] = field(default_factory=list)
     #: The services with a key that does not open what it sealed (by container), for the counts.
     failing: list[str] = field(default_factory=list)
+    #: Before an upgrade: services whose check could not run at all (no database, a crash, a timeout), and why.
+    #: The check fails closed: these stop the upgrade as a failure does.
+    errors: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        """Every service that ran the check passed, and none was left out because it is not running."""
-        return not self.failed and not self.not_running
+        """Every service that ran the check passed; none was left out because it is not running or could not run."""
+        return not self.failed and not self.not_running and not self.errors
 
     @property
     def complete(self) -> bool:
@@ -117,8 +121,23 @@ def _summary(service: str, doc: dict[str, Any]) -> list[str]:
             shown = ", ".join(failed[:4]) + (f" and {len(failed) - 4} more" if len(failed) > 4 else "")  # noqa: PLR2004
             lines.append(f"{service}: {key} does not open what it sealed ({shown})")
     if not lines:
-        lines.append(f"{service}: {doc.get('error') or 'the key check failed'}")
+        lines.append(f"{service}: {redact(str(doc.get('error') or 'the key check failed'))}")
     return lines
+
+
+#: ``name=value`` and ``name='a value'``: what a settings error (pydantic's ``input_value=...``) or an
+#: environment dump shows. The value goes, the name stays.
+_ASSIGNED = re.compile(r"""=\s*('[^']*'?|"[^"]*"?|[^\s,\]\)]+)""")
+
+
+def redact(text: str) -> str:
+    """*text* from a tool or container with every ``=value`` replaced: no fragment of a setting reaches the CLI."""
+    return _ASSIGNED.sub("=[redacted]", text)
+
+
+def _tail(said: str) -> str:
+    """The last two lines of what a tool or container said, redacted."""
+    return redact(" | ".join(said.strip().splitlines()[-2:]))
 
 
 def _not_checked(service: str, doc: dict[str, Any]) -> list[str]:
@@ -148,12 +167,24 @@ def _answer(stdout: str) -> dict[str, Any] | None:
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 
-def _judge(service: Checked, proc: subprocess.CompletedProcess[str], result: Result, *, before: bool) -> None:
+#: How an answer is judged: in the running services; before an upgrade; strictly (after clearing).
+RUNNING, BEFORE, STRICT = "running", "before", "strict"
+
+
+def _failed_columns(doc: dict[str, Any]) -> bool:
+    return any((v or {}).get("failed") for v in (doc.get("keys") or {}).values())
+
+
+def _judge(service: Checked, proc: subprocess.CompletedProcess[str], result: Result, *, mode: str) -> None:
     """Put one service's answer into *result*.
 
-    *before* (the check before an upgrade): a key the tool refuses to use (empty in an older ``.env``, which
-    the upgrade fills) and an answer that is not the tool's are "not checked", not failures; only a key that
-    does not open what it sealed fails.
+    - :data:`BEFORE` (the check before an upgrade) fails closed: only what is known to be harmless is "not
+      checked" and lets the upgrade go on (a table or column the older database lacks, a key the tool will not
+      use because the older ``.env`` has it empty and the upgrade fills it, an image without the tool); any
+      other answer that is not a pass (no database, a crash, no answer) is an error that stops the upgrade.
+    - :data:`STRICT` (after clearing): everything that is not a pass is a failure.
+    - :data:`RUNNING` (``docker exec`` in the services): an image without the tool and a stopped service are
+      said; the rest that is not a pass fails.
     """
     name = service.container
     doc = _answer(proc.stdout or "")
@@ -161,25 +192,28 @@ def _judge(service: Checked, proc: subprocess.CompletedProcess[str], result: Res
         result.unchecked.extend(_not_checked(name, doc))
         if doc.get("ok") and proc.returncode == 0:
             result.passed.append(name)
-        elif before and (doc.get("refused") or not any((v or {}).get("failed") for v in (doc.get("keys") or {}).values())):
-            result.unchecked.append(f"{name}: not checked ({doc.get('error') or 'the tool could not run'})")
-        else:
+        elif _failed_columns(doc):
             result.failed.extend(_summary(name, doc))
             result.failing.append(name)
+        elif mode == BEFORE and doc.get("refused"):
+            result.unchecked.append(f"{name}: not checked ({redact(str(doc.get('error') or 'a key was refused'))})")
+        elif mode == BEFORE:
+            result.errors.append(f"{name}: the key check could not run ({redact(str(doc.get('error') or 'no reason given'))})")
+        else:
+            result.failed.extend(_summary(name, doc))
         return
     said = f"{proc.stderr or ''}\n{proc.stdout or ''}"
-    tail = " | ".join(said.strip().splitlines()[-2:])
-    if "No module named" in said and service.tools in said:
-        if before:
-            result.unchecked.append(f"{name}: not checked, its image has no key check")
-        else:
-            result.no_tool.append(name)
-    elif not before and ("is not running" in said or "No such container" in said):
+    no_tool = "No module named" in said and service.tools in said
+    if no_tool and mode == BEFORE:
+        result.unchecked.append(f"{name}: not checked, its image has no key check")
+    elif no_tool and mode == RUNNING:
+        result.no_tool.append(name)
+    elif mode == RUNNING and ("is not running" in said or "No such container" in said):
         result.not_running.append(name)
-    elif before:
-        result.unchecked.append(f"{name}: not checked, the check gave no answer (exit {proc.returncode}): {tail}")
+    elif mode == BEFORE:
+        result.errors.append(f"{name}: the key check gave no answer (exit {proc.returncode}): {_tail(said)}")
     else:
-        result.failed.append(f"{name}: the key check gave no answer (exit {proc.returncode}): {tail}")
+        result.failed.append(f"{name}: the key check gave no answer (exit {proc.returncode}): {_tail(said)}")
 
 
 def run(profiles: list[str] | tuple[str, ...], *, runner: Runner | None = None) -> Result:
@@ -200,7 +234,7 @@ def run(profiles: list[str] | tuple[str, ...], *, runner: Runner | None = None) 
         except (OSError, subprocess.TimeoutExpired) as exc:
             result.failed.append(f"{service.container}: the key check did not run ({exc})")
             continue
-        _judge(service, proc, result, before=False)
+        _judge(service, proc, result, mode=RUNNING)
     return result
 
 
@@ -245,17 +279,20 @@ def _one_off_specs(
 
 def precheck(
     ctx: ComposeContext, profiles: list[str] | tuple[str, ...], *,
-    version: str | None, pull: bool, runner: Runner | None = None,
+    version: str | None, pull: bool, runner: Runner | None = None, strict: bool = False,
 ) -> tuple[Result, dict[str, one_off.Spec]]:
     """The key check in throwaway containers of *version*'s images, against the database as it is.
 
-    For ``faden upgrade`` before it changes anything (and ``--dry-run``). *pull*: an image that is not here is
-    pulled, and one that cannot be raises :class:`PullError`. Returns the result and the containers' specs,
-    for :func:`list_unreadable`. PostgreSQL must be running.
+    For ``faden upgrade`` before it changes anything (and ``--dry-run``), judged :data:`BEFORE`: it fails
+    closed (``Result.errors``). *strict* (after ``faden secrets clear-unreadable``): every service must pass;
+    anything else, a service left out included, is a failure. *pull*: an image that is not here is pulled, and
+    one that cannot be raises :class:`PullError`; ``docker compose config`` failing raises
+    ``one_off.OneOffError``. Returns the result and the containers' specs, for :func:`list_unreadable`.
+    PostgreSQL must be running.
     """
     services = services_for(profiles)
     specs, left = _one_off_specs(ctx, services, version=version, pull=pull, runner=runner)
-    result = Result(unchecked=left)
+    result = Result(failed=left) if strict else Result(unchecked=left)
     for service in services:
         spec = specs.get(service.container)
         if spec is None:
@@ -263,10 +300,16 @@ def precheck(
         try:
             proc = one_off.run(spec, service.module, runner=runner, timeout=one_off.TIMEOUT)
         except (OSError, subprocess.TimeoutExpired, one_off.OneOffError) as exc:
-            result.unchecked.append(f"{service.container}: not checked, the check did not run ({exc})")
+            line = f"{service.container}: the key check did not run ({redact(str(exc))})"
+            (result.failed if strict else result.errors).append(line)
             continue
-        _judge(service, proc, result, before=True)
+        _judge(service, proc, result, mode=STRICT if strict else BEFORE)
     return result, specs
+
+
+def passed_strictly(result: Result, profiles: list[str] | tuple[str, ...]) -> bool:
+    """Whether every service the install runs passed a :func:`precheck` with *strict*."""
+    return result.ok and not result.failed and len(result.passed) == len(services_for(profiles))
 
 
 @dataclass
@@ -306,15 +349,15 @@ def _tool(spec: one_off.Spec, module: str, args: tuple[str, ...], runner: Runner
     try:
         proc = one_off.run(spec, module, args, runner=runner)
     except (OSError, subprocess.TimeoutExpired, one_off.OneOffError) as exc:
-        msg = f"{spec.service}: {exc}"
+        msg = f"{spec.service}: {redact(str(exc))}"
         raise ClearError(msg) from exc
     doc = _answer(proc.stdout or "")
     if doc is None:
-        tail = " | ".join(f"{proc.stderr or ''}\n{proc.stdout or ''}".strip().splitlines()[-2:])
-        msg = f"{spec.service}: {module} gave no answer (exit {proc.returncode}): {tail}"
+        said = f"{proc.stderr or ''}\n{proc.stdout or ''}"
+        msg = f"{spec.service}: {module} gave no answer (exit {proc.returncode}): {_tail(said)}"
         raise ClearError(msg)
     if not doc.get("ok") or proc.returncode != 0:
-        msg = f"{spec.service}: {doc.get('error') or 'the tool failed'}"
+        msg = f"{spec.service}: {redact(str(doc.get('error') or 'the tool failed'))}"
         raise ClearError(msg)
     return doc
 

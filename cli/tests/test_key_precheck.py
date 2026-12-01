@@ -60,6 +60,8 @@ class Docker:
     def __init__(self, answers: dict[str, tuple[int, str]], *, here: bool = True, pulls: bool = True) -> None:
         self.answers, self.here, self.pulls = answers, here, pulls
         self.calls: list[list[str]] = []
+        self.names: list[str] = []
+        self.removed: list[str] = []
         self.envs: list[dict[str, str]] = []
         self.env_files: list[str] = []
 
@@ -73,7 +75,11 @@ class Docker:
             return subprocess.CompletedProcess(cmd, 0 if self.here else 1, "", "")
         if cmd[1] == "pull":
             return subprocess.CompletedProcess(cmd, 0 if self.pulls else 1, "", "manifest unknown")
+        if cmd[1] == "rm":
+            self.removed.append(cmd[-1])
+            return subprocess.CompletedProcess(cmd, 1, "", "No such container")
         assert cmd[1] == "run"
+        self.names.append(cmd[cmd.index("--name") + 1])
         self.env_files.append(Path(cmd[cmd.index("--env-file") + 1]).read_text(encoding="utf-8"))
         service = next(s for s in ("backend", "gateway", "mcp") if f"/{s}:" in " ".join(cmd))
         code, out = self.answers[service]
@@ -116,8 +122,9 @@ def test_the_env_file_is_removed_and_owner_only(ctx: SimpleNamespace) -> None:
     seen: list[tuple[str, int]] = []
 
     def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        path = Path(cmd[cmd.index("--env-file") + 1])
-        seen.append((str(path), path.stat().st_mode & 0o777))
+        if cmd[1] == "run":
+            path = Path(cmd[cmd.index("--env-file") + 1])
+            seen.append((str(path), path.stat().st_mode & 0o777))
         return subprocess.CompletedProcess(cmd, 0, _ok(), "")
 
     spec = one_off.Spec("faden-backend", "img", "net", {"A": "1"}, ())
@@ -157,17 +164,86 @@ def test_an_older_schema_is_not_checked_and_passes(ctx: SimpleNamespace) -> None
     "answer",
     [
         (1, json.dumps({"ok": False, "error": "FADEN_MCP_ENCRYPTION_KEY is empty", "refused": "X"})),
-        (1, json.dumps({"ok": False, "error": "OperationalError: connection refused"})),
         (1, "/usr/local/bin/python: No module named faden_gateway.tools.check_keys"),
-        (137, "Killed"),
     ],
-    ids=["refused-key", "no-database", "no-tool", "no-answer"],
+    ids=["refused-key", "no-tool"],
 )
-def test_what_cannot_be_checked_is_said_and_does_not_stop_the_upgrade(ctx: SimpleNamespace, answer: Any) -> None:
+def test_what_is_known_to_be_harmless_is_not_checked_and_does_not_stop_the_upgrade(
+    ctx: SimpleNamespace, answer: Any,
+) -> None:
+    """An empty key in an older .env (the upgrade fills it), an image without the check (a source checkout)."""
     result, _ = real_precheck(ctx, [], version="0.7.3", pull=True,
                               runner=Docker({"backend": (0, _ok()), "gateway": answer}))
     assert result.ok and result.passed == ["faden-backend"]
     assert any(line.startswith("faden-gateway: not checked") for line in result.unchecked)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (1, json.dumps({"ok": False, "error": "OperationalError: could not connect to server: Connection refused"})),
+        (1, json.dumps({"ok": False, "error": "RuntimeError: the tool broke"})),
+        (137, "Killed"),
+        (125, "docker: Error response from daemon: network fadenstack_default not found."),
+        (1, ""),
+    ],
+    ids=["no-database", "tool-exception", "killed", "docker-125", "no-output"],
+)
+def test_a_check_that_could_not_run_fails_closed(ctx: SimpleNamespace, answer: Any) -> None:
+    result, _ = real_precheck(ctx, [], version="0.7.3", pull=True,
+                              runner=Docker({"backend": (0, _ok()), "gateway": answer}))
+    assert not result.ok and not result.failed
+    assert len(result.errors) == 1 and result.errors[0].startswith("faden-gateway: the key check")
+
+
+def test_a_timeout_or_an_error_of_the_docker_client_fails_closed_and_removes_the_container(
+    ctx: SimpleNamespace,
+) -> None:
+    docker = Docker({"backend": (0, _ok()), "gateway": (0, _ok())})
+
+    def slow(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[1] == "run" and "/gateway:" in " ".join(cmd):
+            docker.names.append(cmd[cmd.index("--name") + 1])
+            raise subprocess.TimeoutExpired(cmd, 1800)
+        return docker(cmd, **kwargs)
+
+    result, _ = real_precheck(ctx, [], version="0.7.3", pull=True, runner=slow)
+
+    assert not result.ok and result.errors[0].startswith("faden-gateway: the key check did not run")
+    assert sorted(docker.removed) == sorted(docker.names), "every throwaway container removed, by its name"
+    assert all(name.startswith("faden-oneoff-") for name in docker.names)
+    assert len(set(docker.names)) == len(docker.names), "a name of its own each time"
+
+
+def test_the_container_is_removed_when_the_command_is_interrupted() -> None:
+    removed: list[str] = []
+
+    def interrupted(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[1] == "rm":
+            removed.append(cmd[-1])
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        raise KeyboardInterrupt
+
+    spec = one_off.Spec("faden-gateway", "gw", None, {}, ())
+    with pytest.raises(KeyboardInterrupt):
+        one_off.run(spec, "faden_gateway.tools.clear_unreadable", ("--clear",), runner=interrupted)
+    assert len(removed) == 1 and removed[0].startswith("faden-oneoff-")
+
+
+def test_a_value_over_lines_is_refused_by_name_never_dropped() -> None:
+    spec = one_off.Spec("faden-backend", "img", None, {"FADEN_X": "line one\nline two", "OK": "1"}, ())
+    with pytest.raises(one_off.OneOffError, match="FADEN_X in the environment of faden-backend"):
+        one_off.run(spec, "m", runner=lambda *a, **k: pytest.fail("nothing runs"))
+
+
+def test_what_a_tool_or_container_says_reaches_the_output_without_any_value(ctx: SimpleNamespace) -> None:
+    said = (1, "pydantic_core._pydantic_core.ValidationError: 1 validation error for Settings\n"
+               "  Value error [type=value_error, input_value='the-actual-secret value', input_type=str]")
+    leaked = (1, json.dumps({"ok": False, "error": "ValueError: bad DSN postgresql://u:pw=hunter2@db FADEN_X=s3cret"}))
+    result, _ = real_precheck(ctx, [], version="0.7.3", pull=True, runner=Docker({"backend": said, "gateway": leaked}))
+    text = " ".join(result.errors)
+    assert "the-actual-secret" not in text and "hunter2" not in text and "s3cret" not in text
+    assert "input_value=[redacted]" in text and "FADEN_X=[redacted]" in text
 
 
 def test_a_key_that_does_not_open_its_data_fails_the_check(ctx: SimpleNamespace) -> None:
@@ -256,3 +332,37 @@ def test_dry_run_runs_the_check_and_changes_nothing_else(install: SimpleNamespac
 
     monkeypatch.setattr(key_check, "precheck", lambda *a, **k: (key_check.Result(passed=["faden-backend"]), {}))
     assert CliRunner().invoke(upgrade_module.upgrade_cmd, ["--dry-run", "-y"]).exit_code == 0
+
+
+@pytest.mark.parametrize(
+    "broken",
+    ["postgres", "compose-config", "no-database"],
+)
+@pytest.mark.parametrize("args", [["-y", "--no-build", "--skip-doctor"], ["--dry-run", "-y"]], ids=["upgrade", "dry-run"])
+def test_a_check_that_cannot_run_stops_the_upgrade_before_anything_changes(
+    install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, broken: str, args: list[str],
+) -> None:
+    if broken == "postgres":
+        if "--dry-run" in args:
+            pytest.skip("a dry run starts nothing: a stopped PostgreSQL is the tool's connection error (no-database)")
+        monkeypatch.setattr(upgrade_module, "compose_up", lambda *a, **k: install.events.append("up") or 1)
+    elif broken == "compose-config":
+        def no_config(*a: Any, **k: Any) -> Any:
+            raise one_off.OneOffError("docker compose config failed: services.faden-backend.image is missing")
+        monkeypatch.setattr(key_check, "precheck", no_config)
+    else:
+        monkeypatch.setattr(key_check, "precheck", lambda *a, **k: (key_check.Result(
+            passed=["faden-backend"],
+            errors=["faden-gateway: the key check could not run (OperationalError: connection refused)"],
+        ), {}))
+    env_before = (install.shared / ".env").read_bytes()
+
+    result = CliRunner().invoke(upgrade_module.upgrade_cmd, args)
+
+    text = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert "Nothing was changed" in text
+    assert "faden upgrade --dry-run" in text and "faden status" in text
+    assert "backup" not in install.events and "unpack" not in install.events
+    assert backup_key.recipient(install.shared) is None
+    assert (install.shared / ".env").read_bytes() == env_before
