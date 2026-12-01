@@ -25,7 +25,19 @@ schema_config:
         period: 24h
 
 limits_config:
+  # Logs are kept 7 days. Only the compactor below deletes: without it (before 0.7.3) Loki kept every log for
+  # ever, whatever this said, and the volume grew without end.
   retention_period: 168h
+
+# Applies retention_period: marks chunks past it and deletes them retention_delete_delay later. Runs in the
+# single Loki process; its working files sit in the same volume as the logs.
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+  delete_request_store: filesystem
 
 # No usage reports to Grafana Labs (on by default).
 analytics:
