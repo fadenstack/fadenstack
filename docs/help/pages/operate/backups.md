@@ -11,12 +11,13 @@ when you install.
 | Every database on the server's Postgres | Yes | Users, settings, providers, machines, clusters, deployments, chats, the request log |
 | Langfuse's users, projects, API keys and prompts | Yes, from release 0.7.1 on | Before, Langfuse kept them in the server's own database `postgres`, which a backup leaves out. `faden upgrade` to 0.7.1 moves them into their own database; until then, `faden backup` says that it leaves them out. Langfuse's traces are in ClickHouse (see **Logs, metrics, traces** below) |
 | `.env` | Yes, unless `--db-only` | It holds the key the chats are encrypted with and the keys that seal stored secrets (the Hugging Face token, secret settings, the MCP servers' credentials). A database restored without its `.env` has chats and secrets nobody can read |
+| The key record (`.faden-keys.json`) | Yes, unless `--db-only` | The names and fingerprints of the keys that seal stored data, never the keys. A restore puts it back with the `.env` (see [The key record](#the-key-record)) |
 | Certificate material (`tls/`, `tls-ca/`) | Yes, unless `--db-only` | The served certificate and the server's own certificate authority with its private key. With them, a rebuilt server is one the machines still trust |
 | The release, migration versions and checksums | Yes | The release the install ran and the `faden` version that took the backup, which `faden restore` shows. It checks the database dumps, the volume archives and the certificate files before it changes anything |
 | Files uploaded to the knowledge base | With `--include-volumes` | Without it, only the text read from them is in the backup, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `knowledge` folder |
 | Files attached to chats | With `--include-volumes` | Without it, only the text read from them is in the database, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `chat-files` folder |
 | Models | No | They can be downloaded again. Keep a copy of models you imported rather than downloaded |
-| Logs, metrics, traces | With `--include-volumes`, except metrics | They are kept on the server for viewing; a backup without them loses nothing the server needs |
+| Logs, metrics, traces | With `--include-volumes`, except metrics | They are kept on the server for viewing (the logs for 7 days); a backup without them loses nothing the server needs |
 | Runtime images | No | `faden runtime-images` fetches them again |
 | The GPU machines | Nothing to back up | They hold no state the server needs; their clusters keep running if the server is lost |
 
@@ -52,6 +53,12 @@ backup is deleted:
 | `--include-volumes` | Also the files uploaded to the knowledge base, the files attached to chats, the logs, the traces and Grafana's own data. Not the models |
 | `-y` | Do not ask |
 
+A backup is made only when every database could be dumped. If one cannot, the backup fails and nothing of it is kept:
+
+| You see | What to do |
+|---|---|
+| **`pg_dump failed for <database>: <reason>`**, then **`The backup failed: not every database could be dumped. The incomplete backup was removed (<time>).`** | The reason says why: usually a full disk, or Postgres not reachable. Fix it and run the backup again. The backups made before are untouched. In `faden upgrade` the same failure stops the upgrade before anything is changed. |
+
 ??? info "How `--retain` counts"
     Each backup records what made it: the nightly timer, you with `faden backup`, or `faden upgrade`. `--retain`
     counts and deletes only backups of its own kind, so a manual `faden backup --retain 3` leaves the nightly
@@ -71,7 +78,8 @@ faden backup schedule --off
 ```
 
 Its output goes to `~/fadenstack/backups/backup.log`. Read that log now and then: a backup that fails at night
-says so only there.
+says so only there. While the install has no backup key, the log says **`This nightly backup is NOT encrypted`** for
+each run, and the audit trail records it.
 
 ??? info "How the nightly backup is started"
     It runs as a systemd user timer (`systemctl --user list-timers`), or from your crontab where there is no
@@ -90,8 +98,15 @@ half, which stays on the server, so the nightly backup runs on its own. Only the
 without it nobody reads one, whether they hold the backup disk or administer this server. Fadenstack keeps no copy
 of it.
 
-`faden deploy` makes the key. `faden upgrade`, run by someone at the terminal, offers to make it once;
-`faden upgrade -y` leaves the backups as they were. To make it yourself:
+`faden deploy` makes the key. `faden upgrade` makes it too when the install has none, before its backup, so the
+backup an upgrade takes is always encrypted (also with `--no-backup`: the key is still made). Someone at the terminal
+is asked **Show the recovery key now, to keep it off this server?**
+
+- **Yes** shows the recovery key once and checks two groups of it, as `faden backup key create` does (below).
+- **No**, or `-y`, leaves the recovery key on the server, in `~/fadenstack/backup-recovery-key.txt`, readable by the
+  user who runs `faden` only. The upgrade warns and goes on.
+
+To make the key yourself:
 
 ```bash
 faden backup key create
@@ -105,11 +120,12 @@ faden backup key create
 With `--write-to PATH` the key goes into a file instead, such as one on a USB stick (never inside the install
 folder), and is read back to check it.
 
-??? info "After an unattended install (`faden deploy -y`)"
+??? info "After an unattended install (`faden deploy -y`), or an upgrade that left the key"
     Nobody is there to see the key, so it is left in `~/fadenstack/backup-recovery-key.txt`, readable by the user
     who runs `faden` only. While it is there, the key is on the same server as the backups: `faden backup`,
     `faden upgrade` and `faden backup key status` remind you until you copy it off the server and run
-    `faden backup key confirm`. That asks for two groups from your copy, then deletes the file.
+    `faden backup key confirm`. That asks for two groups from your copy, then deletes the file. `faden restore` uses a recovery key that is
+    still on the server by itself; otherwise it asks for it.
 
 | Command | What it does |
 |---|---|
@@ -117,8 +133,8 @@ folder), and is read back to check it.
 | `faden backup key check` | Checks that your copy of the recovery key is still this install's; nothing is stored. Do it once a year and with every restore test |
 | `faden backup key create --replace` | A new key. The backups made so far still need the old recovery key |
 
-Only a small `backup.json` stays readable in an encrypted backup: when it was made, what made it, and which key
-opens it. Backups made before the install had a key stay as they are and are restored as before; delete them once
+Only a small `backup.json` stays readable in an encrypted backup: when it was made, what made it, the release it
+holds, and which key opens it. Backups made before the install had a key stay as they are and are restored as before; delete them once
 encrypted ones exist.
 
 !!! warning
@@ -142,6 +158,37 @@ Do not close the first terminal while the command asks. Otherwise the whole back
 
 Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse keys](rotating-keys.md#langfuse-keys) says what to do then.
 
+## The key record
+
+Some keys in `.env` seal data that is stored in the databases: `FADEN_BACKEND_SETTINGS_MASTER_KEY`,
+`FADEN_GATEWAY_ENCRYPTION_KEY`, `FADEN_MCP_ENCRYPTION_KEY`, the pepper `FADEN_BACKEND_CREDENTIAL_PEPPER`, and each
+version of the provenance hash and watermark keys (`FADEN_PROVENANCE_HASH_KEYS`, `FADEN_PROVENANCE_WATERMARK_KEYS`).
+A key that is lost or replaced by a new one cannot open what it sealed. To make that impossible by accident,
+`faden` keeps a **key record**, `.faden-keys.json`, beside `.env` in the install folder, readable by you only.
+
+It lists each of these keys by name and fingerprint (the first 16 hex digits of its SHA-256), never the key itself,
+and the SHA-256 of the `.env` it was written for. `faden` writes it only once it has checked that the keys in `.env`
+open the stored data: at the end of `faden upgrade` and `faden deploy`, by `faden up` when there is none yet or `.env`
+was changed outside `faden` (by hand, or by an older `faden`'s restore), and by `faden restore` before it drops the
+old databases. An install upgraded from an old release gets the keys it lacks as before, and then its record.
+
+From then on no `faden` command creates, replaces or removes one of these keys. Only `faden secrets rotate` (see
+[Rotating the keys](rotating-keys.md)) and the handling of the provenance keys by `faden` itself change them, and the
+record follows.
+
+| You see | What to do |
+|---|---|
+| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (or **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nothing was changed. The message names the newest backup: its `.env.bak` holds the key. Put the value back into `.env` and run the command again. |
+| **`--force-env writes .env anew, with new keys ...`**, from `faden deploy --force-env` or `faden up --env-gen` | Refused on an install with a key record. Only when the data is gone for good and you want new keys, remove `.faden-keys.json` first, then run the command again. |
+| **`The keys in .env do not open the data they sealed ...`**, from `faden up` (exit code 1) | The `.env` is not the one the data was sealed with. Put back the `.env` it was sealed with, such as the `.env.bak` of a backup, then run `faden up` again. Nothing is lost: the data is as it was. |
+
+`faden doctor` shows the state of the record (written for the `.env` there is, none yet, written for another `.env`,
+or does not read), whether the keys open the stored data, and the state of the backup key.
+
+Every backup carries the record beside `.env.bak` (as `.faden-keys.json`, with its checksum in the manifest), and a
+restore puts it back with the `.env`. A backup from before release 0.7.3 has none: the restore then writes the record
+from the restored `.env`, once the keys open the restored data.
+
 ## Restore
 
 !!! warning "Under testing"
@@ -151,7 +198,12 @@ Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse k
 faden restore ~/fadenstack/backups/<time>
 ```
 
-It asks for confirmation (`-y` skips it). An encrypted backup asks for the recovery key first.
+It asks for confirmation (`-y` skips it). An encrypted backup asks for the recovery key first, unless the recovery
+key is still on the server (see [Encrypted backups](#encrypted-backups)): then the restore uses it.
+
+A backup of a newer release than the `faden` that restores it is refused before anything is changed. It goes by the
+release the backup holds (shown as **Backup of release …**), not by the `faden` that took it. A backup that does not
+record its release (from before 0.7.0) is not refused.
 
 **Each database the backup holds becomes exactly the backup's.** What came after the backup goes, including tables
 a newer release added. The databases are restored beside the live ones first, while the install keeps running;
@@ -160,26 +212,32 @@ before that, nothing has changed. If the services do not become healthy afterwar
 before the restore.
 
 ??? info "What the restore does, in order"
-    1. opens an encrypted backup with the recovery key, into a folder inside it that only you can read and that is
+    1. reads the release the backup holds, and stops if it is newer than this `faden`. For an encrypted backup it
+       reads it from the readable `backup.json`, so this comes before the recovery key is asked for;
+    2. opens an encrypted backup with the recovery key, into a folder inside it that only you can read and that is
        deleted when the restore ends;
-    2. shows the backup's date, the release it holds and the `faden` version that took it, and what it holds;
-    3. checks the database dumps, the volume archives and the certificate files against the checksums in the
+    3. shows the backup's date, the release it holds and the `faden` version that took it, and what it holds;
+    4. checks the database dumps, the volume archives and the certificate files against the checksums in the
        backup, and stops if one does not match;
-    4. asks for confirmation (`-y` skips it);
-    5. checks there is room for a copy of the databases and of the volumes it replaces (see below), and stops if
+    5. asks for confirmation (`-y` skips it);
+    6. checks there is room for a copy of the databases and of the volumes it replaces (see below), and stops if
        there is not;
-    6. restores every database of the backup into a new one beside the live one (`<name>__restore`), while the
+    7. restores every database of the backup into a new one beside the live one (`<name>__restore`), while the
        install keeps running. pg_restore's whole output goes to `~/fadenstack/logs/restore-<time>.log`. An error
        stops the restore here: the copies are dropped, the live databases and the services were not touched;
-    7. puts up the maintenance page, stops every service except the front door (nginx) and Postgres, and swaps the
+    8. puts up the maintenance page, stops every service except the front door (nginx) and Postgres, and swaps the
        names in one step: each live database becomes `<name>__old`, each copy takes its name;
-    8. keeps a copy of the `.env`, the volumes the backup holds and the certificate files, then puts in the
-       backup's (unless told otherwise);
-    9. starts everything. Once every service is healthy (within three minutes), it drops the `__old` databases and
-       the kept copies, takes the maintenance page down and says **Restore complete**;
-    10. if they do not become healthy, it stops them, puts the databases before the restore back in their place,
-        and the `.env`, the volumes and the certificate files too, starts that, and ends with an error that names the
-        services that were not healthy and anything that could not be put back.
+    9. keeps a copy of the `.env`, the volumes the backup holds and the certificate files, then puts in the
+       backup's (unless told otherwise), with its key record;
+    10. starts everything. Once every service is healthy (within three minutes), it checks that the keys of the
+        restored `.env` open the restored data (it reads one stored value of each column they seal, and shows
+        none). A backup without a key record gets one now, written from the restored `.env`;
+    11. only then drops the `__old` databases and the kept copies, takes the maintenance page down and says
+        **Restore complete**. After this a restore cannot go back;
+    12. if the services do not become healthy, or the keys do not open the data, it stops them, puts the databases
+        before the restore back in their place, and the `.env`, the volumes and the certificate files too, starts
+        that, and ends with an error that names the services that were not healthy, or the key and the columns it
+        does not open, and anything that could not be put back.
 
 | A restore replaces | A restore keeps |
 |---|---|
@@ -208,11 +266,17 @@ needs and changes nothing.
     A restore replaces the current databases. Everything done since the backup is lost: chats, users, settings,
     machines approved since.
 
+For an install made from the published images, a restore that puts back the backup's `.env` also records the
+backup's release as the release the install runs (it says **Release: <x>, as the backup's .env pins it**). `faden
+upgrade` with a newer `faden` then upgrades it again.
+
 | You see | What it means |
 |---|---|
 | **`Not enough room for the restore ...`** | Nothing changed. Free the space it names, or restore on a server with more room. |
 | **`The restore failed: pg_restore failed for <database>`** | Nothing changed; the install runs as before. The log it names holds pg_restore's whole output. |
 | **`The restored install did not become healthy ...`** | Everything went back as it was before the restore and is running again. Read `faden logs <service>` for the services it names. |
+| **`This backup is of release <X>, newer than this faden (<Y>): nothing was changed. Restore it with the faden of that release (or newer): <install command>`** | Install the `faden` the message names, then restore with it. |
+| **`The keys in the restored .env do not open the restored data: ...`**, naming the key and the columns it does not open | The keys of the backup's `.env` do not open the data restored with it. Everything went back as it was before the restore and is running again. Check that the `.env` in the backup is the one the data was sealed with (see [The key record](#the-key-record)). |
 | **`An earlier restore left <name>__old ...`** | A restore stopped after the swap and before it could drop the databases from before it. Check them; the message gives the command to drop them, then run the restore again. |
 
 ### Check a backup
