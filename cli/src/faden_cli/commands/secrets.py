@@ -11,6 +11,7 @@ Examples:
 from __future__ import annotations
 
 import sys
+from typing import Any, NoReturn
 
 import click
 from rich.table import Table
@@ -203,3 +204,140 @@ def seal_cmd() -> None:
 
     if not seal_and_report():
         sys.exit(1)
+
+
+@secrets_group.command("clear-unreadable")
+def clear_unreadable_cmd() -> None:
+    """Clear, for good, the stored values that no key in .env opens, after a backup no rotation removes.
+
+    For an install whose older release replaced a key, when no backup holds the .env the values were sealed
+    with: `faden upgrade` stops at its key check, `faden up` and `faden deploy` too. It lists what does not
+    open, per service, key and column, asks you to type the count, keeps an encrypted backup, clears exactly
+    those values (values that open stay), restarts the services, checks the keys again and records it in the
+    audit trail. There is no -y. Help: Backups, The key record.
+    """
+    from pathlib import Path  # noqa: PLC0415
+
+    from faden_cli import __version__  # noqa: PLC0415
+    from faden_cli.core import backup_key, key_check, unreadable  # noqa: PLC0415
+    from faden_cli.core.bundle import installed_release  # noqa: PLC0415
+    from faden_cli.core.compose import build_context_from_config, up  # noqa: PLC0415
+
+    cfg = _config()
+    install = Path(cfg.install_path)
+    ctx = build_context_from_config(cfg)
+    if backup_key.recipient(install) is None:
+        _stop(
+            "This clears values for good, after an encrypted backup they can come back from: the install has no "
+            "backup key. Make it first: faden backup key create. Nothing was changed."
+        )
+    # This release's images, as the upgrade's key check: the ones running may be too old to carry the tools.
+    release = installed_release(install)
+    version, pull = (__version__, True) if release is not None else (None, False)
+    console.print("[dim]Looking for stored values no key in .env opens (read only)…[/dim]")
+    up(ctx, services=["postgres"], detach=True, wait=True, timeout=60)
+    try:
+        found = unreadable.plan(ctx, cfg.profiles, version=version, pull=pull)
+    except (key_check.PullError, key_check.ClearError, OSError) as exc:
+        _stop(f"{exc}. Nothing was changed.")
+    if not _show_plan(found):
+        return
+    _confirm(found.total)
+    kept = _kept_backup(ctx, install)
+    cleared = _clear_and_restart(ctx, install, found, kept)
+    _record(cleared, kept)
+    after, _ = key_check.precheck(ctx, cfg.profiles, version=version, pull=False)
+    if after.failed:
+        _stop("The keys still do not open everything:\n" + "\n".join(f"  {line}" for line in after.failed))
+    checked = key_check.check_and_record(cfg.env_path, cfg.profiles)
+    if checked.complete:
+        success("The keys open the stored data; the key record is written (.faden-keys.json).")
+    for line in checked.lines():
+        warning(line)
+    console.print(
+        "\nRe-enter what was cleared (Help: Backups, The key record): provider API keys, MCP servers' headers and "
+        "environment, and the console's secret settings."
+    )
+
+
+def _stop(message: str) -> NoReturn:
+    error(message)
+    sys.exit(1)
+
+
+def _show_plan(found: Any) -> bool:
+    """Say what does not open and what clearing does; whether there is anything to clear (refuses what cannot be)."""
+    from faden_cli.core import key_check  # noqa: PLC0415
+
+    for line in found.unchecked:
+        warning(line)
+    if blocked := found.cannot_clear():
+        _stop(
+            "These values open with no key in .env, and clearing them would break the install:\n"
+            + "\n".join(f"  {line}" for line in blocked)
+            + f"\n  Nothing was changed. {key_check.REMEDY.split(' If no backup')[0]}"
+        )
+    for item in found.found:
+        for column, n in item.optional.items():
+            info(f"{item.service}: {n} value(s) of {column} (an add-on's) open with no key; left as they are.")
+    if not found.total:
+        success("Nothing to clear: every stored value opens with the keys in .env.")
+        return False
+    console.print(f"\n[bold]{found.total} stored value(s) open with no key in .env:[/bold]")
+    for line in found.lines():
+        console.print(f"  {line}")
+    console.print(
+        "\nNobody can open them with these keys. If a backup holds the .env they were sealed with, put that .env\n"
+        "back instead (Help: Backups, The key record). Clearing them is for good; a backup is kept first, from\n"
+        "which they can still come back if the right .env turns up later."
+    )
+    return True
+
+
+def _confirm(total: int) -> None:
+    """The exact count typed, or nothing happens: there is no -y."""
+    wanted = f"clear {total}"
+    typed = click.prompt(f'Type "{wanted}" to clear them', default="", show_default=False)
+    if typed.strip() != wanted:
+        _stop("Not confirmed: nothing was changed.")
+
+
+def _kept_backup(ctx: Any, install: Any) -> Any:
+    """An encrypted backup of a kind no rotation removes, before anything is cleared; stops if there is none."""
+    from faden_cli.core import unreadable  # noqa: PLC0415
+    from faden_cli.core.backup import create_backup  # noqa: PLC0415
+
+    console.print("\n[bold cyan]A backup first (kept: no rotation removes it)…[/bold cyan]")
+    kept = create_backup(ctx, output_dir=install / "backups", kind=unreadable.KEPT_KIND, retain=0)
+    if not kept.ok or not kept.encrypted_to:
+        _stop("\n".join([*kept.errors, "The backup failed: nothing was cleared."]))
+    success(f"Backup: {kept.backup_dir} (encrypted to {kept.encrypted_to})")
+    return kept
+
+
+def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> dict[str, Any]:
+    """Each service clears what it listed, behind the maintenance page; the services restart to read what is left."""
+    from faden_cli.core import key_check, maintenance, unreadable  # noqa: PLC0415
+    from faden_cli.core.compose import service_names, up  # noqa: PLC0415
+
+    running = [name for name in unreadable.RESTARTED if name in service_names(ctx)]
+    with maintenance.during(install, reason="clear-unreadable", message="Clearing values no key opens."):
+        try:
+            cleared = unreadable.clear_all(found, say=info)
+        except key_check.ClearError as exc:
+            _stop(f"{exc}\n  What was cleared before stays cleared; all of it is in {kept.backup_dir}.")
+        success(f"Cleared {found.total} value(s).")
+        restarted = up(ctx, services=running, detach=True, no_deps=True, force_recreate=True, wait=True, timeout=180)
+        if running and restarted != 0:
+            warning("The services did not all come back: faden status, then faden up.")
+    return cleared
+
+
+def _record(cleared: dict[str, Any], kept: Any) -> None:
+    """The audit event (severity high) in the backend's audit trail, and the same line in its log (Loki)."""
+    from faden_cli.core import backend_tool, unreadable  # noqa: PLC0415
+
+    metadata = unreadable.event(cleared, kept.backup_dir.name)
+    backend_tool.record_event(unreadable.EVENT, "install", kept.backup_dir.name, metadata=metadata, severity="high")
+    if not backend_tool.log_to_service(unreadable.log_line(metadata)):
+        warning("The event is in the audit trail, but could not be written to the backend's log.")
