@@ -21,6 +21,7 @@ Examples:
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
@@ -229,6 +230,9 @@ def upgrade_cmd(
                     raise click.ClickException(str(exc)) from exc
                 console.print(f"  PII detector: {selected}; revision: {entry['revision']}; locale: {pii_locale or current.get('FADEN_PII_LOCALE_PACK') or catalog()['default_locale']}.")
             console.print("  PII: compatibility/mode selection runs before image changes; -y keeps a compatible mode. No model download or prompt in dry-run.")
+        # The one thing a dry run does: the key check of the step below, which pulls images and only reads.
+        if not key_precheck(ctx, release, start_postgres=False).ok:
+            sys.exit(1)
         return
 
     # ── Confirm ───────────────────────────────────────────────
@@ -255,6 +259,15 @@ def upgrade_cmd(
         )
     else:
         console.print("\n[dim]Skipping pre-flight checks (--skip-doctor).[/dim]")
+
+    # The keys against the stored data, with this release's images, before anything changes (not skipped by
+    # --skip-doctor): data no kept key opens would otherwise fail the upgrade at its end, where going back
+    # brings back the same keys.
+    step += 1
+    console.print(f"\n[bold cyan]Step {step}: Key check…[/bold cyan]")
+    precheck = key_precheck(ctx, release, start_postgres=True)
+    if not precheck.ok:
+        sys.exit(1)
 
     # The compose file has no fallback for its passwords, keys and tokens any
     # more, and every compose command stops on one missing -- the checks and
@@ -450,7 +463,7 @@ def upgrade_cmd(
     from faden_cli.core import maintenance  # noqa: PLC0415
 
     with maintenance.during(shared_dir, reason="upgrade"):
-        step = _restart_and_check(ctx, shared_dir, env_path, step, going_back=going_back)
+        step = _restart_and_check(ctx, shared_dir, env_path, step, going_back=going_back, prechecked=precheck.checked)
 
     # ── 7. Runtime images ─────────────────────────────────────
     # After the restart, not before it: the service images are what the
@@ -516,6 +529,71 @@ def going_back_steps(release: str | None, backup: Path | None, install: Path) ->
     )
 
 
+@dataclass(frozen=True)
+class Precheck:
+    """How the key check before the upgrade ended: *ok* the upgrade may go on; *checked* every service passed."""
+
+    ok: bool
+    checked: bool
+
+
+def key_precheck(ctx: ComposeContext, release: str | None, *, start_postgres: bool) -> Precheck:
+    """The key check before the upgrade changes anything: this release's images against the database as it is.
+
+    Each service that holds keys (backend, gateway, MCP when on) runs its ``tools.check_keys`` once in a
+    throwaway container of the image this upgrade installs (pulled when it is not here; a failed pull stops
+    the upgrade, as the pull of step 4 would), with the install's ``.env``, secret files and network, its
+    entrypoint replaced: no migration runs, nothing is written (``core.one_off``). A table or column the
+    database does not have yet is "not checked". A key that does not open what it sealed stops the upgrade
+    before the backup key, the backup and any file change: that was so before the upgrade, and going back
+    would bring back the same keys. A source checkout builds its images later: the ones built last are used,
+    if they carry the check. *start_postgres*: PostgreSQL is started first (not by ``--dry-run``).
+    """
+    from faden_cli.core import key_check, one_off  # noqa: PLC0415
+
+    version, pull = (__version__, True) if release is not None else (None, False)
+    what = f"release {__version__}'s images (pulled when not on this server)" if pull else "the images built last"
+    console.print(f"  [dim]Opening the stored data with the keys in .env, in {what}; read only…[/dim]")
+    if start_postgres:
+        compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60)
+    try:
+        result, specs = key_check.precheck(ctx, ctx.profiles, version=version, pull=pull)
+    except key_check.PullError as exc:
+        error(f"{exc}. Nothing was changed: the images are needed for the key check and the upgrade.")
+        return Precheck(ok=False, checked=False)
+    except one_off.OneOffError as exc:
+        warning(f"The keys could not be checked before the upgrade ({exc}); the upgrade checks them at its end.")
+        return Precheck(ok=True, checked=False)
+    for line in result.unchecked:
+        info(line)
+    if result.failed:
+        _report_unreadable(result, specs)
+        return Precheck(ok=False, checked=False)
+    checked = bool(result.passed) and len(result.passed) == len(key_check.services_for(ctx.profiles))
+    if checked:
+        success("The keys in .env open the stored data.")
+    return Precheck(ok=True, checked=checked)
+
+
+def _report_unreadable(result: object, specs: dict[str, object]) -> None:
+    """Why the key check before the upgrade stops it: per service, key and column, with counts (never a value)."""
+    from faden_cli.core import key_check  # noqa: PLC0415
+
+    lines = list(result.failed)  # type: ignore[attr-defined]
+    failing = [s for s in key_check.SERVICES if s.container in result.failing]  # type: ignore[attr-defined]
+    try:
+        counted = [line for found in key_check.list_unreadable(specs, failing) for line in found.lines()]  # type: ignore[arg-type]
+    except key_check.ClearError as exc:
+        warning(f"The values could not be counted: {exc}")
+    else:
+        lines = counted or lines
+    error(
+        "The keys in .env do not open data this install has stored. That was so already before this upgrade, "
+        "which has changed nothing:\n" + "\n".join(f"    {line}" for line in lines)
+        + f"\n  {key_check.REMEDY}\n  Then run `faden upgrade` again."
+    )
+
+
 def _fail(why: str, going_back: str) -> None:
     """The upgrade's health gate failed: say why and how to go back, exit 1."""
     error(
@@ -526,7 +604,7 @@ def _fail(why: str, going_back: str) -> None:
 
 
 def _restart_and_check(
-    ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str = "",
+    ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str = "", prechecked: bool = False,
 ) -> int:
     """Steps 5 and 6: restart on the new images, then the health gate; returns the last step's number.
 
@@ -611,11 +689,17 @@ def _restart_and_check(
         if dropped:
             success(f"Dropped ClickHouse's old diagnostic logs: {', '.join(dropped)}.")
 
-    return _health_gate(ctx, shared_dir, env_path, step + 1, going_back=going_back)
+    return _health_gate(ctx, shared_dir, env_path, step + 1, going_back=going_back, prechecked=prechecked)
 
 
-def _health_gate(ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str) -> int:
-    """Step 6: the backend healthy and the keys opening the stored data, or the upgrade fails (exit 1)."""
+def _health_gate(
+    ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str, prechecked: bool = False,
+) -> int:
+    """Step 6: the backend healthy and the keys opening the stored data, or the upgrade fails (exit 1).
+
+    *prechecked*: the key check before the upgrade passed for every service, so these keys opened this data then,
+    and going back restores what they open. Without it, that cannot be said.
+    """
     console.print(f"\n[bold cyan]Step {step}: Health check…[/bold cyan]")
 
     from faden_cli.core.bootstrap import wait_for_backend  # noqa: PLC0415
@@ -635,8 +719,12 @@ def _health_gate(ctx: ComposeContext, shared_dir: Path, env_path: Path, step: in
         _fail(
             "The keys in .env do not open the data they sealed:\n"
             + "\n".join(f"    {line}" for line in checked.lines())
-            + "\n  Nothing is lost: the data is as it was, sealed with the keys of the .env in the upgrade's "
-            "backup.",
+            + (
+                "\n  The same keys opened this data before the upgrade (its first check): going back restores it."
+                if prechecked
+                else "\n  These keys could not be checked before the upgrade. If they did not open this data before "
+                "it either, going back does not help: " + key_check.REMEDY
+            ),
             going_back,
         )
     for line in checked.lines():
