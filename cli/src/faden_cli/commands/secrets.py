@@ -54,6 +54,8 @@ def _shown(state: rotation.KeyState, env: dict[str, str], profiles: list[str]) -
     scope = state.scope
     if scope.profile and scope.profile not in profiles:
         shown = "[dim]module off[/dim]"
+    elif state.in_openbao:
+        shown = "[cyan]in OpenBao[/cyan] (.env holds a placeholder; `faden secrets move-back` puts the key back)"
     elif not state.present:
         shown = {
             "chat": "[dim]not set (stored unencrypted)[/dim]",

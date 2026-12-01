@@ -560,6 +560,10 @@ BUNDLE_FILES: dict[str, Path] = {}
 #: Keys of ``.env`` written to ``secrets/<KEY>`` before every compose command, like core's own keys
 #: (``secret_files.SECRET_FILES``): an add-on's compose file mounts them under ``/run/secrets``.
 SECRET_FILE_KEYS: list[str] = []
+#: An add-on's keys that seal its stored data: the key record lists them beside core's own sealing keys, so no
+#: ``.env`` writer replaces or recreates them (``key_record``). Not a licence or a token: only keys data is
+#: sealed with.
+RECORDED_KEYS: list[str] = []
 #: Called by ``faden deploy`` and ``faden upgrade`` with the install's directory once its ``.env`` is
 #: written and before any image is pulled or started: an add-on writes its settings and secrets, or logs in
 #: to the registry its images come from. One that raises stops the deploy or the upgrade.
@@ -595,6 +599,16 @@ def extend_secret_files(keys: list[str]) -> None:
             raise ValueError(msg)
         if key not in SECRET_FILE_KEYS:
             SECRET_FILE_KEYS.append(key)
+
+
+def extend_recorded_keys(keys: list[str]) -> None:
+    """Add ``.env`` keys that seal an add-on's stored data to the key record (idempotent)."""
+    for key in keys:
+        if not key.isidentifier() or key.upper() != key:
+            msg = f"Not an .env key: {key!r}"
+            raise ValueError(msg)
+        if key not in RECORDED_KEYS:
+            RECORDED_KEYS.append(key)
 
 
 def extend_install_hooks(hooks: list[Callable[[Path], None]]) -> None:

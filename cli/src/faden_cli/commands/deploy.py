@@ -663,6 +663,14 @@ def deploy_cmd(
         sys.exit(1)
 
     info(f"Install directory: {shared_dir}")
+    if force_env:
+        # New keys over an install whose stored data is sealed with the recorded ones: refused, before anything.
+        from faden_cli.core import key_record  # noqa: PLC0415
+
+        key_record.refuse_regeneration(
+            shared_dir / ".env", "--force-env",
+            instead="Run `faden deploy` without --force-env: it keeps .env and adds only what is missing.",
+        )
 
     # ── 1. Pre-flight checks ─────────────────────────────────────
     if not skip_doctor:
@@ -773,9 +781,8 @@ def deploy_cmd(
             # C:/Users/… → /c/Users/…
             if len(hf_str) >= 2 and hf_str[1] == ":":
                 hf_str = "/" + hf_str[0].lower() + hf_str[2:]
-        with env_path.open("a", encoding="utf-8") as f:
-            f.write("\n# HuggingFace cache — mount into backend\n")
-            f.write(f"HF_CACHE_DIR={hf_str}\n")
+        # Through the one atomic writer, like every other line of .env (env_gen.write_env_bytes).
+        set_env_values(env_path, {"HF_CACHE_DIR": hf_str})
         info(f"HF cache directory: {hf_default}")
     # Ensure empty fallback directory exists for compose
     fallback_dir = shared_dir / ".empty-hf-cache"
@@ -967,6 +974,12 @@ def deploy_cmd(
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
     creds = None
     if wait_for_backend(backend_url):
+        # The keys in .env against the data stored with them (an existing install's, or the session secret a new
+        # one just sealed); passed, the key record is written (core/key_check.py, key_record.py).
+        from faden_cli.core import key_check  # noqa: PLC0415
+
+        if not key_check.step(env_path, sorted(profiles)):
+            sys.exit(1)
         creds = bootstrap_interactive(
             backend_url,
             shared_dir,
