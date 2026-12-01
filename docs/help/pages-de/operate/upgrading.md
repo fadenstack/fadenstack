@@ -344,8 +344,8 @@ Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nu
     Releases vor 0.7.1 erzeugen Bilder ohne die Schutzmaßnahmen, die die EU-KI-Verordnung (Artikel 5) ab dem
     2. Dezember 2026 verlangt (siehe
     [Die Bilderzeugung ist ausgeschaltet](../administer/models.md#image-generation-is-off)), und sind
-    zurückgezogen: Ihre Images werden nicht mehr veröffentlicht. Eine Sicherung, die ein Upgrade von einem dieser
-    Releases angelegt hat, lässt sich nur wiederherstellen, solange die Images jenes Releases noch auf dem Server
+    zurückgezogen: Ihre Gateway- und Backend-Images werden nicht mehr veröffentlicht. Eine Sicherung, die ein
+    Upgrade von einem dieser Releases angelegt hat, lässt sich nur wiederherstellen, solange die Images jenes Releases noch auf dem Server
     liegen. Die Wiederherstellung bringt die Bildmodelle zurück, wie sie liefen: Stoppen Sie jedes sofort auf
     seiner Bereitstellungsseite, und führen Sie das Upgrade so bald wie möglich erneut aus.
 

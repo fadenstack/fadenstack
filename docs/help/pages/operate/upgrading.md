@@ -316,8 +316,8 @@ backup is lost: chats, usage, approvals given since.
 !!! warning "Releases before 0.7.1 are withdrawn"
     Releases before 0.7.1 make pictures without the safeguards the EU AI Act (Article 5) requires from
     2 December 2026 (see [Image generation is off](../administer/models.md#image-generation-is-off)), and are
-    withdrawn: their images are no longer published. A backup that an upgrade took from one of them can be
-    restored only while that release's images are still on the server. The restore brings back the picture models
+    withdrawn: their gateway and backend images are no longer published. A backup that an upgrade took from one
+    of them can be restored only while that release's images are still on the server. The restore brings back the picture models
     as they ran: stop each one on its deployment page at once, and upgrade again as soon as you can.
 
 1. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
