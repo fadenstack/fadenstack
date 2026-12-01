@@ -484,12 +484,15 @@ def upgrade_cmd(
 
 
 def going_back_steps(release: str | None, backup: Path | None, install: Path) -> str:
-    """What to run to go back to the release before this upgrade: the older faden, then its backup restored.
+    """What to run to go back to the release before this upgrade: its backup restored, then the older faden.
 
-    The documented way (Help: Upgrading, Going back): a restore never unpacks files, it puts back the backup's
-    ``.env``, which pins the older release's images, and starts them with the deployment files this upgrade
-    wrote. The upgrade's backup is encrypted: the restore uses the recovery key still on this server, or asks
-    for it.
+    A restore never unpacks files: it puts back the backup's ``.env``, which pins the older release's images,
+    and starts them with the deployment files this upgrade wrote. This faden's restore does it, and also
+    names the backup's release in the install's marker (``.faden-release``); a restore by a faden from before
+    0.7.3 left the marker naming this release, and that faden's ``upgrade`` and ``deploy`` then refused the
+    install as newer than themselves. So this faden restores first, then the older faden is installed, and its
+    ``faden deploy`` brings back that release's deployment files. The upgrade's backup is encrypted: the
+    restore uses the recovery key still on this server, or asks for it.
     """
     from faden_cli.core.release_feed import cli_install_command  # noqa: PLC0415
     from faden_cli.core.update_check import installer  # noqa: PLC0415
@@ -502,8 +505,11 @@ def going_back_steps(release: str | None, backup: Path | None, install: Path) ->
             "   (--no-backup: none was taken)"
         )
     if release:
-        first = cli_install_command(installer(), release, latest=False)
-        return f"  To go back to {release}:\n    {first}\n    {restore}\n  (Help: Upgrading, Going back)"
+        then = cli_install_command(installer(), release, latest=False)
+        return (
+            f"  To go back to {release}, restore the upgrade's backup with this faden, then install {release}'s\n"
+            f"  and run its faden deploy:\n    {restore}\n    {then}\n    faden deploy\n  (Help: Upgrading, Going back)"
+        )
     return (
         f"  To go back: check out the code you upgraded from, then\n    {restore}\n"
         "  (Help: Upgrading, Going back)"

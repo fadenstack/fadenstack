@@ -148,8 +148,12 @@ def test_the_health_gate_fails_the_upgrade_with_the_steps_to_go_back(
     assert result.exit_code == 1, result.output
     assert said in text
     assert "Upgrade complete" not in text
-    assert "To go back to 0.7.1: pipx install --force fadenstack==0.7.1" in text
-    assert f"fadenrestore{install.shared / 'backups' / '20261201T120000Z'}" in "".join(result.output.split())
+    assert "To go back to 0.7.1, restore the upgrade's backup with this faden, then install 0.7.1's" in text
+    # This faden's restore first (it names 0.7.1 in the release marker again), then the older faden and its deploy.
+    flat = "".join(result.output.split())
+    restore_at = flat.index(f"fadenrestore{install.shared / 'backups' / '20261201T120000Z'}")
+    pipx_at = flat.index("pipxinstall--forcefadenstack==0.7.1", restore_at)
+    assert flat.index("fadendeploy", pipx_at) > pipx_at
     assert key_record.state(install.env) == "missing", "no record from a failed gate"
 
 

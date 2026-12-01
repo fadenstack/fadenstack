@@ -143,3 +143,100 @@ def _environ() -> dict[str, str]:
 
     keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
     return {name: os.environ[name] for name in keep if name in os.environ} | {"PYTHONIOENCODING": "utf-8"}
+
+
+# ── After going back: which 0.7.2 commands work, and the way out ──
+#
+# A restore never unpacks files, so the release marker (.faden-release) still says what the upgrade unpacked,
+# 0.7.3. 0.7.2's restore leaves it so; 0.7.2's `upgrade` and `deploy` read it and refuse the install as newer
+# than themselves, while its `up`, `status`, `backup` and `restore` never read it. This faden's restore writes
+# the backup's release into the marker, and a marker written by hand works the same.
+
+_COMMANDS_072 = r"""
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import faden_cli
+from click.testing import CliRunner
+from faden_cli.commands import deploy, up, upgrade
+from faden_cli.core import backup, provenance_keys
+
+assert faden_cli.__version__ == "0.7.2", faden_cli.__file__
+install = Path(sys.argv[2])
+answers = {}
+result = CliRunner().invoke(upgrade.upgrade_cmd, ["--dry-run", "-y"])
+answers["upgrade"] = [result.exit_code, result.output]
+
+def past_the_release_check(*_a, **_k):
+    raise SystemExit(42)  # deploy's next step after its release check: nothing of the install is touched
+
+deploy.unpack = past_the_release_check
+result = CliRunner().invoke(deploy.deploy_cmd, [str(install), "--skip-doctor", "-y"])
+answers["deploy"] = [result.exit_code, result.output + " EXC=" + repr(result.exception)]
+
+up.compose_up = lambda *a, **k: 0
+up.report_inactive_modules = lambda ctx: None
+provenance_keys.ensure_step = lambda *a, **k: None
+backup.keep_company_files = lambda *a, **k: None
+result = CliRunner().invoke(up.up_cmd, [])
+answers["up"] = [result.exit_code, result.output]
+print(json.dumps(answers))
+"""
+
+
+def _gone_back(tmp_path: Path, marker: str) -> tuple[Path, Path]:
+    """An install just restored to 0.7.2 on the deployment files 0.7.3 unpacked, with *marker* as its marker."""
+    install = tmp_path / "fadenstack"
+    install.mkdir()
+    (install / "docker-compose.yaml").write_text("services: {}\n", encoding="utf-8")
+    (install / ".env").write_text("VERSION=0.7.2\nFADEN_BACKEND_SETTINGS_MASTER_KEY=m\n", encoding="utf-8")
+    (install / ".faden-release").write_text(marker, encoding="utf-8")
+    config = tmp_path / "faden.yaml"
+    config.write_text(f"version: 1\ninstall_dir: {install.as_posix()}\ncompose_file: docker-compose.yaml\n"
+                      "update_check: false\n", encoding="utf-8")
+    return install, config
+
+
+def _run_072(cli_072: Path, install: Path, config: Path) -> dict[str, tuple[int, str]]:
+    proc = REAL_RUN(
+        [sys.executable, "-c", _COMMANDS_072, str(cli_072), str(install)],
+        capture_output=True, text=True, check=False,
+        env={**_environ(), "FADEN_CONFIG": str(config), "FADEN_NO_UPDATE_CHECK": "1"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    answers = json.loads(proc.stdout.strip().splitlines()[-1])
+    return {name: (code, " ".join(text.split())) for name, (code, text) in answers.items()}
+
+
+def test_after_the_072_restore_its_upgrade_and_deploy_refuse_and_up_works(tmp_path: Path, cli_072: Path) -> None:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    install, config = _gone_back(tmp_path, '{"version": "0.7.3", "unpacked_at": "2026-12-01T12:00:00+00:00"}\n')
+    assert bundle.installed_release(install) == "0.7.3", "what 0.7.3's upgrade left, and 0.7.2's restore kept"
+
+    answers = _run_072(cli_072, install, config)
+
+    code, text = answers["upgrade"]
+    assert code == 1 and "This CLI (0.7.2) is older than the install (0.7.3)" in text
+    code, text = answers["deploy"]
+    assert code == 1 and "runs release 0.7.3; this CLI is 0.7.2" in text and "run: faden upgrade" in text
+    assert answers["up"][0] == 0, answers["up"][1]
+
+
+@pytest.mark.parametrize("how", ["this faden's restore", "by hand"])
+def test_with_the_marker_naming_072_its_upgrade_and_deploy_work(tmp_path: Path, cli_072: Path, how: str) -> None:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    install, config = _gone_back(tmp_path, '{"version": "0.7.3"}\n')
+    if how == "by hand":
+        (install / bundle.MARKER).write_text('{"version": "0.7.2"}\n', encoding="utf-8")
+    else:
+        bundle.mark_release(install, "0.7.2", how="restore")  # what this faden's restore writes for its backup
+
+    answers = _run_072(cli_072, install, config)
+
+    code, text = answers["upgrade"]
+    assert code == 0 and "Release: 0.7.2 -> 0.7.2 (pull published images)" in text, text
+    code, text = answers["deploy"]
+    assert code == 42, f"deploy stopped before its release check passed: {text}"
+    assert answers["up"][0] == 0, answers["up"][1]
