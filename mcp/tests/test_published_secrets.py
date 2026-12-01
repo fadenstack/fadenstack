@@ -52,3 +52,34 @@ def test_stored_credentials_may_stay_under_it_with_a_warning(caplog: pytest.LogC
 
 def test_development_keeps_its_defaults() -> None:
     assert problems(_settings(environment="dev", service_token="", encryption_key=PUBLISHED_KEY)) == []
+
+
+# ── a key kept in OpenBao, and a key that is missing ──────────────
+
+PLACEHOLDER = "openbao:secret/faden/key"
+
+
+@pytest.mark.parametrize("environment", ["dev", "production"])
+@pytest.mark.parametrize(
+    ("field", "name"),
+    [
+        ("encryption_key", "FADEN_MCP_ENCRYPTION_KEY"),
+        ("encryption_key_previous", "FADEN_MCP_ENCRYPTION_KEY_PREVIOUS"),
+        ("service_token", "FADEN_MCP_SERVICE_TOKEN"),
+    ],
+)
+def test_a_placeholder_for_a_key_kept_in_openbao_is_refused_in_every_environment(
+    environment: str, field: str, name: str,
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        refuse_published_secrets(_settings(environment=environment, **{field: PLACEHOLDER}))
+    message = str(stopped.value)
+    assert f"{name} is a placeholder for a key kept in OpenBao" in message
+    assert "faden secrets move-back" in message
+    assert "secret/faden" not in message, "the value is never printed"
+
+
+def test_an_empty_encryption_key_is_refused_outside_development_only() -> None:
+    found = problems(_settings(encryption_key=""))
+    assert any(p.startswith("FADEN_MCP_ENCRYPTION_KEY is empty") for p in found)
+    assert problems(_settings(environment="dev", encryption_key="")) == []

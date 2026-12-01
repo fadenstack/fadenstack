@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import logging
 
+from pydantic import AliasChoices, SecretStr
+from pydantic_settings import BaseSettings
+
 from faden_backend.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -50,6 +53,36 @@ MASTER_KEY_KEPT = (
 )
 
 
+#: What the CLI may write into .env in place of a key it keeps in OpenBao (a later release reads it from there).
+PLACEHOLDER_PREFIX = "openbao:"
+
+PLACEHOLDER_REFUSED = (
+    "{name} is a placeholder for a key kept in OpenBao (`openbao:...`); this release reads keys only from .env. "
+    "Run `faden secrets move-back` with the newer faden first, or restore the .env from a backup."
+)
+KEY_EMPTY = (
+    "{name} is empty: {what}. `faden deploy` writes one into .env; an install started by hand sets it to a "
+    "long random value (openssl rand -base64 48)."
+)
+
+
+def placeholder_names(settings: BaseSettings) -> list[str]:
+    """The environment variables of every text setting that holds an ``openbao:`` placeholder (never the value)."""
+    prefix = str(settings.model_config.get("env_prefix") or "")
+    found: list[str] = []
+    for name, field in type(settings).model_fields.items():
+        value = getattr(settings, name, None)
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        if not isinstance(value, str) or not value.startswith(PLACEHOLDER_PREFIX):
+            continue
+        alias = field.validation_alias
+        if isinstance(alias, AliasChoices):
+            alias = next((choice for choice in alias.choices if isinstance(choice, str)), None)
+        found.append((alias if isinstance(alias, str) else f"{prefix}{name}").upper())
+    return found
+
+
 def token_refused(module: str, prefix: str) -> str:
     """Why a module's published service token is refused, and what to set."""
     names = f"FADEN_GATEWAY_{prefix}_SERVICE_TOKEN, FADEN_BACKEND_{prefix}_SERVICE_TOKEN and FADEN_{prefix}_SERVICE_TOKEN"
@@ -62,10 +95,20 @@ def token_refused(module: str, prefix: str) -> str:
 
 
 def problems(settings: Settings) -> list[str]:
-    """What keeps the backend from starting with *settings*; empty in the dev environment."""
+    """What keeps the backend from starting with *settings*.
+
+    A placeholder for a key kept in OpenBao is refused in every environment; the rest is not checked in dev.
+    """
+    found = [PLACEHOLDER_REFUSED.format(name=name) for name in placeholder_names(settings)]
     if settings.environment == "dev":
-        return []
-    found: list[str] = []
+        return found
+    if not settings.settings_master_key:
+        found.append(KEY_EMPTY.format(name="FADEN_BACKEND_SETTINGS_MASTER_KEY", what="it seals every stored secret"))
+    if not settings.credential_pepper:
+        # An empty pepper falls back to the master key (Settings.machine_pepper); `faden upgrade` writes its own.
+        found.append(
+            KEY_EMPTY.format(name="FADEN_BACKEND_CREDENTIAL_PEPPER", what="it keys the machine credential hashes"),
+        )
     if settings.settings_master_key in PUBLISHED_MASTER_KEYS and not settings.allow_published_keys:
         found.append(MASTER_KEY_REFUSED)
     if settings.mcp_enabled and settings.mcp_service_token in PUBLISHED_MCP_TOKENS:
