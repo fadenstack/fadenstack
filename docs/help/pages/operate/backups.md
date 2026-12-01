@@ -180,7 +180,7 @@ record follows.
 |---|---|
 | **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (or **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nothing was changed. The message names the newest backup: its `.env.bak` holds the key. Put the value back into `.env` and run the command again. |
 | **`--force-env writes .env anew, with new keys ...`**, from `faden deploy --force-env` or `faden up --env-gen` | Refused on an install with a key record. Only when the data is gone for good and you want new keys, remove `.faden-keys.json` first, then run the command again. |
-| **`The keys in .env do not open the data they sealed ...`**, from `faden up` (exit code 1) | The `.env` is not the one the data was sealed with. Put back the `.env` it was sealed with, such as the `.env.bak` of a backup, then run `faden up` again. Nothing is lost: the data is as it was. |
+| **`The keys in .env do not open the data they sealed ...`**, from `faden up` (exit code 1) | The `.env` is not the one the data was sealed with. Put back the `.env` it was sealed with, such as the `.env.bak` of a backup, then run `faden up` again: the data is as it was. If no backup holds that `.env`, see [When no backup holds the right .env](#when-no-backup-holds-the-right-env). |
 
 `faden doctor` shows the state of the record (written for the `.env` there is, none yet, written for another `.env`,
 or does not read), whether the keys open the stored data, and the state of the backup key.
@@ -188,6 +188,55 @@ or does not read), whether the keys open the stored data, and the state of the b
 Every backup carries the record beside `.env.bak` (as `.faden-keys.json`, with its checksum in the manifest), and a
 restore puts it back with the `.env`. A backup from before release 0.7.3 has none: the restore then writes the record
 from the restored `.env`, once the keys open the restored data.
+
+### When no backup holds the right .env
+
+Older releases could replace a key (`faden deploy --force-env`, `faden up --env-gen`, an older `.env` put back), and
+what was sealed with the key before stayed in the database, readable by nobody. The key check then stops
+`faden upgrade` before it starts, and `faden up` and `faden deploy` after they start the services. First look for the
+`.env` those values were sealed with: every backup holds one (`.env.bak`), older backups too. If none holds it,
+those values cannot be opened by anyone any more, and you can clear them for good:
+
+```bash
+faden secrets clear-unreadable
+```
+
+1. It lists, per service, key and column, how many stored values open with no key in `.env`, and what clearing
+   does to them. Values that open are not listed and stay as they are.
+2. You type **`clear <count>`**, the number it shows. There is no `-y`; anything else changes nothing.
+3. It takes an encrypted backup that no rotation removes (its kind is `kept`), so the values can still come back
+   from it if the right `.env` turns up later. It needs the backup key (`faden backup key create`).
+4. Each service clears exactly the values it listed, row by row, behind the maintenance page; if the numbers
+   changed since the list, it clears nothing. The services restart.
+5. It checks the keys again, which must pass now, writes the key record, and records the clearing in the audit
+   trail with severity high: who, how many values of which columns, and the backup. The same line goes into the
+   backend's log, which Grafana's logs keep.
+
+It uses the images of the `faden` running it (pulled when they are not on the server), so it works on an install
+that still runs an earlier release, and while the backend will not start.
+
+What clearing does, and what to enter again:
+
+| Stored where | What happens to a value no key opens | What you do |
+|---|---|---|
+| Providers' API keys (the backend's providers and the gateway's copy of them), and a provider's TLS settings (CA bundle, client certificate and key) | Removed | Enter them again on the provider in the console |
+| The console's stored secrets | The setting goes back to unset. The sign-in secrets are made again when the backend next starts: everyone is signed out, and API tokens signed with the old secret end. A password or token of a service stored in the console falls back to its `.env` value or its default | Enter the Hugging Face token again and upload an uploaded TLS certificate and key again; enter again the service passwords and tokens you had set in the console. A Ray cluster's token is made again by the next reconcile: restart the cluster to take it |
+| The machines' certificate authority and the gateway's client certificate | Deleted; the backend makes a new authority at its next start and issues the gateway's certificate again | Nothing: the machines fetch new certificates within a minute. Model traffic over TLS is interrupted until they have |
+| A cluster's Ray certificate authority | Deleted; a new one is made when a node of the cluster next asks for a certificate | Restart a running Ray cluster so it joins on the new one |
+| Chats: messages, chat summaries, memory, attachment file names, project names | Replaced by an empty value sealed with the current key: the message reads as empty, the chat stays | Nothing can bring the text back but the kept backup with the right `.env` |
+| The other sealed fields: chat titles, tool calls and their results, attachment text, projects' descriptions and instructions, the evidence of approval grants, error texts of tool calls | Removed | As above |
+| The keys of the content hashes of blocked messages | Deleted; made again the next time one is needed. Hashes made with the old key no longer match | Nothing |
+| MCP servers' headers and environment | Removed: the server is called without them | Enter them again on the server in the console |
+| An add-on's values (sign-in providers' secrets) | Counted, and left as they are | Ask the add-on's support |
+
+Files attached to chats are not checked or cleared here; they are kept on disk as they are.
+
+| You see | What to do |
+|---|---|
+| **`Not confirmed: nothing was changed.`** | Type exactly `clear <count>` with the number it showed, or leave it. |
+| **`... the install has no backup key ...`** | Make it first: `faden backup key create`. |
+| **`These values open with no key in .env, and clearing them would break the install`** | Nothing was changed. Look again for the `.env` they were sealed with: no tool clears these columns. |
+| **`The keys still do not open everything`** | Something was written with an unknown key while it ran. Run it again. |
 
 ## Restore
 

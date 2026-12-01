@@ -124,7 +124,9 @@ Or switch the check off: **Updates** still shows what each part of the install r
     faden upgrade --dry-run
     ```
 
-    It names the release it moves to (`Release: <current> -> <new> (pull published images)`).
+    It names the release it moves to (`Release: <current> -> <new> (pull published images)`), and runs the key
+    check the upgrade starts with (below): it pulls the new release's backend, gateway and MCP images for it, and
+    changes nothing else. It ends with exit code 1 when a key does not open what it sealed.
 
 3. Run it:
 
@@ -136,43 +138,50 @@ Or switch the check off: **Updates** still shows what each part of the install r
 
 ??? info "What the upgrade does, in order"
     1. checks Docker, and that no container it is about to replace was created by something else;
-    2. makes the backup key when the install has none, so that the backup is encrypted (see
+    2. checks the keys, before anything changes (`--skip-doctor` does not skip it): the new release's backend,
+       gateway and MCP images (pulled when they are not on the server; a failed pull stops the upgrade) each open
+       the stored data with the keys in `.env`, in a container of their own that only reads: no migration runs and
+       no service starts. A table the database does not have yet is said to be not checked. A key that does not
+       open what it sealed stops the upgrade here, with the service, key, column and how many values, and
+       nothing has changed (see the table at the end). An install from a source checkout uses the images built
+       last, which may not carry the check yet;
+    3. makes the backup key when the install has none, so that the backup is encrypted (see
        [Encrypted backups](backups.md#encrypted-backups));
-    3. backs up every database, the `.env` and the certificate material into `~/fadenstack/backups/<time>/`, and
+    4. backs up every database, the `.env` and the certificate material into `~/fadenstack/backups/<time>/`, and
        stops, before it changes anything, if nothing could be backed up or a database could not be dumped;
-    4. replaces the deployment files with the new release's, and adds to `.env` only the settings the release
+    5. replaces the deployment files with the new release's, and adds to `.env` only the settings the release
        introduces: every value you set is kept, except the sizing of the services, which is worked out again for
        the host as `faden tune` does. When a key that seals stored data is missing, the upgrade stops before
        step 1 and changes nothing (see [When it does not work](#when-it-does-not-work)). There are two exceptions.
        With `FADEN_ALLOW_PUBLISHED_KEYS=true`, it writes the published value, except for the chat key. With MCP
        switched off, a missing `FADEN_MCP_ENCRYPTION_KEY` gets a new random value. If you used MCP before, put the
        old value back first;
-    5. pulls the new release's images;
-    6. behind the maintenance page, first copies the chat attachments that an install from before release 0.4.4 holds
+    6. pulls the new release's images;
+    7. behind the maintenance page, first copies the chat attachments that an install from before release 0.4.4 holds
        inside the gateway container into their volume, and compares every file by its SHA-256 hash. If a file
        cannot be copied or does not match, the upgrade stops here, before anything is replaced: the old services
        keep running and the files are untouched (see the table at the end). With `FADEN_DATA_DIR` set, it
        likewise copies the files of the chat and knowledge volumes into the data folders and verifies them
        (see [Where the company data is kept](installing.md#where-the-company-data-is-kept));
-    7. restarts the services; the database migrations run here, and the two Postgres
+    8. restarts the services; the database migrations run here, and the two Postgres
        logins with fixed passwords that earlier releases made (`llm_user`, `faden_backend`, used by nothing) are
        switched off. Before release 0.7.1, Langfuse kept its users, projects, API keys and prompts in the server's
        own database `postgres`, which a backup leaves out: the upgrade moves them into their own database
        `langfuse`, once, with Langfuse stopped and every table's rows compared, so backups hold them from then on.
        Their old copy stays in `postgres` for going back. If the move cannot be made, Langfuse stays where it was
        and the upgrade says so;
-    8. waits for the console API to answer (up to 120 s) and runs the key check: each of the backend, the gateway and
+    9. waits for the console API to answer (up to 120 s) and runs the key check again: each of the backend, the gateway and
        the MCP service (when on) reads one stored value of each column sealed with its keys, and shows none. Then it
        writes the key record (see [The key record](backups.md#the-key-record)) and lifts the maintenance page. If a
        service does not start, the backend is not healthy within 120 s, or a key does not open what it sealed, the
        upgrade fails with exit code 1 and prints the steps to go back (see [Going back](#going-back)). The
        maintenance page is lifted anyway;
-    9. fetches the runtime images the new release names. Only what changed is downloaded. A failed pull stops
+    10. fetches the runtime images the new release names. Only what changed is downloaded. A failed pull stops
        nothing: retry it with `faden runtime-images`.
 
 | Option | What it does |
 |---|---|
-| `--dry-run` | Show what would happen, change nothing |
+| `--dry-run` | Show what would happen and run the key check, which pulls the new release's images; change nothing else |
 | `-y` | Do not ask before starting |
 | `--backup-dir PATH` | Put the pre-upgrade backup elsewhere |
 | `--no-backup` | Skip the backup. Only when you have a current one. The backup key is still made |
@@ -435,7 +444,9 @@ files are gone. Delete that entry and download the model again before you deploy
 | **`... has no value for FADEN_...`** or **`... for LANGFUSE_...`** | The `.env` lacks a key that seals stored data, or its line starts with `export`. Nothing was changed. With a new key the stored data would not open. Where the line starts with `export`, remove that word. Otherwise put the line back with the right value. Look first in `secrets/<KEY>` in the install folder: it holds the value the services last started with. If that file is empty or missing, take the line from the newest backup's `.env.bak`. A backup from before the last rotation holds an older key. The next command would copy it into `secrets/`, and the current key would be gone. For an encrypted backup, see [Reading .env from an encrypted backup](backups.md#env-from-an-encrypted-backup). The two `LANGFUSE_` keys have no file in `secrets/`, so take them from a backup. Then run the command again. For an install started by hand before release 0.4.2, see [Secrets in .env](installing.md#an-install-started-by-hand-before-release-042). |
 | **`Chat attachments could not be copied ...`** or **`... exist in the data volume with other content ...`** | An install from before release 0.4.4 keeps chat attachments inside the gateway container, and the upgrade must copy them into the volume before it replaces the container. It could not, or the volume already holds a file of the same name with other content. Nothing was replaced and no file was overwritten; the old services still run. Free disk space or fix the cause the message names (for a file that differs, move the one you do not want out of the volume), then run `faden upgrade` again. |
 | **`The backend did not become healthy within 120 s.`** | The upgrade did not finish: the services were restarted, but the console API does not answer. Check `faden logs backend`. The upgrade ends with exit code 1 and prints the steps to go back (`faden restore ~/fadenstack/backups/<time>`, then `pipx install --force fadenstack==<release>`). Fix the cause and run `faden upgrade` again, or go back (see [Going back](#going-back)). The maintenance page is lifted anyway, so whatever runs can be reached. |
-| **`The keys in .env do not open the data they sealed ...`** | The upgrade did not finish, and nothing is lost: the data is as it was, sealed with the keys of the `.env` in the upgrade's backup. Go back (see [Going back](#going-back)), or put back the `.env` the data was sealed with and run `faden upgrade` again. See [The key record](backups.md#the-key-record). |
+| **`The keys in .env do not open data this install has stored. That was so already before this upgrade, which has changed nothing`** | The key check before the upgrade found stored values no key in `.env` opens, and names the service, key, column and how many. Nothing was changed. Look for the `.env` they were sealed with in an older backup's `.env.bak`, put it back, and run `faden upgrade` again. If no backup holds it, nobody can open those values any more: `faden secrets clear-unreadable` clears them for good, after a backup (see [When no backup holds the right .env](backups.md#when-no-backup-holds-the-right-env)), and then the upgrade goes on. |
+| **`<image> could not be pulled: ...`**, then **`Nothing was changed: the images are needed for the key check and the upgrade.`** | The key check needs the new release's images, and could not get them: no internet, a proxy, or a registry login. Fix that and run it again. On a server without internet, load the images first (`docker load`); images already on the server are not pulled again. |
+| **`The keys in .env do not open the data they sealed ...`**, at the end of the upgrade | The upgrade did not finish. When the message says **The same keys opened this data before the upgrade**, its first check passed: going back restores the data as it was (see [Going back](#going-back)), or put back the `.env` the data was sealed with and run `faden upgrade` again. When it says the keys could not be checked before the upgrade (a source checkout, or an image without the check), going back helps only if they opened the data before it: see [The key record](backups.md#the-key-record). |
 | **`Stopped before writing .env: it would create <KEY> ...`** (or **`replace`**, **`remove`**) | The key record lists a key that `.env` lacks or has changed, and `faden` does not write over it. Nothing was changed. The message names the newest backup: put the value from its `.env.bak` back into `.env`, then run `faden upgrade` again. See [The key record](backups.md#the-key-record). |
 | **`... this release names a build that is on no registry.`** | A runtime image for one kind of machine is not published. The upgrade is not affected and running clusters keep their images. A machine of that kind can still get the image from another machine of its cluster that holds it. |
 | The disk is full: Postgres, the log store and the other stores restart over and over | Nothing works until there is space: remove images no container uses (`docker image prune`), move old backups off the server, then run the upgrade again. The dashboard warns earlier: **Disk space low**. |

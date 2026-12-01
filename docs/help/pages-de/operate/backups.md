@@ -191,7 +191,7 @@ Von da an legt kein `faden`-Befehl einen dieser Schlüssel an, ersetzt oder entf
 |---|---|
 | **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (oder **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nichts wurde geändert. Die Meldung nennt die neueste Sicherung: Ihre `.env.bak` enthält den Schlüssel. Tragen Sie den Wert wieder in die `.env` ein und führen Sie den Befehl erneut aus. |
 | **`--force-env writes .env anew, with new keys ...`**, bei `faden deploy --force-env` oder `faden up --env-gen` | Bei einer Installation mit Schlüsselverzeichnis abgelehnt. Nur wenn die Daten endgültig verloren sind und Sie neue Schlüssel wollen, entfernen Sie zuerst `.faden-keys.json` und führen Sie den Befehl dann erneut aus. |
-| **`The keys in .env do not open the data they sealed ...`**, bei `faden up` (Exit-Code 1) | Die `.env` ist nicht die, mit der die Daten versiegelt wurden. Legen Sie die `.env` zurück, mit der sie versiegelt wurden, etwa die `.env.bak` einer Sicherung, und führen Sie `faden up` erneut aus. Nichts ist verloren: Die Daten sind, wie sie waren. |
+| **`The keys in .env do not open the data they sealed ...`**, bei `faden up` (Exit-Code 1) | Die `.env` ist nicht die, mit der die Daten versiegelt wurden. Legen Sie die `.env` zurück, mit der sie versiegelt wurden, etwa die `.env.bak` einer Sicherung, und führen Sie `faden up` erneut aus: Die Daten sind, wie sie waren. Hat keine Sicherung diese `.env`, siehe [Wenn keine Sicherung die richtige .env hat](#when-no-backup-holds-the-right-env). |
 
 `faden doctor` zeigt den Stand des Verzeichnisses (für die vorhandene `.env` geschrieben, noch keines, für eine
 andere `.env` geschrieben oder nicht lesbar), ob die Schlüssel die gespeicherten Daten öffnen, und den Stand des
@@ -201,6 +201,59 @@ Jede Sicherung enthält das Verzeichnis neben der `.env.bak` (als `.faden-keys.j
 Manifest), und eine Wiederherstellung legt es mit der `.env` zurück. Eine Sicherung aus der Zeit vor Release 0.7.3
 hat keines: Die Wiederherstellung schreibt es dann aus der wiederhergestellten `.env`, sobald die Schlüssel die
 wiederhergestellten Daten öffnen.
+
+### Wenn keine Sicherung die richtige .env hat {#when-no-backup-holds-the-right-env}
+
+Ältere Releases konnten einen Schlüssel ersetzen (`faden deploy --force-env`, `faden up --env-gen`, eine ältere
+`.env` zurückgelegt), und was vorher mit dem Schlüssel versiegelt war, blieb in der Datenbank, für niemanden lesbar.
+Die Schlüsselprüfung hält dann `faden upgrade` an, bevor es beginnt, und `faden up` und `faden deploy`, nachdem sie die
+Dienste gestartet haben. Suchen Sie zuerst die `.env`, mit der diese Werte versiegelt wurden: Jede Sicherung enthält
+eine (`.env.bak`), auch ältere. Hat keine sie, kann diese Werte niemand mehr öffnen, und Sie können sie endgültig
+löschen:
+
+```bash
+faden secrets clear-unreadable
+```
+
+1. Der Befehl listet je Dienst, Schlüssel und Spalte auf, wie viele gespeicherte Werte sich mit keinem Schlüssel der
+   `.env` öffnen lassen, und was das Löschen mit ihnen tut. Werte, die sich öffnen lassen, stehen nicht in der
+   Liste und bleiben, wie sie sind.
+2. Sie tippen **`clear <Anzahl>`**, mit der angezeigten Zahl. Es gibt kein `-y`; alles andere ändert nichts.
+3. Er legt eine verschlüsselte Sicherung an, die keine Rotation entfernt (ihre Art ist `kept`), sodass die Werte aus
+   ihr noch zurückkommen können, wenn die richtige `.env` später auftaucht. Er braucht den Sicherungsschlüssel
+   (`faden backup key create`).
+4. Jeder Dienst löscht genau die Werte, die er aufgelistet hat, Zeile für Zeile, hinter der Wartungsseite; haben
+   sich die Zahlen seit der Liste geändert, löscht er nichts. Die Dienste starten neu.
+5. Er prüft die Schlüssel erneut, was jetzt bestehen muss, schreibt das Schlüsselverzeichnis und vermerkt das
+   Löschen im Audit-Protokoll mit Schweregrad hoch: wer, wie viele Werte welcher Spalten und die Sicherung. Dieselbe
+   Zeile geht in das Log des Backends, das die Logs in Grafana aufbewahren.
+
+Er nimmt die Images des `faden`, das ihn ausführt (heruntergeladen, wenn sie nicht auf dem Server liegen), und
+funktioniert deshalb auch auf einer Installation, die noch ein früheres Release ausführt, und während das Backend
+nicht startet.
+
+Was das Löschen tut, und was Sie wieder eingeben:
+
+| Gespeichert wo | Was mit einem Wert geschieht, den kein Schlüssel öffnet | Was Sie tun |
+|---|---|---|
+| API-Schlüssel der Anbieter (die Anbieter des Backends und die Kopie im Gateway) und die TLS-Einstellungen eines Anbieters (CA-Bündel, Client-Zertifikat und -Schlüssel) | Entfernt | Geben Sie sie beim Anbieter in der Konsole erneut ein |
+| Die gespeicherten Geheimnisse der Konsole | Die Einstellung ist wieder nicht gesetzt. Die Anmeldegeheimnisse werden beim nächsten Start des Backends neu erzeugt: Alle werden abgemeldet, und API-Tokens, die mit dem alten Geheimnis signiert wurden, enden. Ein in der Konsole gespeichertes Passwort oder Token eines Dienstes fällt auf seinen Wert in der `.env` oder seinen Standard zurück | Geben Sie das Hugging-Face-Token erneut ein und laden Sie ein hochgeladenes TLS-Zertifikat mit Schlüssel erneut hoch; geben Sie die Passwörter und Tokens der Dienste erneut ein, die Sie in der Konsole gesetzt hatten. Das Token eines Ray-Clusters entsteht beim nächsten Abgleich neu: Starten Sie den Cluster neu, damit er es übernimmt |
+| Die Zertifizierungsstelle der Maschinen und das Client-Zertifikat des Gateways | Gelöscht; das Backend legt bei seinem nächsten Start eine neue Stelle an und stellt das Zertifikat des Gateways neu aus | Nichts: Die Maschinen holen innerhalb einer Minute neue Zertifikate. Bis dahin ist der Modellverkehr über TLS unterbrochen |
+| Die Ray-Zertifizierungsstelle eines Clusters | Gelöscht; eine neue entsteht, wenn ein Knoten des Clusters das nächste Mal ein Zertifikat anfordert | Starten Sie einen laufenden Ray-Cluster neu, damit er der neuen beitritt |
+| Chats: Nachrichten, Zusammenfassungen, Gedächtnis, Dateinamen von Anhängen, Projektnamen | Durch einen leeren Wert ersetzt, mit dem aktuellen Schlüssel versiegelt: Die Nachricht liest sich leer, der Chat bleibt | Den Text bringt nur die aufbewahrte Sicherung mit der richtigen `.env` zurück |
+| Die übrigen versiegelten Felder: Chat-Titel, Tool-Aufrufe und ihre Ergebnisse, Text von Anhängen, Beschreibungen und Anweisungen von Projekten, die Nachweise von Freigaben, Fehlertexte von Tool-Aufrufen | Entfernt | Wie oben |
+| Die Schlüssel der Inhalts-Hashes blockierter Nachrichten | Gelöscht; beim nächsten Bedarf neu angelegt. Hashes mit dem alten Schlüssel passen nicht mehr | Nichts |
+| Header und Umgebung von MCP-Servern | Entfernt: Der Server wird ohne sie aufgerufen | Geben Sie sie beim Server in der Konsole erneut ein |
+| Werte einer Erweiterung (Geheimnisse der Anmeldeanbieter) | Gezählt und belassen | Fragen Sie den Support der Erweiterung |
+
+An Chats angehängte Dateien werden hier weder geprüft noch gelöscht; sie bleiben, wie sie sind, auf der Platte.
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| **`Not confirmed: nothing was changed.`** | Tippen Sie genau `clear <Anzahl>` mit der angezeigten Zahl, oder lassen Sie es. |
+| **`... the install has no backup key ...`** | Legen Sie ihn zuerst an: `faden backup key create`. |
+| **`These values open with no key in .env, and clearing them would break the install`** | Nichts wurde geändert. Suchen Sie erneut die `.env`, mit der sie versiegelt wurden: Diese Spalten löscht kein Werkzeug. |
+| **`The keys still do not open everything`** | Während er lief, wurde etwas mit einem unbekannten Schlüssel geschrieben. Führen Sie ihn erneut aus. |
 
 ## Wiederherstellen {#restore}
 
