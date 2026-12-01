@@ -138,5 +138,12 @@ def write_definitions(
         f"total_memory_available_override_value = {MEMORY_BYTES}\n",
         encoding="utf-8",
     )
+    # In place (compose mounts each file on its own, a rename would leave a running RabbitMQ on the old one),
+    # then on disk: without its users RabbitMQ refuses every service after a power loss.
+    from faden_cli.core.private_files import sync_dir, sync_file  # noqa: PLC0415
+
+    sync_file(defs_path)
+    sync_file(conf_path)
+    sync_dir(rmq_dir)
 
     return defs_path

@@ -1038,7 +1038,8 @@ def restore_tls(backup_dir: Path, install_dir: Path, files: list[str]) -> list[s
             continue
         dest = install_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        write_private(dest, src.read_bytes(), mode=_tls_mode(rel))
+        # Durable, keys owner-only: the CA key opens nothing, but a lost one means every certificate again.
+        private_files.write_durable(dest, src.read_bytes(), mode=_tls_mode(rel))
         restored.append(rel)
     if any(rel.startswith("tls-ca/") for rel in restored):
         (install_dir / "tls-ca").chmod(PRIVATE_DIR)
@@ -1639,6 +1640,9 @@ def keep_before_restore(
         if missing:
             raise FilesNotKept(f"The volumes {', '.join(missing)} could not be copied before the restore.")
         kept.volumes = made
+    # The install's own .env and key record, kept here, are its way back while the restore runs: on disk before
+    # the backup's go in, like an upgrade's backup before the upgrade changes anything.
+    private_files.sync_tree(work_dir)
     return kept
 
 
@@ -1673,8 +1677,11 @@ def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
             if kept.rabbitmq is None:
                 kept.rabbitmq_path.unlink(missing_ok=True)
             else:
+                # In place: RabbitMQ mounts the file itself, not its folder. Then on disk.
                 kept.rabbitmq_path.write_bytes(kept.rabbitmq)
                 kept.rabbitmq_path.chmod(kept.rabbitmq_mode)
+                private_files.sync_file(kept.rabbitmq_path)
+                private_files.sync_dir(kept.rabbitmq_path.parent)
         except OSError as exc:
             problems.append(f"{RABBITMQ_DEFINITIONS}: {exc}")
     for rel, data in kept.tls.items():
@@ -1683,7 +1690,7 @@ def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
             if data is None:
                 path.unlink(missing_ok=True)
             else:
-                write_private(path, data, mode=_tls_mode(rel))
+                private_files.write_durable(path, data, mode=_tls_mode(rel))
         except OSError as exc:
             problems.append(f"{rel}: {exc}")
     if kept.volumes:
