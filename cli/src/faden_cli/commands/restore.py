@@ -24,7 +24,8 @@ from pathlib import Path
 
 import click
 
-from faden_cli.core import backup_crypto, backup_key, maintenance, restore_swap
+from faden_cli.core import backup_crypto, backup_key, key_check, maintenance, restore_swap
+from faden_cli.core.key_record import KeyRecordError
 from faden_cli.core.backup import (
     FilesNotKept,
     Kept,
@@ -96,6 +97,9 @@ def restore_cmd(
     if not backup_crypto.is_encrypted(backup_path):
         _restore_cmd(backup_path, backup_path, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
         return
+    # An encrypted backup names its release in the clear (its index): a newer one is refused before the key is
+    # asked for.
+    _refuse_newer(backup_crypto.read_index(backup_path) or {})
     opened = _open(backup_path, key_file)
     try:
         _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
@@ -131,6 +135,33 @@ def _open(backup_path: Path, key_file: Path | None) -> Path:
     sys.exit(1)
 
 
+def _refuse_newer(manifest: dict) -> None:
+    """Refuse a backup of a release newer than this CLI, before anything is checked or changed.
+
+    Its ``.env`` names the newer release's images and holds what the newer release wrote; this CLI's restore,
+    its compose calls and its ``.env`` writers do not know them. The manifest's ``release`` is the install's
+    ``VERSION`` when the backup was taken (``faden_version``, the CLI that took it, is not: an upgrade's
+    backup is taken by the newer CLI and holds the release before). A manifest without ``release`` (a
+    backup from before 0.7.0, or of a source checkout) passes.
+    """
+    from faden_cli import __version__  # noqa: PLC0415
+    from faden_cli.core.release_feed import cli_install_command, is_newer  # noqa: PLC0415
+    from faden_cli.core.update_check import installer  # noqa: PLC0415
+
+    release = str(manifest.get("release") or "").strip()
+    # A release that is not a version (a hand-set VERSION) is not refused on a guess: is_newer says False.
+    if not release or not is_newer(release, __version__):
+        return
+    error(
+        f"This backup is of release {release}, newer than this faden ({__version__}): nothing was changed.\n"
+        "  Restore it with the faden of that release (or newer):\n"
+        f"    {cli_install_command(installer(), release, latest=False)}\n"
+        "  Going back to an older release is restoring a backup taken BEFORE the upgrade, with the older faden\n"
+        "  (Help: Upgrading, Going back)."
+    )
+    sys.exit(1)
+
+
 def _restore_cmd(
     backup_path: Path, source: Path, *, db_only: bool, skip_env: bool, verify_only: bool, yes: bool,
 ) -> None:
@@ -143,6 +174,7 @@ def _restore_cmd(
     # ── Show backup info ──────────────────────────────────────
     console.print(f"  Backup date:    {manifest.get('created_at', 'unknown')}")
     console.print(f"  Release:        {describe_release(manifest)}")
+    _refuse_newer(manifest)
     db_names = list(manifest.get("databases", {}).keys())
     console.print(f"  Databases:      {', '.join(db_names)}")
     if manifest.get("env_snapshot"):
@@ -233,7 +265,13 @@ def _restore_cmd(
     success("Restore complete.")
     console.print(f"  Databases: {', '.join(result.databases_restored)} (exactly the backup's; the ones before dropped)")
     if result.env_restored:
-        console.print("  .env: restored" + (f" (release {marked})" if marked else ""))
+        console.print(
+            "  .env: restored"
+            + (", with its key record" if manifest.get("key_record") else "")
+            + (f" (release {marked})" if marked else "")
+        )
+    for line in outcome.unchecked:
+        warning(f"  {line}")
     if result.volumes_restored:
         console.print(f"  Volumes: {', '.join(result.volumes_restored)}")
     if result.tls_restored:
@@ -275,6 +313,8 @@ class Outcome:
     result: RestoreResult = field(default_factory=RestoreResult)
     left: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
+    #: What the key check could not cover (an older image without it), said after "Restore complete".
+    unchecked: list[str] = field(default_factory=list)
 
 
 def _stop_services(ctx: ComposeContext, names: list[str]) -> int:
@@ -353,10 +393,11 @@ def _swap_in(
         shutil.rmtree(work_dir, ignore_errors=True)  # partial copies; nothing of the install was replaced yet
         return _go_back(ctx, cfg, names, swapped, None, result, f"What the restore replaces could not be kept: {exc}")
 
-    # The backup's files: .env, the volumes, the certificate material.
+    # The backup's files: .env (with its key record), the volumes, the certificate material.
     if kept.env_path is not None:
         console.print("\n[bold cyan]Restoring .env…[/bold cyan]")
-        result.env_restored = restore_env(source, kept.env_path)
+        record = str(manifest.get("key_record") or "")
+        result.env_restored = restore_env(source, kept.env_path, key_record_file=record)
     failed: list[str] = []
     if not db_only and manifest.get("volumes"):
         console.print("\n[bold cyan]Restoring Docker volumes…[/bold cyan]")
@@ -370,21 +411,27 @@ def _swap_in(
     if failed:
         return _go_back(ctx, cfg, names, swapped, kept, result, f"Not restored: {', '.join(failed)}")
 
-    if result.env_restored:
-        env_path = kept.env_path or Path(str(ctx.env_file))
-        # A .env backed up before a release required it may lack a key the compose file now requires. One that
-        # seals stored data is there: _refuse_lost_keys looked before anything stopped.
-        from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
+    # A key the key record lists that a writer below would create or replace is refused (core/key_record.py):
+    # inside a restore that goes back, as any failure after the swap does.
+    try:
+        if result.env_restored:
+            env_path = kept.env_path or Path(str(ctx.env_file))
+            # A .env backed up before a release required it may lack a key the compose file now requires. One
+            # that seals stored data is there: _refuse_lost_keys looked before anything stopped.
+            from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 
-        for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
-            warning(note)
-        _after_env(ctx, cfg, env_path)
-        success("RabbitMQ users written from the restored .env.")
-    # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
-    if (result.env_restored or result.tls_restored) and ctx.env_file and ctx.project_dir:
-        from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
+            for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
+                warning(note)
+            _after_env(ctx, cfg, env_path)
+            success("RabbitMQ users written from the restored .env.")
+        # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
+        if (result.env_restored or result.tls_restored) and ctx.env_file and ctx.project_dir:
+            from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
 
-        provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
+            provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
+    except KeyRecordError as exc:
+        why = f"A write of the restored .env was refused: {exc.message}"
+        return _go_back(ctx, cfg, names, swapped, kept, result, why)
 
     console.print("\n[bold cyan]Starting all services…[/bold cyan]")
     started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
@@ -396,9 +443,22 @@ def _swap_in(
     # after it starts again.
     if result.tls_restored and _FRONT in names:
         compose_restart(ctx, services=[_FRONT])
+    # The keys the services now hold must open the data restored with them, before the databases this restore
+    # replaced are dropped: after that there is no going back. Passed, the key record is written from the
+    # restored .env (core/key_check.py, key_record.py).
+    console.print("\n[bold cyan]Checking the keys against the restored data…[/bold cyan]")
+    checked = key_check.check_and_record(Path(str(ctx.env_file)), list(cfg.profiles)) if ctx.env_file else None
+    if checked is not None and not checked.ok:
+        return _go_back(
+            ctx, cfg, names, swapped, kept, result,
+            "The keys in the restored .env do not open the restored data: " + "; ".join(checked.lines()),
+        )
+    unchecked = checked.lines() if checked is not None else []
+    if checked is not None and checked.complete:
+        success("The keys open the restored data; the key record is written from the restored .env.")
     left = restore_swap.drop_old(swapped)
     kept.discard()
-    return Outcome(True, result=result, left=left)
+    return Outcome(True, result=result, left=left, unchecked=unchecked)
 
 
 def _go_back(
