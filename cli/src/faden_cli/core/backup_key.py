@@ -21,10 +21,12 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 from faden_cli.core import backup_crypto
 from faden_cli.core.backup_crypto import RecoveryKey
 from faden_cli.core.console import console, info, success, warning
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 
 PUBLIC_FILE = "backup-key.pub"
 PENDING_FILE = "backup-recovery-key.txt"
+#: The public key is no secret; it was written with the default mode before.
+PUBLIC_MODE = 0o644
 #: Groups asked for, and wrong answers before the key is shown again from the start.
 ASKED_GROUPS = 2
 ATTEMPTS = 3
@@ -104,7 +106,7 @@ def ceremony(key: RecoveryKey, install_dir: Path, *, write_to: Path | None = Non
     if write_to is not None:
         if _inside(write_to, install_dir):
             raise click.UsageError(f"{write_to} is inside the install folder: the key has to be kept off it.")
-        write_private(write_to, (key.secret + "\n").encode("utf-8"))
+        write_durable(write_to, (key.secret + "\n").encode("utf-8"))
         if RecoveryKey.from_text(write_to.read_text(encoding="utf-8")).secret != key.secret:
             raise click.ClickException(f"The key read back from {write_to} is not the key written.")
         success(f"Recovery key written to {write_to}. Keep that copy off this server.")
@@ -131,7 +133,7 @@ def create(
         )
     key = RecoveryKey.generate()
     if unattended and write_to is None:
-        write_private(
+        write_durable(
             install_dir / PENDING_FILE,
             (
                 "Fadenstack backup recovery key. It opens every backup of this install.\n"
@@ -141,7 +143,8 @@ def create(
         )
     else:
         ceremony(key, install_dir, write_to=write_to)
-    (install_dir / PUBLIC_FILE).write_text(key.public + "\n", encoding="utf-8")
+    # The public half, which every backup is encrypted to: durable like the recovery key beside it, readable.
+    write_durable(install_dir / PUBLIC_FILE, (key.public + "\n").encode("utf-8"), mode=PUBLIC_MODE)
     return key
 
 

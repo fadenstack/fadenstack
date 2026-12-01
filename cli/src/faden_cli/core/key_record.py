@@ -39,7 +39,7 @@ from pathlib import Path
 import click
 
 from faden_cli.core import provenance_keys
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 
 #: Beside ``.env``, in the install folder.
 FILE = ".faden-keys.json"
@@ -200,15 +200,8 @@ def load(env_path: Path) -> Record | None:
 
 
 def write(env_path: Path, record: Record) -> Path:
-    """Write *record* beside *env_path*: staged next to it and moved over it, owner-only from the start."""
-    path = path_for(env_path)
-    staged = path.with_name(path.name + ".writing")
-    try:
-        write_private(staged, record.to_bytes())
-        staged.replace(path)
-    finally:
-        staged.unlink(missing_ok=True)
-    return path
+    """Write *record* beside *env_path*: owner-only, atomic and durable (``private_files.write_durable``)."""
+    return write_durable(path_for(env_path), record.to_bytes())
 
 
 def save_from_env(env_path: Path) -> Record:

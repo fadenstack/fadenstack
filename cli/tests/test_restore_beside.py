@@ -734,3 +734,23 @@ def test_a_healthy_restore_writes_the_record_and_names_the_backups_release(
     assert bundle.installed_release(install.root) == "0.6.0"
     assert "(release 0.6.0)" in _text(result)
     assert key_record.state(install.root / ".env") == "fresh", "written from the restored .env after the check"
+
+
+def test_the_restored_env_and_its_record_are_on_disk_before_the_old_databases_go(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After drop_old there is no going back: what opens the restored data must survive a power loss first."""
+    from faden_cli.core import key_record, private_files  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    order: list[str] = []
+    monkeypatch.setattr(private_files, "sync_file", lambda path: order.append(Path(path).name))
+    real_drop = restore_swap.drop_old
+    monkeypatch.setattr(restore_swap, "drop_old", lambda swapped: order.append("drop_old") or real_drop(swapped))
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert order.index(".env") < order.index("drop_old")
+    assert order.index(key_record.FILE) < order.index("drop_old"), "the record written after the key check"

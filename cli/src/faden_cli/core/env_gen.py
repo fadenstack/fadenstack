@@ -14,7 +14,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from faden_cli.core import provenance_keys
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 from faden_cli.core.registry import BUILTIN_MODULES, MODULES, module_env_vars
 from faden_cli.core.sysinfo import calculate_tune_profile
 
@@ -166,13 +166,8 @@ def write_env_bytes(env_path: Path, data: bytes, *, keys_changed: bool = False) 
 
 
 def replace_file(path: Path, data: bytes) -> None:
-    """Write *data* to *path* owner-only, staged beside it and moved over it: the old file or the new."""
-    staged = path.with_name(path.name + ".writing")
-    try:
-        write_private(staged, data)
-        staged.replace(path)
-    finally:
-        staged.unlink(missing_ok=True)
+    """Write *data* to *path* owner-only and durably: the old file or the new, never half (``write_durable``)."""
+    write_durable(path, data)
 
 
 def read_env_file(path: Path) -> dict[str, str]:

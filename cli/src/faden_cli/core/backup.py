@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 from faden_cli import __version__
-from faden_cli.core import backup_crypto, restore_swap
+from faden_cli.core import backup_crypto, private_files, restore_swap
 from faden_cli.core.compose import ComposeContext, up as compose_up
 from faden_cli.core.console import console, error, info, success, warning
 from faden_cli.core.private_files import PRIVATE_DIR, open_private, private_dir, write_private
@@ -1357,6 +1357,12 @@ def create_backup(
         console.print("\n[bold cyan]Encrypting the backup…[/bold cyan]")
         backup_crypto.encrypt_backup(backup_dir, recipient, kind=kind, release=install_release(ctx.env_file))
         result.encrypted_to = backup_crypto.key_id(recipient)
+
+    # On disk before anything else happens, and before older backups are rotated away: an upgrade replaces the
+    # deployment files and the images right after its backup, and that backup is its way back. Every dump,
+    # .env.bak, the key record's copy, the manifest, the encrypted files, the backup's folders and the folder
+    # holding it are fsynced (a power loss could otherwise leave them named but empty).
+    private_files.sync_tree(backup_dir)
 
     # 8. Rotate
     removed = rotate_backups(output_dir, retain=retain, kind=kind)

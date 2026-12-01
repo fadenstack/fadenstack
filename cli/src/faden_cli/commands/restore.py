@@ -456,9 +456,27 @@ def _swap_in(
     unchecked = checked.lines() if checked is not None else []
     if checked is not None and checked.complete:
         success("The keys open the restored data; the key record is written from the restored .env.")
+    _sync_env(ctx)
     left = restore_swap.drop_old(swapped)
     kept.discard()
     return Outcome(True, result=result, left=left, unchecked=unchecked)
+
+
+def _sync_env(ctx: ComposeContext) -> None:
+    """The restored ``.env`` and key record on disk (fsync), before the databases they open replace the old ones.
+
+    Every writer already writes them durably (``private_files.write_durable``); this makes sure of it in one
+    place, right before ``drop_old``, after which a restore cannot go back.
+    """
+    from faden_cli.core import key_record, private_files  # noqa: PLC0415
+
+    if ctx.env_file is None:
+        return
+    env_path = Path(str(ctx.env_file))
+    for path in (env_path, key_record.path_for(env_path)):
+        if path.is_file():
+            private_files.sync_file(path)
+    private_files.sync_dir(env_path.parent)
 
 
 def _go_back(

@@ -9,6 +9,7 @@ writes it in place any more.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from env_keys import DATA_KEY_LINES
@@ -80,13 +81,25 @@ def test_a_restore_and_its_go_back_write_env_and_the_record_atomically(
 
 
 def test_a_failed_write_leaves_the_old_env_whole(env_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    real = private_files.write_private
+    real = private_files.open_private
 
-    def half_then_fail(path: Path, data: bytes, **kwargs: object) -> Path:
-        real(path, data[: len(data) // 2], **kwargs)  # type: ignore[arg-type]
-        raise OSError("No space left on device")
+    class HalfThenFull:
+        """The staged file gets half the content, then the disk is full."""
 
-    monkeypatch.setattr(env_gen, "write_private", half_then_fail)
+        def __init__(self, handle: Any) -> None:
+            self.handle = handle
+
+        def __enter__(self) -> HalfThenFull:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            self.handle.close()
+
+        def write(self, data: bytes) -> None:
+            self.handle.write(data[: len(data) // 2])
+            raise OSError("No space left on device")
+
+    monkeypatch.setattr(private_files, "open_private", lambda path, **kw: HalfThenFull(real(path, **kw)))
     with pytest.raises(OSError, match="No space"):
         env_gen.set_env_values(env_path, {"FADEN_LOG_MAX_SIZE": "100m"})
     assert env_path.read_text(encoding="utf-8") == ENV
