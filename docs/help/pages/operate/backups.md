@@ -203,14 +203,18 @@ faden secrets clear-unreadable
 
 1. It lists, per service, key and column, how many stored values open with no key in `.env`, and what clearing
    does to them. Values that open are not listed and stay as they are.
-2. You type **`clear <count>`**, the number it shows. There is no `-y`; anything else changes nothing.
+2. You type **`clear <count>`**, the number it shows, at a terminal. There is no `-y`, and it does not read the
+   answer from a pipe or a script: without a terminal it stops before anything. Anything else changes nothing.
 3. It takes an encrypted backup that no rotation removes (its kind is `kept`), so the values can still come back
-   from it if the right `.env` turns up later. It needs the backup key (`faden backup key create`).
+   from it if the right `.env` turns up later. It needs the backup key (`faden backup key create`); a backup that
+   came out unencrypted is removed again, and nothing is cleared.
 4. Each service clears exactly the values it listed, row by row, behind the maintenance page; if the numbers
    changed since the list, it clears nothing. The services restart.
-5. It checks the keys again, which must pass now, writes the key record, and records the clearing in the audit
-   trail with severity high: who, how many values of which columns, and the backup. The same line goes into the
-   backend's log, which Grafana's logs keep.
+5. It records the clearing in the audit trail with severity high: who, how many values of which columns, and the
+   backup. The same line goes into the backend's log, which Grafana's logs keep. When it stops part way (a service
+   fails, or it is interrupted), the event names what was cleared until then, and why it stopped.
+6. It checks the keys again, with the same images, and every service must pass: then it writes the key record.
+   Anything less ends with exit code 1, and the key record is not written.
 
 It uses the images of the `faden` running it (pulled when they are not on the server), so it works on an install
 that still runs an earlier release, and while the backend will not start.
@@ -236,7 +240,9 @@ Files attached to chats are not checked or cleared here; they are kept on disk a
 | **`Not confirmed: nothing was changed.`** | Type exactly `clear <count>` with the number it showed, or leave it. |
 | **`... the install has no backup key ...`** | Make it first: `faden backup key create`. |
 | **`These values open with no key in .env, and clearing them would break the install`** | Nothing was changed. Look again for the `.env` they were sealed with: no tool clears these columns. |
-| **`The keys still do not open everything`** | Something was written with an unknown key while it ran. Run it again. |
+| **`... needs a terminal, to type the confirmation: nothing was changed.`** | Run it in a terminal (over SSH too), not from a script or with its input piped in. |
+| **`The backup was not encrypted, so it was removed ...`** | Check the backup key: `faden backup key status`. Nothing was cleared. |
+| **`The keys do not pass the check after clearing, so the key record was not written`** | The lines below it name the service and why: a key that still does not open something written while it ran, or a check that could not run. Run it again; what was cleared is in the audit trail and the kept backup. |
 
 ## Restore
 

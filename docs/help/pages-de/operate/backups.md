@@ -218,15 +218,21 @@ faden secrets clear-unreadable
 1. Der Befehl listet je Dienst, Schlüssel und Spalte auf, wie viele gespeicherte Werte sich mit keinem Schlüssel der
    `.env` öffnen lassen, und was das Löschen mit ihnen tut. Werte, die sich öffnen lassen, stehen nicht in der
    Liste und bleiben, wie sie sind.
-2. Sie tippen **`clear <Anzahl>`**, mit der angezeigten Zahl. Es gibt kein `-y`; alles andere ändert nichts.
+2. Sie tippen **`clear <Anzahl>`**, mit der angezeigten Zahl, in einem Terminal. Es gibt kein `-y`, und er liest
+   die Antwort nicht aus einer Pipe oder einem Skript: Ohne Terminal hält er an, bevor etwas geschieht. Alles andere
+   ändert nichts.
 3. Er legt eine verschlüsselte Sicherung an, die keine Rotation entfernt (ihre Art ist `kept`), sodass die Werte aus
    ihr noch zurückkommen können, wenn die richtige `.env` später auftaucht. Er braucht den Sicherungsschlüssel
-   (`faden backup key create`).
+   (`faden backup key create`); eine Sicherung, die unverschlüsselt herauskam, wird wieder entfernt, und nichts
+   wird gelöscht.
 4. Jeder Dienst löscht genau die Werte, die er aufgelistet hat, Zeile für Zeile, hinter der Wartungsseite; haben
    sich die Zahlen seit der Liste geändert, löscht er nichts. Die Dienste starten neu.
-5. Er prüft die Schlüssel erneut, was jetzt bestehen muss, schreibt das Schlüsselverzeichnis und vermerkt das
-   Löschen im Audit-Protokoll mit Schweregrad hoch: wer, wie viele Werte welcher Spalten und die Sicherung. Dieselbe
-   Zeile geht in das Log des Backends, das die Logs in Grafana aufbewahren.
+5. Er vermerkt das Löschen im Audit-Protokoll mit Schweregrad hoch: wer, wie viele Werte welcher Spalten und die
+   Sicherung. Dieselbe Zeile geht in das Log des Backends, das die Logs in Grafana aufbewahren. Hält er mittendrin
+   an (ein Dienst scheitert, oder er wird unterbrochen), nennt der Eintrag, was bis dahin gelöscht wurde, und warum
+   er anhielt.
+6. Er prüft die Schlüssel erneut, mit denselben Images, und jeder Dienst muss bestehen: Dann schreibt er das
+   Schlüsselverzeichnis. Alles andere endet mit Exit-Code 1, und das Schlüsselverzeichnis wird nicht geschrieben.
 
 Er nimmt die Images des `faden`, das ihn ausführt (heruntergeladen, wenn sie nicht auf dem Server liegen), und
 funktioniert deshalb auch auf einer Installation, die noch ein früheres Release ausführt, und während das Backend
@@ -253,7 +259,9 @@ An Chats angehängte Dateien werden hier weder geprüft noch gelöscht; sie blei
 | **`Not confirmed: nothing was changed.`** | Tippen Sie genau `clear <Anzahl>` mit der angezeigten Zahl, oder lassen Sie es. |
 | **`... the install has no backup key ...`** | Legen Sie ihn zuerst an: `faden backup key create`. |
 | **`These values open with no key in .env, and clearing them would break the install`** | Nichts wurde geändert. Suchen Sie erneut die `.env`, mit der sie versiegelt wurden: Diese Spalten löscht kein Werkzeug. |
-| **`The keys still do not open everything`** | Während er lief, wurde etwas mit einem unbekannten Schlüssel geschrieben. Führen Sie ihn erneut aus. |
+| **`... needs a terminal, to type the confirmation: nothing was changed.`** | Führen Sie ihn in einem Terminal aus (auch über SSH), nicht aus einem Skript oder mit umgeleiteter Eingabe. |
+| **`The backup was not encrypted, so it was removed ...`** | Prüfen Sie den Sicherungsschlüssel: `faden backup key status`. Nichts wurde gelöscht. |
+| **`The keys do not pass the check after clearing, so the key record was not written`** | Die Zeilen darunter nennen den Dienst und den Grund: ein Schlüssel, der etwas nicht öffnet, das geschrieben wurde, während er lief, oder eine Prüfung, die nicht laufen konnte. Führen Sie ihn erneut aus; was gelöscht wurde, steht im Audit-Protokoll und in der aufbewahrten Sicherung. |
 
 ## Wiederherstellen {#restore}
 
