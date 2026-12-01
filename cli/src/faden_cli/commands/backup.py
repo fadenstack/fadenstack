@@ -112,13 +112,25 @@ def backup_cmd(
     success(f"Backup created: {result.backup_dir}")
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
+    # A nightly backup nobody watches, written in plain form: said in its log and, more loudly, in the audit
+    # trail administrators read in the console, every night until the install has a backup key.
+    unencrypted_nightly = kind == "nightly" and not result.encrypted_to
+    if unencrypted_nightly:
+        warning(
+            "This nightly backup is NOT encrypted: the install has no backup key. It holds every key and database "
+            "of the install in plain form. Make the key: faden backup key create"
+        )
     record_event(
         "backup.create", "install", Path(str(result.backup_dir)).name,
         metadata={
             "kind": kind, "databases": len(result.databases), "volumes": list(result.volumes or []),
             "encrypted_to": result.encrypted_to or None,
+            **(
+                {"warning": "not encrypted: no backup key (faden backup key create)"}
+                if unencrypted_nightly else {}
+            ),
         },
-        severity="normal",
+        severity="high" if unencrypted_nightly else "normal",
     )
     console.print(f"  Databases: {', '.join(result.databases)}")
     if result.env_snapshot:

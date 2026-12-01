@@ -96,6 +96,8 @@ class BackupResult:
     backup_dir: Path
     databases: dict[str, str] = field(default_factory=dict)  # db → dump file
     env_snapshot: str = ""
+    #: The key record's copy in the backup, beside ``.env.bak``; empty when the install has none yet.
+    key_record: str = ""
     volumes: list[str] = field(default_factory=list)
     tls_material: list[str] = field(default_factory=list)
     manifest_path: Path | None = None
@@ -326,21 +328,48 @@ def snapshot_env(env_path: Path, backup_dir: Path) -> str:
     return ".env.bak"
 
 
-def restore_env(backup_dir: Path, env_path: Path) -> bool:
-    """Restore the .env snapshot from a backup, readable by its owner only.
+#: The key record's name inside a backup (core/key_record.py): beside ``.env.bak``, the record written for it.
+KEY_RECORD_SNAPSHOT = ".faden-keys.json"
+
+
+def snapshot_key_record(env_path: Path, backup_dir: Path) -> str:
+    """Copy the key record beside *env_path* into the backup; its name there, or ``""`` when there is none."""
+    from faden_cli.core import key_record  # noqa: PLC0415
+
+    source = key_record.path_for(env_path)
+    if not source.is_file():
+        return ""
+    write_private(backup_dir / KEY_RECORD_SNAPSHOT, source.read_bytes())
+    return KEY_RECORD_SNAPSHOT
+
+
+def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") -> bool:
+    """Restore the .env snapshot from a backup, readable by its owner only, and the key record with it.
+
+    Atomic, like every write of ``.env`` (``env_gen.replace_file``), and not refused by the key record: the
+    backup's ``.env`` and the backup's record go in as a pair. A backup without a record (one taken before
+    this release, or before the install had one) leaves the install without one: the record of the ``.env``
+    replaced describes the databases replaced, and the key check writes a new one once the restored data
+    opens (``faden restore`` before it drops the old databases). The record replaced is kept by
+    :func:`keep_before_restore`.
 
     The provenance hash-key and watermark-key versions the install had stay beside the backup's: what was
     hashed or watermarked with any of them is checked with it (core/provenance_keys.py).
     """
-    from faden_cli.core import provenance_keys  # noqa: PLC0415
-    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+    from faden_cli.core import key_record, provenance_keys  # noqa: PLC0415
+    from faden_cli.core.env_gen import read_env_file, replace_file  # noqa: PLC0415
 
     src = backup_dir / ".env.bak"
     if not src.exists():
         warning("  No .env snapshot in backup.")
         return False
     before = read_env_file(env_path) if env_path.is_file() else {}
-    write_private(env_path, src.read_bytes())
+    replace_file(env_path, src.read_bytes())
+    record = backup_dir / key_record_file if key_record_file else None
+    if record is not None and record.is_file():
+        replace_file(key_record.path_for(env_path), record.read_bytes())
+    else:
+        key_record.path_for(env_path).unlink(missing_ok=True)
     for note in provenance_keys.keep_after_restore(env_path, before):
         warning(f"  {note}")
     return True
@@ -1054,12 +1083,14 @@ def write_manifest(
     tls_material: list[str] | None = None,
     kind: str = DEFAULT_KIND,
     release: str = "",
+    key_record: str = "",
 ) -> Path:
     """Write ``manifest.json`` with file checksums and metadata.
 
     *kind* says what made the backup (see :data:`BACKUP_KINDS`), so retention only counts its own kind.
     *release* is the release the install ran (``.env`` ``VERSION``), recorded beside the CLI's own version: an
-    upgrade's backup is taken by the new CLI and holds the old release's data.
+    upgrade's backup is taken by the new CLI and holds the old release's data. *key_record* is the key
+    record's copy in the backup (an older CLI reading the manifest ignores it, and the file).
     """
     db_entries: dict[str, dict] = {}
     for db, dump_file in databases.items():
@@ -1079,6 +1110,10 @@ def write_manifest(
         "databases": db_entries,
         "env_snapshot": env_snapshot,
         "env_sha256": _sha256(env_file) if env_snapshot and (env_file := backup_dir / env_snapshot).is_file() else "",
+        "key_record": key_record,
+        "key_record_sha256": (
+            _sha256(record) if key_record and (record := backup_dir / key_record).is_file() else ""
+        ),
         "volumes": volumes,
         # By archive name, like the dumps and certificate files: a restore empties a volume before it writes
         # the archive in, so a damaged archive has to be found first.
@@ -1143,6 +1178,14 @@ def verify_backup(backup_dir: Path, manifest: dict) -> list[str]:
             errors.append(f"Missing .env snapshot: {env_snapshot}")
         elif _sha256(env_path) != env_expected:
             errors.append(f"Checksum mismatch for {env_snapshot}")
+    record, record_expected = str(manifest.get("key_record") or ""), str(manifest.get("key_record_sha256") or "")
+    if record and record_expected:
+        if Path(record).name != record or record in {".", ".."} or "\\" in record:
+            errors.append(f"The manifest names {record!r} as the key record: not a file of the backup")
+        elif not (backup_dir / record).is_file():
+            errors.append(f"Missing key record: {record}")
+        elif _sha256(backup_dir / record) != record_expected:
+            errors.append(f"Checksum mismatch for {record}")
     for rel, expected in (manifest.get("tls_material") or {}).items():
         path = backup_dir / _TLS_BACKUP_DIR / rel
         if not path.is_file():
@@ -1264,10 +1307,11 @@ def create_backup(
         return result
     _warn_if_langfuse_left_out(ctx)
 
-    # 3. Snapshot .env
+    # 3. Snapshot .env, and with it the key record written for it (core/key_record.py)
     if not db_only and ctx.env_file:
         console.print("\n[bold cyan]Snapshotting .env…[/bold cyan]")
         result.env_snapshot = snapshot_env(Path(str(ctx.env_file)), backup_dir)
+        result.key_record = snapshot_key_record(Path(str(ctx.env_file)), backup_dir)
 
     # 3b. The certificate material: HTTPS and the machines' trust rest on it
     if not db_only and ctx.project_dir:
@@ -1302,6 +1346,7 @@ def create_backup(
         tls_material=result.tls_material,
         kind=kind,
         release=install_release(ctx.env_file),
+        key_record=result.key_record,
     )
 
     # 7. Encrypt, when the install has a backup key (faden backup key create): the manifest too
@@ -1310,7 +1355,7 @@ def create_backup(
         return result
     if recipient is not None:
         console.print("\n[bold cyan]Encrypting the backup…[/bold cyan]")
-        backup_crypto.encrypt_backup(backup_dir, recipient, kind=kind)
+        backup_crypto.encrypt_backup(backup_dir, recipient, kind=kind, release=install_release(ctx.env_file))
         result.encrypted_to = backup_crypto.key_id(recipient)
 
     # 8. Rotate
@@ -1525,6 +1570,8 @@ class Kept:
     work_dir: Path
     env_path: Path | None = None
     env: bytes | None = None
+    #: The key record beside ``.env`` (core/key_record.py), kept and put back with it.
+    key_record: bytes | None = None
     rabbitmq_path: Path | None = None
     rabbitmq: bytes | None = None
     rabbitmq_mode: int = 0o644
@@ -1559,10 +1606,16 @@ def keep_before_restore(
     kept = Kept(work_dir=work_dir)
     install = Path(str(ctx.project_dir)) if ctx.project_dir else None
     if not db_only and not skip_env and manifest.get("env_snapshot") and ctx.env_file:
+        from faden_cli.core import key_record  # noqa: PLC0415
+
         kept.env_path = Path(str(ctx.env_file))
         kept.env = kept.env_path.read_bytes() if kept.env_path.is_file() else None
         if kept.env is not None:
             write_private(work_dir / ".env.before", kept.env)
+        record = key_record.path_for(kept.env_path)
+        kept.key_record = record.read_bytes() if record.is_file() else None
+        if kept.key_record is not None:
+            write_private(work_dir / (key_record.FILE + ".before"), kept.key_record)
         if install is not None:
             kept.rabbitmq_path = install / RABBITMQ_DEFINITIONS
             if kept.rabbitmq_path.is_file():
@@ -1585,15 +1638,30 @@ def keep_before_restore(
 
 def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
     """Put back what :func:`keep_before_restore` kept; what could not go back, one line each (empty: all did)."""
+    from faden_cli.core import key_record  # noqa: PLC0415
+    from faden_cli.core.env_gen import replace_file  # noqa: PLC0415
+
     problems: list[str] = []
     if kept.env_path is not None:
+        # Atomic, and not refused by the key record: .env and its record go back as the pair they were.
         try:
             if kept.env is None:
                 kept.env_path.unlink(missing_ok=True)
             else:
-                write_private(kept.env_path, kept.env)
+                replace_file(kept.env_path, kept.env)
         except OSError as exc:
             problems.append(f".env: {exc} (the install's own is in {kept.work_dir / '.env.before'})")
+        record = key_record.path_for(kept.env_path)
+        try:
+            if kept.key_record is None:
+                record.unlink(missing_ok=True)
+            else:
+                replace_file(record, kept.key_record)
+        except OSError as exc:
+            problems.append(
+                f"{key_record.FILE}: {exc} (the install's own is in "
+                f"{kept.work_dir / (key_record.FILE + '.before')})"
+            )
     if kept.rabbitmq_path is not None:
         try:
             if kept.rabbitmq is None:
