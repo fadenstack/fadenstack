@@ -78,7 +78,7 @@ async def test_the_right_key_opens(tmp_path: Path) -> None:
     async with _probe(tmp_path, {1: seal(CURRENT, "one")}) as engine:
         before = await _snapshot(engine)
         result = await _check(engine, _target())
-        assert result == {"opened": ["check_probe.secret"], "empty": [], "failed": [], "optional_failed": []}
+        assert result == {"opened": ["check_probe.secret"], "empty": [], "failed": [], "optional_failed": [], "not_checked": []}
         assert verdict({"THE_KEY": result})["ok"] is True
         assert await _snapshot(engine) == before, "the check writes nothing"
 

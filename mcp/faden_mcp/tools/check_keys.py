@@ -7,10 +7,12 @@ Run by the CLI from the MCP image, with the keys of ``.env`` in the environment:
 It only reads (``faden_mcp.tools.key_check`` says how). The last line it prints is JSON::
 
     {"ok": true, "keys": {"FADEN_MCP_ENCRYPTION_KEY": {"opened": [...], "empty": [...], "failed": [...],
-     "optional_failed": [...]}}}
+     "optional_failed": [...], "not_checked": [...]}}}
 
-or ``{"ok": false, "error": ...}`` with exit code 1. Column labels (``table.column``) only, never a value
-or a key. Unlike ``rotate_keys``, an empty key is not "nothing sealed": the check cannot say the data
+or ``{"ok": false, "error": ...}`` with exit code 1 (``"refused": "<ENV_KEY>"`` beside the error when a key is
+empty or a placeholder, so nothing was read). A column the database does not have yet (an older schema, run
+before the upgrade migrates it) is ``not_checked``, never ``failed``. Column labels (``table.column``) only,
+never a value or a key. Unlike ``rotate_keys``, an empty key is not "nothing sealed": the check cannot say the data
 opens, so it fails.
 """
 
@@ -23,7 +25,7 @@ import sys
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from faden_mcp.settings import settings
-from faden_mcp.tools.key_check import check, key_problem, verdict
+from faden_mcp.tools.key_check import check, refusal, verdict
 from faden_mcp.tools.rotate_keys import targets
 
 ENV_KEY = "FADEN_MCP_ENCRYPTION_KEY"
@@ -35,11 +37,12 @@ def _engine() -> AsyncEngine:
 
 async def run(engine: AsyncEngine | None = None) -> dict:
     """The job: refuse a key that is no key, then read. Returns the JSON document the command prints."""
-    problem = key_problem(ENV_KEY, settings.encryption_key) or key_problem(
-        f"{ENV_KEY}_PREVIOUS", settings.encryption_key_previous, required=False,
-    )
-    if problem:
-        return {"ok": False, "error": problem}
+    refused = refusal([
+        (ENV_KEY, settings.encryption_key, True),
+        (f"{ENV_KEY}_PREVIOUS", settings.encryption_key_previous, False),
+    ])
+    if refused:
+        return refused
     own = engine is None
     engine = engine or _engine()
     try:

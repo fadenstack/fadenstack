@@ -81,7 +81,7 @@ async def test_the_right_key_opens(probe: AsyncConnection) -> None:
     await _fill(probe, {1: seal(CURRENT, "one")})
     before = await _snapshot(probe)
     result = await _check(probe, _target())
-    assert result == {"opened": ["check_probe.secret"], "empty": [], "failed": [], "optional_failed": []}
+    assert result == {"opened": ["check_probe.secret"], "empty": [], "failed": [], "optional_failed": [], "not_checked": []}
     assert verdict({"THE_KEY": result})["ok"] is True
     assert await _snapshot(probe) == before, "the check writes nothing"
 

@@ -7,10 +7,12 @@ Run by the CLI from the backend image, with the keys of ``.env`` in the environm
 It only reads (``faden_backend.tools.key_check`` says how). The last line it prints is JSON::
 
     {"ok": true, "keys": {"FADEN_BACKEND_SETTINGS_MASTER_KEY": {"opened": [...], "empty": [...],
-     "failed": [...], "optional_failed": [...]}}}
+     "failed": [...], "optional_failed": [...], "not_checked": [...]}}}
 
-or ``{"ok": false, "error": ...}`` with exit code 1. Column labels (``table.column``) only, never a value
-or a key.
+or ``{"ok": false, "error": ...}`` with exit code 1 (``"refused": "<ENV_KEY>"`` beside the error when a key is
+empty or a placeholder, so nothing was read). A column the database does not have yet (an older schema, run
+before the upgrade migrates it) is ``not_checked``, never ``failed``. Column labels (``table.column``) only,
+never a value or a key.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import sys
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from faden_backend.settings import settings
-from faden_backend.tools.key_check import check, key_problem, verdict
+from faden_backend.tools.key_check import check, refusal, verdict
 from faden_backend.tools.rotate_keys import targets
 
 ENV_KEY = "FADEN_BACKEND_SETTINGS_MASTER_KEY"
@@ -34,11 +36,12 @@ def _engine() -> AsyncEngine:
 
 async def run(engine: AsyncEngine | None = None) -> dict:
     """The job: refuse a key that is no key, then read. Returns the JSON document the command prints."""
-    problem = key_problem(ENV_KEY, settings.settings_master_key) or key_problem(
-        f"{ENV_KEY}_PREVIOUS", settings.settings_master_key_previous, required=False,
-    )
-    if problem:
-        return {"ok": False, "error": problem}
+    refused = refusal([
+        (ENV_KEY, settings.settings_master_key, True),
+        (f"{ENV_KEY}_PREVIOUS", settings.settings_master_key_previous, False),
+    ])
+    if refused:
+        return refused
     own = engine is None
     engine = engine or _engine()
     try:
