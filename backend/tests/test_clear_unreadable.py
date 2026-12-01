@@ -651,3 +651,66 @@ def test_main_turns_any_exception_into_the_json_error(
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == {
         "ok": False, "error": "ConnectionRefusedError: no database",
     }
+
+
+async def test_a_clear_whose_container_is_removed_before_it_commits_leaves_every_row_as_it_was(
+    _engine: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI removes a throwaway container it no longer waits for (a timeout, Ctrl-C): `docker rm -f`.
+
+    The tool's connection to PostgreSQL ends with it, before its transaction commits, and PostgreSQL rolls back
+    what it had cleared. Here the clearing is held after its updates and before its commit, and its server
+    session is ended as a removed container's would be.
+    """
+    import asyncio  # noqa: PLC0415
+    from contextlib import suppress  # noqa: PLC0415
+
+    from sqlalchemy.ext.asyncio import create_async_engine  # noqa: PLC0415
+
+    from faden_backend.tools import key_check as shared  # noqa: PLC0415
+
+    table = "removed_clear_probe"
+    async with _engine.begin() as conn:
+        await conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
+        await conn.execute(text(f"CREATE TABLE {table} (id integer PRIMARY KEY, secret text)"))
+        await conn.execute(
+            text(f"INSERT INTO {table} (id, secret) VALUES (:i, :s)"), [{"i": k, "s": v} for k, v in _mix().items()],
+        )
+
+    async def rows() -> list[tuple[int, str | None]]:
+        async with _engine.connect() as conn:
+            return [(r.id, r.secret) for r in await conn.execute(text(f"SELECT id, secret FROM {table} ORDER BY id"))]
+
+    before = await rows()
+    held = asyncio.Event()
+    session: dict[str, int] = {}
+
+    async def hold_before_the_commit(conn: AsyncConnection, scans: Any) -> None:
+        session["pid"] = (await conn.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+        session["null_inside"] = (
+            await conn.execute(text(f"SELECT count(*) FROM {table} WHERE secret IS NULL"))
+        ).scalar_one()
+        held.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(shared, "_verify", hold_before_the_commit)
+    container = create_async_engine(str(settings.db_url))  # its own connection, as the container has
+    target = Target(table, ("id",), "secret", SCHEME)
+    job = asyncio.create_task(execute(
+        container, {ENV_KEY: [target]}, {f"{table}.secret": set_null("Sets it to NULL.")},
+        clear=True, expect={ENV_KEY: {f"{table}.secret": 2}},
+    ))
+    try:
+        await asyncio.wait_for(held.wait(), 30)
+        async with _engine.connect() as conn:
+            await conn.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": session["pid"]})
+        job.cancel()
+        with suppress(BaseException):
+            await job
+        await container.dispose()
+
+        assert session["null_inside"] == 3, "inside its transaction the two unreadable values were cleared"
+        assert await rows() == before, "the two values it had cleared are back: nothing was committed"
+    finally:
+        async with _engine.begin() as conn:
+            await conn.execute(text(f"DROP TABLE IF EXISTS {table}"))

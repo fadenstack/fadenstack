@@ -81,29 +81,41 @@ def plan(
 
 
 def clear_all(
-    found_plan: Plan, *, runner: key_check.Runner | None = None, say: Callable[[str], None] = print,
+    found_plan: Plan, *, into: dict[str, dict[str, Any]],
+    runner: key_check.Runner | None = None, say: Callable[[str], None] = print,
 ) -> dict[str, dict[str, Any]]:
-    """Clear what *found_plan* lists, service by service; what each cleared. Raises ``key_check.ClearError``."""
-    cleared: dict[str, dict[str, Any]] = {}
+    """Clear what *found_plan* lists, service by service, each one's counts put into *into* as it is done.
+
+    Raises ``key_check.ClearError`` at the first service that fails: *into* then holds what the services
+    before it cleared, for the audit event.
+    """
     by_name = {service.container: service for service in found_plan.services}
     for found in found_plan.found:
         if not found.total:
             continue
         say(f"Clearing {found.total} value(s) in {found.service}…")
-        cleared[found.service] = key_check.clear(
+        into[found.service] = key_check.clear(
             found_plan.specs[found.service], by_name[found.service], found, runner=runner,
         )
-    return cleared
+    return into
 
 
-def event(cleared: dict[str, dict[str, Any]], backup_name: str) -> dict[str, Any]:
-    """The audit event's metadata: who, what was cleared (counts only), the backup it can come back from."""
-    return {
+def event(cleared: dict[str, dict[str, Any]], backup_name: str, *, failure: str | None = None) -> dict[str, Any]:
+    """The audit event's metadata: who, what was cleared (counts only), the backup it can come back from.
+
+    *failure*: why the clearing stopped before every service was done; what is listed under ``cleared`` is what
+    was cleared before.
+    """
+    doc: dict[str, Any] = {
         "by": _who(),
         "cleared": cleared,
         "values": sum(int(n) for counts in cleared.values() for cols in counts.values() for n in cols.values()),
         "backup": backup_name,
+        "outcome": "partial" if failure else "complete",
     }
+    if failure:
+        doc["failure"] = key_check.redact(failure)
+    return doc
 
 
 def log_line(metadata: dict[str, Any]) -> str:

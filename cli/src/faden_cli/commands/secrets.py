@@ -212,17 +212,20 @@ def clear_unreadable_cmd() -> None:
 
     For an install whose older release replaced a key, when no backup holds the .env the values were sealed
     with: `faden upgrade` stops at its key check, `faden up` and `faden deploy` too. It lists what does not
-    open, per service, key and column, asks you to type the count, keeps an encrypted backup, clears exactly
-    those values (values that open stay), restarts the services, checks the keys again and records it in the
-    audit trail. There is no -y. Help: Backups, The key record.
+    open, per service, key and column, asks you to type the count at a terminal, keeps an encrypted backup,
+    clears exactly those values (values that open stay), restarts the services, checks the keys again and
+    records it in the audit trail. There is no -y, and it does not read a confirmation from a pipe.
+    Help: Backups, The key record.
     """
     from pathlib import Path  # noqa: PLC0415
 
     from faden_cli import __version__  # noqa: PLC0415
-    from faden_cli.core import backup_key, key_check, unreadable  # noqa: PLC0415
+    from faden_cli.core import backup_key, key_check, key_record, unreadable  # noqa: PLC0415
     from faden_cli.core.bundle import installed_release  # noqa: PLC0415
     from faden_cli.core.compose import build_context_from_config, up  # noqa: PLC0415
 
+    if not _interactive():
+        _stop("faden secrets clear-unreadable needs a terminal, to type the confirmation: nothing was changed.")
     cfg = _config()
     install = Path(cfg.install_path)
     ctx = build_context_from_config(cfg)
@@ -235,25 +238,28 @@ def clear_unreadable_cmd() -> None:
     release = installed_release(install)
     version, pull = (__version__, True) if release is not None else (None, False)
     console.print("[dim]Looking for stored values no key in .env opens (read only)…[/dim]")
-    up(ctx, services=["postgres"], detach=True, wait=True, timeout=60)
+    if up(ctx, services=["postgres"], detach=True, wait=True, timeout=60) != 0:
+        _stop("PostgreSQL did not start: see `faden status`. Nothing was changed.")
     try:
         found = unreadable.plan(ctx, cfg.profiles, version=version, pull=pull)
     except (key_check.PullError, key_check.ClearError, OSError) as exc:
-        _stop(f"{exc}. Nothing was changed.")
+        _stop(f"{key_check.redact(str(exc))}. Nothing was changed.")
     if not _show_plan(found):
         return
     _confirm(found.total)
     kept = _kept_backup(ctx, install)
-    cleared = _clear_and_restart(ctx, install, found, kept)
-    _record(cleared, kept)
-    after, _ = key_check.precheck(ctx, cfg.profiles, version=version, pull=False)
-    if after.failed:
-        _stop("The keys still do not open everything:\n" + "\n".join(f"  {line}" for line in after.failed))
-    checked = key_check.check_and_record(cfg.env_path, cfg.profiles)
-    if checked.complete:
-        success("The keys open the stored data; the key record is written (.faden-keys.json).")
-    for line in checked.lines():
-        warning(line)
+    _clear_and_restart(ctx, install, found, kept)
+    # The check again, strictly, with the same images: every service must pass, or the key record stays unwritten.
+    after, _ = key_check.precheck(ctx, cfg.profiles, version=version, pull=False, strict=True)
+    if not key_check.passed_strictly(after, cfg.profiles):
+        _stop(
+            "The keys do not pass the check after clearing, so the key record was not written:\n"
+            + "\n".join(f"  {line}" for line in [*after.failed, *after.errors] or ["no service passed"])
+            + "\n  Run `faden secrets clear-unreadable` again; what was cleared is in the audit trail and the "
+            f"backup {kept.backup_dir}."
+        )
+    key_record.save_from_env(cfg.env_path)
+    success("The keys open the stored data; the key record is written (.faden-keys.json).")
     console.print(
         "\nRe-enter what was cleared (Help: Backups, The key record): provider API keys, MCP servers' headers and "
         "environment, and the console's secret settings."
@@ -263,6 +269,11 @@ def clear_unreadable_cmd() -> None:
 def _stop(message: str) -> NoReturn:
     error(message)
     sys.exit(1)
+
+
+def _interactive() -> bool:
+    """Whether a person is at a terminal: standard input and output both are one (a pipe is not)."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
 
 
 def _show_plan(found: Any) -> bool:
@@ -303,29 +314,53 @@ def _confirm(total: int) -> None:
 
 
 def _kept_backup(ctx: Any, install: Any) -> Any:
-    """An encrypted backup of a kind no rotation removes, before anything is cleared; stops if there is none."""
+    """An encrypted backup of a kind no rotation removes, before anything is cleared; stops if there is none.
+
+    A backup that was made but not encrypted is removed before stopping: it holds every key in plain form.
+    """
+    import shutil  # noqa: PLC0415
+
     from faden_cli.core import unreadable  # noqa: PLC0415
     from faden_cli.core.backup import create_backup  # noqa: PLC0415
 
     console.print("\n[bold cyan]A backup first (kept: no rotation removes it)…[/bold cyan]")
     kept = create_backup(ctx, output_dir=install / "backups", kind=unreadable.KEPT_KIND, retain=0)
-    if not kept.ok or not kept.encrypted_to:
+    if kept.ok and not kept.encrypted_to:
+        shutil.rmtree(kept.backup_dir, ignore_errors=True)
+        _stop(
+            f"The backup was not encrypted, so it was removed ({kept.backup_dir}): nothing was cleared. "
+            "Check the backup key: faden backup key status."
+        )
+    if not kept.ok:
         _stop("\n".join([*kept.errors, "The backup failed: nothing was cleared."]))
     success(f"Backup: {kept.backup_dir} (encrypted to {kept.encrypted_to})")
     return kept
 
 
 def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> dict[str, Any]:
-    """Each service clears what it listed, behind the maintenance page; the services restart to read what is left."""
+    """Each service clears what it listed, behind the maintenance page; the services restart to read what is left.
+
+    The audit event is recorded on every path, with what was cleared: when a service fails, or the command is
+    interrupted, after the services before it cleared their values (ASVS 5.0 V16).
+    """
     from faden_cli.core import key_check, maintenance, unreadable  # noqa: PLC0415
     from faden_cli.core.compose import service_names, up  # noqa: PLC0415
 
     running = [name for name in unreadable.RESTARTED if name in service_names(ctx)]
+    cleared: dict[str, Any] = {}
     with maintenance.during(install, reason="clear-unreadable", message="Clearing values no key opens."):
         try:
-            cleared = unreadable.clear_all(found, say=info)
+            unreadable.clear_all(found, into=cleared, say=info)
         except key_check.ClearError as exc:
-            _stop(f"{exc}\n  What was cleared before stays cleared; all of it is in {kept.backup_dir}.")
+            _record(cleared, kept, failure=str(exc))
+            _stop(
+                f"{key_check.redact(str(exc))}\n  What was cleared before stays cleared, and is in the audit trail; "
+                f"all of it is in {kept.backup_dir}."
+            )
+        except BaseException as exc:  # Ctrl-C, a crash: what was cleared is recorded, then it goes on up
+            _record(cleared, kept, failure=f"interrupted ({type(exc).__name__})")
+            raise
+        _record(cleared, kept)
         success(f"Cleared {found.total} value(s).")
         restarted = up(ctx, services=running, detach=True, no_deps=True, force_recreate=True, wait=True, timeout=180)
         if running and restarted != 0:
@@ -333,11 +368,11 @@ def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> dict[st
     return cleared
 
 
-def _record(cleared: dict[str, Any], kept: Any) -> None:
+def _record(cleared: dict[str, Any], kept: Any, *, failure: str | None = None) -> None:
     """The audit event (severity high) in the backend's audit trail, and the same line in its log (Loki)."""
     from faden_cli.core import backend_tool, unreadable  # noqa: PLC0415
 
-    metadata = unreadable.event(cleared, kept.backup_dir.name)
+    metadata = unreadable.event(cleared, kept.backup_dir.name, failure=failure)
     backend_tool.record_event(unreadable.EVENT, "install", kept.backup_dir.name, metadata=metadata, severity="high")
     if not backend_tool.log_to_service(unreadable.log_line(metadata)):
         warning("The event is in the audit trail, but could not be written to the backend's log.")
