@@ -128,7 +128,7 @@ def up_cmd(
             from faden_cli.core import key_check, key_record  # noqa: PLC0415
 
             if key_record.state(ctx.env_file) in ("missing", "stale") and not key_check.step(
-                ctx.env_file, list(ctx.profiles)
+                ctx.env_file, list(cfg.profiles or [])
             ):
                 sys.exit(1)
     else:
