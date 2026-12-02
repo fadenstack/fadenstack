@@ -1316,13 +1316,11 @@ async def _seed_secrets(app: FastAPI) -> None:  # pragma: no cover
             except Exception as exc:
                 # A new secret would sign everyone out and hide that the key is not the one the data was
                 # sealed with. Nothing is written: leaving the block rolls the session back.
-                raise RuntimeError(
-                    "The backend stops: the stored session secret (faden_backend.users_secret) does not open "
-                    "with FADEN_BACKEND_SETTINGS_MASTER_KEY, so the stored data was sealed with another key. "
-                    "Put back the .env the data was sealed with (for example the .env of the backup it came "
-                    "from), or finish an unfinished `faden secrets rotate` (it keeps the previous key until "
-                    "every value is sealed with the new one). Nothing was changed."
-                ) from exc
+                # The main process checks this before any worker starts (startup_check.py); a worker still
+                # stops here when the key changed between that check and its start.
+                from faden_backend.startup_check import MESSAGE  # noqa: PLC0415
+
+                raise RuntimeError(MESSAGE) from exc
 
         ciphertext = crypto.encrypt(shared_secret)
         for db_key in jwt_keys:
