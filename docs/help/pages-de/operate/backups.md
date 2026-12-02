@@ -202,6 +202,14 @@ Manifest), und eine Wiederherstellung legt es mit der `.env` zurück. Eine Siche
 hat keines: Die Wiederherstellung schreibt es dann aus der wiederhergestellten `.env`, sobald die Schlüssel die
 wiederhergestellten Daten öffnen.
 
+Solange der `.env` ein Schlüssel fehlt, den das Verzeichnis nennt, oder sie einen anderen Wert davon hat, wird eine
+Sicherung (`faden backup`, die nächtliche, die des Upgrades) weiterhin angelegt und aufbewahrt, entfernt aber keine
+ältere: Sie sind vielleicht die einzigen, deren `.env.bak` den verzeichneten Wert noch enthält. Sie sagt das, nennt
+die Schlüssel und die neueste Sicherung, die sie enthält, und `faden backup` endet mit Exit-Code 1, sodass die
+nächtliche Sicherung als fehlgeschlagen erscheint. Tragen Sie den verzeichneten Wert aus dieser Sicherung wieder in die
+`.env` ein; dann rotieren die Sicherungen wieder. Eine verschlüsselte Sicherung nennt die Schlüssel, die sie enthält,
+mit ihren Fingerabdrücken im Klartext.
+
 ### Wenn keine Sicherung die richtige .env hat {#when-no-backup-holds-the-right-env}
 
 Ältere Releases konnten einen Schlüssel ersetzen (`faden deploy --force-env`, `faden up --env-gen`, eine ältere
@@ -261,6 +269,7 @@ An Chats angehängte Dateien werden hier weder geprüft noch gelöscht; sie blei
 | **`These values open with no key in .env, and clearing them would break the install`** | Nichts wurde geändert. Suchen Sie erneut die `.env`, mit der sie versiegelt wurden: Diese Spalten löscht kein Werkzeug. |
 | **`... needs a terminal, to type the confirmation: nothing was changed.`** | Führen Sie ihn in einem Terminal aus (auch über SSH), nicht aus einem Skript oder mit umgeleiteter Eingabe. |
 | **`The backup was not encrypted, so it was removed ...`** | Prüfen Sie den Sicherungsschlüssel: `faden backup key status`. Nichts wurde gelöscht. |
+| **`... value(s) were cleared, the clearing is in the audit trail ... but the services did not all come back after clearing`** (Exit-Code 1) | Das Löschen ist erledigt und vermerkt, und das Schlüsselverzeichnis ist geschrieben; die danach neu gestarteten Dienste laufen nicht. Sehen Sie in `faden status` und `faden logs <service>` nach, beheben Sie, was sie zeigen, und führen Sie dann `faden up` aus. |
 | **`The keys do not pass the check after clearing, so the key record was not written`** | Die Zeilen darunter nennen den Dienst und den Grund: ein Schlüssel, der etwas nicht öffnet, das geschrieben wurde, während er lief, oder eine Prüfung, die nicht laufen konnte. Führen Sie ihn erneut aus; was gelöscht wurde, steht im Audit-Protokoll und in der aufbewahrten Sicherung. |
 
 ## Wiederherstellen {#restore}

@@ -189,6 +189,12 @@ Every backup carries the record beside `.env.bak` (as `.faden-keys.json`, with i
 restore puts it back with the `.env`. A backup from before release 0.7.3 has none: the restore then writes the record
 from the restored `.env`, once the keys open the restored data.
 
+While `.env` lacks a key the record lists, or holds another value of one, a backup (`faden backup`, the nightly
+backup, the upgrade's) is still made and kept, but removes no older backup: they may be the only ones whose `.env.bak`
+still holds the recorded value. It says so, names the keys and the newest backup that holds them, and `faden backup`
+ends with exit code 1, so the nightly backup shows as failed. Put the recorded value back into `.env` from that
+backup; then backups rotate again. An encrypted backup says which keys it holds by their fingerprints, in the clear.
+
 ### When no backup holds the right .env
 
 Older releases could replace a key (`faden deploy --force-env`, `faden up --env-gen`, an older `.env` put back), and
@@ -242,6 +248,7 @@ Files attached to chats are not checked or cleared here; they are kept on disk a
 | **`These values open with no key in .env, and clearing them would break the install`** | Nothing was changed. Look again for the `.env` they were sealed with: no tool clears these columns. |
 | **`... needs a terminal, to type the confirmation: nothing was changed.`** | Run it in a terminal (over SSH too), not from a script or with its input piped in. |
 | **`The backup was not encrypted, so it was removed ...`** | Check the backup key: `faden backup key status`. Nothing was cleared. |
+| **`... value(s) were cleared, the clearing is in the audit trail ... but the services did not all come back after clearing`** (exit code 1) | The clearing is done and recorded, and the key record is written; the services that restarted after it do not run. Look at `faden status` and `faden logs <service>`, fix what they show, then `faden up`. |
 | **`The keys do not pass the check after clearing, so the key record was not written`** | The lines below it name the service and why: a key that still does not open something written while it ran, or a check that could not run. Run it again; what was cleared is in the audit trail and the kept backup. |
 
 ## Restore
