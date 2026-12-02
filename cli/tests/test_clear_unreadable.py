@@ -278,3 +278,26 @@ def test_an_unencrypted_backup_clears_nothing_and_is_removed(
     assert result.exit_code == 1 and "was not encrypted, so it was removed" in text and "nothing was cleared" in text
     assert not folder.exists(), "a backup in plain form is not left behind"
     assert "clear" not in install.order
+
+
+def test_services_that_do_not_come_back_fail_the_command_with_the_clearing_recorded(
+    install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 6, finding 3: the restart after clearing failed, and the command said so but exited 0."""
+    def up(*a: Any, **k: Any) -> int:
+        services = tuple(k.get("services") or ())
+        install.order.append(("up", services))
+        return 0 if services == ("postgres",) else 1  # PostgreSQL runs; the restarted services do not come back
+
+    monkeypatch.setattr(compose, "up", up)
+
+    result = _run("clear 14")
+
+    text = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert "14 value(s) were cleared, the clearing is in the audit trail (secrets.clear_unreadable)" in text
+    assert "the key record is written; but the services did not all come back" in text
+    assert "`faden status`" in text and "`faden up`" in text
+    (args, kwargs), = install.events
+    assert kwargs["metadata"]["outcome"] == "complete", "the event as before"
+    assert key_record.state(install.env) == "fresh", "the record as before: the keys open the data"

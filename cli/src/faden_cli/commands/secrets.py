@@ -256,7 +256,8 @@ def clear_unreadable_cmd() -> None:
         return
     _confirm(found.total)
     kept = _kept_backup(ctx, install)
-    _clear_and_restart(ctx, install, found, kept)
+    _, came_back = _clear_and_restart(ctx, install, found, kept)
+    down = "" if came_back else "\n  The services did not all come back after clearing: `faden status`, then `faden up`."
     # The check again, strictly, with the same images: every service must pass, or the key record stays unwritten.
     after, _ = key_check.precheck(ctx, cfg.profiles, version=version, pull=False, strict=True)
     if not key_check.passed_strictly(after, cfg.profiles):
@@ -264,7 +265,7 @@ def clear_unreadable_cmd() -> None:
             "The keys do not pass the check after clearing, so the key record was not written:\n"
             + "\n".join(f"  {line}" for line in [*after.failed, *after.errors] or ["no service passed"])
             + "\n  Run `faden secrets clear-unreadable` again; what was cleared is in the audit trail and the "
-            f"backup {kept.backup_dir}."
+            f"backup {kept.backup_dir}." + down
         )
     key_record.save_from_env(cfg.env_path)
     success("The keys open the stored data; the key record is written (.faden-keys.json).")
@@ -272,6 +273,13 @@ def clear_unreadable_cmd() -> None:
         "\nRe-enter what was cleared (Help: Backups, The key record): provider API keys, MCP servers' headers and "
         "environment, and the console's secret settings."
     )
+    if not came_back:
+        # Done, and recorded: but nothing serves until the services run again, so the command has not succeeded.
+        _stop(
+            f"{found.total} value(s) were cleared, the clearing is in the audit trail (secrets.clear_unreadable) and "
+            "the key record is written; but the services did not all come back after clearing.\n"
+            "  Look at `faden status` (and `faden logs <service>`), then start them: `faden up`."
+        )
 
 
 def _stop(message: str) -> NoReturn:
@@ -345,11 +353,12 @@ def _kept_backup(ctx: Any, install: Any) -> Any:
     return kept
 
 
-def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> dict[str, Any]:
+def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> tuple[dict[str, Any], bool]:
     """Each service clears what it listed, behind the maintenance page; the services restart to read what is left.
 
     The audit event is recorded on every path, with what was cleared: when a service fails, or the command is
-    interrupted, after the services before it cleared their values (ASVS 5.0 V16).
+    interrupted, after the services before it cleared their values (ASVS 5.0 V16). Returns what was cleared,
+    and whether the services came back (the caller ends with exit code 1 when they did not).
     """
     from faden_cli.core import key_check, maintenance, unreadable  # noqa: PLC0415
     from faden_cli.core.compose import service_names, up  # noqa: PLC0415
@@ -371,9 +380,7 @@ def _clear_and_restart(ctx: Any, install: Any, found: Any, kept: Any) -> dict[st
         _record(cleared, kept)
         success(f"Cleared {found.total} value(s).")
         restarted = up(ctx, services=running, detach=True, no_deps=True, force_recreate=True, wait=True, timeout=180)
-        if running and restarted != 0:
-            warning("The services did not all come back: faden status, then faden up.")
-    return cleared
+    return cleared, not running or restarted == 0
 
 
 def _record(cleared: dict[str, Any], kept: Any, *, failure: str | None = None) -> None:
