@@ -159,3 +159,122 @@ def test_a_nightly_backup_without_a_key_warns_in_its_log_and_the_audit_trail(
     result = CliRunner().invoke(backup_cmd.backup_cmd, ["--kind", "manual", "-y"])
     assert "NOT encrypted" not in result.output and events[0]["severity"] == "normal"
     assert json.dumps(events[0]["metadata"])  # counts and ids only
+
+
+# ── No rotation while .env disagrees with the key record (round 6, finding 1) ──
+
+MASTER = "FADEN_BACKEND_SETTINGS_MASTER_KEY"
+
+
+def _old_backup(install: Path, name: str, master: str | None, kind: str = "nightly") -> Path:
+    """An unencrypted backup made earlier: its manifest and the .env.bak it holds (*master*: its key, or none)."""
+    folder = install / "backups" / name
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"kind": kind, "env_snapshot": ".env.bak"}), encoding="utf-8")
+    (folder / ".env.bak").write_text("VERSION=0.7.3\n" + (f"{MASTER}={master}\n" if master else ""), encoding="utf-8")
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("env", "said"),
+    [("VERSION=0.7.3\n", f".env lacks {MASTER}"), (f"VERSION=0.7.3\n{MASTER}=another\n", f"another value of {MASTER}")],
+    ids=["key-missing", "key-replaced"],
+)
+def test_a_backup_while_env_disagrees_with_the_record_rotates_nothing_and_names_the_backup_that_holds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_docker: None, capsys: pytest.CaptureFixture[str],
+    env: str, said: str,
+) -> None:
+    """Night by night, rotation would remove every backup whose .env.bak still holds the recorded key."""
+    install, ctx = _install(tmp_path, record=True)
+    _pg(monkeypatch, failing=set())
+    older = [_old_backup(install, "20261130T030000Z", "master"), _old_backup(install, "20261201T030000Z", "master"),
+             _old_backup(install, "20261202T030000Z", "another")]
+    (install / ".env").write_text(env, encoding="utf-8")  # by hand, as an older release or an operator did
+
+    result = backup.create_backup(ctx, output_dir=install / "backups", kind="nightly", retain=1)
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert result.ok and result.backup_dir.is_dir(), "the backup itself is kept"
+    assert result.rotation_held == [MASTER]
+    assert all(folder.is_dir() for folder in older), "no older backup rotated away"
+    assert "No older backup was rotated away" in out and said in out
+    assert "20261201T030000Z" in out, "the newest whose .env.bak holds the recorded value"
+    assert "master" not in out.replace(".faden", "").replace("Master", ""), "names only, never a value"
+
+
+def test_a_backup_while_env_agrees_rotates_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_docker: None,
+) -> None:
+    install, ctx = _install(tmp_path, record=True)
+    _pg(monkeypatch, failing=set())
+    older = [_old_backup(install, "20261130T030000Z", "master"), _old_backup(install, "20261201T030000Z", "master")]
+
+    result = backup.create_backup(ctx, output_dir=install / "backups", kind="nightly", retain=1)
+
+    assert result.ok and result.rotation_held == []
+    assert not any(folder.exists() for folder in older), "rotated as before"
+
+
+def test_an_encrypted_backup_keeps_the_keys_fingerprints_in_the_clear_to_be_found_by(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_docker: None, capsys: pytest.CaptureFixture[str],
+) -> None:
+    install, ctx = _install(tmp_path, record=True)
+    _pg(monkeypatch, failing=set())
+    backup_key.create(install, unattended=True)
+    made = backup.create_backup(ctx, output_dir=install / "backups", kind="manual")
+    made.backup_dir = made.backup_dir.rename(install / "backups" / "20261130T120000Z")  # folders are named by the second
+    index = backup_crypto.read_index(made.backup_dir)
+    assert index is not None and index["key_fingerprints"]["keys"] == {MASTER: key_record.fingerprint("master")}
+    assert "master" not in json.dumps(index).replace(MASTER, ""), "fingerprints, never a key"
+    # A newer encrypted backup from before indexes kept fingerprints cannot tell, and is counted.
+    newer = install / "backups" / "29991231T000000Z"
+    newer.mkdir()
+    (newer / backup_crypto.INDEX).write_text(json.dumps({"format": 1, "kind": "manual"}), encoding="utf-8")
+    (install / ".env").write_text("VERSION=0.7.3\n", encoding="utf-8")
+    capsys.readouterr()
+
+    held = backup.create_backup(ctx, output_dir=install / "backups", kind="nightly")
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert held.rotation_held == [MASTER]
+    assert made.backup_dir.name in out and "opens with the recovery key" in out
+    assert "1 newer encrypted backup(s) cannot say without the recovery key" in out
+
+
+def test_backup_exits_1_with_the_backup_kept_while_rotation_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The nightly unit shows failed, and the audit trail says why: an admin sees it."""
+    from faden_cli.commands import backup as backup_cmd  # noqa: PLC0415
+    from faden_cli.core import backend_tool  # noqa: PLC0415
+
+    install, ctx = _install(tmp_path, record=True)
+    events: list[dict[str, Any]] = []
+    monkeypatch.setattr(backup_cmd, "load_config", lambda: SimpleNamespace(install_path=install))
+    monkeypatch.setattr(backup_cmd, "build_context_from_config", lambda cfg: ctx)
+    monkeypatch.setattr(backup_cmd, "create_backup", lambda *a, **k: backup.BackupResult(
+        backup_dir=install / "backups" / "20261203T030000Z", databases={"a": "a.dump"}, rotation_held=[MASTER]))
+    monkeypatch.setattr(backend_tool, "record_event", lambda *a, **k: events.append({"args": a, **k}) or True)
+
+    result = CliRunner().invoke(backup_cmd.backup_cmd, ["--kind", "nightly", "-y"])
+
+    flat = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert "The backup was kept (20261203T030000Z), but no older backup was rotated away" in flat and MASTER in flat
+    assert events[0]["severity"] == "high" and events[0]["metadata"]["rotation_held"] == [MASTER]
+
+
+def test_a_record_that_does_not_read_holds_the_rotation_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_docker: None, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Which backups still hold the keys cannot be told: every one is kept, and it says why."""
+    install, ctx = _install(tmp_path, record=True)
+    _pg(monkeypatch, failing=set())
+    older = _old_backup(install, "20261130T030000Z", "master")
+    key_record.path_for(install / ".env").write_text("{not json", encoding="utf-8")
+
+    result = backup.create_backup(ctx, output_dir=install / "backups", kind="nightly", retain=1)
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert result.ok and result.rotation_held == [key_record.UNREADABLE] and older.is_dir()
+    assert "the key record" in out and "does not read" in out and "every backup is kept" in out

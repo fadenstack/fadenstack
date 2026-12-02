@@ -35,6 +35,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -438,6 +439,157 @@ def _update_fingerprints(record: Record, old_env: dict[str, str], new_env: dict[
             record.versions[name] = merged
             changed = True
     return changed
+
+
+# ── Backups while .env disagrees with the record ──────────────────
+
+
+#: What a disagreement names when the record itself does not read.
+UNREADABLE = f"{FILE} (it does not read)"
+
+
+@dataclass(frozen=True)
+class Disagreement:
+    """A recorded key ``.env`` lacks (``missing``) or holds with another value (``other``); a name, never a value."""
+
+    name: str
+    what: str
+
+
+def _holds(record: Record, env: dict[str, str], name: str) -> bool:
+    """Whether *env* holds what the record lists for *name*: its value, or every recorded version of it."""
+    value = env.get(name, "").strip()
+    if is_placeholder(value):
+        return True
+    if name in record.keys:
+        return bool(value) and fingerprint(value) == record.keys[name]
+    recorded = record.versions.get(name) or {}
+    found = _version_fingerprints(value, name) if value else None
+    return not recorded or (found is not None and all(found.get(n) == fp for n, fp in recorded.items()))
+
+
+def disagreements(env_path: Path) -> list[Disagreement]:
+    """The keys the record lists that ``.env`` lacks or holds with another value; empty without a record.
+
+    While this is not empty a backup rotates nothing: the older backups may be the only ones whose ``.env.bak``
+    still holds a recorded value, and a nightly rotation would remove them one by one. A record that does not
+    read counts as a disagreement (:data:`UNREADABLE`).
+    """
+    env_path = Path(env_path)
+    try:
+        record = load(env_path)
+    except KeyRecordError:
+        return [Disagreement(UNREADABLE, "unreadable")]
+    if record is None or not record.lists_keys():
+        return []
+    env = parse_env(env_path.read_bytes()) if env_path.is_file() else {}
+    return [
+        Disagreement(name, "missing" if not env.get(name, "").strip() else "other")
+        for name in (*sorted(record.keys), *sorted(record.versions))
+        if not _holds(record, env, name)
+    ]
+
+
+def fingerprints(env_path: Path) -> dict[str, Any]:
+    """The recorded keys' fingerprints as ``.env`` holds them now, for a backup's index in the clear.
+
+    An encrypted backup's ``.env.bak`` does not read without the recovery key; with these beside it a later
+    disagreement can still name the newest backup that holds a recorded value. A fingerprint is the first
+    :data:`FINGERPRINT_HEX` hex digits of a SHA-256: it tells keys apart, it does not reveal one.
+    """
+    data = Path(env_path).read_bytes()
+    built = build(parse_env(data), data)
+    return {"keys": built.keys, "versions": built.versions}
+
+
+def _backup_holds(backup_dir: Path, record: Record, names: list[str]) -> bool | None:
+    """Whether the backup in *backup_dir* holds the recorded values of *names*; ``None`` when it cannot tell.
+
+    An unencrypted backup is read from its ``.env.bak``; an encrypted one from the fingerprints its index
+    keeps (a backup from before they were kept cannot tell without the recovery key).
+    """
+    from faden_cli.core import backup_crypto  # noqa: PLC0415 -- backup imports this module
+
+    if backup_crypto.is_encrypted(backup_dir):
+        kept = (backup_crypto.read_index(backup_dir) or {}).get("key_fingerprints")
+        if not isinstance(kept, dict):
+            return None
+        held = Record(keys=dict(kept.get("keys") or {}), versions=dict(kept.get("versions") or {}))
+        return all(
+            record.keys[name] == held.keys.get(name) if name in record.keys
+            else all(held.versions.get(name, {}).get(n) == fp for n, fp in record.versions.get(name, {}).items())
+            for name in names
+        )
+    try:
+        manifest = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
+        snapshot = backup_dir / str(manifest.get("env_snapshot") or ".env.bak")
+        env = parse_env(snapshot.read_bytes())
+    except (OSError, ValueError, AttributeError):
+        return None
+    return all(_holds(record, env, name) for name in names)
+
+
+def backup_holding(env_path: Path, names: list[str]) -> tuple[Path | None, int]:
+    """The newest backup in the install's backups folder whose ``.env.bak`` holds the recorded values of
+    *names*, and how many backups newer than it could not tell (encrypted before their index kept fingerprints).
+    """
+    from faden_cli.core.backup import is_backup  # noqa: PLC0415
+
+    try:
+        record = load(env_path)
+    except KeyRecordError:
+        return None, 0
+    root = Path(env_path).parent / "backups"
+    if record is None or not root.is_dir():
+        return None, 0
+    unknown = 0
+    for folder in sorted((d for d in root.iterdir() if d.is_dir() and is_backup(d)), key=lambda d: d.name, reverse=True):
+        holds = _backup_holds(folder, record, names)
+        if holds:
+            return folder, unknown
+        if holds is None:
+            unknown += 1
+    return None, unknown
+
+
+def rotation_held(env_path: Path, found: list[Disagreement]) -> str:
+    """Why a backup removed no older backup, and which one holds the recorded keys: names only, never a value."""
+    if any(d.what == "unreadable" for d in found):
+        return (
+            f"No older backup was rotated away: the key record ({path_for(env_path)}) does not read, so it cannot "
+            "be told which backups still hold the keys. Move it aside (Help: Backups, The key record); until then "
+            "every backup is kept."
+        )
+    missing = [d.name for d in found if d.what == "missing"]
+    other = [d.name for d in found if d.what == "other"]
+    said = "; ".join(part for part in (
+        f".env lacks {', '.join(missing)}" if missing else "",
+        f".env holds another value of {', '.join(other)} than the key record lists" if other else "",
+    ) if part)
+    holding, unknown = backup_holding(env_path, [d.name for d in found])
+    if holding is not None:
+        where = (
+            f"The newest backup whose .env.bak holds the recorded value: {holding}"
+            + (" (it opens with the recovery key, by `faden restore`)." if _encrypted(holding) else ".")
+        )
+    else:
+        where = "No backup here is known to hold the recorded value."
+    if unknown:
+        where += (
+            f" {unknown} newer encrypted backup(s) cannot say without the recovery key (made before backups kept "
+            "the keys' fingerprints in the clear)."
+        )
+    return (
+        f"No older backup was rotated away: {said}. The older backups may be the only ones that still hold the "
+        f"recorded value. {where}\n"
+        "  Put the recorded value back into .env (Help: Backups, The key record); until then every backup is kept."
+    )
+
+
+def _encrypted(folder: Path) -> bool:
+    from faden_cli.core import backup_crypto  # noqa: PLC0415
+
+    return backup_crypto.is_encrypted(folder)
 
 
 def _now() -> str:

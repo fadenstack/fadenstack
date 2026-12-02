@@ -103,6 +103,8 @@ class BackupResult:
     manifest_path: Path | None = None
     #: The id of the backup key it is encrypted to; empty when it is not encrypted.
     encrypted_to: str = ""
+    #: The recorded keys .env lacked or held with another value: no older backup was rotated away (names only).
+    rotation_held: list[str] = field(default_factory=list)
     ok: bool = True
     errors: list[str] = field(default_factory=list)
 
@@ -1273,8 +1275,9 @@ def create_backup(
     6. Collect migration heads
     7. Write manifest
     8. Encrypt every file to the install's backup key, when it has one
-    9. Rotate old backups of the same *kind*
+    9. Rotate old backups of the same *kind*, unless ``.env`` disagrees with the key record
     """
+    from faden_cli.core import key_record  # noqa: PLC0415 -- it imports this module
     # Owner-only, the directory and each backup in it: a backup holds every database and secret. A directory
     # of the operator's (--output-dir) that already exists keeps its mode; the backups in it are private.
     installs_own = ctx.project_dir is not None and (
@@ -1356,7 +1359,11 @@ def create_backup(
         return result
     if recipient is not None:
         console.print("\n[bold cyan]Encrypting the backup…[/bold cyan]")
-        backup_crypto.encrypt_backup(backup_dir, recipient, kind=kind, release=install_release(ctx.env_file))
+        env_file = Path(str(ctx.env_file)) if ctx.env_file else None
+        backup_crypto.encrypt_backup(
+            backup_dir, recipient, kind=kind, release=install_release(ctx.env_file),
+            key_fingerprints=key_record.fingerprints(env_file) if env_file and env_file.is_file() else None,
+        )
         result.encrypted_to = backup_crypto.key_id(recipient)
 
     # On disk before anything else happens, and before older backups are rotated away: an upgrade replaces the
@@ -1365,7 +1372,14 @@ def create_backup(
     # holding it are fsynced (a power loss could otherwise leave them named but empty).
     private_files.sync_tree(backup_dir)
 
-    # 8. Rotate
+    # 8. Rotate, unless .env disagrees with the key record: then the older backups may be the only ones whose
+    # .env.bak holds a recorded key, and rotation (nightly, every night) would remove them one by one. The new
+    # backup is kept either way; the callers say what it means (`faden backup` exits 1).
+    found = key_record.disagreements(Path(str(ctx.env_file))) if retain > 0 and ctx.env_file else []
+    if found:
+        result.rotation_held = [d.name for d in found]
+        warning(key_record.rotation_held(Path(str(ctx.env_file)), found))
+        return result
     removed = rotate_backups(output_dir, retain=retain, kind=kind)
     if removed:
         info(f"Rotated {removed} old backup(s).")

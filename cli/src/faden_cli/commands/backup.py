@@ -129,8 +129,10 @@ def backup_cmd(
                 {"warning": "not encrypted: no backup key (faden backup key create)"}
                 if unencrypted_nightly else {}
             ),
+            # Names only: the recorded keys .env lacked or held with another value, so nothing was rotated.
+            **({"rotation_held": list(result.rotation_held)} if result.rotation_held else {}),
         },
-        severity="high" if unencrypted_nightly else "normal",
+        severity="high" if unencrypted_nightly or result.rotation_held else "normal",
     )
     console.print(f"  Databases: {', '.join(result.databases)}")
     if result.env_snapshot:
@@ -148,6 +150,14 @@ def backup_cmd(
         console.print(f"  Encrypted to the backup key {result.encrypted_to}: restoring it takes the recovery key.")
     if note := backup_key.reminder(cfg.install_path):
         warning(note)
+    if result.rotation_held:
+        # Exit 1 so the nightly unit shows failed and someone looks: the backup itself is kept.
+        error(
+            f"The backup was kept ({Path(str(result.backup_dir)).name}), but no older backup was rotated away: .env "
+            f"disagrees with the key record ({', '.join(result.rotation_held)}). Exit code 1 until .env holds the "
+            "recorded keys again (Help: Backups, The key record)."
+        )
+        sys.exit(1)
 
 
 @backup_cmd.command("schedule")
