@@ -239,8 +239,8 @@ class Violation:
     """One recorded key a write would lose: its name and what the write would do (never a value)."""
 
     name: str
-    #: ``create`` (the record lists it, .env lacks it), ``change``, ``remove``; for a versioned key,
-    #: ``change version N`` or ``remove version N``.
+    #: ``create`` (the record lists it, .env lacks it), ``change``, ``remove``, ``missing`` (.env lacks it
+    #: before and after the write); for a versioned key, ``change version N`` or ``remove version N``.
     what: str
 
 
@@ -248,6 +248,10 @@ def _single_violations(record: Record, current: dict[str, str], new: dict[str, s
     found: list[Violation] = []
     for name in sorted(record.keys):
         before, after = current.get(name, "").strip(), new.get(name, "").strip()
+        if not before and not after:
+            # Gone from .env already: no write goes on as if it were not (15 V0b), until the value is put back.
+            found.append(Violation(name, "missing"))
+            continue
         if before == after or is_placeholder(before) or is_placeholder(after):
             continue
         found.append(Violation(name, "create" if not before else "remove" if not after else "change"))
@@ -277,13 +281,16 @@ def violations(record: Record, current: dict[str, str], new: dict[str, str]) -> 
 
     A key is judged by what ``.env`` holds now, not by the record alone: a stale record whose key ``.env``
     holds another value is the key check's to judge, and a writer that leaves that value alone passes. What
-    a writer may never do to a recorded key: create it where ``.env`` lacks it, replace it, remove it; for a
+    a writer may never do to a recorded key: create it where ``.env`` lacks it, replace it, remove it, or write
+    ``.env`` on while it lacks it (``missing``); for a
     versioned key, remove or replace a version ``.env`` holds, or give a recorded version number another key.
     """
     found = _single_violations(record, current, new)
     for name, recorded in sorted(record.versions.items()):
         before, after = current.get(name, "").strip(), new.get(name, "").strip()
-        if before != after and not is_placeholder(before) and not is_placeholder(after):
+        if recorded and not before and not after:
+            found.append(Violation(name, "missing"))  # gone from .env already, as for a single key
+        elif before != after and not is_placeholder(before) and not is_placeholder(after):
             found += _version_violations(name, recorded, before, after)
     return found
 
@@ -304,6 +311,7 @@ _WHAT = {
     "create": "create {name}, which the key record lists but .env lacks",
     "change": "replace {name}",
     "remove": "remove {name}",
+    "missing": "go on without {name}, which the key record lists but .env lacks",
 }
 
 
@@ -348,6 +356,22 @@ def refuse_regeneration(env_path: Path, option: str, *, instead: str) -> None:
         f"  Only when the install's data is gone for good and new keys are wanted: remove "
         f"{path_for(env_path)} first (Help: Backups, The key record)."
     )
+
+
+def require_recorded(env_path: Path) -> None:
+    """Refuse (:class:`KeyRecordError`) while ``.env`` lacks a key the record lists; nothing is changed.
+
+    For the writers allowed to change keys (``faden secrets rotate``), which the guard does not stop: with a
+    sealing key gone from ``.env`` the install cannot start, and a rotation would make new keys and back up
+    a ``.env`` without the old one before failing (15 V0b). The value comes back from a backup's ``.env``.
+    """
+    env_path = Path(env_path)
+    record = load(env_path)
+    if record is None or not record.lists_keys():
+        return
+    current = parse_env(env_path.read_bytes()) if env_path.is_file() else {}
+    if found := [v for v in violations(record, current, current) if v.what == "missing"]:
+        raise KeyRecordError(refusal(env_path, found))
 
 
 def guard(env_path: Path, data: bytes) -> None:

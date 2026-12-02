@@ -142,7 +142,15 @@ def rotate_cmd(*, only: tuple[str, ...], resume: bool, skip_unreadable: bool, ye
     the text watermark keys; every earlier version stays, since what was hashed or watermarked with it is
     checked with it. A model takes the new watermark key when it next starts.
     """
+    from faden_cli.core import key_record  # noqa: PLC0415
+
     cfg = _config()
+    # Before the backup and before any new key: with a recorded key gone from .env nothing may go on (15 V0b).
+    try:
+        key_record.require_recorded(cfg.env_path)
+    except key_record.KeyRecordError as exc:
+        error(exc.message)
+        sys.exit(1)
     env = read_env_file(cfg.env_path)
     try:
         plan = rotation.make_plan(env, cfg.profiles, list(only) or None, resume=resume)

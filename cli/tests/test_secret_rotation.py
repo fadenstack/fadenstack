@@ -434,6 +434,35 @@ def test_the_command_runs_the_rotation_and_reports_counts(tmp_path: Path, monkey
     assert OWN_MASTER not in result.output
 
 
+def test_the_command_refuses_before_anything_while_env_lacks_a_recorded_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """15 V0b: a sealing key gone from .env stops the rotation first: no backup, no new key, nothing written.
+
+    It used to back up, write new settings and provenance keys to .env and the record, and only then fail to
+    restart the services for want of the key gone (DinD, 2 Dec).
+    """
+    from faden_cli.core import key_record  # noqa: PLC0415
+
+    env = _install(tmp_path)
+    key_record.save_from_env(env)
+    env.write_text("".join(line for line in env.read_text(encoding="utf-8").splitlines(keepends=True)
+                           if not line.startswith(f"{CHAT}=")), encoding="utf-8")
+    before, record = env.read_bytes(), key_record.path_for(env).read_bytes()
+    fake = FakeInstall(env)
+    monkeypatch.setattr("faden_cli.commands.secrets.load_config", lambda: _cfg(tmp_path, ["mcp"]))
+    monkeypatch.setattr(rot, "ComposeOperations", lambda cfg: fake)
+
+    result = CliRunner().invoke(secrets_group, ["rotate", "-y"])
+
+    flat = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert f"go on without {CHAT}, which the key record lists but .env lacks" in flat and "Nothing was changed" in flat
+    assert fake.names() == [], "no backup, no maintenance, no restart"
+    assert env.read_bytes() == before and key_record.path_for(env).read_bytes() == record
+    assert OWN_MASTER not in result.output
+
+
 def test_the_command_exits_1_and_says_how_to_continue_when_a_job_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _install(tmp_path)
     monkeypatch.setattr("faden_cli.commands.secrets.load_config", lambda: _cfg(tmp_path, []))

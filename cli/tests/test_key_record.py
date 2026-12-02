@@ -115,6 +115,32 @@ def test_a_sealing_key_deleted_by_hand_is_refused_never_generated(tmp_path: Path
     assert "pepper-value" not in message and "master-value" not in message
 
 
+@pytest.mark.parametrize(
+    ("gone", "name"),
+    [(f"{CHAT}=chat-value-0123456789abcdef\n", CHAT), (f"{HASH}=1:AAAA,2:BBBB\n", HASH)],
+    ids=["sealing-key", "provenance-versions"],
+)
+def test_no_write_goes_on_while_env_lacks_a_recorded_key(tmp_path: Path, gone: str, name: str) -> None:
+    """15 V0b: with a recorded key gone from .env, a write of anything else (`faden tune`, `module`, `ports`) is
+    refused too, until the value is back: the install cannot start without it, and nothing goes on as if."""
+    env_path = _install(tmp_path)
+    env_path.write_text(ENV.replace(gone, ""), encoding="utf-8")
+    before = env_path.read_bytes()
+
+    with pytest.raises(KeyRecordError) as refused:
+        env_gen.set_env_values(env_path, {"FADEN_LOG_MAX_SIZE": "100m"})
+
+    assert env_path.read_bytes() == before, "nothing written"
+    message = refused.value.message
+    assert f"go on without {name}, which the key record lists but .env lacks" in message
+    assert "Nothing was changed" in message
+    with pytest.raises(KeyRecordError, match=f"go on without {name}"):
+        key_record.require_recorded(env_path)
+    env_path.write_text(ENV, encoding="utf-8")  # the value put back: writes go on
+    key_record.require_recorded(env_path)
+    env_gen.set_env_values(env_path, {"FADEN_LOG_MAX_SIZE": "100m"})
+
+
 def test_a_recorded_key_is_neither_replaced_nor_removed(tmp_path: Path) -> None:
     env_path = _install(tmp_path)
     before = env_path.read_bytes()
