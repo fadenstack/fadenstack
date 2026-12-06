@@ -137,7 +137,7 @@ Cluster, ob es auf einen Teil eines Beschleunigers passt, auf einen ganzen, vert
 | Wer | Erreicht | Wann |
 |---|---|---|
 | Server | Container-Registries (`ghcr.io`, Docker Hub und die anderen, aus denen die Images stammen) | bei Installation und Upgrade |
-| Server | `fadenstack.com`: die signierte Liste der Releases | einmal am Tag, und `faden`, wenn es läuft, um Administratoren über neue Releases zu informieren; über die Installation wird nichts gesendet (siehe [Wie Sie von einem neuen Release erfahren](upgrading.md#how-you-hear-about-a-new-release)) |
+| Server | `fadenstack.com`: die signierten Listen der Releases und der Apps | einmal am Tag, und `faden`, wenn es läuft, höchstens einmal am Tag, um Administratoren über neue Releases zu informieren; über die Installation wird nichts gesendet (siehe [Wie Sie von einem neuen Release erfahren](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | beim Herunterladen von Modellen |
 | Server | `recipes.vllm.ai`: die von vLLM empfohlenen Einstellungen für ein Modell | wenn der Modell-Marktplatz Einstellungen für ein Modell vorschlägt |
 | Server | Externe Modell-Provider, externe MCP-Server | wenn der Administrator welche anbindet |

@@ -127,7 +127,7 @@ a share of one accelerator, on one, across several, or not at all (see [Models](
 | Who | Reaches | When |
 |---|---|---|
 | Server | Container registries (`ghcr.io`, Docker Hub and the others the images come from) | installing and upgrading |
-| Server | `fadenstack.com`: the signed list of releases | once a day, and `faden` when it runs, to tell administrators about new releases; nothing about the installation is sent (see [How you hear about a new release](upgrading.md#how-you-hear-about-a-new-release)) |
+| Server | `fadenstack.com`: the signed lists of releases and apps | once a day, and `faden` when it runs, at most once a day, to tell administrators about new releases; nothing about the installation is sent (see [How you hear about a new release](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | downloading models |
 | Server | `recipes.vllm.ai`: vLLM's recommended settings for a model | when the model marketplace suggests a model's settings |
 | Server | Remote model providers, remote MCP servers | if the administrator connects any |
