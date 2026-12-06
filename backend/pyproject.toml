@@ -4,10 +4,10 @@ version = "0.7.2"
 requires-python = ">=3.12,<4.0"
 description = ""
 authors = [
-  { name = "Sachith Liyanagama", email = "liyanagama@outlook.de" },
+  { name = "Emagin8 UG (haftungsbeschränkt)", email = "support@fadenstack.com" },
 ]
 maintainers = [
-  { name = "Sachith Liyanagama", email = "liyanagama@outlook.de" },
+  { name = "Emagin8 UG (haftungsbeschränkt)", email = "support@fadenstack.com" },
 ]
 readme = "README.md"
 license = "Apache-2.0"

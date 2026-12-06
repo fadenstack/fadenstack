@@ -2,7 +2,7 @@
   "name": "faden-frontend",
   "private": true,
   "license": "Apache-2.0",
-  "author": "Sachith Liyanagama <liyanagama@outlook.de>",
+  "author": "Emagin8 UG (haftungsbeschränkt) <support@fadenstack.com>",
   "type": "module",
   "scripts": {
     "build": "react-router build",

@@ -6,6 +6,9 @@
  *   E2E_BASE_URL=https://<server> E2E_IGNORE_HTTPS_ERRORS=1 E2E_COOKIE=<session> DOCS_SHOTS=1 \
  *     npx playwright test -c playwright.sweep.config.ts e2e/sweep/50-docs-shots.spec.ts
  *
+ * DOCS_PRIVATE_TEXT: a text that must never show in a picture, such as the name of the person
+ * whose account takes them. The chat pictures fail if it shows; without it, that check is skipped.
+ *
  * Looks, never changes the fleet: every dialog opened here is cancelled, and nothing is
  * scaled, deployed, routed or created -- except one chat, made for the chat pictures.
  * Expects what the docs describe: a cluster serving a deployment on two copies, a machine
@@ -17,6 +20,7 @@ import { expect, test, type Page } from "@playwright/test";
 const IMAGES = "../docs/images";
 const DEPLOYMENT = process.env.DOCS_DEPLOYMENT ?? "qwen-chat";
 const MACHINE_WITH_FOUND_VLLM = process.env.DOCS_FOUND_MACHINE ?? "192.0.2.71";
+const PRIVATE_TEXT = process.env.DOCS_PRIVATE_TEXT?.trim();
 const CHAT_PROMPT = "Write a Python function that merges two sorted lists.";
 
 test.skip(process.env.DOCS_SHOTS !== "1", "set DOCS_SHOTS=1 to retake the docs screenshots");
@@ -261,7 +265,7 @@ test.describe("chat", () => {
       await settle(page, 4000); // the title arrives after the answer
     }
     await expect(page.getByText(/def merge/).first()).toBeVisible();
-    await expect(page.getByText(/Sachith/)).toHaveCount(0);
+    if (PRIVATE_TEXT) await expect(page.getByText(PRIVATE_TEXT)).toHaveCount(0);
     // Leave the picker on the cluster's model, so the composer shows it.
     await model.click();
     await page.getByRole("option", { name: new RegExp(DEPLOYMENT, "i") }).first().click();
