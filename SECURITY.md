@@ -94,7 +94,15 @@ gh attestation verify oci://ghcr.io/fadenstack/gateway:<version> --repo fadensta
 The SDKs are signed by the same workflow: check them with
 `--repo fadenstack/<repository> --signer-repo fadenstack/fadenstack`. So is the Nextcloud app, from its first
 release. The Chrome extension, the Office add-ins and the desktop agent are built in private repositories, which
-cannot carry GitHub attestations: the same workflow signs their files with our own cosign key instead.
+cannot carry GitHub attestations: the same workflow signs their files with our own cosign key instead. Releases from
+before 6 December 2026, when the key was made, are not signed. These signatures are not recorded in Sigstore's public
+transparency log, so cosign is told not to look for one. The public key is
+[`keys/agents-cosign.pub`](keys/agents-cosign.pub) (ECDSA P-256; the file's SHA-256 is
+`d8be1d41665115ff7ea5b9b0ec0aafb21265621590676a8eb1712fcd8fd26d8c`):
+
+```bash
+cosign verify-blob --key agents-cosign.pub --bundle <file>.sigstore.json --insecure-ignore-tlog=true <file>
+```
 
 ## Scope
 
