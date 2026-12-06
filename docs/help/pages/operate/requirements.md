@@ -127,12 +127,22 @@ a share of one accelerator, on one, across several, or not at all (see [Models](
 | Who | Reaches | When |
 |---|---|---|
 | Server | Container registries (`ghcr.io`, Docker Hub and the others the images come from) | installing and upgrading |
+| Server | `fadenstack.com`: the signed list of releases | once a day, and `faden` when it runs, to tell administrators about new releases; nothing about the installation is sent (see [How you hear about a new release](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | downloading models |
+| Server | `recipes.vllm.ai`: vLLM's recommended settings for a model | when the model marketplace suggests a model's settings |
 | Server | Remote model providers, remote MCP servers | if the administrator connects any |
+| Server | Error reporting, tracing, or a document converter on another machine | if the administrator sets one up |
 | Server | GitHub | to check its own copy of the agent builds, if it holds one |
 | GPU machines | GitHub (the project's releases) | installing or updating the agent, unless the server holds the agent builds |
 | GPU machines | Hugging Face | only on a cluster set to let its machines download models themselves |
+| GPU machines | `usage-stats.ray.io`: Ray's usage statistics | once an hour while a cluster runs (below) |
 
 Everything else a machine needs, the runtime image and the models, comes from the server. A machine without
 internet access works as long as the server holds the agent builds; see
 [Machines without internet access](machines.md#machines-without-internet-access).
+
+Ray, the component that runs the models on the GPU machines, sends usage statistics to `usage-stats.ray.io` once
+an hour: versions, a session id, the number of machines, CPUs and GPUs, the memory size, the hardware type, and the
+architecture of each running model and how it is deployed. Like any request, each report carries the machine's IP
+address; it holds no prompts, documents, answers, model names or user names. To stop them, block
+`usage-stats.ray.io` for the GPU machines, or run them without internet access.
