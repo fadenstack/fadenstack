@@ -98,7 +98,8 @@ cannot carry GitHub attestations: the same workflow signs their files with our o
 before 6 December 2026, when the key was made, are not signed. These signatures are not recorded in Sigstore's public
 transparency log, so cosign is told not to look for one. The public key is
 [`keys/agents-cosign.pub`](keys/agents-cosign.pub) (ECDSA P-256; the file's SHA-256 is
-`d8be1d41665115ff7ea5b9b0ec0aafb21265621590676a8eb1712fcd8fd26d8c`):
+`d8be1d41665115ff7ea5b9b0ec0aafb21265621590676a8eb1712fcd8fd26d8c`); our security page publishes the same key at
+<https://fadenstack.com/security/#signing-key>:
 
 ```bash
 cosign verify-blob --key agents-cosign.pub --bundle <file>.sigstore.json --insecure-ignore-tlog=true <file>
