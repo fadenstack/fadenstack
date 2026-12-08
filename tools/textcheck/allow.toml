@@ -1,0 +1,54 @@
+# The text check's allow-list for this repository, kept by hand (never overwritten by the generator).
+# Each entry is a hit a person checked against the code, with the reason. See check.py for the fields:
+#
+# [[allow]]
+# rule = "absolute-words"
+# path = "docs/example.md"
+# text = "a part of the line"
+# reason = "What enforces it, with file:line."
+
+# Statements that deny a guarantee, and the writers' guide.
+
+[[allow]]
+rule = "absolute-claims"
+path = "docs/help/pages/administer/policies.md"
+text = "nor a guarantee"
+reason = "A negation: the page says the feature is not a guarantee of GDPR compliance."
+
+[[allow]]
+rule = "certification-claims"
+path = "docs/help/pages-de/administer/policies.md"
+text = "keine Garantie"
+reason = "A negation, the German of the English line: no guarantee of GDPR compliance."
+
+[[allow]]
+rule = "absolute-claims"
+path = "docs/help/STYLE.md"
+text = "guarantees; what leaves the network"
+reason = "The writers' style guide lists the topics a page may cover; it makes no product claim."
+
+# Core's own term for a runtime image that passed core's tests on that machine type; renamed to "tested" in 0.7.3.
+
+[[allow]]
+rule = "certification-claims"
+path = "backend/i18n/en/common.json"
+pattern = '\bcertified\b'
+reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'tested' in 0.7.3."
+
+[[allow]]
+rule = "certification-claims"
+path = "backend/i18n/de/common.json"
+pattern = '\bzertifiziert\b'
+reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'getestet' in 0.7.3."
+
+[[allow]]
+rule = "certification-claims"
+path = "docs/help/pages/operate/*.md"
+pattern = '\bcertified\b'
+reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'tested' in 0.7.3."
+
+[[allow]]
+rule = "certification-claims"
+path = "docs/help/pages-de/operate/*.md"
+pattern = '\bzertifiziert\b'
+reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'getestet' in 0.7.3."

@@ -1,0 +1,33 @@
+name: Text check
+
+# The wording rules in AGENTS.md (tools/textcheck): on a pull request, the files it changes are checked and each
+# hit is shown as an annotation. It never fails the pull request; a release runs the check strictly.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  textcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # Only the base commit, so that the check can list the files this pull request changes.
+      - name: Fetch the base commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
+      - name: Check the changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tools/textcheck/check.py . --since "$BASE_SHA" --format github --warn-only

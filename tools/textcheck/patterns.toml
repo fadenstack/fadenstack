@@ -1,0 +1,185 @@
+# Text check patterns: public patterns, shipped with the scanner into every repository. The maintainers keep them;
+# do not edit them here.
+#
+# Schema (version 1), read with Python's tomllib:
+#   schema      = 1
+#   [sets.NAME] files = [glob, ...]       named file sets; globs are relative to the repository root, `**` recursive
+#   [[rule]]
+#     id        unique, kebab-case
+#     level     "fail"    : fails the check (release builds and, in public repositories, pull requests)
+#               "review"  : listed for a person to check against the code; an accepted hit goes into the
+#                           repository's allow-list with its reason
+#               "release" : fails only when the scanner runs on a release build (--release)
+#     patterns  Python regular expressions (re), matched per line; case-insensitive unless case = true
+#     case      optional, true = case-sensitive
+#     files     optional, names of [sets] the rule applies to (default: "text")
+#     exempt    optional, names of [sets] the rule never applies to (always add "exempt-always")
+#     markdown_outside_code  optional, true = in Markdown, skip fenced code blocks and `code spans`
+#     message   what to do instead, shown with each hit
+#
+# Allow-list entries (per repository, not here): file, line text or rule id, and the reason.
+
+schema = 1
+
+[sets.text]
+files = ["**/*.md", "**/*.txt", "**/*.rtf", "**/*.html", "**/*.njk", "**/*.resx", "**/*.xaml", "**/*.axaml",
+         "**/i18n/**/*.json", "**/_i18n/**/*.json", "**/locales/**/*.json", "**/strings.ts", "**/languages/*.ts",
+         "**/appinfo/info.xml", "**/CHANGELOG*", "**/README*", "**/SECURITY*", "**/*.store.md", "**/CHROMEWEBSTORE*"]
+
+[sets.markdown]
+files = ["**/*.md"]
+
+[sets.user-text]
+# Text that users, buyers or administrators read: the Help, the README and release texts, store listings, UI strings
+# and the website. Developer docs ("ordering is guaranteed") are not product claims.
+files = ["docs/help/**", "README*", "CHANGELOG*", "SECURITY*", "RELEASE*", "**/release-notes/**", "store/**",
+         "**/*.store.md", "CHROMEWEBSTORE*", "**/appinfo/info.xml", "**/i18n/**/*.json", "**/_i18n/**/*.json",
+         "**/locales/**/*.json", "**/Resources/*.resx", "**/strings.ts", "**/languages/*.ts", "src/**/*.njk",
+         "src/_includes/**", "installer/**/*.rtf", "installer/**/*.wxl"]
+
+[sets.links]
+files = ["**/*.md", "**/*.html", "**/*.njk", "**/*.json", "**/*.ts", "**/*.tsx", "**/*.cs", "**/*.py", "**/*.xml"]
+
+[sets.exempt-always]
+# The rules themselves, and third-party or licence texts that must keep their own wording.
+files = ["AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot-instructions.md", ".gemini/**",
+         "**/textcheck/**",
+         "LICENSE*", "**/LICENSE*", "**/*.LICENSE*", "**/*-LICENSE*", "**/LICENCE*", "**/OFL*.txt", "**/OFL*.md",
+         "COPYING*", "**/COPYING*", "NOTICE*", "**/NOTICE*", "THIRD-PARTY-NOTICES*",
+         "**/THIRD-PARTY-NOTICES*", "**/licenses/**", "**/third_party/**", "**/vendor/**", "**/node_modules/**",
+         "**/dist/**", "**/bin/**", "**/obj/**", "**/tests/**", "**/test/**", "**/__tests__/**", "**/*.test.*",
+         "**/*Tests/**", "**/fixtures/**", "**/testdata/**", "**/composer.lock", "**/package-lock.json",
+         "**/yarn.lock", "**/pnpm-lock.yaml", "**/uv.lock", "**/poetry.lock", "**/packages.lock.json"]
+
+[sets.legal-texts]
+# The generated licence and privacy texts and their bundled copies: their liability section rightly names intent and
+# gross negligence ("unbeschränkt" / "without limit"), and they name the Product Liability Act and guarantees.
+files = ["src/_includes/legal/**", "src/_includes/privacy/**", "installer/Licence.rtf",
+         "**/Legal/eula.*.md", "**/legal/**/*.md"]
+
+# ---------------------------------------------------------------- fail ----
+
+[[rule]]
+id = "gift-law-liability"
+level = "fail"
+patterns = ['§\s*§?\s*521\b', '§§\s*521', '\bSection 521\b', '\bSchenkung', 'unentgeltlich und haften daher',
+            'nur für Vorsatz und grobe Fahrlässigkeit', 'haften wir nur für Vorsatz',
+            'only for intent and gross negligence', 'liable only for intent']
+exempt = ["exempt-always"]
+message = "Old gift-law liability wording. State no liability rule outside the licence; link to it instead."
+
+[[rule]]
+id = "disclaimer-wording"
+level = "fail"
+patterns = ['''(provided|supplied|delivered|offered|bereitgestellt|geliefert)\s+["“„']?\s*as[- ]is''',
+            'at your own risk', 'auf eigene Gefahr', 'auf eigenes Risiko', '\bno warrant(y|ies)\b',
+            'keine Gewährleistung', '\bohne Gewähr\b', 'no liability whatsoever', 'keinerlei Haftung']
+exempt = ["exempt-always", "legal-texts"]
+message = "Disclaimer wording belongs only in licence files. Link to the licence."
+
+[[rule]]
+id = "disclaimer-as-is-caps"
+level = "fail"
+case = true
+patterns = ['\bAS[- ]IS\b']
+exempt = ["exempt-always", "legal-texts"]
+message = "\"AS IS\" belongs only in open-source licence files."
+
+[[rule]]
+id = "absolute-claims"
+level = "fail"
+patterns = ['\b100\s?%\s*(sicher|secure|safe|offline|private|privat|compliant|konform|accurate|genau|correct|richtig|reliable|zuverlässig|verfügbar|available|uptime)',
+            '\bgarantiert\b', '\bguaranteed?\b', '\bguarantees\b', 'fehlerfrei', 'error[- ]free',
+            'zero network', 'no network connections? at all', 'keinerlei Netzwerkverbindung',
+            'free forever', 'für immer kostenlos', 'dauerhaft kostenlos',
+            'blocks? all (prompt[- ])?injections?', 'blockiert alle']
+files = ["user-text"]
+exempt = ["exempt-always", "legal-texts"]
+message = "No absolute claim. Say what the software does and where it stops."
+
+[[rule]]
+id = "certification-claims"
+level = "fail"
+patterns = ['DSGVO[- ]konform', 'DSGVO[- ]compliant', 'GDPR[- ]compliant', 'GDPR[- ]konform',
+            'AI[- ]Act[- ](konform|compliant)', 'KI[- ]VO[- ]konform', 'KI-Verordnung[- ]konform',
+            'makes? you (AI Act |GDPR )?compliant', '\bzertifiziert\b', '\bcertified\b', '\brechtssicher',
+            '\bTÜV[- ]?(geprüft|zertifiziert)']
+files = ["user-text"]
+exempt = ["exempt-always", "legal-texts"]
+message = "Certificate-like or compliance claim. Describe what the software does to help, without a compliance promise."
+
+[[rule]]
+id = "old-support-date"
+level = "fail"
+patterns = ['(Dezember|December|Dec\.?)\s+2031', '\b2031-12-08\b', '\b08\.12\.2031\b']
+exempt = ["exempt-always"]
+message = "The support period runs until at least 8 December 2027 (extendable)."
+
+[[rule]]
+id = "english-url-prefix"
+level = "fail"
+patterns = ['fadenstack\.com/en/']
+files = ["links"]
+exempt = ["exempt-always"]
+message = "English pages sit at the root: https://fadenstack.com/…, German under /de/."
+
+[[rule]]
+id = "draft-markers"
+level = "fail"
+case = true
+patterns = ['\bDRAFT\b', '\[VERIFY', '\[INSERT', 'Entwurf zur Prüfung', 'ENTWURF']
+exempt = ["exempt-always"]
+message = "Draft marker in a shipped text. Use the approved version."
+
+[[rule]]
+id = "markdown-placeholder"
+level = "fail"
+markdown_outside_code = true
+patterns = ['<(?!/?(br|b|i|em|strong|code|kbd|sup|sub|span|div|a|img|p|details|summary|small|mark|abbr|u|ul|ol|li|table|tr|td|th|thead|tbody|figure|figcaption|video|source|picture|section|h[1-6])\b)[A-Za-zÄÖÜäöü][\wÄÖÜäöü -]*>']
+files = ["markdown"]
+exempt = ["exempt-always"]
+message = "A <placeholder> outside code is read as an HTML tag and disappears. Write &lt;…&gt; or put it in a code span."
+
+# ------------------------------------------------------------- release ----
+
+[[rule]]
+id = "launch-placeholder"
+level = "release"
+patterns = ['\[\[']
+exempt = ["exempt-always"]
+message = "The launch date is not stamped yet. Stamp the texts at their source and rebuild."
+
+# -------------------------------------------------------------- review ----
+
+[[rule]]
+id = "absolute-words"
+level = "review"
+patterns = ['\balways\b', '\bnever\b', '\bimmer\b', '\bnie\b', '\bniemals\b', 'every time', 'jedes Mal',
+            'in every (tool )?mode', 'in jedem (Tool-)?Modus', 'in any (tool )?mode', 'in keinem (Tool-)?Modus']
+files = ["user-text"]
+exempt = ["exempt-always", "legal-texts"]
+message = "Check against the code in every mode, with the person's own AI and with a server. Where a server, a policy or Bypass can change it, say so."
+
+[[rule]]
+id = "free-claims"
+level = "review"
+patterns = ['\bfree\b', '\bkostenlos', '\bgratis\b', '\bunentgeltlich']
+files = ["user-text"]
+exempt = ["exempt-always", "legal-texts"]
+message = "\"Free\" only where it is true for this product and, on the website, while a download exists."
+
+[[rule]]
+id = "competitor-names"
+level = "review"
+patterns = ['\bCopilot\b', '\bChatGPT\b', '\bGemini\b', '\bClaude\b', '\bOpenAI\b', '\bGrok\b', '\bLe Chat\b']
+files = ["user-text"]
+exempt = ["exempt-always"]
+message = "Naming another vendor's product in marketing text needs the comparison rules. Technical references (endpoints, presets) are fine."
+
+[[rule]]
+id = "percent-and-year"
+level = "review"
+patterns = ['\b100\s?%', '(support|security|Sicherheit|Unterstützung|updates?)[^\n]{0,80}\b2031\b', '\b2031\b[^\n]{0,60}(support|security|Sicherheit|Unterstützung)']
+files = ["user-text"]
+exempt = ["exempt-always"]
+message = "Check that this is not a claim (\"100 %\") or the old support date (2031)."

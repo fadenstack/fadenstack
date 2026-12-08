@@ -137,12 +137,23 @@ Cluster, ob es auf einen Teil eines Beschleunigers passt, auf einen ganzen, vert
 | Wer | Erreicht | Wann |
 |---|---|---|
 | Server | Container-Registries (`ghcr.io`, Docker Hub und die anderen, aus denen die Images stammen) | bei Installation und Upgrade |
+| Server | `fadenstack.com`: die signierten Listen der Releases und der Apps | einmal am Tag, und `faden`, wenn es läuft, höchstens einmal am Tag, um Administratoren über neue Releases zu informieren; über die Installation wird nichts gesendet (siehe [Wie Sie von einem neuen Release erfahren](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | beim Herunterladen von Modellen |
+| Server | `recipes.vllm.ai`: die von vLLM empfohlenen Einstellungen für ein Modell | wenn der Modell-Marktplatz Einstellungen für ein Modell vorschlägt |
 | Server | Externe Modell-Provider, externe MCP-Server | wenn der Administrator welche anbindet |
+| Server | Fehlerberichterstattung, Tracing oder ein Dokumentkonverter auf einer anderen Maschine | wenn der Administrator so etwas einrichtet |
 | Server | GitHub | um seine eigene Kopie der Agent-Builds zu prüfen, falls er eine vorhält |
 | GPU-Maschinen | GitHub (die Releases des Projekts) | beim Installieren oder Aktualisieren des Agenten, sofern der Server die Agent-Builds nicht vorhält |
 | GPU-Maschinen | Hugging Face | nur in einem Cluster, der so eingestellt ist, dass seine Maschinen Modelle selbst herunterladen |
+| GPU-Maschinen | `usage-stats.ray.io`: die Nutzungsstatistik von Ray | einmal pro Stunde, solange ein Cluster läuft (siehe unten) |
 
 Alles andere, was eine Maschine braucht – das Runtime-Image und die Modelle –, kommt vom Server. Eine Maschine
 ohne Internetzugang funktioniert, solange der Server die Agent-Builds vorhält; siehe
 [Maschinen ohne Internetzugang](machines.md#machines-without-internet-access).
+
+Ray, die Komponente, die die Modelle auf den GPU-Maschinen ausführt, sendet einmal pro Stunde eine
+Nutzungsstatistik an `usage-stats.ray.io`: Versionen, eine Sitzungskennung, die Zahl der Maschinen, CPUs und GPUs,
+die Größe des Arbeitsspeichers, den Hardwaretyp sowie die Architektur jedes laufenden Modells und wie es
+bereitgestellt ist. Wie jede Anfrage trägt jede Meldung die IP-Adresse der Maschine; Prompts, Dokumente, Antworten,
+Modellnamen oder Benutzernamen enthält sie nicht. Um sie abzustellen, sperren Sie `usage-stats.ray.io` für die
+GPU-Maschinen oder betreiben Sie diese ohne Internetzugang.

@@ -310,21 +310,22 @@ and every model on the cluster loads again. Plan a window for it.
     whole server taken before the upgrade: a virtual machine snapshot or a disk image.
 
 Every upgrade leaves a backup in `~/fadenstack/backups/<time>/` and names it. To go back to the release before
-this one (0.7.0), restore that backup with that release's `faden`, in two steps. Everything done after the
+this one (0.7.1), restore that backup with that release's `faden`, in two steps. Everything done after the
 backup is lost: chats, usage, approvals given since.
 
-!!! warning "0.7.0 makes pictures without safeguards"
-    0.7.0 has image generation on, without the safeguards the EU AI Act (Article 5) requires from 2 December
-    2026 (see [Image generation is off](../administer/models.md#image-generation-is-off)). The backup brings back
-    the picture models as they ran before the upgrade: after the restore, stop each one on its deployment page at
-    once, and upgrade again as soon as you can.
+!!! warning "Releases before 0.7.1 are withdrawn"
+    Releases before 0.7.1 make pictures without the safeguards the EU AI Act (Article 5) requires from
+    2 December 2026 (see [Image generation is off](../administer/models.md#image-generation-is-off)), and are
+    withdrawn: their gateway and backend images are no longer published. A backup that an upgrade took from one
+    of them can be restored only while that release's images are still on the server. The restore brings back the picture models
+    as they ran: stop each one on its deployment page at once, and upgrade again as soon as you can.
 
 1. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
    `.env` says which):
 
     ```bash
-    pipx install --force fadenstack==0.7.0      # installed with pipx
-    uv tool install --force fadenstack==0.7.0   # installed with uv
+    pipx install --force fadenstack==0.7.1      # installed with pipx
+    uv tool install --force fadenstack==0.7.1   # installed with uv
     faden --version
     ```
 

@@ -7,10 +7,10 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11,<4"
 authors = [
-  { name = "Sachith Liyanagama", email = "liyanagama@outlook.de" },
+  { name = "Emagin8 UG (haftungsbeschränkt)", email = "support@fadenstack.com" },
 ]
 maintainers = [
-  { name = "Sachith Liyanagama", email = "liyanagama@outlook.de" },
+  { name = "Emagin8 UG (haftungsbeschränkt)", email = "support@fadenstack.com" },
 ]
 dependencies = [
   "fastapi>=0.115.6",

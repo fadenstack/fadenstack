@@ -337,22 +337,24 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.0) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` jenes Releases wieder her, in zwei
+diesem (0.7.1) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` jenes Releases wieder her, in zwei
 Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
 
-!!! warning "0.7.0 erzeugt Bilder ohne Schutzmaßnahmen"
-    In 0.7.0 ist die Bilderzeugung eingeschaltet, ohne die Schutzmaßnahmen, die die EU-KI-Verordnung (Artikel 5)
-    ab dem 2. Dezember 2026 verlangt (siehe
-    [Die Bilderzeugung ist ausgeschaltet](../administer/models.md#image-generation-is-off)). Die Sicherung bringt
-    die Bildmodelle zurück, wie sie vor dem Upgrade liefen: Stoppen Sie nach der Wiederherstellung jedes sofort auf
+!!! warning "Releases vor 0.7.1 sind zurückgezogen"
+    Releases vor 0.7.1 erzeugen Bilder ohne die Schutzmaßnahmen, die die EU-KI-Verordnung (Artikel 5) ab dem
+    2. Dezember 2026 verlangt (siehe
+    [Die Bilderzeugung ist ausgeschaltet](../administer/models.md#image-generation-is-off)), und sind
+    zurückgezogen: Ihre Gateway- und Backend-Images werden nicht mehr veröffentlicht. Eine Sicherung, die ein
+    Upgrade von einem dieser Releases angelegt hat, lässt sich nur wiederherstellen, solange die Images jenes Releases noch auf dem Server
+    liegen. Die Wiederherstellung bringt die Bildmodelle zurück, wie sie liefen: Stoppen Sie jedes sofort auf
     seiner Bereitstellungsseite, und führen Sie das Upgrade so bald wie möglich erneut aus.
 
 1. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
    (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie):
 
     ```bash
-    pipx install --force fadenstack==0.7.0      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.0   # mit uv installiert
+    pipx install --force fadenstack==0.7.1      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.1   # mit uv installiert
     faden --version
     ```
 

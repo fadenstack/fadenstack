@@ -136,10 +136,12 @@ jobs:
             org.opencontainers.image.title=${{ inputs.title }}
             org.opencontainers.image.description=${{ inputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
+            org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           annotations: |
             org.opencontainers.image.title=${{ inputs.title }}
             org.opencontainers.image.description=${{ inputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
+            org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           # With the default (auto), every type=match tag would also move `latest`, a
           # release candidate's too; the raw tag below decides instead.
           flavor: |

@@ -46,16 +46,17 @@ Security fixes go into the latest release. Keep your installation current with `
 
 | Version | Security fixes |
 | --- | --- |
-| Fadenstack 0.7.1 (latest) | Yes |
-| Fadenstack 0.7.0 and older | No: upgrade to 0.7.1 first |
-| The Fadenstack SDKs for .NET and TypeScript, 0.3.0 | Yes |
-| The SDKs before 0.3.0 | No: upgrade first |
-| The Fadenstack agents: the Chrome extension, the Office add-ins, the desktop agent and the Nextcloud app | The latest release of each, for five years from that agent's release (the releases of 8 December 2026: until 8 December 2031); report a problem in them as above |
+| Fadenstack 0.7.2 (latest) | Yes |
+| Fadenstack 0.7.1 and older | No: upgrade to 0.7.2 first |
+| The Fadenstack SDKs for .NET and TypeScript, 0.3.1 | Yes |
+| The SDKs before 0.3.1 | No: upgrade first |
+| The Fadenstack agents: the Chrome extension, the Office add-ins, the desktop agent and the Nextcloud app | The latest release of each, until at least 8 December 2027, which we may extend; report a problem in them as above |
 
 ## Checking a release
 
-From 0.7.1, every file of a release and every image the release builds for the server's services (base, backend,
-frontend, gateway, MCP, PII and skills) comes with:
+From 0.7.1, every file of a release (the `faden` command for Linux, macOS and Windows, the wheel and the source
+archive) and every image the release builds for the server's services (base, backend, frontend, gateway, MCP, PII
+and skills) comes with:
 
 - an SBOM in CycloneDX 1.6, made for BSI TR-03183-2 (`<file>.cdx.json` on the GitHub release; for an image,
   `<image>-<digest>.cdx.json`);
@@ -66,6 +67,13 @@ frontend, gateway, MCP, PII and skills) comes with:
 The image of the provenance engine (`ghcr.io/fadenstack/provenance`) is built by the engine's own repository and is
 not covered: it carries only the SBOM and build provenance that Docker BuildKit attaches, unsigned, and has no
 CycloneDX file, OpenVEX or Sigstore signature.
+
+Two more parts are built by their own workflows and are not covered either:
+
+- the machine agent (`faden-agent`), released here as `node-agent-v<version>`: each file comes with an SPDX SBOM
+  and a SHA-256 checksum, unsigned;
+- the runtime images (`ghcr.io/fadenstack/ray-runtime-*`): no SBOM file, OpenVEX, Sigstore signature or GitHub
+  attestation.
 
 To check a file you downloaded, with [cosign](https://docs.sigstore.dev/cosign/) or the GitHub CLI:
 
@@ -83,8 +91,19 @@ And an image:
 gh attestation verify oci://ghcr.io/fadenstack/gateway:<version> --repo fadenstack/fadenstack
 ```
 
-Our other repositories (the SDKs, the agents) are signed by the same workflow: check them with
-`--repo fadenstack/<repository> --signer-repo fadenstack/fadenstack`.
+The SDKs are signed by the same workflow: check them with
+`--repo fadenstack/<repository> --signer-repo fadenstack/fadenstack`. So is the Nextcloud app, from its first
+release. The Chrome extension, the Office add-ins and the desktop agent are built in private repositories, which
+cannot carry GitHub attestations: the same workflow signs their files with our own cosign key instead. Releases from
+before 6 December 2026, when the key was made, are not signed. These signatures are not recorded in Sigstore's public
+transparency log, so cosign is told not to look for one. The public key is
+[`keys/agents-cosign.pub`](keys/agents-cosign.pub) (ECDSA P-256; the file's SHA-256 is
+`d8be1d41665115ff7ea5b9b0ec0aafb21265621590676a8eb1712fcd8fd26d8c`); our security page publishes the same key at
+<https://fadenstack.com/security/#signing-key>:
+
+```bash
+cosign verify-blob --key agents-cosign.pub --bundle <file>.sigstore.json --insecure-ignore-tlog=true <file>
+```
 
 ## Scope
 

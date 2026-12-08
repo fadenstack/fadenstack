@@ -20,7 +20,7 @@ kept by the maintainers outside this repository, as it needs a DGX Spark pair.
 |---|---|
 | `Dockerfile.gb10-vllm` | aarch64 / GB10 (DGX Spark, sm_121) on vLLM's own image (`vllm/vllm-openai`): the GB10 runtime that is published |
 | `Dockerfile.x86_64` | generic x86_64 NVIDIA, Turing (sm_75) through Blackwell (sm_120) |
-| `llm_port_ray_runtime/` | the helper package baked into the image; provides the `llm-port-ray-runtime` CLI the agent drives, and the image app that serves picture models with diffusers (`image.py`) |
+| `llm_port_ray_runtime/` | the helper package baked into the image; provides the `llm-port-ray-runtime` CLI the agent drives, and the image app that serves picture models with diffusers (`image.py`): switched off since 0.7.1, because the gateway and backend refuse every picture request and deployment; removed in 0.7.3 |
 | `setup.py` | packaging for that helper |
 | `fixtures.json`, `test_local_validation.py` | copied into the image; validate imports, dependencies and `LLMConfig` shapes from inside it |
 | `tests/` | not copied: the image app's answers, with a stand-in for Ray Serve (`python -m pytest runtime-image/tests` with FastAPI installed) |
