@@ -72,7 +72,7 @@ GATEWAY_DDL = (
         agent_id varchar(64), device_id varchar(64), conversation_id varchar(128), turn_id varchar(128),
         finish_reason varchar(32), retry_count int DEFAULT 0, skills_used json, rag_context json,
         mcp_tool_call_count int, mcp_tool_loop_iterations int,
-        reasoning_tokens int, cache_write_tokens int, usage_source varchar(16),
+        reasoning_tokens int, cache_write_tokens int, usage_source varchar(16), steps json,
         created_at timestamptz NOT NULL
     )""",
     """
