@@ -1450,20 +1450,54 @@
     "rag_context": "RAG-Kontext",
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
-    "pipeline": {
-      "request_in": "Anfrage eingehend",
-      "rate_limit": "Ratenbegrenzung",
-      "model_resolve": "Modellauflösung",
-      "provider_select": "Anbieterauswahl",
-      "rag_inject": "RAG-Kontext",
-      "skills": "Skills",
-      "pii_egress": "PII-Scan (ausgehend)",
-      "upstream": "Upstream-LLM",
-      "retry": "Wiederholung",
-      "mcp_tools": "MCP-Tool-Schleife",
-      "pii_ingress": "PII-Detokenisierung",
-      "audit": "Audit-Protokoll",
-      "response_out": "Antwort"
+    "trace": {
+      "list_label": "Schritte dieser Anfrage",
+      "empty": "Für diese Anfrage sind keine Schritte erfasst.",
+      "show_skipped": "Übersprungene Schritte zeigen ({{count}})",
+      "note_duration_only": "Umrandete Balken zeigen, wie lange ein Schritt dauerte. Wann er begann, hat das Gateway nicht erfasst.",
+      "kind": {
+        "request": "Anfrage",
+        "admission_limit": "Nutzungsgrenze",
+        "route_model": "Modellsuche",
+        "route_provider": "Provider-Wahl",
+        "knowledge_context": "Wissen im Prompt",
+        "skills": "Skills",
+        "model_call": "Modellaufruf",
+        "tools_loop": "Tool-Aufrufe",
+        "tool_call": "Tool-Aufruf",
+        "response": "Antwort"
+      },
+      "status": {
+        "error": "Fehlgeschlagen",
+        "skipped": "Übersprungen",
+        "running": "Läuft"
+      },
+      "reason": {
+        "no_skill_used": "kein Skill genutzt",
+        "no_tool_called": "kein Tool aufgerufen",
+        "failed": "fehlgeschlagen",
+        "timeout": "Zeitüberschreitung",
+        "refused": "abgelehnt",
+        "error": "Fehler"
+      },
+      "attr": {
+        "stream": "gestreamt",
+        "whole": "ganze Antwort",
+        "ttft": "erstes Token nach {{value}}",
+        "tokens_one": "{{value}} Token",
+        "tokens_other": "{{value}} Token",
+        "retries_one": "{{count}} Wiederholung",
+        "retries_other": "{{count}} Wiederholungen",
+        "calls_one": "{{count}} Aufruf",
+        "calls_other": "{{count}} Aufrufe",
+        "rounds_one": "{{count}} Runde",
+        "rounds_other": "{{count}} Runden",
+        "round": "Runde {{round}}",
+        "chunks_one": "{{count}} Abschnitt",
+        "chunks_other": "{{count}} Abschnitte",
+        "status_code": "HTTP {{code}}",
+        "finish_reason": "Ende: {{reason}}"
+      }
     },
     "pricing_info": "Preise sind Schätzungen zur Kostenverfolgung. Sie haben keinen Einfluss auf die Abrechnung oder Provider-Gebühren.",
     "add_price": "Preis hinzufügen",

@@ -152,7 +152,7 @@ Zeitraum.
 | Reiter | Was er zeigt |
 |---|---|
 | **Übersicht** | **Geschätzte Ausgaben**, **Anfragen gesamt**, **Tokens gesamt**, **Durchschn. Latenz** und **Fehlerrate**, dazu **Kosten im Zeitverlauf**, **Anfrage-Durchsatz**, **Latenz-Perzentile** und **Ausgaben nach Modell**. |
-| **Anfragen** | Jede Anfrage, die neueste zuerst. Filtern Sie nach **Modell** und öffnen Sie eine Anfrage, um ihre Details zu sehen: Tokens, Kosten, Zeiten, die Tools und Skills, die sie genutzt hat, und die Schritte, die sie durchlaufen hat. |
+| **Anfragen** | Jede Anfrage, die neueste zuerst. Filtern Sie nach **Modell** und öffnen Sie eine Anfrage, um ihre Details zu sehen: Tokens, Kosten, Zeiten, die Tools und Skills, die sie genutzt hat, und die Schritte, die sie durchlaufen hat. Der Reiter **Pipeline** listet die Schritte der Anfrage in der Reihenfolge, in der sie liefen. Hat das Gateway erfasst, wie lange ein Schritt dauerte, zeigt ein Balken die Dauer. **Übersprungene Schritte zeigen** fügt die Schritte hinzu, die nicht liefen, etwa Skills, wenn keiner genutzt wurde. Die Konsole merkt sich diese Wahl für Sie. |
 | **Preise** | Die Preise, mit denen die Schätzungen rechnen (siehe [Preise festlegen](#set-prices)). |
 
 **CSV exportieren** lädt die Anfragen des Zeitraums (bis zu 5.000 Zeilen) für eine Tabellenkalkulation herunter.

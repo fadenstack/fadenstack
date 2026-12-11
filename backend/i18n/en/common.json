@@ -1445,20 +1445,54 @@
     "rag_context": "RAG Context",
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
-    "pipeline": {
-      "request_in": "Request In",
-      "rate_limit": "Rate Limit",
-      "model_resolve": "Model Resolve",
-      "provider_select": "Provider Select",
-      "rag_inject": "RAG Context",
-      "skills": "Skills",
-      "pii_egress": "PII Scan (out)",
-      "upstream": "Upstream LLM",
-      "retry": "Retry",
-      "mcp_tools": "MCP Tool Loop",
-      "pii_ingress": "PII Detokenize",
-      "audit": "Audit Log",
-      "response_out": "Response"
+    "trace": {
+      "list_label": "Steps of this request",
+      "empty": "No steps recorded for this request.",
+      "show_skipped": "Show skipped steps ({{count}})",
+      "note_duration_only": "Outlined bars show how long a step took. The gateway did not record when it started.",
+      "kind": {
+        "request": "Request",
+        "admission_limit": "Usage limit",
+        "route_model": "Model lookup",
+        "route_provider": "Provider choice",
+        "knowledge_context": "Knowledge in the prompt",
+        "skills": "Skills",
+        "model_call": "Model call",
+        "tools_loop": "Tool calls",
+        "tool_call": "Tool call",
+        "response": "Response"
+      },
+      "status": {
+        "error": "Failed",
+        "skipped": "Skipped",
+        "running": "Running"
+      },
+      "reason": {
+        "no_skill_used": "no skill used",
+        "no_tool_called": "no tool called",
+        "failed": "failed",
+        "timeout": "timed out",
+        "refused": "refused",
+        "error": "error"
+      },
+      "attr": {
+        "stream": "streamed",
+        "whole": "whole answer",
+        "ttft": "first token after {{value}}",
+        "tokens_one": "{{value}} token",
+        "tokens_other": "{{value}} tokens",
+        "retries_one": "{{count}} retry",
+        "retries_other": "{{count}} retries",
+        "calls_one": "{{count}} call",
+        "calls_other": "{{count}} calls",
+        "rounds_one": "{{count}} round",
+        "rounds_other": "{{count}} rounds",
+        "round": "round {{round}}",
+        "chunks_one": "{{count}} passage",
+        "chunks_other": "{{count}} passages",
+        "status_code": "HTTP {{code}}",
+        "finish_reason": "finish: {{reason}}"
+      }
     },
     "pricing_info": "Prices are estimates used for cost tracking. They do not affect billing or provider charges.",
     "add_price": "Add Price",

@@ -24,7 +24,7 @@ import {
   type RequestLog,
   type ToolCallLog,
 } from "~/api/observability";
-import PipelineGraph from "~/components/PipelineGraph";
+import RequestTrace from "~/components/trace/RequestTrace";
 
 const DRAWER_WIDTH = 420;
 
@@ -303,10 +303,7 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
                   <CircularProgress size={24} />
                 </Box>
               ) : (
-                <PipelineGraph
-                  request={request}
-                  toolCalls={toolCalls.length > 0 ? toolCalls : undefined}
-                />
+                <RequestTrace request={request} toolCalls={toolCalls} />
               )}
             </Box>
           )}

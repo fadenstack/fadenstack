@@ -1450,20 +1450,54 @@
     "rag_context": "Contexto RAG",
     "tab_details": "Detalles",
     "tab_pipeline": "Pipeline",
-    "pipeline": {
-      "request_in": "Solicitud entrante",
-      "rate_limit": "Limite de tasa",
-      "model_resolve": "Resolucion del modelo",
-      "provider_select": "Seleccion de proveedor",
-      "rag_inject": "Contexto RAG",
-      "skills": "Skills",
-      "pii_egress": "Escaneo PII (salida)",
-      "upstream": "LLM ascendente",
-      "retry": "Reintento",
-      "mcp_tools": "Bucle de herramientas MCP",
-      "pii_ingress": "Detokenizacion PII",
-      "audit": "Registro de auditoria",
-      "response_out": "Respuesta"
+    "trace": {
+      "list_label": "Pasos de esta solicitud",
+      "empty": "No hay pasos registrados para esta solicitud.",
+      "show_skipped": "Mostrar pasos omitidos ({{count}})",
+      "note_duration_only": "Las barras con contorno muestran cuánto duró un paso. El gateway no registró cuándo empezó.",
+      "kind": {
+        "request": "Solicitud",
+        "admission_limit": "Límite de uso",
+        "route_model": "Búsqueda del modelo",
+        "route_provider": "Elección del proveedor",
+        "knowledge_context": "Conocimiento en el prompt",
+        "skills": "Skills",
+        "model_call": "Llamada al modelo",
+        "tools_loop": "Llamadas a herramientas",
+        "tool_call": "Llamada a herramienta",
+        "response": "Respuesta"
+      },
+      "status": {
+        "error": "Falló",
+        "skipped": "Omitido",
+        "running": "En curso"
+      },
+      "reason": {
+        "no_skill_used": "ningún skill usado",
+        "no_tool_called": "ninguna herramienta llamada",
+        "failed": "falló",
+        "timeout": "tiempo agotado",
+        "refused": "rechazado",
+        "error": "error"
+      },
+      "attr": {
+        "stream": "en streaming",
+        "whole": "respuesta completa",
+        "ttft": "primer token tras {{value}}",
+        "tokens_one": "{{value}} token",
+        "tokens_other": "{{value}} tokens",
+        "retries_one": "{{count}} reintento",
+        "retries_other": "{{count}} reintentos",
+        "calls_one": "{{count}} llamada",
+        "calls_other": "{{count}} llamadas",
+        "rounds_one": "{{count}} ronda",
+        "rounds_other": "{{count}} rondas",
+        "round": "ronda {{round}}",
+        "chunks_one": "{{count}} fragmento",
+        "chunks_other": "{{count}} fragmentos",
+        "status_code": "HTTP {{code}}",
+        "finish_reason": "fin: {{reason}}"
+      }
     },
     "pricing_info": "Los precios son estimaciones para el seguimiento de costos. No afectan la facturación ni los cargos del proveedor.",
     "add_price": "Agregar Precio",

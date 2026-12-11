@@ -1445,20 +1445,54 @@
     "rag_context": "Contexte RAG",
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
-    "pipeline": {
-      "request_in": "Requete entrante",
-      "rate_limit": "Limite de debit",
-      "model_resolve": "Resolution du modele",
-      "provider_select": "Selection du fournisseur",
-      "rag_inject": "Contexte RAG",
-      "skills": "Skills",
-      "pii_egress": "Scan PII (sortie)",
-      "upstream": "LLM en amont",
-      "retry": "Tentative",
-      "mcp_tools": "Boucle d'outils MCP",
-      "pii_ingress": "Detokenisation PII",
-      "audit": "Journal d'audit",
-      "response_out": "Reponse"
+    "trace": {
+      "list_label": "Étapes de cette requête",
+      "empty": "Aucune étape enregistrée pour cette requête.",
+      "show_skipped": "Afficher les étapes ignorées ({{count}})",
+      "note_duration_only": "Les barres en contour indiquent la durée d'une étape. La passerelle n'a pas enregistré son début.",
+      "kind": {
+        "request": "Requête",
+        "admission_limit": "Limite d'utilisation",
+        "route_model": "Recherche du modèle",
+        "route_provider": "Choix du fournisseur",
+        "knowledge_context": "Connaissances dans le prompt",
+        "skills": "Skills",
+        "model_call": "Appel du modèle",
+        "tools_loop": "Appels d'outils",
+        "tool_call": "Appel d'outil",
+        "response": "Réponse"
+      },
+      "status": {
+        "error": "Échec",
+        "skipped": "Ignorée",
+        "running": "En cours"
+      },
+      "reason": {
+        "no_skill_used": "aucun skill utilisé",
+        "no_tool_called": "aucun outil appelé",
+        "failed": "échec",
+        "timeout": "délai dépassé",
+        "refused": "refusé",
+        "error": "erreur"
+      },
+      "attr": {
+        "stream": "en flux",
+        "whole": "réponse complète",
+        "ttft": "premier token après {{value}}",
+        "tokens_one": "{{value}} token",
+        "tokens_other": "{{value}} tokens",
+        "retries_one": "{{count}} nouvelle tentative",
+        "retries_other": "{{count}} nouvelles tentatives",
+        "calls_one": "{{count}} appel",
+        "calls_other": "{{count}} appels",
+        "rounds_one": "{{count}} tour",
+        "rounds_other": "{{count}} tours",
+        "round": "tour {{round}}",
+        "chunks_one": "{{count}} passage",
+        "chunks_other": "{{count}} passages",
+        "status_code": "HTTP {{code}}",
+        "finish_reason": "fin : {{reason}}"
+      }
     },
     "pricing_info": "Les prix sont des estimations pour le suivi des coûts. Ils n'affectent pas la facturation ou les frais du fournisseur.",
     "add_price": "Ajouter un prix",

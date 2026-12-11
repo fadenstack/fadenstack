@@ -143,7 +143,7 @@ Open **Observability → Cost Dashboard** (the page is titled **Cost Observabili
 | Tab | What it shows |
 |---|---|
 | **Overview** | **Estimated Spend**, **Total Requests**, **Total Tokens**, **Avg Latency** and **Error Rate**, with **Cost Over Time**, **Request Throughput**, **Latency Percentiles** and **Spend by Model**. |
-| **Requests** | Every request, newest first. Filter by **Model**, and open one for its details: tokens, cost, timing, the tools and skills it used, and the steps it went through. |
+| **Requests** | Every request, newest first. Filter by **Model**, and open one for its details: tokens, cost, timing, the tools and skills it used, and the steps it went through. The **Pipeline** tab lists the request's steps in the order they ran. Where the gateway recorded how long a step took, a bar shows it. **Show skipped steps** adds the steps that did not run, such as skills when none was used. The console remembers this choice for you. |
 | **Pricing** | The prices the estimates use (see [Set prices](#set-prices)). |
 
 **Export CSV** downloads the requests of the range (up to 5,000 rows) for a spreadsheet.

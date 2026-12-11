@@ -34,7 +34,7 @@ import Typography from "@mui/material/Typography";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 
-import PipelineGraph from "~/components/PipelineGraph";
+import RequestTrace from "~/components/trace/RequestTrace";
 
 function statusColor(code: number) {
   if (code >= 200 && code < 300) return "success" as const;
@@ -382,10 +382,7 @@ function RequestRow({
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <PipelineGraph
-                      request={row}
-                      toolCalls={toolCalls ?? undefined}
-                    />
+                    <RequestTrace request={row} toolCalls={toolCalls} />
                   )}
                 </Box>
               )}

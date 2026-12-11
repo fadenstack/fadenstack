@@ -1450,20 +1450,54 @@
     "rag_context": "RAG上下文",
     "tab_details": "详细信息",
     "tab_pipeline": "管道",
-    "pipeline": {
-      "request_in": "请求进入",
-      "rate_limit": "速率限制",
-      "model_resolve": "模型解析",
-      "provider_select": "提供者选择",
-      "rag_inject": "RAG上下文",
-      "skills": "技能",
-      "pii_egress": "PII扫描(出)",
-      "upstream": "上游LLM",
-      "retry": "重试",
-      "mcp_tools": "MCP工具循环",
-      "pii_ingress": "PII反令牌化",
-      "audit": "审计日志",
-      "response_out": "响应"
+    "trace": {
+      "list_label": "此请求的步骤",
+      "empty": "此请求没有记录步骤。",
+      "show_skipped": "显示已跳过的步骤（{{count}}）",
+      "note_duration_only": "空心条表示步骤耗时。网关未记录其开始时间。",
+      "kind": {
+        "request": "请求",
+        "admission_limit": "用量限制",
+        "route_model": "模型查找",
+        "route_provider": "提供商选择",
+        "knowledge_context": "提示中的知识",
+        "skills": "技能",
+        "model_call": "模型调用",
+        "tools_loop": "工具调用",
+        "tool_call": "工具调用",
+        "response": "响应"
+      },
+      "status": {
+        "error": "失败",
+        "skipped": "已跳过",
+        "running": "运行中"
+      },
+      "reason": {
+        "no_skill_used": "未使用技能",
+        "no_tool_called": "未调用工具",
+        "failed": "失败",
+        "timeout": "超时",
+        "refused": "已拒绝",
+        "error": "错误"
+      },
+      "attr": {
+        "stream": "流式",
+        "whole": "完整回答",
+        "ttft": "首个 token 用时 {{value}}",
+        "tokens_one": "{{value}} 个 token",
+        "tokens_other": "{{value}} 个 token",
+        "retries_one": "重试 {{count}} 次",
+        "retries_other": "重试 {{count}} 次",
+        "calls_one": "{{count}} 次调用",
+        "calls_other": "{{count}} 次调用",
+        "rounds_one": "{{count}} 轮",
+        "rounds_other": "{{count}} 轮",
+        "round": "第 {{round}} 轮",
+        "chunks_one": "{{count}} 个片段",
+        "chunks_other": "{{count}} 个片段",
+        "status_code": "HTTP {{code}}",
+        "finish_reason": "结束：{{reason}}"
+      }
     },
     "pricing_info": "价格是用于成本跟踪的估算值。不影响计费或提供商收费。",
     "add_price": "添加价格",
