@@ -21,7 +21,12 @@ from starlette.websockets import WebSocketDisconnect
 
 from faden_backend.db.models.users import User
 from faden_backend.settings import settings
-from faden_backend.web.api.console_sign_in import SignInRefusedError, verify_sign_in
+from faden_backend.web.api.console_sign_in import (
+    MAX_UNCHECKED,
+    UNCHECKED_ERRORS,
+    SignInRefusedError,
+    verify_sign_in,
+)
 from faden_backend.web.api.rbac import require_permission
 from faden_backend.web.origin import origin_is_this_site
 
@@ -86,21 +91,35 @@ async def _ws_authenticate(websocket: WebSocket) -> User | None:
 async def _ws_recheck(websocket: WebSocket, token: str | None, upstream: Any) -> None:
     """While the tail is open, check the caller every ``RECHECK_SEC``; close both sockets when it fails.
 
-    A database that cannot be reached says nothing about the caller, so that round is skipped.
+    A database that cannot be reached (``UNCHECKED_ERRORS``) says nothing about the caller, so one such round
+    in a row is skipped. ``MAX_UNCHECKED`` in a row close with 1011, and so does any other error: a check
+    that could not run is no yes (ASVS 5.0 V16.5.3).
     """
+    unchecked = 0
     while True:
         await asyncio.sleep(RECHECK_SEC)
         try:
             await _ws_verify(websocket, token)
         except _WsRefusedError as exc:
-            log.info("logs.tail closed: %s", exc.reason)
-            with contextlib.suppress(Exception):
-                await websocket.close(code=exc.code, reason=exc.reason)
-            with contextlib.suppress(Exception):
-                await upstream.close()
-            return
+            code, reason = exc.code, exc.reason
+        except UNCHECKED_ERRORS:
+            log.warning("logs.tail recheck could not reach the database", exc_info=True)
+            unchecked += 1
+            if unchecked < MAX_UNCHECKED:
+                continue
+            code, reason = 1011, "Sign-in could not be checked."
         except Exception:
             log.warning("logs.tail recheck failed", exc_info=True)
+            code, reason = 1011, "Sign-in could not be checked."
+        else:
+            unchecked = 0
+            continue
+        log.info("logs.tail closed: %s", reason)
+        with contextlib.suppress(Exception):
+            await websocket.close(code=code, reason=reason)
+        with contextlib.suppress(Exception):
+            await upstream.close()
+        return
 
 
 _rate_buckets: dict[str, int] = defaultdict(int)
