@@ -69,6 +69,7 @@ dependencies = [
   "pygments >=2.20.0",  # >=2.20.0: clears PYSEC-2026-2987
   "python-dotenv >=1.2.2",  # >=1.2.2: clears PYSEC-2026-2270
   "certifi>=2026.10.19",  # >=2026.10.19: GHSA-6q48-6c7w-9gw2 (emSign roots with compromised intermediate keys)
+  "redis >=8.1.0,<9",  # MIT; the live trace's channel to the gateway (gateway/services/gateway/trace_live.py)
 ]
 
 [dependency-groups]
@@ -82,6 +83,7 @@ dev = [
   "pytest-env >=1.2.0,<2",
   "httpx >=0.28.1,<1",
   "taskiq[reload] >=0.12.0,<1",
+  "fakeredis >=2.23.3,<3",
 ]
 
 

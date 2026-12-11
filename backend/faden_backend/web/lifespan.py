@@ -50,7 +50,8 @@ from faden_backend.services.system_settings.runtime_mapping import (
     register_runtime_secret_key,
     register_runtime_value_key,
 )
-from faden_backend.services.tls import build_asyncpg_ssl
+from faden_backend.services.observability.live import LiveTraces
+from faden_backend.services.tls import build_asyncpg_ssl, build_redis_ssl_kwargs
 from faden_backend.settings import settings
 from faden_backend.tkq import broker
 from faden_backend.services.tls import default_httpx_verify
@@ -920,6 +921,16 @@ async def _recover_orphaned_downloads(app: FastAPI) -> None:
 
 
 @asynccontextmanager
+def _live_traces() -> LiveTraces:
+    """The live trace's Redis connection (it connects on first use); without a Redis host, none."""
+    if not settings.redis_enabled:
+        return LiveTraces(None)
+    from redis.asyncio import Redis  # noqa: PLC0415
+
+    ssl_kwargs = build_redis_ssl_kwargs(settings.redis_ssl, settings.redis_ssl_ca_bundle)
+    return LiveTraces(Redis.from_url(str(settings.redis_url), **ssl_kwargs))
+
+
 async def lifespan_setup(
     app: FastAPI,
 ) -> AsyncGenerator[None]:  # pragma: no cover
@@ -990,6 +1001,7 @@ async def lifespan_setup(
     init_rabbit(app)
     setup_prometheus(app)
     app.state.docker = DockerService()
+    app.state.live_traces = _live_traces()
     app.state.http_client = httpx.AsyncClient(
         verify=default_httpx_verify(),
         timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0),
@@ -1079,6 +1091,8 @@ async def lifespan_setup(
         await _assign_dev_admin_role(app)
 
     yield
+
+    await app.state.live_traces.close()
 
     # ── EE teardown ──────────────────────────────────────────
     if _EE_AVAILABLE and getattr(app.state, "license", None) is not None:

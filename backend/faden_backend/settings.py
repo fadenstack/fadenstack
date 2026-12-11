@@ -139,6 +139,16 @@ class Settings(BaseSettings):
     rabbit_ssl: bool = False
     rabbit_ssl_ca_bundle: str | None = None
 
+    # Redis: where the gateway publishes the steps of a request the console watches live
+    # (gateway services/gateway/trace_live.py). No host: the live trace is not available.
+    redis_host: str = ""
+    redis_port: int = 6379
+    redis_user: str | None = None
+    redis_pass: str | None = None
+    redis_base: int | None = None
+    redis_ssl: bool = False
+    redis_ssl_ca_bundle: str | None = None
+
     rabbit_pool_size: int = 2
     rabbit_channel_pool_size: int = 10
 
@@ -535,6 +545,23 @@ class Settings(BaseSettings):
             # A bare name ("faden") used to crash start-up: yarl refuses a
             # path without one next to a host.
             path="/" + self.rabbit_vhost.lstrip("/"),
+        )
+
+    @property
+    def redis_enabled(self) -> bool:
+        """Whether a Redis host is set: without one, no live trace."""
+        return bool(self.redis_host)
+
+    @property
+    def redis_url(self) -> URL:
+        """The Redis URL, as the gateway builds it (``rediss`` with TLS)."""
+        return URL.build(
+            scheme="rediss" if self.redis_ssl else "redis",
+            host=self.redis_host,
+            port=self.redis_port,
+            user=self.redis_user,
+            password=self.redis_pass,
+            path=f"/{self.redis_base}" if self.redis_base is not None else "",
         )
 
     @property

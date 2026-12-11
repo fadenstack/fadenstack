@@ -10,17 +10,21 @@ No answer here names the person who made a request, and requests cannot be filte
 
 from __future__ import annotations
 
+import json
 import logging
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.users import User
+from faden_backend.services.observability.live import TRACE_ID, LiveTraces
 from faden_backend.services.observability.pricing_service import PricingCRUDService
 from faden_backend.services.observability.service import ObservabilityService
 from faden_backend.services.usage import config as usage_config
@@ -36,7 +40,9 @@ from faden_backend.web.api.admin.observability.schema import (
     TimeseriesBucketDTO,
     ToolCallLogDTO,
 )
+from faden_backend.web.api.console_sign_in import SignInRefusedError, verify_sign_in
 from faden_backend.web.api.rbac import require_permission
+from faden_backend.web.origin import origin_is_this_site
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +223,86 @@ async def get_request_by_trace(
     if data is None:
         raise HTTPException(status_code=404, detail="Request not found for trace_id")
     return RequestLogDTO(**data)
+
+
+# ── A running request's steps, live ───────────────────────────
+
+
+@router.get("/live/{trace_id}", name="observability_live_trace")
+async def live_trace(
+    trace_id: str,
+    request: Request,
+    user: Annotated[User, Depends(require_permission("chat.debug", "read"))],
+    db: AsyncSession = Depends(get_db_session),
+) -> StreamingResponse:
+    """The steps of a request while it runs, as server-sent events, for the chat's debug panel.
+
+    The caller sees their own requests; with ``observability:read`` (the Requests tab's permission), anyone's.
+    Someone else's request ends as ``not_running``, as one that runs nowhere does: the answer does not say
+    which (ASVS 5.0 V8.2.2). Another site's page is refused by its ``Origin``. The caller is checked again
+    every minute, as the log tail is (ASVS 5.0 V7.4.1). Without Redis the live trace is not available (503).
+    """
+    if not TRACE_ID.fullmatch(trace_id):
+        raise HTTPException(status_code=404, detail="Unknown trace")
+    origin = request.headers.get("origin")
+    if origin is not None and not origin_is_this_site(origin, request.headers):
+        raise HTTPException(status_code=403, detail="Origin not allowed")
+    live: LiveTraces | None = getattr(request.app.state, "live_traces", None)
+    if live is None or not live.enabled:
+        raise HTTPException(status_code=503, detail="live_unavailable")
+    see_all = user.is_superuser or await RbacDAO(db).has_permission(user.id, "observability", "read")
+    person = str(user.id)
+    token = request.cookies.get("fapiauth")
+
+    def may_see(event: dict[str, Any]) -> bool:
+        return see_all or str(event.get("user_id")) == person
+
+    async def still_allowed() -> bool:
+        return await _may_still_watch(request.app.state.db_session_factory, token, user.id)
+
+    async def events() -> AsyncGenerator[bytes, None]:
+        # Counted here, not before the response: a stream that never starts must not hold a place.
+        if not live.admit(person):
+            yield b"event: busy\ndata: {}\n\n"
+            return
+        try:
+            async for kind, data in live.follow(trace_id, may_see=may_see, still_allowed=still_allowed):
+                if kind == "ping":
+                    yield b": ping\n\n"
+                else:
+                    yield f"event: {kind}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
+        finally:
+            live.release(person)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _may_still_watch(factory: Any, token: str | None, user_id: uuid.UUID) -> bool:
+    """Whether the caller of an open live trace may still watch, by the log tail's rules.
+
+    A database that cannot be reached says nothing about the caller, so that round counts as passed, as in
+    the log tail (``logs/views.py``, ``_ws_recheck``).
+    """
+    try:
+        if token:
+            # The cookie must still be the caller's: a request signed in by a token can carry someone else's.
+            return (await verify_sign_in(factory, token, ("chat.debug", "read"))).id == user_id
+        # Signed in without the console cookie: the person and the permission, as the route checked them.
+        async with factory() as session:
+            person = await session.get(User, user_id)
+            if person is None or not person.is_active:
+                return False
+            rbac = RbacDAO(session)
+            return person.is_superuser or await rbac.has_permission(person.id, "chat.debug", "read")
+    except SignInRefusedError:
+        return False
+    except Exception:
+        logger.warning("A live trace's recheck failed", exc_info=True)
+        return True
 
 
 # ── Tool call logs ─────────────────────────────────────────────
