@@ -159,8 +159,15 @@ built-in `admin` role has. The button under the streaming reply opens **Request 
 step shows when the gateway records it, and the bar of a running step grows. When the request ends, the panel shows
 what the gateway stored.
 
-You see your own requests this way, and anyone's with `observability:read`. The view stops within about a minute when
-your sign-in ends or you lose the permission. It pauses while its browser tab is hidden.
+You see your own requests this way, and anyone's with `observability:read`. The console checks your sign-in and the
+permission again every minute. The view stops within about a minute when your sign-in ends or you lose the permission.
+It also stops when the check fails for another reason, or cannot reach the database twice in a row. While the database
+is down, someone who lost access can keep watching for up to about two minutes. A stopped view does not reconnect by
+itself. You can open it again with the button under the reply, as long as the reply still streams. The view pauses while
+its browser tab is hidden.
+
+Each person can have up to 3 live views open at once, and each process of the console's API up to 50. Beyond that, the
+panel says that too many live views are open. Close one, then try again.
 
 The gateway sends a request's steps only while someone watches them. They pass through Redis with the tenant and user
 IDs, which the console checks and does not show. Redis does not keep them. Without Redis, the panel says the live view

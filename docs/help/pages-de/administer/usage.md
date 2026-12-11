@@ -168,9 +168,16 @@ Während eine Antwort im Chat gestreamt wird, können Sie ihre Schritte verfolge
 **Anfrage-Debug** mit den Schritten der Anfrage. Jeder Schritt erscheint, sobald das Gateway ihn erfasst, und der
 Balken eines laufenden Schritts wächst. Wenn die Anfrage endet, zeigt der Bereich, was das Gateway gespeichert hat.
 
-Sie sehen so Ihre eigenen Anfragen, mit `observability:read` die aller Personen. Die Ansicht endet innerhalb von etwa
-einer Minute, wenn Ihre Anmeldung endet oder Sie die Berechtigung verlieren. Solange ihr Browser-Tab verborgen ist,
-pausiert sie.
+Sie sehen so Ihre eigenen Anfragen, mit `observability:read` die aller Personen. Die Konsole prüft Ihre Anmeldung und
+die Berechtigung jede Minute erneut. Die Ansicht endet innerhalb von etwa einer Minute, wenn Ihre Anmeldung endet oder
+Sie die Berechtigung verlieren. Sie endet auch, wenn die Prüfung aus einem anderen Grund fehlschlägt oder die Datenbank
+zweimal hintereinander nicht erreicht. Ist die Datenbank nicht erreichbar, kann jemand, dem der Zugriff entzogen wurde,
+noch bis zu etwa zwei Minuten zusehen. Eine beendete Ansicht verbindet sich nicht von selbst neu. Sie können sie mit der
+Schaltfläche unter der Antwort erneut öffnen, solange die Antwort noch gestreamt wird. Während ihr Browser-Tab verborgen
+ist, pausiert die Ansicht.
+
+Jede Person kann bis zu 3 Live-Ansichten gleichzeitig offen haben, jeder Prozess der Konsolen-API bis zu 50. Darüber
+hinaus meldet der Bereich, dass zu viele Live-Ansichten offen sind. Schließen Sie eine und versuchen Sie es erneut.
 
 Das Gateway sendet die Schritte einer Anfrage nur, solange jemand sie verfolgt. Sie laufen mit den IDs von Mandant und
 Benutzer über Redis; die Konsole prüft diese IDs und zeigt sie nicht an. Redis speichert die Schritte nicht. Ohne
