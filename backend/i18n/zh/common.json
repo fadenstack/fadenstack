@@ -1450,6 +1450,7 @@
     "rag_context": "RAG上下文",
     "tab_details": "详细信息",
     "tab_pipeline": "管道",
+    "request_details": "请求详情",
     "trace": {
       "list_label": "此请求的步骤",
       "empty": "此请求没有记录步骤。",

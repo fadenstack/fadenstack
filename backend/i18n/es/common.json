@@ -1450,6 +1450,7 @@
     "rag_context": "Contexto RAG",
     "tab_details": "Detalles",
     "tab_pipeline": "Pipeline",
+    "request_details": "Detalles de la solicitud",
     "trace": {
       "list_label": "Pasos de esta solicitud",
       "empty": "No hay pasos registrados para esta solicitud.",

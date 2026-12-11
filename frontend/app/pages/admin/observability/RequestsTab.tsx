@@ -220,7 +220,11 @@ function RequestRow({
     <>
       <TableRow hover sx={{ cursor: "pointer" }} onClick={onToggle}>
         <TableCell sx={{ width: 32, p: 0.5 }}>
-          <IconButton size="small">
+          <IconButton
+            size="small"
+            aria-label={t("observability.request_details")}
+            aria-expanded={expanded}
+          >
             {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           </IconButton>
         </TableCell>

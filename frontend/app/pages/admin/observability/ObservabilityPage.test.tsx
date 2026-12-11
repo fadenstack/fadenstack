@@ -149,4 +149,16 @@ describe("Observability requests", () => {
       model_alias: undefined,
     });
   });
+
+  it("names each row's expand button and says whether the row is open", async () => {
+    // WCAG 2.2 SC 4.1.2: a screen reader heard an unnamed button in every row.
+    obs.requests.mockResolvedValue({ items: [request()], total: 1, page: 1, limit: 50 });
+    view();
+    await userEvent.click(await screen.findByRole("tab", { name: "Requests" }));
+
+    const button = await screen.findByRole("button", { name: "Request details" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+  });
 });

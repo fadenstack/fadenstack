@@ -1445,6 +1445,7 @@
     "rag_context": "RAG Context",
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
+    "request_details": "Request details",
     "trace": {
       "list_label": "Steps of this request",
       "empty": "No steps recorded for this request.",

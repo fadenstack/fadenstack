@@ -1445,6 +1445,7 @@
     "rag_context": "Contexte RAG",
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
+    "request_details": "Détails de la requête",
     "trace": {
       "list_label": "Étapes de cette requête",
       "empty": "Aucune étape enregistrée pour cette requête.",
