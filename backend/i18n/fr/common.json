@@ -1451,6 +1451,7 @@
       "empty": "Aucune étape enregistrée pour cette requête.",
       "show_skipped": "Afficher les étapes ignorées ({{count}})",
       "note_duration_only": "Les barres en contour indiquent la durée d'une étape. La passerelle n'a pas enregistré son début.",
+      "during_stream": "vérifiée pendant la diffusion de la réponse",
       "kind": {
         "request": "Requête",
         "admission_limit": "Limite d'utilisation",

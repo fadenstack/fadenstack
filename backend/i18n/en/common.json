@@ -1451,6 +1451,7 @@
       "empty": "No steps recorded for this request.",
       "show_skipped": "Show skipped steps ({{count}})",
       "note_duration_only": "Outlined bars show how long a step took. The gateway did not record when it started.",
+      "during_stream": "checked while the answer streamed",
       "kind": {
         "request": "Request",
         "admission_limit": "Usage limit",

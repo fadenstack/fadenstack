@@ -1456,6 +1456,7 @@
       "empty": "No hay pasos registrados para esta solicitud.",
       "show_skipped": "Mostrar pasos omitidos ({{count}})",
       "note_duration_only": "Las barras con contorno muestran cuánto duró un paso. El gateway no registró cuándo empezó.",
+      "during_stream": "comprobada mientras se transmitía la respuesta",
       "kind": {
         "request": "Solicitud",
         "admission_limit": "Límite de uso",

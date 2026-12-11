@@ -1456,6 +1456,7 @@
       "empty": "此请求没有记录步骤。",
       "show_skipped": "显示已跳过的步骤（{{count}}）",
       "note_duration_only": "空心条表示步骤耗时。网关未记录其开始时间。",
+      "during_stream": "在回答流式传输时检查",
       "kind": {
         "request": "请求",
         "admission_limit": "用量限制",

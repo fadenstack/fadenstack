@@ -1456,6 +1456,7 @@
       "empty": "Für diese Anfrage sind keine Schritte erfasst.",
       "show_skipped": "Übersprungene Schritte zeigen ({{count}})",
       "note_duration_only": "Umrandete Balken zeigen, wie lange ein Schritt dauerte. Wann er begann, hat das Gateway nicht erfasst.",
+      "during_stream": "geprüft, während die Antwort gestreamt wurde",
       "kind": {
         "request": "Anfrage",
         "admission_limit": "Nutzungsgrenze",

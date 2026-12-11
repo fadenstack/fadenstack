@@ -91,6 +91,37 @@ describe("TraceTimeline", () => {
   });
 });
 
+describe("TraceTimeline, a streamed answer's check", () => {
+  beforeEach(() => {
+    resetTraceShowSkippedCache();
+    prefs.get.mockReset().mockResolvedValue({ preferences: {} });
+  });
+
+  it("says the check ran during the stream when it has no time of its own", () => {
+    render(
+      <TraceTimeline
+        steps={[
+          { id: "request", kind: "request", status: "ok", started_ms: 0, duration_ms: 900, attrs: { stream: true } },
+          { id: "guard", kind: "guard.output", status: "ok", parent_id: "request" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("checked while the answer streamed")).toBeInTheDocument();
+  });
+
+  it("says nothing of the stream when the check was timed", () => {
+    render(
+      <TraceTimeline
+        steps={[
+          { id: "request", kind: "request", status: "ok", started_ms: 0, duration_ms: 900 },
+          { id: "guard", kind: "guard.output", status: "ok", parent_id: "request", started_ms: 880, duration_ms: 15 },
+        ]}
+      />,
+    );
+    expect(screen.queryByText("checked while the answer streamed")).toBeNull();
+  });
+});
+
 describe("attrText", () => {
   const t = ((key: string, options?: Record<string, unknown>) => `${key} ${JSON.stringify(options ?? {})}`) as never;
 

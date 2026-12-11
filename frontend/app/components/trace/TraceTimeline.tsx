@@ -201,6 +201,11 @@ function StepRow({ node, total }: { node: TraceNode; total: number }) {
   const details = Object.entries(step.attrs ?? {})
     .map(([key, value]) => attrText(key, value, t))
     .filter((text): text is string => Boolean(text));
+  if (step.kind === "guard.output" && step.duration_ms == null && !skipped) {
+    // A streamed answer is checked on the stream itself, so its check has no time of its own
+    // (gateway services/gateway/service.py, _end_stream_steps); a whole answer's check is timed.
+    details.push(t("observability.trace.during_stream"));
+  }
   const statusText =
     step.status === "error"
       ? t("observability.trace.status.error")
