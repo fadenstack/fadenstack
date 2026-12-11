@@ -291,6 +291,9 @@ def _ensure_backend_env(backend_dir: Path, workspace: Path) -> None:
             # database has no llm_user any more (shared/initdb).
             "FADEN_BACKEND_LLM_GRAPH_DB_USER",
             "FADEN_BACKEND_LLM_GRAPH_DB_PASS",
+            # A running request's live steps come from the gateway through Redis.
+            "FADEN_BACKEND_REDIS_HOST",
+            "FADEN_BACKEND_REDIS_PORT",
         )
     }
 

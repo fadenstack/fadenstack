@@ -63,6 +63,20 @@ def test_an_existing_backend_env_is_moved_off_localhost(tmp_path: Path) -> None:
     assert text.count("FADEN_BACKEND_DB_HOST=") == 1, "rewritten in place, not appended"
 
 
+def test_an_older_backend_env_gets_the_shared_redis(tmp_path: Path) -> None:
+    """The live trace (backend ``services/observability/live.py``) needs Redis: an older file gets it."""
+    ws = _workspace(tmp_path)
+    backend = ws / "backend"
+    backend.mkdir()
+    (backend / ".env").write_text("FADEN_BACKEND_DB_HOST=127.0.0.1\n", encoding="utf-8")
+
+    dev_up._ensure_backend_env(backend, ws)
+
+    env = _env(backend / ".env")
+    assert env["FADEN_BACKEND_REDIS_HOST"] == INFRA_LOOPBACK
+    assert env["FADEN_BACKEND_REDIS_PORT"] == "6379"
+
+
 def test_an_existing_gateway_env_is_moved_off_localhost(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     api = ws / "gateway"

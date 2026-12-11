@@ -339,6 +339,10 @@ BACKEND_DEV_ENV: dict[str, str] = {
     "FADEN_BACKEND_RABBIT_USER": "faden-backend",
     "FADEN_BACKEND_RABBIT_PASS": "devpassword",
     "FADEN_BACKEND_RABBIT_VHOST": "/",
+    # The shared Redis, for a running request's live steps from the gateway
+    # (backend/faden_backend/services/observability/live.py).
+    "FADEN_BACKEND_REDIS_HOST": "127.0.0.1",
+    "FADEN_BACKEND_REDIS_PORT": "6379",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY": "dev-settings-master-key-change-me",
 }
 
@@ -359,6 +363,7 @@ INFRA_LOOPBACK = "127.0.0.1"
 INFRA_HOST_KEYS: tuple[str, ...] = (
     "FADEN_BACKEND_DB_HOST",
     "FADEN_BACKEND_RABBIT_HOST",
+    "FADEN_BACKEND_REDIS_HOST",
     "FADEN_GATEWAY_DB_HOST",
     "FADEN_GATEWAY_REDIS_HOST",
     "FADEN_GATEWAY_RABBIT_HOST",
