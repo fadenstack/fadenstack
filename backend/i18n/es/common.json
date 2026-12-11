@@ -1460,7 +1460,7 @@
       "unavailable": "La vista en directo no está disponible en este servidor.",
       "busy": "Hay demasiadas vistas en directo abiertas. Cierra una y vuelve a intentarlo.",
       "too_slow": "La vista en directo se quedó atrás de la solicitud.",
-      "ended": "La vista en directo se detuvo porque cambió tu inicio de sesión o tu permiso.",
+      "ended": "La vista en directo se detuvo porque no se pudo confirmar tu inicio de sesión o tu permiso.",
       "not_found": "Esta solicitud no está en curso y no se encontró ningún registro de ella.",
       "retry": "Reintentar"
     },

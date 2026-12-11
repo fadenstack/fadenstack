@@ -23,6 +23,7 @@ from fakeredis import FakeServer
 from fakeredis.aioredis import FakeRedis
 from fastapi import FastAPI
 from httpx import AsyncClient
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
@@ -268,6 +269,26 @@ async def test_a_caller_who_may_no_longer_watch_is_cut_off(
     assert checked == [(factory, debugger.id)]
 
 
+async def test_two_rechecks_in_a_row_that_cannot_run_end_the_stream(
+    fastapi_app: FastAPI, client: AsyncClient, debugger: User, live: LiveTraces, server: FakeServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live_module, "RECHECK_SEC", 0.2)
+    fastapi_app.state.db_session_factory = object()
+    verdicts: list[bool | None] = [None, True, None, None]
+
+    async def unreachable(_factory: Any, _token: str | None, _user_id: uuid.UUID) -> bool | None:
+        return verdicts.pop(0)
+
+    monkeypatch.setattr(views, "_may_still_watch", unreachable)
+
+    async with _gateway(server, _events(str(debugger.id))[:1]):
+        response = await client.get(URL)
+
+    assert [kind for kind, _ in _sse(response.text)] == ["snapshot", "ended"]
+    assert not verdicts, "one unchecked round passes, and a passed round starts the count again"
+
+
 # -- the check while a stream is open --------------------------------------------------------
 
 
@@ -311,10 +332,28 @@ async def test_the_recheck_follows_the_sign_in_and_the_permission(dbsession: Asy
     assert await views._may_still_watch(factory, None, allowed.id) is False
 
 
-async def test_a_database_that_cannot_be_reached_does_not_cut_the_stream(dbsession: AsyncSession) -> None:
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionError("database down"), OperationalError("SELECT 1", {}, OSError("database down"))],
+    ids=["connection", "operational"],
+)
+async def test_a_database_that_cannot_be_reached_leaves_the_round_unchecked(
+    dbsession: AsyncSession, error: Exception,
+) -> None:
     def broken() -> _Session:
-        raise ConnectionError("database down")
+        raise error
 
     user = await _with(dbsession, ("chat.debug", "read"))
 
-    assert await views._may_still_watch(broken, _token(user), user.id) is True
+    assert await views._may_still_watch(broken, _token(user), user.id) is None
+    assert await views._may_still_watch(broken, None, user.id) is None
+
+
+async def test_any_other_error_in_the_recheck_is_a_no(dbsession: AsyncSession) -> None:
+    def buggy() -> _Session:
+        raise AttributeError("a bug, not an outage")
+
+    user = await _with(dbsession, ("chat.debug", "read"))
+
+    assert await views._may_still_watch(buggy, _token(user), user.id) is False
+    assert await views._may_still_watch(buggy, None, user.id) is False

@@ -13,10 +13,20 @@ from typing import Any
 
 import jwt
 from fastapi_users.db import SQLAlchemyUserDatabase
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.users import User, is_current_sign_in, is_sign_in_revoked, sign_in_ended_for_all
 from faden_backend.settings import settings
+
+#: Errors that say the database could not be asked, not that the caller was refused. Any other error in a
+#: recheck ends the connection (ASVS 5.0 V16.5.3: a check that could not run is no yes).
+UNCHECKED_ERRORS: tuple[type[BaseException], ...] = (
+    OSError, TimeoutError, OperationalError, InterfaceError, PoolTimeoutError,
+)
+#: Rechecks in a row that could not reach the database before an open connection ends.
+MAX_UNCHECKED = 2
 
 
 class SignInRefusedError(Exception):

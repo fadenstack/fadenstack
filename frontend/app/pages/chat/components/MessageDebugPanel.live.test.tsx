@@ -163,7 +163,7 @@ describe("MessageDebugPanel on a running request", () => {
   it.each([
     ["busy", "Too many live views are open. Close one, then try again.", true],
     ["too_slow", "The live view fell behind the request.", true],
-    ["ended", "The live view stopped because your sign-in or permission changed.", false],
+    ["ended", "The live view stopped because your sign-in or permission could not be confirmed.", false],
   ])("ends on %s with what it means", async (event, text, again) => {
     api.requestByTrace.mockRejectedValue(notStored());
     render(<MessageDebugPanel traceId="trace-1" open onClose={() => {}} />);

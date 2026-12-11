@@ -1455,7 +1455,7 @@
       "unavailable": "La vue en direct n’est pas disponible sur ce serveur.",
       "busy": "Trop de vues en direct sont ouvertes. Fermez-en une, puis réessayez.",
       "too_slow": "La vue en direct a pris du retard sur la requête.",
-      "ended": "La vue en direct s’est arrêtée, car votre connexion ou votre autorisation a changé.",
+      "ended": "La vue en direct s’est arrêtée, car votre connexion ou votre autorisation n’a pas pu être confirmée.",
       "not_found": "Cette requête n’est pas en cours, et aucun enregistrement n’a été trouvé.",
       "retry": "Réessayer"
     },

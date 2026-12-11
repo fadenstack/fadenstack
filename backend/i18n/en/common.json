@@ -1455,7 +1455,7 @@
       "unavailable": "The live view is not available on this server.",
       "busy": "Too many live views are open. Close one, then try again.",
       "too_slow": "The live view fell behind the request.",
-      "ended": "The live view stopped because your sign-in or permission changed.",
+      "ended": "The live view stopped because your sign-in or permission could not be confirmed.",
       "not_found": "This request is not running, and no record of it was found.",
       "retry": "Try again"
     },

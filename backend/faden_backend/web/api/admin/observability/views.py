@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
@@ -40,7 +40,12 @@ from faden_backend.web.api.admin.observability.schema import (
     TimeseriesBucketDTO,
     ToolCallLogDTO,
 )
-from faden_backend.web.api.console_sign_in import SignInRefusedError, verify_sign_in
+from faden_backend.web.api.console_sign_in import (
+    MAX_UNCHECKED,
+    UNCHECKED_ERRORS,
+    SignInRefusedError,
+    verify_sign_in,
+)
 from faden_backend.web.api.rbac import require_permission
 from faden_backend.web.origin import origin_is_this_site
 
@@ -240,7 +245,8 @@ async def live_trace(
     The caller sees their own requests; with ``observability:read`` (the Requests tab's permission), anyone's.
     Someone else's request ends as ``not_running``, as one that runs nowhere does: the answer does not say
     which (ASVS 5.0 V8.2.2). Another site's page is refused by its ``Origin``. The caller is checked again
-    every minute, as the log tail is (ASVS 5.0 V7.4.1). Without Redis the live trace is not available (503).
+    every minute, as the log tail is (ASVS 5.0 V7.4.1); a check that cannot reach the database twice in a row
+    ends the stream too (V16.5.3). Without Redis the live trace is not available (503).
     """
     if not TRACE_ID.fullmatch(trace_id):
         raise HTTPException(status_code=404, detail="Unknown trace")
@@ -257,8 +263,7 @@ async def live_trace(
     def may_see(event: dict[str, Any]) -> bool:
         return see_all or str(event.get("user_id")) == person
 
-    async def still_allowed() -> bool:
-        return await _may_still_watch(request.app.state.db_session_factory, token, user.id)
+    still_allowed = _recheck(request.app.state, token, user.id)
 
     async def events() -> AsyncGenerator[bytes, None]:
         # Counted here, not before the response: a stream that never starts must not hold a place.
@@ -281,11 +286,31 @@ async def live_trace(
     )
 
 
-async def _may_still_watch(factory: Any, token: str | None, user_id: uuid.UUID) -> bool:
+def _recheck(state: Any, token: str | None, user_id: uuid.UUID) -> Callable[[], Awaitable[bool]]:
+    """The recheck of an open live trace.
+
+    A no ends the stream, and so do ``MAX_UNCHECKED`` rounds in a row that could not reach the database
+    (ASVS 5.0 V16.5.3).
+    """
+    unchecked = 0
+
+    async def still_allowed() -> bool:
+        nonlocal unchecked
+        verdict = await _may_still_watch(state.db_session_factory, token, user_id)
+        if verdict is None:
+            unchecked += 1
+            return unchecked < MAX_UNCHECKED
+        unchecked = 0
+        return verdict
+
+    return still_allowed
+
+
+async def _may_still_watch(factory: Any, token: str | None, user_id: uuid.UUID) -> bool | None:
     """Whether the caller of an open live trace may still watch, by the log tail's rules.
 
-    A database that cannot be reached says nothing about the caller, so that round counts as passed, as in
-    the log tail (``logs/views.py``, ``_ws_recheck``).
+    ``None`` when the database could not be reached (``UNCHECKED_ERRORS``): that says nothing about the
+    caller, and the route allows one such round in a row. Any other error is a no.
     """
     try:
         if token:
@@ -300,9 +325,12 @@ async def _may_still_watch(factory: Any, token: str | None, user_id: uuid.UUID) 
             return person.is_superuser or await rbac.has_permission(person.id, "chat.debug", "read")
     except SignInRefusedError:
         return False
+    except UNCHECKED_ERRORS:
+        logger.warning("A live trace's recheck could not reach the database", exc_info=True)
+        return None
     except Exception:
-        logger.warning("A live trace's recheck failed", exc_info=True)
-        return True
+        logger.warning("A live trace's recheck failed; the stream ends", exc_info=True)
+        return False
 
 
 # ── Tool call logs ─────────────────────────────────────────────

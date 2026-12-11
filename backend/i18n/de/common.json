@@ -1460,7 +1460,7 @@
       "unavailable": "Die Live-Ansicht ist auf diesem Server nicht verfügbar.",
       "busy": "Zu viele Live-Ansichten sind offen. Schließen Sie eine und versuchen Sie es erneut.",
       "too_slow": "Die Live-Ansicht kam mit der Anfrage nicht mit.",
-      "ended": "Die Live-Ansicht wurde beendet, weil sich Ihre Anmeldung oder Berechtigung geändert hat.",
+      "ended": "Die Live-Ansicht wurde beendet, weil Ihre Anmeldung oder Berechtigung nicht bestätigt werden konnte.",
       "not_found": "Diese Anfrage läuft nicht, und es wurde kein Eintrag zu ihr gefunden.",
       "retry": "Erneut versuchen"
     },
