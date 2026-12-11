@@ -94,6 +94,8 @@ from faden_gateway.services.gateway.skills_client import ResolvedSkill, SkillsCl
 from faden_gateway.services.gateway.stream import StreamStats, wrap_sse_stream
 from faden_gateway.services.gateway.stream_buffer import StreamBuffer
 from faden_gateway.services.gateway.tool_names import ToolNames
+from faden_gateway.services.gateway.trace_steps import ROOT as STEP_ROOT
+from faden_gateway.services.gateway.trace_steps import TraceRecorder
 from faden_gateway.services.gateway.tool_stream import DONE, ToolCalls, sse, sse_events
 from faden_gateway.services.gateway.usage import (
     NO_USAGE,
@@ -1344,6 +1346,55 @@ def _skills_used(skills: list[ResolvedSkill]) -> list[dict[str, Any]] | None:
     ]
 
 
+def _skills_note(skills: list[ResolvedSkill]) -> str:
+    """The skills' names for the trace, within what a step attribute holds (``trace_steps.py``)."""
+    names = ", ".join(s.name for s in skills)
+    return names if len(names) <= 120 else names[:119] + "…"
+
+
+def _pii_note(req: _Prepared) -> dict[str, int]:
+    """What the PII scan found, for the trace: how many values, and the pictures it passed on; never which."""
+    note = {"entities": sum(req.pii_types.values())}
+    if req.pii_pictures_unchecked:
+        note["pictures_unchecked"] = req.pii_pictures_unchecked
+    return note
+
+
+def _short_instance(instance_id: Any) -> str:
+    """The end of a provider instance's id, as the console shows it for rows without steps."""
+    return f"…{str(instance_id)[-8:]}"
+
+
+def _close_tools(req: _Prepared) -> None:
+    """End the tool loop's step with its counts; ``skipped`` when the gateway offered tools and none ran."""
+    if req.tools_step is not None:
+        req.steps.end(req.tools_step, attrs={"calls": len(req.tool_calls), "rounds": req.tool_iterations})
+    elif req.tool_rounds:
+        req.steps.skip("tools.loop", "no_tool_called")
+    req.tool_rounds = False
+
+
+def _end_stream_steps(req: _Prepared, stats: Any, *, status_code: int, interrupted: bool) -> None:
+    """The steps a stream's end closes.
+
+    A model call without tool rounds ends here (theirs end with each round), and the first token is known
+    only now. The output check ran while the answer streamed: its step has no time of its own.
+    """
+    failed = status_code >= 400
+    req.steps.end(
+        req.model_step, "error" if failed or interrupted else "ok",
+        attrs={"status_code": status_code, "tokens": stats.usage.total_tokens if stats is not None else None},
+        reason="upstream_error" if failed else "interrupted" if interrupted else None,
+    )
+    req.steps.set(req.model_step, ttft_ms=stats.ttft_ms if stats is not None else None)
+    _close_tools(req)
+    if gov.output_window(req.checks):
+        req.steps.note(
+            "guard.output", "error" if req.blocked_output else "ok",
+            reason="blocked" if req.blocked_output else None,
+        )
+
+
 #: What the model is told of a tool that returned nothing. Given an empty tool message, models stopped,
 #: guessed, or ended their turn without a word; the SDKs say the same of the host's tools. For the model.
 TOOL_RETURNED_NOTHING = "The tool returned no result."
@@ -1508,6 +1559,15 @@ class _Prepared:
     turn_written: asyncio.Future[Any] | None = None
     #: A streamed answer's ``faden.provenance`` event, sent before its ``[DONE]`` (``text_receipts``).
     provenance_event: bytes | None = None
+    #: The request's steps, as the console's trace shows them (``trace_steps.py``).
+    steps: TraceRecorder = field(default_factory=TraceRecorder)
+    #: The first model call's step: a stream's first token and tokens are added once it ends.
+    model_step: str | None = None
+    #: The tool loop's step, from the gateway's first round of tools: the calls and the later model calls sit
+    #: under it.
+    tools_step: str | None = None
+    #: The gateway ran its tool rounds for the request: it offered tools it runs itself.
+    tool_rounds: bool = False
 
     @property
     def instance_id(self) -> str | None:
@@ -1645,7 +1705,7 @@ class GatewayService:
         req = _Prepared(
             payload=payload, requested_skills=list(skills or []), agent=agent, faden_events=faden_events,
             tool_mode_header=tool_mode, purpose=purpose, context_factor=_context_factor(context_factor),
-            internal=internal,
+            internal=internal, steps=TraceRecorder(started, endpoint=endpoint, stream=False),
         )
         result: UpstreamResult | None = None
         error_code: str | None = None
@@ -1679,6 +1739,7 @@ class GatewayService:
             decision = req.decision
             assert decision is not None and req.egress_payload is not None  # noqa: S101
 
+            req.model_step = req.steps.start("model.call")
             for attempt in range(settings.retry_pre_first_token + 1):
                 try:
                     if endpoint == "/v1/embeddings":
@@ -1744,13 +1805,22 @@ class GatewayService:
                     error_type="server_error",
                     code="upstream_request_failed",
                 )
+            upstream_failed = result.status_code >= 400
+            req.steps.end(
+                req.model_step, "error" if upstream_failed else "ok",
+                attrs={"retries": retry_count, "status_code": result.status_code,
+                       "tokens": usage_from_payload(result.payload).total_tokens},
+                reason="upstream_error" if upstream_failed else None,
+            )
             # The tools the gateway runs: its own, knowledge, attached files,
             # skill files, MCP, the tool router's.
             if endpoint == "/v1/chat/completions" and (
                 req.system_tools or req.knowledge or req.attachments or req.skill_files
                 or self.mcp_client or self.tool_router
             ):
+                req.tool_rounds = True
                 result = await self._tool_loop(req, result, auth=auth, request_id=request_id)
+                _close_tools(req)
             if endpoint == "/v1/chat/completions" and req.faden_events and req.client_offered:
                 # Calls of the client's own tools: what it must hear about them, beside the answer.
                 choices = (result.payload or {}).get("choices") or [{}]
@@ -1798,8 +1868,13 @@ class GatewayService:
                 events = [*_pii_events(req), *req.faden_whole]
                 response_payload = {**response_payload, "faden": {"events": events}}
             if endpoint == "/v1/chat/completions" and gov.output_window(req.checks):
+                guard = req.steps.start("guard.output")
                 response_payload = await self._check_whole_answer(
                     req, response_payload, auth=auth, request_id=request_id,
+                )
+                req.steps.end(
+                    guard, "error" if req.blocked_output else "ok",
+                    reason="blocked" if req.blocked_output else None,
                 )
                 finish_reason = "content_filter" if req.blocked_output else finish_reason
             text_receipt: str | None = None
@@ -1854,6 +1929,7 @@ class GatewayService:
             exc.headers = {**req.caps_headers, **exc.headers}
             error_code = exc.code
             status_code = exc.status_code
+            req.steps.fail_running(exc.code)
             if req.trace_context is None:
                 req.trace_context = self.observability.start_request_trace(
                     request_id=request_id,
@@ -1920,6 +1996,7 @@ class GatewayService:
                 mcp_tool_loop_iterations=req.tool_iterations,
                 pii_pictures_unchecked=req.pii_pictures_unchecked or None,
                 tool_calls=req.tool_calls,
+                steps=req.steps.finish(status_code=status_code, finish_reason=finish_reason),
                 **_agent_log_fields(req),
             )
 
@@ -2107,6 +2184,7 @@ class GatewayService:
         req = _Prepared(
             payload=payload, requested_skills=list(skills or []), agent=agent, faden_events=faden_events,
             tool_mode_header=tool_mode, purpose=purpose, context_factor=_context_factor(context_factor),
+            steps=TraceRecorder(started, endpoint=endpoint, stream=True),
         )
         background = background and bool(session_id) and self.session_dao is not None
         stream_started = False
@@ -2150,6 +2228,7 @@ class GatewayService:
                 # run between rounds. With tools, a streamed chat used to be
                 # answered whole and then replayed: nothing reached the client
                 # until every tool had run and the answer was complete.
+                req.tool_rounds = True
                 wrapped_stream, stats = await wrap_sse_stream(
                     _leading(_pii_events(req), self._govern_output(
                         req, self._stream_tool_rounds(req, auth=auth, request_id=request_id),
@@ -2157,6 +2236,8 @@ class GatewayService:
                     )),
                 )
             else:
+                # Ended with the stream (_finish_stream), when its first token and tokens are known.
+                req.model_step = req.steps.start("model.call")
                 raw_stream = self.adapter.completion(
                     **_candidate_adapter_kwargs(decision.candidate),
                     payload=req.tool_names.out(egress_payload),
@@ -2306,6 +2387,7 @@ class GatewayService:
             pre_stream_status_code = exc.status_code
             pre_stream_error_code = exc.code
             pre_stream_error = exc.message
+            req.steps.fail_running(exc.code)
             if req.trace_context is None:
                 req.trace_context = self.observability.start_request_trace(
                     request_id=request_id,
@@ -2384,6 +2466,7 @@ class GatewayService:
                     mcp_tool_loop_iterations=0,
                     pii_pictures_unchecked=req.pii_pictures_unchecked or None,
                     tool_calls=[],
+                    steps=req.steps.finish(status_code=pre_stream_status_code),
                     **_agent_log_fields(req),
                 )
 
@@ -2411,6 +2494,9 @@ class GatewayService:
         """
         req.estimated_tokens = reserved_tokens(payload, endpoint)
         caps = Caps.of(policy)
+        checks = extension_registry.admission_checks
+        # A step only where there is something to check: a refusal ends it as an error (its code the reason).
+        limit_step = req.steps.start("admission.limit") if caps or checks else None
         if caps:
             admitted = await self.limiter.admit(
                 tenant_id=auth.tenant_id, caps=caps, tokens=req.estimated_tokens,
@@ -2420,7 +2506,6 @@ class GatewayService:
                 req.refused = True
                 raise admitted.error()
             req.reservation = admitted
-        checks = extension_registry.admission_checks
         if checks:  # none in core: no lookups for them either
             context = await self._admission_context(
                 req, auth, model_alias=model_alias, endpoint=endpoint, request_id=request_id,
@@ -2432,9 +2517,12 @@ class GatewayService:
                 if req.reservation is not None:
                     await self.limiter.release(req.reservation)
                 raise usage_hooks.refused(refusal, req.caps_headers)
+        req.steps.end(limit_step)
         req.admitted = True
+        routing = req.steps.start("route.model", attrs={"model": model_alias})
         candidates = await self.router.resolve_alias(alias=model_alias, tenant_id=auth.tenant_id)
         _check_kind(endpoint, model_alias, candidates)
+        req.steps.end(routing, attrs={"routes": len(candidates)})
         return candidates
 
     async def _admission_context(
@@ -3244,8 +3332,10 @@ class GatewayService:
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
             if req.checks:
+                guard = req.steps.start("guard.input", attrs={"checks": len(req.checks)})
                 await self._check_input(req, auth=auth, session_id=session_id, request_id=request_id)
                 await self._screen_client_tools(req, auth=auth, request_id=request_id)
+                req.steps.end(guard)
                 payload = req.payload
 
         # A file too long to include is searched by the model, if every route
@@ -3257,6 +3347,18 @@ class GatewayService:
         # before the lookups below: the session step uses the same database
         # session, which cannot run two queries at once.
         file_types = await self._chat_file_types(auth, session_id) if tooled and self.skills_client else []
+        session_lookup: Awaitable[Any]
+        if not tooled:
+            session_lookup = _value((payload, None, None))
+        else:
+            session_lookup = self._inject_session_context(
+                payload, auth, session_id, req=req, searchable=searchable, saved=req.user_message_ids,
+                # Sent before the answer, to a client that asked for the events.
+                notices=req.faden_leading,
+            )
+            if session_id:
+                # A step of its own only for a chat that has a session to read.
+                session_lookup = req.steps.timed("session.context", session_lookup)
         (
             (payload, req.session_id, req.project_id),
             req.skills,
@@ -3264,13 +3366,8 @@ class GatewayService:
             team,
             req.knowledge_to_search,
         ) = await _together(
-            self._inject_session_context(
-                payload, auth, session_id, req=req, searchable=searchable, saved=req.user_message_ids,
-                # Sent before the answer, to a client that asked for the events.
-                notices=req.faden_leading,
-            )
-            if tooled else _value((payload, None, None)),
-            self._resolve_skills(
+            session_lookup,
+            req.steps.timed("skills", self._resolve_skills(
                 question,
                 auth,
                 session_id,
@@ -3279,15 +3376,23 @@ class GatewayService:
                 # A model that cannot call read_skill_file gets the files inline.
                 inline_files_chars=0 if searchable else skill_files.INLINE_CHARS,
                 agent=req.agent,
-            )
+            ))
             if tooled
             else _value([]),
-            self.mcp_tool_cache.get_tools(auth.tenant_id) if tooled and self.mcp_tool_cache else _value(None),
+            req.steps.timed("tools.catalog", self.mcp_tool_cache.get_tools(auth.tenant_id))
+            if tooled and self.mcp_tool_cache else _value(None),
             self.usage_groups.resolve(auth.user_id) if self.usage_groups else _value(None),
             # Asked before the slot, beside the lookups above; kept a minute (knowledge.py), so most
             # turns wait for nothing.
             self._knowledge_to_search(req, auth, payload, candidates) if tooled else _value(None),
         )
+        if tooled:
+            # The lookups' results, now known: a skill lookup that matched none is skipped.
+            if req.skills:
+                req.steps.set(req.steps.last("skills"), skills=_skills_note(req.skills))
+            else:
+                req.steps.amend(req.steps.last("skills"), status="skipped", reason="no_skill_used")
+            req.steps.set(req.steps.last("tools.catalog"), tools=len(mcp_tools or []))
         self._book_on(req, team)
         # The tenant's whole catalog, so that a tool keeps its name from chat to chat (tool_names.py).
         req.tool_names.add(t.get("qualified_name", "") for t in mcp_tools or [])
@@ -3344,7 +3449,9 @@ class GatewayService:
                 )
 
         # Everything that waits on another service is done: now the slot.
+        slot = req.steps.start("route.provider")
         req.decision = await self._lease(req, candidates=candidates, request_id=request_id)
+        req.steps.end(slot, attrs={"provider": _short_instance(req.decision.candidate.instance_id)})
         if chat and self.provenance_client is not None and req.purpose is None:
             unmarked = text_marking.notice(req.decision.candidate)
             if unmarked is not None:
@@ -3497,12 +3604,15 @@ class GatewayService:
         """
         pii_policy = req.pii_policy
         if pii_policy is None or not any(_needs_scan(pii_policy, c) for c in candidates):
+            req.steps.skip("pii.scan", "not_needed")
             return None, candidates
         if self.pii_client is None and not req.pii_policy_saved:
             # Only the system default applies, and the PII module was never switched on
             # (the backend seeds that default on every install): nothing to enforce.
             _note_default_policy_unenforced()
+            req.steps.skip("pii.scan", "pii_off")
             return None, candidates
+        scan = req.steps.start("pii.scan")
         if pii_policy.egress.refuse_pictures:
             # The organisation's choice: a picture cannot be checked, so a request with one is refused here,
             # before the scan and whatever fail_action says (0.7.2 G). By default it goes on, with a note.
@@ -3510,8 +3620,11 @@ class GatewayService:
         try:
             # A policy someone saved, with the PII module off, fails like a scan that errors:
             # fail_action decides. It used to send the payload unscanned, without a word.
-            return await self._sanitize(req.payload, pii_policy, req), candidates
+            scanned = await self._sanitize(req.payload, pii_policy, req)
+            req.steps.end(scan, attrs=_pii_note(req))
+            return scanned, candidates
         except Exception as exc:
+            req.steps.end(scan, "error", reason="scan_failed")
             fail_action = pii_policy.egress.fail_action
             if fail_action == "block":
                 raise _pii_blocked(
@@ -3531,9 +3644,13 @@ class GatewayService:
                         code="pii_fallback_no_local_provider",
                     ) from None
                 if any(_needs_scan(pii_policy, c) for c in local):
+                    again = req.steps.start("pii.scan")
                     try:
-                        return await self._sanitize(req.payload, pii_policy, req), local
+                        scanned = await self._sanitize(req.payload, pii_policy, req)
+                        req.steps.end(again, attrs=_pii_note(req))
+                        return scanned, local
                     except Exception:
+                        req.steps.end(again, "error", reason="scan_failed")
                         # Local is let through, as it was before.
                         logger.warning(
                             "PII egress scan failed again for %s; sending to local unscanned", request_id,
@@ -4347,6 +4464,14 @@ class GatewayService:
         usage: dict[str, Any] = {}
         head: dict[str, Any] = {}
         for iteration in range(settings.mcp_tool_loop_max_iterations + 1):
+            # The first round sits under the request, a later one under the tool loop (as _complete's).
+            call = req.steps.start(
+                "model.call", parent=req.tools_step or STEP_ROOT,
+                attrs={"round": iteration + 1} if iteration else None,
+            )
+            if not iteration:
+                req.model_step = call
+            tokens_before = usage.get("total_tokens") or 0
             raw = await self.adapter.completion(
                 **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
                 stream=True, first_token_timeout_sec=_first_token_wait(req.decision.candidate),
@@ -4399,6 +4524,11 @@ class GatewayService:
             said_out = restore_sse(answer(), req.token_mapping)
             async for chunk in answer_variety.strip_sse(said_out) if req.answer_varied else said_out:
                 yield chunk
+            round_tokens = (usage.get("total_tokens") or 0) - tokens_before
+            req.steps.end(
+                call, "error" if ended["failed"] else "ok", attrs={"tokens": round_tokens or None},
+                reason="upstream_error" if ended["failed"] else None,
+            )
             # The round's calls are whole: from here on they carry the gateway's names (tool_names.py).
             req.tool_names.calls_back(calls.calls())
             if ended["failed"]:
@@ -4512,12 +4642,22 @@ class GatewayService:
         from faden_gateway.services.gateway.llm_adapter import CompletionResult  # noqa: PLC0415
 
         assert req.decision is not None  # noqa: S101
+        # A later round: under the tool loop, after the tools of the round before.
+        call = req.steps.start(
+            "model.call", parent=req.tools_step or STEP_ROOT, attrs={"round": req.tool_iterations + 1},
+        )
         adapter_result = await self.adapter.completion(
             **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
             stream=False,
         )
         assert isinstance(adapter_result, CompletionResult)  # noqa: S101
         req.tool_names.answer_back(adapter_result.payload)
+        req.steps.end(
+            call, "error" if adapter_result.status_code >= 400 else "ok",
+            attrs={"status_code": adapter_result.status_code,
+                   "tokens": usage_from_payload(adapter_result.payload).total_tokens},
+            reason="upstream_error" if adapter_result.status_code >= 400 else None,
+        )
         if adapter_result.status_code >= 400:
             error = (adapter_result.payload or {}).get("error", {})
             raise GatewayError(
@@ -4563,6 +4703,9 @@ class GatewayService:
         if any(name in req.client_tools for name in names):
             return None
         names = [_mcp_name(req, name) for name in names]
+        if req.tools_step is None:
+            # The gateway's first round of tools: the loop's step, ended with its counts (_close_tools).
+            req.tools_step = req.steps.start("tools.loop")
         if screened is None:
             screened = await self._screen_calls(req, calls, auth=auth, request_id=request_id)
         answered = answered or {}
@@ -4570,6 +4713,10 @@ class GatewayService:
         async def run(call: dict[str, Any], name: str) -> tuple[dict[str, Any], dict[str, Any]]:
             arguments = _mcp_arguments(req, name, _tool_arguments(call))
             started = time.perf_counter()
+            # The tool's name only, as llm_tool_call_log keeps it: never its arguments or its answer.
+            step = req.steps.start(
+                "tool.call", parent=req.tools_step or STEP_ROOT, label=name, attrs={"round": iteration + 1},
+            )
             row: dict[str, Any] = {"iteration": iteration, "tool_name": name, "mcp_server": None}
             objection = screened.get(call.get("id", ""))
             answer = answered.get(call.get("id", ""))
@@ -4637,6 +4784,10 @@ class GatewayService:
                 is_error=is_error,
                 error_kind=tool_error_kind(content) if is_error else None,
                 error_message=content[:500] if is_error else None,
+            )
+            req.steps.end(
+                step, "error" if is_error else "ok", attrs={"server": row.get("mcp_server")},
+                reason=("denied" if row.get("denied") else row["error_kind"]) if is_error else None,
             )
             if req.faden_events:
                 req.faden_pending.append(faden_events.tool_end(call, row))
@@ -4909,6 +5060,7 @@ class GatewayService:
             status_code=status_code, input_obj=_input_of(req.egress_payload or req.payload), answer=content,
         )
         await self._book_team(req, auth)
+        _end_stream_steps(req, stats, status_code=status_code, interrupted=interrupted)
         try:
             await self._audit_on_own_session(
                 request_id=request_id,
@@ -4944,6 +5096,9 @@ class GatewayService:
                 mcp_tool_loop_iterations=req.tool_iterations,
                 pii_pictures_unchecked=req.pii_pictures_unchecked or None,
                 tool_calls=req.tool_calls,
+                steps=req.steps.finish(
+                    status_code=status_code, finish_reason=req.finish_reason, interrupted=interrupted,
+                ),
                 **_agent_log_fields(req),
             )
         except Exception:

@@ -454,6 +454,10 @@ class LLMGatewayRequestLog(Base):
     #: Pictures the PII scan passed on unchecked (it reads text only; 0.7.2 G): their count, never what they
     #: show. NULL when the scan did not run or the request carried none.
     pii_pictures_unchecked: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The request's steps as the console's trace shows them (``services/gateway/trace_steps.py``): kinds,
+    #: times, statuses and the attributes each kind may keep, never prompt, answer or tool text. NULL on
+    #: rows written before the gateway recorded them, and on requests refused before the pipeline.
+    steps: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
