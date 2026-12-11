@@ -97,7 +97,38 @@ export interface RequestLog {
   } | null;
   mcp_tool_call_count: number | null;
   mcp_tool_loop_iterations: number | null;
+  /**
+   * The steps the gateway recorded, in the order they ran. Only in a request's detail;
+   * null for rows written before the gateway recorded them (the console then builds
+   * them from the fields above, see stepsFromRequestLog).
+   */
+  steps?: TraceStep[] | null;
   created_at: string;
+}
+
+/** How a step of a request came out (the gateway's trace_steps.py). */
+export type TraceStepStatus = "running" | "ok" | "error" | "skipped";
+
+export type TraceAttrValue = string | number | boolean | null;
+
+export interface TraceStep {
+  /** Unique within one request. */
+  id: string;
+  /** What the step is, dot-separated: "model.call", "tool.call". */
+  kind: string;
+  status: TraceStepStatus;
+  /** The step this one ran inside, if any. */
+  parent_id?: string | null;
+  /** Milliseconds after the request arrived; absent when not recorded. */
+  started_ms?: number | null;
+  /** How long it took; absent when not recorded or still running. */
+  duration_ms?: number | null;
+  /** A name the step brings along, such as a tool's name. Shown as it is. */
+  label?: string | null;
+  /** A few facts about the step. Never prompt or answer text. */
+  attrs?: Record<string, TraceAttrValue> | null;
+  /** A short code for why it failed or was skipped ("timeout", "no_skill_used"). */
+  reason?: string | null;
 }
 
 export interface ToolCallLog {

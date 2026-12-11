@@ -5,10 +5,20 @@
  * old graph drew thirteen fixed stages for every request, PII scan included,
  * whether PII was on or not.
  */
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { RequestLog, ToolCallLog } from "~/api/observability";
-import { buildTraceTree, countSkipped, kindFallbackLabel, stepsFromRequestLog, traceTotalMs, type TraceStep } from "./traceSteps";
+import {
+  buildTraceTree,
+  countSkipped,
+  kindFallbackLabel,
+  STEP_KINDS,
+  stepsFromRequestLog,
+  traceTotalMs,
+  type TraceStep,
+} from "./traceSteps";
 
 function row(over: Partial<RequestLog> = {}): RequestLog {
   return {
@@ -159,5 +169,25 @@ describe("kindFallbackLabel", () => {
   it("names a kind the console does not know from the kind itself", () => {
     expect(kindFallbackLabel("intent.detect")).toBe("Intent detect");
     expect(kindFallbackLabel("pii_scan-out")).toBe("Pii scan out");
+  });
+});
+
+describe("STEP_KINDS", () => {
+  // The kinds the gateway records (gateway/faden_gateway/services/gateway/trace_steps.py, ATTRS).
+  const RECORDED = [
+    "request", "admission.limit", "route.model", "guard.input", "session.context", "skills", "tools.catalog",
+    "pii.scan", "route.provider", "model.call", "tools.loop", "tool.call", "guard.output", "response",
+  ];
+  const I18N = resolve("../backend/i18n");
+
+  it("knows every kind the gateway records, with its name in all five languages", () => {
+    expect(RECORDED.filter((kind) => !STEP_KINDS[kind])).toEqual([]);
+    for (const lang of ["en", "de", "fr", "es", "zh"]) {
+      const words = JSON.parse(readFileSync(join(I18N, lang, "common.json"), "utf-8"));
+      const missing = RECORDED.map((kind) => STEP_KINDS[kind].labelKey).filter(
+        (key) => typeof key.split(".").reduce((node, part) => node?.[part], words) !== "string",
+      );
+      expect({ lang, missing }).toEqual({ lang, missing: [] });
+    }
   });
 });

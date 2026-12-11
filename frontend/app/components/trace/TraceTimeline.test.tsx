@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const prefs = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
 vi.mock("~/api/preferences", () => ({ preferences: prefs }));
 
-import TraceTimeline from "./TraceTimeline";
+import TraceTimeline, { attrText } from "./TraceTimeline";
 import type { TraceStep } from "./traceSteps";
 import { resetTraceShowSkippedCache } from "./useTraceShowSkipped";
 
@@ -88,5 +88,17 @@ describe("TraceTimeline", () => {
   it("says so when there are no steps", () => {
     render(<TraceTimeline steps={[]} />);
     expect(screen.getByText("No steps recorded for this request.")).toBeInTheDocument();
+  });
+});
+
+describe("attrText", () => {
+  const t = ((key: string, options?: Record<string, unknown>) => `${key} ${JSON.stringify(options ?? {})}`) as never;
+
+  it("words the counts the gateway records, and leaves out what it does not have", () => {
+    for (const key of ["routes", "checks", "tools", "entities", "pictures_unchecked", "dropped"]) {
+      expect(attrText(key, 2, t)).toBe(`observability.trace.attr.${key} {"count":2}`);
+    }
+    expect(attrText("entities", null, t)).toBeNull();
+    expect(attrText("entities", "many", t)).toBeNull();
   });
 });

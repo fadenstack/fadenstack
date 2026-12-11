@@ -1466,6 +1466,11 @@
         "model_call": "模型调用",
         "tools_loop": "工具调用",
         "tool_call": "工具调用",
+        "guard_input": "输入检查",
+        "session_context": "聊天记录",
+        "tools_catalog": "工具列表",
+        "pii_scan": "PII 检查",
+        "guard_output": "回答检查",
         "response": "响应"
       },
       "status": {
@@ -1479,7 +1484,15 @@
         "failed": "失败",
         "timeout": "超时",
         "refused": "已拒绝",
-        "error": "错误"
+        "error": "错误",
+        "not_needed": "策略未要求",
+        "pii_off": "PII 模块已关闭",
+        "scan_failed": "检查失败",
+        "blocked": "被规则阻止",
+        "upstream_error": "模型服务器返回错误",
+        "interrupted": "已中断",
+        "unfinished": "未完成",
+        "denied": "未获允许"
       },
       "attr": {
         "stream": "流式",
@@ -1496,6 +1509,18 @@
         "round": "第 {{round}} 轮",
         "chunks_one": "{{count}} 个片段",
         "chunks_other": "{{count}} 个片段",
+        "routes_one": "{{count}} 条路由",
+        "routes_other": "{{count}} 条路由",
+        "checks_one": "{{count}} 项检查",
+        "checks_other": "{{count}} 项检查",
+        "tools_one": "{{count}} 个可用工具",
+        "tools_other": "{{count}} 个可用工具",
+        "entities_one": "发现 {{count}} 项个人数据",
+        "entities_other": "发现 {{count}} 项个人数据",
+        "pictures_unchecked_one": "{{count}} 张图片未检查",
+        "pictures_unchecked_other": "{{count}} 张图片未检查",
+        "dropped_one": "{{count}} 个步骤未显示",
+        "dropped_other": "{{count}} 个步骤未显示",
         "status_code": "HTTP {{code}}",
         "finish_reason": "结束：{{reason}}"
       }

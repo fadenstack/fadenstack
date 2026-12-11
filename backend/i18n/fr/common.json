@@ -1461,6 +1461,11 @@
         "model_call": "Appel du modèle",
         "tools_loop": "Appels d'outils",
         "tool_call": "Appel d'outil",
+        "guard_input": "Contrôle de l'entrée",
+        "session_context": "Historique de la conversation",
+        "tools_catalog": "Liste des outils",
+        "pii_scan": "Vérification PII",
+        "guard_output": "Contrôle de la réponse",
         "response": "Réponse"
       },
       "status": {
@@ -1474,7 +1479,15 @@
         "failed": "échec",
         "timeout": "délai dépassé",
         "refused": "refusé",
-        "error": "erreur"
+        "error": "erreur",
+        "not_needed": "non exigée par la politique",
+        "pii_off": "module PII désactivé",
+        "scan_failed": "échec de la vérification",
+        "blocked": "bloquée par une règle",
+        "upstream_error": "le serveur du modèle a renvoyé une erreur",
+        "interrupted": "interrompu",
+        "unfinished": "inachevé",
+        "denied": "non autorisé"
       },
       "attr": {
         "stream": "en flux",
@@ -1491,6 +1504,18 @@
         "round": "tour {{round}}",
         "chunks_one": "{{count}} passage",
         "chunks_other": "{{count}} passages",
+        "routes_one": "{{count}} route",
+        "routes_other": "{{count}} routes",
+        "checks_one": "{{count}} contrôle",
+        "checks_other": "{{count}} contrôles",
+        "tools_one": "{{count}} outil disponible",
+        "tools_other": "{{count}} outils disponibles",
+        "entities_one": "{{count}} donnée personnelle trouvée",
+        "entities_other": "{{count}} données personnelles trouvées",
+        "pictures_unchecked_one": "{{count}} image non vérifiée",
+        "pictures_unchecked_other": "{{count}} images non vérifiées",
+        "dropped_one": "{{count}} étape non affichée",
+        "dropped_other": "{{count}} étapes non affichées",
         "status_code": "HTTP {{code}}",
         "finish_reason": "fin : {{reason}}"
       }

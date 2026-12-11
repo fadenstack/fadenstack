@@ -1461,6 +1461,11 @@
         "model_call": "Model call",
         "tools_loop": "Tool calls",
         "tool_call": "Tool call",
+        "guard_input": "Input check",
+        "session_context": "Chat history",
+        "tools_catalog": "Tool list",
+        "pii_scan": "PII check",
+        "guard_output": "Answer check",
         "response": "Response"
       },
       "status": {
@@ -1474,7 +1479,15 @@
         "failed": "failed",
         "timeout": "timed out",
         "refused": "refused",
-        "error": "error"
+        "error": "error",
+        "not_needed": "not required by the policy",
+        "pii_off": "PII module off",
+        "scan_failed": "check failed",
+        "blocked": "blocked by a rule",
+        "upstream_error": "the model server returned an error",
+        "interrupted": "interrupted",
+        "unfinished": "did not finish",
+        "denied": "not allowed"
       },
       "attr": {
         "stream": "streamed",
@@ -1491,6 +1504,18 @@
         "round": "round {{round}}",
         "chunks_one": "{{count}} passage",
         "chunks_other": "{{count}} passages",
+        "routes_one": "{{count}} route",
+        "routes_other": "{{count}} routes",
+        "checks_one": "{{count}} check",
+        "checks_other": "{{count}} checks",
+        "tools_one": "{{count}} tool available",
+        "tools_other": "{{count}} tools available",
+        "entities_one": "{{count}} personal detail found",
+        "entities_other": "{{count}} personal details found",
+        "pictures_unchecked_one": "{{count}} picture not checked",
+        "pictures_unchecked_other": "{{count}} pictures not checked",
+        "dropped_one": "{{count}} step not shown",
+        "dropped_other": "{{count}} steps not shown",
         "status_code": "HTTP {{code}}",
         "finish_reason": "finish: {{reason}}"
       }

@@ -68,6 +68,18 @@ export function attrText(key: string, value: TraceAttrValue, t: TFunction): stri
       return t("observability.trace.attr.round", { round: value });
     case "chunks":
       return Number.isFinite(n) ? t("observability.trace.attr.chunks", { count: n }) : null;
+    case "routes":
+      return Number.isFinite(n) ? t("observability.trace.attr.routes", { count: n }) : null;
+    case "checks":
+      return Number.isFinite(n) ? t("observability.trace.attr.checks", { count: n }) : null;
+    case "tools":
+      return Number.isFinite(n) ? t("observability.trace.attr.tools", { count: n }) : null;
+    case "entities":
+      return Number.isFinite(n) ? t("observability.trace.attr.entities", { count: n }) : null;
+    case "pictures_unchecked":
+      return Number.isFinite(n) ? t("observability.trace.attr.pictures_unchecked", { count: n }) : null;
+    case "dropped":
+      return Number.isFinite(n) ? t("observability.trace.attr.dropped", { count: n }) : null;
     case "status_code":
       return t("observability.trace.attr.status_code", { code: value });
     case "finish_reason":

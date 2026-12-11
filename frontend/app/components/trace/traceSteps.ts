@@ -19,43 +19,26 @@ import type SvgIcon from "@mui/material/SvgIcon";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import AltRouteOutlined from "@mui/icons-material/AltRouteOutlined";
 import BuildOutlined from "@mui/icons-material/BuildOutlined";
+import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
+import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
 import InputOutlined from "@mui/icons-material/InputOutlined";
 import LibraryBooksOutlined from "@mui/icons-material/LibraryBooksOutlined";
+import ListAltOutlined from "@mui/icons-material/ListAltOutlined";
 import LoopOutlined from "@mui/icons-material/LoopOutlined";
 import MemoryOutlined from "@mui/icons-material/MemoryOutlined";
 import OutputOutlined from "@mui/icons-material/OutputOutlined";
+import PrivacyTipOutlined from "@mui/icons-material/PrivacyTipOutlined";
 import PsychologyOutlined from "@mui/icons-material/PsychologyOutlined";
 import RadioButtonUncheckedOutlined from "@mui/icons-material/RadioButtonUncheckedOutlined";
+import ShieldOutlined from "@mui/icons-material/ShieldOutlined";
 import SpeedOutlined from "@mui/icons-material/SpeedOutlined";
 
-import type { RequestLog, ToolCallLog } from "~/api/observability";
+import type { RequestLog, ToolCallLog, TraceStep } from "~/api/observability";
 
 /** A line icon from @mui/icons-material. */
 export type StepIcon = typeof SvgIcon;
 
-export type TraceStepStatus = "running" | "ok" | "error" | "skipped";
-
-export type TraceAttrValue = string | number | boolean | null;
-
-export interface TraceStep {
-  /** Unique within one request. */
-  id: string;
-  /** What the step is, dot-separated: "model.call", "tool.call". */
-  kind: string;
-  status: TraceStepStatus;
-  /** The step this one ran inside, if any. */
-  parent_id?: string | null;
-  /** Milliseconds after the request arrived; absent when not recorded. */
-  started_ms?: number | null;
-  /** How long it took; absent when not recorded or still running. */
-  duration_ms?: number | null;
-  /** A name the step brings along, such as a tool's name. Shown as it is. */
-  label?: string | null;
-  /** A few facts about the step. Never prompt or answer text. */
-  attrs?: Record<string, TraceAttrValue>;
-  /** A short code for why it failed or was skipped ("timeout", "no_skill_used"). */
-  reason?: string | null;
-}
+export type { TraceAttrValue, TraceStep, TraceStepStatus } from "~/api/observability";
 
 export interface StepKind {
   icon: StepIcon;
@@ -68,12 +51,17 @@ export const STEP_KINDS: Record<string, StepKind> = {
   request: { icon: InputOutlined, labelKey: "observability.trace.kind.request" },
   "admission.limit": { icon: SpeedOutlined, labelKey: "observability.trace.kind.admission_limit" },
   "route.model": { icon: AltRouteOutlined, labelKey: "observability.trace.kind.route_model" },
-  "route.provider": { icon: AccountTreeOutlined, labelKey: "observability.trace.kind.route_provider" },
+  "guard.input": { icon: ShieldOutlined, labelKey: "observability.trace.kind.guard_input" },
+  "session.context": { icon: HistoryOutlined, labelKey: "observability.trace.kind.session_context" },
   "knowledge.context": { icon: LibraryBooksOutlined, labelKey: "observability.trace.kind.knowledge_context" },
   skills: { icon: PsychologyOutlined, labelKey: "observability.trace.kind.skills" },
+  "tools.catalog": { icon: ListAltOutlined, labelKey: "observability.trace.kind.tools_catalog" },
+  "pii.scan": { icon: PrivacyTipOutlined, labelKey: "observability.trace.kind.pii_scan" },
+  "route.provider": { icon: AccountTreeOutlined, labelKey: "observability.trace.kind.route_provider" },
   "model.call": { icon: MemoryOutlined, labelKey: "observability.trace.kind.model_call" },
   "tools.loop": { icon: LoopOutlined, labelKey: "observability.trace.kind.tools_loop" },
   "tool.call": { icon: BuildOutlined, labelKey: "observability.trace.kind.tool_call" },
+  "guard.output": { icon: FactCheckOutlined, labelKey: "observability.trace.kind.guard_output" },
   response: { icon: OutputOutlined, labelKey: "observability.trace.kind.response" },
 };
 

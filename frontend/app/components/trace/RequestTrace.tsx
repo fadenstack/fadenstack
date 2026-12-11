@@ -1,6 +1,7 @@
 /**
- * The trace of one stored gateway request: its steps, as far as its request row and
- * tool-call log record them, on the timeline.
+ * The trace of one stored gateway request on the timeline: the steps the gateway
+ * recorded for it, or, for a row written before it recorded them, the steps its
+ * request row and tool-call log prove.
  */
 import { useMemo } from "react";
 
@@ -14,6 +15,9 @@ interface Props {
 }
 
 export default function RequestTrace({ request, toolCalls }: Props) {
-  const steps = useMemo(() => stepsFromRequestLog(request, toolCalls), [request, toolCalls]);
+  const steps = useMemo(
+    () => (request.steps?.length ? request.steps : stepsFromRequestLog(request, toolCalls)),
+    [request, toolCalls],
+  );
   return <TraceTimeline steps={steps} />;
 }

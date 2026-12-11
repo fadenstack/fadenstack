@@ -1466,6 +1466,11 @@
         "model_call": "Modellaufruf",
         "tools_loop": "Tool-Aufrufe",
         "tool_call": "Tool-Aufruf",
+        "guard_input": "Eingabeprüfung",
+        "session_context": "Chatverlauf",
+        "tools_catalog": "Tool-Liste",
+        "pii_scan": "PII-Prüfung",
+        "guard_output": "Antwortprüfung",
         "response": "Antwort"
       },
       "status": {
@@ -1479,7 +1484,15 @@
         "failed": "fehlgeschlagen",
         "timeout": "Zeitüberschreitung",
         "refused": "abgelehnt",
-        "error": "Fehler"
+        "error": "Fehler",
+        "not_needed": "von der Richtlinie nicht verlangt",
+        "pii_off": "PII-Modul aus",
+        "scan_failed": "Prüfung fehlgeschlagen",
+        "blocked": "von einer Regel blockiert",
+        "upstream_error": "der Modellserver meldete einen Fehler",
+        "interrupted": "abgebrochen",
+        "unfinished": "nicht abgeschlossen",
+        "denied": "nicht erlaubt"
       },
       "attr": {
         "stream": "gestreamt",
@@ -1496,6 +1509,18 @@
         "round": "Runde {{round}}",
         "chunks_one": "{{count}} Abschnitt",
         "chunks_other": "{{count}} Abschnitte",
+        "routes_one": "{{count}} Route",
+        "routes_other": "{{count}} Routen",
+        "checks_one": "{{count}} Prüfung",
+        "checks_other": "{{count}} Prüfungen",
+        "tools_one": "{{count}} Tool verfügbar",
+        "tools_other": "{{count}} Tools verfügbar",
+        "entities_one": "{{count}} personenbezogene Angabe gefunden",
+        "entities_other": "{{count}} personenbezogene Angaben gefunden",
+        "pictures_unchecked_one": "{{count}} Bild nicht geprüft",
+        "pictures_unchecked_other": "{{count}} Bilder nicht geprüft",
+        "dropped_one": "{{count}} Schritt nicht gezeigt",
+        "dropped_other": "{{count}} Schritte nicht gezeigt",
         "status_code": "HTTP {{code}}",
         "finish_reason": "Ende: {{reason}}"
       }

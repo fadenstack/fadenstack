@@ -198,8 +198,10 @@ function RequestRow({
   const [detailTab, setDetailTab] = useState(0);
   const [toolCalls, setToolCalls] = useState<ToolCallLog[] | null>(null);
   const [toolCallsLoading, setToolCallsLoading] = useState(false);
+  // The row's detail, which carries the steps the gateway recorded (the list leaves them out).
+  const [detail, setDetail] = useState<RequestLog | null>(null);
 
-  // Fetch tool calls when the pipeline tab is first opened
+  // When the pipeline tab is first opened: the recorded steps, and the tool calls for older rows.
   useEffect(() => {
     if (
       expanded &&
@@ -208,13 +210,18 @@ function RequestRow({
       !toolCallsLoading
     ) {
       setToolCallsLoading(true);
-      observability
-        .toolCalls(row.request_id)
-        .then(setToolCalls)
-        .catch(() => setToolCalls([]))
+      Promise.all([
+        observability.requestDetail(row.request_id).catch(() => null),
+        observability.toolCalls(row.request_id).catch(() => []),
+      ])
+        .then(([found, calls]) => {
+          // Request ids can repeat: only this row's detail counts.
+          setDetail(found && found.id === row.id ? found : null);
+          setToolCalls(calls);
+        })
         .finally(() => setToolCallsLoading(false));
     }
-  }, [expanded, detailTab, toolCalls, toolCallsLoading, row.request_id]);
+  }, [expanded, detailTab, toolCalls, toolCallsLoading, row.request_id, row.id]);
 
   return (
     <>
@@ -386,7 +393,7 @@ function RequestRow({
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <RequestTrace request={row} toolCalls={toolCalls} />
+                    <RequestTrace request={detail ?? row} toolCalls={toolCalls} />
                   )}
                 </Box>
               )}

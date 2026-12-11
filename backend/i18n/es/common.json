@@ -1466,6 +1466,11 @@
         "model_call": "Llamada al modelo",
         "tools_loop": "Llamadas a herramientas",
         "tool_call": "Llamada a herramienta",
+        "guard_input": "Control de la entrada",
+        "session_context": "Historial de la conversación",
+        "tools_catalog": "Lista de herramientas",
+        "pii_scan": "Comprobación de PII",
+        "guard_output": "Control de la respuesta",
         "response": "Respuesta"
       },
       "status": {
@@ -1479,7 +1484,15 @@
         "failed": "falló",
         "timeout": "tiempo agotado",
         "refused": "rechazado",
-        "error": "error"
+        "error": "error",
+        "not_needed": "no exigida por la política",
+        "pii_off": "módulo PII desactivado",
+        "scan_failed": "la comprobación falló",
+        "blocked": "bloqueada por una regla",
+        "upstream_error": "el servidor del modelo devolvió un error",
+        "interrupted": "interrumpido",
+        "unfinished": "sin terminar",
+        "denied": "no permitido"
       },
       "attr": {
         "stream": "en streaming",
@@ -1496,6 +1509,18 @@
         "round": "ronda {{round}}",
         "chunks_one": "{{count}} fragmento",
         "chunks_other": "{{count}} fragmentos",
+        "routes_one": "{{count}} ruta",
+        "routes_other": "{{count}} rutas",
+        "checks_one": "{{count}} control",
+        "checks_other": "{{count}} controles",
+        "tools_one": "{{count}} herramienta disponible",
+        "tools_other": "{{count}} herramientas disponibles",
+        "entities_one": "{{count}} dato personal encontrado",
+        "entities_other": "{{count}} datos personales encontrados",
+        "pictures_unchecked_one": "{{count}} imagen sin comprobar",
+        "pictures_unchecked_other": "{{count}} imágenes sin comprobar",
+        "dropped_one": "{{count}} paso no mostrado",
+        "dropped_other": "{{count}} pasos no mostrados",
         "status_code": "HTTP {{code}}",
         "finish_reason": "fin: {{reason}}"
       }
