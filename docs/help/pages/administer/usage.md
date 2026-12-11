@@ -152,6 +152,20 @@ The requests never show who sent them: not in the list, the details or the expor
 either. One person's usage is shown only in the person-level view on **Usage** (see
 [Usage and privacy](usage-privacy.md#looking-at-one-persons-figures)).
 
+### Watch a request while it runs
+
+While a reply streams in the chat, you can watch its steps. This needs the permission `chat.debug:read`, which the
+built-in `admin` role has. The button under the streaming reply opens **Request Debug** with the request's steps. Each
+step shows when the gateway records it, and the bar of a running step grows. When the request ends, the panel shows
+what the gateway stored.
+
+You see your own requests this way, and anyone's with `observability:read`. The view stops within about a minute when
+your sign-in ends or you lose the permission. It pauses while its browser tab is hidden.
+
+The gateway sends a request's steps only while someone watches them. They pass through Redis with the tenant and user
+IDs, which the console checks and does not show. Redis does not keep them. Without Redis, the panel says the live view
+is not available.
+
 ## Limits for the whole instance
 
 Three limits keep the instance from being used up, by a runaway script or an agent going in circles. Each counts

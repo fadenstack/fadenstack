@@ -2,13 +2,16 @@
  * MessageDebugPanel — right-side drawer showing request debug info (cost, tokens, pipeline).
  *
  * Only rendered when the user has `chat.debug:read` RBAC permission.
- * Fetches data by trace_id from the observability API.
+ * Fetches data by trace_id from the observability API. A request the gateway has
+ * not stored yet is still running: its steps then come live (useLiveTrace), and
+ * the stored request takes their place when it ends.
  */
 import type React from "react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import Chip from "@mui/material/Chip";
 import Drawer from "@mui/material/Drawer";
@@ -19,14 +22,21 @@ import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
 import CloseIcon from "@mui/icons-material/Close";
 
+import { ApiError } from "~/api/http";
 import {
   observability,
   type RequestLog,
   type ToolCallLog,
 } from "~/api/observability";
 import RequestTrace from "~/components/trace/RequestTrace";
+import TraceTimeline from "~/components/trace/TraceTimeline";
+import { useLiveTrace, type LiveTrace } from "~/components/trace/useLiveTrace";
+import { formatDuration } from "~/pages/admin/llm/calls/format";
 
 const DRAWER_WIDTH = 420;
+/** The gateway stores a request just after its trace ends: ask again this often, waiting twice as long each time. */
+const STORE_TRIES = 4;
+const STORE_FIRST_WAIT_MS = 400;
 
 interface Props {
   traceId: string;
@@ -52,6 +62,10 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
+function notStored(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
 export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
   const { t } = useTranslation();
   const [request, setRequest] = useState<RequestLog | null>(null);
@@ -59,6 +73,11 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState(0);
+  // Not stored yet: the request is still running, so its steps come live.
+  const [live, setLive] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [missing, setMissing] = useState(false);
+  const liveTrace = useLiveTrace(traceId, open && live, attempt);
 
   useEffect(() => {
     if (!open || !traceId) return;
@@ -69,6 +88,8 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
     setRequest(null);
     setToolCalls(null);
     setTab(0);
+    setLive(false);
+    setMissing(false);
 
     observability
       .requestByTrace(traceId)
@@ -76,7 +97,9 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
         if (!cancelled) setRequest(data);
       })
       .catch((err: unknown) => {
-        if (!cancelled)
+        if (cancelled) return;
+        if (notStored(err)) setLive(true);
+        else
           setError(
             err instanceof Error ? err.message : t("common.load_failed"),
           );
@@ -89,6 +112,37 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
       cancelled = true;
     };
   }, [open, traceId]);
+
+  // The live trace ended: the stored request takes its place, once the gateway has stored it.
+  const liveEnd = live && (liveTrace.state === "done" || liveTrace.state === "not_running") ? liveTrace.state : null;
+  useEffect(() => {
+    if (!open || !liveEnd) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const load = (triesLeft: number, waitMs: number) => {
+      observability
+        .requestByTrace(traceId)
+        .then((data) => {
+          if (cancelled) return;
+          setRequest(data);
+          setLive(false);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          if (notStored(err) && triesLeft > 0) {
+            timer = window.setTimeout(() => load(triesLeft - 1, waitMs * 2), waitMs);
+          } else if (liveEnd === "not_running") {
+            setMissing(true);
+          }
+          // A finished trace keeps its steps on view when the stored request cannot be loaded.
+        });
+    };
+    load(STORE_TRIES, STORE_FIRST_WAIT_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, liveEnd, traceId]);
 
   // Lazy-load tool calls when pipeline tab is first opened
   useEffect(() => {
@@ -122,7 +176,7 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
         <Typography variant="subtitle1" fontWeight={600}>
           {t("chat.debug_panel_title", "Request Debug")}
         </Typography>
-        <IconButton size="small" onClick={onClose}>
+        <IconButton size="small" onClick={onClose} aria-label={t("common.close")}>
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>
@@ -140,6 +194,14 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
             {error}
           </Typography>
         </Box>
+      )}
+
+      {!loading && !error && !request && live && (
+        <LiveSteps
+          trace={liveTrace}
+          missing={missing}
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
       )}
 
       {!loading && !error && request && (
@@ -310,5 +372,44 @@ export default function MessageDebugPanel({ traceId, open, onClose }: Props) {
         </>
       )}
     </Drawer>
+  );
+}
+
+/** A running request's steps, live, and what the live view says about itself. */
+function LiveSteps({ trace, missing, onRetry }: { trace: LiveTrace; missing: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
+  const { state, steps, elapsedMs } = trace;
+  const retry = state === "too_slow" || state === "busy" || state === "unavailable";
+  const message = missing
+    ? t("observability.live.not_found")
+    : state === "connecting"
+      ? t("observability.live.waiting")
+      : state === "done" || state === "not_running"
+        ? t("observability.live.finished")
+        : state === "live"
+          ? null
+          : t(`observability.live.${state}`);
+
+  return (
+    <Box sx={{ p: 2, overflowY: "auto" }}>
+      <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1, mb: 1.5 }}>
+        <Chip label={t("observability.live.badge")} size="small" color="primary" variant="outlined" />
+        {state === "live" && elapsedMs != null && (
+          // Not announced: it changes four times a second.
+          <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: "tabular-nums" }}>
+            {t("observability.live.running_for", { value: formatDuration(elapsedMs) })}
+          </Typography>
+        )}
+      </Box>
+      <Typography role="status" variant="body2" color="text.secondary" sx={{ mb: message ? 1.5 : 0 }}>
+        {message}
+      </Typography>
+      {retry && (
+        <Button size="small" variant="outlined" onClick={onRetry} sx={{ mb: 1.5 }}>
+          {t("observability.live.retry")}
+        </Button>
+      )}
+      {steps.length > 0 && <TraceTimeline steps={steps} />}
+    </Box>
   );
 }

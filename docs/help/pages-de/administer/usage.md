@@ -161,6 +161,21 @@ Die Anfragen zeigen nie, wer sie gesendet hat: weder in der Liste noch in den De
 nicht unter **LLM-Aufrufe**. Die Nutzung einer einzelnen Person zeigt nur die personenbezogene Auswertung unter
 **Nutzung** (siehe [Nutzung und Datenschutz](usage-privacy.md#looking-at-one-persons-figures)).
 
+### Eine laufende Anfrage verfolgen {#watch-a-request-while-it-runs}
+
+Während eine Antwort im Chat gestreamt wird, können Sie ihre Schritte verfolgen. Dazu ist die Berechtigung
+`chat.debug:read` nötig, die die integrierte Rolle `admin` hat. Die Schaltfläche unter der gestreamten Antwort öffnet
+**Anfrage-Debug** mit den Schritten der Anfrage. Jeder Schritt erscheint, sobald das Gateway ihn erfasst, und der
+Balken eines laufenden Schritts wächst. Wenn die Anfrage endet, zeigt der Bereich, was das Gateway gespeichert hat.
+
+Sie sehen so Ihre eigenen Anfragen, mit `observability:read` die aller Personen. Die Ansicht endet innerhalb von etwa
+einer Minute, wenn Ihre Anmeldung endet oder Sie die Berechtigung verlieren. Solange ihr Browser-Tab verborgen ist,
+pausiert sie.
+
+Das Gateway sendet die Schritte einer Anfrage nur, solange jemand sie verfolgt. Sie laufen mit den IDs von Mandant und
+Benutzer über Redis; die Konsole prüft diese IDs und zeigt sie nicht an. Redis speichert die Schritte nicht. Ohne
+Redis meldet der Bereich, dass die Live-Ansicht nicht verfügbar ist.
+
 ## Limits für die ganze Instanz {#limits-for-the-whole-instance}
 
 Drei Limits verhindern, dass die Instanz aufgebraucht wird, etwa durch ein außer Kontrolle geratenes Skript oder

@@ -1446,6 +1446,19 @@
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
     "request_details": "Request details",
+    "live": {
+      "open": "Watch this request's steps live",
+      "badge": "Live",
+      "waiting": "Waiting for the request's steps…",
+      "running_for": "Running for {{value}}",
+      "finished": "Finished. Loading the details…",
+      "unavailable": "The live view is not available on this server.",
+      "busy": "Too many live views are open. Close one, then try again.",
+      "too_slow": "The live view fell behind the request.",
+      "ended": "The live view stopped because your sign-in or permission changed.",
+      "not_found": "This request is not running, and no record of it was found.",
+      "retry": "Try again"
+    },
     "trace": {
       "list_label": "Steps of this request",
       "empty": "No steps recorded for this request.",

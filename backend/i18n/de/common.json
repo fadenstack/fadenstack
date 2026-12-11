@@ -1451,6 +1451,19 @@
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
     "request_details": "Details der Anfrage",
+    "live": {
+      "open": "Schritte dieser Anfrage live verfolgen",
+      "badge": "Live",
+      "waiting": "Warten auf die Schritte der Anfrage…",
+      "running_for": "Läuft seit {{value}}",
+      "finished": "Fertig. Die Details werden geladen…",
+      "unavailable": "Die Live-Ansicht ist auf diesem Server nicht verfügbar.",
+      "busy": "Zu viele Live-Ansichten sind offen. Schließen Sie eine und versuchen Sie es erneut.",
+      "too_slow": "Die Live-Ansicht kam mit der Anfrage nicht mit.",
+      "ended": "Die Live-Ansicht wurde beendet, weil sich Ihre Anmeldung oder Berechtigung geändert hat.",
+      "not_found": "Diese Anfrage läuft nicht, und es wurde kein Eintrag zu ihr gefunden.",
+      "retry": "Erneut versuchen"
+    },
     "trace": {
       "list_label": "Schritte dieser Anfrage",
       "empty": "Für diese Anfrage sind keine Schritte erfasst.",

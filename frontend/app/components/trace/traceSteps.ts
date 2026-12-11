@@ -238,6 +238,29 @@ export function countSkipped(steps: TraceStep[]): number {
   return steps.filter((s) => s.status === "skipped").length;
 }
 
+/**
+ * A running request's steps with the time they have run so far: a running step
+ * with a start gets the duration up to `nowMs` (milliseconds after the request
+ * arrived), so its bar grows while the live trace is open.
+ */
+export function withRunningTimes(steps: TraceStep[], nowMs: number): TraceStep[] {
+  if (!Number.isFinite(nowMs)) return steps;
+  return steps.map((s) =>
+    s.status === "running" && s.duration_ms == null && s.started_ms != null && Number.isFinite(s.started_ms)
+      ? { ...s, duration_ms: Math.max(0, Math.round(nowMs - s.started_ms)) }
+      : s,
+  );
+}
+
+/** The live trace's steps after one changed: replaced where its id is, else added at the end. */
+export function mergeStep(steps: TraceStep[], step: TraceStep): TraceStep[] {
+  const at = steps.findIndex((s) => s.id === step.id);
+  if (at < 0) return [...steps, step];
+  const next = steps.slice();
+  next[at] = step;
+  return next;
+}
+
 /** The time the bars are measured against: the longest recorded end, at least 1 ms. */
 export function traceTotalMs(steps: TraceStep[]): number {
   let total = 0;

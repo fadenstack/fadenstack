@@ -15,8 +15,10 @@ import {
   countSkipped,
   kindFallbackLabel,
   STEP_KINDS,
+  mergeStep,
   stepsFromRequestLog,
   traceTotalMs,
+  withRunningTimes,
   type TraceStep,
 } from "./traceSteps";
 
@@ -189,5 +191,37 @@ describe("STEP_KINDS", () => {
       );
       expect({ lang, missing }).toEqual({ lang, missing: [] });
     }
+  });
+});
+
+describe("live steps", () => {
+  const running: TraceStep[] = [
+    { id: "request", kind: "request", status: "running", started_ms: 0 },
+    { id: "model", kind: "model.call", status: "running", parent_id: "request", started_ms: 40 },
+    { id: "skills", kind: "skills", status: "skipped", parent_id: "request" },
+    { id: "pii", kind: "pii.scan", status: "running", parent_id: "request" },
+  ];
+
+  it("gives a running step with a start the time it has run so far", () => {
+    const now = withRunningTimes(running, 250.4);
+
+    expect(now.map((s) => s.duration_ms)).toEqual([250, 210, undefined, undefined]);
+    expect(traceTotalMs(now)).toBe(250);
+    expect(running[0].duration_ms).toBeUndefined();
+  });
+
+  it("leaves a finished step's own duration alone", () => {
+    const done: TraceStep = { id: "model", kind: "model.call", status: "ok", started_ms: 40, duration_ms: 90 };
+
+    expect(withRunningTimes([done], 900)).toEqual([done]);
+  });
+
+  it("replaces a changed step where it is and adds a new one at the end", () => {
+    const ended: TraceStep = { ...running[1], status: "ok", duration_ms: 120 };
+    const added: TraceStep = { id: "guard", kind: "guard.output", status: "running", parent_id: "request" };
+
+    expect(mergeStep(running, ended).map((s) => s.id)).toEqual(["request", "model", "skills", "pii"]);
+    expect(mergeStep(running, ended)[1]).toBe(ended);
+    expect(mergeStep(running, added).map((s) => s.id)).toEqual(["request", "model", "skills", "pii", "guard"]);
   });
 });

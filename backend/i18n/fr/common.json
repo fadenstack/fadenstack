@@ -1446,6 +1446,19 @@
     "tab_details": "Details",
     "tab_pipeline": "Pipeline",
     "request_details": "Détails de la requête",
+    "live": {
+      "open": "Suivre en direct les étapes de cette requête",
+      "badge": "En direct",
+      "waiting": "En attente des étapes de la requête…",
+      "running_for": "En cours depuis {{value}}",
+      "finished": "Terminée. Chargement des détails…",
+      "unavailable": "La vue en direct n’est pas disponible sur ce serveur.",
+      "busy": "Trop de vues en direct sont ouvertes. Fermez-en une, puis réessayez.",
+      "too_slow": "La vue en direct a pris du retard sur la requête.",
+      "ended": "La vue en direct s’est arrêtée, car votre connexion ou votre autorisation a changé.",
+      "not_found": "Cette requête n’est pas en cours, et aucun enregistrement n’a été trouvé.",
+      "retry": "Réessayer"
+    },
     "trace": {
       "list_label": "Étapes de cette requête",
       "empty": "Aucune étape enregistrée pour cette requête.",

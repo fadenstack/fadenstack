@@ -13,6 +13,7 @@ import { useTheme } from "@mui/material/styles";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import PersonIcon from "@mui/icons-material/Person";
 import ReplayIcon from "@mui/icons-material/Replay";
+import TimelineOutlinedIcon from "@mui/icons-material/TimelineOutlined";
 import AgentAvatar from "~/components/AgentAvatar";
 import Markdown, { markdownSx } from "~/components/markdown/Markdown";
 import { useTranslation } from "react-i18next";
@@ -237,6 +238,21 @@ export default function MessageBubble({
         )}
 
         {/* Footer: info tooltip + response time + token usage */}
+        {/* While the reply streams, its steps can be watched live (chat.debug:read). */}
+        {!isUser && streaming && canDebug && traceId && onDebugClick && (
+          <Box sx={{ display: "flex", justifyContent: "flex-end", mt: 0.5 }}>
+            <Tooltip title={t("observability.live.open")} arrow placement="top">
+              <IconButton
+                size="small"
+                aria-label={t("observability.live.open")}
+                onClick={() => onDebugClick(traceId)}
+                sx={{ opacity: 0.6, p: 0.25, "&:hover": { opacity: 1 } }}
+              >
+                <TimelineOutlinedIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        )}
         {!isUser && !streaming && !blocked && (
           <Box
             sx={{

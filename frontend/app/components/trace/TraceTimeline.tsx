@@ -283,6 +283,8 @@ function StepBar({ step, total, color }: { step: TraceStep; total: number; color
   const placed = step.started_ms != null && Number.isFinite(step.started_ms);
   const start = placed ? Math.min(100, Math.max(0, ((step.started_ms as number) / total) * 100)) : 0;
   const width = Math.max(0.6, Math.min(100 - start, (step.duration_ms / total) * 100));
+  // A running step's bar (live trace, withRunningTimes) is lighter: it still grows.
+  const fill = step.status === "running" ? 0.45 : 0.85;
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
       <Box aria-hidden sx={{ position: "relative", flex: 1, height: 18, borderRadius: 0.5, bgcolor: "action.hover" }}>
@@ -296,7 +298,7 @@ function StepBar({ step, total, color }: { step: TraceStep; total: number; color
             bottom: 3,
             borderRadius: 0.25,
             ...(placed
-              ? { bgcolor: alpha(color, 0.85) }
+              ? { bgcolor: alpha(color, fill) }
               : { border: 1.5, borderColor: alpha(color, 0.85), bgcolor: alpha(color, 0.12) }),
           }}
         />

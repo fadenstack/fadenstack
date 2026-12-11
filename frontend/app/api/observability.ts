@@ -3,6 +3,7 @@
  */
 
 import { clearCachedAccess } from "~/lib/adminConstants";
+import { ApiError } from "./http";
 
 const BASE = "/api/admin/observability";
 
@@ -206,7 +207,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) clearCachedAccess();
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${text}`);
+    // The status rides along: the chat's debug panel reads a 404 as "still running".
+    throw new ApiError(`API ${res.status}: ${text}`, res.status);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -269,6 +271,15 @@ export const observability = {
     return request<ToolCallLog[]>(
       `/requests/${encodeURIComponent(requestId)}/tool-calls`,
     );
+  },
+
+  /**
+   * A running request's steps as server-sent events (backend
+   * observability/views.py, live_trace): snapshot, step and done, or one of
+   * not_running, too_slow, busy and ended (useLiveTrace).
+   */
+  liveTraceUrl(traceId: string) {
+    return `${BASE}/live/${encodeURIComponent(traceId)}`;
   },
 
   sessionCost(sessionId: string) {
