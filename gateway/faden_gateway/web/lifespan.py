@@ -528,8 +528,13 @@ async def lifespan_setup(
     from faden_gateway.services.gateway.governance import approvals  # noqa: PLC0415
 
     approvals.use(cache.client() if isinstance(cache, RedisCache) else None)
+    # A trace the console watches is published live through Redis (services/gateway/trace_live.py).
+    from faden_gateway.services.gateway.trace_live import live as trace_live  # noqa: PLC0415
+
+    await trace_live.start(cache.client() if isinstance(cache, RedisCache) else None)
 
     yield
+    await trace_live.stop()
     await device_hub.stop()
     pricing_task.cancel()
     turn_sweep_task.cancel()

@@ -9,7 +9,8 @@ the prompt, the answer, a tool's arguments or its result. A kind not listed keep
 stage cannot store text by adding one (ASVS 5.0 V16.2.5; values checked against an allow-list, V2.2.1).
 Step labels are kept only for the kinds in ``LABELLED`` (a tool's name, as ``llm_tool_call_log`` keeps it).
 
-Recording costs a clock read and a small dict per stage; nothing is sent anywhere while the request runs.
+Recording costs a clock read and a small dict per stage. Nothing is sent anywhere while the request runs,
+unless a console watches it live: then ``trace_live.py`` publishes each change, in the stored form.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import asyncio
 import math
 import re
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from types import TracebackType
 from typing import Any, Literal, Self, TypeVar
 
@@ -133,10 +134,24 @@ class TraceRecorder:
         self._count = 0
         self._dropped = 0
         self._finished = False
+        #: Told of each change (the step's id; ``None`` once the request ended), while a console watches.
+        self.watcher: Callable[[TraceRecorder, str | None], None] | None = None
         self._add(ROOT, "request", parent=None, started_ms=0, attrs={"endpoint": endpoint, "stream": stream})
 
     def _ms(self) -> int:
         return max(0, int((time.perf_counter() - self._t0) * 1000))
+
+    def elapsed_ms(self) -> int:
+        """Milliseconds since the request started: where a watcher places the steps still running."""
+        return self._ms()
+
+    def _changed(self, step_id: str | None) -> None:
+        if self.watcher is None:
+            return
+        try:
+            self.watcher(self, step_id)
+        except Exception:  # a live view that fails must not fail the request
+            self.watcher = None
 
     def _add(
         self, step_id: str, kind: str, *, parent: str | None, started_ms: int | None,
@@ -153,6 +168,7 @@ class TraceRecorder:
             "attrs": dict(attrs or {}), "reason": reason,
         }
         self._order.append(step_id)
+        self._changed(step_id)
         return step_id
 
     def _next_id(self) -> str:
@@ -180,6 +196,7 @@ class TraceRecorder:
         step["duration_ms"] = self._ms() - step["started_ms"]
         step["attrs"].update(attrs or {})
         step["reason"] = reason
+        self._changed(step_id)
 
     def step(
         self, kind: str, *, parent: str | None = ROOT, label: str | None = None,
@@ -211,6 +228,7 @@ class TraceRecorder:
         step = self._steps.get(step_id) if step_id is not None else None
         if step is not None:
             step["attrs"].update(attrs)
+            self._changed(step_id)
 
     def last(self, kind: str) -> str | None:
         """The id of the latest *kind* step, if any."""
@@ -225,6 +243,7 @@ class TraceRecorder:
             step["status"] = status
         if reason is not None:
             step["reason"] = reason
+        self._changed(step_id)
 
     def fail_running(self, reason: str | None) -> None:
         """End every step still running as ``error`` with *reason*: the request stopped there (a refusal)."""
@@ -253,28 +272,34 @@ class TraceRecorder:
         )
         dropped = {"dropped": self._dropped} if self._dropped else None
         self.end(ROOT, "error" if failed else "ok", attrs=dropped)
+        self._changed(None)
         return self.stored()
 
     def stored(self) -> list[dict[str, Any]]:
         """The steps as the request log keeps them: only allowed attributes, labels and reason codes."""
-        out: list[dict[str, Any]] = []
-        for step_id in self._order:
-            step = self._steps[step_id]
-            row: dict[str, Any] = {"id": step["id"], "kind": step["kind"], "status": step["status"]}
-            if step["parent_id"] is not None:
-                row["parent_id"] = step["parent_id"]
-            if step["started_ms"] is not None:
-                row["started_ms"] = step["started_ms"]
-            if step["duration_ms"] is not None:
-                row["duration_ms"] = step["duration_ms"]
-            label = _value(step["label"]) if step["label"] is not None else None
-            if isinstance(label, str):
-                row["label"] = label
-            attrs = kept_attrs(step["kind"], step["attrs"])
-            if attrs:
-                row["attrs"] = attrs
-            reason = _reason(step["reason"])
-            if reason is not None:
-                row["reason"] = reason
-            out.append(row)
-        return out
+        return [self._row(self._steps[step_id]) for step_id in self._order]
+
+    def stored_step(self, step_id: str) -> dict[str, Any] | None:
+        """One step as :meth:`stored` gives it; ``None`` for an id it does not hold."""
+        step = self._steps.get(step_id)
+        return self._row(step) if step is not None else None
+
+    @staticmethod
+    def _row(step: dict[str, Any]) -> dict[str, Any]:
+        row: dict[str, Any] = {"id": step["id"], "kind": step["kind"], "status": step["status"]}
+        if step["parent_id"] is not None:
+            row["parent_id"] = step["parent_id"]
+        if step["started_ms"] is not None:
+            row["started_ms"] = step["started_ms"]
+        if step["duration_ms"] is not None:
+            row["duration_ms"] = step["duration_ms"]
+        label = _value(step["label"]) if step["label"] is not None else None
+        if isinstance(label, str):
+            row["label"] = label
+        attrs = kept_attrs(step["kind"], step["attrs"])
+        if attrs:
+            row["attrs"] = attrs
+        reason = _reason(step["reason"])
+        if reason is not None:
+            row["reason"] = reason
+        return row

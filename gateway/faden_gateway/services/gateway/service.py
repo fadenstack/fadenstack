@@ -94,6 +94,7 @@ from faden_gateway.services.gateway.skills_client import ResolvedSkill, SkillsCl
 from faden_gateway.services.gateway.stream import StreamStats, wrap_sse_stream
 from faden_gateway.services.gateway.stream_buffer import StreamBuffer
 from faden_gateway.services.gateway.tool_names import ToolNames
+from faden_gateway.services.gateway.trace_live import live as trace_live
 from faden_gateway.services.gateway.trace_steps import ROOT as STEP_ROOT
 from faden_gateway.services.gateway.trace_steps import TraceRecorder
 from faden_gateway.services.gateway.tool_stream import DONE, ToolCalls, sse, sse_events
@@ -3475,6 +3476,8 @@ class GatewayService:
             stream=stream,
             routing_metadata={"pii_fallback_outcome": req.fallback_outcome},
         )
+        # From here the console can watch the request live, by the trace id the client gets with the answer.
+        trace_live.register(req.trace_id, req.steps, tenant_id=auth.tenant_id, user_id=auth.user_id)
 
         if tooled:
             # Inject current date/time so the model is aware of "today"
