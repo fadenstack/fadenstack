@@ -14,16 +14,14 @@ from typing import Any, Literal
 from urllib.parse import quote, urlencode, urlparse, urlunparse
 
 import httpx
-import jwt
 import websockets
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
-from fastapi_users.db import SQLAlchemyUserDatabase
 from starlette import status
 from starlette.websockets import WebSocketDisconnect
 
-from faden_backend.db.dao.rbac_dao import RbacDAO
-from faden_backend.db.models.users import User, is_current_sign_in, is_sign_in_revoked, sign_in_ended_for_all
+from faden_backend.db.models.users import User
 from faden_backend.settings import settings
+from faden_backend.web.api.console_sign_in import SignInRefusedError, verify_sign_in
 from faden_backend.web.api.rbac import require_permission
 from faden_backend.web.origin import origin_is_this_site
 
@@ -65,43 +63,13 @@ async def _ws_verify(websocket: WebSocket, token: str | None) -> User:
     """The user behind a console sign-in cookie who may read logs; ``_WsRefusedError`` when anything fails.
 
     fastapi-users' ``current_user`` dependency doesn't work on WebSocket endpoints because its transport
-    layer requires an HTTP ``Request``, so this reads the ``fapiauth`` cookie's JWT with the same secret and
-    applies the same rules as the HTTP log routes: an active user, and ``logs:read`` unless a superuser
-    (see ``require_permission``).
+    layer requires an HTTP ``Request``, so this checks the ``fapiauth`` cookie's JWT by the HTTP routes' rules
+    (``console_sign_in.verify_sign_in``); a refusal closes with 4401 or 4403.
     """
-    if not token:
-        raise _WsRefusedError(4401, "Not authenticated")
     try:
-        payload = jwt.decode(
-            token,
-            settings.users_secret,
-            algorithms=["HS256"],
-            audience=["fastapi-users:auth"],
-        )
-        user_id = payload.get("sub")
-        if not user_id:
-            raise ValueError("Missing sub claim")
-        if not is_current_sign_in(payload):
-            raise ValueError("A sign-in from before sign-ins expired")
-        user_uuid = uuid.UUID(str(user_id))
-    except (jwt.PyJWTError, ValueError):
-        raise _WsRefusedError(4401, "Invalid token") from None
-
-    session_factory = websocket.app.state.db_session_factory
-    async with session_factory() as session:
-        user = await SQLAlchemyUserDatabase(session, User).get(user_uuid)
-        if user is None or not user.is_active:
-            raise _WsRefusedError(4403, "User not found or inactive")
-        # The same rules as the HTTP routes: not ended with the account's others, not logged out.
-        # API tokens carry no console audience and fail the decode above; the ``typ`` test is a second guard.
-        if payload.get("typ") != "api" and (
-            sign_in_ended_for_all(payload, user.sessions_valid_after)
-            or await is_sign_in_revoked(session, str(payload["jti"]))
-        ):
-            raise _WsRefusedError(4401, "Invalid token")
-        if not user.is_superuser and not await RbacDAO(session).has_permission(user.id, *_WS_LOGS_PERMISSION):
-            raise _WsRefusedError(4403, "Permission denied: logs:read")
-        return user
+        return await verify_sign_in(websocket.app.state.db_session_factory, token, _WS_LOGS_PERMISSION)
+    except SignInRefusedError as exc:
+        raise _WsRefusedError(4000 + exc.status, exc.reason) from None
 
 
 async def _ws_authenticate(websocket: WebSocket) -> User | None:
