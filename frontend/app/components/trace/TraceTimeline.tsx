@@ -34,7 +34,12 @@ import {
 import { useTraceShowSkipped } from "./useTraceShowSkipped";
 
 const AXIS_TICKS = [0, 0.25, 0.5, 0.75, 1];
-const GRID_COLUMNS = { xs: "1fr", sm: "minmax(180px, 42%) 1fr" };
+/** Room for the duration printed beside each bar, in px. */
+const DURATION_WIDTH = 56;
+/** Two columns (step, bar) when the trace itself is wide enough; the chat's drawer is not. */
+const WIDE = "@container trace (min-width: 560px)";
+const GRID_COLUMNS = { gridTemplateColumns: "1fr", [WIDE]: { gridTemplateColumns: "minmax(180px, 42%) 1fr" } };
+const WIDE_ONLY = { display: "none", [WIDE]: { display: "block" } };
 
 /** One attribute as a short phrase; null when there is nothing to say. */
 export function attrText(key: string, value: TraceAttrValue, t: TFunction): string | null {
@@ -108,13 +113,14 @@ export default function TraceTimeline({ steps }: Props) {
   }
 
   return (
-    <Box>
+    <Box sx={{ containerType: "inline-size", containerName: "trace" }}>
       <Box
         aria-hidden
-        sx={{ display: { xs: "none", sm: "grid" }, gridTemplateColumns: GRID_COLUMNS, columnGap: 1.5, mb: 0.5 }}
+        sx={{ display: "grid", ...GRID_COLUMNS, columnGap: 1.5, mb: 0.5 }}
       >
-        <Box />
-        <Box sx={{ position: "relative", height: 16 }}>
+        <Box sx={WIDE_ONLY} />
+        <Box sx={{ display: "flex", gap: 1 }}>
+          <Box sx={{ position: "relative", flex: 1, height: 16 }}>
           {AXIS_TICKS.map((tick) => (
             <Typography
               key={tick}
@@ -132,6 +138,9 @@ export default function TraceTimeline({ steps }: Props) {
               {formatDuration(total * tick)}
             </Typography>
           ))}
+          </Box>
+          {/* the width of the duration beside each bar, so ticks line up with the bars */}
+          <Box sx={{ minWidth: DURATION_WIDTH }} />
         </Box>
       </Box>
 
@@ -194,7 +203,7 @@ function StepRow({ node, total }: { node: TraceNode; total: number }) {
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: GRID_COLUMNS,
+          ...GRID_COLUMNS,
           columnGap: 1.5,
           rowGap: 0.25,
           alignItems: "center",
@@ -210,36 +219,33 @@ function StepRow({ node, total }: { node: TraceNode; total: number }) {
             sx={{ mt: "2px", color: errored ? "error.main" : skipped ? "text.disabled" : "text.secondary" }}
           />
           <Box sx={{ minWidth: 0 }}>
-            <Typography
-              variant="body2"
-              component="span"
-              sx={{
-                fontWeight: depth === 0 ? 600 : 500,
-                color: skipped ? "text.secondary" : errored ? "error.main" : "text.primary",
-                overflowWrap: "anywhere",
-              }}
-            >
-              {stepTitle(step, t)}
-            </Typography>
-            {statusText && (
+            <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 1 }}>
               <Typography
-                variant="caption"
+                variant="body2"
                 component="span"
                 sx={{
-                  marginInlineStart: (th) => th.spacing(1),
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 0.25,
-                  color: errored ? "error.main" : "text.secondary",
+                  fontWeight: depth === 0 ? 600 : 500,
+                  color: skipped ? "text.secondary" : errored ? "error.main" : "text.primary",
+                  overflowWrap: "break-word",
                 }}
               >
-                {errored && <ErrorOutlineOutlined aria-hidden sx={{ fontSize: 14 }} />}
-                {statusText}
-                {reason ? `: ${reason}` : ""}
+                {stepTitle(step, t)}
               </Typography>
-            )}
+              {statusText && (
+                <Typography variant="caption" component="span" sx={{ color: errored ? "error.main" : "text.secondary" }}>
+                  {errored && (
+                    <ErrorOutlineOutlined
+                      aria-hidden
+                      sx={{ fontSize: 14, verticalAlign: "text-bottom", marginInlineEnd: (th) => th.spacing(0.25) }}
+                    />
+                  )}
+                  {statusText}
+                  {reason ? `: ${reason}` : ""}
+                </Typography>
+              )}
+            </Box>
             {details.length > 0 && (
-              <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: "anywhere" }}>
+              <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: "break-word" }}>
                 {details.join(" · ")}
               </Typography>
             )}
@@ -254,7 +260,7 @@ function StepRow({ node, total }: { node: TraceNode; total: number }) {
 
 function StepBar({ step, total, color }: { step: TraceStep; total: number; color: string }) {
   if (step.duration_ms == null || !Number.isFinite(step.duration_ms) || step.status === "skipped") {
-    return <Box sx={{ display: { xs: "none", sm: "block" } }} />;
+    return <Box sx={WIDE_ONLY} />;
   }
   const placed = step.started_ms != null && Number.isFinite(step.started_ms);
   const start = placed ? Math.min(100, Math.max(0, ((step.started_ms as number) / total) * 100)) : 0;
@@ -279,7 +285,7 @@ function StepBar({ step, total, color }: { step: TraceStep; total: number; color
       </Box>
       <Typography
         variant="caption"
-        sx={{ minWidth: 56, textAlign: "end", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+        sx={{ minWidth: DURATION_WIDTH, textAlign: "end", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
       >
         {formatDuration(step.duration_ms)}
       </Typography>
