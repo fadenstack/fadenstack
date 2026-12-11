@@ -59,7 +59,8 @@ export function attrText(key: string, value: TraceAttrValue, t: TFunction): stri
     case "tokens":
       return Number.isFinite(n) ? t("observability.trace.attr.tokens", { count: n, value: formatCount(n) }) : null;
     case "retries":
-      return Number.isFinite(n) ? t("observability.trace.attr.retries", { count: n }) : null;
+      // The gateway records 0 on every whole answer: only a retry is worth a line.
+      return Number.isFinite(n) && n > 0 ? t("observability.trace.attr.retries", { count: n }) : null;
     case "calls":
       return Number.isFinite(n) ? t("observability.trace.attr.calls", { count: n }) : null;
     case "rounds":

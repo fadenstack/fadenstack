@@ -100,5 +100,7 @@ describe("attrText", () => {
     }
     expect(attrText("entities", null, t)).toBeNull();
     expect(attrText("entities", "many", t)).toBeNull();
+    expect(attrText("retries", 0, t)).toBeNull();
+    expect(attrText("retries", 1, t)).toBe('observability.trace.attr.retries {"count":1}');
   });
 });
