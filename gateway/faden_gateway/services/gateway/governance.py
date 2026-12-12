@@ -303,8 +303,8 @@ keyring = KeyRing()
 
 
 def content_hmac(key: bytes, text: str) -> str:
-    """HMAC-SHA256 of *text*, hex."""
-    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+    """HMAC-SHA256 of *text*, hex. Half a character counts as it is, never as an error."""
+    return hmac.new(key, text.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
 
 
 def text_of(messages: Sequence[Mapping[str, Any]]) -> str:

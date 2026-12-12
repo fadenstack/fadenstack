@@ -408,6 +408,22 @@ async def test_a_refused_prompt_keeps_its_record_with_a_long_session_id(
     assert (decision.outcome, decision.session_id, decision.request_id) == ("block", None, row.request_id)
 
 
+@WAYS
+async def test_a_refused_prompt_with_half_a_character_keeps_its_record(
+    stream: bool, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,  # noqa: FBT001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _ready(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.INPUT}, word="bluebird"))
+    model = _Model(monkeypatch)
+    r = await _post(client, stream=stream, messages=[{"role": "user", "content": "BLUEBIRD " + HALF}])
+    assert getattr(r, "status_code", r) == 422 and model.sent == []
+    [row] = await _rows(db_session)
+    [decision] = await _rows(db_session, PolicyDecisionRecord)
+    assert (row.status_code, row.error_code, decision.outcome) == (422, "policy_blocked", "block")
+    assert len(decision.content_hmac) == 64
+
+
 # -- a decision record and the request's row: neither undoes the other ------------------------
 
 
