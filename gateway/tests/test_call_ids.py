@@ -11,12 +11,12 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import ProviderType
@@ -29,6 +29,7 @@ from tests.test_agent_routes import _agent_token, _Backend, _profile, backend  #
 from tests.test_gateway_knowledge_tools import _chunk, _Knowledge, _stream, _whole
 from tests.test_gateway_pipeline_combined import ALIAS, _seed
 from tests.test_governance import EVENTS, _clean, _decisions, _faden, _headers, _rule, _setup  # noqa: F401
+from tests.test_tool_modes import _classify
 
 GRANT = uuid.uuid4()
 
@@ -118,6 +119,52 @@ async def test_two_calls_without_ids_get_separate_verdicts_and_approving_one_nev
     assert "The user declined." not in by_id[asked[0]["toolCallId"]]
 
 
+def _one_round(
+    monkeypatch: pytest.MonkeyPatch, shared: str | None, *asked: tuple[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The model calls every tool of *asked* in one round, under one id, and then answers. Gives what it was sent."""
+    calls = [
+        {"id": shared, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+        for name, arguments in asked
+    ]
+    sent: list[dict[str, Any]] = []
+
+    async def stream() -> AsyncIterator[bytes]:
+        yield _chunk({"role": "assistant", "tool_calls": [{"index": i, **c} for i, c in enumerate(calls)]})
+        yield _chunk({}, finish="tool_calls")
+        yield b"data: [DONE]\n\n"
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        sent.append(kwargs["payload"])
+        first = len(sent) == 1
+        if kwargs.get("stream"):
+            return stream() if first else _stream("say", "Done.")
+        return _whole("calls", calls) if first else _whole("say", "Done.")
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+    return sent
+
+
+async def _chat(client: AsyncClient, answer: Callable[[str], Awaitable[None]], *, stream: bool) -> Response:
+    """One message, with *answer* called for each approval that waits."""
+
+    async def person() -> None:
+        while True:
+            for approval_id in gov.approvals.waiting():
+                await answer(approval_id)
+            await asyncio.sleep(0.01)
+
+    answering = asyncio.create_task(person())
+    try:
+        r = await asyncio.wait_for(client.post("/v1/chat/completions", headers=_headers(**EVENTS), json={
+            "model": ALIAS, "stream": stream, "messages": [{"role": "user", "content": "When?"}],
+        }), 10)
+    finally:
+        answering.cancel()
+    assert r.status_code == 200, r.text
+    return r
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("stream", [True, False], ids=["streamed", "whole"])
 @pytest.mark.parametrize("shared", ["call_x", "", None], ids=["one-id-twice", "empty-ids", "no-ids"])
@@ -130,45 +177,48 @@ async def test_a_refused_call_stays_refused_beside_one_the_person_approves(
     await _rule(db_session, "knowledge_search", "deny", "Searching is closed.")
     await _rule(db_session, "current_time", "approval_required", "The clock needs your OK.")
     knowledge = _Knowledge(monkeypatch)
-    calls = [
-        {"id": shared, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
-        for name, arguments in (("knowledge_search", {"query": "alpha"}), ("current_time", {}))
-    ]
-    sent: list[dict[str, Any]] = []
+    sent = _one_round(monkeypatch, shared, ("knowledge_search", {"query": "alpha"}), ("current_time", {}))
 
-    async def round_of_two() -> AsyncIterator[bytes]:
-        yield _chunk({"role": "assistant", "tool_calls": [{"index": i, **c} for i, c in enumerate(calls)]})
-        yield _chunk({}, finish="tool_calls")
-        yield b"data: [DONE]\n\n"
+    async def approve(approval_id: str) -> None:
+        await client.post(f"/v1/approvals/{approval_id}", headers=_headers(), json={"approved": True, "scope": "once"})
 
-    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
-        sent.append(kwargs["payload"])
-        first = len(sent) == 1
-        if kwargs.get("stream"):
-            return round_of_two() if first else _stream("say", "Done.")
-        return _whole("calls", calls) if first else _whole("say", "Done.")
-
-    monkeypatch.setattr(LLMAdapter, "completion", completion)
-
-    async def approve_all() -> None:
-        while True:
-            for approval_id in gov.approvals.waiting():
-                await client.post(f"/v1/approvals/{approval_id}", headers=_headers(),
-                                  json={"approved": True, "scope": "once"})
-            await asyncio.sleep(0.01)
-
-    person = asyncio.create_task(approve_all())
-    try:
-        r = await asyncio.wait_for(client.post("/v1/chat/completions", headers=_headers(**EVENTS), json={
-            "model": ALIAS, "stream": stream, "messages": [{"role": "user", "content": "When?"}],
-        }), 10)
-    finally:
-        person.cancel()
-    assert r.status_code == 200, r.text
+    await _chat(client, approve, stream=stream)
     assert knowledge.searches == [], "refused by the rule, whatever the person said about the other call"
     refused, clock = [m["content"] for m in sent[1]["messages"] if m.get("role") == "tool"]
     assert "Searching is closed." in refused
     assert "Searching is closed." not in clock
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("shared", ["call_x", "", None], ids=["one-id-twice", "empty-ids", "no-ids"])
+async def test_an_answer_for_the_chat_never_covers_a_destructive_call_beside_a_write(
+    shared: str | None, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each call is asked about as what it is, so an app that allows writes for a chat cannot answer for both."""
+    await _setup(fastapi_app, db_session)
+    await _classify(db_session, "knowledge_search", "destructive")
+    await _classify(db_session, "current_time", "write")
+    knowledge = _Knowledge(monkeypatch)
+    sent = _one_round(monkeypatch, shared, ("knowledge_search", {"query": "alpha"}), ("current_time", {}))
+    answers: list[int] = []
+
+    async def for_this_chat_or_no(approval_id: str) -> None:
+        url = f"/v1/approvals/{approval_id}"
+        r = await client.post(url, headers=_headers(), json={"approved": True, "scope": "chat"})
+        answers.append(r.status_code)
+        if r.status_code == 409:
+            await client.post(url, headers=_headers(), json={"approved": False})
+
+    r = await _chat(client, for_this_chat_or_no, stream=True)
+    assert answers == [409, 200]
+    assert knowledge.searches == []
+    declined, clock = [m["content"] for m in sent[1]["messages"] if m.get("role") == "tool"]
+    assert "The user declined." in declined
+    assert "The user declined." not in clock
+    asked = [e["value"] for e in _faden(r.text) if e.get("name") == "faden.approval_required"]
+    assert [(a["toolCallName"], a["toolClass"]) for a in asked] == [
+        ("knowledge_search", "destructive"), ("current_time", "write"),
+    ]
 
 
 def test_events_carry_the_index_only_when_given() -> None:
