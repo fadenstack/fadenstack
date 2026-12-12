@@ -249,10 +249,12 @@ async def test_nothing_runs_after_the_expiry_or_a_committed_revocation(engine: A
     assert calls == [None] * 10
     revoked = await _issue(engine)
     assert await grants.cover(engine, OWNER, _call_of("write")) == revoked.id
+    assert await grants.still_covers(engine, revoked.id, _call_of("write")) is True
+    assert await grants.still_covers(engine, revoked.id, _call_of("destructive")) is False, "reclassified meanwhile"
     async with AsyncSession(engine) as session:
         assert await grants.revoke(session, revoked.id, tenant_id="tenant-a", user_id=USER) is not None
     assert await grants.cover(engine, OWNER, _call_of("write")) is None, "from the next call on"
-    assert await grants.still_usable(engine, revoked.id) is False, "the check after a wait sees it too"
+    assert await grants.still_covers(engine, revoked.id, _call_of("write")) is False, "the check after a wait sees it too"
     assert await _used(engine, revoked.id) == (1, 1)
 
 

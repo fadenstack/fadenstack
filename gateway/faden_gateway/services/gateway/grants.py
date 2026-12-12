@@ -465,21 +465,22 @@ async def note_client_results(
         return 0
 
 
-async def still_usable(bind: Any, grant_id: uuid.UUID) -> bool:
-    """Whether a grant that covered a call is still active and unexpired.
+async def still_covers(bind: Any, grant_id: uuid.UUID, call: Call) -> bool:
+    """Whether the grant that covered *call* is still active and unexpired, and covers the call as it is now.
 
-    The check after a wait; nothing counts. Its budget is not checked again: the call counted when it was
-    covered. A failed read: not usable.
+    The check after a wait; nothing counts. *call* has its class and the chat's level as they were read after
+    the wait: a tool that became destructive meanwhile is out of scope (:func:`in_scope`). The budget is not
+    checked again: the call counted when it was covered. A failed read: not covered.
     """
     try:
         async with AsyncSession(bind) as session:
             found = (await session.execute(
-                select(ApprovalGrant.id).where(
+                select(ApprovalGrant.kind, ApprovalGrant.scope).where(
                     ApprovalGrant.id == grant_id, ApprovalGrant.status == "active",
                     ApprovalGrant.expires_at > _clock(),
                 ),
             )).first()
-            return found is not None
+            return found is not None and in_scope(found.kind, found.scope or {}, call)
     except Exception:
         logger.exception("The grant could not be read again; the call asks")
         return False

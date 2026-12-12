@@ -2882,22 +2882,22 @@ class GatewayService:
         call, never a floor item (an admin's rule, a policy, the author's ``approval: always``,
         :func:`_floor`), and only on the agent's route from a device -- a grant is the device's. The class and
         the place are checked in ``grants.in_scope``; a Bypass grant covers only while the chat's level is
-        Bypass. After a wait (*recheck*) a covered call stays covered while its grant is still active (ASVS
-        5.0 V8.3.2), and nothing new is looked up.
+        Bypass. After a wait (*recheck*) all of this is checked again on *verdict* and the class as they are
+        now: a covered call stays covered only while its own grant is active and still covers it (ASVS 5.0
+        V8.3.2). Nothing counts twice then, and no other grant is looked up.
         """
         call_id = str(call.get("id") or "")
-        if recheck:
-            grant_id = req.grant_covered.get(call_id)
-            if grant_id is not None and await grants.still_usable(self.dao.session.bind, grant_id):
-                return grant_id
-            return None
         if verdict.blocked or any(r.get("check") != ToolModeCheck.name for r in verdict.reasons):
             return None
         if req.agent is None or not req.agent.device_id or not call_id or _floor(req, name, verdict):
             return None
-        covered = await grants.cover_call(
-            self.dao.session.bind, self._grant_owner(req, auth), self._grant_call(req, call, name, side),
-        )
+        asked = self._grant_call(req, call, name, side)
+        if recheck:
+            grant_id = req.grant_covered.get(call_id)
+            if grant_id is not None and await grants.still_covers(self.dao.session.bind, grant_id, asked):
+                return grant_id
+            return None
+        covered = await grants.cover_call(self.dao.session.bind, self._grant_owner(req, auth), asked)
         if covered is None:
             return None
         req.grant_covered[call_id] = covered.grant_id
