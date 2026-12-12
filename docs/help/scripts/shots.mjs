@@ -6,7 +6,9 @@
 //   HELP_SHOTS_COOKIE_FILE=path                 a signed-in admin's `fapiauth` cookie value
 //   HELP_SHOTS_MAP=path                         JSON [[from, to], ...]: the install's own names (kept outside
 //                                               the repo, since they are what must not be published)
-//   HELP_SHOTS_IDS=path                         JSON {"cluster": id, "deployment": id, "machine": id, "worker": name}
+//   HELP_SHOTS_IDS=path                         JSON {"cluster": id, "deployment": id, "machine": id, "worker": name};
+//                                               for the chat pictures: "reply_chat" and "summary_chat": chat ids,
+//                                               "chat_model": the model they are taken with
 //   HELP_SHOTS_LANG=de                          the console's language (default en); German pictures go to
 //                                               pages/images/de/, and the German Help shows them (build.py)
 //   PLAYWRIGHT=path                             Playwright's index.mjs (default: frontend/node_modules)
@@ -142,6 +144,14 @@ const settle = async (page, ms = 1500) => {
   await page.locator('[role="progressbar"]').first().waitFor({ state: "hidden", timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(ms);
   await page.evaluate(() => window.__neutral?.());
+};
+
+/** Picks IDS.chat_model in the chat's composer; without one, the first model stays. */
+const withChatModel = async (p) => {
+  if (!IDS.chat_model) return;
+  await p.getByRole("combobox").first().click();
+  await p.getByRole("listbox").getByText(IDS.chat_model, { exact: true }).first().click();
+  await p.getByRole("listbox").waitFor({ state: "hidden" });
 };
 
 /** The card (or panel) a heading sits in. */
@@ -447,15 +457,21 @@ const SHOTS = [
   { name: "use/chat-sidebar", path: "/chat", region: { x: 0, y: 0, width: 260, height: 460 } },
   // A long chat whose older messages a summary stands for (IDS.summary_chat, a throwaway chat of the signed-in
   // person on an install with summaries switched on): one question asked here, so the line, Show summary and the
-  // context figure show as they do while the chat is open.
+  // context figure show as they do while the chat is open. Keep the chat's last messages short: the newest three
+  // always go to the model whole, and a long one puts the figure above its limit.
   {
     name: "use/chat-summary", path: () => `/chat/${IDS.summary_chat}`, wait: 4000,
     act: async (p) => {
+      await withChatModel(p);
       // The composer's own text box (the sidebar has a search box too).
       const box = p.getByTestId("ai-notice").locator("xpath=..").getByRole("textbox").first();
       await box.fill("What is still open?");
       await box.press("Enter");
-      await p.getByTestId("context-figure").first().waitFor({ timeout: 180000 });
+      // Stop is there while the answer is written. A model on a small server can take minutes for it.
+      const stop = p.getByRole("button", { name: K("chat.stop"), exact: true });
+      await stop.waitFor();
+      await stop.waitFor({ state: "hidden", timeout: 900000 });
+      await p.getByTestId("context-figure").last().waitFor();
       await settle(p, 1500);
     },
     region: { x: 260, y: 0, width: 1180, height: 900 },
@@ -475,13 +491,15 @@ const SHOTS = [
     clip: (p) => p.getByRole("dialog"),
   },
   {
-    name: "use/chat-reply-details", path: "/chat",
+    // A chat whose last answer has a table and a code block: each has its own copy button.
+    name: "use/chat-reply-details", path: () => `/chat/${IDS.reply_chat}`, wait: 2000,
     act: async (p) => {
-      // A chat with an answer: chats in the sidebar are buttons named by their title.
-      await p.getByRole("button", { name: /^Explain quantum computing/ }).first().click();
-      await settle(p, 2000);
+      await withChatModel(p);
+      // Off the picker, so that no button looks picked.
+      await p.evaluate(() => document.activeElement?.blur());
+      await p.mouse.move(700, 5);
     },
-    region: { x: 260, y: 0, width: 1180, height: 900 },
+    region: { x: 260, y: 336, width: 1180, height: 564 },
   },
   { name: "use/chat-phone", path: "/chat", viewport: { width: 390, height: 844 }, wait: 5000 },
   {

@@ -57,7 +57,7 @@ Sagt das Modell, dass der Chat für es zu lang ist, versucht der Chat es von sel
 
 ## Details einer Antwort {#details-of-a-reply}
 
-![Eine Antwort mit ihrer Größe in Tokens und dem ⓘ, das das Modell nennt, unter der Antwort](../images/use/chat-reply-details.png)
+![Eine Antwort mit einer Tabelle und einer Zeile Code, beide mit eigener Schaltfläche zum Kopieren. Unter der Antwort: die Schaltfläche „Kopieren“, die Größe in Tokens und das ⓘ, das das Modell nennt](../images/use/chat-reply-details.png)
 
 Unter jeder Antwort: wie lange sie gedauert hat (wenn der Chat bei Ihnen offen war), ihre Größe in Tokens (zeigen Sie auf das Feld für Prompt, Antwort und Summe) und ein ⓘ, das das Modell nennt. Solange der Chat offen ist, zeigt seine neueste Antwort auch, wie viel vom Kontext des Modells der Chat genutzt hat (**Kontext: 12.302 von 25.804 Tokens**).
 

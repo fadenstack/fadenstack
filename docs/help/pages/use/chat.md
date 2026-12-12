@@ -57,7 +57,7 @@ If the model says the chat is too long for it, the chat tries once more by itsel
 
 ## Details of a reply
 
-![A reply with its size in tokens and the ⓘ that names the model, below the answer](../images/use/chat-reply-details.png)
+![A reply with a table and a line of code, each with its own copy button. Below the reply: the Copy button, the size in tokens and the ⓘ that names the model](../images/use/chat-reply-details.png)
 
 Under each reply: how long it took (if you had the chat open), its size in tokens (point at the badge for the prompt, the reply and the total), and an ⓘ that names the model. While the chat is open, its newest reply also shows how much of the model's context the chat used (**Context: 12.3K of 25.8K tokens**).
 
