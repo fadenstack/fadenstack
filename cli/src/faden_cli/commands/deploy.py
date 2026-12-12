@@ -719,10 +719,15 @@ def deploy_cmd(
     previous_env = read_env_file(env_path) if env_path.exists() else {}
     if env_path.exists() and not force_env:
         info(f".env already exists at {env_path} (use --force-env to regenerate)")
-        # What the compose file requires and an older .env lacks; stored data keeps its key.
-        from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
+        # What the compose file requires and an older .env lacks; never a key that seals stored data.
+        from faden_cli.core.env_gen import DataKeysLost, fill_required_env  # noqa: PLC0415
 
-        for note in fill_required_env(env_path, profiles=sorted(profiles)):
+        try:
+            notes = fill_required_env(env_path, profiles=sorted(profiles))
+        except DataKeysLost as exc:
+            error(str(exc))
+            sys.exit(1)
+        for note in notes:
             warning(note)
         # A new .env is written with the modules' settings; this one gets those of the modules switched on now.
         if switched_on:

@@ -151,9 +151,9 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
        bricht ab, wenn sich nichts sichern ließ;
     3. ersetzt die Dateien der Installation durch die des neuen Release und ergänzt in der `.env` nur die
        Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
-       Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
-       gespeicherte Daten versiegelt, bekommt er den Wert, mit dem die Installation lief, nie einen neuen, und das
-       Upgrade sagt es (siehe [Geheimnisse in der .env](installing.md#secrets-in-env));
+       Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Einen Schlüssel, der
+       gespeicherte Daten versiegelt, ergänzt es nicht: Fehlt einer, hält das Upgrade vor Schritt 1 an und ändert
+       nichts (siehe [Wenn es nicht funktioniert](#when-it-does-not-work));
     4. lädt die Images des neuen Release herunter;
     5. kopiert hinter der Wartungsseite zuerst die Chat-Anhänge, die eine Installation aus der Zeit vor Release
        0.4.4 im Gateway-Container hält, in ihr Volume und vergleicht jede Datei anhand ihres SHA-256-Hashs. Lässt
@@ -385,6 +385,7 @@ ihn neu zu erstellen (siehe [Cluster übernehmen](taking-over.md)).
 | **`<version> cannot upgrade straight to <version>: <version> has to come first.`** | Ein Release dazwischen lässt sich nicht überspringen. Installieren Sie das Werkzeug des genannten Releases, führen Sie `faden upgrade` aus, installieren Sie dann das neuere Werkzeug und führen Sie `faden upgrade` erneut aus. Die Meldung nennt die Befehle. |
 | **Updates** meldet, dass die Liste der Releases nicht gelesen werden konnte | Der Server hat kein Internet oder braucht einen Proxy. Siehe [Ein Server ohne Internetzugang](#a-server-without-internet-access). |
 | **`Backup failed — aborting upgrade.`** | Meist eine volle Festplatte oder ein Postgres, das nicht läuft. Schaffen Sie Platz, prüfen Sie `faden status` und führen Sie das Upgrade erneut aus. Verwenden Sie `--no-backup` nur, wenn Sie eine aktuelle Sicherung haben. |
+| **`... has no value for FADEN_...`** oder **`... for LANGFUSE_...`** | Der `.env` fehlt ein Schlüssel, der gespeicherte Daten versiegelt, oder seine Zeile beginnt mit `export`. Es wurde nichts geändert. Mit einem neuen Schlüssel ließen sich die gespeicherten Daten nicht öffnen. Holen Sie die alte Zeile aus einer Sicherung zurück: Jede enthält die Datei als `.env.bak`. Beginnt die Zeile mit `export`, entfernen Sie dieses Wort. Führen Sie den Befehl danach erneut aus. Für eine Installation, die vor Release 0.4.2 von Hand gestartet wurde, siehe [Geheimnisse in der .env](installing.md#an-install-started-by-hand-before-release-042). |
 | **`Chat attachments could not be copied ...`** oder **`... exist in the data volume with other content ...`** | Eine Installation aus der Zeit vor Release 0.4.4 hält Chat-Anhänge im Gateway-Container, und das Upgrade muss sie in das Volume kopieren, bevor es den Container ersetzt. Das ging nicht, oder das Volume enthält schon eine Datei gleichen Namens mit anderem Inhalt. Es wurde nichts ersetzt und keine Datei überschrieben; die alten Dienste laufen weiter. Schaffen Sie Platz oder beheben Sie die Ursache, die die Meldung nennt (bei einer abweichenden Datei: verschieben Sie die unerwünschte aus dem Volume), und führen Sie `faden upgrade` erneut aus. |
 | **`Backend did not become healthy within 120 s.`** | Die Dienste wurden neu gestartet, aber die Konsolen-API antwortet noch nicht. Lesen Sie `faden logs faden-backend`. Die Wartungsseite wird trotzdem aufgehoben, damit erreichbar ist, was läuft. |
 | **`... this release names a build that is on no registry.`** | Ein Runtime-Image für eine Maschinenart ist nicht veröffentlicht. Das Upgrade ist davon nicht betroffen, und laufende Cluster behalten ihre Images. Eine Maschine dieser Art kann das Image weiterhin von einer anderen Maschine ihres Clusters bekommen, die es hat. |

@@ -5,25 +5,34 @@ tokens, the Langfuse keys, ``postgres``/``postgres``, Grafana ``admin``/``admin`
 without them was open to anyone who read it. Each is now ``${NAME:?...}``.
 
 Compose checks every variable of the file for every command, so an older ``.env`` must get the new ones before
-anything runs compose. A key that seals stored data and is missing means the install ran on the fallback: its
-data is readable only with that value, so the upgrade writes it, never a random one.
+anything runs compose. A key that seals stored data is never made up: every ``.env`` since 0.4.2 holds its own,
+so a missing one was lost, and the commands stop until it is back.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from click.testing import CliRunner
+from test_provenance_keys import _deploy, deployable  # noqa: F401
 
+from faden_cli.commands import restore, upgrade
+from faden_cli.core import compose
 from faden_cli.core.env_gen import (
     ALLOW_PUBLISHED_KEYS,
+    CHAT_KEY,
     PUBLISHED_DATA_KEYS,
     REQUIRED_KEYS,
+    DataKeysLost,
     default_env_vars,
     dev_env_vars,
     fill_dev_env,
     fill_required_env,
+    lost_data_keys,
     read_env_file,
     write_env_file,
 )
@@ -88,37 +97,156 @@ def test_an_upgrade_keeps_what_the_install_has(tmp_path: Path) -> None:
     assert read_env_file(env) == before
 
 
-def test_a_missing_master_key_keeps_the_value_the_install_ran_on(tmp_path: Path) -> None:
-    env = _older(tmp_path, "FADEN_BACKEND_SETTINGS_MASTER_KEY", HF_CACHE_DIR="/srv/hf")
+#: Every way a line can be gone: not there, empty, or in a form compose reads and the CLI does not.
+LOST = {
+    "missing": lambda key, value: "",
+    "empty": lambda key, value: f"{key}=\n",
+    "spaces": lambda key, value: f"{key}=   \n",
+    "export": lambda key, value: f"export {key}={value}\n",
+}
 
-    notes = fill_required_env(env)
+
+def _lose(env: Path, key: str, how: str) -> str:
+    """Change the line of *key* in *env*; the value it had."""
+    value = read_env_file(env)[key]
+    lines = env.read_text(encoding="utf-8").splitlines(keepends=True)
+    text = "".join(LOST[how](key, value) if line.startswith(f"{key}=") else line for line in lines)
+    env.write_text(text, encoding="utf-8")
+    return value
+
+
+@pytest.mark.parametrize("how", LOST)
+@pytest.mark.parametrize("key", [*PUBLISHED_DATA_KEYS, CHAT_KEY])
+def test_a_lost_key_that_seals_data_is_never_made_up(tmp_path: Path, key: str, how: str) -> None:
+    """The published value can be read by anyone, and a new one leaves the old data closed: the file stays as it is."""
+    env = _older(tmp_path)
+    value = _lose(env, key, how)
+    before = env.read_bytes()
+
+    with pytest.raises(DataKeysLost) as caught:
+        fill_required_env(env, profiles=["mcp"])
+
+    assert env.read_bytes() == before
+    assert caught.value.keys == [key] and key in str(caught.value)
+    assert value not in str(caught.value), "a key is never shown"
+    assert ("Remove the word export" in str(caught.value)) is (how == "export")
+    assert ("from a backup" in str(caught.value)) is (how != "export")
+
+
+def test_the_message_says_where_a_value_is_still_held(tmp_path: Path) -> None:
+    """The key's own file (core/secret_files.py) outlives its line: every compose command leaves it alone."""
+    env = _older(tmp_path)
+    value = _lose(env, CHAT_KEY, "missing")
+    (tmp_path / "secrets").mkdir()
+    (tmp_path / "secrets" / CHAT_KEY).write_text(value, encoding="utf-8")
+
+    with pytest.raises(DataKeysLost, match=r"secrets.* still holds a value for FADEN_GATEWAY_ENCRYPTION_KEY"):
+        fill_required_env(env)
+
+
+def test_an_install_allowed_to_run_on_the_published_keys_keeps_them(tmp_path: Path) -> None:
+    env = _older(tmp_path, *PUBLISHED_DATA_KEYS, HF_CACHE_DIR="/srv/hf", **{ALLOW_PUBLISHED_KEYS: "true"})
+
+    notes = fill_required_env(env, profiles=["mcp"])
 
     after = read_env_file(env)
-    assert after["FADEN_BACKEND_SETTINGS_MASTER_KEY"] == "dev-settings-master-key-change-me"
-    assert after[ALLOW_PUBLISHED_KEYS] == "true", "or the backend refuses to start on it"
+    assert {key: after[key] for key in PUBLISHED_DATA_KEYS} == PUBLISHED_DATA_KEYS
     assert after["HF_CACHE_DIR"] == "/srv/hf", "nothing else changes"
-    assert len(notes) == 1 and "faden secrets rotate" in notes[0]
+    assert len(notes) == len(PUBLISHED_DATA_KEYS) and all("faden secrets rotate" in note for note in notes)
 
 
-def test_mcp_s_key_is_kept_where_mcp_ran_and_random_where_it_did_not(tmp_path: Path) -> None:
-    ran = _older(tmp_path, "FADEN_MCP_ENCRYPTION_KEY")
-    fill_required_env(ran, profiles=["mcp"])
-    assert read_env_file(ran)["FADEN_MCP_ENCRYPTION_KEY"] == PUBLISHED_DATA_KEYS["FADEN_MCP_ENCRYPTION_KEY"]
+def test_that_permission_says_nothing_about_the_chats(tmp_path: Path) -> None:
+    env = _older(tmp_path, CHAT_KEY, **{ALLOW_PUBLISHED_KEYS: "true"})
+    with pytest.raises(DataKeysLost, match=CHAT_KEY):
+        fill_required_env(env)
 
-    (tmp_path / "other").mkdir()
-    never = _older(tmp_path / "other", "FADEN_MCP_ENCRYPTION_KEY")
-    assert fill_required_env(never, profiles=[]) == []
-    key = read_env_file(never)["FADEN_MCP_ENCRYPTION_KEY"]
+
+def test_mcp_s_key_is_not_missed_where_mcp_is_off(tmp_path: Path) -> None:
+    env = _older(tmp_path, "FADEN_MCP_ENCRYPTION_KEY")
+    assert fill_required_env(env, profiles=[]) == []
+    key = read_env_file(env)["FADEN_MCP_ENCRYPTION_KEY"]
     assert key and key not in PUBLISHED_DATA_KEYS.values()
-    assert ALLOW_PUBLISHED_KEYS not in read_env_file(never)
+    assert ALLOW_PUBLISHED_KEYS not in read_env_file(env)
 
 
-def test_langfuse_keys_are_kept_without_the_allowance(tmp_path: Path) -> None:
-    env = _older(tmp_path, "LANGFUSE_SALT", "LANGFUSE_ENCRYPTION_KEY")
-    fill_required_env(env)
-    after = read_env_file(env)
-    assert after["LANGFUSE_SALT"] == "mysalt" and after["LANGFUSE_ENCRYPTION_KEY"] == "0" * 64
-    assert ALLOW_PUBLISHED_KEYS not in after, "Langfuse does not refuse them; nothing to allow"
+@pytest.mark.parametrize("profiles", [[], ["mcp"], ["pii", "mcp", "skills", "provenance"]])
+def test_what_deploy_writes_lacks_none_of_them(profiles: list[str]) -> None:
+    assert lost_data_keys(default_env_vars(profiles=profiles), profiles=profiles) == []
+
+
+# ── The commands: they stop before they change or start anything ──
+
+
+def _upgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> Any:
+    """``faden upgrade`` of an install at *tmp_path*, with every step that writes or reaches Docker failing the test."""
+    (tmp_path / "docker-compose.yaml").write_text("services: {}\n", encoding="utf-8")
+    config = tmp_path / "faden.yaml"
+    config.write_text(
+        f"version: 1\ninstall_dir: {tmp_path.as_posix()}\ncompose_file: docker-compose.yaml\nprofiles: [mcp]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("FADEN_CONFIG", str(config))
+    monkeypatch.setattr(compose, "has_nvidia_gpu", lambda: False)
+
+    def reached(*_a: object, **_k: object) -> None:
+        pytest.fail("the upgrade went on")
+
+    monkeypatch.setattr(compose, "foreign_containers", reached)
+    for name in ("create_backup", "compose_up", "write_env_file"):
+        monkeypatch.setattr(upgrade, name, reached)
+    return CliRunner().invoke(upgrade.upgrade_cmd, ["--skip-doctor", *flags])
+
+
+@pytest.mark.parametrize("flags", [["-y"], ["-y", "--no-backup"], ["--dry-run"]], ids=" ".join)
+def test_the_upgrade_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]) -> None:
+    env = _older(tmp_path)
+    _lose(env, "FADEN_BACKEND_SETTINGS_MASTER_KEY", "missing")
+    before = env.read_bytes()
+
+    result = _upgrade(tmp_path, monkeypatch, *flags)
+
+    assert result.exit_code == 1, result.output
+    assert "has no value for FADEN_BACKEND_SETTINGS_MASTER_KEY" in " ".join(result.output.split())
+    assert "Proceed" not in result.output, "nothing to decide"
+    assert env.read_bytes() == before
+
+
+def test_a_deploy_on_an_existing_env_stops_too(deployable: Path) -> None:  # noqa: F811
+    assert _deploy(deployable).exit_code == 0
+    env = deployable / "shared" / ".env"
+    _lose(env, "LANGFUSE_SALT", "empty")
+    before = env.read_bytes()
+
+    result = _deploy(deployable)
+
+    assert result.exit_code == 1, result.output
+    assert "LANGFUSE_SALT" in result.output
+    assert env.read_bytes() == before
+
+
+def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backup's own ``.env``: it would go in after the databases were swapped."""
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    values = {key: value for key, value in default_env_vars().items() if key != CHAT_KEY}
+    write_env_file(folder / ".env.bak", values)
+    monkeypatch.setattr(restore, "read_manifest", lambda _source: {"databases": {}, "env_snapshot": ".env.bak"})
+    monkeypatch.setattr(restore, "verify_backup", lambda *_a: [])
+    monkeypatch.setattr(restore, "load_config", lambda: SimpleNamespace(profiles=[], install_dir=str(tmp_path)))
+    reached: list[str] = []
+
+    def build(_cfg: object) -> None:
+        reached.append("restore")
+        raise SystemExit(7)
+
+    monkeypatch.setattr(restore, "build_context_from_config", build)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+    assert result.exit_code == 1 and reached == [], result.output
+    assert CHAT_KEY in result.output and "--skip-env" in result.output
+
+    for flag in ("--skip-env", "--db-only"):
+        assert CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag]).exit_code == 7, f"{flag} keeps .env"
 
 
 def test_a_token_group_holds_one_value(tmp_path: Path) -> None:
@@ -173,7 +301,10 @@ def test_an_older_install_keeps_its_machines_connected_the_pepper_is_the_master_
 
 
 def test_an_install_on_the_published_master_key_gets_that_as_its_pepper(tmp_path: Path) -> None:
-    env = _older(tmp_path, "FADEN_BACKEND_SETTINGS_MASTER_KEY", "FADEN_BACKEND_CREDENTIAL_PEPPER")
+    env = _older(
+        tmp_path, "FADEN_BACKEND_SETTINGS_MASTER_KEY", "FADEN_BACKEND_CREDENTIAL_PEPPER",
+        **{ALLOW_PUBLISHED_KEYS: "true"},
+    )
 
     fill_required_env(env)
 

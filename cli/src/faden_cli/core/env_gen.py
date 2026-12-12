@@ -113,9 +113,10 @@ REQUIRED_KEYS: tuple[str, ...] = (
 CREDENTIAL_PEPPER = "FADEN_BACKEND_CREDENTIAL_PEPPER"
 SETTINGS_MASTER_KEY = "FADEN_BACKEND_SETTINGS_MASTER_KEY"
 
-#: Keys that seal stored data, with the value the compose file used when ``.env`` had none. They are
-#: published with the source code, and an install that ran on one reads its data only with it: an upgrade
-#: that finds one missing writes this value, never a random one.
+#: Keys that seal stored data, with the value the compose file used before release 0.4.2 when ``.env`` had
+#: none. They are published with the source code, and an install that ran on one reads its data only with it.
+#: Every ``.env`` the CLI wrote since has keys of its own, so a missing one is a lost one: the CLI stops
+#: (:func:`lost_data_keys`), unless :data:`ALLOW_PUBLISHED_KEYS` says the install runs on these.
 PUBLISHED_DATA_KEYS: dict[str, str] = {
     "FADEN_BACKEND_SETTINGS_MASTER_KEY": "dev-settings-master-key-change-me",
     "FADEN_MCP_ENCRYPTION_KEY": "dev-mcp-encryption-key-change-me-32b",
@@ -127,8 +128,10 @@ PUBLISHED_DATA_KEYS: dict[str, str] = {
 #: (which they refuse otherwise), for an install that stored its data under it.
 ALLOW_PUBLISHED_KEYS = "FADEN_ALLOW_PUBLISHED_KEYS"
 
-#: Of the published keys, the ones the services refuse without :data:`ALLOW_PUBLISHED_KEYS`.
-_REFUSED_DATA_KEYS = ("FADEN_BACKEND_SETTINGS_MASTER_KEY", "FADEN_MCP_ENCRYPTION_KEY")
+#: Seals the chats. No value of it was ever published, so the permission above says nothing about it.
+CHAT_KEY = "FADEN_GATEWAY_ENCRYPTION_KEY"
+#: Not needed while MCP is off: it stored nothing.
+MCP_KEY = "FADEN_MCP_ENCRYPTION_KEY"
 
 #: Keys that must hold one value: what the gateway and the backend present, and what the module expects.
 _TOKEN_GROUPS: tuple[tuple[str, ...], ...] = tuple(
@@ -511,17 +514,65 @@ def ensure_bootstrap_token(env_path: Path) -> bool:
     return True
 
 
+class DataKeysLost(RuntimeError):  # noqa: N818 -- named like restore_swap's RestoreFailed
+    """``.env`` lacks a key that seals stored data. The text says what to do; nothing was written."""
+
+    def __init__(self, env_path: Path, keys: list[str]) -> None:
+        self.keys = keys
+        exported = [key for key in keys if _is_exported(read_env_file(env_path), key)]
+        held = [key for key in keys if _file_value(env_path.parent / "secrets" / key)]
+        lines = [f"{env_path} has no value for {', '.join(keys)}."]
+        lines.append("  Data on this server is sealed with it and opens with no other value. Nothing was changed.")
+        if exported:
+            lines.append(f"  Written as `export NAME=value`: {', '.join(exported)}. Remove the word export.")
+        if held:
+            lines.append(f"  {env_path.parent / 'secrets'} still holds a value for {', '.join(held)}, maybe the old one.")
+        if len(exported) < len(keys):
+            lines.append("  Put the old line back from a backup (its .env.bak), then run the command again.")
+        lines.append("  Installed by hand before release 0.4.2? See Help: Installing, Secrets in .env.")
+        super().__init__("\n".join(lines))
+
+
+def _is_exported(env: dict[str, str], key: str) -> bool:
+    """Whether *key* stands in the file as ``export KEY=value``, which compose reads and the CLI does not."""
+    return any(name.split() == ["export", key] and value for name, value in env.items())
+
+
+def _file_value(path: Path) -> str:
+    """What a key's own file holds (core/secret_files.py); empty when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def lost_data_keys(env: dict[str, str], *, profiles: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """The keys that seal stored data and have no value in *env*.
+
+    A value of the CLI's own would let the services start, seal new data with it and leave the old data
+    closed; the published one can be read by anyone (ASVS 5.0 V13.3.1, V16.5.3). The pepper is not one of
+    them: a ``.env`` from before it lacks it rightly, and gets the master key's value.
+    """
+    lost = [] if env.get(CHAT_KEY) else [CHAT_KEY]
+    if env.get(ALLOW_PUBLISHED_KEYS, "").lower() != "true":
+        lost += [key for key in PUBLISHED_DATA_KEYS if not env.get(key) and (key != MCP_KEY or "mcp" in profiles)]
+    return lost
+
+
 def fill_required_env(env_path: Path, *, profiles: list[str] | tuple[str, ...] = ()) -> list[str]:
     """Give an install's ``.env`` every key the compose file requires that it lacks; notes for the operator.
 
     Everything else in the file stays as it is. A missing token gets the value the rest of its group holds,
     or a new random one; a missing password a random one (deploy and upgrade then set Postgres to it, see
-    ``_sync_postgres_password``). A missing key that seals stored data means the install ran on the
-    compose file's published fallback, and its data is readable only with that: the published value is
-    written, :data:`ALLOW_PUBLISHED_KEYS` lets the services start with it, and a note says to change it.
-    Not for MCP's key when MCP is not switched on here: it stored nothing.
+    ``_sync_postgres_password``). A missing key that seals stored data is never made up:
+    :class:`DataKeysLost`, and the file stays as it is. Only an ``.env`` with :data:`ALLOW_PUBLISHED_KEYS`
+    gets the published value, with a note to change it. Not for MCP's key when MCP is not switched on here:
+    it stored nothing.
     """
     current = read_env_file(env_path)
+    lost = lost_data_keys(current, profiles=profiles)
+    if lost:
+        raise DataKeysLost(env_path, lost)
     defaults = default_env_vars(profiles=list(profiles))
     added: dict[str, str] = {}
     for group in _TOKEN_GROUPS:
@@ -537,7 +588,7 @@ def fill_required_env(env_path: Path, *, profiles: list[str] | tuple[str, ...] =
             # the master key has after a rotation.
             master = current.get(SETTINGS_MASTER_KEY) or added.get(SETTINGS_MASTER_KEY)
             added[key] = master or PUBLISHED_DATA_KEYS[SETTINGS_MASTER_KEY]
-        elif key in PUBLISHED_DATA_KEYS and (key != "FADEN_MCP_ENCRYPTION_KEY" or "mcp" in profiles):
+        elif key in PUBLISHED_DATA_KEYS and (key != MCP_KEY or "mcp" in profiles):
             added[key] = PUBLISHED_DATA_KEYS[key]
             kept.append(key)
         else:
@@ -551,13 +602,11 @@ def fill_required_env(env_path: Path, *, profiles: list[str] | tuple[str, ...] =
         user = current.get("POSTGRES_USER") or "postgres"
         db = database_of(current["LANGFUSE_DATABASE_URL"])
         added["LANGFUSE_DATABASE_URL"] = f"postgresql://{user}:{added['POSTGRES_PASSWORD']}@postgres:5432/{db}"
-    if any(key in kept for key in _REFUSED_DATA_KEYS) and not current.get(ALLOW_PUBLISHED_KEYS):
-        added[ALLOW_PUBLISHED_KEYS] = "true"
     if added:
         _put_env(env_path, added, header="Required by the compose file (faden upgrade)")
     return [
-        f"{key} was not in .env: this install ran on the published development value, which is now written "
-        "there so the data stored with it stays readable. Change it with `faden secrets rotate` (Help: Rotating the keys)."
+        f"{key} was not in .env. {ALLOW_PUBLISHED_KEYS}=true says this install runs on the published "
+        "development value, so that is now written there. Change it with `faden secrets rotate` (Help: Rotating the keys)."
         for key in kept
     ]
 

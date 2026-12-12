@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from env_keys import DATA_KEY_LINES
 
 from faden_cli import __version__
 from faden_cli.commands import deploy as deploy_module
@@ -115,7 +116,7 @@ def test_an_upgrade_moves_a_release_install_to_this_release(
     (install / bundle.MARKER).write_text(json.dumps({"version": "0.0.1"}), encoding="utf-8")
     (install / ".env").write_text(
         "VERSION=0.0.1\nPOSTGRES_PASSWORD=pgpw\nHF_CACHE_DIR=/models/hf\nGRAFANA_ADMIN_USER=ops@example.com\n"
-        "FADEN_HTTP_PORT=8080\n",
+        "FADEN_HTTP_PORT=8080\n" + DATA_KEY_LINES,
         encoding="utf-8",
     )
     _configure(tmp_path, monkeypatch, install)
