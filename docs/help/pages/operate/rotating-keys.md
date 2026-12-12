@@ -115,3 +115,45 @@ To go back to before the rotation, restore the backup it took ([Backups](backups
 Rotating replaces the keys, but a key that leaked also opened the data that was stored while it was valid.
 Anything that was secret in that data is worth changing at its source: provider API keys, tokens saved in MCP
 servers, the Hugging Face token. The old backups still need their old `.env`; keep them as private as before, or delete them.
+
+### Replacing the sign-in secret
+
+Do this when both of these are true:
+
+- The master key leaked, or the install ran on the published one.
+- Somebody else could read the database or a backup from that time. A full backup is enough on its own, because it
+  holds the `.env`.
+
+Your server makes some secrets for itself. `faden secrets rotate` seals them with the new key, but their values stay.
+So run `faden secrets rotate` first, and then replace the secrets. The first is the sign-in secret, which signs the
+console's sign-ins and the API tokens:
+
+1. Delete the old one. The answer is `DELETE 2`.
+
+    ```bash
+    docker exec faden-postgres psql -U postgres -d faden_backend -c "DELETE FROM system_setting_secret WHERE key IN ('faden_backend.users_secret', 'faden_gateway.jwt_secret')"
+    ```
+
+2. Restart the backend. It makes a new secret when it starts.
+
+    ```bash
+    docker restart faden-backend
+    ```
+
+3. Wait until `faden status` shows the backend as healthy. Then restart the two services that read the secret.
+
+    ```bash
+    docker restart faden-backend-worker faden-gateway
+    ```
+
+Everybody then signs in to the console again. All [API tokens](../use/account.md#api-tokens) stop working: make new
+ones and put them into the programs that use them. Paired agents stay paired.
+
+Replace these as well:
+
+| What | How |
+|---|---|
+| The server's certificate, made on the server | `faden tls renew --force` makes a new one with a new key |
+| Your own certificate | Get a new one with a new key from its issuer, then run `faden tls use` (see [Your own certificate](https.md#your-own-certificate)) |
+| The encryption between the gateway and the machines | `faden tls machine-ca --replace` (see [Model traffic](https.md#model-traffic-the-gateway-and-the-machines)) |
+| A cluster's token and its certificate authority | No command replaces them. [Delete the cluster](clusters.md#stop-start-and-delete) and create it again |

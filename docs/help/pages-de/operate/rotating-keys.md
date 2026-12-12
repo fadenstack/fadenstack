@@ -122,3 +122,46 @@ Das Erneuern ersetzt die Schlüssel, aber ein abgeflossener Schlüssel hat auch 
 wurden, solange er galt. Was darin geheim war, ändern Sie am besten an der Quelle: API-Schlüssel der Provider,
 in MCP-Servern gespeicherte Tokens, das Hugging-Face-Token. Ältere Sicherungen brauchen weiterhin ihre alte `.env`;
 bewahren Sie sie so vertraulich wie bisher auf oder löschen Sie sie.
+
+### Das Anmeldegeheimnis ersetzen {#replacing-the-sign-in-secret}
+
+Tun Sie das, wenn beides zutrifft:
+
+- Der Hauptschlüssel ist abgeflossen, oder die Installation lief mit dem veröffentlichten.
+- Jemand anderes konnte die Datenbank oder eine Sicherung aus dieser Zeit lesen. Eine vollständige Sicherung reicht
+  allein schon aus, weil sie die `.env` enthält.
+
+Ihr Server erstellt einige Geheimnisse selbst. `faden secrets rotate` versiegelt sie mit dem neuen Schlüssel, aber ihre
+Werte bleiben. Führen Sie deshalb zuerst `faden secrets rotate` aus und ersetzen Sie danach die Geheimnisse. Das erste
+ist das Anmeldegeheimnis. Es signiert die Anmeldungen an der Konsole und die API-Tokens:
+
+1. Löschen Sie das alte. Die Antwort ist `DELETE 2`.
+
+    ```bash
+    docker exec faden-postgres psql -U postgres -d faden_backend -c "DELETE FROM system_setting_secret WHERE key IN ('faden_backend.users_secret', 'faden_gateway.jwt_secret')"
+    ```
+
+2. Starten Sie das Backend neu. Es erstellt beim Start ein neues Geheimnis.
+
+    ```bash
+    docker restart faden-backend
+    ```
+
+3. Warten Sie, bis `faden status` das Backend als gesund zeigt. Starten Sie dann die beiden Dienste neu, die das
+   Geheimnis lesen.
+
+    ```bash
+    docker restart faden-backend-worker faden-gateway
+    ```
+
+Danach melden sich alle neu an der Konsole an. Alle [API-Tokens](../use/account.md#api-tokens) funktionieren nicht mehr:
+Erstellen Sie neue und tragen Sie sie in die Programme ein, die sie verwenden. Gekoppelte Agenten bleiben gekoppelt.
+
+Ersetzen Sie auch diese:
+
+| Was | Wie |
+|---|---|
+| Das Zertifikat des Servers, auf dem Server erstellt | `faden tls renew --force` erstellt ein neues mit einem neuen Schlüssel |
+| Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und führen Sie `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
+| Die Verschlüsselung zwischen dem Gateway und den Maschinen | `faden tls machine-ca --replace` (siehe [Modellverkehr](https.md#model-traffic-the-gateway-and-the-machines)) |
+| Das Token und die Zertifizierungsstelle eines Clusters | Kein Befehl ersetzt sie. [Löschen Sie den Cluster](clusters.md#stop-start-and-delete) und erstellen Sie ihn neu |
