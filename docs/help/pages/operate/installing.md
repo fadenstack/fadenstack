@@ -249,8 +249,9 @@ which is readable only with the value it was stored under: set them to the old v
 | `LANGFUSE_SALT` | `mysalt` |
 | `LANGFUSE_ENCRYPTION_KEY` | 64 zeros |
 
-The chats had no key before that release. When `.env` has no line for `FADEN_GATEWAY_ENCRYPTION_KEY`, set it to a
-new random value.
+The chats had no key before that release. If this install never had one, set `FADEN_GATEWAY_ENCRYPTION_KEY` to a new
+random value. If it had one and the line is gone, put the old value back from a backup: the stored chats open with
+no other key.
 
 With the old settings master key or MCP key, also set `FADEN_ALLOW_PUBLISHED_KEYS=true`. The backend, the gateway
 and MCP then start on it and warn at every start; without it they refuse. Set all of these before you run

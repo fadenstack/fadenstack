@@ -266,8 +266,9 @@ sie auf den alten Wert.
 | `LANGFUSE_SALT` | `mysalt` |
 | `LANGFUSE_ENCRYPTION_KEY` | 64 Nullen |
 
-Die Chats hatten vor diesem Release keinen Schlüssel. Enthält die `.env` keine Zeile für
-`FADEN_GATEWAY_ENCRYPTION_KEY`, setzen Sie einen neuen Zufallswert.
+Die Chats hatten vor diesem Release keinen Schlüssel. Hatte diese Installation noch nie einen, setzen Sie
+`FADEN_GATEWAY_ENCRYPTION_KEY` auf einen neuen Zufallswert. Hatte sie einen und fehlt die Zeile nun, holen Sie den
+alten Wert aus einer Sicherung zurück: Die gespeicherten Chats lassen sich mit keinem anderen Schlüssel öffnen.
 
 Mit dem alten Hauptschlüssel für Einstellungen oder dem alten MCP-Schlüssel setzen Sie zusätzlich
 `FADEN_ALLOW_PUBLISHED_KEYS=true`. Backend, Gateway und MCP starten dann damit und warnen bei jedem Start; ohne
