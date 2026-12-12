@@ -3,7 +3,8 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 
 class ChatCompletionRequest(BaseModel):
@@ -17,13 +18,34 @@ class ChatCompletionRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+def _tokens(value: Any) -> bool:
+    """A text as token numbers (``True`` is an int too, but no token)."""
+    return isinstance(value, list) and all(type(token) is int for token in value)
+
+
 class EmbeddingsRequest(BaseModel):
-    """Minimal core contract for embeddings endpoint."""
+    """What OpenAI's embeddings API takes: one text or several, as text or as token numbers.
+
+    Nothing else passes. vLLM also takes chat messages inside ``input``, and messages can hold pictures and
+    sound, which would reach the model server without the checks of a chat request (picture_check.py).
+    """
 
     model: str = Field(min_length=1)
-    input: Any
+    input: str | list[str] | list[int] | list[list[int]]
 
     model_config = ConfigDict(extra="allow")
+
+    @field_validator("input", mode="before")
+    @classmethod
+    def _only_text(cls, value: Any) -> Any:
+        if isinstance(value, str) or _tokens(value):
+            return value
+        if isinstance(value, list) and (all(isinstance(v, str) for v in value) or all(map(_tokens, value))):
+            return value
+        raise PydanticCustomError(
+            "embedding_input",
+            "send a text, a list of texts, the token numbers of a text, or a list of such lists",
+        )
 
 
 class RerankRequest(BaseModel):

@@ -664,6 +664,13 @@ async def create_embeddings(
         if routed.trace_id:
             response.headers["x-langfuse-trace-id"] = routed.trace_id
         return response
+    except ValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            message=validation_message(exc),
+            error_type="invalid_request_error",
+            code="validation_error",
+        )
     except GatewayError as exc:
         return error_from(exc)
 

@@ -108,15 +108,17 @@ Keine Einstellung schaltet die Bilderzeugung wieder ein.
 
 ## Was eine Anfrage enthalten darf {#what-a-request-may-carry}
 
-Der Server begrenzt die Bilder in einer Anfrage. So kann eine einzelne Anfrage nicht den Speicher der Maschine
-aufbrauchen, auf der ein Modell läuft. Die Grenzen gelten für den Chat, für Agenten und für Anwendungen, die die
-API verwenden:
+Der Server begrenzt die Bilder in einer Anfrage. So ist begrenzt, wie viel Speicher die Bilder einer einzelnen Anfrage
+auf der Maschine belegen können, auf der ein Modell läuft. Die Grenzen gelten für den Chat, für Agenten und für
+Anwendungen, die die API verwenden:
 
 - höchstens 20 Bilder;
 - höchstens 178.956.970 Pixel (Breite mal Höhe) für alle Bilder zusammen, das sind rund 179 Megapixel oder 14
   Fotos mit 12 Megapixeln;
 - nur Bilder in den Formaten PNG, JPEG, WebP und GIF;
 - kein Ton, kein Video und keine Embeddings anstelle von Inhalten.
+
+Eine Anfrage an `/v1/embeddings` nimmt nur Text an oder die Token-Nummern eines Texts.
 
 Im Chat bleiben angehängte Bilder über einer Grenze zurück, und die Antwort nennt sie. Die neuesten Bilder des Chats
 gehen zuerst. Sendet eine Anwendung oder ein Agent mehr, als eine Grenze erlaubt, wird die Anfrage mit einem Fehler

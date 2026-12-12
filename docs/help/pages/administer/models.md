@@ -102,14 +102,16 @@ No setting turns image generation on again.
 
 ## What a request may carry
 
-The server limits the pictures in one request. This keeps a single request from using up the memory of the machine
-a model runs on. The limits apply to the chat, to agents and to applications that use the API:
+The server limits the pictures in one request. This limits how much memory the pictures of a single request can take
+on the machine a model runs on. The limits apply to the chat, to agents and to applications that use the API:
 
 - at most 20 pictures;
 - at most 178,956,970 pixels (width times height) for all pictures together, which is about 179 megapixels, or 14
   photos of 12 megapixels;
 - PNG, JPEG, WebP and GIF pictures only;
 - no sound, no video, and no embeddings in place of content.
+
+A request to `/v1/embeddings` takes text only, or the token numbers of a text.
 
 In the chat, attached pictures over a limit stay behind, and the reply names them. The chat's newest pictures go
 first. When an app or an agent sends more than a limit allows, its request is refused with an error (400) before a

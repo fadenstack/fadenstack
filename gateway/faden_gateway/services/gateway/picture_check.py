@@ -11,6 +11,8 @@ with a 400 before the model is asked (release plan §12.3).
 and height, whatever its file weighs. So one request carries at most ``media_max_pictures`` pictures, and
 their pixels together come to at most ``media_max_picture_pixels`` (``picture_size`` reads the size from the
 header). More is a 400. A picture whose size cannot be read is refused too. ASVS 5.0 V5.2.1, V5.2.6, V15.2.2.
+A request asked for several answers one by one (``answer_variety``) sends its pictures once per answer: with
+pictures, each call waits for the one before it (:func:`has_pictures`).
 
 **Sound and video** are refused: nothing here can say how much one unpacks to, and a video part can hold
 pictures that this module would never see. Also where a file part declares one (LiteLLM turns a video file
@@ -201,6 +203,11 @@ def _pixels(where: str, read: picture_size.Read) -> int:
         why = f"the size of this {kind} picture cannot be read. Save the picture again and send the new file."
         raise _refused(where, why, "picture_unreadable")
     return pixels
+
+
+def has_pictures(payload: dict[str, Any]) -> bool:
+    """Whether a message of *payload* carries a picture."""
+    return any(_kind(part) == "image" for _m, _p, part in _parts(payload.get("messages")))
 
 
 def _without_handles(part: dict[str, Any]) -> dict[str, Any]:

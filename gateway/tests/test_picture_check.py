@@ -9,6 +9,7 @@ sound or video.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from typing import Any
 
@@ -31,6 +32,8 @@ from tests.test_agent_routes import backend  # noqa: F401 - the fixture the agen
 from tests.test_gateway_pipeline_combined import ALIAS, _model_answers, _Observability, _seed, _token
 
 PNG, JPEG, WEBP, GIF = png(), jpeg(), webp(), gif()
+#: A model whose runtime marks its answers: the gateway asks for several of them one by one (answer_variety.py).
+WATERMARK = {"watermark": {"algorithm": "gumbel", "key_version": 2, "context_width": 4}}
 EPS = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 1 1\n"
 EPS_BINARY = b"\xc5\xd0\xd3\xc6\x20\x00\x00\x00"
 
@@ -311,6 +314,156 @@ async def test_what_a_request_may_not_carry_is_refused_on_the_agent_route(
 
     assert (r.status_code, r.json()["error"]["code"]) == (400, code), r.text
     assert sent == []
+
+
+# ── Embeddings take text only ─────────────────────────────────────
+
+
+@pytest.fixture
+def embedded(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """What reached the model server's embeddings API."""
+    sent: list[dict[str, Any]] = []
+
+    async def embedding(self: llm_adapter.LLMAdapter, **kwargs: Any) -> llm_adapter.CompletionResult:
+        sent.append(kwargs["payload"])
+        return llm_adapter.CompletionResult(status_code=200, payload={
+            "object": "list", "data": [{"object": "embedding", "index": 0, "embedding": [0.1]}],
+            "usage": {"prompt_tokens": 1, "total_tokens": 1},
+        })
+
+    monkeypatch.setattr(llm_adapter.LLMAdapter, "embedding", embedding)
+    return sent
+
+
+async def _embed(client: AsyncClient, given: Any) -> Any:
+    return await client.post("/v1/embeddings", headers={"Authorization": f"Bearer {_token()}"},
+                             json={"model": ALIAS, "input": given})
+
+
+_MESSAGE = {"role": "user", "content": [{"type": "text", "text": "Look"}, _picture(PNG)]}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "given",
+    [
+        [_MESSAGE], [[_MESSAGE], [_MESSAGE]], _MESSAGE, [{"role": "user", "content": [{"type": "video_url"}]}],
+        ["a text", _MESSAGE], [[1, 2], _MESSAGE], ["a text", 3], [[1, "2"]], [["a text"]], [True], [1.5], 7, None,
+    ],
+    ids=["messages", "message-lists", "one-message", "video", "text-and-message", "tokens-and-message",
+         "text-and-token", "token-and-text", "texts-in-a-list", "bool", "float", "number", "nothing"],
+)
+async def test_embeddings_take_no_messages(
+    given: Any, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, embedded: list[dict[str, Any]],
+) -> None:
+    """vLLM reads chat messages in ``input`` too: their pictures passed none of the checks above."""
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata={"task": "embeddings"})
+    fastapi_app.state.gateway_observability = _Observability()
+
+    r = await _embed(client, given)
+
+    assert r.status_code == 400, r.text
+    error = r.json()["error"]
+    assert error["code"] == "validation_error"
+    assert error["message"] == (
+        "input: send a text, a list of texts, the token numbers of a text, or a list of such lists"
+    )
+    assert embedded == [], "the model was not asked"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "given", ["a text", ["a", "b"], [1, 2, 3], [[1, 2], [3]]], ids=["text", "texts", "tokens", "token-lists"],
+)
+async def test_embeddings_take_the_four_forms_of_a_text(
+    given: Any, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, embedded: list[dict[str, Any]],
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata={"task": "embeddings"})
+    fastapi_app.state.gateway_observability = _Observability()
+
+    r = await _embed(client, given)
+
+    assert r.status_code == 200, r.text
+    assert [payload["input"] for payload in embedded] == [given], "as it was sent"
+
+
+@pytest.mark.anyio
+async def test_a_malformed_embeddings_request_is_a_400(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,
+) -> None:
+    """It was a 500: the route let the validation's own error through."""
+    r = await client.post("/v1/embeddings", headers={"Authorization": f"Bearer {_token()}"}, json={"input": "a"})
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["message"] == "model: Field required"
+
+
+# ── Several answers to one request ────────────────────────────────
+
+
+def test_a_picture_is_found_in_any_message_and_in_any_shape() -> None:
+    assert not picture_check.has_pictures({})
+    assert not picture_check.has_pictures(_payload())
+    assert picture_check.has_pictures(_payload(_picture(PNG)))
+    assert picture_check.has_pictures({"messages": [
+        {"role": "user", "content": {"image_url": {"url": _data(PNG)}}}, {"role": "user", "content": "And now?"},
+    ]})
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("pictures", [0, 2])
+async def test_several_answers_about_pictures_are_asked_for_in_turn(
+    pictures: int, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every call sends all pictures: at once, the model server would open them once per answer together."""
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata=WATERMARK)
+    fastapi_app.state.gateway_observability = _Observability()
+    running = most = asked = 0
+
+    async def completion(self: llm_adapter.LLMAdapter, **kwargs: Any) -> llm_adapter.CompletionResult:
+        nonlocal running, most, asked
+        running, asked = running + 1, asked + 1
+        most = max(most, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return llm_adapter.CompletionResult(status_code=200, payload={
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "a cat"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        })
+
+    monkeypatch.setattr(llm_adapter.LLMAdapter, "completion", completion)
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "n": 3, "messages": [{"role": "user", "content": [
+            *[_picture(PNG)] * pictures, {"type": "text", "text": "What is this?"},
+        ]}],
+    })
+
+    assert r.status_code == 200, r.text
+    assert (len(r.json()["choices"]), asked) == (3, 3)
+    assert most == (1 if pictures else 3)
+
+
+@pytest.mark.anyio
+async def test_the_first_answer_that_fails_ends_the_request(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata=WATERMARK)
+    fastapi_app.state.gateway_observability = _Observability()
+    asked = 0
+
+    async def completion(self: llm_adapter.LLMAdapter, **kwargs: Any) -> llm_adapter.CompletionResult:
+        nonlocal asked
+        asked += 1
+        return llm_adapter.CompletionResult(
+            status_code=400, payload={"error": {"message": "no", "type": "invalid_request_error", "code": "x"}},
+        )
+
+    monkeypatch.setattr(llm_adapter.LLMAdapter, "completion", completion)
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "n": 3, "messages": [{"role": "user", "content": [_picture(PNG)]}],
+    })
+
+    assert r.status_code == 400, r.text
+    assert asked == 1
 
 
 @pytest.mark.anyio

@@ -4545,7 +4545,8 @@ class GatewayService:
         """A whole chat answer: as sent, or ``n`` answers asked for one by one and joined (answer_variety).
 
         A split request's answers are asked for at once, so they take as long as one; the first that fails
-        is the answer.
+        is the answer. With pictures they are asked for in turn: each call sends them all, and the model server
+        would open every copy at the same time (picture_check.py).
         """
         assert req.decision is not None and req.egress_payload is not None  # noqa: S101
         candidate = req.decision.candidate
@@ -4554,20 +4555,31 @@ class GatewayService:
                 **_candidate_adapter_kwargs(candidate), payload=req.tool_names.out(req.egress_payload),
                 stream=False,
             )
-        # Each call its own kwargs: the adapter takes the headers out of the extra parameters it is given.
-        results = await asyncio.gather(*(
-            self.adapter.completion(
-                **_candidate_adapter_kwargs(candidate),
-                payload=req.tool_names.out(answer_variety.one_of(req.unvaried_payload, candidate, index)),
-                stream=False,
-            )
-            for index in range(req.split_choices)
-        ))
         from faden_gateway.services.gateway.llm_adapter import CompletionResult  # noqa: PLC0415
 
-        failed = next((r for r in results if r.status_code >= 400 or not isinstance(r.payload, dict)), None)
-        if failed is not None:
-            return failed
+        unvaried = req.unvaried_payload
+
+        async def answer(index: int) -> Any:
+            # Each call its own kwargs: the adapter takes the headers out of the extra parameters it is given.
+            return await self.adapter.completion(
+                **_candidate_adapter_kwargs(candidate),
+                payload=req.tool_names.out(answer_variety.one_of(unvaried, candidate, index)), stream=False,
+            )
+
+        def failed(result: Any) -> bool:
+            return result.status_code >= 400 or not isinstance(result.payload, dict)
+
+        if picture_check.has_pictures(unvaried):
+            results = []
+            for index in range(req.split_choices):
+                results.append(await answer(index))
+                if failed(results[-1]):
+                    return results[-1]
+        else:
+            results = await asyncio.gather(*(answer(index) for index in range(req.split_choices)))
+        failure = next((r for r in results if failed(r)), None)
+        if failure is not None:
+            return failure
         return CompletionResult(status_code=200, payload=answer_variety.merged([r.payload for r in results]))
 
     async def _complete(self, req: _Prepared, payload: dict[str, Any]) -> UpstreamResult:
