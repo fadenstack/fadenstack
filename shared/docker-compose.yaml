@@ -497,6 +497,9 @@ services:
       # below. `faden upgrade` copies what the old container holds into it first. FADEN_DATA_DIR covers this
       # and the knowledge files only; never the database, the models or the observability data.
       - ${FADEN_DATA_DIR:-faden_chat_files}${FADEN_DATA_DIR:+/chat-files}:/data/faden/chat-files
+    # As the backend, whose "Test connection" an administrator trusts: a model server on this machine answers both.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3).read()"]
       interval: 5s
