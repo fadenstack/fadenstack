@@ -48,7 +48,7 @@ Das geht: Die Antwort wird weiter geschrieben, wenn Sie einen anderen Chat öffn
 
 ## Wenn eine Antwort fehlschlägt {#when-a-reply-fails}
 
-Eine fehlgeschlagene Antwort bleibt mit dem Grund im Chat stehen. Wählen Sie **Erneut versuchen** unter der letzten Antwort des Chats, um mit dem jetzt gewählten Modell erneut zu fragen; die neue Antwort tritt an ihre Stelle.
+Eine fehlgeschlagene Antwort bleibt mit dem Grund im Chat stehen. Wählen Sie **Erneut versuchen** unter der letzten Antwort des Chats, um mit dem jetzt gewählten Modell erneut zu fragen; die neue Antwort tritt an ihre Stelle. Nutzt sie ein Tool, das Ihre Zustimmung braucht, [fragt sie Sie erneut](tools.md#approve-a-tool).
 
 Sagt das Modell, dass der Chat für es zu lang ist, versucht der Chat es von selbst noch einmal, mit weniger der älteren Nachrichten. Erst wenn auch das fehlschlägt, schlägt die Antwort fehl.
 

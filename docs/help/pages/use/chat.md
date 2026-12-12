@@ -48,7 +48,7 @@ You can: the reply keeps being written when you open another chat, go to another
 
 ## When a reply fails
 
-A failed reply stays in the chat with the reason. Select **Retry** under the chat's last reply to ask again with the model now picked; the new reply takes its place.
+A failed reply stays in the chat with the reason. Select **Retry** under the chat's last reply to ask again with the model now picked; the new reply takes its place. If it uses a tool that needs your approval, [it asks you again](tools.md#approve-a-tool).
 
 If the model says the chat is too long for it, the chat tries once more by itself, with fewer of the older messages. Only if that fails too does the reply fail.
 

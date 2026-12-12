@@ -51,6 +51,7 @@ from tests.test_agent_routes import (  # noqa: F401 - the fixture the agent rout
     _profile,
     backend,
 )
+from tests.test_chat_turns import _stored, _turns
 from tests.test_chat_turns_background import _ended, _replies
 from tests.test_gateway_pipeline_combined import (
     ALIAS,
@@ -1445,6 +1446,27 @@ async def test_a_route_allowed_to_answer_unmarked_answers_with_the_notice(
     )
     notice = {"type": "CUSTOM", "name": "faden.unmarked", "value": {"reason": "allowed-by-administrator"}}
     assert notice in events
+
+
+@pytest.mark.anyio
+async def test_a_reply_tried_again_has_its_receipt_and_says_it_is_unmarked(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+    engine: _Engine,
+) -> None:
+    """What the page is told about an answer's mark (EU AI Act Art. 50(2)), it is told after "Retry" too."""
+    await _seeded(fastapi_app, db_session)
+    sid = await _session(db_session)
+    await db_session.commit()
+    await _stored(db_session, sid, ("user", "What is on page 12?", "complete"), ("assistant", "", "failed"))
+    failed = (await _turns(db_session, sid))[-1]
+    _answers(monkeypatch)
+
+    r = await client.post(f"/v1/sessions/{sid}/turns/{failed.id}/retry", headers=_auth(**EVENTS), json={})
+
+    assert r.status_code == 200, r.text
+    events = [data for _, data in _sse(r.text) if isinstance(data, dict)]
+    assert [e["value"]["receipt"]["id"] for e in events if e.get("name") == "faden.provenance"] == engine.receipts
+    assert {"type": "CUSTOM", "name": "faden.unmarked", "value": {"reason": "allowed-by-administrator"}} in events
 
 
 @pytest.mark.anyio
