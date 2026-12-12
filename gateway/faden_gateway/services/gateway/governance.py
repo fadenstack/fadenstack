@@ -56,6 +56,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import GovernanceKey, PolicyDecisionRecord, ToolRule
+from faden_gateway.db.storable import fitted
 from faden_gateway.services.gateway.errors import GatewayError
 
 logger = logging.getLogger(__name__)
@@ -334,30 +335,33 @@ async def record(
 ) -> tuple[uuid.UUID, str | None]:
     """Write the decision record (not committed); its id and the text's HMAC.
 
+    Its values are fitted to their columns (``db/storable.py``): a tool's name is the model's or the client's,
+    and a ``session_id`` longer than this table's column is left out (the request's log row has it).
+
     *answer_scope*: what the user's answer to a waiting call said it covers. *arguments_sha256*: the call's
     arguments' SHA-256 as the answering client hashed them (sdk/51 8.10), kept as sent.
     """
     digest = content_hmac(await keyring.key(session, ctx.tenant_id), text) if text else None
-    row = PolicyDecisionRecord(
-        id=uuid.uuid4(),
-        tenant_id=ctx.tenant_id,
-        user_id=ctx.user_id,
-        agent_id=ctx.agent_id,
-        session_id=ctx.session_id,
-        request_id=ctx.request_id,
-        stage=ctx.stage.value,
-        outcome=outcome or verdict.decision.outcome,
-        answer_scope=answer_scope,
-        arguments_sha256=arguments_sha256,
-        policy_id=verdict.decision.policy_id,
-        policy_name=verdict.decision.policy_name,
-        category=verdict.decision.category,
-        message=verdict.decision.message,
-        check=verdict.check,
-        content_hmac=digest,
-        tool_id=ctx.tool_id,
-        reasons=verdict.reasons,
-    )
+    row = PolicyDecisionRecord(**fitted(PolicyDecisionRecord, {
+        "id": uuid.uuid4(),
+        "tenant_id": ctx.tenant_id,
+        "user_id": ctx.user_id,
+        "agent_id": ctx.agent_id,
+        "session_id": ctx.session_id,
+        "request_id": ctx.request_id,
+        "stage": ctx.stage.value,
+        "outcome": outcome or verdict.decision.outcome,
+        "answer_scope": answer_scope,
+        "arguments_sha256": arguments_sha256,
+        "policy_id": verdict.decision.policy_id,
+        "policy_name": verdict.decision.policy_name,
+        "category": verdict.decision.category,
+        "message": verdict.decision.message,
+        "check": verdict.check,
+        "content_hmac": digest,
+        "tool_id": ctx.tool_id,
+        "reasons": verdict.reasons,
+    }))
     session.add(row)
     await session.flush()
     return row.id, digest

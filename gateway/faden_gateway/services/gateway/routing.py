@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO, RoutedInstance
+from faden_gateway.db.models.gateway import LLMModelAlias
+from faden_gateway.db.storable import storable
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.lease import LeaseManager
 
@@ -46,8 +48,12 @@ class RouterService:
         The 503 was a 404 "not available for this tenant" too, which reads as a question of access when
         the tenant may use the model and its only provider is unreachable (the release VM, 2026-10-31).
         """
-        candidates = await self.dao.resolve_candidates(alias=alias, tenant_id=tenant_id)
-        if not candidates and await self.dao.alias_unreachable(alias=alias, tenant_id=tenant_id):
+        # A name no model can have (too long, U+0000, half a character) is not looked up: the lookup itself
+        # can fail on it.
+        name = storable(alias, LLMModelAlias.alias.type.length)
+        possible, alias = name == alias, name
+        candidates = await self.dao.resolve_candidates(alias=alias, tenant_id=tenant_id) if possible else []
+        if possible and not candidates and await self.dao.alias_unreachable(alias=alias, tenant_id=tenant_id):
             raise GatewayError(
                 status_code=503,
                 message=(

@@ -24,6 +24,7 @@ from faden_gateway.db.models.gateway import (
     ProviderType,
     TurnStatus,
 )
+from faden_gateway.db.storable import whole_characters
 from faden_gateway.services.gateway.audit import AuditService
 from faden_gateway.services.gateway.context_assembler import (
     DROPPED,
@@ -4678,6 +4679,8 @@ class GatewayService:
                 except Exception as exc:  # noqa: BLE001 - the model is told
                     content, is_error = f"Tool call failed: {exc}", True
                 row["mcp_server"] = _mcp_server(name)
+            # Half a character in a tool's text could be neither logged, stored with the chat nor sent on.
+            content = whole_characters(content)
             row.update(
                 latency_ms=int((time.perf_counter() - started) * 1000),
                 is_error=is_error,
