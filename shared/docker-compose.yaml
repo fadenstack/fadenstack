@@ -76,7 +76,12 @@ services:
   # Database for RAG + Langfuse state
   # -----------------------------
   postgres:
-    image: pgvector/pgvector:pg17
+    # Fixed by digest (PostgreSQL 17.12, pgvector 0.8.7, Debian 12). The tag pg17
+    # moved to Debian 13 on 8 December 2026: another glibc, so PostgreSQL warns
+    # about its collations, and CREATE DATABASE fails until they are refreshed.
+    # Move it with a step in the upgrade for that, and take each minor release
+    # of PostgreSQL 17 for its security fixes.
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     container_name: faden-postgres
     logging: *faden-logging
     restart: unless-stopped
