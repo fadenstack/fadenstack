@@ -81,6 +81,7 @@
   "blocked_default": "Una política de su organización lo ha detenido.",
   "turn_failed": "La respuesta ha fallado.",
   "edit_and_resend": "Editar y reenviar",
+  "use_again": "Usar de nuevo",
   "rate_limited_label": "Límite de solicitudes alcanzado",
   "retry_after": "Inténtelo de nuevo en {{seconds}} s.",
   "tool_refused": "No ejecutado",

@@ -11,6 +11,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import PersonIcon from "@mui/icons-material/Person";
 import ReplayIcon from "@mui/icons-material/Replay";
@@ -52,6 +53,8 @@ interface Props {
   stopped?: boolean;
   /** Tries the reply again (the chat's last one, stopped). */
   onRetry?: () => void;
+  /** Puts the text of a person's own message back in the message box, to be sent as a new one. */
+  onUseAgain?: () => void;
   /** Pictures sent with this message, shown as thumbnails above its text. */
   pictures?: MessagePicture[];
   /** What the turn said about its context (the chat's latest reply only). */
@@ -77,6 +80,7 @@ export default function MessageBubble({
   notes,
   stopped = false,
   onRetry,
+  onUseAgain,
   pictures,
   context = null,
 }: Props) {
@@ -329,6 +333,19 @@ export default function MessageBubble({
           </Box>
         )}
       </Box>
+
+      {isUser && !blocked && content && onUseAgain && (
+        <Tooltip title={t("use_again", { ns: "chat", defaultValue: "Use again" })} arrow placement="top">
+          <IconButton
+            size="small"
+            aria-label={t("use_again", { ns: "chat", defaultValue: "Use again" })}
+            onClick={onUseAgain}
+            sx={{ alignSelf: "flex-end", opacity: 0.6, p: 0.5, "&:hover, &:focus-visible": { opacity: 1 } }}
+          >
+            <EditOutlinedIcon sx={{ fontSize: 16 }} />
+          </IconButton>
+        </Tooltip>
+      )}
     </Box>
   );
 }

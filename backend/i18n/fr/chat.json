@@ -81,6 +81,7 @@
   "blocked_default": "Une règle de votre organisation l'a arrêté.",
   "turn_failed": "La réponse a échoué.",
   "edit_and_resend": "Modifier et renvoyer",
+  "use_again": "Réutiliser",
   "rate_limited_label": "Limite de requêtes atteinte",
   "retry_after": "Réessayez dans {{seconds}} s.",
   "tool_refused": "Non exécuté",

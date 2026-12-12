@@ -70,6 +70,12 @@ In a long chat, the oldest messages stop going to the model once the chat no lon
 
     ![The summary opened: the label that AI wrote it, the summary itself, and the model that wrote it and when](../images/use/chat-summary-dialog.png)
 
+## Use a message again
+
+Select the pencil beside your own message (**Use again**). Its text goes into the message box, after anything you have typed there. Change it if you like, and send it. It goes as a new message, and the earlier one stays in the chat.
+
+Only the text comes back. Files you sent with the message are still in the chat. A message your organisation refused has no **Use again**, because its text is not kept.
+
 ## Copy an answer
 
 Select **Copy** under an answer to use it elsewhere. A code block has its own button above it (**Copy code**), and a table has one below it (**Copy table**). **Copied** shows for a moment when it worked.

@@ -323,6 +323,9 @@ export default function ChatWindow({
                 notes={msg.role === "assistant" ? getReplyNotes(msg.id) : undefined}
                 stopped={msg.status === "stopped"}
                 onRetry={msg.status === "stopped" ? onRetry : undefined}
+                onUseAgain={
+                  msg.role === "user" ? () => setDraft({ text: msg.content, nonce: Date.now() }) : undefined
+                }
                 pictures={msg.role === "user" ? picturesOf(msg.content_parts) : undefined}
               />
             );

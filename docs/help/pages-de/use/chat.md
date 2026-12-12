@@ -70,6 +70,12 @@ In einem langen Chat gehen die ältesten Nachrichten nicht mehr an das Modell, s
 
     ![Die geöffnete Zusammenfassung: der Hinweis, dass eine KI sie schrieb, die Zusammenfassung selbst und welches Modell sie wann schrieb](../images/use/chat-summary-dialog.png)
 
+## Eine Nachricht erneut verwenden {#use-a-message-again}
+
+Wählen Sie den Stift neben Ihrer eigenen Nachricht (**Erneut verwenden**). Ihr Text kommt in das Nachrichtenfeld, hinter das, was Sie dort schon geschrieben haben. Ändern Sie ihn, wenn Sie möchten, und senden Sie ihn. Er geht als neue Nachricht hinaus, und die frühere bleibt im Chat.
+
+Nur der Text kommt zurück. Dateien, die Sie mit der Nachricht gesendet haben, sind weiterhin im Chat. Eine Nachricht, die Ihre Organisation abgelehnt hat, hat kein **Erneut verwenden**, weil ihr Text nicht aufbewahrt wird.
+
 ## Eine Antwort kopieren {#copy-an-answer}
 
 Wählen Sie unter einer Antwort **Kopieren**, um sie anderswo zu verwenden. Ein Codeblock hat darüber eine eigene Schaltfläche (**Code kopieren**), eine Tabelle darunter (**Tabelle kopieren**). Hat es geklappt, steht dort kurz **Kopiert**.

@@ -74,7 +74,7 @@ interface Props {
   autoFocus?: boolean;
   onToolsToggle?: () => void;
   toolsOpen?: boolean;
-  /** Text to put back in the box ("edit and resend"); a new ``nonce`` puts it again. */
+  /** Text to put back in the box ("edit and resend", "use again"), after what is in it; a new ``nonce`` puts it again. */
   draft?: { text: string; nonce: number } | null;
   /**
    * The ``reasoning_effort`` the thinking pill stands for now (``undefined``: Auto, send nothing),
@@ -109,7 +109,16 @@ export default function ChatInput({
   const phoneNav = useChatShell()?.phoneNav ?? null;
   const [text, setText] = useState("");
   useEffect(() => {
-    if (draft) setText(draft.text);
+    if (!draft) return;
+    setText((typed) =>
+      !typed.trim() ? draft.text : typed.endsWith(draft.text) ? typed : `${typed.trimEnd()}\n\n${draft.text}`,
+    );
+    // Ready to be changed and sent: the caret at its end.
+    setTimeout(() => {
+      const el = inputRef.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
   }, [draft]);
   const [files, setFiles] = useState<File[]>([]);
   // The chosen model as the picker lists it: a picture it would not get is
