@@ -24,8 +24,11 @@ RUN npm run build
 
 FROM node:26-alpine
 # The Alpine packages' fixes (zlib 1.3.2-r1 had a critical advisory, ALPINE-CVE-2026-4738). Node.js starts the server
-# by itself (CMD below), so npm and the packages inside it are not in this image.
-RUN apk upgrade --no-cache \
+# by itself (CMD below), so npm and the packages inside it are not in this image. docker-build-reusable.yml passes the
+# time of a release as SYSTEM_UPDATE: a layer from the build cache would hold the fixes of the day it was made.
+ARG SYSTEM_UPDATE=
+RUN echo "Alpine's updates: ${SYSTEM_UPDATE:-from the build cache, if it has them}" \
+    && apk upgrade --no-cache \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY ./package.json package-lock.json /app/
 COPY ./LICENSE ./NOTICE /app/

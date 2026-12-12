@@ -106,6 +106,18 @@ jobs:
             echo "final=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The Dockerfiles install the Linux system's updates in a layer of their own. The build cache keeps that layer, and
+      # with it the updates of the day it was made. A release installs them anew; other builds do once a day.
+      - name: When the system updates are from
+        id: updates
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          else
+            echo "stamp=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          fi
+
       # GHCR takes at most 512 characters of plain text; a newline would split the
       # key=value lists below, and metadata-action drops what follows a "#".
       - name: The image's description fits
@@ -174,7 +186,9 @@ jobs:
           context: ${{ inputs.context }}
           file: ${{ inputs.context }}/Dockerfile
           target: ${{ inputs.target }}
-          build-args: ${{ inputs.base-image != '' && format('BASE_IMAGE={0}', inputs.base-image) || '' }}
+          build-args: |
+            SYSTEM_UPDATE=${{ steps.updates.outputs.stamp }}
+            ${{ inputs.base-image != '' && format('BASE_IMAGE={0}', inputs.base-image) || '' }}
           build-contexts: ${{ inputs.build-contexts }}
           platforms: ${{ inputs.platforms }}
           push: true

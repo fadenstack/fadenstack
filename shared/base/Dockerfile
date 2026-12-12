@@ -18,7 +18,11 @@ FROM ${PYTHON_BASE}
 # gcc is required by several services for native C extensions
 # (asyncpg, cryptography, pydantic-core, uvloop, etc.)
 # The upgrade brings Debian's fixes since the Python image was built (glibc, zlib, PAM and util-linux in December 2026).
-RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+# docker-build-reusable.yml passes the time of a release as SYSTEM_UPDATE: a layer from the build cache would hold the
+# fixes of the day it was made.
+ARG SYSTEM_UPDATE=
+RUN echo "Debian's updates: ${SYSTEM_UPDATE:-from the build cache, if it has them}" \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
