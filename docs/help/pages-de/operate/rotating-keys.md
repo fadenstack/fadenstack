@@ -157,11 +157,20 @@ ist das Anmeldegeheimnis. Es signiert die Anmeldungen an der Konsole und die API
 Danach melden sich alle neu an der Konsole an. Alle [API-Tokens](../use/account.md#api-tokens) funktionieren nicht mehr:
 Erstellen Sie neue und tragen Sie sie in die Programme ein, die sie verwenden. Gekoppelte Agenten bleiben gekoppelt.
 
+Wer sich als Administrator angemeldet hat, kann etwas hinterlassen haben. Suchen Sie danach und entfernen Sie, was
+niemand kennt:
+
+- Konten und Superuser stehen unter **Zugriffskontrolle → Benutzer**.
+- Gekoppelte Agenten stehen unter [**Angemeldete Apps**](../use/account.md#signed-in-apps) in **Mein Profil** jeder
+  Person. Bitten Sie alle, dort nachzusehen, zuerst die Superuser. Wer sein Passwort ändert, meldet alle seine Apps
+  auf einmal ab.
+
 Ersetzen Sie auch diese:
 
 | Was | Wie |
 |---|---|
-| Das Zertifikat des Servers, auf dem Server erstellt | `faden tls renew --force` erstellt ein neues mit einem neuen Schlüssel |
-| Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und führen Sie `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
+| Das Zertifikat des Servers, auf dem Server erstellt, wenn jemand eine vollständige Sicherung oder den Ordner `tls-ca/` lesen konnte | Ziehen Sie die Zertifizierungsstelle zurück, die es signiert hat: siehe **Kein Widerruf** unter [Grenzen](https.md#limits). Entfernen Sie das alte `ca.crt` aus den Browsern und importieren Sie das neue |
+| Das Zertifikat des Servers, auf dem Server erstellt, in anderen Fällen | `faden tls renew --force` erstellt ein neues mit einem neuen Schlüssel |
+| Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und lassen Sie das alte widerrufen. Führen Sie dann `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
 | Die Verschlüsselung zwischen dem Gateway und den Maschinen | `faden tls machine-ca --replace` (siehe [Modellverkehr](https.md#model-traffic-the-gateway-and-the-machines)) |
 | Das Token und die Zertifizierungsstelle eines Clusters | Kein Befehl ersetzt sie. [Löschen Sie den Cluster](clusters.md#stop-start-and-delete) und erstellen Sie ihn neu |
