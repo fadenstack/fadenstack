@@ -177,7 +177,7 @@ def test_a_changed_env_snapshot_fails_the_check(tmp_path: Path) -> None:
 def no_docker(monkeypatch: pytest.MonkeyPatch) -> None:
     """A backup's steps that reach Docker, answered with files."""
 
-    def dump(folder: Path) -> dict[str, str]:
+    def dump(folder: Path, **_: object) -> dict[str, str]:
         (folder / "faden_backend.dump").write_bytes(b"DUMP")
         return {"faden_backend": "faden_backend.dump"}
 
