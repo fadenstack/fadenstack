@@ -3,38 +3,492 @@
   "@id": "https://fadenstack.com/vex/fadenstack/core",
   "author": "Fadenstack",
   "role": "Document Creator",
-  "timestamp": "2026-11-17T21:30:00Z",
-  "version": 2,
+  "timestamp": "2026-12-12T11:29:00Z",
+  "version": 4,
+  "last_updated": "2026-12-12T12:25:09Z",
   "statements": [
     {
       "vulnerability": {
-        "name": "GHSA-fc5q-39xc-vjpf",
+        "name": "GHSA-25mm-r35j-6hgm",
         "aliases": [
-          "CVE-2026-112366"
+          "CVE-2026-140252"
         ]
       },
-      "timestamp": "2026-11-17T21:30:00Z",
+      "timestamp": "2026-12-12T11:29:00Z",
       "products": [
-        {
-          "@id": "pkg:oci/frontend?repository_url=ghcr.io/fadenstack/frontend",
-          "subcomponents": [
-            {
-              "@id": "pkg:npm/picomatch@4.0.4"
-            }
-          ]
-        },
         {
           "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
           "subcomponents": [
             {
-              "@id": "pkg:npm/picomatch@4.0.4"
+              "@id": "pkg:npm/tar@7.5.22"
             }
           ]
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "picomatch 4.0.4 is in the console and MCP images only inside the npm command line tool (npm 11.21.2, through tinyglobby). The console runs npm only to start its own server, with a fixed script; the MCP image runs npm and npx to install and start the MCP servers an administrator configures. No glob pattern from a user, a request or a model reaches picomatch, so its ReDoS through repeated extglobs cannot be triggered by an adversary. No fixed picomatch release exists yet (affected up to 4.0.7)."
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-343g-5v7x-x325",
+        "aliases": [
+          "CVE-2026-140118"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-3wwj-8j6r-q339",
+        "aliases": [
+          "CVE-2026-140250"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-4pf9-5fpx-xmr6",
+        "aliases": [
+          "CVE-2026-140249"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-5qxq-cgm8-6j7r",
+        "aliases": [
+          "CVE-2026-140119"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-6wwr-g865-f46r",
+        "aliases": [
+          "CVE-2026-140248"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-72fp-85cc-g945",
+        "aliases": [
+          "CVE-2026-140241"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-7c32-79xj-j3jp",
+        "aliases": [
+          "CVE-2026-140240"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-9239-v992-p74f",
+        "aliases": [
+          "CVE-2026-140229"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-98v3-7xjr-fg83",
+        "aliases": [
+          "CVE-2026-140251"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-9hmx-4f52-v64x",
+        "aliases": [
+          "CVE-2026-140231"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-ffhw-4r4q-5cwv",
+        "aliases": [
+          "CVE-2026-140239"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-gvrf-jx37-rjv5",
+        "aliases": [
+          "CVE-2026-140247"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-hqgx-p3r3-2cfg",
+        "aliases": [
+          "CVE-2026-140246"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jmj2-9c5q-vw73",
+        "aliases": [
+          "CVE-2026-140245"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-mhqm-9wj8-w7r4",
+        "aliases": [
+          "CVE-2026-140244"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-mpg7-vg3p-wc3m",
+        "aliases": [
+          "CVE-2026-140238"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-p96f-8xj2-g85p",
+        "aliases": [
+          "CVE-2026-140237"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-ph3c-p786-j4rp",
+        "aliases": [
+          "CVE-2026-140242"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-qv2w-fc3h-pm27",
+        "aliases": [
+          "CVE-2026-140236"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-rgjp-p5j7-w36x",
+        "aliases": [
+          "CVE-2026-140235"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-wpwg-r92p-fjjh",
+        "aliases": [
+          "CVE-2026-140234"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-xm6h-2993-3ch9",
+        "aliases": [
+          "CVE-2026-140230"
+        ]
+      },
+      "timestamp": "2026-12-12T11:29:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
     }
   ]
 }
