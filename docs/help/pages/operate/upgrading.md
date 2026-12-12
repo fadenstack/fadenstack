@@ -140,8 +140,11 @@ Or switch the check off: **Updates** still shows what each part of the install r
        stops if nothing could be backed up;
     3. replaces the deployment files with the new release's, and adds to `.env` only the settings the release
        introduces: every value you set is kept, except the sizing of the services, which is worked out again for
-       the host as `faden tune` does. It adds no key that seals stored data: when one is missing, the upgrade
-       stops before step 1 and changes nothing (see [When it does not work](#when-it-does-not-work));
+       the host as `faden tune` does. When a key that seals stored data is missing, the upgrade stops before
+       step 1 and changes nothing (see [When it does not work](#when-it-does-not-work)). There are two exceptions.
+       With `FADEN_ALLOW_PUBLISHED_KEYS=true`, it writes the published value, except for the chat key. With MCP
+       switched off, a missing `FADEN_MCP_ENCRYPTION_KEY` gets a new random value. If you used MCP before, put the
+       old value back first;
     4. pulls the new release's images;
     5. behind the maintenance page, first copies the chat attachments that an install from before release 0.4.4 holds
        inside the gateway container into their volume, and compares every file by its SHA-256 hash. If a file
