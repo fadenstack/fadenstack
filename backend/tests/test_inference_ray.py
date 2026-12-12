@@ -625,6 +625,31 @@ async def test_environment_loop_runs_all_steps(probe_env, dbsession: AsyncSessio
     assert env.observed_status_json["cluster"]["num_nodes"] == 2
 
 
+async def test_no_ray_process_reports_its_usage(probe_env, dbsession: AsyncSession) -> None:
+    """Ray's usage reports are off on the head and the workers, unless the cluster's own settings switch them on.
+
+    ``ray start`` gets the setting on every machine, also on one without a runtime container. The dashboard, a child
+    of the head's ``ray start``, is what sends the reports.
+    """
+    _cp, env, _nodes = probe_env
+    # Off also means no message that says so: the report address is none. On means Ray's own address.
+    for own, expected in (({}, ("0", "off")), ({"RAY_USAGE_STATS_ENABLED": "1"}, ("1", None))):
+        env.config_json = {**(env.config_json or {}), "node_env_vars": own}
+        env.generation += 1
+        await dbsession.flush()
+        fake = _FakeNodeControl(result_json=_healthy_probe_result())
+        await _ray_driver().environment_manager.reconcile_environment(dbsession, env, node_control=fake)
+        started = [
+            command["payload"]
+            for step in (NodeCommandType.START_RAY_HEAD, NodeCommandType.JOIN_RAY_CLUSTER)
+            for command in fake.by_type(step.value)
+        ]
+        assert len(started) == 2
+        for payload in started:
+            env_vars = payload["env"]
+            assert (env_vars["RAY_USAGE_STATS_ENABLED"], env_vars.get("RAY_USAGE_STATS_REPORT_URL")) == expected
+
+
 async def test_ray_tls_is_said_to_every_member_at_every_step(probe_env, dbsession: AsyncSession) -> None:
     _cp, env, nodes = probe_env
     for node in nodes:

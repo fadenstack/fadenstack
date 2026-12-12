@@ -1468,10 +1468,12 @@ class RayEnvironmentManager:
 
     @classmethod
     def _bundle_env(cls, environment, bundle, env_vars: dict[str, str]) -> dict[str, str]:
-        """Merge the bundle's certified platform tuning into ``env_vars``."""
+        """Merge what every cluster gets and the bundle's certified platform tuning into ``env_vars``."""
+        from faden_backend.services.inference.bundles import default_bundle_registry, ray_start_env
+
+        env_vars = ray_start_env(env_vars)  # the operator's own setting wins
         if bundle is None:
             return env_vars
-        from faden_backend.services.inference.bundles import default_bundle_registry
 
         # Diagnostics (verbose NCCL tracing and friends) stay opt-in per
         # environment; they are not a runtime default.
