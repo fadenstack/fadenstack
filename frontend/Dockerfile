@@ -23,12 +23,10 @@ WORKDIR /app
 RUN npm run build
 
 FROM node:26-alpine
-# The Alpine packages' fixes (zlib 1.3.2-r1 had a critical advisory, ALPINE-CVE-2026-4738), and an npm whose own
-# undici and brace-expansion are fixed (npm 11.19.1 in node:24 bundles undici 6.28.0 and brace-expansion 5.0.9:
-# GHSA-2m5v-pch6-74hx and others, fixed in 6.29.1 and 5.0.11). npm starts the server (CMD below).
+# The Alpine packages' fixes (zlib 1.3.2-r1 had a critical advisory, ALPINE-CVE-2026-4738). Node.js starts the server
+# by itself (CMD below), so npm and the packages inside it are not in this image.
 RUN apk upgrade --no-cache \
-    && npm install -g --no-fund --no-audit npm@11.21.2 \
-    && npm cache clean --force
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY ./package.json package-lock.json /app/
 COPY ./LICENSE ./NOTICE /app/
 COPY --from=production-dependencies-env /app/node_modules /app/node_modules
@@ -40,4 +38,5 @@ LABEL org.opencontainers.image.title="Fadenstack console" \
       org.opencontainers.image.description="The Fadenstack console: the web interface for chat and for administering a Fadenstack installation, served by Node.js (React Router). It also serves the Help pages of its own release at /help, so they are there without internet access." \
       org.opencontainers.image.source="https://github.com/fadenstack/fadenstack" \
       org.opencontainers.image.licenses="Apache-2.0"
-CMD ["npm", "run", "start"]
+# The same as "npm run start" (package.json).
+CMD ["node", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]

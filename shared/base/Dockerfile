@@ -8,7 +8,7 @@
 #   FROM ${BASE_IMAGE} AS prod
 # ──────────────────────────────────────────────────────────────────
 
-ARG UV_VERSION=0.9.12
+ARG UV_VERSION=0.13.13
 ARG PYTHON_BASE=python:3.13-slim-bookworm
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
@@ -17,7 +17,9 @@ FROM ${PYTHON_BASE}
 
 # gcc is required by several services for native C extensions
 # (asyncpg, cryptography, pydantic-core, uvloop, etc.)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# The upgrade brings Debian's fixes since the Python image was built (glibc, zlib, PAM and util-linux in December 2026).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
