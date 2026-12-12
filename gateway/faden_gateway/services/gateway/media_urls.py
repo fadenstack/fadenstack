@@ -75,7 +75,14 @@ MediaKey = tuple[str, str]
 
 
 def _is_media_part(part: dict[str, Any]) -> bool:
-    return part.get("type") in MEDIA_KEYS or any(key in part for key in MEDIA_KEYS)
+    return bool(part_kinds(part))
+
+
+def part_kinds(part: dict[str, Any]) -> set[str]:
+    """Every kind of media *part* names, by its ``type`` and by its keys; empty for a part without media."""
+    kinds = {_KINDS[key] for key in part if key in _KINDS}
+    named = _KINDS.get(str(part.get("type")))
+    return kinds | {named} if named is not None else kinds
 
 
 def part_kind(part: dict[str, Any]) -> str:

@@ -268,6 +268,30 @@ describe("a file that could not be read", () => {
   });
 });
 
+describe("a picture of the chat that stayed behind", () => {
+  it.each([
+    [
+      "picture_limit",
+      "a.png was not sent: the pictures together are over the limit for one request. The chat's newest pictures go first.",
+    ],
+    ["picture_unreadable", "a.png was not sent: the picture could not be read. Save it as PNG or JPEG and attach it again."],
+    ["a reason of a later version", "(the gateway's words)"],
+  ])("is named with the reason %s", async (reason, note) => {
+    api.streamChat.mockReturnValue(stream([
+      { turn_id: "turn-1" },
+      faden("faden.attachment_left_out", {
+        attachmentId: "a1", filename: "a.png", model: "", reason, message: "(the gateway's words)",
+      }),
+      { content: "Done." },
+    ]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("What is in them?", "m"));
+
+    expect(result.current.getReplyNotes("turn-1")).toEqual([note]);
+  });
+});
+
 describe("pictures the PII check passed on unchecked", () => {
   const unchecked = (count: number) => faden("faden.pii_pictures_unchecked", { count, message: "(the gateway's words)" });
   const turn = (id: string, count: number) =>

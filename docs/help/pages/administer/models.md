@@ -100,6 +100,32 @@ While it is off:
 
 No setting turns image generation on again.
 
+## What a request may carry
+
+The server limits the pictures in one request. This keeps a single request from using up the memory of the machine
+a model runs on. The limits apply to the chat, to agents and to applications that use the API:
+
+- at most 20 pictures;
+- at most 178,956,970 pixels (width times height) for all pictures together, which is about 179 megapixels, or 14
+  photos of 12 megapixels;
+- PNG, JPEG, WebP and GIF pictures only;
+- no sound, no video, and no embeddings in place of content.
+
+In the chat, attached pictures over a limit stay behind, and the reply names them. The chat's newest pictures go
+first. When an app or an agent sends more than a limit allows, its request is refused with an error (400) before a
+model is asked.
+
+Whoever runs the server can change the first two limits. Set them in `.env`, then run `faden up`:
+
+```bash
+FADEN_GATEWAY_MEDIA_MAX_PICTURES=20
+FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS=178956970
+```
+
+A higher limit lets one request use more memory on a model's machine. With `FADEN_GATEWAY_MEDIA_URL_CHECK=false`,
+model servers fetch pictures from their URLs themselves. Such a picture counts towards the 20, but its pixels are
+not counted and its format is not checked.
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from

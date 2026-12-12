@@ -106,6 +106,34 @@ Solange sie ausgeschaltet ist:
 
 Keine Einstellung schaltet die Bilderzeugung wieder ein.
 
+## Was eine Anfrage enthalten darf {#what-a-request-may-carry}
+
+Der Server begrenzt die Bilder in einer Anfrage. So kann eine einzelne Anfrage nicht den Speicher der Maschine
+aufbrauchen, auf der ein Modell läuft. Die Grenzen gelten für den Chat, für Agenten und für Anwendungen, die die
+API verwenden:
+
+- höchstens 20 Bilder;
+- höchstens 178.956.970 Pixel (Breite mal Höhe) für alle Bilder zusammen, das sind rund 179 Megapixel oder 14
+  Fotos mit 12 Megapixeln;
+- nur Bilder in den Formaten PNG, JPEG, WebP und GIF;
+- kein Ton, kein Video und keine Embeddings anstelle von Inhalten.
+
+Im Chat bleiben angehängte Bilder über einer Grenze zurück, und die Antwort nennt sie. Die neuesten Bilder des Chats
+gehen zuerst. Sendet eine Anwendung oder ein Agent mehr, als eine Grenze erlaubt, wird die Anfrage mit einem Fehler
+(400) abgelehnt, bevor ein Modell gefragt wird.
+
+Wer den Server betreibt, kann die ersten beiden Grenzen ändern. Setzen Sie sie in `.env` und führen Sie dann
+`faden up` aus:
+
+```bash
+FADEN_GATEWAY_MEDIA_MAX_PICTURES=20
+FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS=178956970
+```
+
+Mit einer höheren Grenze kann eine Anfrage mehr Speicher auf der Maschine eines Modells belegen. Mit
+`FADEN_GATEWAY_MEDIA_URL_CHECK=false` holen die Modellserver Bilder selbst von ihren URLs. Ein solches Bild zählt zu
+den 20, aber seine Pixel werden nicht gezählt, und sein Format wird nicht geprüft.
+
 ## Zugangsbeschränkte Modelle und das Hugging-Face-Token {#gated-models-and-the-hugging-face-token}
 
 Öffentliche Modelle brauchen kein Token. Zugangsbeschränkte Modelle (darunter Llama, Gemma und einige

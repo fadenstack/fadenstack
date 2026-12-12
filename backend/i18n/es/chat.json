@@ -94,6 +94,8 @@
   "jump_to_latest": "Ir al último mensaje",
   "picture_not_sent": "{{file}} no se envió: {{model}} no admite imágenes. Elija un modelo que las admita.",
   "picture_unreadable": "{{file}} no se envió: no se pudo leer su texto.",
+  "picture_over_limit": "{{file}} no se envió: las imágenes juntas superan el límite de una solicitud. Las imágenes más recientes del chat van primero.",
+  "picture_file_unreadable": "{{file}} no se envió: no se pudo leer la imagen. Guárdela como PNG o JPEG y adjúntela de nuevo.",
   "pictures_unchecked_file": "Las imágenes no se comprueban en busca de datos personales, así que {{file}} se envió al modelo tal cual.",
   "pictures_unchecked_many": "Las imágenes no se comprueban en busca de datos personales, así que {{count}} imágenes se enviaron al modelo tal cual.",
   "pictures_unchecked_none": "Las imágenes no se comprueban en busca de datos personales, así que la imagen se envió al modelo tal cual.",

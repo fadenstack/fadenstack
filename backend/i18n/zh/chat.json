@@ -94,6 +94,8 @@
   "jump_to_latest": "跳到最新消息",
   "picture_not_sent": "{{file}} 未发送：{{model}} 不支持图片。请选择支持图片的模型。",
   "picture_unreadable": "{{file}} 未发送：无法读取其文本。",
+  "picture_over_limit": "{{file}} 未发送：图片总量超过了单次请求的上限。对话中最新的图片优先发送。",
+  "picture_file_unreadable": "{{file}} 未发送：无法读取该图片。请将其另存为 PNG 或 JPEG，然后重新添加。",
   "pictures_unchecked_file": "图片不会进行个人数据检查，因此 {{file}} 已原样发送给模型。",
   "pictures_unchecked_many": "图片不会进行个人数据检查，因此 {{count}} 张图片已原样发送给模型。",
   "pictures_unchecked_none": "图片不会进行个人数据检查，因此该图片已原样发送给模型。",

@@ -33,6 +33,8 @@ The model gets the text of the file along with your question. The file stays wit
 
     The server also limits how much it reads from a file. Word, PowerPoint and Excel files are compressed archives, and unpacked they may be up to 200 MB. Reading a file may take up to two minutes. The server refuses a file past these limits and does not keep it.
 
+    Pictures have a limit for each question too. Unless your administrator set others, at most 20 pictures go to the model, with about 179 megapixels together. Pictures in a project's **Files** count as well. When there are more, the chat's newest pictures go first, and the reply names each one that was not sent.
+
 ??? info "Pictures, scans and long files"
     | | Good to know |
     |---|---|

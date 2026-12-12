@@ -482,6 +482,9 @@ services:
       FADEN_GATEWAY_MEDIA_URL_ALLOWED_HOSTS: ${FADEN_GATEWAY_MEDIA_URL_ALLOWED_HOSTS:-}
       FADEN_GATEWAY_MEDIA_URL_MAX_BYTES: ${FADEN_GATEWAY_MEDIA_URL_MAX_BYTES:-20971520}
       FADEN_GATEWAY_MEDIA_URL_TIMEOUT_SEC: ${FADEN_GATEWAY_MEDIA_URL_TIMEOUT_SEC:-20}
+      # The most pictures one chat request may carry, and the most pixels (width x height) they may have together.
+      FADEN_GATEWAY_MEDIA_MAX_PICTURES: ${FADEN_GATEWAY_MEDIA_MAX_PICTURES:-20}
+      FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS: ${FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS:-178956970}
       # Scalability tuning (set via faden tune)
       FADEN_GATEWAY_WORKERS_COUNT: ${FADEN_GATEWAY_WORKERS_COUNT:-4}
       # Chat replies one user may have written at once, across their chats.

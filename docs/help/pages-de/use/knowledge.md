@@ -33,6 +33,8 @@ Das Modell erhält den Text der Datei zusammen mit Ihrer Frage. Die Datei bleibt
 
     Der Server begrenzt auch, wie viel er aus einer Datei liest. Word-, PowerPoint- und Excel-Dateien sind komprimierte Archive und dürfen entpackt bis zu 200 MB groß sein. Das Lesen einer Datei darf bis zu zwei Minuten dauern. Eine Datei über diesen Grenzen lehnt der Server ab und bewahrt sie nicht auf.
 
+    Für Bilder gibt es außerdem eine Grenze je Frage. Sofern Ihr Administrator keine andere festgelegt hat, gehen höchstens 20 Bilder an das Modell, mit zusammen rund 179 Megapixeln. Bilder in den **Dateien** eines Projekts zählen mit. Sind es mehr, gehen die neuesten Bilder des Chats zuerst, und die Antwort nennt jedes Bild, das nicht gesendet wurde.
+
 ??? info "Bilder, Scans und lange Dateien"
     | | Gut zu wissen |
     |---|---|

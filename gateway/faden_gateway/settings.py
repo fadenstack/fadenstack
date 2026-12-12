@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import gettempdir
 from typing import Literal, Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from yarl import URL
 
@@ -342,6 +343,15 @@ class Settings(BaseSettings):
     media_url_max_bytes: int = 20 * 1024 * 1024
     # How long fetching one media URL may take, redirects included.
     media_url_timeout_sec: float = 20.0
+    # The pictures one chat request may carry, all together: the client's own,
+    # and the ones attached to the chat and its project. Their number, and
+    # their pixels (width times height, added up). A model server opens every
+    # picture of a request, and a picture takes memory by its pixels, not by
+    # the size of its file. More is refused with a 400; of a chat's attached
+    # pictures the newest go and the others are named (picture_check.py). The
+    # pixel limit is what vLLM takes for a single picture.
+    media_max_pictures: int = Field(default=20, ge=1)
+    media_max_picture_pixels: int = Field(default=178_956_970, ge=1)
 
     langfuse_debug: bool = False
 

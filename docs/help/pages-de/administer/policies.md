@@ -161,8 +161,9 @@ ausdrücklich. Der Dienst lehnt nicht unterstützte Kategorien ab, statt sie sti
     neben **Wenn die Erkennung fehlschlägt**) ein: Die Person erfährt dann, warum, und es wird nichts gesendet. Um
     Bilder nur von einem Modell bei einem externen Provider fernzuhalten, schalten Sie bei seinem Provider **Bilder
     aus dem Chat an dieses Modell senden** aus (siehe [Externe Provider](providers.md)): Der Web-Chat lässt sie dann
-    weg und sagt es. Für Audio und andere Inhalte, die kein Text sind, gilt weiter **Wenn die Erkennung
-    fehlschlägt**.
+    weg und sagt es. Ton und Video nimmt der Server in keiner Anfrage an (siehe
+    [Was eine Anfrage enthalten darf](models.md#what-a-request-may-carry)). Für andere Inhalte, die kein Text sind,
+    gilt weiter **Wenn die Erkennung fehlschlägt**.
 
 ### Chats und Agenten {#chats-and-agents}
 
