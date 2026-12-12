@@ -96,6 +96,7 @@ from faden_gateway.services.gateway.stream_buffer import StreamBuffer
 from faden_gateway.services.gateway.tool_names import ToolNames
 from faden_gateway.services.gateway.trace_live import live as trace_live
 from faden_gateway.services.gateway.trace_steps import ROOT as STEP_ROOT
+from faden_gateway.services.gateway.trace_steps import Status as StepStatus
 from faden_gateway.services.gateway.trace_steps import TraceRecorder
 from faden_gateway.services.gateway.tool_stream import DONE, ToolCalls, sse, sse_events
 from faden_gateway.services.gateway.usage import (
@@ -1379,15 +1380,21 @@ def _end_stream_steps(req: _Prepared, stats: Any, *, status_code: int, interrupt
     """The steps a stream's end closes.
 
     A model call without tool rounds ends here (theirs end with each round), and the first token is known
-    only now. The output check ran while the answer streamed: its step has no time of its own.
+    only now. A later round's call ends here too when its stream was closed before its end: the model failed,
+    the client left, or the output check refused the answer. A refused answer's call is ``ok``: the model
+    answered, and the check's step says ``blocked``. The check ran while the answer streamed: its step has no
+    time of its own.
     """
     failed = status_code >= 400
+    status: StepStatus = "error" if failed or interrupted else "ok"
+    reason = "upstream_error" if failed else "interrupted" if interrupted else None
     req.steps.end(
-        req.model_step, "error" if failed or interrupted else "ok",
+        req.model_step, status,
         attrs={"status_code": status_code, "tokens": stats.usage.total_tokens if stats is not None else None},
-        reason="upstream_error" if failed else "interrupted" if interrupted else None,
+        reason=reason,
     )
     req.steps.set(req.model_step, ttft_ms=stats.ttft_ms if stats is not None else None)
+    req.steps.end(req.steps.last("model.call"), status, reason=reason)  # a step that ended stays as it is
     _close_tools(req)
     if gov.output_window(req.checks):
         req.steps.note(

@@ -18,13 +18,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import LLMGatewayRequestLog, ProviderType
+from faden_gateway.services.extensions import registry
+from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import trace_steps
 from faden_gateway.services.gateway.errors import GatewayError
+from faden_gateway.services.gateway.llm_adapter import LLMAdapter
 from faden_gateway.services.gateway.pii_client import PIIClient, SanitizeResult
 from faden_gateway.services.gateway.trace_steps import MAX_STEPS, ROOT, TraceRecorder, kept_attrs
 from faden_gateway.services.registry import service_registry
 from tests.test_gateway_knowledge_tools import CAN_CALL_TOOLS, _call, _Knowledge, _Model, _say
 from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _pii, _seed, _token
+from tests.test_governance import _clean, _Policy  # noqa: F401 - _clean: the registry restored per test
 
 QUESTION = "When is the launch? I am Alice Meyer."
 
@@ -174,6 +178,63 @@ async def test_a_chat_with_a_tool_round_records_each_step_in_order(
     stored = json.dumps(steps)
     assert "launch" not in stored and "Alice" not in stored, "no prompt text"
     assert "handbook" not in stored and "Gates" not in stored, "no tool answer"
+
+
+def _second_round(monkeypatch: pytest.MonkeyPatch, fails: str | None) -> None:
+    """The model calls a tool, then answers: *fails* ``refused`` (no answer) or ``broken`` (it ends half way)."""
+    model = _Model(monkeypatch, _call("knowledge_search", {"query": "launch date"}), _say("The code is bluebird."))
+    scripted = LLMAdapter.completion
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        answer = await scripted(self, **kwargs)
+        if model.rounds or fails is None:
+            return answer
+        if fails == "refused":
+            raise GatewayError(status_code=502, message="down", error_type="x", code="upstream_down")
+
+        async def broken() -> Any:
+            yield await anext(answer)
+            raise ConnectionError
+
+        return broken()
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fails", ["refused", "broken"])
+async def test_a_model_that_fails_after_a_tool_round_ends_that_rounds_call(
+    fails: str, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata=CAN_CALL_TOOLS)
+    fastapi_app.state.gateway_observability = _Observability()
+    _Knowledge(monkeypatch)
+    _second_round(monkeypatch, fails)
+
+    await _chat(client, stream=True)
+    steps = await _steps(db_session)
+    first, second = _by_kind(steps, "model.call")
+    assert first["status"] == "ok" and "reason" not in first, "the first round answered"
+    assert (second["status"], second["reason"]) == ("error", "upstream_error")
+    assert _by_kind(steps, "response")[0]["status"] == "error"
+
+
+@pytest.mark.anyio
+async def test_an_answer_refused_after_a_tool_round_ends_that_rounds_call(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata=CAN_CALL_TOOLS)
+    fastapi_app.state.gateway_observability = _Observability()
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _Knowledge(monkeypatch)
+    _second_round(monkeypatch, None)
+
+    r = await _chat(client, stream=True)
+    assert "bluebird" not in r.text
+    steps = await _steps(db_session)
+    # The model did its part, as in a first round that is refused: the check's own step says why it stopped.
+    assert [(s["status"], s.get("reason")) for s in _by_kind(steps, "model.call")] == [("ok", None)] * 2
+    assert [(s["status"], s["reason"]) for s in _by_kind(steps, "guard.output")] == [("error", "blocked")]
 
 
 @pytest.mark.anyio
