@@ -239,6 +239,6 @@ cookie_auth = "None"
 jwt_auth = "None"
 
 [tool.uv]
-# litellm pins filelock below 4; every filelock before 4.2.1 has advisories and
+# litellm pins filelock below 4; every filelock before 4.3.0 has advisories and
 # litellm only uses FileLock for its own cache files.
-override-dependencies = ["filelock>=4.2.1"]
+override-dependencies = ["filelock>=4.3.0"]
