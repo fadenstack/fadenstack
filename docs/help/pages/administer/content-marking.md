@@ -139,8 +139,8 @@ Residency Map**, under **Content marking**:
   the models you use: Anthropic marks its newer models, OpenAI only when an account switches it on, and no
   answer says whether it was marked.
 - **Allow answers without a mark**, with a reason. Its answers then go out with a notice: the chat shows one
-  under the answer, and the API sends the header `x-faden-unmarked: allowed-by-administrator` (and the event
-  `faden.unmarked`). In the browser agent and the Office add-ins, people see the notice only if they switch on
+  while the answer arrives, but does not keep it with the chat. The API sends the header
+  `x-faden-unmarked: allowed-by-administrator` (and the event `faden.unmarked`). In the browser agent and the Office add-ins, people see the notice only if they switch on
   **Tell me when an answer carries no AI mark** in the panel's settings (see
   [Checking content](../use/checking-content.md#an-answer-without-a-mark)). The choice is recorded with your name and the time, and in the audit log.
 

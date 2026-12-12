@@ -156,7 +156,7 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
   Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet, und keine Antwort
   sagt, ob sie gekennzeichnet ist.
 - **Antworten ohne Kennzeichnung erlauben**, mit einer Begründung. Seine Antworten gehen dann mit einem Hinweis
-  hinaus: Der Chat zeigt ihn unter der Antwort, die API sendet den Header
+  hinaus: Der Chat zeigt ihn, während die Antwort ankommt, behält ihn aber nicht im Verlauf. Die API sendet den Header
   `x-faden-unmarked: allowed-by-administrator` (und das Ereignis `faden.unmarked`). Im Browser-Agenten und in
   den Office-Add-ins sehen Menschen den Hinweis nur, wenn sie in den Einstellungen des Bereichs **Hinweis, wenn
   eine Antwort kein KI-Kennzeichen trägt** einschalten (siehe
