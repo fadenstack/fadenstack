@@ -21,11 +21,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import String, event, select, text
+from sqlalchemy import String, event, insert, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from starlette.requests import Request
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO
+from faden_gateway.db.dependencies import get_db_session
 from faden_gateway.db.meta import meta
 from faden_gateway.db.models.gateway import (
     LLMGatewayRequestLog,
@@ -575,3 +577,18 @@ async def test_a_row_that_fails_is_written_again_without_its_details(
     assert (row.group_id, row.group_path, row.agent_id) == ("g", ["a", "g"], "agent")
     assert (row.session_id, row.trace_id, row.rag_context) == (None, None, None)
     assert [h.request_id for h in heard] == ["r1"]
+
+
+async def test_a_failed_commit_gives_the_connection_back(fastapi_app: FastAPI, db_engine: AsyncEngine) -> None:
+    """The request's transaction had failed: its commit does too, and the connection is free all the same."""
+    fastapi_app.state.db_session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    opened = get_db_session(Request({"type": "http", "app": fastapi_app}))
+    session = await anext(opened)
+    with pytest.raises(IntegrityError):
+        await session.execute(insert(PolicyDecisionRecord).values(id=uuid.uuid4()))
+    session.add(PolicyDecisionRecord(id=uuid.uuid4()))
+    with pytest.raises(Exception, match=r"NOT NULL|not-null|rolled back|aborted"):
+        await anext(opened, None)
+    assert not session.in_transaction()
+    if DSN:
+        assert db_engine.pool.checkedout() == 0
