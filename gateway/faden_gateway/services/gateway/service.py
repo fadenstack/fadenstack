@@ -32,7 +32,7 @@ from faden_gateway.services.gateway.context_assembler import (
     REPLY_RESERVE,
     in_context,
 )
-from faden_gateway.services.gateway.usage_group import UsageGroupResolver, usage_team
+from faden_gateway.services.gateway.usage_group import GroupsUnavailableError, UsageGroupResolver, usage_team
 from faden_gateway.services.gateway import approval_settings, usage_hooks, usage_settings
 from faden_gateway.services.extensions import AdmissionContext
 from faden_gateway.services.gateway.auth import AuthContext
@@ -2541,8 +2541,14 @@ class GatewayService:
             if stored is not None:
                 chosen = tool_classes.narrowest(stored, header) if header else stored
         groups: tuple[str, ...] = ()
+        groups_unavailable = False
         if extension_registry.tool_mode_ceilings and self.group_memberships is not None:
-            groups = await self.group_memberships.resolve(auth.user_id) or ()
+            # A failed lookup is not "in no group": the ceilings are told (usage_group.resolve_for_policy).
+            try:
+                groups = await self.group_memberships.resolve_for_policy(auth.user_id) or ()
+            except GroupsUnavailableError:
+                groups_unavailable = True
+                logger.warning("Groups unreadable for request %s; ceilings are told", req.request_id)
         # An agent's conversations start in its default level and go no higher than its highest (sdk/38 §5).
         default, limit = req.agent.agent.levels() if req.agent is not None else (None, None)
         # Bypass only where the installation allows it (sdk/09 L-57); read only when a chat asks for it.
@@ -2555,7 +2561,7 @@ class GatewayService:
             tool_classes.CeilingContext(
                 tenant_id=auth.tenant_id, user_id=auth.user_id,
                 agent_id=req.agent.agent.id if req.agent is not None else None,
-                session_id=req.session_id, groups=tuple(groups),
+                session_id=req.session_id, groups=tuple(groups), groups_unavailable=groups_unavailable,
             ),
             default=default, limit=limit, bypass_allowed=bypass_allowed,
         )

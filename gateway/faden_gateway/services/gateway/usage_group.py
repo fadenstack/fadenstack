@@ -82,10 +82,34 @@ def usage_team(value: Any) -> UsageTeam | None:
     return None
 
 
+class GroupsUnavailableError(RuntimeError):
+    """The lookup failed: nothing is known about the user's groups, which is not the same as "none"."""
+
+
+async def policy_groups(resolver: Any, user_id: str) -> tuple[tuple[str, ...], bool]:
+    """The person's groups for a rule that follows them, and whether they could not be read.
+
+    ``((), True)`` when the lookup failed, which is not "in no group": the caller narrows, never widens
+    (ASVS 5.0 V16.5.3). ``((), False)`` without a resolver, as before.
+    """
+    if resolver is None:
+        return (), False
+    try:
+        return tuple(await resolver.resolve_for_policy(user_id) or ()), False
+    except GroupsUnavailableError:
+        logger.warning("Groups unreadable for a policy read; it narrows")
+        return (), True
+
+
 class UsageGroupResolver(Generic[V]):
     """``user_id -> value`` with a TTL cache in front of ``fetch``.
 
     The value is the usage group id, or (``memberships``) the user's groups.
+
+    A failed lookup is kept apart from an empty answer. :meth:`resolve` turns it into ``None``, which is
+    right for attributing usage (unattributed rather than a failed request). :meth:`resolve_for_policy`
+    raises :class:`GroupsUnavailableError` instead: a rule that follows a group must not read a failure as
+    "in no group", or a failed read would lift the rule (ASVS 5.0 V16.5.3: no fail-open).
     """
 
     def __init__(
@@ -104,8 +128,9 @@ class UsageGroupResolver(Generic[V]):
         self._max = max_entries
         self._clock = clock
         self._close = close
-        self._cache: dict[str, tuple[V | None, float, int | None]] = {}
-        self._inflight: dict[tuple[str, int | None], asyncio.Future[V | None]] = {}
+        #: ``user_id -> (value, expires_at, epoch, failed)``; *failed*: the lookup failed (*value* ``None``).
+        self._cache: dict[str, tuple[V | None, float, int | None, bool]] = {}
+        self._inflight: dict[tuple[str, int | None], asyncio.Future[tuple[V | None, bool]]] = {}
 
     async def resolve(self, user_id: str) -> V | None:
         """The user's value, or ``None`` when unattributed, unknown or failed.
@@ -113,28 +138,44 @@ class UsageGroupResolver(Generic[V]):
         A team joined or left is seen at the next request: an answer read before the count of changes to
         access last moved is read again (``access_epoch``).
         """
+        value, _ = await self._lookup(user_id)
+        return value
+
+    async def resolve_for_policy(self, user_id: str) -> V | None:
+        """As :meth:`resolve`, but a failed lookup raises :class:`GroupsUnavailableError`.
+
+        A failure is remembered for ``error_ttl_sec`` as a failure, never as an empty answer, so every
+        policy read in that time is told "unknown" too, without a query each.
+        """
+        value, failed = await self._lookup(user_id)
+        if failed:
+            raise GroupsUnavailableError("the user's groups could not be read")
+        return value
+
+    async def _lookup(self, user_id: str) -> tuple[V | None, bool]:
+        """The user's value and whether the lookup failed; cached, one query for concurrent misses."""
         now = self._clock()
         hit = self._cache.get(user_id)
         if hit is not None and hit[1] > now and access_epoch.usable(hit[2]):
-            return hit[0]
+            return hit[0], hit[3]
 
         epoch = access_epoch.current()
         pending = self._inflight.get((user_id, epoch))
         if pending is not None:
             return await pending
 
-        fut: asyncio.Future[V | None] = asyncio.get_running_loop().create_future()
+        fut: asyncio.Future[tuple[V | None, bool]] = asyncio.get_running_loop().create_future()
         self._inflight[(user_id, epoch)] = fut
         try:
             try:
                 value = await self._fetch(user_id)
-                ttl = self._ttl
+                ttl, failed = self._ttl, False
             except Exception as exc:  # attribution never fails the request
                 logger.warning("Usage group lookup failed for user %s: %s", user_id, exc)
-                value, ttl = None, self._error_ttl
-            self._remember(user_id, value, now + ttl, epoch)
-            fut.set_result(value)
-            return value
+                value, ttl, failed = None, self._error_ttl, True
+            self._remember(user_id, value, now + ttl, epoch, failed=failed)
+            fut.set_result((value, failed))
+            return value, failed
         finally:
             self._inflight.pop((user_id, epoch), None)
 
@@ -149,18 +190,20 @@ class UsageGroupResolver(Generic[V]):
         if self._close is not None:
             await self._close()
 
-    def _remember(self, user_id: str, value: V | None, expires_at: float, epoch: int | None) -> None:
+    def _remember(
+        self, user_id: str, value: V | None, expires_at: float, epoch: int | None, *, failed: bool = False,
+    ) -> None:
         kept = self._cache.get(user_id)
         if kept is not None and epoch is not None and kept[2] is not None and kept[2] > epoch:
             return  # a newer read is kept already
         if len(self._cache) >= self._max and user_id not in self._cache:
             now = self._clock()
-            for key in [k for k, (_, exp, _) in self._cache.items() if exp <= now]:
+            for key in [k for k, (_, exp, _, _) in self._cache.items() if exp <= now]:
                 del self._cache[key]
             if len(self._cache) >= self._max:
                 # Still full: drop the entry that expires soonest.
                 del self._cache[min(self._cache, key=lambda k: self._cache[k][1])]
-        self._cache[user_id] = (value, expires_at, epoch)
+        self._cache[user_id] = (value, expires_at, epoch, failed)
 
 
 class BackendUserGroups:

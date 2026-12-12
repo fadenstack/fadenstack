@@ -50,6 +50,7 @@ from faden_gateway.services.gateway.skills_client import SkillsClient
 from faden_gateway.services.gateway.proxy import UpstreamProxy
 from faden_gateway.services.gateway.ratelimit import RateLimiter
 from faden_gateway.services.gateway.routing import RouterService
+from faden_gateway.services.gateway.usage_group import policy_groups
 from faden_gateway.services.gateway.schemas import (
     ChatCompletionRequest,
     EmbeddingsRequest,
@@ -364,17 +365,23 @@ async def get_available_tools(
 async def _effective_tool_mode(
     request: Request, auth: AuthContext, session_id: str | None, stored: str | None,
 ) -> tool_classes.EffectiveMode:
-    """A chat's tool mode as the user picked it (Ask until they do), and after any ceiling (EE)."""
+    """A chat's tool mode as the user picked it (Ask until they do), and after any ceiling (EE).
+
+    Groups that cannot be read cap it at Ask, as the gateway does for the chat's requests (0.15c), so the
+    console shows what applies.
+    """
     from faden_gateway.services.extensions import registry  # noqa: PLC0415
 
     groups: tuple[str, ...] = ()
-    resolver = getattr(request.app.state, "group_membership_resolver", None)
-    if registry.tool_mode_ceilings and resolver is not None:
-        groups = tuple(await resolver.resolve(auth.user_id) or ())
+    unavailable = False
+    if registry.tool_mode_ceilings:
+        resolver = getattr(request.app.state, "group_membership_resolver", None)
+        groups, unavailable = await policy_groups(resolver, auth.user_id)
     return await tool_classes.effective(
         tool_classes.parse_mode(stored), registry.tool_mode_ceilings,
         tool_classes.CeilingContext(
             tenant_id=auth.tenant_id, user_id=auth.user_id, session_id=session_id, groups=groups,
+            groups_unavailable=unavailable,
         ),
     )
 

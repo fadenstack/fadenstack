@@ -292,6 +292,12 @@ für alle, die der Teams der Person, die des Agenten, die eigene der Person): Di
 ihr Chat begrenzt ist, und die Anwendungen eines Agenten erhalten seine Grenze ebenfalls. Änderungen wirken
 sofort und werden im Audit-Protokoll festgehalten.
 
+Kann der Server die Teams einer Person nicht lesen, gehen ihre Chats nicht über **Fragen** hinaus, bis er sie
+wieder lesen kann. Das gilt mit und ohne Enterprise, und Benutzer sehen die Grenze in ihrem Chat. Eine engere
+Grenze für alle, für den Agenten oder für die Person gilt weiter. Eine engere Grenze für ein Team gilt in dieser
+Zeit nicht. Dann lässt sich keine [Freigabe auf Zeit](#running-grants) erteilen oder verlängern. Bypass lässt sich
+nicht einschalten, ein laufendes Bypass deckt keine Aufrufe ab, und ein pausiertes bleibt pausiert.
+
 Ohne gültige Enterprise-Lizenz können die Grenzen nicht angewendet werden, daher sind Tools in jedem Chat nur
 lesend, bis die Lizenz zurück ist; ein Hinweis für Administratoren sagt das. **Aufheben** in diesem Hinweis gibt
 jedem Chat wieder den Modus, den jede Person wählt; die Grenzen bleiben gespeichert und gelten wieder, sobald die

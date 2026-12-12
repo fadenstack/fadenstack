@@ -331,6 +331,10 @@ class CeilingContext:
     agent_id: str | None = None
     session_id: str | None = None
     groups: tuple[str, ...] = ()
+    #: The user's groups could not be read: *groups* is empty because nothing is known, not because the user
+    #: is in none. A ceiling that follows a group must not read it as "no group" (ASVS 5.0 V16.5.3). Core then
+    #: caps the chat at Ask itself (:func:`effective`), whatever the ceilings say.
+    groups_unavailable: bool = False
 
 
 #: ``context -> the most the user may pick``, or ``None`` for no ceiling.
@@ -413,6 +417,11 @@ async def effective(
     """
     picked = chosen or default or ToolMode(DEFAULT_MODE)
     top = limited(await ceiling(ceilings, ctx), limit)
+    if ctx.groups_unavailable:
+        # The person's groups could not be read, so a limit set for one of them could be missed. Until they
+        # can be, the chat goes no higher than Ask and runs what Ask runs: also a write its author never asks
+        # about, or one a running grant covers; a Bypass grant covers nothing (ASVS 5.0 V16.5.3).
+        top = narrowest(top, ToolMode.ASK)
     mode = narrowest(picked, top)
     if mode is ToolMode.BYPASS and not (bypass_allowed and limit is ToolMode.BYPASS):
         mode = ToolMode.AUTO

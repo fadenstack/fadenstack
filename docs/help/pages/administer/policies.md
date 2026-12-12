@@ -268,6 +268,11 @@ to one chat (everyone's, the person's teams', the agent's, the person's own): th
 that their chat is capped, and an agent's applications get its limit too. Changes apply at once and
 are recorded in the audit log.
 
+When the server cannot read a person's teams, their chats go no higher than **Ask** until it can. This happens with
+or without Enterprise, and people see the limit in their chat. A narrower limit for everyone, the agent or the
+person still applies. A narrower limit for a team does not apply in that time. No [grant](#running-grants) can be
+made or extended then. Bypass cannot be switched on, a running Bypass covers no calls, and a paused one stays paused.
+
 Without a valid Enterprise licence the limits cannot be applied, so tools in every chat are read-only until the
 licence is back; a notice for administrators says so. **Lift** on that notice gives every chat the mode each
 person picks again; the limits are kept, and apply again once the licence is valid.
