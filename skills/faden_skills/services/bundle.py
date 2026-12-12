@@ -28,6 +28,7 @@ import json
 import posixpath
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -287,6 +288,26 @@ def normalize_manifest(manifest: dict[str, Any] | None) -> dict[str, Any]:
 
 # ── Folders (.zip) ────────────────────────────────────────────────────
 
+#: Entries of an archive, with the folders and system files that are left out.
+_MAX_ARCHIVE_ENTRIES = 1000
+
+
+def _read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """One file of *archive*, at most as long as the archive states.
+
+    ``archive.read()`` unpacks all there is and cuts afterwards. Reading up to a
+    length unpacks no more than that.
+    """
+    msg = f"{_clean_member(info.filename)} in the archive cannot be unpacked."
+    # The two usual ways of packing. For the others, zipfile unpacks without a limit.
+    if info.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
+        raise BundleError(msg)
+    try:
+        with archive.open(info) as member:
+            return member.read(info.file_size)
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
+        raise BundleError(msg) from exc
+
 
 def from_zip(data: bytes) -> SkillBundle:
     """A bundle from a zipped skill folder.
@@ -296,6 +317,10 @@ def from_zip(data: bytes) -> SkillBundle:
     """
     if len(data) > settings.max_upload_bytes:
         msg = f"The archive is larger than {settings.max_upload_bytes} bytes."
+        raise BundleError(msg)
+    # Counted before the directory is read: reading it makes an object of each record.
+    if data.count(b"PK\x01\x02") > _MAX_ARCHIVE_ENTRIES:
+        msg = f"The archive has more than {_MAX_ARCHIVE_ENTRIES} entries."
         raise BundleError(msg)
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -326,7 +351,7 @@ def from_zip(data: bytes) -> SkillBundle:
             if not member.startswith(root):
                 continue
             path = safe_path(member[len(root) :])
-            raw = archive.read(info)
+            raw = _read_member(archive, info)
             if path == SKILL_FILE:
                 skill_md = _decode_text(raw, SKILL_FILE)
             elif path == EXTENSION_FILE:

@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from docx import Document
 from openpyxl import Workbook
+from pdfplumber.page import Page
 from pptx import Presentation
 
 from faden_gateway.db.models.gateway import ExtractionStatus
@@ -191,6 +192,24 @@ async def test_local_extraction_reads_at_most_the_page_limit(monkeypatch: pytest
     assert attachment["truncated"] is True
     assert attachment["page_count"] == 3
     assert "Only the first 2 of 3 pages" in text
+
+
+def test_a_page_is_let_go_once_it_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A page keeps its objects. Kept for every page, they fill the memory of a long file."""
+    held: list[int] = []
+    pages: list[Page] = []
+    read = Page.extract_text
+
+    def extract_text(self: Page, **kwargs: Any) -> str:
+        pages.append(self)
+        text = read(self, **kwargs)
+        held.append(sum(hasattr(page, "_layout") for page in pages))
+        return text
+
+    monkeypatch.setattr(Page, "extract_text", extract_text)
+    result = extraction.extract_text(_pdf(["Page one", "Page two", "Page three"]), "report.pdf")
+    assert result.content == "Page one\n\nPage two\n\nPage three"
+    assert held == [1, 1, 1]
 
 
 @pytest.mark.anyio

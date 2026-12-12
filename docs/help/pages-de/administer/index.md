@@ -75,6 +75,11 @@ ausgeschaltet ist, werden das Hochladen, das erneute Verarbeiten und das Durchsu
 `rag_lite_off` abgelehnt („RAG Lite is off. Switch the RAG Lite module on first.“), und Agenten wird die
 Wissenssuche nicht angeboten. Seine Dokumente bleiben und lassen sich auch dann löschen.
 
+Ein Dokument über den Grenzen für das Lesen bekommt den Status **error**. Eine Office-Datei darf entpackt bis zu 400 MB
+groß sein, und der Server liest ein Dokument bis zu 15 Minuten lang. Den Status bekommt auch ein Dokument, dessen
+Import dreimal begonnen hat und nie fertig wurde. Den Grund nennt das Log von `faden-backend-worker`. **Wiederholen**
+startet das Dokument neu.
+
 
 **Herkunftsnachweis** ist von Anfang an eingeschaltet: Es kennzeichnet erzeugte Inhalte als KI-generiert, wie es
 die KI-Verordnung verlangt (Art. 50 Abs. 2). Beim Ausschalten erklärt Fadenstack, was dann nicht mehr

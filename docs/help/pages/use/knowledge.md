@@ -31,6 +31,8 @@ The model gets the text of the file along with your question. The file stays wit
 
     Unless your administrator set others: a file may be up to 10 MB, a chat may have up to 20 files, and all your attached files together may take up to 50 MB. Of a long document, the first 50 pages are read.
 
+    The server also limits how much it reads from a file. Word, PowerPoint and Excel files are compressed archives, and unpacked they may be up to 200 MB. Reading a file may take up to two minutes. The server refuses a file past these limits and does not keep it.
+
 ??? info "Pictures, scans and long files"
     | | Good to know |
     |---|---|
@@ -64,4 +66,8 @@ When your question may depend on those documents, the model searches the knowled
 | **File exceeds maximum size of … MB.** | Make the file smaller, or attach only the part you need. |
 | **Maximum of … attachments per session reached.** | Start a new chat for further files. |
 | **Total attachment storage would exceed … MB.** | Your attached files fill your space. Deleting a chat frees the space its files took; so does removing files you no longer need from a chat. |
+| **This file is too large to read: …** | The file holds more than the server reads, even if the file itself is small. Attach only the part you need, or save its text as `.txt`. |
+| **This file takes too much memory or time to read.** | Attach only the part you need, or save its text as `.txt`. |
+| **The server is busy reading other files. Try again in a few minutes.** | Send your message again. Nothing is wrong with your file. |
+| **This file is packed in a way that cannot be read.** | Open the file in its own app, save it again and attach the new copy. |
 | The model says it found nothing | The knowledge base may not hold a document on the subject. Ask your administrator what it contains. |

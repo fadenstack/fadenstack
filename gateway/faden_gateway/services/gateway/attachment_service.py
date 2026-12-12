@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import uuid
+from pathlib import Path
 from typing import Any
 
 from faden_gateway.db.dao.session_dao import SessionDAO
 from faden_gateway.db.models.gateway import AttachmentScope, ExtractionStatus
 from faden_gateway.services.gateway import extraction
 from faden_gateway.services.gateway.docling_client import ChatDoclingClient
+from faden_gateway.services.gateway.document_process import (
+    DocumentBusyError,
+    DocumentRefusedError,
+    DocumentUnreadableError,
+    Limits,
+    check_document,
+    read_document,
+)
 from faden_gateway.services.gateway.file_store import FileStore
 from faden_gateway.settings import settings
 
@@ -25,6 +33,10 @@ _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 _MB = 1024 * 1024
 
+#: What reading one attached document may take: its size unpacked, and the time. Waiting and reading
+#: together stay below the five minutes after which the console's way to the gateway gives up.
+DOCUMENT_LIMITS = Limits(unpacked_mb=200, part_mb=150, seconds=120, wait_seconds=120)
+
 
 class AttachmentError(Exception):
     """Application-level error for attachment operations."""
@@ -33,6 +45,10 @@ class AttachmentError(Exception):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+
+
+def _refusal(exc: DocumentRefusedError) -> AttachmentError:
+    return AttachmentError(str(exc), status_code=503 if isinstance(exc, DocumentBusyError) else 413)
 
 
 class ChatAttachmentService:
@@ -113,15 +129,7 @@ class ChatAttachmentService:
         # Refuse what nothing here can read before storing anything.
         self._check_readable(ext)
 
-        # Store file
-        scope_id = str(session_id or project_id or "unscoped")
-        file_id = uuid.uuid4().hex
-        # No file name in the path: the name is sealed in the database, and the folder is readable to whoever
-        # holds the server. Files stored before keep their path.
-        storage_key = f"{tenant_id}/{scope_id}/{file_id}"
-        await self.file_store.put_bytes(storage_key, file_bytes)
-
-        # Extract text
+        # Extract text. Before the file is stored: one that goes past the limits is refused and not kept.
         extracted_text: str | None = None
         extraction_status = ExtractionStatus.PENDING
         page_count: int | None = None
@@ -151,6 +159,14 @@ class ChatAttachmentService:
                         "search, upload to a Knowledge Base.]"
                     )
                 extraction_status = ExtractionStatus.COMPLETED
+
+        # Store file
+        scope_id = str(session_id or project_id or "unscoped")
+        file_id = uuid.uuid4().hex
+        # No file name in the path: the name is sealed in the database, and the folder is readable to whoever
+        # holds the server. Files stored before keep their path.
+        storage_key = f"{tenant_id}/{scope_id}/{file_id}"
+        await self.file_store.put_bytes(storage_key, file_bytes)
 
         attachment = await self.dao.create_attachment(
             tenant_id=tenant_id,
@@ -203,10 +219,18 @@ class ChatAttachmentService:
         Docling is not configured, fails or cannot be reached. ``None`` when
         neither produced any text -- a scanned PDF without Docling's OCR, a
         broken file -- so the attachment is marked failed instead of being
-        stored as an empty document.
+        stored as an empty document. A file that goes past the limits for
+        reading one document is refused, with or without Docling.
         """
         max_pages = settings.chat_attachment_max_pages
         if self.docling is not None:
+            try:
+                await check_document(file_bytes, filename, DOCUMENT_LIMITS)
+            except DocumentRefusedError as exc:
+                raise _refusal(exc) from exc
+            except DocumentUnreadableError as exc:
+                logger.info("%s is not a file Docling is given: %s", filename, exc)
+                return None
             try:
                 return await self.docling.convert(
                     file_bytes,
@@ -222,19 +246,22 @@ class ChatAttachmentService:
         if ext not in extraction.SUPPORTED_EXTENSIONS:
             return None
         try:
-            local = await asyncio.to_thread(
-                extraction.extract_text,
+            local = await read_document(
+                Path(extraction.__file__),
                 file_bytes,
                 filename,
+                DOCUMENT_LIMITS,
                 max_pages=max_pages,
             )
-        except Exception:
-            logger.warning("Local extraction failed for %s", filename, exc_info=True)
+        except DocumentRefusedError as exc:
+            raise _refusal(exc) from exc
+        except DocumentUnreadableError as exc:
+            logger.warning("Local extraction failed for %s: %s", filename, exc)
             return None
-        if not local.content.strip():
+        if not local["content"].strip():
             logger.info("The local extractor found no text in %s", filename)
             return None
-        return local.to_dict()
+        return local
 
     # ------------------------------------------------------------------
     # Read / List / Delete

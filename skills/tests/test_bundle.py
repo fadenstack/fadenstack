@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import struct
 import zipfile
 
 import pytest
@@ -172,6 +173,54 @@ def test_a_zip_too_large_unpacked_is_refused_before_it_is_read(
         z.writestr("assets/zeros.bin", b"\x00" * 100_000)
     with pytest.raises(fmt.BundleError, match="at most 1000 bytes"):
         fmt.from_zip(buf.getvalue())
+
+
+def test_a_zip_with_too_many_entries_is_not_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("SKILL.md", "---\nname: many\ndescription: d\n---\nBody")
+        for number in range(1000):
+            z.writestr(f"__MACOSX/{number}", "")
+    monkeypatch.setattr(fmt.zipfile, "ZipFile", None)
+    with pytest.raises(fmt.BundleError, match="more than 1000 entries"):
+        fmt.from_zip(buf.getvalue())
+
+
+def _skill_zip(how: int = zipfile.ZIP_DEFLATED) -> bytearray:
+    """A skill with one file of 1 MB."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("SKILL.md", "---\nname: one\ndescription: d\n---\nBody")
+        z.writestr("assets/zeros.bin", b"\x00" * 1024 * 1024, compress_type=how)
+    return bytearray(buf.getvalue())
+
+
+def test_a_zip_is_unpacked_no_further_than_it_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _skill_zip()
+    record = raw.rfind(b"PK\x01\x02")
+    raw[record + 24 : record + 28] = struct.pack("<I", 100)
+    asked: list[int] = []
+    read = zipfile.ZipExtFile.read
+
+    def watched(self: zipfile.ZipExtFile, n: int | None = -1) -> bytes:
+        asked.append(-1 if n is None else n)
+        return read(self, n)
+
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", watched)
+    with pytest.raises(fmt.BundleError, match=r"assets/zeros\.bin in the archive"):
+        fmt.from_zip(bytes(raw))
+    assert asked[-1] == 100
+    assert -1 not in asked
+
+
+@pytest.mark.parametrize("how", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_a_zip_packed_in_another_way_is_refused(how: int) -> None:
+    with pytest.raises(fmt.BundleError, match=r"assets/zeros\.bin in the archive"):
+        fmt.from_zip(bytes(_skill_zip(how)))
 
 
 def test_a_zip_without_skill_md_is_not_a_skill() -> None:

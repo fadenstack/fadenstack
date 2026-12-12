@@ -17,6 +17,10 @@ ingestion (``faden_backend/services/docling/fallback.py``):
 
 No OCR, no layout: a scanned PDF yields no text. Docling stays the better
 choice where it runs.
+
+Called through ``document_process``, which loads this file into a process of
+its own with limits for size, memory and time. So it imports the standard
+library and the libraries above only, nothing of the gateway.
 """
 
 from __future__ import annotations
@@ -89,6 +93,7 @@ def _pdf(data: bytes, max_pages: int | None) -> Extracted:
                 parts.insert(0, text)
             if parts:
                 pages.append("\n\n".join(parts))
+            page.close()  # a read page keeps its objects, several MB each
     return Extracted(
         "\n\n".join(pages),
         page_count=total,
