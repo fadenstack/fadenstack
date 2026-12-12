@@ -9,6 +9,8 @@ containers, HTTPS, the first administrator and a nightly backup; you then sign i
   Compose v2, Python 3.12 or later with `pipx` or `uv`.
 - Your user can run Docker without `sudo` (it is in the `docker` group).
 - Ports 80 and 443 are free, or you know which other ports to use.
+- The server stands in a private network. If it has a public address, read
+  [Where to place the server](network.md#where-to-place-the-server) first.
 - The server can reach the internet to pull its images.
 - Optional: a DNS name for the server, such as `ai.example.internal`, and a certificate for it if you want to use
   your own (see [HTTPS and trust](https.md)).

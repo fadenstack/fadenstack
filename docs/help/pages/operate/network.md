@@ -25,6 +25,56 @@ machines on the other side of it.
 
 How each of these is protected, and what to switch on: [HTTPS and trust](https.md).
 
+## Where to place the server
+
+Put the server in a private network, such as your company's. People who work elsewhere connect through a VPN.
+Anyone who can reach the server can try passwords on its sign-in page. They could also use a security flaw before you
+have installed the fix.
+
+| Where the server can be reached from | Recommendation |
+|---|---|
+| Your private network, and from outside through a VPN | Recommended. Use a VPN that asks for a second factor |
+| The internet, but only from addresses you allow | Possible, for example for a second office with a fixed address. See [below](#if-the-server-is-reachable-from-the-internet) |
+| The whole internet | Not recommended |
+
+A rented server in a data centre usually has a public address. Close its ports 80 and 443 in the provider's firewall,
+and reach it through a VPN too.
+
+Keep the GPU machines in a private network as well. The server connects to them
+(see [The machines and the server](#the-machines-and-the-server)).
+
+### What needs a way in from the internet
+
+The server opens its connections to the internet itself (see [What reaches the internet](#what-reaches-the-internet)).
+Only two features need a connection from outside:
+
+| Feature | Without a way in |
+|---|---|
+| [The public check page](../administer/content-marking.md#the-public-check-page) | People outside your network cannot use it |
+| [Provisioning](../administer/sign-in-provisioning.md) from a cloud service (Enterprise) | Use your identity provider's agent inside your network, if it has one |
+
+### If the server is reachable from the internet
+
+1. Allow port 443 only from the addresses that need it. Do this in your network's firewall or in the provider's. A rule
+   in `ufw` on the server does not protect these ports, because
+   [Docker's published ports bypass it](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+2. Keep HTTPS on, with a certificate that browsers accept without a warning
+   (see [Your own certificate](https.md#your-own-certificate)).
+3. Install security updates as soon as they are out. The console tells administrators about new releases
+   (see [How you hear about a new release](upgrading.md#how-you-hear-about-a-new-release)).
+4. Give each superuser a long password that is used nowhere else. Fadenstack's own sign-in has no second factor. With
+   Enterprise, people can sign in through [your identity provider](../administer/sign-in.md) and its second factor.
+   Superusers keep their password here.
+5. [End the access](../administer/users.md#end-someones-access) of people who no longer need it, and revoke API tokens
+   nobody uses.
+
+!!! warning "A proxy with its own sign-in page"
+    Such a proxy also stops programs that cannot use its sign-in page. These are API clients, the agents in Office, in
+    Chrome and on the desktop, and the GPU machines. Let them connect through the private network or a VPN.
+
+    Fadenstack then sees the proxy's address for everyone who comes through it. The limits for sign-in attempts count
+    these people together, and the audit log shows the proxy's address.
+
 ## Users and the server
 
 Only the server's front door faces the network: port 443 for HTTPS, and port 80, which only redirects to HTTPS

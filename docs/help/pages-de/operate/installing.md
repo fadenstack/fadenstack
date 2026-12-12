@@ -10,6 +10,8 @@ im Browser an der Konsole an.
   mit Compose v2, Python 3.12 oder neuer mit `pipx` oder `uv`.
 - Ihr Benutzer kann Docker ohne `sudo` ausführen (er ist in der Gruppe `docker`).
 - Die Ports 80 und 443 sind frei, oder Sie wissen, welche anderen Ports Sie verwenden.
+- Der Server steht in einem privaten Netzwerk. Hat er eine öffentliche Adresse, lesen Sie zuerst
+  [Wo der Server stehen sollte](network.md#where-to-place-the-server).
 - Der Server erreicht das Internet, um seine Images herunterzuladen.
 - Optional: ein DNS-Name für den Server, z. B. `ai.example.internal`, und ein Zertifikat dafür, wenn Sie ein
   eigenes verwenden wollen (siehe [HTTPS und Vertrauen](https.md)).

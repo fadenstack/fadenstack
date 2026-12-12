@@ -212,25 +212,27 @@ eigenes Netzwerk.
 
 ## Checkliste zur Härtung {#hardening-checklist}
 
-1. Schalten Sie HTTPS ein (`faden tls generate` oder `faden tls use`), bevor Sie Maschinen hinzufügen.
-2. Importieren Sie `ca.crt` in die Browser, von denen aus die Konsole genutzt wird, statt die Warnung zu bestätigen.
-3. Wenn HTTPS dauerhaft bleibt und jeder Browser, von dem aus die Konsole genutzt wird, ihrem Zertifikat vertraut,
+1. Lassen Sie den Server in einem privaten Netzwerk, und verbinden Sie Benutzer von außen über ein VPN
+   (siehe [Wo der Server stehen sollte](network.md#where-to-place-the-server)).
+2. Schalten Sie HTTPS ein (`faden tls generate` oder `faden tls use`), bevor Sie Maschinen hinzufügen.
+3. Importieren Sie `ca.crt` in die Browser, von denen aus die Konsole genutzt wird, statt die Warnung zu bestätigen.
+4. Wenn HTTPS dauerhaft bleibt und jeder Browser, von dem aus die Konsole genutzt wird, ihrem Zertifikat vertraut,
    schalten Sie HTTP Strict Transport Security ein: Setzen Sie `FADEN_HSTS_MAX_AGE=31536000` in
    `~/fadenstack/.env` und übernehmen Sie es mit `faden up nginx`. Standardmäßig ist der Wert 0 (aus): Unter HSTS
    bietet ein Browser keinen Weg an einer Zertifikatswarnung vorbei. Mit einem selbst signierten Zertifikat oder einer
    eigenen Zertifizierungsstelle wäre jeder Browser ausgesperrt, der ihr noch nicht vertraut, und HTTPS ließe sich
    nicht wieder abschalten.
-4. Lassen Sie Grafana und Langfuse auf der Loopback-Adresse des Servers (die Voreinstellung; setzen Sie weder
+5. Lassen Sie Grafana und Langfuse auf der Loopback-Adresse des Servers (die Voreinstellung; setzen Sie weder
    `GRAFANA_BIND` noch `LANGFUSE_BIND`). Grafana ist in der Konsole unter `/grafana/` erreichbar, für angemeldete
    Benutzer, die es sehen dürfen. Langfuse erreichen Sie über einen SSH-Tunnel:
    `ssh -L 3002:localhost:3002 ai.example.internal`.
-5. Halten Sie die Maschinen und das Netzwerk zwischen ihnen und dem Server privat. Schalten Sie
+6. Halten Sie die Maschinen und das Netzwerk zwischen ihnen und dem Server privat. Schalten Sie
    **Verkehr zwischen den Maschinen** für jeden Cluster mit mehr als einer Maschine ein.
-6. Halten Sie den Agent jeder Maschine aktuell (siehe [Upgrade](upgrading.md#update-the-machines-agents)).
-7. Wählen Sie auf der Seite jedes Clusters **Modellverkehr verschlüsseln**, wo sie angibt, dass der Verkehr
+7. Halten Sie den Agent jeder Maschine aktuell (siehe [Upgrade](upgrading.md#update-the-machines-agents)).
+8. Wählen Sie auf der Seite jedes Clusters **Modellverkehr verschlüsseln**, wo sie angibt, dass der Verkehr
    unverschlüsselt ist.
-8. Behalten Sie die nächtliche Sicherung bei, und halten Sie Sicherungen privat: Sie enthalten die Schlüssel.
-9. Behalten Sie die Liste **Handlungsbedarf** im Dashboard im Blick.
+9. Behalten Sie die nächtliche Sicherung bei, und halten Sie Sicherungen privat: Sie enthalten die Schlüssel.
+10. Behalten Sie die Liste **Handlungsbedarf** im Dashboard im Blick.
 
 ## Grenzen {#limits}
 
