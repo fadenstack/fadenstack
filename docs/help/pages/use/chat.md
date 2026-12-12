@@ -76,10 +76,10 @@ Select **Copy** under an answer to use it elsewhere. A code block has its own bu
 
 ??? info "What a copy carries"
     - An answer and a table are copied twice: with their formatting, and as plain text. The program you paste into takes one of the two.
-    - The formatted copy carries a hidden mark that says AI generated it. If the answer has a signed receipt, the mark names it. Please leave the mark in place. Some editors and mail programs drop it when you paste or save.
+    - The formatted copy carries a mark that you normally do not see. It says that AI generated the text. If the answer has a signed receipt, the mark names it. Please leave the mark in place. Some editors and mail programs drop it when you paste or save.
     - The plain text of an answer is the answer as it is stored, without that mark. In a spreadsheet, each cell of a copied table lands in its own cell.
-    - A code block is copied as plain text only.
-    - A picture in an answer is not copied. Its description stands in its place.
+    - **Copy code** copies plain text only, without the mark.
+    - The formatted copy has no pictures. A picture's description stands in its place, if it has one.
 
     How to check a text later is on [Checking content](checking-content.md).
 

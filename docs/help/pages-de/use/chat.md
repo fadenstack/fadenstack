@@ -76,10 +76,10 @@ Wählen Sie unter einer Antwort **Kopieren**, um sie anderswo zu verwenden. Ein 
 
 ??? info "Was eine Kopie enthält"
     - Eine Antwort und eine Tabelle werden zweifach kopiert: mit Formatierung und als reiner Text. Das Programm, in das Sie einfügen, nimmt eines von beiden.
-    - Die formatierte Kopie trägt ein verborgenes Kennzeichen, dass eine KI sie erzeugt hat. Hat die Antwort einen signierten Beleg, nennt das Kennzeichen ihn. Bitte lassen Sie das Kennzeichen stehen. Manche Editoren und E-Mail-Programme verwerfen es beim Einfügen oder Speichern.
+    - Die formatierte Kopie trägt ein Kennzeichen, das Sie normalerweise nicht sehen. Es sagt, dass eine KI den Text erzeugt hat. Hat die Antwort einen signierten Beleg, nennt das Kennzeichen ihn. Bitte lassen Sie das Kennzeichen stehen. Manche Editoren und E-Mail-Programme verwerfen es beim Einfügen oder Speichern.
     - Der reine Text einer Antwort ist die Antwort, wie sie gespeichert ist, ohne dieses Kennzeichen. In einer Tabellenkalkulation landet jede Zelle einer kopierten Tabelle in einer eigenen Zelle.
-    - Ein Codeblock wird nur als reiner Text kopiert.
-    - Ein Bild in einer Antwort wird nicht kopiert. An seiner Stelle steht seine Beschreibung.
+    - **Code kopieren** kopiert nur den reinen Text, ohne das Kennzeichen.
+    - Die formatierte Kopie enthält keine Bilder. Hat ein Bild eine Beschreibung, steht sie an seiner Stelle.
 
     Wie Sie einen Text später prüfen, steht unter [Inhalte prüfen](checking-content.md).
 

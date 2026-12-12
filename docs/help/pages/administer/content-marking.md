@@ -170,10 +170,12 @@ form can drop an HTML attribute on paste or save, and a reader copying the plain
 
 **Copy** under an answer and **Copy table** put two versions on the clipboard, a formatted one and a plain text. The
 formatted one is marked in its HTML: the attribute `data-ai-generated` holds the ID of the answer's receipt, and a
-`title` says **AI-generated** in the person's language. An answer without a receipt is marked too, without an ID.
+`title` says **AI-generated** in the person's language. The ID names neither the person nor the chat. An answer
+without a receipt is marked too, without an ID.
 
 The plain text has no such mark, and neither has a code block copied with **Copy code**. Text that a person selects
-and copies by hand has none either. As with the agents, an editor can drop the attribute on paste or save.
+and copies by hand has none either. If the model writes the text watermark, the copied words still carry it (see
+[Text answers](#text-answers)). As with the agents, an editor can drop the attribute on paste or save.
 
 ## Who can check content
 

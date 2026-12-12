@@ -192,10 +192,12 @@ reinen Text kopiert, lässt es zurück.
 **Kopieren** unter einer Antwort und **Tabelle kopieren** legen zwei Fassungen in die Zwischenablage, eine
 formatierte und einen reinen Text. Die formatierte ist in ihrem HTML gekennzeichnet: Das Attribut
 `data-ai-generated` enthält die ID des Belegs der Antwort, und ein `title` sagt in der Sprache des Benutzers
-**KI-generiert**. Auch eine Antwort ohne Beleg wird gekennzeichnet, dann ohne ID.
+**KI-generiert**. Die ID nennt weder den Benutzer noch den Chat. Auch eine Antwort ohne Beleg wird gekennzeichnet,
+dann ohne ID.
 
 Der reine Text trägt dieses Kennzeichen nicht, ebenso wenig ein Codeblock, der mit **Code kopieren** kopiert wurde.
-Auch Text, den jemand von Hand markiert und kopiert, trägt es nicht. Wie bei den Agenten kann ein Editor das
+Auch Text, den jemand von Hand markiert und kopiert, trägt es nicht. Schreibt das Modell das Text-Wasserzeichen,
+tragen es auch die kopierten Wörter (siehe [Textantworten](#text-answers)). Wie bei den Agenten kann ein Editor das
 Attribut beim Einfügen oder Speichern verwerfen.
 
 ## Wer Inhalte prüfen kann {#who-can-check-content}
