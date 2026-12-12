@@ -251,6 +251,23 @@ function faden(name: string, value: Record<string, unknown>): StreamDelta {
   return { faden: { type: "CUSTOM", name, value } } as StreamDelta;
 }
 
+describe("the notices while a reply streams", () => {
+  it("say \"Not run\" of a refused tool, not of an answer without an AI mark", async () => {
+    api.streamChat.mockReturnValue(stream([
+      faden("faden.unmarked", { reason: "allowed-by-administrator" }),
+      faden("faden.tool_denied", { toolCallName: "delete_repo", message: "Not in this chat." }),
+      { turn_id: "turn-1", content: "Hello" },
+    ]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    const [unmarked, refused] = result.current.toolNotices;
+    expect(unmarked).not.toMatch(/Not run/);
+    expect(refused).toBe("Not run: delete_repo: Not in this chat.");
+  });
+});
+
 describe("the receipt of a reply", () => {
   const RECEIPT = "6f1c2b9e-1111-4222-8333-000000000001";
   const signed = faden("faden.provenance", { receipt: { id: RECEIPT }, signature: "x" });

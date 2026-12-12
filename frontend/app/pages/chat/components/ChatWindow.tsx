@@ -371,12 +371,12 @@ export default function ChatWindow({
             />
           )}
 
-          {/* Tools refused while this answer streams (tool mode, a rule) */}
+          {/* While this answer streams: a tool was refused, or the answer carries no AI mark */}
           {isStreaming && toolNotices.length > 0 && (
             <Box sx={{ px: 1, mb: 1 }} data-testid="tool-notices">
               {toolNotices.map((notice, i) => (
                 <Typography key={i} variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                  {t("tool_refused", { ns: "chat", defaultValue: "Not run" })}: {notice}
+                  {notice}
                 </Typography>
               ))}
             </Box>

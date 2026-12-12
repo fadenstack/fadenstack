@@ -216,7 +216,7 @@ export interface UseChatStreamReturn {
   pendingApproval: PendingApproval | null;
   /** Approve or decline it; the answer goes on. */
   answerApproval: (approved: boolean) => Promise<void>;
-  /** Tools refused during the answer that streams (by the tool mode or a rule). */
+  /** What to say while the answer streams: a tool was refused (tool mode, a rule), the answer carries no AI mark. */
   toolNotices: string[];
   /** Files of the chat not sent with the answer that streams (a picture the model cannot see). */
   streamingNotes: string[];
@@ -333,7 +333,10 @@ export function useChatStream({
   const onFaden = useCallback((event: FadenEvent) => {
     const read = readFadenEvent(event);
     if (read?.kind === "approval") setPendingApproval(read.approval);
-    if (read?.kind === "denied") setToolNotices((prev) => [...prev, read.notice]);
+    if (read?.kind === "denied") {
+      const notRun = t("tool_refused", { ns: "chat", defaultValue: "Not run" });
+      setToolNotices((prev) => [...prev, `${notRun}: ${read.notice}`]);
+    }
     if (read?.kind === "unmarked") setToolNotices((prev) => [...prev, t("chat.unmarked_notice")]);
   }, [t]);
   const answerApproval = useCallback(
