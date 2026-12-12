@@ -15,6 +15,7 @@ Wie Benutzer einen Text, ein Bild oder eine Datei prüfen, steht unter [Inhalte 
 | Jede vollständige Textantwort, jedes Modells | Einen signierten Beleg (siehe [Textantworten](#text-answers)) |
 | Textantworten Ihrer eigenen Modelle | Zusätzlich ein unsichtbares Text-Wasserzeichen, auf einer Runtime, die es hat |
 | Was die Agenten in Dokumente, E-Mails, Webformulare und Dateien schreiben | Eine Kennzeichnung dort und einen signierten Nachweis jeder Einfügung (siehe [Was die Agenten schreiben](#what-the-agents-write)) |
+| Antworten und Tabellen, die Benutzer aus dem Chat kopieren | Ein Kennzeichen in der formatierten Kopie (siehe [Was Benutzer aus dem Chat kopieren](#what-people-copy-from-the-chat)) |
 
 !!! tip "Bitten Sie darum, die Kennzeichnung zu erhalten"
     Die Kennzeichnung nützt nur, solange sie erhalten bleibt. Sagen Sie den Benutzern, dass sie sie nicht
@@ -186,6 +187,17 @@ Diese Kennzeichen sind ein zweites Signal neben dem Wasserzeichen im Text: Ein
 E-Mail-Programm oder ein Webformular kann ein HTML-Attribut beim Einfügen oder Speichern verwerfen, und wer den
 reinen Text kopiert, lässt es zurück.
 
+## Was Benutzer aus dem Chat kopieren {#what-people-copy-from-the-chat}
+
+**Kopieren** unter einer Antwort und **Tabelle kopieren** legen zwei Fassungen in die Zwischenablage, eine
+formatierte und einen reinen Text. Die formatierte ist in ihrem HTML gekennzeichnet: Das Attribut
+`data-ai-generated` enthält die ID des Belegs der Antwort, und ein `title` sagt in der Sprache des Benutzers
+**KI-generiert**. Auch eine Antwort ohne Beleg wird gekennzeichnet, dann ohne ID.
+
+Der reine Text trägt dieses Kennzeichen nicht, ebenso wenig ein Codeblock, der mit **Code kopieren** kopiert wurde.
+Auch Text, den jemand von Hand markiert und kopiert, trägt es nicht. Wie bei den Agenten kann ein Editor das
+Attribut beim Einfügen oder Speichern verwerfen.
+
 ## Wer Inhalte prüfen kann {#who-can-check-content}
 
 Alle angemeldeten Benutzer können Inhalte prüfen, über das Avatar-Menü im Chat (**Inhalte prüfen**); Sie finden die Prüfung
@@ -230,7 +242,7 @@ fragt nach einer Bestätigung und hält fest, wer es wann ausgeschaltet hat; `fa
 ??? info "Was ausbleibt, solange es aus ist"
     Bilder gehen ungekennzeichnet hinaus, Antworten bekommen keinen Beleg, Modelle, die ab dann starten, starten
     ohne das Text-Wasserzeichen, und **Inhalte prüfen** verschwindet aus Chat und Konsole. Was vorher festgehalten
-    wurde, bleibt erhalten.
+    wurde, bleibt erhalten. Eine formatierte Kopie aus dem Chat sagt weiterhin, dass eine KI sie erzeugt hat.
 
 ## Nachweise {#records}
 

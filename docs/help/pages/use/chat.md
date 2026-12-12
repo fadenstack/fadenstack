@@ -59,7 +59,7 @@ If the model says the chat is too long for it, the chat tries once more by itsel
 
 ![A reply with its size in tokens and the ⓘ that names the model, below the answer](../images/use/chat-reply-details.png)
 
-Under each reply: how long it took (if you had the chat open), its size in tokens (point at the badge for the prompt, the reply and the total), and an ⓘ that names the model. While the chat is open, its newest reply also shows how much of the model's context the chat used (**Context: 12.3K of 25.8K tokens**). To use an answer elsewhere, select its text and copy it.
+Under each reply: how long it took (if you had the chat open), its size in tokens (point at the badge for the prompt, the reply and the total), and an ⓘ that names the model. While the chat is open, its newest reply also shows how much of the model's context the chat used (**Context: 12.3K of 25.8K tokens**).
 
 In a long chat, the oldest messages stop going to the model once the chat no longer fits what the model reads at once; a line in the chat marks where. A model that uses tools can still search the chat's earlier messages when a question needs them, but it can miss a detail: for a new topic, start a new chat.
 
@@ -69,6 +69,19 @@ In a long chat, the oldest messages stop going to the model once the chat no lon
     ![A long chat: the line where older messages stop going to the model, with Show summary and the label that AI wrote the summary; under it a question, its answer and how much of the model's context the chat used](../images/use/chat-summary.png)
 
     ![The summary opened: the label that AI wrote it, the summary itself, and the model that wrote it and when](../images/use/chat-summary-dialog.png)
+
+## Copy an answer
+
+Select **Copy** under an answer to use it elsewhere. A code block has its own button above it (**Copy code**), and a table has one below it (**Copy table**). **Copied** shows for a moment when it worked.
+
+??? info "What a copy carries"
+    - An answer and a table are copied twice: with their formatting, and as plain text. The program you paste into takes one of the two.
+    - The formatted copy carries a hidden mark that says AI generated it. If the answer has a signed receipt, the mark names it. Please leave the mark in place. Some editors and mail programs drop it when you paste or save.
+    - The plain text of an answer is the answer as it is stored, without that mark. In a spreadsheet, each cell of a copied table lands in its own cell.
+    - A code block is copied as plain text only.
+    - A picture in an answer is not copied. Its description stands in its place.
+
+    How to check a text later is on [Checking content](checking-content.md).
 
 ## Titles, projects and search
 
@@ -103,5 +116,7 @@ The sidebar opens from the round menu button in a bottom corner, or from the log
 | **Rate limit reached** with **Try again in N s.** | Your organisation limits how many requests can be sent in a given time. Wait, then select **Retry**. |
 | **The model did not start its reply within … s; it may be busy.** | Many people are using that model. Select **Retry**, try again later, or pick another model. |
 | **The server restarted while this reply was being written.** | Select **Retry**. |
+| **Copied as plain text only, without formatting** | The browser took the text, but not the formatting. Paste it as it is, or try another browser. |
+| **Not copied: the browser refused** | Select the text and copy it with Ctrl+C (on a Mac, Cmd+C). |
 | **Image generation is turned off in this version. …** | The model answered with a picture, or the request asked for one. This version makes no pictures: ask for the answer in words, or pick another model. |
 | **… only PNG, JPEG, WebP and GIF pictures are taken; this one is …** | The picture is in another format, whatever its name ends in. Save it as PNG or JPEG and add it again. |

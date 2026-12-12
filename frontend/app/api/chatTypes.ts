@@ -73,6 +73,8 @@ export interface ChatMessage {
   error?: string | null;
   /** What the user was told about a refused message. */
   notice?: string | null;
+  /** A reply's provenance receipt: its id goes with a copy of the reply, so the content check finds it. */
+  receipt_id?: string | null;
 }
 
 export interface ChatAttachment {

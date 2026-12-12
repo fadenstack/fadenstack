@@ -137,6 +137,7 @@ export function readFadenEvent(event: FadenEvent):
   | { kind: "left_out"; leftOut: LeftOutFile }
   | { kind: "pictures_unchecked"; count: number }
   | { kind: "unmarked" }
+  | { kind: "receipt"; id: string }
   | { kind: "context"; context: ContextUse }
   | null {
   const value = (event.value ?? {}) as Record<string, unknown>;
@@ -181,6 +182,11 @@ export function readFadenEvent(event: FadenEvent):
   }
   // The model answers without a mark that shows the answer as AI-generated: an administrator allowed it.
   if (event.name === "faden.unmarked") return { kind: "unmarked" };
+  // The answer's signed receipt, after its last token; an unsigned answer has none.
+  if (event.name === "faden.provenance") {
+    const id = (value.receipt as { id?: unknown } | null | undefined)?.id;
+    return typeof id === "string" && id ? { kind: "receipt", id } : null;
+  }
   if (event.name === "faden.tool_denied") {
     const name = text("toolCallName");
     return { kind: "denied", notice: name ? `${name}: ${text("message")}` : text("message") };
@@ -437,6 +443,7 @@ export function useChatStream({
       let traceId: string | null = null;
       let turnId: string | null = turn;
       let finish: string | null = null;
+      let receiptId: string | null = null;
       const localId = `tmp-${Date.now()}-a`;
       // Files of the chat the gateway did not send with this reply: shown on it.
       const notes: string[] = [...carryNotes];
@@ -472,6 +479,7 @@ export function useChatStream({
         reasoning_ms: thoughtMs,
         created_at: new Date().toISOString(),
         status,
+        receipt_id: receiptId,
       });
 
       setToolNotices([]);
@@ -505,6 +513,7 @@ export function useChatStream({
                 }
               }
             }
+            if (read?.kind === "receipt") receiptId = read.id;
             onFaden(delta.faden);
             continue;
           }
@@ -618,10 +627,11 @@ export function useChatStream({
       }
 
       if (resumed) {
-        // Read again from the gateway: shown as it stored it.
+        // Read again from the gateway: shown as it stored it (its receipt's id may be kept a moment later).
         settle();
         try {
-          setMessages(await chatApi.listMessages(sid));
+          const stored = await chatApi.listMessages(sid);
+          setMessages(stored.map((m) => (m.id === turnId && !m.receipt_id ? { ...m, receipt_id: receiptId } : m)));
         } catch {
           setMessages((prev) => [...prev, reply("complete")]);
         }

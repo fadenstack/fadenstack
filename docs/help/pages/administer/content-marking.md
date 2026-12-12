@@ -15,6 +15,7 @@ How people check a text, a picture or a file is on [Checking content](../use/che
 | Every complete text answer, of every model | A signed receipt (see [Text answers](#text-answers)) |
 | Text answers of your own models | Also an invisible text watermark, on a runtime that has it |
 | What the agents write into documents, mails, web forms and files | A mark there, and a signed record of each placement (see [What the agents write](#what-the-agents-write)) |
+| Answers and tables that people copy from the chat | A mark in the formatted copy (see [What people copy from the chat](#what-people-copy-from-the-chat)) |
 
 !!! tip "Ask people to keep the marks"
     The marks are only useful while they stay in place. Tell the people who use generated content not to remove
@@ -165,6 +166,15 @@ record of each placement.
 These marks are a second signal beside the text's own watermark: a mail program or a web
 form can drop an HTML attribute on paste or save, and a reader copying the plain text leaves it behind.
 
+## What people copy from the chat
+
+**Copy** under an answer and **Copy table** put two versions on the clipboard, a formatted one and a plain text. The
+formatted one is marked in its HTML: the attribute `data-ai-generated` holds the ID of the answer's receipt, and a
+`title` says **AI-generated** in the person's language. An answer without a receipt is marked too, without an ID.
+
+The plain text has no such mark, and neither has a code block copied with **Copy code**. Text that a person selects
+and copies by hand has none either. As with the agents, an editor can drop the attribute on paste or save.
+
 ## Who can check content
 
 Everyone signed in can check content, from the chat's avatar menu (**Check content**); you also find it in the
@@ -205,6 +215,7 @@ confirm and records who switched it off and when; `faden up` then applies it, an
 ??? info "What stops while it is off"
     Pictures leave unmarked, answers get no receipt, models that start from then on start without the text
     watermark, and **Check content** disappears from the chat and the console. What was recorded before is kept.
+    A formatted copy from the chat still says that AI generated it.
 
 ## Records
 

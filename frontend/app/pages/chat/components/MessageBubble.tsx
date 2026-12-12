@@ -4,6 +4,7 @@
  * On a phone the avatars go and the reply takes the full width: beside two
  * 32 px avatars and a 75 % cap, a code block had a third of the screen.
  */
+import { useRef } from "react";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -14,6 +15,7 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import PersonIcon from "@mui/icons-material/Person";
 import ReplayIcon from "@mui/icons-material/Replay";
 import AgentAvatar from "~/components/AgentAvatar";
+import { cleanHtml, CopyableAnswer, CopyButton, markHtml, useMarkLabel } from "~/components/markdown/copy";
 import Markdown, { markdownSx } from "~/components/markdown/Markdown";
 import { useTranslation } from "react-i18next";
 
@@ -32,6 +34,8 @@ interface Props {
   replyTokens?: number | null;
   responseMs?: number | null;
   streaming?: boolean;
+  /** The reply's provenance receipt, which a copy of it names; none for a reply that has none. */
+  receiptId?: string | null;
   traceId?: string | null;
   canDebug?: boolean;
   onDebugClick?: (traceId: string) => void;
@@ -62,6 +66,7 @@ export default function MessageBubble({
   replyTokens,
   responseMs,
   streaming = false,
+  receiptId = null,
   traceId,
   canDebug = false,
   onDebugClick,
@@ -77,6 +82,8 @@ export default function MessageBubble({
 }: Props) {
   const theme = useTheme();
   const { t } = useTranslation();
+  const markLabel = useMarkLabel();
+  const answerRef = useRef<HTMLDivElement>(null);
   const isUser = role === "user";
   // A refused message has no text: its notice shows, as information, not as an error.
   const blocked = status === "blocked_input" || status === "blocked_output";
@@ -189,8 +196,14 @@ export default function MessageBubble({
                 </Typography>
               </Box>
             </Box>
-          ) : (
+          ) : isUser ? (
             <Markdown streaming={streaming}>{content}</Markdown>
+          ) : (
+            <Box ref={answerRef} sx={{ display: "contents" }}>
+              <CopyableAnswer receiptId={receiptId}>
+                <Markdown streaming={streaming}>{content}</Markdown>
+              </CopyableAnswer>
+            </Box>
           )}
           {/* A question whose request failed before its reply was kept (the API's whole answers). */}
           {isUser && status === "failed" && (
@@ -255,6 +268,16 @@ export default function MessageBubble({
               >
                 {t("turn_stopped", { ns: "chat", defaultValue: "Stopped" })}
               </Typography>
+            )}
+            {content && (
+              <CopyButton
+                label={t("copy", { ns: "chat", defaultValue: "Copy" })}
+                content={() =>
+                  answerRef.current
+                    ? { text: content, html: markHtml(cleanHtml(answerRef.current), receiptId, markLabel) }
+                    : null
+                }
+              />
             )}
             {onRetry && (
               <Tooltip title={t("retry", { ns: "chat", defaultValue: "Retry" })} arrow placement="top">

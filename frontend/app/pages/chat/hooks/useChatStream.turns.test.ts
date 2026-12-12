@@ -251,6 +251,44 @@ function faden(name: string, value: Record<string, unknown>): StreamDelta {
   return { faden: { type: "CUSTOM", name, value } } as StreamDelta;
 }
 
+describe("the receipt of a reply", () => {
+  const RECEIPT = "6f1c2b9e-1111-4222-8333-000000000001";
+  const signed = faden("faden.provenance", { receipt: { id: RECEIPT }, signature: "x" });
+
+  it("stays with a reply that was just written: a copy names it", async () => {
+    api.streamChat.mockReturnValue(stream([{ turn_id: "turn-1", content: "Hello" }, signed]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", receipt_id: RECEIPT });
+    expect(result.current.toolNotices).toEqual([]);
+  });
+
+  it("is none when the answer was not signed", async () => {
+    const unsigned = faden("faden.provenance", { receipt: null, status: "unsigned", reason: "server-unavailable" });
+    api.streamChat.mockReturnValue(stream([{ turn_id: "turn-1", content: "Hello" }, unsigned]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", receipt_id: null });
+  });
+
+  it("stays with a reply the page came back to, also when its row does not name it yet", async () => {
+    const writing = message("turn-1", "assistant", "", { status: "running" });
+    api.listMessages
+      .mockResolvedValueOnce([message("u1", "user", "hi"), writing])
+      .mockResolvedValueOnce([message("u1", "user", "hi"), message("turn-1", "assistant", "Hello", { receipt_id: null })]);
+    api.resumeStream.mockReturnValue(stream([{ content: "Hello" }, signed]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.loadHistory());
+
+    expect(result.current.messages.map((m) => m.receipt_id)).toEqual([undefined, RECEIPT]);
+  });
+});
+
 describe("a file that could not be read", () => {
   it("is named, in the reader's words", async () => {
     api.streamChat.mockReturnValue(stream([

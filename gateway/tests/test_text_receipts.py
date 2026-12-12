@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -53,6 +54,7 @@ from tests.test_agent_routes import (  # noqa: F401 - the fixture the agent rout
 from tests.test_chat_turns_background import _ended, _replies
 from tests.test_gateway_pipeline_combined import (
     ALIAS,
+    TEST_JWT_SECRET,
     _install_pii,
     _Observability,
     _pii,
@@ -855,6 +857,36 @@ async def test_a_chat_pages_reply_has_its_receipt_before_done(
     messages = (await client.get(f"/v1/sessions/{sid}/messages", headers=_auth())).json()
     listed = messages["data"]
     assert [m.get("receipt_id") for m in listed if m["role"] == "assistant"] == [engine.receipts[0]]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("sub", "tenant"), [("user-2", "tenant-a"), ("user-1", "tenant-b")], ids=["user", "tenant"])
+async def test_only_the_chats_owner_reads_its_receipts(
+    sub: str, tenant: str, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch, engine: _Engine,
+) -> None:
+    """Another user of the tenant, and the same user id in another tenant, get neither its messages nor its stream.
+
+    ASVS 5.0 V8.2.2: who may read a chat is asked for each chat.
+    """
+    await _seeded(fastapi_app, db_session)
+    sid = await _session(db_session)
+    await db_session.commit()
+    _answers(monkeypatch)
+    r = await client.post("/v1/chat/completions", headers=_auth(**EVENTS), json={
+        "model": ALIAS, "stream": True, "session_id": str(sid), "background": True,
+        "messages": [{"role": "user", "content": "What is on page 12?"}],
+    })
+    assert r.status_code == 200, r.text
+    await _settled()
+
+    token = jwt.encode({"sub": sub, "tenant_id": tenant}, TEST_JWT_SECRET, algorithm="HS256")
+    for path in ("messages", "stream"):
+        own = await client.get(f"/v1/sessions/{sid}/{path}", headers=_auth())
+        assert engine.receipts[0] in own.text, path
+        other = await client.get(f"/v1/sessions/{sid}/{path}", headers={"Authorization": f"Bearer {token}"})
+        assert other.status_code == 404, path
+        assert engine.receipts[0] not in other.text
 
 
 @pytest.mark.anyio

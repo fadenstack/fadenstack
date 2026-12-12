@@ -59,7 +59,7 @@ Sagt das Modell, dass der Chat für es zu lang ist, versucht der Chat es von sel
 
 ![Eine Antwort mit ihrer Größe in Tokens und dem ⓘ, das das Modell nennt, unter der Antwort](../images/use/chat-reply-details.png)
 
-Unter jeder Antwort: wie lange sie gedauert hat (wenn der Chat bei Ihnen offen war), ihre Größe in Tokens (zeigen Sie auf das Feld für Prompt, Antwort und Summe) und ein ⓘ, das das Modell nennt. Solange der Chat offen ist, zeigt seine neueste Antwort auch, wie viel vom Kontext des Modells der Chat genutzt hat (**Kontext: 12.302 von 25.804 Tokens**). Um eine Antwort anderswo zu verwenden, markieren Sie ihren Text und kopieren Sie ihn.
+Unter jeder Antwort: wie lange sie gedauert hat (wenn der Chat bei Ihnen offen war), ihre Größe in Tokens (zeigen Sie auf das Feld für Prompt, Antwort und Summe) und ein ⓘ, das das Modell nennt. Solange der Chat offen ist, zeigt seine neueste Antwort auch, wie viel vom Kontext des Modells der Chat genutzt hat (**Kontext: 12.302 von 25.804 Tokens**).
 
 In einem langen Chat gehen die ältesten Nachrichten nicht mehr an das Modell, sobald der Chat nicht mehr in das passt, was das Modell auf einmal liest; eine Zeile im Chat zeigt, ab wo. Ein Modell, das Tools nutzt, kann die früheren Nachrichten des Chats noch durchsuchen, wenn eine Frage sie braucht, kann dabei aber Einzelheiten übersehen: Beginnen Sie für ein neues Thema einen neuen Chat.
 
@@ -69,6 +69,19 @@ In einem langen Chat gehen die ältesten Nachrichten nicht mehr an das Modell, s
     ![Ein langer Chat: die Zeile, ab der ältere Nachrichten nicht mehr an das Modell gehen, mit „Zusammenfassung anzeigen“ und dem Hinweis, dass eine KI die Zusammenfassung schrieb; darunter eine Frage, ihre Antwort und wie viel vom Kontext des Modells der Chat genutzt hat](../images/use/chat-summary.png)
 
     ![Die geöffnete Zusammenfassung: der Hinweis, dass eine KI sie schrieb, die Zusammenfassung selbst und welches Modell sie wann schrieb](../images/use/chat-summary-dialog.png)
+
+## Eine Antwort kopieren {#copy-an-answer}
+
+Wählen Sie unter einer Antwort **Kopieren**, um sie anderswo zu verwenden. Ein Codeblock hat darüber eine eigene Schaltfläche (**Code kopieren**), eine Tabelle darunter (**Tabelle kopieren**). Hat es geklappt, steht dort kurz **Kopiert**.
+
+??? info "Was eine Kopie enthält"
+    - Eine Antwort und eine Tabelle werden zweifach kopiert: mit Formatierung und als reiner Text. Das Programm, in das Sie einfügen, nimmt eines von beiden.
+    - Die formatierte Kopie trägt ein verborgenes Kennzeichen, dass eine KI sie erzeugt hat. Hat die Antwort einen signierten Beleg, nennt das Kennzeichen ihn. Bitte lassen Sie das Kennzeichen stehen. Manche Editoren und E-Mail-Programme verwerfen es beim Einfügen oder Speichern.
+    - Der reine Text einer Antwort ist die Antwort, wie sie gespeichert ist, ohne dieses Kennzeichen. In einer Tabellenkalkulation landet jede Zelle einer kopierten Tabelle in einer eigenen Zelle.
+    - Ein Codeblock wird nur als reiner Text kopiert.
+    - Ein Bild in einer Antwort wird nicht kopiert. An seiner Stelle steht seine Beschreibung.
+
+    Wie Sie einen Text später prüfen, steht unter [Inhalte prüfen](checking-content.md).
 
 ## Titel, Projekte und Suche {#titles-projects-and-search}
 
@@ -103,5 +116,7 @@ Die Seitenleiste öffnen Sie mit der runden Menü-Schaltfläche in einer unteren
 | **Anfragelimit erreicht** mit **Erneut versuchen in N s.** | Ihre Organisation begrenzt, wie viele Anfragen in einem Zeitraum gesendet werden können. Warten Sie, und wählen Sie dann **Erneut versuchen**. |
 | **The model did not start its reply within … s; it may be busy.** | Viele Personen nutzen gerade dieses Modell. Wählen Sie **Erneut versuchen**, versuchen Sie es später oder wählen Sie ein anderes Modell. |
 | **Der Server wurde neu gestartet, während diese Antwort geschrieben wurde.** | Wählen Sie **Erneut versuchen**. |
+| **Nur als reiner Text kopiert, ohne Formatierung** | Der Browser hat den Text übernommen, die Formatierung nicht. Fügen Sie den Text so ein, oder versuchen Sie es mit einem anderen Browser. |
+| **Nicht kopiert: Der Browser hat es abgelehnt** | Markieren Sie den Text und kopieren Sie ihn mit Strg+C (auf dem Mac mit Cmd+C). |
 | **Image generation is turned off in this version. …** | Das Modell hat mit einem Bild geantwortet, oder die Anfrage hat eines verlangt. Diese Version erzeugt keine Bilder: Bitten Sie um eine Antwort in Worten, oder wählen Sie ein anderes Modell. |
 | **… only PNG, JPEG, WebP and GIF pictures are taken; this one is …** | Das Bild hat ein anderes Format, gleich, worauf sein Name endet. Speichern Sie es als PNG oder JPEG und fügen Sie es erneut hinzu. |

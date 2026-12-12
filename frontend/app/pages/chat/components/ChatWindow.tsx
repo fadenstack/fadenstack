@@ -311,6 +311,7 @@ export default function ChatWindow({
                 responseMs={
                   msg.role === "assistant" ? getResponseMs(msg.id) : null
                 }
+                receiptId={msg.receipt_id}
                 traceId={msg.trace_id}
                 canDebug={canDebug}
                 onDebugClick={setDebugTraceId}
