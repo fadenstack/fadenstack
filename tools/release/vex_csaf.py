@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Match OSV findings against the repository's OpenVEX statements.
 
-Input is the JSON osv-scanner writes for one release SBOM and the repository's
-OpenVEX file (``.vex/openvex.json``; a missing file means no statements).
+Input is the JSON osv-scanner writes for one release SBOM (passed through
+``osv_scan.py finish``) and the repository's OpenVEX file
+(``.vex/openvex.json``; a missing file means no statements).
+
+A Linux system publishes flaws under ids of its own (DEBIAN-CVE-2026-1,
+USN-8414-1) and names the CVEs they are about as ``upstream``. Each CVE is one
+finding, and a statement for the CVE covers it. An advisory for several CVEs is
+split, so a statement for one of them does not cover the others.
 
 Output, in ``--out-dir``:
 
@@ -38,9 +44,13 @@ HIGH_LABELS = {"HIGH", "CRITICAL"}
 OPENVEX_CONTEXT = "https://openvex.dev/ns/v0.2.0"
 STATUSES = {"not_affected", "affected", "fixed", "under_investigation"}
 CVE_RE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
+# A Linux system's own id for one CVE, for a record that does not say so itself.
+SYSTEM_CVE_RE = re.compile(r"^[A-Z]+-(CVE-[0-9]{4}-[0-9]{4,})$")
 PURL_ECOSYSTEM = {
     "pypi": "pypi", "npm": "npm", "go": "golang", "maven": "maven", "nuget": "nuget",
     "crates.io": "cargo", "rubygems": "gem", "packagist": "composer", "pub": "pub",
+    "debian": "deb/debian", "ubuntu": "deb/ubuntu", "alpine": "apk/alpine",
+    "wolfi": "apk/wolfi", "chainguard": "apk/chainguard", "bitnami": "bitnami",
 }
 
 
@@ -56,12 +66,23 @@ class Finding:
     score: float | None
     label: str
     summary: str = ""
+    # The package URLs the release SBOM has for it, when they differ from ``purl`` (a Linux
+    # system's flaws are listed for the source package, an SBOM lists the installed ones).
+    sbom_purls: list[str] = field(default_factory=list)
+    # The versions with a fix, and the Linux system's own rating (Debian's "unimportant").
+    fixed_in: list[str] = field(default_factory=list)
+    rating: str = ""
     statement: dict[str, Any] | None = field(default=None)
 
     @property
     def high(self) -> bool:
         """True when CVSS >= 7.0 or the OSV severity label is HIGH or CRITICAL."""
         return (self.score is not None and self.score >= SEVERITY_THRESHOLD) or self.label in HIGH_LABELS
+
+    @property
+    def rated(self) -> bool:
+        """True when OSV gives a CVSS score or a severity; without one the fail rule cannot apply."""
+        return self.score is not None or self.label not in ("", "UNKNOWN")
 
     @property
     def status(self) -> str:
@@ -92,8 +113,48 @@ def _purl(package: dict[str, Any]) -> str:
     return f"pkg:{eco}/{package.get('name', '')}@{package.get('version', '')}"
 
 
+def _system_cves(vuln: dict[str, Any]) -> set[str]:
+    """The CVEs a Linux system's record is about; empty for any other record."""
+    named = {str(i) for i in vuln.get("upstream") or [] if CVE_RE.match(str(i))}
+    own = SYSTEM_CVE_RE.match(str(vuln.get("id", "")))
+    return named or ({own.group(1)} if own else set())
+
+
+def _split(ids: set[str], vulns: list[dict[str, Any]]) -> list[tuple[set[str], list[dict[str, Any]]]]:
+    """Each flaw in one group of osv-scanner's: its ids, and the records about it."""
+    about = [(v, _system_cves(v)) for v in vulns]
+    cves = set().union(*(found for _, found in about)) if about else set()
+    if len(cves) < 2:
+        upstream = {str(i) for v in vulns for i in v.get("upstream") or []}
+        return [(ids | cves | upstream, vulns)]
+    flaws = []
+    for cve in sorted(cves):
+        names = {cve}
+        for v, found in about:
+            if found == {cve}:  # an advisory for several CVEs is no name of any of them
+                names |= {str(v["id"]), *map(str, v.get("upstream") or []), *map(str, v.get("aliases") or [])}
+        flaws.append((names, [v for v, found in about if cve in found]))
+    return flaws
+
+
+def _fixes(vulns: list[dict[str, Any]], package: dict[str, Any]) -> tuple[list[str], str]:
+    """The versions with a fix, and the system's own rating, for this package."""
+    fixed: set[str] = set()
+    ratings: set[str] = set()
+    for vuln in vulns:
+        for affected in vuln.get("affected") or []:
+            named = affected.get("package") or {}
+            if (named.get("name"), named.get("ecosystem")) != (package.get("name"), package.get("ecosystem")):
+                continue
+            ratings.add(str((affected.get("ecosystem_specific") or {}).get("urgency") or ""))
+            for span in affected.get("ranges") or []:
+                if span.get("type") != "GIT":
+                    fixed |= {str(e["fixed"]) for e in span.get("events") or [] if e.get("fixed")}
+    return sorted(fixed), ", ".join(sorted(ratings - {"", "not yet assigned"}))
+
+
 def parse_osv(data: dict[str, Any]) -> list[Finding]:
-    """Turn osv-scanner's JSON into findings (one per group of aliases per package)."""
+    """Turn osv-scanner's JSON into findings (one per flaw per package)."""
     found: dict[tuple[str, str], Finding] = {}
     for result in data.get("results") or []:
         for entry in result.get("packages") or []:
@@ -122,16 +183,36 @@ def parse_osv(data: dict[str, Any]) -> list[Finding]:
                 except (KeyError, TypeError, ValueError):
                     score = None
                 purl = _purl(package)
-                key = (purl or str(package.get("name")), _primary(ids))
-                if key in found:
-                    found[key].ids |= ids
-                    continue
-                found[key] = Finding(
-                    ids=ids, primary=_primary(ids), package=str(package.get("name", "")),
-                    version=str(package.get("version", "")), purl=purl, score=score,
-                    label=label, summary=summary,
-                )
+                members = [vulns[i] for i in group.get("ids") or [] if i in vulns]
+                for names, records in _split(ids, members):
+                    fixed_in, rating = _fixes(records, package)
+                    finding = Finding(
+                        ids=names, primary=_primary(names), package=str(package.get("name", "")),
+                        version=str(package.get("version", "")), purl=purl, score=score,
+                        label=label, summary=summary,
+                        sbom_purls=[str(p).split("?")[0] for p in package.get("sbom_purls") or []],
+                        fixed_in=fixed_in, rating=rating,
+                    )
+                    key = (purl or finding.package, finding.primary)
+                    if key in found:
+                        _merge(found[key], finding)
+                    else:
+                        found[key] = finding
     return sorted(found.values(), key=lambda f: (f.package, f.primary))
+
+
+def _merge(into: Finding, other: Finding) -> None:
+    """Add a second record of the same flaw; the higher rating counts.
+
+    Debian's advisory (DSA) has no score, its record of the CVE has one.
+    """
+    into.ids |= other.ids
+    into.score = max((s for s in (into.score, other.score) if s is not None), default=None)
+    if other.label in HIGH_LABELS or not into.label:
+        into.label = other.label or into.label
+    into.summary = into.summary or other.summary
+    into.fixed_in = sorted({*into.fixed_in, *other.fixed_in})
+    into.rating = into.rating or other.rating
 
 
 def load_statements(path: Path | None) -> list[dict[str, Any]]:
@@ -161,7 +242,8 @@ def _stmt_covers_product(stmt: dict[str, Any], finding: Finding, subject_purl: s
     products = stmt.get("products") or []
     if not products:
         return True
-    wanted = {finding.purl, _versionless(finding.purl), subject_purl} - {""}
+    named = {finding.purl, *finding.sbom_purls}
+    wanted = {*named, *map(_versionless, named), subject_purl} - {""}
     for product in products:
         candidates = [product.get("@id", "")] + list((product.get("identifiers") or {}).values())
         for sub in product.get("subcomponents") or []:
@@ -197,7 +279,7 @@ def build_openvex(
             vuln["aliases"] = aliases
         stmt: dict[str, Any] = {"vulnerability": vuln}
         stmt["timestamp"] = str((f.statement or {}).get("timestamp") or stamp)
-        stmt["products"] = [{"@id": subject_purl, "subcomponents": [{"@id": f.purl or f.package}]}]
+        stmt["products"] = [{"@id": subject_purl, "subcomponents": [{"@id": i} for i in f.sbom_purls or [f.purl or f.package]]}]
         stmt["status"] = f.status
         for key in ("justification", "impact_statement", "action_statement"):
             if f.statement and f.statement.get(key):
@@ -279,12 +361,19 @@ def summary_markdown(label: str, findings: list[Finding], blocking: list[Finding
     if not findings:
         lines += ["No findings.", ""]
         return "\n".join(lines)
-    lines += ["| Finding | Package | Severity | VEX status |", "| --- | --- | --- | --- |"]
+    lines += ["| Finding | Package | Severity | Fixed in | VEX status |", "| --- | --- | --- | --- | --- |"]
     for f in findings:
         sev = f"{f.score}" if f.score is not None else (f.label or "unknown")
-        mark = " (high)" if f.high else ""
-        lines.append(f"| {f.primary} | {f.package} {f.version} | {sev}{mark} | {f.status} |")
+        mark = (" (high)" if f.high else "") + (f", rated {f.rating} by the system" if f.rating else "")
+        fix = ", ".join(f.fixed_in) or "-"
+        lines.append(f"| {f.primary} | {f.package} {f.version} | {sev}{mark} | {fix} | {f.status} |")
     lines.append("")
+    unrated = [f for f in findings if not f.rated and not f.addressed]
+    if unrated:
+        lines += [
+            f"Without a severity at OSV and without a statement: {len(unrated)}. The fail rule cannot judge them: "
+            + ", ".join(f"{f.primary} ({f.package})" for f in unrated), "",
+        ]
     if blocking:
         verb = "reported only (dry run)" if dry_run else "FAIL"
         lines.append(f"High findings without a statement: {len(blocking)}, {verb}: " + ", ".join(f.primary for f in blocking))

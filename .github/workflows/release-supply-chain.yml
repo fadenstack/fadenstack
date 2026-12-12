@@ -12,6 +12,11 @@
 #              the bsi:component:* properties. A document that misses a required
 #              field fails the run.
 #   OSV        osv-scanner (pinned, checksum-verified) over each SBOM.
+#              tools/release/osv_scan.py writes the copy it reads, with the
+#              names OSV knows (the source package and the main release of a
+#              Linux system), and adds an old package with known flaws per
+#              system and ecosystem. A run that does not find these fails:
+#              an empty result then proves nothing.
 #   VEX, CSAF  tools/release/vex_csaf.py matches the findings against the
 #              repository's OpenVEX file and writes an OpenVEX document for the
 #              release (findings without a statement are under_investigation)
@@ -106,7 +111,8 @@
 # to Rekor), no attestation, no registry push, no `gh release` write and no
 # artifact upload. The sign-and-publish job is skipped. Everything produced is
 # summarised in the job logs and in $GITHUB_STEP_SUMMARY. The high-severity
-# fail rule is reported only.
+# fail rule is reported only. A system OSV did not answer for fails a dry run
+# too.
 
 name: Release supply chain
 
@@ -470,20 +476,28 @@ jobs:
         shell: bash
         env:
           ID: ${{ matrix.id }}
+          NAME: ${{ matrix.name }}
           STEM: ${{ steps.sbom.outputs.stem }}
         run: |
           set -euo pipefail
           sbom="results/$ID/$STEM.cdx.json"
-          json="raw/$ID.osv.json"
-          rc=0
-          # Exit 0: no findings. 1: findings. 128: no packages in the SBOM.
-          "$RUNNER_TEMP/osv-scanner" scan source -L "$sbom" --format json --output-file "$json" || rc=$?
-          case "$rc" in
-            0|1) ;;
-            128) echo "::notice::osv-scanner found no packages in the SBOM"; echo '{"results": []}' > "$json" ;;
-            *) echo "::error::osv-scanner failed with status $rc"; exit 1 ;;
-          esac
-          [ -s "$json" ] || echo '{"results": []}' > "$json"
+          tool=.release-tools/tools/release/osv_scan.py
+          python3 "$tool" prepare --input "$sbom" --output "raw/$ID.scan.cdx.json" --index "raw/$ID.index.json"
+          found=()
+          if grep -q '"purl"' "raw/$ID.scan.cdx.json"; then
+            rc=0
+            # Exit 1: findings, and there are always some, because the copy holds old packages with known flaws.
+            # 0 (none) is left to finish, which names the systems without an answer.
+            "$RUNNER_TEMP/osv-scanner" scan source -L "raw/$ID.scan.cdx.json" --format json \
+              --output-file "raw/$ID.osv-raw.json" || rc=$?
+            case "$rc" in
+              0|1) ;;
+              *) echo "::error::osv-scanner failed with status $rc"; exit 1 ;;
+            esac
+            [ -s "raw/$ID.osv-raw.json" ] || echo '{"results": []}' > "raw/$ID.osv-raw.json"
+            found=(--osv "raw/$ID.osv-raw.json")
+          fi
+          python3 "$tool" finish "${found[@]}" --index "raw/$ID.index.json" --output "raw/$ID.osv.json" --label "$NAME"
 
       - name: Write VEX and CSAF
         shell: bash
