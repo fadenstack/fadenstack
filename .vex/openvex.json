@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 4,
-  "last_updated": "2026-12-12T12:25:09Z",
+  "version": 5,
+  "last_updated": "2026-12-12T12:28:55Z",
   "statements": [
     {
       "vulnerability": {
@@ -489,6 +489,27 @@
       ],
       "status": "not_affected",
       "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-6jcc-5g8w-32mx",
+        "aliases": [
+          "CVE-2026-63402"
+        ]
+      },
+      "timestamp": "2026-12-12T12:28:55Z",
+      "products": [
+        {
+          "@id": "pkg:oci/frontend?repository_url=ghcr.io/fadenstack/frontend",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/i18next@25.8.13"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "i18next 25.8.13 is in the console image. The advisory needs addResourceBundle called with the deep and overwrite options on attacker-controlled data. The console does not do this at runtime. It loads its translations as its own JSON files, through i18next-http-backend from /api/i18n. The only addResourceBundle call with both options is in a unit test."
     }
   ]
 }
