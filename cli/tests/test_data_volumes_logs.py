@@ -23,7 +23,14 @@ from faden_cli.core import backup, compose
 from faden_cli.core.backup import keep_chat_files as real_keep_chat_files  # before the conftest replaces it
 from faden_cli.core.backup import keep_company_files as real_keep_company_files
 from faden_cli.core.compose import ComposeContext
-from faden_cli.core.env_gen import DEPLOY_SETTINGS, default_env_vars, fill_required_env, read_env_file
+from faden_cli.core.env_gen import (
+    CHAT_KEY,
+    DEPLOY_SETTINGS,
+    PUBLISHED_DATA_KEYS,
+    default_env_vars,
+    fill_required_env,
+    read_env_file,
+)
 
 COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
 
@@ -37,7 +44,8 @@ def test_deploy_writes_the_defaults() -> None:
 
 def test_upgrade_adds_them_to_an_older_env_and_keeps_the_operators(tmp_path: Path) -> None:
     env = tmp_path / ".env"
-    env.write_text("FADEN_LOG_MAX_SIZE=10m\nFADEN_DATA_DIR=\n", encoding="utf-8")
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (CHAT_KEY, *PUBLISHED_DATA_KEYS))  # without them it stops
+    env.write_text(f"{keys}FADEN_LOG_MAX_SIZE=10m\nFADEN_DATA_DIR=\n", encoding="utf-8")
     fill_required_env(env)
     values = read_env_file(env)
     assert values["FADEN_LOG_MAX_SIZE"] == "10m"  # the operator's value stays
