@@ -23,7 +23,7 @@ from faden_gateway.services.gateway import llm_adapter, picture_check
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.settings import Settings, settings
 from tests.pictures import data_url as _data
-from tests.pictures import gif, jpeg, png, webp
+from tests.pictures import gif, gif_text, jpeg, png, webp, with_texts
 from tests.test_agent_routes import URL as AGENT_URL
 from tests.test_agent_routes import _chat as _agent_chat
 from tests.test_agent_routes import _headers as _agent_headers
@@ -211,6 +211,38 @@ def test_a_picture_whose_size_cannot_be_read_is_refused() -> None:
     assert "PNG" in refused.message
 
 
+def test_the_pictures_of_a_request_share_the_steps_for_reading_their_sizes() -> None:
+    """A picture with a long text goes, and ten of them; a request whose texts have no end is refused."""
+    long = with_texts(GIF, gif_text(1_500))
+    ten = _payload(*[_picture(long)] * 10)
+    assert picture_check.checked(ten) is ten
+
+    refused = _refusal(_payload(*[_picture(long)] * 11))
+    assert (refused.code, refused.param) == ("picture_unreadable", "messages[0].content[11]")
+
+
+#: Longer than what is decoded to read its size, and without padding: nothing at its start shows what follows it.
+LONG_PNG = PNG + bytes(6_000 - len(PNG) % 3)
+LARGE = _data(png(20_000, 9_000)).partition(",")[2]
+
+
+@pytest.mark.parametrize("url", [
+    f"{_data(LONG_PNG)},{LARGE}",
+    f"{_data(LONG_PNG)},",
+    "data:image/png," + "".join(f"%{byte:02X}" for byte in PNG) + f",{LARGE}",
+    _data(LONG_PNG).partition(",")[2] + f",{LARGE}",
+], ids=["two", "comma-at-the-end", "percent", "bare-base64"])
+def test_a_picture_with_a_comma_in_its_data_is_refused(url: str) -> None:
+    """LiteLLM sends what follows the last comma to some providers: not what was read here."""
+    assert _refusal(_payload({"type": "image_url", "image_url": {"url": url}})).code == "picture_type_not_allowed"
+
+
+def test_a_picture_in_percent_encoding_is_read() -> None:
+    url = "data:image/png," + "".join(f"%{byte:02X}" for byte in PNG)
+    payload = _payload({"type": "image_url", "image_url": {"url": url}})
+    assert picture_check.checked(payload) is payload
+
+
 def test_the_room_left_after_the_clients_pictures(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "media_max_pictures", 3)
     monkeypatch.setattr(settings, "media_max_picture_pixels", 1_000)
@@ -222,6 +254,15 @@ def test_the_room_left_after_the_clients_pictures(monkeypatch: pytest.MonkeyPatc
     assert (room.pictures, room.pixels) == (2, 600), "one that does not fit takes nothing"
     assert room.take(600) and room.take(0)
     assert not room.take(0), "no picture left"
+
+
+def test_a_copy_of_the_room_is_used_up_on_its_own() -> None:
+    room = picture_check.Room.for_request()
+    copy = room.copy()
+    assert copy == room
+
+    assert copy.take(5) and copy.steps.take()
+    assert copy != room == picture_check.Room.for_request()
 
 
 def test_no_request_field_changes_how_the_model_server_opens_a_picture() -> None:

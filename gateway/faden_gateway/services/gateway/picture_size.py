@@ -9,6 +9,10 @@ the same path. Where a file is built so that two readers could disagree (two hea
 belongs), they give no size at all, and the caller refuses the picture.
 
 Works on a *read* function (``read(offset, count)``), so a picture in base64 is decoded only where it is read.
+
+A file is read block by block, and it decides itself how many blocks it has. :class:`Steps` counts them, with
+one count for every loop here and for every picture of a request: what a request costs does not follow what
+its files hold (ASVS 5.0 V15.2.2).
 """
 
 from __future__ import annotations
@@ -16,12 +20,14 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Callable
+from dataclasses import dataclass
 
 #: ``read(offset, count)``: at most *count* bytes from *offset*; fewer at the end of the file.
 Read = Callable[[int, int], bytes]
 
-#: Blocks looked at in one file before giving up. Real files have far fewer before their picture starts.
-_MAX_STEPS = 16_384
+#: Blocks looked at for one request before giving up. A photo has some dozens before its picture starts, a GIF
+#: with a long text about a thousand.
+MAX_STEPS = 16_384
 #: Groups of four base64 characters decoded at a time (three bytes each).
 _WINDOW = 1024
 
@@ -30,6 +36,20 @@ _JPEG_SIZE = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0x
 #: JPEG markers of segments to skip, by their length: tables, APPn (EXIF with its preview) and comments.
 _JPEG_SKIP = frozenset({0xC4, 0xCC, 0xDB, 0xDC, 0xDD, 0xDF, 0xFE, *range(0xE0, 0xF0)})
 _JPEG_SCAN = 0xDA
+
+
+@dataclass(slots=True)
+class Steps:
+    """The blocks that may still be looked at."""
+
+    left: int = MAX_STEPS
+
+    def take(self) -> bool:
+        """One more block; ``False`` when none is left."""
+        if self.left < 1:
+            return False
+        self.left -= 1
+        return True
 
 
 def bytes_reader(data: bytes) -> Read:
@@ -63,23 +83,27 @@ def _decoded(chunk: str) -> bytes:
         return b""
 
 
-def pixels(kind: str, read: Read) -> int | None:
-    """Width times height of a picture of *kind* (``picture_check.kind_of``); ``None``: not readable."""
+def pixels(kind: str, read: Read, steps: Steps | None = None) -> int | None:
+    """Width times height of a picture of *kind* (``picture_check.kind_of``); ``None``: not readable.
+
+    *steps*: what the pictures of the request may still take, less what this one takes; a whole count when not
+    given.
+    """
     reader = {"PNG": _png, "JPEG": _jpeg, "WebP": _webp, "GIF": _gif}.get(kind)
-    size = reader(read) if reader is not None else None
+    size = reader(read, Steps() if steps is None else steps) if reader is not None else None
     if size is None or size[0] < 1 or size[1] < 1:
         return None
     return size[0] * size[1]
 
 
-def _png(read: Read) -> tuple[int, int] | None:
+def _png(read: Read, steps: Steps) -> tuple[int, int] | None:
     """IHDR, which must come first and once: Pillow takes the last one before the picture's data."""
     head = read(8, 16)
     if len(head) < 16 or head[4:8] != b"IHDR":
         return None
     size = int.from_bytes(head[8:12]), int.from_bytes(head[12:16])
     at = 8
-    for _ in range(_MAX_STEPS):
+    while steps.take():
         chunk = read(at, 8)
         if len(chunk) < 8 or chunk[4:] == b"IEND":
             return None
@@ -91,10 +115,10 @@ def _png(read: Read) -> tuple[int, int] | None:
     return None
 
 
-def _jpeg(read: Read) -> tuple[int, int] | None:
+def _jpeg(read: Read, steps: Steps) -> tuple[int, int] | None:
     """The one frame header before the first scan; other segments are skipped, with the previews they hold."""
     at, size = 2, None
-    for _ in range(_MAX_STEPS):
+    while steps.take():
         marker = read(at, 4)
         if len(marker) < 4:
             return None
@@ -120,14 +144,14 @@ def _jpeg(read: Read) -> tuple[int, int] | None:
     return None
 
 
-def _gif(read: Read) -> tuple[int, int] | None:
+def _gif(read: Read, steps: Steps) -> tuple[int, int] | None:
     """The screen, grown to hold the first frame where that reaches further."""
     head = read(0, 13)
     if len(head) < 13:
         return None
     width, height = int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")
     at = 13 + _gif_palette(head[10])
-    for _ in range(_MAX_STEPS):
+    while steps.take():
         block = read(at, 10)
         if block[:1] == b",":
             if len(block) < 10:
@@ -136,7 +160,7 @@ def _gif(read: Read) -> tuple[int, int] | None:
             return max(width, left + across), max(height, top + down)
         if block[:1] != b"!" or len(block) < 3:
             return None
-        at = _gif_after_extension(read, at)
+        at = _gif_after_extension(read, at, steps)
         if at is None:
             return None
     return None
@@ -146,7 +170,7 @@ def _gif_palette(flags: int) -> int:
     return 3 << ((flags & 7) + 1) if flags & 0x80 else 0
 
 
-def _gif_after_extension(read: Read, at: int) -> int | None:
+def _gif_after_extension(read: Read, at: int, steps: Steps) -> int | None:
     """Where the block after the extension at *at* starts.
 
     An extension whose data ends where Pillow still expects some (an empty one, a loop extension without its
@@ -160,17 +184,19 @@ def _gif_after_extension(read: Read, at: int) -> int | None:
         expected = 2
     else:
         expected = 1
-    for index in range(_MAX_STEPS):
+    found = 0
+    while steps.take():
         size = read(at, 1)
         if not size:
             return None
         if size == b"\x00":
-            return at + 1 if index >= expected else None
+            return at + 1 if found >= expected else None
         at += 1 + size[0]
+        found += 1
     return None
 
 
-def _webp(read: Read) -> tuple[int, int] | None:
+def _webp(read: Read, steps: Steps) -> tuple[int, int] | None:
     """The canvas, or the first frame where that is larger; a simple file has only its frame."""
     kind = read(12, 4)
     if kind in (b"VP8 ", b"VP8L"):
@@ -180,7 +206,7 @@ def _webp(read: Read) -> tuple[int, int] | None:
         return None
     width, height = _uint24(canvas) + 1, _uint24(canvas[3:]) + 1
     at = 12
-    for _ in range(_MAX_STEPS):
+    while steps.take():
         chunk = read(at, 8)
         if len(chunk) < 8 or (chunk[:4] == b"VP8X" and at != 12):
             return None

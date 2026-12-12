@@ -10,7 +10,8 @@ with a 400 before the model is asked (release plan §12.3).
 **Number and size.** A model server opens every picture of a request, and a picture takes memory by its width
 and height, whatever its file weighs. So one request carries at most ``media_max_pictures`` pictures, and
 their pixels together come to at most ``media_max_picture_pixels`` (``picture_size`` reads the size from the
-header). More is a 400. A picture whose size cannot be read is refused too. ASVS 5.0 V5.2.1, V5.2.6, V15.2.2.
+header). More is a 400. A picture whose size cannot be read is refused too, also when reading it would take
+more steps than one request gets (``picture_size.Steps``). ASVS 5.0 V5.2.1, V5.2.6, V15.2.2.
 A request asked for several answers one by one (``answer_variety``) sends its pictures once per answer: with
 pictures, each call waits for the one before it (:func:`has_pictures`).
 
@@ -33,7 +34,7 @@ server fetches it; that one counts, but its format and its size cannot be checke
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
@@ -70,24 +71,29 @@ def kind_of(head: bytes) -> str | None:
     return None
 
 
-def pixels_of(data: bytes) -> int | None:
+def pixels_of(data: bytes, steps: picture_size.Steps | None = None) -> int | None:
     """The pixels of the picture in *data* once opened; ``None``: another format, or not readable."""
     read = picture_size.bytes_reader(data)
     kind = kind_of(read(0, _HEAD))
-    return picture_size.pixels(kind, read) if kind is not None else None
+    return picture_size.pixels(kind, read, steps) if kind is not None else None
 
 
 @dataclass(slots=True)
 class Room:
-    """What one request's pictures may still take: their number, and their pixels all together."""
+    """What one request's pictures may still take: number, pixels together, and steps to read their sizes."""
 
     pictures: int
     pixels: int
+    steps: picture_size.Steps = field(default_factory=picture_size.Steps)
 
     @classmethod
     def for_request(cls) -> Room:
         """The room of a request without a picture."""
         return cls(pictures=settings.media_max_pictures, pixels=settings.media_max_picture_pixels)
+
+    def copy(self) -> Room:
+        """The same room, used up on its own."""
+        return replace(self, steps=replace(self.steps))
 
     def take(self, pixels: int) -> bool:
         """Room for one more picture of *pixels*; ``False``, and nothing taken, when it does not fit."""
@@ -112,15 +118,21 @@ def _named(head: bytes) -> str:
 
 
 def _reader(value: str) -> picture_size.Read | None:
-    """The bytes of a picture given as a ``data:`` URL or bare base64; ``None`` for a URL to fetch."""
+    """The bytes of a picture given as a ``data:`` URL or bare base64; ``None`` for a URL to fetch.
+
+    No bytes for data with a comma in it: LiteLLM takes what follows the last one for some providers, so the
+    picture read here would not be the one sent.
+    """
+    meta, data = ";base64", value
     if value[:5].lower() == "data:":
         meta, _sep, data = value[5:].partition(",")
-        if meta.lower().endswith(";base64"):
-            return picture_size.base64_reader(data)
-        return picture_size.bytes_reader(unquote_to_bytes(data))
-    if media_urls._is_source(value):  # noqa: SLF001 -- the same test media_urls uses for a URL
+    elif media_urls._is_source(value):  # noqa: SLF001 -- the same test media_urls uses for a URL
         return None
-    return picture_size.base64_reader(value)
+    if "," in data:
+        return picture_size.bytes_reader(b"")
+    if meta.lower().endswith(";base64"):
+        return picture_size.base64_reader(data)
+    return picture_size.bytes_reader(unquote_to_bytes(data))
 
 
 def _parts(messages: Any) -> Iterator[tuple[int, int, dict[str, Any]]]:
@@ -178,7 +190,7 @@ def _check_picture(where: str, part: dict[str, Any], room: Room) -> None:
         raise _refused(where, "a picture part carries no picture.", "picture_missing")
     for read in readers:
         # None: a URL the model server fetches (media_url_check off). It counts; its size is not known.
-        pixels = _pixels(where, read) if read is not None else 0
+        pixels = _pixels(where, read, room.steps) if read is not None else 0
         if room.pictures < 1:
             why = f"a request takes at most {settings.media_max_pictures} pictures. Send fewer."
             raise _refused(where, why, "too_many_pictures")
@@ -190,7 +202,7 @@ def _check_picture(where: str, part: dict[str, Any], room: Room) -> None:
             raise _refused(where, why, "pictures_too_large")
 
 
-def _pixels(where: str, read: picture_size.Read) -> int:
+def _pixels(where: str, read: picture_size.Read, steps: picture_size.Steps) -> int:
     """The pixels of the picture *read* gives; a 400 for another format, and for a size not readable."""
     head = read(0, _HEAD)
     kind = kind_of(head)
@@ -198,7 +210,7 @@ def _pixels(where: str, read: picture_size.Read) -> int:
         formats = f"{', '.join(ALLOWED[:-1])} and {ALLOWED[-1]}"
         why = f"only {formats} pictures are taken; this one is {_named(head)}."
         raise _refused(where, why, "picture_type_not_allowed")
-    pixels = picture_size.pixels(kind, read)
+    pixels = picture_size.pixels(kind, read, steps)
     if pixels is None:
         why = f"the size of this {kind} picture cannot be read. Save the picture again and send the new file."
         raise _refused(where, why, "picture_unreadable")

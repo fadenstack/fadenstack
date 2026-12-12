@@ -20,7 +20,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 from faden_gateway.db.dao.session_dao import SessionDAO
@@ -473,16 +473,17 @@ class ContextAssembler:
 
         *files*: the project's, then the chat's own, each oldest first. So the chat's newest picture goes
         first and the project's oldest last. One that is too large takes no room, and the next may still fit.
-        Nothing is read for a model that does not take pictures, nor once the number is reached.
+        Nothing is read for a model that does not take pictures, nor once the number is reached or the steps
+        for reading sizes are used up.
         """
         pictures = _Pictures()
         waiting = [a for a in reversed(files) if a.extraction_status == ExtractionStatus.SKIPPED]
         if not waiting or self.file_store is None or await self._takes_pictures() is False:
             return pictures
         # A copy: the context can be built twice for one turn, each time with the same room.
-        room = picture_check.Room.for_request() if self.room is None else replace(self.room)
+        room = picture_check.Room.for_request() if self.room is None else self.room.copy()
         for att in waiting:
-            if room.pictures < 1:
+            if room.pictures < 1 or room.steps.left < 1:
                 pictures.over_limit.add(att.id)
                 continue
             try:
@@ -490,7 +491,7 @@ class ContextAssembler:
             except Exception:
                 logger.warning("Failed to read image attachment %s", att.filename, exc_info=True)
                 continue
-            pixels = picture_check.pixels_of(data)
+            pixels = picture_check.pixels_of(data, room.steps)
             if pixels is None:
                 continue
             if room.take(pixels):

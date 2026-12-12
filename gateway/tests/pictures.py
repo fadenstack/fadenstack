@@ -38,6 +38,16 @@ def gif(width: int = 1, height: int = 1, *, frame: tuple[int, int, int, int] | N
     return b"GIF89a" + screen + b"\x00\x00\x00" + b"," + place + b"\x00\x02\x00;"
 
 
+def gif_text(blocks: int, *, size: int = 80) -> bytes:
+    """A GIF comment whose text is in *blocks* parts of *size* bytes."""
+    return b"!\xfe" + (bytes((size,)) + b"a" * size) * blocks + b"\x00"
+
+
+def with_texts(raw: bytes, *texts: bytes) -> bytes:
+    """The GIF *raw* with *texts* before its first frame."""
+    return raw[:13] + b"".join(texts) + raw[13:]
+
+
 def webp(width: int = 1, height: int = 1, *, canvas: tuple[int, int] | None = None) -> bytes:
     """A lossy WebP frame; with *canvas*, the extended format that names that canvas first."""
     size = b"".join(n.to_bytes(2, "little") for n in (width, height))

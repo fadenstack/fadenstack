@@ -22,7 +22,7 @@ from faden_gateway.db.models.gateway import AttachmentScope, ChatAttachment, Ext
 from faden_gateway.services.gateway.context_assembler import AssembledContext, ContextAssembler
 from faden_gateway.services.gateway.picture_check import Room
 from faden_gateway.settings import settings
-from tests.pictures import data_url, gif, jpeg, png
+from tests.pictures import data_url, gif, gif_text, jpeg, png, with_texts
 from tests.test_context_budget import _Dao
 from tests.test_faden_events import EVENTS
 from tests.test_gateway_chat_pictures import VISION, _chat, _events, _image_urls, _system_text
@@ -117,6 +117,18 @@ async def test_pictures_that_cannot_be_read_are_named_and_take_no_room() -> None
     assert _names(result.pictures_unreadable) == ["b", "c", "lost"]
     assert result.pictures_over_limit == []
     assert _notes(result) == [f"[Attached image: {n} -- not sent: {UNREADABLE}.]" for n in ("b", "c", "lost")]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("times", [1, 2])
+async def test_no_picture_is_read_once_the_steps_are_used_up(times: int) -> None:
+    files = _Files(a=png(), b=png(), endless=with_texts(gif(), gif_text(20_000, size=1)), d=png())
+    result = await _assemble(files, ["a", "b", "endless", "d"], times=times, room=Room(pictures=3, pixels=1_000))
+
+    assert _names(result.attachments_used) == ["d"]
+    assert _names(result.pictures_unreadable) == ["endless"]
+    assert _names(result.pictures_over_limit) == ["a", "b"]
+    assert files.read == ["d", "endless"] * times
 
 
 @pytest.mark.anyio

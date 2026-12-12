@@ -17,7 +17,7 @@ import pytest
 from PIL import Image
 
 from faden_gateway.services.gateway import picture_check, picture_size
-from tests.pictures import gif, jpeg, jpeg_frame, png, png_chunk, png_size, webp
+from tests.pictures import gif, gif_text, jpeg, jpeg_frame, png, png_chunk, png_size, webp, with_texts
 
 
 def _ours(raw: bytes) -> int | None:
@@ -166,6 +166,33 @@ def test_an_endless_row_of_blocks_is_given_up() -> None:
     assert _ours(_SIGNATURE + _SMALL + png_chunk(b"tEXt", b"") * blocks + _DATA) is None
     assert _ours(gif()[:13] + b"!\xfe\x00" * blocks + gif()[13:]) is None
     assert _ours(b"\xff\xd8" + b"\xff\xfe\x00\x02" * blocks + jpeg()[2:]) is None
+
+
+def test_a_gif_with_a_long_text_is_read() -> None:
+    """An editor's description of a picture: 100 KB in parts of 80 bytes."""
+    raw = with_texts(gif(50, 40), gif_text(1_250))
+    assert _ours(raw) == 2_000 == _pillows(raw)
+
+
+def test_the_parts_of_a_block_count_like_the_blocks() -> None:
+    """200 texts of 200 parts each: neither number is large, their product is."""
+    raw = with_texts(gif(), *[gif_text(200, size=1)] * 200)
+    read: list[int] = []
+
+    def counting(offset: int, count: int) -> bytes:
+        read.append(offset)
+        return raw[offset : offset + count]
+
+    assert picture_size.pixels("GIF", counting) is None
+    assert len(read) <= picture_size.MAX_STEPS * 2, "a step reads once or twice"
+
+
+def test_pictures_that_share_their_steps_use_them_up_together() -> None:
+    raw = with_texts(gif(50, 40), gif_text(8))
+    steps = picture_size.Steps(25)
+    sizes = [picture_check.pixels_of(raw, steps) for _ in range(4)]
+    assert sizes == [2_000, 2_000, None, None], "eleven steps each: two blocks, eight parts and their end"
+    assert steps.left == 0
 
 
 @pytest.mark.parametrize("name", REAL)
