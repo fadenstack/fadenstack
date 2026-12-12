@@ -115,6 +115,11 @@ Budgets folgen dem Teambaum (siehe [Teams als Baum](users.md#teams-in-a-tree)):
 | **Weich** | Nichts wird abgelehnt. Die Benachrichtigungen gehen hinaus, und der Balken bleibt rot. | Kosten im Blick behalten, ohne jemanden aufzuhalten. |
 | **Schatten** | Nichts wird abgelehnt. Die Liste zählt, wie viele Anfragen ein hartes Budget abgelehnt hätte. | Einen Betrag erproben, bevor Sie das Budget auf **Hart** stellen. |
 
+Ein hartes Budget kann überschritten werden, solange der Server es nicht prüfen kann. Erreicht der Server seine
+Zähler (Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, gelten das Budget dieses
+Teams und die Budgets der Teams darüber für die Anfrage nicht. Die Anfrage zählt dann womöglich zu keinem Team.
+Nutzen Sie einen externen Anbieter, legen Sie auch dort ein Ausgabenlimit fest.
+
 ### Was Benutzer sehen, wenn ein Budget ablehnt {#what-people-see-when-a-budget-refuses}
 
 Im Chat sehen Benutzer **Budget aufgebraucht** mit einer Meldung in ihrer Sprache, die die Art des Budgets nennt,
