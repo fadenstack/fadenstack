@@ -45,7 +45,7 @@ def test_every_generated_setting_reaches_a_container() -> None:
 
 
 def test_the_chat_encryption_key_reaches_the_gateway() -> None:
-    # Required: `faden` refuses to start the services without it, as the gateway does (faden upgrade writes one).
+    # Required: `faden` refuses to start the services without it, as the gateway does (faden deploy writes one).
     assert _mounted("faden-gateway")["FADEN_GATEWAY_ENCRYPTION_KEY"] == "FADEN_GATEWAY_ENCRYPTION_KEY"
     assert "FADEN_GATEWAY_ENCRYPTION_KEY" in secret_files.REQUIRED
 

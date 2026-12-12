@@ -42,8 +42,10 @@ These are not rotated:
 ## Chats stored in plain text
 
 Installs from before 2 October 2026 stored their chats unencrypted, and an install without a chat key did too.
-`faden upgrade` writes a chat key where none is set and then seals those chats, while the platform is in use.
-Run it yourself at any time; it finishes what a run that stopped left:
+`faden upgrade` seals those chats with the install's chat key, while the platform is in use. It adds no chat key:
+where `.env` has none, see [Secrets in .env](installing.md#an-install-started-by-hand-before-release-042).
+
+You can also start the sealing yourself at any time; it finishes what a run that stopped left:
 
 ```bash
 faden secrets seal

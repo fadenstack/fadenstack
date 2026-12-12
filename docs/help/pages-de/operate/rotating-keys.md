@@ -43,9 +43,11 @@ Nicht erneuert werden:
 ## Unverschlüsselt gespeicherte Chats {#chats-stored-in-plain-text}
 
 Installationen vor dem 2. Oktober 2026 haben ihre Chats unverschlüsselt gespeichert, ebenso eine Installation ohne
-Chat-Schlüssel. `faden upgrade` schreibt einen Chat-Schlüssel, wo keiner gesetzt ist, und versiegelt diese Chats
-danach, während die Plattform weiterläuft. Sie können es jederzeit selbst ausführen; es beendet, was ein
-abgebrochener Lauf übrig ließ:
+Chat-Schlüssel. `faden upgrade` versiegelt diese Chats mit dem Chat-Schlüssel der Installation, während die
+Plattform weiterläuft. Einen Chat-Schlüssel ergänzt es nicht: Fehlt er in der `.env`, siehe
+[Geheimnisse in der .env](installing.md#an-install-started-by-hand-before-release-042).
+
+Sie können das Versiegeln jederzeit selbst starten; es beendet, was ein abgebrochener Lauf übrig ließ:
 
 ```bash
 faden secrets seal

@@ -82,8 +82,9 @@ BOOTSTRAP_TOKEN_KEY = "FADEN_BACKEND_BOOTSTRAP_TOKEN"  # noqa: S105 - the variab
 
 #: What the compose file has no fallback for (``${NAME:?...}``): compose stops on any of them missing, for
 #: every command, whichever services it starts. It fell back to development values published with the
-#: source code; ``faden deploy`` writes them all, ``faden upgrade`` adds what an older ``.env`` lacks
-#: (:func:`fill_required_env`), and ``faden dev up`` gives a development ``.env`` the development ones.
+#: source code; ``faden deploy`` writes them all, ``faden upgrade`` adds the passwords and tokens an older
+#: ``.env`` lacks (:func:`fill_required_env`; not a key that seals stored data, :func:`lost_data_keys`), and
+#: ``faden dev up`` gives a development ``.env`` the development ones.
 REQUIRED_KEYS: tuple[str, ...] = (
     "POSTGRES_PASSWORD",
     "REDIS_AUTH",
@@ -101,8 +102,8 @@ REQUIRED_KEYS: tuple[str, ...] = (
     "FADEN_BACKEND_CREDENTIAL_PEPPER",
     # Every module's tokens and keys (registry.MODULES): required whether the module is switched on or not.
     *_MODULE_SECRET_KEYS,
-    # Chats are sealed with it; an install from before it reached the gateway (2 October 2026) gets one here, and
-    # `faden secrets seal` seals what was written in plain text (features/admin-guardrails.md, phase 3).
+    # Chats are sealed with it. An install from before it reached the gateway (2 October 2026) sets one by
+    # hand, and `faden secrets seal` seals what was written in plain text (features/admin-guardrails.md, phase 3).
     "FADEN_GATEWAY_ENCRYPTION_KEY",
 )
 
@@ -128,7 +129,8 @@ PUBLISHED_DATA_KEYS: dict[str, str] = {
 #: (which they refuse otherwise), for an install that stored its data under it.
 ALLOW_PUBLISHED_KEYS = "FADEN_ALLOW_PUBLISHED_KEYS"
 
-#: Seals the chats. No value of it was ever published, so the permission above says nothing about it.
+#: Seals the chats. The CLI never writes the published development value for it, so it is not in
+#: :data:`PUBLISHED_DATA_KEYS`: a missing one stops the command, whatever the permission above says.
 CHAT_KEY = "FADEN_GATEWAY_ENCRYPTION_KEY"
 #: Not needed while MCP is off: it stored nothing.
 MCP_KEY = "FADEN_MCP_ENCRYPTION_KEY"

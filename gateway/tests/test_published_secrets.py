@@ -49,10 +49,13 @@ def test_published_tokens_are_refused_for_the_modules_in_use() -> None:
 
 
 def test_without_a_chat_key_the_gateway_does_not_start() -> None:
-    """Chats would be stored readable; faden upgrade writes a key, an install started by hand sets one."""
+    """Chats would be stored readable. A lost key comes back from a backup: a new one would not open the chats."""
     with pytest.raises(SystemExit) as stopped:
         refuse_published_secrets(_settings(encryption_key=""))
-    assert "FADEN_GATEWAY_ENCRYPTION_KEY is empty" in str(stopped.value)
+    said = str(stopped.value)
+    assert "FADEN_GATEWAY_ENCRYPTION_KEY is empty" in said
+    assert said.index("from a backup") < said.index("a long random value")
+    assert "faden upgrade" not in said  # it adds no key that seals stored data
 
 
 def test_the_published_chat_key_is_refused_unless_kept_on_purpose() -> None:
