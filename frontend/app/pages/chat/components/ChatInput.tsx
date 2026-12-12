@@ -87,6 +87,13 @@ interface Props {
 const CREATE_COMMAND = /^\/skills?(?:\s+([\s\S]*))?$/i;
 const PICKER_SIZE = 8;
 
+/** What is *typed* in the box, with *added* after it on a line of its own; as it is when *added* stands there already. */
+function withAdded(typed: string, added: string): string {
+  if (!typed.trim()) return added;
+  if (!added || typed === added || typed.endsWith(`\n${added}`)) return typed;
+  return `${typed.trimEnd()}\n\n${added}`;
+}
+
 export default function ChatInput({
   onSend,
   onStop,
@@ -110,9 +117,7 @@ export default function ChatInput({
   const [text, setText] = useState("");
   useEffect(() => {
     if (!draft) return;
-    setText((typed) =>
-      !typed.trim() ? draft.text : typed.endsWith(draft.text) ? typed : `${typed.trimEnd()}\n\n${draft.text}`,
-    );
+    setText((typed) => withAdded(typed, draft.text));
     // Ready to be changed and sent: the caret at its end.
     setTimeout(() => {
       const el = inputRef.current;

@@ -104,6 +104,23 @@ describe("ChatWindow: use a message again", () => {
     expect(box.value).toBe("Briefly, please.\n\nAnd of db?");
   });
 
+  it("adds a short text to words that only end with the same letters", () => {
+    hook.messages = [message("u1", "user", "ok")];
+    const box = renderChat();
+    fireEvent.change(box, { target: { value: "look" } });
+    fireEvent.click(buttons()[0]);
+    expect(box.value).toBe("look\n\nok");
+    fireEvent.click(buttons()[0]);
+    expect(box.value).toBe("look\n\nok");
+  });
+
+  it("adds the same text once to an empty box", () => {
+    const box = renderChat();
+    fireEvent.click(buttons()[1]);
+    fireEvent.click(buttons()[1]);
+    expect(box.value).toBe("And of db?");
+  });
+
   it("is not there for a refused message or one without text", () => {
     hook.messages = [
       message("u1", "user", "", { status: "blocked_input", notice: "Not allowed here." }),
