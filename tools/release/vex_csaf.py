@@ -19,9 +19,19 @@ Output, in ``--out-dir``:
 * ``<tracking id>.csaf.json``: one CSAF 2.0 document (profile ``csaf_vex``) for
   every statement whose status is ``affected``.
 
-The fail rule: a finding with CVSS >= 7.0 (or an OSV severity of HIGH or
-CRITICAL) whose statement is missing or ``under_investigation`` makes the exit
-status 1. With ``--dry-run`` it is reported only and the status stays 0.
+The fail rule is :func:`stops_release`. The exit status is 1 for a finding
+
+* that a statement calls ``fixed`` although the scan still finds it;
+* with CVSS >= 7.0, an OSV severity of HIGH or CRITICAL, or no severity at all,
+  when a version with a fix exists or OSV does not say. Only ``not_affected``
+  with a reason passes.
+
+A flaw without a fix passes, with or without a statement, and the summary names
+it. With ``--dry-run`` everything is reported only and the status stays 0.
+
+A statement that names a version covers that version only. One that names none
+covers every version, which is accepted for ``not_affected`` alone; the summary
+gives the date of each statement.
 
 Python 3.12, standard library only, no network.
 """
@@ -38,6 +48,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 SEVERITY_THRESHOLD = 7.0
 HIGH_LABELS = {"HIGH", "CRITICAL"}
@@ -72,7 +83,14 @@ class Finding:
     # The versions with a fix, and the Linux system's own rating (Debian's "unimportant").
     fixed_in: list[str] = field(default_factory=list)
     rating: str = ""
+    # False when OSV does not say which versions are affected: then nobody knows whether a fix exists.
+    fix_known: bool = True
+    ecosystem: str = ""
     statement: dict[str, Any] | None = field(default=None)
+    # The statement names no version, so it covers this one too.
+    any_version: bool = False
+    # Why the repository's newest statement about it is not accepted.
+    refused: str = ""
 
     @property
     def high(self) -> bool:
@@ -81,7 +99,7 @@ class Finding:
 
     @property
     def rated(self) -> bool:
-        """True when OSV gives a CVSS score or a severity; without one the fail rule cannot apply."""
+        """True when OSV gives a CVSS score or a severity."""
         return self.score is not None or self.label not in ("", "UNKNOWN")
 
     @property
@@ -137,20 +155,29 @@ def _split(ids: set[str], vulns: list[dict[str, Any]]) -> list[tuple[set[str], l
     return flaws
 
 
-def _fixes(vulns: list[dict[str, Any]], package: dict[str, Any]) -> tuple[list[str], str]:
-    """The versions with a fix, and the system's own rating, for this package."""
+def _fixes(vulns: list[dict[str, Any]], package: dict[str, Any]) -> tuple[list[str], str, bool]:
+    """The versions with a fix, the system's own rating, and whether OSV says which versions are affected.
+
+    When no record names the package as the scan does, what they say of every package counts: a fix that
+    is not seen would let a flaw pass.
+    """
+    entries = [a for v in vulns for a in v.get("affected") or []]
+    own = (package.get("name"), package.get("ecosystem"))
+    named = [a for a in entries if tuple((a.get("package") or {}).get(k) for k in ("name", "ecosystem")) == own]
     fixed: set[str] = set()
     ratings: set[str] = set()
-    for vuln in vulns:
-        for affected in vuln.get("affected") or []:
-            named = affected.get("package") or {}
-            if (named.get("name"), named.get("ecosystem")) != (package.get("name"), package.get("ecosystem")):
-                continue
-            ratings.add(str((affected.get("ecosystem_specific") or {}).get("urgency") or ""))
-            for span in affected.get("ranges") or []:
-                if span.get("type") != "GIT":
-                    fixed |= {str(e["fixed"]) for e in span.get("events") or [] if e.get("fixed")}
-    return sorted(fixed), ", ".join(sorted(ratings - {"", "not yet assigned"}))
+    known = False
+    for affected in named or entries:
+        ratings.add(str((affected.get("ecosystem_specific") or {}).get("urgency") or ""))
+        for span in affected.get("ranges") or []:
+            known = True
+            for event in span.get("events") or []:
+                if event.get("fixed"):
+                    git = span.get("type") == "GIT"
+                    fixed.add(f"commit {str(event['fixed'])[:12]}" if git else str(event["fixed"]))
+                elif event.get("last_affected"):
+                    fixed.add(f"after {event['last_affected']}")
+    return sorted(fixed), ", ".join(sorted(ratings - {"", "not yet assigned"})), known
 
 
 def parse_osv(data: dict[str, Any]) -> list[Finding]:
@@ -185,13 +212,13 @@ def parse_osv(data: dict[str, Any]) -> list[Finding]:
                 purl = _purl(package)
                 members = [vulns[i] for i in group.get("ids") or [] if i in vulns]
                 for names, records in _split(ids, members):
-                    fixed_in, rating = _fixes(records, package)
+                    fixed_in, rating, fix_known = _fixes(records, package)
                     finding = Finding(
                         ids=names, primary=_primary(names), package=str(package.get("name", "")),
                         version=str(package.get("version", "")), purl=purl, score=score,
                         label=label, summary=summary,
                         sbom_purls=[str(p).split("?")[0] for p in package.get("sbom_purls") or []],
-                        fixed_in=fixed_in, rating=rating,
+                        fixed_in=fixed_in, rating=rating, fix_known=fix_known, ecosystem=str(package.get("ecosystem", "")),
                     )
                     key = (purl or finding.package, finding.primary)
                     if key in found:
@@ -213,6 +240,7 @@ def _merge(into: Finding, other: Finding) -> None:
     into.summary = into.summary or other.summary
     into.fixed_in = sorted({*into.fixed_in, *other.fixed_in})
     into.rating = into.rating or other.rating
+    into.fix_known = into.fix_known or other.fix_known
 
 
 def load_statements(path: Path | None) -> list[dict[str, Any]]:
@@ -224,6 +252,8 @@ def load_statements(path: Path | None) -> list[dict[str, Any]]:
     for stmt in statements:
         if stmt.get("status") not in STATUSES:
             raise ValueError(f"statement for {stmt.get('vulnerability')} has an unknown status {stmt.get('status')!r}")
+        if not stmt.get("timestamp") and document.get("timestamp"):
+            stmt["timestamp"] = document["timestamp"]  # OpenVEX: the document's date counts
     return list(statements)
 
 
@@ -234,35 +264,92 @@ def _stmt_ids(stmt: dict[str, Any]) -> set[str]:
     return ids
 
 
-def _versionless(purl: str) -> str:
-    return purl.split("@", 1)[0]
+def _purl_parts(purl: str) -> tuple[str, str, str]:
+    """A package URL's name, its version and its repository_url, decoded; "" for what it lacks."""
+    path, _, qualifiers = purl.partition("?")
+    name, at, version = path.rpartition("@")
+    if not at or "/" in version:  # no version; the @ of an npm scope stands before a slash
+        name, version = path, ""
+    repository = next((q.partition("=")[2] for q in qualifiers.split("&") if q.startswith("repository_url=")), "")
+    return unquote(name), unquote(version), unquote(repository)
 
 
-def _stmt_covers_product(stmt: dict[str, Any], finding: Finding, subject_purl: str) -> bool:
+def _names(candidate: str, purl: str, *, parent: bool = False) -> str:
+    """How *candidate* names *purl*: "exact" with its version, "any" without one, "" when it does not.
+
+    With *parent*, ``pkg:generic/<product>`` names every file of that product too.
+    """
+    if not candidate or not purl:
+        return ""
+    name, version, repository = _purl_parts(candidate)
+    own_name, own_version, own_repository = _purl_parts(purl)
+    if name != own_name and not (parent and not version and own_name.startswith(f"{name}/")):
+        return ""
+    if repository and own_repository and repository != own_repository:
+        return ""
+    if not version:
+        return "any"
+    return "exact" if version == own_version else ""
+
+
+def _best(levels: list[str]) -> str:
+    return "exact" if "exact" in levels else "any" if "any" in levels else ""
+
+
+def _covers(stmt: dict[str, Any], finding: Finding, subject_purl: str) -> str:
+    """Whether a statement is about this finding: "exact", "any" (it names no version) or ""."""
     products = stmt.get("products") or []
     if not products:
-        return True
-    named = {finding.purl, *finding.sbom_purls}
-    wanted = {*named, *map(_versionless, named), subject_purl} - {""}
+        return "any"
+    packages = [finding.purl, *finding.sbom_purls]
+    levels = []
     for product in products:
-        candidates = [product.get("@id", "")] + list((product.get("identifiers") or {}).values())
-        for sub in product.get("subcomponents") or []:
-            candidates.append(sub.get("@id", ""))
-        for cand in candidates:
-            if cand in wanted or _versionless(str(cand)) in wanted:
-                return True
-    return False
+        names = [str(product.get("@id", "")), *map(str, (product.get("identifiers") or {}).values())]
+        subject = _best([_names(n, subject_purl, parent=True) for n in names])
+        parts = [str(sub.get("@id", "")) for sub in product.get("subcomponents") or []]
+        if parts:  # a package inside one deliverable: what it says need not be true for another
+            levels.append(_best([_names(p, own) for p in parts for own in packages]) if subject else "")
+        else:
+            levels += [subject, *(_names(n, own) for n in names for own in packages)]
+    return _best(levels)
+
+
+def _refusal(stmt: dict[str, Any], level: str) -> str:
+    """Why a statement about a finding is not accepted; "" when it is."""
+    status = stmt["status"]
+    if status == "fixed":
+        return "the statement says fixed, but the scan still finds it"
+    if status == "affected" and level != "exact":
+        return "the statement says affected without naming this version"
+    if status == "not_affected" and not (stmt.get("justification") or stmt.get("impact_statement")):
+        return "the statement says not_affected without a reason"
+    return ""
 
 
 def match(findings: list[Finding], statements: list[dict[str, Any]], subject_purl: str) -> None:
-    """Attach the newest covering repository statement to each finding."""
+    """Attach the newest repository statement about each finding, or say why it is not accepted.
+
+    An older statement does not step in for a newest one that is refused.
+    """
     for finding in findings:
-        covering = [
-            s for s in statements
-            if _stmt_ids(s) & finding.ids and _stmt_covers_product(s, finding, subject_purl)
-        ]
-        if covering:
-            finding.statement = max(covering, key=lambda s: str(s.get("timestamp", "")))
+        about = [(_covers(s, finding, subject_purl), s) for s in statements if _stmt_ids(s) & finding.ids]
+        about = [(level, s) for level, s in about if level]
+        if not about:
+            continue
+        level, stmt = max(about, key=lambda a: (str(a[1].get("timestamp", "")), a[0] == "exact"))
+        finding.refused = _refusal(stmt, level)
+        if not finding.refused:
+            finding.statement = stmt
+            finding.any_version = level == "any"
+
+
+def open_note(finding: Finding) -> str:
+    """What the release's document says of a flaw that we have not assessed."""
+    own = "Our own assessment is open."
+    system, _, release = finding.ecosystem.partition(":")
+    if system == "Debian" and release and finding.rating == "unimportant" and not finding.fixed_in:
+        return f"Debian rates this flaw as unimportant and has no fix for Debian {release}. {own}"
+    return own
 
 
 def build_openvex(
@@ -285,7 +372,7 @@ def build_openvex(
             if f.statement and f.statement.get(key):
                 stmt[key] = f.statement[key]
         if f.status == "under_investigation":
-            stmt["status_notes"] = "Reported by OSV for this release; not yet assessed."
+            stmt["status_notes"] = str((f.statement or {}).get("status_notes") or open_note(f))
         statements.append(stmt)
     body = json.dumps(statements, sort_keys=True).encode()
     doc_id = f"{id_base.rstrip('/')}/{product}/{version}/{hashlib.sha256(body).hexdigest()[:16]}"
@@ -350,9 +437,24 @@ def build_csaf(
     }
 
 
+def stops_release(finding: Finding) -> str:
+    """Why this finding stops a release; "" when it does not. The whole fail rule is here.
+
+    ``fixed_in`` holds the fix of every line of a package. A fix for another line than ours counts too:
+    ``not_affected`` with a reason is then the way to say that it does not help.
+    """
+    if "says fixed" in finding.refused:
+        return finding.refused
+    if finding.status == "not_affected" or (finding.rated and not finding.high):
+        return ""
+    if finding.fixed_in:
+        return f"a fix exists: {', '.join(finding.fixed_in)}"
+    return "" if finding.fix_known else "OSV does not say which versions are affected, so a fix may exist"
+
+
 def evaluate(findings: list[Finding]) -> list[Finding]:
-    """High findings that no statement other than under_investigation covers."""
-    return [f for f in findings if f.high and not f.addressed]
+    """The findings that stop a release."""
+    return [f for f in findings if stops_release(f)]
 
 
 def summary_markdown(label: str, findings: list[Finding], blocking: list[Finding], dry_run: bool) -> str:
@@ -362,25 +464,39 @@ def summary_markdown(label: str, findings: list[Finding], blocking: list[Finding
         lines += ["No findings.", ""]
         return "\n".join(lines)
     lines += ["| Finding | Package | Severity | Fixed in | VEX status |", "| --- | --- | --- | --- | --- |"]
+    stopping = {id(f) for f in blocking}
     for f in findings:
         sev = f"{f.score}" if f.score is not None else (f.label or "unknown")
         mark = (" (high)" if f.high else "") + (f", rated {f.rating} by the system" if f.rating else "")
         fix = ", ".join(f.fixed_in) or "-"
-        lines.append(f"| {f.primary} | {f.package} {f.version} | {sev}{mark} | {fix} | {f.status} |")
+        lines.append(f"| {f.primary} | {f.package} {f.version} | {sev}{mark} | {fix} | {f.status}{_statement_note(f)} |")
     lines.append("")
-    unrated = [f for f in findings if not f.rated and not f.addressed]
-    if unrated:
-        lines += [
-            f"Without a severity at OSV and without a statement: {len(unrated)}. The fail rule cannot judge them: "
-            + ", ".join(f"{f.primary} ({f.package})" for f in unrated), "",
-        ]
+    passing = [f for f in findings if not f.fixed_in and id(f) not in stopping]
+    for what, group in (
+        ("High, without a fix", [f for f in passing if f.high]),
+        ("Without a severity and without a fix", [f for f in passing if not f.rated and not f.high]),
+    ):
+        if group:
+            lines += [f"{what}: {len(group)}. They do not stop the release:", ""]
+            lines += [f"- {f.primary} ({f.package} {f.version}): {f.status}" for f in group] + [""]
     if blocking:
         verb = "reported only (dry run)" if dry_run else "FAIL"
-        lines.append(f"High findings without a statement: {len(blocking)}, {verb}: " + ", ".join(f.primary for f in blocking))
+        lines += [f"Findings that stop the release: {len(blocking)}, {verb}:", ""]
+        lines += [f"- {f.primary} ({f.package} {f.version}): {stops_release(f)}" for f in blocking]
     else:
-        lines.append("Every high finding has a statement.")
+        lines.append("No finding stops the release.")
     lines.append("")
     return "\n".join(lines)
+
+
+def _statement_note(finding: Finding) -> str:
+    """The date of the statement behind a status, or why one is not accepted."""
+    if finding.refused:
+        return f" ({finding.refused})"
+    if not finding.statement:
+        return ""
+    day = str(finding.statement.get("timestamp") or "")[:10] or "no date"
+    return f" (statement of {day}{', names no version' if finding.any_version else ''})"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -397,7 +513,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--id-base", default="", help="URL prefix for the OpenVEX @id; default author-url/vex")
     p.add_argument("--stem", default="", help="file name stem for the outputs; default <product>-<version>")
     p.add_argument("--label", default="")
-    p.add_argument("--dry-run", action="store_true", help="report high findings without failing")
+    p.add_argument("--dry-run", action="store_true", help="report what would stop the release, without failing")
     p.add_argument("--summary-file", default=os.environ.get("GITHUB_STEP_SUMMARY", ""))
     return p
 

@@ -21,9 +21,11 @@
 #              repository's OpenVEX file and writes an OpenVEX document for the
 #              release (findings without a statement are under_investigation)
 #              and a CSAF 2.0 csaf_vex document for each `affected` statement.
-#              Unless dry_run, a finding with CVSS >= 7.0 (or OSV severity HIGH
-#              or CRITICAL) without a statement other than under_investigation
-#              fails the run.
+#              Unless dry_run, two kinds of finding fail the run: one that a
+#              statement calls `fixed` although the scan still finds it, and one
+#              with CVSS >= 7.0 (or OSV severity HIGH or CRITICAL, or none at
+#              all) for which a fix exists. Only `not_affected` with a reason
+#              passes then. A flaw without a fix passes and is named.
 #   Scorecard  OpenSSF Scorecard of the calling repository (never published).
 #   Signatures, provenance, upload (only when dry_run is false): see "Signing".
 #

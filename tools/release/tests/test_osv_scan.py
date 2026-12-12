@@ -217,14 +217,16 @@ def test_the_copy_needs_the_name_the_scanner_reads(tmp_path: Path) -> None:
         ("pkg:deb/debian/openssl", "CVE-2025-15467", "3.0.18-1~deb12u2"),
         ("pkg:deb/ubuntu/openssl", "CVE-2025-15467", "3.0.13-0ubuntu3.7"),
         ("pkg:apk/alpine/openssl", "CVE-2025-15467", "3.5.5-r0"),
-        ("pkg:apk/wolfi/openssl-4.0", "CVE-2026-107493", None),
+        ("pkg:apk/wolfi/openssl-4.0", "CVE-2026-107493", "4.0.4-r0"),
         ("pkg:deb/debian/pam", "CVE-2025-6020", "1.5.2-6+deb12u3"),
+        ("pkg:deb/debian/pam", "CVE-2026-137898", None),
     ],
 )
 def test_a_known_flaw_is_found_per_system(package: str, cve: str, fixed: str | None) -> None:
     found = findings()[(package, cve)]
-    assert found.high and found in vc.evaluate(list(findings().values()))
-    assert fixed is None or fixed in found.fixed_in
+    assert found.high and found.fix_known
+    assert found.fixed_in == ([] if fixed is None else [fixed])
+    assert bool(vc.stops_release(found)) == (fixed is not None)  # a flaw without a fix does not stop
 
 
 def test_the_advisory_without_a_score_does_not_hide_the_score() -> None:
@@ -235,19 +237,21 @@ def test_the_advisory_without_a_score_does_not_hide_the_score() -> None:
 def test_a_statement_for_the_cve_covers_the_systems_own_id() -> None:
     for name in ("CVE-2025-6020", "DEBIAN-CVE-2025-6020"):
         found = findings([{"vulnerability": {"name": name}, "status": "affected",
-                           "products": [{"@id": "pkg:deb/debian/pam"}]}])
+                           "products": [{"@id": "pkg:deb/debian/pam@1.5.2-6%2Bdeb12u1"}]}])
         assert found[("pkg:deb/debian/pam", "CVE-2025-6020")].status == "affected"
 
 
 def test_a_statement_for_the_installed_package_covers_its_source() -> None:
+    part = {"@id": "pkg:deb/debian/libpam0g@1.5.2-6+deb12u1?arch=amd64"}  # a plus sign may stand as it is
     found = findings([{"vulnerability": {"name": "CVE-2025-6020"}, "status": "affected",
-                       "products": [{"@id": SUBJECT + "x", "subcomponents": [{"@id": "pkg:deb/debian/libpam0g"}]}]}])
+                       "products": [{"@id": "pkg:oci/example", "subcomponents": [part]}]}])
     assert found[("pkg:deb/debian/pam", "CVE-2025-6020")].status == "affected"
 
 
 def test_a_statement_for_one_cve_of_an_advisory_does_not_cover_the_others() -> None:
     found = findings([{"vulnerability": {"name": "CVE-2025-15467", "aliases": ["UBUNTU-CVE-2025-15467"]},
-                       "status": "not_affected", "products": [{"@id": "pkg:deb/ubuntu/openssl"}]}])
+                       "status": "not_affected", "justification": "component_not_present",
+                       "products": [{"@id": "pkg:deb/ubuntu/openssl"}]}])
     assert found[("pkg:deb/ubuntu/openssl", "CVE-2025-15467")].addressed
     assert not found[("pkg:deb/ubuntu/openssl", "CVE-2025-68160")].addressed
     assert not found[("pkg:deb/debian/openssl", "CVE-2025-15467")].addressed
@@ -267,4 +271,16 @@ def test_the_summary_shows_the_fix_and_the_systems_rating() -> None:
     text = vc.summary_markdown("example", items, vc.evaluate(items), dry_run=True)
     assert "| CVE-2026-137898 | pam 1.5.2-6+deb12u1 | 7.3 (high), rated unimportant by the system | - |" in text
     assert "| CVE-2025-6020 | pam 1.5.2-6+deb12u1 | 7.8 (high) | " in text
-    assert "Without a severity at OSV and without a statement:" in text
+    assert "- CVE-2026-137898 (pam 1.5.2-6+deb12u1): under_investigation\n" in text.split("High, without a fix: ")[1]
+    assert "- CVE-2025-6020 (pam 1.5.2-6+deb12u1): a fix exists: 1.5.2-6+deb12u3" in text.split("reported only")[1]
+
+
+def test_the_note_of_an_open_flaw_takes_debians_rating_from_the_scan() -> None:
+    doc = vc.build_openvex(list(findings().values()), product="p", version="1", subject_purl=SUBJECT, author="T",
+                           id_base="https://example.invalid/vex", now=vc.datetime.now(vc.UTC))
+    notes = {(s["vulnerability"]["name"], s["products"][0]["subcomponents"][0]["@id"].split("/")[1]): s["status_notes"]
+             for s in doc["statements"]}
+    own = "Our own assessment is open."
+    assert notes[("CVE-2026-137898", "debian")] == f"Debian rates this flaw as unimportant and has no fix for Debian 12. {own}"
+    assert notes[("CVE-2025-6020", "debian")] == own  # it has a fix
+    assert notes[("CVE-2026-107493", "wolfi")] == own  # not Debian
