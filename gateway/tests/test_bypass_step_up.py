@@ -68,7 +68,7 @@ def test_a_fresh_proof_for_this_caller_says_how_and_when_they_signed_in() -> Non
     (_proof(age_s=6 * 60), "stale"),
     (_proof(age_s=301), "stale"),
     (_proof(age_s=6 * 60, exp=int(time.time()) + 60), "stale"),
-    (_proof(age_s=-120), "stale"),
+    (_proof(age_s=-3600), "stale"),  # made when this file loads: still in the future at the end of a slow run
     (_proof(usr="someone-else"), "mismatch"),
     (_proof(did="device-8"), "mismatch"),
     (_proof(agt=OTHER_AGENT_ID), "mismatch"),
