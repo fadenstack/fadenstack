@@ -338,8 +338,11 @@ class Settings(BaseSettings):
     # although they are internal: an install whose pictures live on an internal
     # server. The gateway fetches those too.
     media_url_allowed_hosts: str = ""
+    # How many different media URLs one request may name, counted before the
+    # first is looked up. Never fewer than media_max_pictures below.
+    media_url_max_count: int = Field(default=20, ge=1)
     # The most the media URLs of one request may bring in, all together, in
-    # bytes; counted as they download.
+    # bytes; counted as they download, and once for each place a URL is named.
     media_url_max_bytes: int = 20 * 1024 * 1024
     # How long fetching one media URL may take, redirects included.
     media_url_timeout_sec: float = 20.0

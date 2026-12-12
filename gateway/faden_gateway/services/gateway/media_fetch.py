@@ -9,6 +9,8 @@ gateway fetches a URL a client sent:
 
 * each http(s) media URL of the client's messages is checked
   (:mod:`media_urls`) and fetched here, before the request goes any further;
+* a request may name only so many of them (:func:`max_urls`), counted before
+  the first is looked up: what it makes the gateway send to others is bounded;
 * the connection goes only to an address the check allows: the host is
   resolved again when connecting, every address checked, the connection made
   to that address (TLS still verifies the host name), and the address the
@@ -26,8 +28,9 @@ gateway fetches a URL a client sent:
 
 A refusal is a 400 in OpenAI's shape, the part as ``param``:
 ``media_url_not_allowed``, ``media_url_too_large``, ``media_url_unreachable``,
-``media_url_unsupported_type``. With ``media_url_check`` off, nothing is
-fetched and the URLs go on as they are, as they used to.
+``media_url_unsupported_type``, ``too_many_media_urls``. With
+``media_url_check`` off, nothing is fetched and the URLs go on as they are, as
+they used to.
 
 Hosts in ``media_url_allowed_hosts`` are fetched here too (the point is that
 nothing downstream fetches); only their internal addresses are allowed.
@@ -219,6 +222,20 @@ def _too_large(where: str) -> GatewayError:
     )
 
 
+def max_urls() -> int:
+    """How many different media URLs one request may name: at least as many as it may carry pictures."""
+    return max(settings.media_url_max_count, settings.media_max_pictures)
+
+
+def _too_many(where: str) -> GatewayError:
+    return media_urls.refused(
+        where,
+        f"{where}: this request names more than {max_urls()} files by URL, the most the gateway fetches for one "
+        "request (FADEN_GATEWAY_MEDIA_URL_MAX_COUNT). Send fewer.",
+        code="too_many_media_urls",
+    )
+
+
 def _media_type(declared: str | None, url: str) -> str:
     """The response's media type; for one that says nothing (octet-stream), what its name's extension says."""
     kind = (declared or "").split(";", 1)[0].strip().lower()
@@ -351,7 +368,9 @@ async def _fetch_all(wanted: dict[MediaKey, str]) -> dict[MediaKey, str]:
 
 
 async def _fetched(wanted: dict[MediaKey, str]) -> dict[MediaKey, str]:
-    """Every URL of *wanted* checked first -- one refused, none is fetched -- then fetched."""
+    """Every URL of *wanted* counted, then checked -- one refused, none is fetched -- then fetched."""
+    if len(wanted) > max_urls():
+        raise _too_many(list(wanted.values())[max_urls()])
     spec = settings.media_url_allowed_hosts
     for (url, _kind), where in wanted.items():
         await media_urls.check_url(where, url, allowed_hosts=spec)

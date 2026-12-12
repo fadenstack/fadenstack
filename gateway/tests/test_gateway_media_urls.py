@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_gateway.db.models.gateway import ChatAttachment, ChatMessage, ExtractionStatus, ProviderType
 from faden_gateway.services.gateway import media_fetch, media_urls, upstream_tls
 from faden_gateway.services.gateway.errors import GatewayError
-from faden_gateway.settings import settings
+from faden_gateway.settings import Settings, settings
 from tests.pictures import data_url, jpeg, png
 from tests.test_agent_routes import URL as AGENT_URL
 from tests.test_agent_routes import _chat as _agent_chat
@@ -537,6 +537,73 @@ async def test_the_size_cap_holds_for_the_whole_request_as_it_streams(
     with pytest.raises(GatewayError) as both:
         await media_fetch.fetch_messages(messages)
     assert both.value.code == "media_url_too_large", "600 + 600 is more than the request's 1000"
+
+
+def _files(count: int, *, times: int = 1) -> list[dict[str, Any]]:
+    """A message that names *count* different files by URL, each *times* over."""
+    urls = [f"https://cdn.example.net/{n}.pdf" for n in range(count)]
+    parts = [{"type": "file", "file": {"file_id": url}} for _ in range(times) for url in urls]
+    return [{"role": "user", "content": parts}]
+
+
+@pytest.fixture
+def looked_up(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The host names that were resolved."""
+    names: list[str] = []
+    resolve = media_urls.resolve
+
+    async def counting(host: str) -> list[str]:
+        names.append(host)
+        return await resolve(host)
+
+    monkeypatch.setattr(media_urls, "resolve", counting)
+    return names
+
+
+@pytest.mark.anyio
+async def test_a_request_names_only_so_many_urls(
+    web: _Web, looked_up: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert Settings.model_fields["media_url_max_count"].default == 20
+    for n in range(40):
+        web.add(f"https://cdn.example.net/{n}.pdf", b"%PDF", content_type="application/pdf")
+    assert len(await media_fetch.fetch_messages(_files(20, times=3))) == 20, "each counts once"
+
+    web.requests.clear()
+    looked_up.clear()
+    with pytest.raises(GatewayError) as refused:
+        await media_fetch.fetch_messages(_files(21))
+    assert (refused.value.status_code, refused.value.code) == (400, "too_many_media_urls")
+    assert (refused.value.param or "").startswith("messages[0].content[20]")
+    assert "FADEN_GATEWAY_MEDIA_URL_MAX_COUNT" in refused.value.message
+    assert looked_up == [] and web.requests == [], "counted before the first is looked up"
+
+    monkeypatch.setattr(settings, "media_max_pictures", 30)
+    assert len(await media_fetch.fetch_messages(_files(30))) == 30, "as many as pictures, where those are more"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+@pytest.mark.parametrize("content", [
+    _files(21)[0]["content"],
+    [{"type": "image_url", "image_url": {"url": DATA_URL}, "uuid": [f"https://cdn.example.net/{n}" for n in range(21)]}],
+], ids=["files", "in-one-part"])
+async def test_too_many_urls_are_refused_before_one_is_looked_up(
+    content: list[dict[str, Any]], stream: bool, web: _Web, looked_up: list[str],
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "stream": stream, "messages": [{"role": "user", "content": content}],
+    })
+
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "too_many_media_urls"), r.text
+    assert sent == [] and web.requests == []
+    assert "cdn.example.net" not in looked_up
 
 
 @pytest.mark.anyio
