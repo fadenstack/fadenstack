@@ -83,6 +83,33 @@ def test_a_failed_dump_fails_the_backup_and_leaves_no_backup(
     assert not result.backup_dir.exists() and _names(ctx) == [], "nothing incomplete is left"
 
 
+@pytest.mark.parametrize(("said", "reason"), [
+    (b"psql: FATAL:  sorry, too many clients already\nmore\n", "psql: FATAL:  sorry, too many clients already"),
+    (b"", "exit code 2"),
+])
+def test_a_server_that_does_not_list_its_databases_fails_the_backup(
+    said: bytes, reason: str, ctx: ComposeContext, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The dumps would work: a fixed list was taken then, and a database it does not name was left out."""
+
+    def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
+        if "psql" in cmd:
+            return subprocess.CompletedProcess(cmd, 2, b"", said)
+        return subprocess.CompletedProcess(cmd, 0, b"DUMP", b"")
+
+    before = _earlier(ctx, 3)
+    monkeypatch.setattr(backup.subprocess, "run", run)
+
+    result = backup.create_backup(
+        ctx, output_dir=Path(str(ctx.project_dir)) / "backups", retain=3, kind="nightly",
+    )
+
+    assert not result.ok
+    assert result.errors[0] == f"The databases could not be listed: {reason}"
+    assert "no backup was made" in result.errors[1]
+    assert _names(ctx) == before
+
+
 def test_a_disk_without_room_is_said_the_same_way(
     ctx: ComposeContext, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -42,6 +42,7 @@ backup is deleted:
 | You see | What to do |
 |---|---|
 | **`pg_dump failed for <database>: ...`**, then **`Not every database could be dumped, so no backup was made.`** | The first line gives the reason, for example a full disk. Fix it and run the backup again. The backups from before are still there. |
+| **`The databases could not be listed: ...`**, then the same second line | Postgres did not answer when it was asked which databases it has. Check `faden status` and run the backup again. |
 
 | Option | What it does |
 |---|---|

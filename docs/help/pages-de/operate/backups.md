@@ -44,6 +44,7 @@ nichts zurück, und keine ältere Sicherung wird gelöscht:
 | Sie sehen | Was Sie tun |
 |---|---|
 | **`pg_dump failed for <database>: ...`**, danach **`Not every database could be dumped, so no backup was made.`** | Die erste Zeile nennt den Grund, z. B. eine volle Festplatte. Beheben Sie ihn und starten Sie die Sicherung erneut. Die früheren Sicherungen sind noch da. |
+| **`The databases could not be listed: ...`**, danach dieselbe zweite Zeile | Postgres hat nicht geantwortet, als es nach seinen Datenbanken gefragt wurde. Prüfen Sie `faden status` und starten Sie die Sicherung erneut. |
 
 | Option | Was sie tut |
 |---|---|
