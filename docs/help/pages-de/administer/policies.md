@@ -251,6 +251,7 @@ angibt). **Wirkt nach außen** kennzeichnet ein Tool, das über die Organisation
 erlauben, nicht immer, denn was das Tool bekommt, verlässt die Organisation. **Automatisch** führt es aus, wie seine
 Klasse sagt. Ein Tool, das niemand einstuft, ist nicht eingestuft. Die eigenen Tools eines Agenten bekommen ihre Klasse aus seinen **Host-Tools**;
 bei einem Agenten, dessen Version keine nennt, ist jedes Tool nicht eingestuft.
+Bis eine Änderung an einer Klasse wirkt, können bis zu 30 Sekunden vergehen.
 
 Benutzer wählen pro Chat einen Tool-Modus, und die Klasse entscheidet, was läuft:
 

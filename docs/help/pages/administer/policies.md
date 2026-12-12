@@ -228,6 +228,7 @@ marks a tool that reaches outside the organisation: below **Auto** a call to it 
 can allow it for that chat only, not always, since what it is given leaves the organisation. **Auto** runs it as its
 class says. A tool nobody classifies is unclassified. An agent's own
 tools take their class from its **Host tools**; an agent whose version lists none has every tool unclassified.
+A change to a class can take up to 30 seconds to apply.
 
 People pick a tool mode per chat, and the class decides what runs:
 
