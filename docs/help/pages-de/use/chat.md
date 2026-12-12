@@ -12,7 +12,7 @@ Sprechen Sie mit den Modellen Ihrer Organisation: einen Chat beginnen, ein Model
 2. Wählen Sie in der Auswahl **Modell** ein Modell.
 3. Geben Sie Ihre Nachricht ein und drücken Sie die Eingabetaste. Umschalt+Eingabetaste beginnt eine neue Zeile.
 
-Die Antwort erscheint, während sie geschrieben wird. Um eine Datei hinzuzufügen, wählen Sie vor dem Senden die Büroklammer. Ein Bild, das Sie anhängen, sehen Sie in der gesendeten Nachricht.
+Die Antwort erscheint, während sie geschrieben wird. Um eine Datei hinzuzufügen, wählen Sie vor dem Senden die Büroklammer, ziehen Sie die Datei auf den Chat oder fügen Sie sie in das Nachrichtenfeld ein. Ein Bild, das Sie anhängen, sehen Sie in der gesendeten Nachricht.
 
 ??? info "Mehr zum Beginnen eines Chats"
     Ein Modell ist bereits ausgewählt: das erste der Liste oder das, das Sie zuletzt gewählt haben. Ein neuer Chat wird nach dem Anfang Ihrer ersten Nachricht benannt. Das Modell liest eine angehängte Datei zusammen mit Ihrer Frage und kann sie für den Rest des Chats nutzen. Welche Dateien Sie hinzufügen können und welche Grenzen gelten, steht unter [Wissen](knowledge.md).

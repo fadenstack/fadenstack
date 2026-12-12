@@ -12,7 +12,7 @@ Talk to your organisation's models: start a chat, pick a model, and find your ch
 2. Pick a model in the **Model** picker.
 3. Type your message and press Enter. Shift+Enter starts a new line.
 
-The reply appears as it is written. To add a file, select the paper clip before you send. A picture you attach shows in the message you sent.
+The reply appears as it is written. To add a file, select the paper clip before you send, drag the file onto the chat, or paste it into the message box. A picture you attach shows in the message you sent.
 
 ??? info "More about starting a chat"
     A model is already picked: the first in the list, or the one you picked last. A new chat is named after the start of your first message. The model reads an attached file along with your question, and can use it for the rest of the chat. What files you can add, and the limits, are on [Knowledge](knowledge.md).

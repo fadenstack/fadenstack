@@ -4,6 +4,7 @@
   "send": "Envoyer",
   "stop": "Arrêter",
   "attach_file": "Joindre un fichier",
+  "drop_to_attach": "Déposez pour joindre",
   "input_placeholder": "Saisissez un message…",
   "new_chat": "Nouvelle conversation",
   "new_project": "Nouveau projet",

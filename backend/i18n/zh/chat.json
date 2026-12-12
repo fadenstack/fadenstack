@@ -4,6 +4,7 @@
   "send": "发送",
   "stop": "停止",
   "attach_file": "附加文件",
+  "drop_to_attach": "松开即可添加附件",
   "input_placeholder": "输入消息…",
   "new_chat": "新建聊天",
   "new_project": "新建项目",

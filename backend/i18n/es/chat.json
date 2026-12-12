@@ -4,6 +4,7 @@
   "send": "Enviar",
   "stop": "Detener",
   "attach_file": "Adjuntar archivo",
+  "drop_to_attach": "Suelte para adjuntar",
   "input_placeholder": "Escribe un mensaje…",
   "new_chat": "Nuevo chat",
   "new_project": "Nuevo proyecto",

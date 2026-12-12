@@ -18,6 +18,8 @@ Ein Modell weiß, was es im Training gelernt hat, nicht aber, was in den Dokumen
 2. Wählen Sie eine oder mehrere Dateien aus. Jede erscheint als Chip über dem Feld; das × entfernt sie.
 3. Geben Sie Ihre Frage ein und senden Sie sie.
 
+Sie können Dateien auch aus einem Ordner auf den Chat ziehen, oder einen Screenshot oder kopierte Dateien in das Nachrichtenfeld einfügen. Auch sie erscheinen als Chips, und es gelten dieselben Dateitypen und Grenzen. Einen ganzen Ordner nimmt der Chat nicht an. Fügen Sie Zellen oder eine Passage aus einem Dokument ein, kommt der Text in das Feld, ohne ein Bild davon. Solange eine Antwort geschrieben wird, können Sie keine Dateien anhängen.
+
 Das Modell erhält den Text der Datei zusammen mit Ihrer Frage. Die Datei bleibt beim Chat: Sie können in späteren Nachrichten weiter dazu fragen, ohne sie erneut anzuhängen. Eine Datei unter **Dateien** eines Projekts geht mit jeder Nachricht in jedem Chat des Projekts mit.
 
 ??? info "Welche Dateien Sie anhängen können, und die Grenzen"

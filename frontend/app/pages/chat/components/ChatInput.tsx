@@ -15,6 +15,7 @@
 import {
   type KeyboardEvent,
   type ChangeEvent,
+  type ClipboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -57,6 +58,7 @@ import { MobileNavButton } from "~/components/MobileNavButton";
 import { CHAT_NAV_ID, useChatShell } from "../ChatShellContext";
 import { useChatSkills } from "../hooks/useChatSkills";
 import { useChatThinking } from "../hooks/useChatThinking";
+import { pastedFiles, useFileDrop } from "../hooks/useFileDrop";
 import { effectiveLevel, hasThinkingChoice, offeredLevels, reasoningEffort } from "../thinking";
 import ModelSelector from "./ModelSelector";
 import ThinkingPill from "./ThinkingPill";
@@ -135,6 +137,17 @@ export default function ChatInput({
     [mention, skills.usable],
   );
   const pickerOpen = Boolean(mention) && matches.length > 0;
+  // Chosen with the paper clip, dropped or pasted: one list, one way to the server.
+  const addFiles = useCallback((added: File[]) => setFiles((prev) => [...prev, ...added]), []);
+  const canAttach = !disabled && !streaming;
+  const dropFiles = useCallback(
+    (dropped: File[]) => {
+      addFiles(dropped);
+      inputRef.current?.focus();
+    },
+    [addFiles],
+  );
+  const filesOver = useFileDrop(dropFiles, canAttach);
   const bySlug = useMemo(
     () => new Map(skills.usable.map((s) => [s.slug, s])),
     [skills.usable],
@@ -224,12 +237,16 @@ export default function ChatInput({
   };
 
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files;
-    if (selected) {
-      setFiles((prev) => [...prev, ...Array.from(selected)]);
-    }
+    if (e.target.files) addFiles(Array.from(e.target.files));
     // Reset so same file can be selected again
     e.target.value = "";
+  };
+
+  const handlePaste = (e: ClipboardEvent) => {
+    const pasted = canAttach ? pastedFiles(e.clipboardData) : [];
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    addFiles(pasted);
   };
 
   const removeFile = (index: number) => {
@@ -269,7 +286,7 @@ export default function ChatInput({
         <IconButton
           size={buttonSize}
           onClick={() => fileInputRef.current?.click()}
-          disabled={disabled || streaming}
+          disabled={!canAttach}
         >
           <AttachFileIcon fontSize="small" />
         </IconButton>
@@ -304,6 +321,7 @@ export default function ChatInput({
         handleChange(e.target.value, (e.target as HTMLTextAreaElement).selectionStart)
       }
       onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
       onFocus={() => setFocused(true)}
       onBlur={() => {
         setFocused(false);
@@ -459,6 +477,8 @@ export default function ChatInput({
         ref={barRef}
         sx={{
           ...barSx,
+          position: "relative",
+          ...(filesOver && { borderColor: "primary.main" }),
           display: "flex",
           flexDirection: "column",
           gap: 0.5,
@@ -467,6 +487,28 @@ export default function ChatInput({
           pb: isPhone ? 0.5 : 0.75,
         }}
       >
+        {filesOver && (
+          <Box
+            sx={{
+              position: "absolute",
+              inset: 0,
+              zIndex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 1,
+              borderRadius: "inherit",
+              bgcolor: "background.paper",
+              color: "primary.main",
+              pointerEvents: "none",
+            }}
+          >
+            <AttachFileIcon fontSize="small" />
+            <Typography variant="body2">
+              {t("drop_to_attach", { ns: "chat", defaultValue: "Drop to attach" })}
+            </Typography>
+          </Box>
+        )}
         {textField}
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
           {toolsButton}
