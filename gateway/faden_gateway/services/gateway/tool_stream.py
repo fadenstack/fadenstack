@@ -10,10 +10,33 @@ on to the client.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
 DONE = "[DONE]"
+#: The start of an id the gateway gives a call that came without one, or with one another call of its round
+#: already has.
+GATEWAY_ID_PREFIX = "call_faden_"
+
+
+def assign_ids(calls: list[dict[str, Any]]) -> set[str]:
+    """Give a call without an id, or with an id an earlier call of the round has, an id of the gateway's own.
+
+    Verdicts, approvals and results are keyed by the call's id. A model that sends none (or the same twice)
+    left two calls under one key: one verdict for both, and approving one ran the other. The ids are changed
+    in place, so the model, the client and every record see the same id afterwards. The ids assigned.
+    """
+    seen: set[str] = set()
+    assigned: set[str] = set()
+    for call in calls:
+        call_id = call.get("id")
+        if not isinstance(call_id, str) or not call_id or call_id in seen:
+            call_id = f"{GATEWAY_ID_PREFIX}{uuid.uuid4().hex[:24]}"
+            call["id"] = call_id
+            assigned.add(call_id)
+        seen.add(call_id)
+    return assigned
 
 
 async def sse_events(stream: AsyncIterator[bytes]) -> AsyncIterator[dict[str, Any] | str]:
@@ -79,6 +102,10 @@ class ToolCalls:
 
     def calls(self) -> list[dict[str, Any]]:
         return [self._calls[i] for i in sorted(self._calls)]
+
+    def assign_ids(self) -> set[str]:
+        """:func:`assign_ids` on the round's calls, once they are whole."""
+        return assign_ids(self.calls())
 
     def as_deltas(self) -> list[dict[str, Any]]:
         """The calls as one delta, for a client that runs them itself."""

@@ -94,7 +94,7 @@ from faden_gateway.services.gateway.skills_client import ResolvedSkill, SkillsCl
 from faden_gateway.services.gateway.stream import StreamStats, wrap_sse_stream
 from faden_gateway.services.gateway.stream_buffer import StreamBuffer
 from faden_gateway.services.gateway.tool_names import ToolNames
-from faden_gateway.services.gateway.tool_stream import DONE, ToolCalls, sse, sse_events
+from faden_gateway.services.gateway.tool_stream import DONE, ToolCalls, assign_ids, sse, sse_events
 from faden_gateway.services.gateway.usage import (
     NO_USAGE,
     Usage,
@@ -1238,6 +1238,27 @@ def _floor(req: _Prepared, name: str, verdict: gov.Verdict) -> bool:
     return req.agent is not None and name in req.agent.agent.always_asked
 
 
+def _told_by_place(calls: Sequence[Mapping[str, Any]], call: Mapping[str, Any]) -> bool:
+    """Whether only its place in the round tells *call*: it has no id, or another call of *calls* has it too.
+
+    So it can be in a stream passed on as the model sent it; anywhere else the gateway gave such a call an id
+    (``tool_stream.assign_ids``).
+    """
+    call_id = call.get("id") or ""
+    return not call_id or sum(1 for c in calls if c.get("id") == call_id) > 1
+
+
+def _call_index(req: _Prepared, calls: Sequence[Mapping[str, Any]], call: Mapping[str, Any]) -> int | None:
+    """``toolCallIndex``: *call*'s place in its round, when the model gave it no id of its own; else ``None``.
+
+    A call the gateway gave an id, and one only its place tells (:func:`_told_by_place`), both of two calls
+    with one id: two such calls never share a verdict.
+    """
+    if not _told_by_place(calls, call) and call.get("id") not in req.assigned_call_ids:
+        return None
+    return next((i for i, c in enumerate(calls) if c is call), None)
+
+
 def _same_objection(answered: gov.Verdict, now: gov.Verdict) -> bool:
     """Whether the objection the user answered still stands: the same check objects, in the same way.
 
@@ -1427,6 +1448,8 @@ class _Prepared:
     #: Every tool the client sent, also those a rule or the mode then left out: a call of any of them is
     #: screened as it is handed to the client.
     client_offered: frozenset[str] = frozenset()
+    #: The call ids the gateway gave calls that came without one, or with a repeated one (``assign_ids``).
+    assigned_call_ids: set[str] = field(default_factory=set)
     #: The names the model gets for the MCP tools, and the names it calls them by (tool_names.py).
     tool_names: ToolNames = field(default_factory=ToolNames)
     #: Whether the system tools were offered (current_time, get_available_tools).
@@ -1755,6 +1778,7 @@ class GatewayService:
                 # Calls of the client's own tools: what it must hear about them, beside the answer.
                 choices = (result.payload or {}).get("choices") or [{}]
                 handed = (choices[0].get("message") or {}).get("tool_calls") or []
+                req.assigned_call_ids |= assign_ids(handed)  # in place: the client gets the same ids
                 req.faden_whole.extend(
                     await self._client_call_events(req, handed, auth=auth, request_id=request_id),
                 )
@@ -2940,7 +2964,7 @@ class GatewayService:
                 yield faden_events.sse_event(gov.approval_event(
                     approval_id, call, name, verdict.decision.message, timeout,
                     tool_class=tool_class, rule=rule, open_world=self._open_world_of(req, name),
-                    arguments=arguments, arguments_sha256=digest,
+                    arguments=arguments, arguments_sha256=digest, index=_call_index(req, calls, call),
                 ))
                 while await pending.answer(within=keepalive) is None and not pending.expired:
                     yield gov.KEEPALIVE
@@ -3006,7 +3030,9 @@ class GatewayService:
         allowed -- and ``toolClass`` is the class the gateway holds, which the
         SDK never takes looser than its own: with no contract it is unknown,
         so the SDK asks. Refusals and admins' rules and policies are recorded.
-        A call a grant covers is ``faden.grant_used``: counted here, the client runs it without asking.
+        A call a grant covers is ``faden.grant_used``: counted here, the client runs it without asking. That
+        event names the call by its id alone, so a call only its place tells is asked about instead: the
+        client would take the one grant for every call with that id.
         """
         if not req.faden_events or not req.checks:
             return []
@@ -3025,10 +3051,11 @@ class GatewayService:
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
                 continue
-            grant_id = await self._covered(req, auth, call, name, verdict, side="client")
-            if grant_id is not None:
-                events.append(grants.used_event(call, name, grant_id))
-                continue
+            if not _told_by_place(calls, call):
+                grant_id = await self._covered(req, auth, call, name, verdict, side="client")
+                if grant_id is not None:
+                    events.append(grants.used_event(call, name, grant_id))
+                    continue
             rule = _floor(req, name, verdict)
             decision_id = None
             if verdict.blocked or verdict.check != ToolModeCheck.name:
@@ -3036,11 +3063,12 @@ class GatewayService:
                     self.dao.session.bind, ctx, verdict, text=None,
                 )
             message = verdict.decision.message
+            index = _call_index(req, calls, call)
             events.append(
-                gov.tool_denied_event(call, name, message, decision_id) if verdict.blocked
+                gov.tool_denied_event(call, name, message, decision_id, index=index) if verdict.blocked
                 else gov.client_approval_event(
                     call, name, message, decision_id, tool_class=self._class_of(req, name), rule=rule,
-                    open_world=self._open_world_of(req, name),
+                    open_world=self._open_world_of(req, name), index=index,
                 ),
             )
         return events
@@ -3080,7 +3108,7 @@ class GatewayService:
 
     async def _refused(
         self, req: _Prepared, call: dict[str, Any], name: str, verdict: gov.Verdict, answer: bool | None,
-        *, changed: bool = False, auth: AuthContext, request_id: str,
+        *, changed: bool = False, auth: AuthContext, request_id: str, index: int | None = None,
     ) -> str:
         """Record a refused call and tell the client; what the model is told.
 
@@ -3098,7 +3126,7 @@ class GatewayService:
         decision_id = None
         if verdict.blocked or answer is None or changed:
             decision_id, _ = await gov.record_on_own_session(self.dao.session.bind, ctx, verdict, text=None)
-        event = gov.tool_denied_event(call, name, message, decision_id)
+        event = gov.tool_denied_event(call, name, message, decision_id, index=index)
         if req.faden_events:
             req.faden_pending.append(event)
         return gov.denied_result(name, message, unchecked=verdict.decision.category == gov.UNAVAILABLE)
@@ -4313,6 +4341,9 @@ class GatewayService:
             message = choices[0].get("message") if choices else None
             if not message or not message.get("tool_calls"):
                 break
+            # Each call its own id before anything is keyed by it (tool_stream.assign_ids); changed in place,
+            # so a round handed to the client carries the same ids.
+            req.assigned_call_ids |= assign_ids(message["tool_calls"])
             await self._read_tool_policy(req, auth)
             answers = await self._run_tool_calls(
                 req, message["tool_calls"], iteration=iteration, auth=auth, request_id=request_id,
@@ -4323,7 +4354,11 @@ class GatewayService:
             turn = _assistant_turn(message.get("content"), message["tool_calls"])
             req.tool_exchange.extend([turn, *answers])
             if req.faden_events:
-                starts = [faden_events.tool_start(c, _tool_definition_name(c)) for c in message["tool_calls"]]
+                done = message["tool_calls"]
+                starts = [
+                    faden_events.tool_start(c, _tool_definition_name(c), index=_call_index(req, done, c))
+                    for c in done
+                ]
                 req.faden_whole.extend([*starts, *self._take_faden_events(req, [turn, *answers])])
             payload = {**payload, "messages": [*payload["messages"], turn, *answers]}
             payload = await self._offering_found(req, payload)
@@ -4405,8 +4440,10 @@ class GatewayService:
             said_out = restore_sse(answer(), req.token_mapping)
             async for chunk in answer_variety.strip_sse(said_out) if req.answer_varied else said_out:
                 yield chunk
-            # The round's calls are whole: from here on they carry the gateway's names (tool_names.py).
+            # The round's calls are whole: from here on they carry the gateway's names (tool_names.py), and
+            # each its own id (tool_stream.assign_ids), so no two share a verdict.
             req.tool_names.calls_back(calls.calls())
+            req.assigned_call_ids |= calls.assign_ids()
             if ended["failed"]:
                 yield sse(DONE)
                 return
@@ -4416,7 +4453,9 @@ class GatewayService:
                     _tool_definition_name(c) in req.client_tools for c in calls.calls()
                 ):
                     for call in calls.calls():
-                        start = faden_events.tool_start(call, _tool_definition_name(call))
+                        start = faden_events.tool_start(
+                            call, _tool_definition_name(call), index=_call_index(req, calls.calls(), call),
+                        )
                         yield faden_events.sse_event(start)
                 screened: dict[str, tuple[str, gov.Verdict]] = {}
                 answered: dict[str, bool] = {}
@@ -4583,6 +4622,7 @@ class GatewayService:
             if objection is not None and (objection[1].blocked or answer is not True or moved):
                 content = await self._refused(
                     req, call, name, objection[1], answer, changed=moved, auth=auth, request_id=request_id,
+                    index=_call_index(req, calls, call),
                 )
                 is_error = True
                 row["denied"] = True

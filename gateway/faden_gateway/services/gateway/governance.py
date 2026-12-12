@@ -434,13 +434,19 @@ def governance_event(governance: dict[str, Any]) -> dict[str, Any]:
 
 def tool_denied_event(
     call: Mapping[str, Any], name: str, message: str, decision_id: uuid.UUID | None,
+    *, index: int | None = None,
 ) -> dict[str, Any]:
-    """A refused tool call (or a client tool not offered), as a Faden event."""
+    """A refused tool call (or a client tool not offered), as a Faden event.
+
+    *index* (``toolCallIndex``): the call's place in its round, sent when the model gave the call no id of
+    its own, so a client can tell two such calls apart (``tool_stream.assign_ids``).
+    """
     return {"type": "CUSTOM", "name": "faden.tool_denied", "value": {
         "toolCallId": call.get("id", ""),
         "toolCallName": name,
         "message": message,
         "decisionId": str(decision_id) if decision_id else None,
+        **({"toolCallIndex": index} if index is not None else {}),
     }}
 
 
@@ -451,7 +457,7 @@ APPROVAL_ARGUMENTS_CHARS = 8000
 def approval_event(
     approval_id: str, call: Mapping[str, Any], name: str, message: str, timeout_s: float,
     *, tool_class: str = "unknown", rule: bool = True, open_world: bool = False,
-    arguments: str | None = None, arguments_sha256: str | None = None,
+    arguments: str | None = None, arguments_sha256: str | None = None, index: int | None = None,
 ) -> dict[str, Any]:
     """A gateway tool call waits for the user: answer at ``/v1/approvals/{approvalId}``.
 
@@ -480,12 +486,13 @@ def approval_event(
         "rule": rule,
         **({"openWorld": True} if open_world else {}),
         **shown,
+        **({"toolCallIndex": index} if index is not None else {}),
     }}
 
 
 def client_approval_event(
     call: Mapping[str, Any], name: str, message: str, decision_id: uuid.UUID | None,
-    *, tool_class: str, rule: bool, open_world: bool = False,
+    *, tool_class: str, rule: bool, open_world: bool = False, index: int | None = None,
 ) -> dict[str, Any]:
     """A call of the client's own tool the user must approve first: the client asks; nothing waits here.
 
@@ -500,6 +507,7 @@ def client_approval_event(
         "toolClass": tool_class,
         "rule": rule,
         **({"openWorld": True} if open_world else {}),
+        **({"toolCallIndex": index} if index is not None else {}),
     }}
 
 

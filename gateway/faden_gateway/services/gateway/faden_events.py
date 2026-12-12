@@ -64,13 +64,14 @@ def tool_kind(name: str) -> str:
     return "system"
 
 
-def tool_start(call: dict[str, Any], name: str) -> dict[str, Any]:
-    """A gateway tool is about to run."""
+def tool_start(call: dict[str, Any], name: str, *, index: int | None = None) -> dict[str, Any]:
+    """A gateway tool is about to run; *index* as in ``governance.tool_denied_event``."""
     return {
         "type": "TOOL_CALL_START",
         "toolCallId": call.get("id", ""),
         "toolCallName": name,
         "kind": tool_kind(name),
+        **({"toolCallIndex": index} if index is not None else {}),
     }
 
 
