@@ -18,7 +18,8 @@ gateway fetches a URL a client sent:
 * what comes back must be the part's kind (``image/*`` for a picture,
   ``audio/*``, ``video/*``; any file but a web page for a file part), at most
   ``media_url_max_bytes`` for the whole request, counted as it streams, within
-  ``media_url_timeout_sec``;
+  ``media_url_timeout_sec``. A URL named in several places is fetched once and
+  counts in each: the model gets the file once per place;
 * the model gets a ``data:`` URL in the URL's place (:func:`inline`), on every
   route -- streamed, whole, background turns, retries, the agents' -- because
   they all leave through the same step.
@@ -212,7 +213,8 @@ def _too_large(where: str) -> GatewayError:
     return media_urls.refused(
         where,
         f"{where}: the media this request names by URL is more than {limit / (1 << 20):g} MB in all, the "
-        "most the gateway fetches for one request (FADEN_GATEWAY_MEDIA_URL_MAX_BYTES). Send smaller files.",
+        "most the gateway fetches for one request (FADEN_GATEWAY_MEDIA_URL_MAX_BYTES). Send smaller files, "
+        "and name each one once.",
         code="media_url_too_large",
     )
 
@@ -372,6 +374,22 @@ async def fetch_messages(messages: Any) -> dict[MediaKey, str]:
     return await _fetched(wanted) if wanted else {}
 
 
+def _check_total(messages: Any, fetched: dict[MediaKey, str]) -> None:
+    """A 400 where *messages* name more than one request may bring in, each place a URL is named counted."""
+    sizes = {key: _size(url) for key, url in fetched.items()}
+    left = settings.media_url_max_bytes
+    for where, url, kind in media_urls.sources(messages):
+        left -= sizes.get((url, kind), 0)
+        if left < 0:
+            raise _too_large(where)
+
+
+def _size(data_url: str) -> int:
+    """The bytes of the file in a ``data:`` URL made by :func:`fetch`."""
+    encoded = len(data_url) - data_url.index(",") - 1
+    return encoded // 4 * 3 - data_url.count("=", -2)
+
+
 async def inline(payload: dict[str, Any], fetched: dict[MediaKey, str]) -> dict[str, Any]:
     """*payload* with each media URL in its messages as the ``data:`` URL fetched for it.
 
@@ -385,5 +403,6 @@ async def inline(payload: dict[str, Any], fetched: dict[MediaKey, str]) -> dict[
     missing = {key: where for key, where in media_urls.wanted(messages).items() if key not in fetched}
     if missing:
         fetched = {**fetched, **await _fetched(missing)}
+    _check_total(messages, fetched)
     replaced = media_urls.replace_sources(messages, fetched)
     return payload if replaced is messages else {**payload, "messages": replaced}

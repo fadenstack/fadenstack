@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ipaddress
+import json
 import ssl
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -539,6 +540,32 @@ async def test_the_size_cap_holds_for_the_whole_request_as_it_streams(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("size", [400, 401, 402], ids=lambda n: f"{n}-bytes")
+@pytest.mark.parametrize("kind", ["image", "file"])
+async def test_a_url_named_in_several_places_counts_in_each(
+    size: int, kind: str, web: _Web, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is fetched once, and the model gets the file once per place."""
+    monkeypatch.setattr(settings, "media_url_max_bytes", size * 2)
+    url = "https://cdn.example.net/a"
+    web.add(url, b"x" * size, content_type="image/png" if kind == "image" else "application/pdf")
+    part = {"type": "image_url", "image_url": {"url": url}} if kind == "image" else {
+        "type": "file", "file": {"file_id": url},
+    }
+    twice = {"messages": [{"role": "user", "content": [part, part]}]}
+    fetched = await media_fetch.fetch_messages(twice["messages"])
+    assert len(web.requests) == 1
+    out = await media_fetch.inline(twice, fetched)
+    assert json.dumps(out).count(";base64,") == 2, "exactly the limit"
+
+    again = {"messages": [*twice["messages"], {"role": "user", "content": [part]}]}
+    with pytest.raises(GatewayError) as refused:
+        await media_fetch.inline(again, fetched)
+    assert refused.value.code == "media_url_too_large"
+    assert (refused.value.param or "").startswith("messages[1].content[0]")
+
+
+@pytest.mark.anyio
 async def test_what_comes_back_must_be_the_parts_kind(web: _Web) -> None:
     web.add("https://cdn.example.net/page", b"<html>sign in</html>", content_type="text/html; charset=utf-8")
     refused = await _refused("https://cdn.example.net/page")
@@ -718,6 +745,31 @@ async def test_a_fetched_pictures_size_counts_too(
 
     assert (r.status_code, r.json()["error"]["code"]) == (400, "pictures_too_large"), r.text
     assert sent == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+async def test_a_file_named_too_often_is_refused_on_the_route(
+    stream: bool, web: _Web,
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+    monkeypatch.setattr(settings, "media_url_max_bytes", 5_000)
+    url = "https://cdn.example.net/report.pdf"
+    web.add(url, b"x" * 1_000, content_type="application/pdf")
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "stream": stream,
+        "messages": [{"role": "user", "content": [{"type": "file", "file": {"file_id": url}}] * 6}],
+    })
+
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "media_url_too_large"
+    assert r.json()["error"]["param"].startswith("messages[0].content[5]")
+    assert sent == [] and web.asked() == [url]
 
 
 @pytest.mark.anyio
