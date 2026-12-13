@@ -3789,6 +3789,10 @@
       "title": "Plans de contrôle d'inférence",
       "empty": "Aucun plan de contrôle pour l'instant. Un seul suffit pour commencer : il désigne le pilote qui opère chaque cluster créé sous lui.",
       "driver": "Pilote",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "Activer {{name}}",
       "delete": "Supprimer {{name}}",
       "new": "Nouveau plan de contrôle",

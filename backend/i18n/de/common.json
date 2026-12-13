@@ -3789,6 +3789,10 @@
       "title": "Inferenz-Steuerungsebenen",
       "empty": "Noch keine Steuerungsebene. Eine genügt für den Anfang: Sie legt den Treiber fest, der jeden darunter erstellten Cluster betreibt.",
       "driver": "Treiber",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "{{name}} aktivieren",
       "delete": "{{name}} löschen",
       "new": "Neue Steuerungsebene",

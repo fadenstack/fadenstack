@@ -3789,6 +3789,10 @@
       "title": "推理控制平面",
       "empty": "尚无控制平面。一个就足以开始：它指定运行其下所建每个集群的驱动。",
       "driver": "驱动",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "启用 {{name}}",
       "delete": "删除 {{name}}",
       "new": "新建控制平面",

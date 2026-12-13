@@ -3789,6 +3789,10 @@
       "title": "Planos de control de inferencia",
       "empty": "Aún no hay plano de control. Con uno basta para empezar: indica el controlador que operará cada clúster creado en él.",
       "driver": "Controlador",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "Activar {{name}}",
       "delete": "Eliminar {{name}}",
       "new": "Nuevo plano de control",

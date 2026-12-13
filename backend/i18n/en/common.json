@@ -3787,6 +3787,10 @@
       "title": "Inference control planes",
       "empty": "No control plane yet. One is enough to start: it names the driver that will operate every cluster created under it.",
       "driver": "Driver",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "Enable {{name}}",
       "delete": "Delete {{name}}",
       "new": "New control plane",
