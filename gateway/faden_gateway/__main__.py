@@ -129,10 +129,12 @@ WORKER_HEALTHCHECK_SEC = 30
 def main() -> None:
     """Entrypoint of the application."""
     # LiteLLM fetches its model price list from GitHub when it is imported,
-    # unless told to use the copy it ships. The image sets this too; a gateway
-    # run from a checkout (faden dev up) gets it here, before any worker
-    # imports LiteLLM.
+    # and its list of Anthropic beta headers on the first request to a Claude
+    # model, unless told to use the copies it ships. The image sets both; a
+    # gateway run from a checkout (faden dev up) gets them here, before any
+    # worker imports LiteLLM.
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
     # Outside development, not on a secret published with the source code.
     from faden_gateway.published_secrets import refuse_published_secrets  # noqa: PLC0415
 
