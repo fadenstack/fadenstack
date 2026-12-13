@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 5,
-  "last_updated": "2026-12-12T12:28:55Z",
+  "version": 6,
+  "last_updated": "2026-12-12T20:06:38Z",
   "statements": [
     {
       "vulnerability": {
@@ -510,6 +510,1733 @@
       ],
       "status": "not_affected",
       "impact_statement": "i18next 25.8.13 is in the console image. The advisory needs addResourceBundle called with the deep and overwrite options on attacker-controlled data. The console does not do this at runtime. It loads its translations as its own JSON files, through i18next-http-backend from /api/i18n. The only addResourceBundle call with both options is in a unit test."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2024-3220",
+        "aliases": [
+          "BIT-python-2024-3220",
+          "BIT-python-min-2024-3220",
+          "PSF-2025-2"
+        ]
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw concerns Windows. The image is Linux."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0186"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/memmap2@0.9.10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in the advise_range and flush_range functions of memmap2. uv 0.13.13 uses memmap2 only through blake3, to read a file. blake3 does not call these functions."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0221"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/event-listener@5.4.1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw needs an event with a tag (Event::with_tag) that must stay on one thread. No library in uv 0.13.13 that uses event-listener sets a tag."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0385"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/ctutils@0.4.2"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "uv 0.13.13 has ctutils only for the comparison of two message authentication codes in the library digest. uv makes such codes to sign requests. It compares none."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0391"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd@0.13.3"
+            },
+            {
+              "@id": "pkg:cargo/zstd@0.14.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in the with_context constructors of zstd. uv 0.13.13 and the libraries between uv and zstd do not call them. Each stream gets a context of its own."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0395"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"experimental\" option of zstd-safe. The parameter of this flaw (StableInBuffer) exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0396"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"seekable\" option of zstd-safe. The code of this flaw exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0397"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "The flaw needs a position past the bytes that the buffer already holds. uv 0.13.13 calls the function in one place, through the library compression-codecs. That library passes the number of bytes already written, so the position is never past them."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0398"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"seekable\" option of zstd-safe. The code of this flaw exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0399"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in init_using_cdict and init_using_ddict of zstd-safe. uv 0.13.13 and the libraries between uv and zstd-safe do not call them."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0400"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw needs a one-shot call on a context that also holds an open stream. uv 0.13.13 and the libraries between uv and zstd-safe make no one-shot calls."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0401"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"zdict_builder\" option of zstd-safe. The function of this flaw (train_from_buffer) exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0402"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"experimental\" option of zstd-safe. The function of this flaw (CCtx::try_clone) exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0403"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"legacy\" option of zstd-safe. The flaw is in the reading of the old zstd formats v0.4 to v0.7, which exists only with that option. In a test, this uv refused files with the marks of v0.4, v0.5 and v0.7 as an unknown format."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0404"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"experimental\" option of zstd-safe. The function of this flaw (DCtx::try_clone) exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0405"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"seekable\" option of zstd-safe. The code of this flaw exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0406"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-safe@7.2.4"
+            },
+            {
+              "@id": "pkg:cargo/zstd-safe@8.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"zstdmt\" option of zstd-safe. The flaw needs the worker threads of zstd, which exist only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0410"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zstd-sys@2.1.0%2Bzstd.1.5.7"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The flaw concerns zstd built for WebAssembly. The uv 0.13.13 in this image is built for Linux."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0523",
+        "aliases": [
+          "GHSA-53rm-773f-4q8c"
+        ]
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The package list inside the uv 0.13.13 program names quinn, which is for HTTP/3. uv is built without HTTP/3, so the program does not contain quinn's code."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0524",
+        "aliases": [
+          "GHSA-wppq-2f6r-wfvm"
+        ]
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-proto@0.11.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The package list inside the uv 0.13.13 program names quinn, which is for HTTP/3. uv is built without HTTP/3, so the program does not contain quinn's code."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0538",
+        "aliases": [
+          "CVE-2026-145181",
+          "GHSA-6pp4-4cxf-xf88"
+        ]
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/quinn-udp@0.5.15"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The package list inside the uv 0.13.13 program names quinn, which is for HTTP/3. uv is built without HTTP/3, so the program does not contain quinn's code. The advisory also says that Linux is not affected."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0592",
+        "aliases": [
+          "GHSA-hrj5-67jp-wqp9"
+        ]
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/url@2.5.8"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "The flaw needs a nested \"blob:\" address. uv 0.13.13 calls Url::origin() in one place, for an address that has just answered a request. uv sends requests only to http and https addresses, so a \"blob:\" address does not get there."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0649"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"raw_value\" option of serde_json. The code of this flaw exists only with that option."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0650"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "uv 0.13.13 in this image is built without the \"raw_value\" option of serde_json. The code of this flaw exists only with that option. The limit of 128 levels applies."
+    },
+    {
+      "vulnerability": {
+        "name": "RUSTSEC-2026-0659"
+      },
+      "timestamp": "2026-12-12T20:06:38Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/serde_json@1.0.154"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw needs a map with true and false as its keys, read from JSON. uv 0.13.13 and the libraries in it that use serde_json have no such map."
     }
   ]
 }
