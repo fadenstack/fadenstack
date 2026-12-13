@@ -626,6 +626,7 @@ class MultiNodeFabricPlanner:
             default_bundle_registry,
         )
         from faden_backend.services.inference.driver_key import catalogue_driver  # noqa: PLC0415
+        from faden_backend.services.inference.registry import registry  # noqa: PLC0415
 
         if not nodes:
             return RuntimeReadiness(detail="No member nodes to resolve a runtime for")
@@ -642,9 +643,8 @@ class MultiNodeFabricPlanner:
                 from faden_backend.services.inference.bundles import platform_reported  # noqa: PLC0415
 
                 machine = str((node.capabilities_json or {}).get("machine") or "unknown")
-                what = "Ray runtime bundle" if driver == "ray" else f"{bundle_driver} runtime bundle"
                 results[str(node.id)] = (
-                    f"No certified {what} for this platform ({machine})"
+                    f"No certified {registry.label(driver)} runtime bundle for this platform ({machine})"
                     if platform_reported(node)
                     else "This machine has not reported its platform yet (CPU, OS, GPU); "
                     "it can be placed once its agent has connected and reported"
