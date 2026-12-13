@@ -1,0 +1,32 @@
+{
+  "driver_keys": [
+    "ray",
+    "standalone"
+  ],
+  "entries": [
+    {
+      "count": 1,
+      "file": "app/lib/driverCaps.ts",
+      "kind": "key-compare",
+      "reason": "Maps driver key to DriverUi flags until the console reads capability documents.",
+      "removed_by": "step 8",
+      "where": "line 22"
+    },
+    {
+      "count": 1,
+      "file": "app/pages/admin/clusters/CreateClusterWizard.tsx",
+      "kind": "key-compare",
+      "reason": "Selects a Ray control plane when creating a multi-node cluster (Core's call).",
+      "removed_by": "step 8",
+      "where": "line 166"
+    },
+    {
+      "count": 1,
+      "file": "app/pages/admin/inference/InferenceDeploymentDetailPage.tsx",
+      "kind": "key-compare",
+      "reason": "Branches on standalone driver for machine wording until capability-driven.",
+      "removed_by": "step 8",
+      "where": "line 408"
+    }
+  ]
+}

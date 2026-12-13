@@ -278,3 +278,11 @@ def test_backend_driver_seam() -> None:
     hits = scan_backend()
     errors = check_against_exceptions(hits, entries)
     assert errors == [], "F1 driver-seam violations:\n" + "\n".join(f"  - {e}" for e in errors)
+
+
+def test_console_driver_keys_match_registry() -> None:
+    console_exceptions = (
+        BACKEND_ROOT.parent / "frontend" / "app" / "lib" / "driverSeamExceptions.json"
+    )
+    doc = json.loads(console_exceptions.read_text(encoding="utf-8"))
+    assert sorted(doc["driver_keys"]) == registry.keys()
