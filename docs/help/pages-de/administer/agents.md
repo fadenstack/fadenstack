@@ -228,6 +228,9 @@ Deutsch, Französisch, Spanisch und vereinfachtes Chinesisch mit: Verteilen Sie 
 
 Eine Anmeldung gilt für alle Office-Add-ins auf einem Computer.
 
+Ein Agent aus einer Office-Vorlage bekommt wie der aus der Chrome-Vorlage die Wissenssuche und die Uhrzeit als
+**Server-Tools**; weitere fügen Sie in seiner **Definition** hinzu.
+
 ??? info "Mehr zu trustedCaCertificate"
     `trustedCaCertificate` nennt eine CA-Zertifikatsdatei, der für den Server vertraut werden soll – für eine
     Installation, deren CA nicht an die Computer verteilt ist.

@@ -35,11 +35,13 @@
       },
       {
         "name": "open_page",
-        "risk": "write"
+        "risk": "destructive",
+        "approval": "always"
       },
       {
         "name": "search_web",
-        "risk": "write"
+        "risk": "write",
+        "approval": "always"
       },
       {
         "name": "copy_to_clipboard",
@@ -47,11 +49,13 @@
       },
       {
         "name": "click_element",
-        "risk": "destructive"
+        "risk": "destructive",
+        "approval": "always"
       },
       {
         "name": "navigate_page",
-        "risk": "write"
+        "risk": "write",
+        "approval": "always"
       },
       {
         "name": "go_back",
@@ -59,7 +63,8 @@
       },
       {
         "name": "press_key",
-        "risk": "destructive"
+        "risk": "destructive",
+        "approval": "always"
       },
       {
         "name": "scroll_page",
@@ -71,7 +76,8 @@
       },
       {
         "name": "use_page_tool",
-        "risk": "destructive"
+        "risk": "destructive",
+        "approval": "always"
       }
     ],
     "server_tools": [
@@ -82,6 +88,19 @@
     "local_mcp_mode": "disable",
     "local_mcp_plain_http": "deny",
     "local_skills_mode": "disable",
+    "pii": {
+      "allow_mode_override": false
+    },
+    "approvals": {
+      "default_level": "ask",
+      "max_level": "auto",
+      "standing": null,
+      "max_grant_minutes": null,
+      "grant_classes": [
+        "read",
+        "write"
+      ]
+    },
     "ui": {
       "greeting": "I work with the page you have open, PDFs too. Ask about it, or select a passage and ask.",
       "suggestions": [

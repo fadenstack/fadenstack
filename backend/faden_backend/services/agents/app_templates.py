@@ -1,9 +1,11 @@
 """Agents for Fadenstack's own apps, ready to create: each app's definition as its repository ships it.
 
 ``templates/`` holds copies of the apps' ``contracts/*.json`` (faden-agent-chrome, faden-agent-msoffice):
-the instructions, the host tool contract and the greeting, in the body ``POST /api/agents`` takes. When an app
-brings more than its copy here, the agent's Apps tab shows the difference (``app_review``), so a copy that
-falls behind costs a review, not a broken agent.
+the instructions, the host tool contract with each tool's class and approval, the server tools, the PII
+setting, the approval levels and the greeting, in the body ``POST /api/agents`` takes. When an app brings more
+than its copy here, the agent's Apps tab shows the difference (``app_review``), so a copy that falls behind
+costs a review, not a broken agent. A copy never asks less than its app's released definition
+(``tests/test_app_templates.py``).
 """
 
 from __future__ import annotations

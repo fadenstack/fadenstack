@@ -214,6 +214,9 @@ in English.
 
 One sign-in serves all the Office add-ins on a computer.
 
+An agent made from an Office template gets the knowledge search and the time as its **Server tools**, as the Chrome
+one does; add others in its **Definition**.
+
 ??? info "More about trustedCaCertificate"
     `trustedCaCertificate` names a CA certificate file to trust for the server, for an installation whose CA is
     not deployed to the computers.

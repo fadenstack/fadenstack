@@ -51,12 +51,31 @@
       },
       {
         "name": "delete_message",
-        "risk": "destructive"
+        "risk": "destructive",
+        "approval": "always"
       }
+    ],
+    "server_tools": [
+      "knowledge_search",
+      "knowledge_open",
+      "current_time"
     ],
     "local_mcp_mode": "disable",
     "local_mcp_plain_http": "deny",
     "local_skills_mode": "disable",
+    "pii": {
+      "allow_mode_override": false
+    },
+    "approvals": {
+      "default_level": "ask",
+      "max_level": "auto",
+      "standing": null,
+      "max_grant_minutes": null,
+      "grant_classes": [
+        "read",
+        "write"
+      ]
+    },
     "ui": {
       "greeting": "I work with your mail. Select a message and ask, or tell me what to write. I draft; you send.",
       "suggestions": [

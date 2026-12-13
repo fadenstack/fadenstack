@@ -226,6 +226,33 @@ describe("importing", () => {
     expect(imported.definition.local_mcp_mode).toBe("disable");
   });
 
+  it("keeps what an app's definition holds back: approvals, PII setting, server tools", () => {
+    // As the app templates send it (backend services/agents/templates/).
+    const version = {
+      host_tool_contract: [
+        { name: "open_page", risk: "destructive", approval: "always" },
+        { name: "search_web", risk: "write", approval: "always" },
+        { name: "go_back", risk: "write" },
+      ],
+      server_tools: ["knowledge_search", "knowledge_open", "current_time"],
+      pii: { allow_mode_override: false },
+      approvals: {
+        default_level: "ask",
+        max_level: "auto",
+        standing: null,
+        max_grant_minutes: null,
+        grant_classes: ["read", "write"],
+      },
+    };
+    const { definition } = parseAgentImport(JSON.stringify({ slug: "browser-assistant", name: "Browser", version }));
+    const saved = cleanDefinition(definition);
+    expect(saved.host_tool_contract).toEqual(version.host_tool_contract);
+    expect(saved.server_tools).toEqual(version.server_tools);
+    expect(saved.pii).toEqual({ allow_mode_override: false });
+    expect(saved.approvals).toEqual({ default_level: "ask", max_level: "auto", grant_classes: ["read", "write"] });
+    expect(definitionProblems(saved)).toEqual([]);
+  });
+
   it("takes a contract alone", () => {
     expect(parseAgentImport('[{"name": "read_page"}]').definition.host_tool_contract).toEqual([{ name: "read_page" }]);
   });
