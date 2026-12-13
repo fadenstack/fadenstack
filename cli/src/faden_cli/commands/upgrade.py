@@ -178,6 +178,16 @@ def upgrade_cmd(
         profiles=profiles,
     )
 
+    # A key that seals stored data and is gone from .env stops the upgrade here, before any question, compose
+    # command or change: a made-up one would leave that data closed (env_gen.lost_data_keys).
+    if env_path.exists():
+        from faden_cli.core.env_gen import DataKeysLost, lost_data_keys  # noqa: PLC0415
+
+        lost = lost_data_keys(read_env_file(env_path), profiles=list(cfg.profiles))
+        if lost:
+            error(str(DataKeysLost(env_path, lost)))
+            sys.exit(1)
+
     # ── Dry-run summary ───────────────────────────────────────
     if dry_run:
         console.print("[bold]Dry-run — no changes will be made.[/bold]\n")
@@ -248,9 +258,7 @@ def upgrade_cmd(
 
     # The compose file has no fallback for its passwords, keys and tokens any
     # more, and every compose command stops on one missing -- the checks and
-    # the backup's too. So an older .env gets them first. A missing key that
-    # seals stored data keeps the value this install ran on
-    # (env_gen.fill_required_env).
+    # the backup's too. So an older .env gets them first.
     if env_path.exists():
         from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 

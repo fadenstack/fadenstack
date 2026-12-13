@@ -24,9 +24,10 @@ PUBLISHED_CHAT_KEYS = frozenset({"dev-encryption-key-change-me"})
 
 CHAT_KEY_MISSING = (
     "FADEN_GATEWAY_ENCRYPTION_KEY is empty: chats would be stored readable in the database. "
-    "`faden upgrade` writes one into .env; an install started by hand sets it to a long random value "
-    "(openssl rand -base64 48). Chats written without a key stay readable and are sealed by "
-    "`faden secrets seal`. Keep the key with the backups: chats sealed with it open with no other."
+    "If this install had a chat key, put its line back into .env from a backup (its .env.bak). "
+    "Otherwise set it to a long random value (openssl rand -base64 48). Chats written without a key stay "
+    "readable and are sealed by `faden secrets seal`. Keep the key with the backups: chats sealed with it "
+    "open with no other."
 )
 CHAT_KEY_REFUSED = (
     "FADEN_GATEWAY_ENCRYPTION_KEY is the development default published with Fadenstack's source code: "

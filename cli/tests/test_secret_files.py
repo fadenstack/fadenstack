@@ -124,6 +124,19 @@ def test_the_folder_docker_made_for_a_missing_file_is_cleared(tmp_path: Path) ->
     assert (tmp_path / "secrets" / "FADEN_BACKEND_CREDENTIAL_PEPPER").read_text(encoding="utf-8") == "pepper"
 
 
+def test_a_required_key_whose_line_is_lost_keeps_its_file(tmp_path: Path) -> None:
+    """`faden status` after a bad edit of .env emptied the file: the last copy of the key on the server."""
+    ctx = _install(tmp_path, {**KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS": "old-chat-key"})
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {k: v for k, v in KEYS.items() if k != "FADEN_GATEWAY_ENCRYPTION_KEY"})
+
+    assert ctx.write_secret_files() == ["FADEN_GATEWAY_ENCRYPTION_KEY"], "still said to be missing"
+
+    folder = tmp_path / "secrets"
+    assert (folder / "FADEN_GATEWAY_ENCRYPTION_KEY").read_text(encoding="utf-8") == "chat-key"
+    assert (folder / "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS").read_bytes() == b"", "a finished rotation's old key goes"
+
+
 def test_up_refuses_without_a_required_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ran: list[list[str]] = []
     monkeypatch.setattr(compose, "_run", lambda cmd, **_k: ran.append(cmd))

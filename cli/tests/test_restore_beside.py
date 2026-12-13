@@ -430,7 +430,9 @@ def _full_backup(db: SimpleNamespace, tmp_path: Path) -> Path:
     _gateway_060(db)
     folder = tmp_path / "backup"
     _backup(db, folder, ["faden_backend", "faden_gateway"])
-    (folder / ".env.bak").write_text("VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n", encoding="utf-8")
+    # With the keys that seal stored data, as every release writes them.
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (env_gen.CHAT_KEY, *env_gen.PUBLISHED_DATA_KEYS))
+    (folder / ".env.bak").write_text(f"VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n{keys}", encoding="utf-8")
     (folder / "tls-material" / "tls").mkdir(parents=True)
     (folder / "tls-material" / "tls" / "edge.crt").write_text("backup certificate", encoding="utf-8")
     (folder / "faden_audit.tar.gz").write_text("backup trail", encoding="utf-8")

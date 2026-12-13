@@ -163,13 +163,16 @@ def _restore_cmd(
     if verify_only:
         return
 
+    cfg = load_config()
+    if not db_only and not skip_env and manifest.get("env_snapshot"):
+        _refuse_lost_keys(source / ".env.bak", cfg)
+
     # ── Confirm ───────────────────────────────────────────────
     if not yes:
         console.print()
         warning("This replaces every database the backup holds with the backup's, exactly.")
         click.confirm("Proceed with restore?", default=False, abort=True)
 
-    cfg = load_config()
     ctx = build_context_from_config(cfg)
     install = Path(str(ctx.project_dir)) if ctx.project_dir else Path.cwd()
     stamp = restore_stamp()
@@ -234,6 +237,22 @@ def _restore_cmd(
     if result.tls_restored:
         console.print(f"  Certificate material: {len(result.tls_restored)} file(s); the machines still trust it")
     console.print(f"  Log: {log_path}")
+
+
+def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
+    """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data."""
+    from faden_cli.core.env_gen import lost_data_keys, read_env_file  # noqa: PLC0415
+
+    if not env_backup.is_file():
+        return
+    lost = lost_data_keys(read_env_file(env_backup), profiles=list(cfg.profiles))
+    if lost:
+        error(
+            f"The backup's .env has no value for {', '.join(lost)}.\n"
+            "  Data in the backup is sealed with it and opens with no other value. Nothing was changed.\n"
+            "  If this server's own .env holds the key, restore with --skip-env, which keeps that file."
+        )
+        sys.exit(1)
 
 
 #: The front door, which keeps running (and serving the maintenance page), and the database server, which
@@ -350,7 +369,8 @@ def _swap_in(
 
     if result.env_restored:
         env_path = kept.env_path or Path(str(ctx.env_file))
-        # A .env backed up before a release required it may lack a key the compose file now requires.
+        # A .env backed up before a release required it may lack a key the compose file now requires. One that
+        # seals stored data is there: _refuse_lost_keys looked before anything stopped.
         from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 
         for note in fill_required_env(env_path, profiles=list(cfg.profiles)):

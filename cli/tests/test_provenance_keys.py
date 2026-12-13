@@ -23,6 +23,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID, NameOID
+from env_keys import DATA_KEY_LINES
 from test_secret_rotation import FakeInstall
 
 from faden_cli.commands import deploy
@@ -480,7 +481,7 @@ def older_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (shared / "docker-compose.yaml").write_text("services: {}\n", encoding="utf-8")
     (shared / ".env").write_text(
         "RABBITMQ_ADMIN_USER=admin\nRABBITMQ_ADMIN_PASS=adminpw\nRABBITMQ_BACKEND_PASS=backendpw\n"
-        "RABBITMQ_API_PASS=apipw\n",
+        "RABBITMQ_API_PASS=apipw\n" + DATA_KEY_LINES,
         encoding="utf-8",
     )
     config = tmp_path / "faden.yaml"

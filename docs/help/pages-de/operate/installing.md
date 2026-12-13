@@ -216,9 +216,10 @@ Einstellungen, die Sie ändern, gehören in die `.env`. Die anderen Dateien der 
 ## Geheimnisse in der .env {#secrets-in-env}
 
 `faden deploy` schreibt jedes Passwort, jeden Schlüssel und jedes Token, das die Dienste brauchen, in
-`~/fadenstack/.env`, jeweils zufällig und nur für diese Installation; `faden upgrade` ergänzt die, die ein neues
-Release braucht. Die Compose-Datei hat für keines davon einen Ersatzwert: Fehlt eines, bricht `docker compose` ab
-und nennt es („required variable ... is missing a value“).
+`~/fadenstack/.env`, jeweils zufällig und nur für diese Installation. `faden upgrade` ergänzt fehlende Passwörter
+und Tokens. Fehlt ein Schlüssel, der gespeicherte Daten versiegelt, tragen Sie vorher seinen alten Wert wieder ein.
+Die Compose-Datei hat für keines davon einen Ersatzwert: Fehlt eines, bricht `docker compose` ab und nennt es
+(„required variable ... is missing a value“).
 
 Starten Sie stattdessen von Hand mit `docker compose`, setzen Sie sie selbst, jedes auf einen eigenen langen
 Zufallswert (`openssl rand -base64 48`):
@@ -266,10 +267,13 @@ sie auf den alten Wert.
 | `LANGFUSE_SALT` | `mysalt` |
 | `LANGFUSE_ENCRYPTION_KEY` | 64 Nullen |
 
+Die Chats hatten vor diesem Release keinen Schlüssel. Hatte diese Installation noch nie einen, setzen Sie
+`FADEN_GATEWAY_ENCRYPTION_KEY` auf einen neuen Zufallswert. Hatte sie einen und fehlt die Zeile nun, holen Sie den
+alten Wert aus einer Sicherung zurück: Die gespeicherten Chats lassen sich mit keinem anderen Schlüssel öffnen.
+
 Mit dem alten Hauptschlüssel für Einstellungen oder dem alten MCP-Schlüssel setzen Sie zusätzlich
 `FADEN_ALLOW_PUBLISHED_KEYS=true`. Backend, Gateway und MCP starten dann damit und warnen bei jedem Start; ohne
-diese Einstellung verweigern sie den Start. `faden upgrade` tut das von selbst für eine Installation, deren `.env`
-einer dieser Schlüssel fehlt.
+diese Einstellung verweigern sie den Start. Setzen Sie alle diese Werte, bevor Sie `faden upgrade` ausführen.
 
 Um einen solchen Schlüssel zu ersetzen, führen Sie `faden secrets rotate` aus (siehe [Schlüssel erneuern](rotating-keys.md)):
 Es verschlüsselt, was unter dem alten Schlüssel gespeichert ist, mit einem neuen neu, sodass nichts neu eingegeben
@@ -437,6 +441,6 @@ von einem Detektor auf einen anderen.
 | **`The backend refused to create the administrator`** | Das Backend legt den ersten Administrator nur für den an, der das Bootstrap-Token der Installation mitschickt: `FADEN_BACKEND_BOOTSTRAP_TOKEN` in `~/fadenstack/.env`. `faden deploy` schreibt eines, wenn die `.env` keines hat. Einer Installation, die auf andere Weise gestartet wurde, kann es fehlen, und ein Backend, das vor dem Eintrag gestartet wurde, kennt es noch nicht: Führen Sie `faden up` und danach erneut `faden deploy` aus. |
 | **`Some images failed to pull.`** | Der Server konnte eine Registry nicht erreichen. Prüfen Sie seinen Internetzugang und Proxy und führen Sie dann `faden deploy` erneut aus. |
 | Der Browser lehnt das Zertifikat ab | Die Zertifizierungsstelle des Servers ist auf diesem Computer noch nicht als vertrauenswürdig eingetragen. Importieren Sie `~/fadenstack/tls/ca.crt`, oder verwenden Sie ein Zertifikat Ihres eigenen Ausstellers (siehe [HTTPS und Vertrauen](https.md)). |
-| **`required variable ... is missing a value`** von `docker compose` | Der `.env` fehlt ein Passwort, Schlüssel oder Token, das die Compose-Datei verlangt. `faden upgrade` ergänzt sie; für eine von Hand gestartete Installation siehe [Geheimnisse in der .env](#secrets-in-env). |
+| **`required variable ... is missing a value`** von `docker compose` | Der `.env` fehlt ein Passwort, Schlüssel oder Token, das die Compose-Datei verlangt. `faden upgrade` ergänzt fehlende Passwörter und Tokens. Hält es an, weil ein Schlüssel fehlt, der gespeicherte Daten versiegelt, siehe [Upgrade](upgrading.md#when-it-does-not-work). Für eine von Hand gestartete Installation siehe [Geheimnisse in der .env](#secrets-in-env). |
 | Ein Dienst bricht beim Start ab mit **`... is the development default published with Fadenstack's source code`** | Backend, Gateway, MCP oder der Skills-Dienst hat einen veröffentlichten Entwicklungswert gefunden. Die Meldung sagt, was zu setzen ist; [Geheimnisse in der .env](#secrets-in-env) erklärt die Einzelheiten, auch für eine Installation, die Daten darunter gespeichert hat. |
 | Die Konsole meldet **„Dieser Server verwendet noch den Standard-Hauptschlüssel für Einstellungen“** | Die Installation läuft mit dem veröffentlichten Entwicklungsschlüssel, behalten mit `FADEN_ALLOW_PUBLISHED_KEYS=true`, weil ihre gespeicherten Geheimnisse damit versiegelt sind. Was ein Wechsel bedeutet, steht unter [Geheimnisse in der .env](#an-install-started-by-hand-before-release-042). |

@@ -68,7 +68,9 @@ def test_rewriting_env_keeps_the_database_langfuse_runs_on(tmp_path: Path, datab
 def test_a_missing_password_keeps_the_database_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = tmp_path / ".env"
     url = URL.format("postgres")
-    env.write_text(f"POSTGRES_USER=postgres\nLANGFUSE_DATABASE_URL={url}\n", encoding="utf-8")
+    # Without the keys that seal stored data it stops.
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (env_gen.CHAT_KEY, *env_gen.PUBLISHED_DATA_KEYS))
+    env.write_text(f"{keys}POSTGRES_USER=postgres\nLANGFUSE_DATABASE_URL={url}\n", encoding="utf-8")
     monkeypatch.setattr(env_gen, "REQUIRED_KEYS", ("POSTGRES_PASSWORD",))
     monkeypatch.setattr(env_gen, "_TOKEN_GROUPS", ())
     monkeypatch.setattr(env_gen, "DEPLOY_SETTINGS", {})
