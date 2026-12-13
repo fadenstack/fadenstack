@@ -409,7 +409,7 @@ async def test_deploy_admission(
         assert r.json()["detail"] == DEPLOY_REFUSAL
 
 
-@pytest.mark.parametrize("driver_key", STEP2_DRIVERS)
+@pytest.mark.parametrize("driver_key", ALL_DRIVERS)
 async def test_force_delete(
     driver_key: str, seam_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
