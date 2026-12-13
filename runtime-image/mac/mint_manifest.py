@@ -39,6 +39,7 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
     if not min_os:
         raise SystemExit("RUNTIME-MANIFEST.json names no target.min_os_version")
     macos = f"macOS {min_os.removesuffix('.0')}"
+    capabilities = runtime.get("capabilities") or {}
     checks = [
         {"name": "import vllm, vllm_metal, mlx", "status": "PASS", "detail": "smoke import in the built tree"},
         {"name": "metal available", "status": "PASS" if smoke.get("metal_available") else "FAIL", "detail": "mlx.core.metal.is_available()"},
@@ -49,6 +50,15 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
         },
         {"name": "relocatable", "status": "PASS", "detail": "tree copied to another path imports vllm_metal"},
     ]
+    if "text_watermark" in capabilities:
+        patch = runtime["patches"]["vllm_metal_text_watermark"]
+        ran = str(smoke.get("watermark_kernel", "")).startswith("ran")
+        checks.append({
+            "name": "vllm-metal text watermark patch",
+            "status": "PASS" if ran else "FAIL",
+            "detail": f"official wheel {patch['wheel_sha256'][:12]}, patch {patch['patch_sha256'][:12]}: anchors and "
+                      f"patched files checked by sha256; JIT kernel {smoke.get('watermark_kernel', 'not run')}",
+        })
     return {
         "schema_version": "1.1.0",
         "runtime_id": f"faden-native-vllm-metal-darwin-arm64-vllm{vllm}",
@@ -70,6 +80,8 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
             "engines": engines,
             "patches": runtime.get("patches", {}),
             "pyvenv_home_rewrite": runtime.get("pyvenv_home_rewrite", True),
+            # Only what the build checked (runtime_manifest.py), e.g. text_watermark; absent when none.
+            **({"capabilities": capabilities} if capabilities else {}),
         },
         "unpacked_size_bytes": digests.get("unpacked_size_bytes"),
         "lock_sha256": runtime.get("lock_sha256"),

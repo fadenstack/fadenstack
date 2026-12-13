@@ -15,6 +15,12 @@
 # mac-runtime-deps-<n> prerelease on fadenstack/fadenstack, verified by sha256
 # (fetch_deps.py). No nightly index, git remote or other release is read.
 #
+# vllm-metal is the official wheel. The build patches it after install with vLLM's
+# text watermark (vllm_metal_patch.py, patches/): only onto the exact official files,
+# without fuzz, and the result is checked by sha256. RUNTIME-MANIFEST.json names the
+# wheel and patch sha256 under ``patches`` and, only then, the ``text_watermark``
+# capability.
+#
 # Never pushes. The release workflow pushes the OCI tar it produces.
 #
 # Layout of the image layer (what the agent extracts):
@@ -48,6 +54,7 @@ done
 
 [ "$(uname -s)/$(uname -m)" = "Darwin/arm64" ] || { echo "needs an Apple Silicon Mac" >&2; exit 2; }
 command -v uv >/dev/null || { echo "uv is required" >&2; exit 2; }
+command -v patch >/dev/null || { echo "patch is required" >&2; exit 2; }
 # The smoke test runs the tree on this Mac, so the host must be at least the target.
 HOST_MACOS="$(sw_vers -productVersion)"
 [ "${HOST_MACOS%%.*}" -ge "${MIN_MACOS%%.*}" ] || { echo "macOS $HOST_MACOS is below the runtime's minimum $MIN_MACOS" >&2; exit 2; }
@@ -55,6 +62,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
+rm -f "$OUT/vllm-metal-patch.json"   # a record only ever comes from this build's patch step
 mkdir -p "$RT"
 
 # Keep the build off the user's caches and home: what goes into the image is
@@ -73,6 +81,8 @@ case "$PY" in "$RT/python/"*) ;; *) echo "python resolved outside the stage: $PY
 echo "== mirrored wheels (sha256-pinned)"
 WHEELS="$OUT/wheels"
 "$PY" -I "$HERE/fetch_deps.py" "$WHEELS" ${DEPS:+--from "$DEPS"}
+# Drift check before the long install: the pinned vllm-metal needs its patch set.
+"$PY" -I -B "$HERE/vllm_metal_patch.py" check
 
 echo "== venv"
 uv venv --relocatable --seed --python "$PY" "$RT/venv"
@@ -105,6 +115,9 @@ echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 "$RT/venv/bin/python" -I "$HERE/patch_mlx_lm_rlimit.py" "$SITE"
 
+echo "== patch vllm-metal (text watermark; anchor check, no fuzz, result check)"
+"$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply "$SITE" "$OUT/vllm-metal-patch.json"
+
 echo "== smoke"
 SMOKE="$("$RT/venv/bin/python" -I - <<'PY'
 import json, resource
@@ -113,6 +126,18 @@ import mlx.core as mx, mlx_lm, vllm, vllm_metal  # noqa: E401
 soft1, hard1 = resource.getrlimit(resource.RLIMIT_NOFILE)
 assert hard1 == hard0, f"importing mlx_lm changed the hard limit: {hard0} -> {hard1}"
 assert soft1 >= soft0, f"importing mlx_lm lowered the soft limit: {soft0} -> {soft1}"
+# The modules of the watermark patch import, and its JIT kernel compiles and draws the same
+# token twice for the same keyed context (a made-up key; no real one is ever in the build).
+from vllm_metal.v1 import watermark, watermark_kernel  # noqa: F401
+kernel = "not run: Metal unavailable"
+if mx.metal.is_available():
+    rows = mx.zeros((2,), dtype=mx.int64)
+    draw = lambda: watermark_kernel.gumbel_sample(
+        mx.array([[0.0, 1.0, 2.0, 3.0], [3.0, 2.0, 1.0, 0.0]]), rows, rows, mx.ones((2,)),
+        contexts=mx.array([[1, 2, 3, 4], [5, 6, 7, 8]], dtype=mx.int32), keyed=mx.array([True, True]), watermark_key=1)
+    first, second = draw().tolist(), draw().tolist()
+    assert first == second and all(0 <= t < 4 for t in first), (first, second)
+    kernel = "ran: keyed draws repeat"
 from importlib.metadata import version
 print(json.dumps({
     "python": __import__("platform").python_version(),
@@ -121,6 +146,7 @@ print(json.dumps({
     "torch": version("torch"), "transformers": version("transformers"),
     "rlimit_nofile_before": [soft0, hard0], "rlimit_nofile_after": [soft1, hard1],
     "metal_available": bool(mx.metal.is_available()),
+    "watermark_kernel": kernel,
 }))
 PY
 )"
@@ -135,26 +161,11 @@ echo "== manifest"
 # No __pycache__ from the smoke run, so the layer depends on the lock only. Every Python
 # run after this one is -B, so none comes back (the check before the pack enforces it).
 find "$RT" -name '__pycache__' -type d -prune -exec rm -rf {} +
+echo "$SMOKE" > "$OUT/smoke.json"
 PY_REL="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$PY" "$RT")"
-"$RT/venv/bin/python" -I -B - "$RT/RUNTIME-MANIFEST.json" "$SMOKE" "$OUT/freeze.txt" "$PY_REL" "$MIN_MACOS" <<'PY'
-import hashlib, json, sys
-out, smoke, freeze, py_rel, min_macos = sys.argv[1], json.loads(sys.argv[2]), open(sys.argv[3]).read(), sys.argv[4], sys.argv[5]
-json.dump({
-    "schema_version": "1.0.0",
-    "kind": "python-venv",
-    "target": {"os": "darwin", "cpu": "arm64", "accelerator": "apple", "capabilities": ["metal"], "min_os_version": min_macos},
-    "interpreter": {"implementation": "cpython", "version": smoke["python"], "abi": "cp312",
-                    "path": py_rel},
-    # pyvenv.cfg ``home`` is absolute; the agent rewrites it to <runtime_root>/<dirname(path)> after extracting.
-    "pyvenv_home_rewrite": True,
-    "venv": "venv",
-    "entrypoint": ["venv/bin/python", "-m", "vllm.entrypoints.openai.api_server"],
-    "engines": {k: smoke[k] for k in ("vllm", "vllm_metal", "mlx", "mlx_lm")},
-    "stack": {k: smoke[k] for k in ("python", "torch", "transformers")},
-    "patches": {"mlx_lm_fd_cap_raise_only": True},
-    "lock_sha256": hashlib.sha256(freeze.encode()).hexdigest(),
-}, open(out, "w"), indent=2, sort_keys=True)
-PY
+# The capability (text_watermark) only from the patch step's record, re-checked against the tree.
+"$RT/venv/bin/python" -I -B "$HERE/runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json" "$OUT/smoke.json" "$OUT/freeze.txt" \
+  "$PY_REL" "$MIN_MACOS" --site "$SITE" --vllm-metal-patch "$OUT/vllm-metal-patch.json"
 
 echo "== pack"
 # -B: the packer runs the runtime's own Python, which would otherwise write .pyc files into
@@ -164,7 +175,6 @@ PYC="$(find "$RT" -name '*.pyc' -print -quit)"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 "$RT/venv/bin/python" -I -B "$HERE/oci_pack.py" "$STAGE" "$OUT/mac-runtime.oci.tar" "$REPO:$TAG" "$OUT/digests.json"
 cp "$RT/RUNTIME-MANIFEST.json" "$OUT/RUNTIME-MANIFEST.json"
-echo "$SMOKE" > "$OUT/smoke.json"
 # The backend catalogue entry, from the artifact (commit it to runtime-image/ once pushed).
 "$RT/venv/bin/python" -I -B "$HERE/mint_manifest.py" "$OUT" "$OUT"
 

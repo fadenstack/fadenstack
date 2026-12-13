@@ -1,7 +1,7 @@
 {
   "release_tag": "mac-runtime-deps-2",
   "repository": "fadenstack/fadenstack",
-  "note": "Off-PyPI wheels of the Mac runtime lock, mirrored as release assets. The build fetches only these, by sha256. Regenerate with collect_deps.py --pin; publish with publish_deps.sh.",
+  "note": "Off-PyPI wheels of the Mac runtime lock, mirrored as release assets. The build fetches only these, by sha256. Regenerate with collect_deps.py --pin; publish with publish_deps.sh. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
   "wheels": [
     {
       "name": "torch",

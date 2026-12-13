@@ -1,0 +1,994 @@
+diff --git a/vllm_metal/platform.py b/vllm_metal/platform.py
+index c9735bf..fe91af3 100644
+--- a/vllm_metal/platform.py
++++ b/vllm_metal/platform.py
+@@ -1,4 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: admits vLLM's text watermark (watermark_config)
++# for the gumbel algorithm with the Philox PRF on the MLX backend, and refuses it for other
++# backends, algorithms and PRFs, speculative decoding, speech-to-text and diffusion models.
+ """Metal Platform implementation for vLLM."""
+ 
+ import logging
+@@ -628,8 +631,7 @@ class MetalPlatform(Platform):
+             raise NotImplementedError(
+                 "Metal MLX does not support async_scheduling_depth > 2."
+             )
+-        if vllm_config.watermark_config is not None:
+-            raise NotImplementedError("watermark_config is not supported on Metal.")
++        cls._check_watermark_config(vllm_config, backend)
+ 
+         add = vllm_config.additional_config
+         if isinstance(add, dict) and DSPARK_DRAFT_QUANTIZATION_KEY in add:
+@@ -1110,6 +1112,10 @@ class MetalPlatform(Platform):
+                 )
+ 
+         if serves_stt_model:
++            if vllm_config.watermark_config is not None:
++                raise NotImplementedError(
++                    "Watermarking on Metal does not support speech-to-text models."
++                )
+             if model_config.enable_sleep_mode:
+                 raise NotImplementedError(
+                     "Sleep mode is not supported for speech-to-text models on Metal."
+@@ -1236,6 +1242,31 @@ class MetalPlatform(Platform):
+                 f"method={speculative_config.method!r}."
+             )
+ 
++    @classmethod
++    def _check_watermark_config(cls, vllm_config: "VllmConfig", backend: str) -> None:
++        """The MLX generation runner draws vLLM's ``gumbel`` watermark with the
++        Philox PRF on its native and torch sampling paths. Runners and draft
++        tokens that sample elsewhere would answer unmarked, so they are
++        refused here, before the model is resolved. Speech-to-text and
++        diffusion models are refused where they are detected.
++        """
++        watermark_config = vllm_config.watermark_config
++        if watermark_config is None:
++            return
++        unsupported = None
++        if backend != "mlx":
++            unsupported = f"VLLM_METAL_BACKEND={backend!r}"
++        elif watermark_config.algorithm != "gumbel":
++            unsupported = f"algorithm={watermark_config.algorithm!r}"
++        elif watermark_config.prf != "philox":
++            unsupported = f"prf={watermark_config.prf!r}"
++        elif vllm_config.speculative_config is not None:
++            unsupported = "speculative decoding"
++        if unsupported is not None:
++            raise NotImplementedError(
++                f"Watermarking on Metal does not support {unsupported}."
++            )
++
+     @classmethod
+     def _check_diffusion_config(cls, vllm_config: "VllmConfig") -> None:
+         """Constrain a block-diffusion LM to what ``DiffusionGemmaRuntime`` serves.
+@@ -1282,6 +1313,10 @@ class MetalPlatform(Platform):
+             raise NotImplementedError(
+                 "LoRA is not supported with diffusion models on Metal."
+             )
++        if vllm_config.watermark_config is not None:
++            raise NotImplementedError(
++                "Watermarking on Metal does not support diffusion models."
++            )
+         # The decoder's bidirectional canvas needs the mm_prefix kernel or the
+         # recompute, and neither reads a TurboQuant cache: the first denoising
+         # step would fail the engine step.
+diff --git a/vllm_metal/v1/model_runner.py b/vllm_metal/v1/model_runner.py
+index 79b4058..a4aa91d 100644
+--- a/vllm_metal/v1/model_runner.py
++++ b/vllm_metal/v1/model_runner.py
+@@ -1,4 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: tracks the history windows of watermarked
++# requests and hands their keyed-draw inputs to the samplers, also on the pipelined decode path.
+ """
+ MLX model runner for vLLM's V2 scheduler contract.
+ 
+@@ -139,6 +141,7 @@ from vllm_metal.v1.spec_decode import (
+     SpeculativeDecodeController,
+ )
+ from vllm_metal.v1.structured_output import MetalStructuredOutputApplier
++from vllm_metal.v1.watermark import ContextWindows, Watermark, WatermarkRows
+ 
+ if TYPE_CHECKING:
+     from vllm_metal.attention.runtime.inkling2 import Inkling2Plan
+@@ -189,6 +192,8 @@ class RequestState:
+     # boundary instead of self-tracking it, so a cache hit shared across
+     # requests skips re-ingest for the draft's KV too (#482).
+     num_computed_tokens: int = 0
++    # History windows of a watermarked request, rebuilt on readmission.
++    watermark: ContextWindows | None = None
+ 
+ 
+ @dataclass
+@@ -364,6 +369,9 @@ class _PagedForwardState(NamedTuple):
+     # forward was available (skip-sampling is decoupled from skip-projection
+     # so unsupported models cannot advance seeded RNG on a discarded token).
+     intermediate_only: bool = False
++    # Decode input ids gathered from the pending sample, or ``None`` when the
++    # step was not pipelined behind one.
++    pipeline_input_ids: mx.array | None = None
+ 
+ 
+ class MetalModelRunner:
+@@ -444,6 +452,11 @@ class MetalModelRunner:
+         # vLLM Sampler for token sampling with temperature, top_k, top_p support.
+         # It takes the configured logprobs mode, as vLLM's GPU runner does.
+         self._sampler = Sampler(logprobs_mode=self.model_config.logprobs_mode)
++        self._watermark = (
++            None
++            if vllm_config.watermark_config is None
++            else Watermark(vllm_config.watermark_config)
++        )
+ 
+         self._draft_token_ids: DraftTokenIds | None = None
+         # KV connector driver, built by register_kv_connector_caches.
+@@ -1814,6 +1827,7 @@ class MetalModelRunner:
+             num_decode_tokens=num_decode_tokens,
+             mm_prefill_deltas=mm_prefill_deltas,
+             intermediate_only=intermediate_only,
++            pipeline_input_ids=pipeline_input_ids,
+         )
+ 
+     def _evaluate_pipeline_gate(
+@@ -1894,6 +1908,9 @@ class MetalModelRunner:
+         )
+         return self._decode_pipeline.evaluate_gate(capabilities, step, sampling)
+ 
++    def _watermark_rows(self, states: Sequence[RequestState]) -> WatermarkRows | None:
++        return None if self._watermark is None else self._watermark.rows(states)
++
+     def _next_native_sample_key(self) -> mx.array:
+         """Derive a fresh key without retaining a lazy MLX RNG dependency.
+ 
+@@ -2107,6 +2124,7 @@ class MetalModelRunner:
+                 self._sampler,
+                 vocab_size=vocab_size,
+                 next_native_rng_key=next_native_rng_key,
++                watermark=self._watermark_rows([state for _, state in decode_reqs]),
+             )
+             decode_token_ids = [[token_id] for token_id in decode_result.token_ids]
+             decode_logprobs = decode_result.logprobs
+@@ -2118,6 +2136,9 @@ class MetalModelRunner:
+             self._sampler,
+             vocab_size=vocab_size,
+             next_native_rng_key=next_native_rng_key,
++            watermark=self._watermark_rows(
++                [self._request_states[pr.req_id] for pr in prefill_reqs]
++            ),
+         )
+ 
+         # ---- update decode state ----
+@@ -2838,6 +2859,11 @@ class MetalModelRunner:
+             lora_id=_lora_id_from_request_data(new_req),
+             mrope_position_delta=mrope_position_delta,
+             num_computed_tokens=new_req.num_computed_tokens,
++            watermark=(
++                None
++                if self._watermark is None
++                else self._watermark.track(sampling_params, new_req.prompt_len)
++            ),
+         )
+         # generated_tokens stays zero until prefill completes, including when
+         # replaying committed outputs, so cached chunks keep taking prefill.
+@@ -3365,6 +3391,15 @@ class MetalModelRunner:
+         logits = paged_state.logits
+         assert logits is not None
+         self._draft_token_ids = None
++        watermark = None
++        if self._watermark is not None:
++            # With a pending predecessor, each row's newest token is still on
++            # the device: take it from the gather that fed this step's input.
++            input_ids = paged_state.pipeline_input_ids
++            watermark = self._watermark.rows(
++                [state for _, state in decode_reqs],
++                None if input_ids is None else input_ids[0],
++            )
+ 
+         tokens = SamplingBatch.native_sample_tokens(
+             logits[0, : len(decode_reqs), :],
+@@ -3373,6 +3408,7 @@ class MetalModelRunner:
+                 self._next_native_sample_key if self._native_sampling_enabled else None
+             ),
+             output_lengths=[state.generated_tokens for _, state in decode_reqs],
++            watermark=watermark,
+         )
+         # Submit now: the token buffer is scheduled right after this step's
+         # forward and ahead of the next step's encode, so the deferred
+diff --git a/vllm_metal/v1/sampling/metadata.py b/vllm_metal/v1/sampling/metadata.py
+index 2575906..1cff411 100644
+--- a/vllm_metal/v1/sampling/metadata.py
++++ b/vllm_metal/v1/sampling/metadata.py
+@@ -7,16 +7,23 @@
+ #   * thinking_budget_state_holder is typed as the local ThinkingBudgetState
+ #     protocol; the hook is kept (None today), so a future thinking-budget
+ #     implementation only needs to satisfy the protocol.
++#   * watermark holds the rows the top-k/top-p sampler redraws keyed.
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: SamplingMetadata carries the watermark rows
++# (the line above).
+ 
+ from __future__ import annotations
+ 
+ from dataclasses import dataclass
++from typing import TYPE_CHECKING
+ 
+ import torch
+ 
+ from vllm_metal.v1.logits_processors import LogitsProcessors
+ from vllm_metal.v1.sampling.thinking_budget import ThinkingBudgetState
+ 
++if TYPE_CHECKING:
++    from vllm_metal.v1.watermark import WatermarkRows
++
+ 
+ @dataclass
+ class SamplingMetadata:
+@@ -60,3 +67,4 @@ class SamplingMetadata:
+     # When non-None, use ``holder.has_tracked_requests()`` to see if this batch applies
+     # thinking-token-budget logits (holder may exist with an empty tracking set).
+     thinking_budget_state_holder: ThinkingBudgetState | None = None
++    watermark: WatermarkRows | None = None
+diff --git a/vllm_metal/v1/sampling/ops/topk_topp_sampler.py b/vllm_metal/v1/sampling/ops/topk_topp_sampler.py
+index 6900fab..a9c5004 100644
+--- a/vllm_metal/v1/sampling/ops/topk_topp_sampler.py
++++ b/vllm_metal/v1/sampling/ops/topk_topp_sampler.py
+@@ -7,13 +7,22 @@
+ #   * only the PyTorch-native path, which is what Metal dispatches to (the
+ #     CUDA / CPU / XPU / ROCm backends and the Triton warmup are omitted);
+ #     forward_native is therefore bound directly as forward.
++#   * forward redraws watermarked rows from the filtered logits, as vLLM's
++#     GPUWatermarkSampler does after apply_top_k_top_p.
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: forward redraws watermarked rows with vLLM's
++# keyed draw (the item above).
+ """Top-k / top-p filtering followed by Gumbel-max random sampling."""
+ 
++from typing import TYPE_CHECKING
++
+ import torch
+ import torch.nn as nn
+ from vllm.config.model import LogprobsMode
+ from vllm.v1.sample.ops.topk_topp_sampler import apply_top_k_top_p
+ 
++if TYPE_CHECKING:
++    from vllm_metal.v1.watermark import WatermarkRows
++
+ 
+ class TopKTopPSampler(nn.Module):
+     """Module that performs optional top-k and top-p filtering followed by
+@@ -37,6 +46,7 @@ class TopKTopPSampler(nn.Module):
+         generators: dict[int, torch.Generator],
+         k: torch.Tensor | None,
+         p: torch.Tensor | None,
++        watermark: "WatermarkRows | None" = None,
+     ) -> tuple[torch.Tensor, torch.Tensor | None]:
+         """PyTorch-native implementation of top-k and top-p sampling.
+ 
+@@ -49,10 +59,10 @@ class TopKTopPSampler(nn.Module):
+         elif self.logprobs_mode == "processed_logprobs":
+             logits_to_return = logits.log_softmax(dim=-1, dtype=torch.float32)
+         probs = logits.softmax(dim=-1, dtype=torch.float32)
+-        return (
+-            random_sample(probs, generators, self.use_fp64_gumbel),
+-            logits_to_return,
+-        )
++        sampled = random_sample(probs, generators, self.use_fp64_gumbel)
++        if watermark is not None:
++            sampled = watermark.redraw(logits, sampled)
++        return sampled, logits_to_return
+ 
+ 
+ def empty_exponential_noise_like(
+diff --git a/vllm_metal/v1/sampling/sampler.py b/vllm_metal/v1/sampling/sampler.py
+index f069ead..6acf049 100644
+--- a/vllm_metal/v1/sampling/sampler.py
++++ b/vllm_metal/v1/sampling/sampler.py
+@@ -10,6 +10,9 @@
+ #   * zip() calls carry an explicit strict=False (default semantics) to
+ #     satisfy the repo linter; imports regrouped by the repo formatter.
+ #   * specific-token gathering also accepts tensor indices from mixed batches.
++#   * sample() hands sampling_metadata.watermark to the top-k/top-p sampler.
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: sample() passes the watermark rows to the
++# top-k/top-p sampler (the item above).
+ """A layer that samples the next tokens from the model's outputs."""
+ 
+ from collections.abc import Mapping
+@@ -298,6 +301,7 @@ class Sampler(nn.Module):
+             sampling_metadata.generators,
+             sampling_metadata.top_k,
+             sampling_metadata.top_p,
++            sampling_metadata.watermark,
+         )
+ 
+         if greedy_sampled is None:
+diff --git a/vllm_metal/v1/sampling_batch.py b/vllm_metal/v1/sampling_batch.py
+index 885a2ac..ac88a5a 100644
+--- a/vllm_metal/v1/sampling_batch.py
++++ b/vllm_metal/v1/sampling_batch.py
+@@ -1,4 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
++# Changed by Emagin8 UG (haftungsbeschränkt), 9 and 13 Dec 2026: watermarked rows draw vLLM's keyed
++# watermark (through watermark_kernel since 13 Dec 2026), and a watermarked request that reaches
++# the sampler without watermark inputs is refused.
+ """Sampling batch ownership and token sampling for the Metal runners.
+ 
+ Pure functions: logits in, token IDs out.  No model runner state accessed.
+@@ -7,7 +10,7 @@ Pure functions: logits in, token IDs out.  No model runner state accessed.
+ import hashlib
+ from collections.abc import Callable, Sequence
+ from dataclasses import dataclass
+-from typing import ClassVar, Literal
++from typing import TYPE_CHECKING, ClassVar, Literal
+ 
+ import mlx.core as mx
+ import numpy as np
+@@ -30,10 +33,33 @@ from vllm_metal.v1.sampling.builtin_logits_processors import (
+ )
+ from vllm_metal.v1.sampling.torch_utils import make_tensor_with_pad
+ 
++if TYPE_CHECKING:
++    from vllm_metal.v1.watermark import WatermarkRows
++
+ GREEDY_TEMPERATURE_EPS = 1e-5
+ _EMPTY_LOGITSPROCS = LogitsProcessors()
+ 
+ 
++def is_watermarked(sampling_params: SamplingParams) -> bool:
++    """Whether vLLM's watermark applies: requested and not greedy."""
++    # vLLM raises 0 < T < 0.01 to 0.01, so this matches its T != 0.
++    return (
++        bool(sampling_params.watermarking)
++        and sampling_params.temperature >= GREEDY_TEMPERATURE_EPS
++    )
++
++
++def _require_watermark_rows(
++    sampling_params_list: Sequence[SamplingParams],
++    watermark: "WatermarkRows | None",
++) -> None:
++    if watermark is None and any(map(is_watermarked, sampling_params_list)):
++        raise RuntimeError(
++            "A watermarked request reached the sampler without watermark "
++            "inputs; refusing to sample it unmarked."
++        )
++
++
+ @dataclass(frozen=True)
+ class _SamplingResult:
+     """Sampled token ids plus optional vLLM logprobs rows."""
+@@ -63,8 +89,10 @@ class SamplingBatch:
+         *,
+         vocab_size: int,
+         generators: dict[int, torch.Generator] | None = None,
++        watermark: "WatermarkRows | None" = None,
+     ) -> None:
+         batch_size = len(sampling_params_list)
++        _require_watermark_rows(sampling_params_list, watermark)
+         if len(prompt_token_id_lists) != batch_size:
+             raise ValueError(
+                 "Expected prompt token ids for each request in the batch "
+@@ -83,6 +111,7 @@ class SamplingBatch:
+         self.output_token_id_lists = list(output_token_id_lists)
+         self.vocab_size = vocab_size
+         self.generators = {} if generators is None else generators
++        self.watermark = watermark
+         self.all_greedy = all(
+             sampling_params.temperature < GREEDY_TEMPERATURE_EPS
+             for sampling_params in self.sampling_params_list
+@@ -274,12 +303,13 @@ class SamplingBatch:
+         *,
+         next_native_rng_key: Callable[[], mx.array] | None,
+         output_lengths: Sequence[int],
++        watermark: "WatermarkRows | None" = None,
+     ) -> mx.array:
+         """Build the lazy native token graph from vocabulary-width logits.
+ 
+         ``output_lengths`` holds the tokens already generated per row. Each
+         seeded row draws from :func:`native_sampling_key` instead of the shared
+-        step key.
++        step key. Rows keyed in ``watermark`` draw vLLM's watermark instead.
+ 
+         The caller owns evaluation and RNG state.
+         ``next_native_rng_key`` advances the engine counter only when an unseeded
+@@ -287,6 +317,7 @@ class SamplingBatch:
+         Raises on batches neither native path admits — the caller must not
+         let those reach here.
+         """
++        _require_watermark_rows(sampling_params_list, watermark)
+         if cls.params_allow_native_greedy(sampling_params_list, output_lengths):
+             return mlx_greedy_tokens(logits_2d)
+         random_eligible = cls.params_allow_native_random(
+@@ -308,6 +339,7 @@ class SamplingBatch:
+                 sampling_params_list,
+                 next_native_rng_key() if needs_engine_key else None,
+                 row_keys=row_keys,
++                watermark=watermark,
+             )
+         key_state = "live" if next_native_rng_key is not None else "absent"
+         raise RuntimeError(
+@@ -365,6 +397,7 @@ class SamplingBatch:
+         key: mx.array | None,
+         *,
+         row_keys: Sequence[mx.array | None] | None = None,
++        watermark: "WatermarkRows | None" = None,
+     ) -> mx.array:
+         """Lazy per-row temperature/top-k/top-p/min-p token ids.
+ 
+@@ -380,6 +413,8 @@ class SamplingBatch:
+         reproducible only for a fixed request schedule.
+         ``key`` may be ``None`` if no unseeded row needs a random draw.
+         Greedy rows use zero temperature and break ties by vocabulary ID.
++        Rows keyed in ``watermark`` draw vLLM's watermark from the same
++        filtered logits.
+         """
+         from vllm_metal.metal import get_ops
+ 
+@@ -427,11 +462,21 @@ class SamplingBatch:
+             temperatures = [1.0 if t != 0 else 0.0 for t in temperatures]
+         else:
+             values = logits_2d.astype(mx.float32)
+-        return get_ops().gumbel_sample(
++        if watermark is None:
++            return get_ops().gumbel_sample(
++                values, seeds, positions, mx.array(temperatures, dtype=mx.float32)
++            )
++        # Post-install patch: the official wheel's compiled kernel has no keyed mode.
++        from vllm_metal.v1 import watermark_kernel
++
++        return watermark_kernel.gumbel_sample(
+             values,
+             seeds,
+             positions,
+             mx.array(temperatures, dtype=mx.float32),
++            contexts=watermark.contexts,
++            keyed=watermark.keyed,
++            watermark_key=watermark.key,
+         )
+ 
+     def _make_temperature(self) -> torch.Tensor | None:
+@@ -718,6 +763,7 @@ class SamplingBatch:
+             bad_words_token_ids=self._make_bad_words_token_ids(),
+             logitsprocs=self._make_logitsprocs(),
+             logprob_token_ids=logprob_token_ids,
++            watermark=self.watermark,
+         )
+ 
+ 
+@@ -807,6 +853,7 @@ def sample_from_logits(
+             batch.sampling_params_list,
+             next_native_rng_key=next_native_rng_key,
+             output_lengths=batch.output_lengths,
++            watermark=batch.watermark,
+         )
+         mx.eval(tokens)
+         return _SamplingResult(tokens.tolist())
+@@ -834,6 +881,7 @@ def sample_decode_tokens(
+     *,
+     vocab_size: int,
+     next_native_rng_key: Callable[[], mx.array] | None = None,
++    watermark: "WatermarkRows | None" = None,
+ ) -> _SamplingResult:
+     """Sample one token per decode request from evaluated logits.
+ 
+@@ -843,6 +891,7 @@ def sample_decode_tokens(
+         num_decode: Number of decode requests (prefix of the token dimension).
+         sampler: vLLM Sampler instance.
+         vocab_size: Model vocabulary size.
++        watermark: Watermark inputs, one row per decode request.
+     Returns:
+         Sampled token IDs and optional logprobs, one row per decode request.
+     """
+@@ -870,6 +919,7 @@ def sample_decode_tokens(
+         output_tokens_list,
+         vocab_size=vocab_size,
+         generators=generators,
++        watermark=watermark,
+     )
+     return sample_from_logits(
+         decode_logits, batch, sampler, next_native_rng_key=next_native_rng_key
+@@ -885,6 +935,7 @@ def sample_prefill_tokens(
+     *,
+     vocab_size: int,
+     next_native_rng_key: Callable[[], mx.array] | None = None,
++    watermark: "WatermarkRows | None" = None,
+ ) -> _SamplingResult:
+     """Sample from the last logit position of each completed prefill.
+ 
+@@ -895,6 +946,7 @@ def sample_prefill_tokens(
+         num_decode: Number of decode requests (offset into cu_seqlens).
+         sampler: vLLM Sampler instance.
+         vocab_size: Model vocabulary size.
++        watermark: Watermark inputs aligned to ``prefill_reqs``.
+     Returns:
+         Sampled token IDs and optional logprobs, aligned to ``prefill_reqs``.
+         Intermediate chunks have an unused zero token placeholder; they must
+@@ -932,6 +984,11 @@ def sample_prefill_tokens(
+             for j, pr in enumerate(final_reqs)
+             if pr.generator is not None
+         },
++        watermark=(
++            watermark.take(final_indices)
++            if watermark is not None and len(final_reqs) != len(prefill_reqs)
++            else watermark
++        ),
+     )
+     result = sample_from_logits(
+         last_logits, batch, sampler, next_native_rng_key=next_native_rng_key
+diff --git a/vllm_metal/v1/watermark.py b/vllm_metal/v1/watermark.py
+new file mode 100644
+index 0000000..d463fbe
+--- /dev/null
++++ b/vllm_metal/v1/watermark.py
+@@ -0,0 +1,222 @@
++# SPDX-License-Identifier: Apache-2.0
++# Added by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026; changed 13 Dec 2026 (keyed draw through
++# watermark_kernel): runner state for vLLM's text watermark on the MLX backend.
++"""Runner-owned state for vLLM's text watermark on the MLX backend.
++
++vLLM marks a sampled token with a keyed draw over the request's last
++``context_width`` generated tokens. It samples unkeyed while that context is
++incomplete or repeats a window of the request's history. ``gumbel_sample``
++draws keyed rows; this module keeps each marked request's history windows, so
++the repeat check costs ``context_width`` tokens per step instead of a scan.
++"""
++# Contexts, repeat search and the keyed draw follow vLLM 0.35:
++# https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/v1/watermarking/gpu_sampler.py#L52-L203
++# https://github.com/vllm-project/vllm/blob/4cc0dd4cb95e7cbe783e2532778520cfda95b914/vllm/v1/worker/gpu/sample/watermark.py#L231-L270
++
++from __future__ import annotations
++
++from collections.abc import Sequence
++from dataclasses import dataclass, field
++from typing import TYPE_CHECKING
++
++import mlx.core as mx
++import numpy as np
++import torch
++from vllm.config.watermarking import WatermarkConfig
++from vllm.sampling_params import SamplingParams
++
++from vllm_metal.v1 import watermark_kernel
++from vllm_metal.tensor_bridge import mlx_to_torch, torch_to_mlx
++from vllm_metal.v1.sampling_batch import is_watermarked
++
++if TYPE_CHECKING:
++    from vllm_metal.v1.model_runner import RequestState
++
++
++@dataclass(frozen=True)
++class WatermarkRows:
++    """Keyed-draw inputs for the rows of one sampling batch."""
++
++    contexts: mx.array  # int32 [rows, context_width]
++    keyed: mx.array  # bool [rows]; other rows keep their seeded draw
++    key: int = field(repr=False)
++
++    def take(self, rows: Sequence[int]) -> WatermarkRows:
++        index = mx.array(rows, dtype=mx.int32)
++        return WatermarkRows(self.contexts[index], self.keyed[index], self.key)
++
++    def redraw(self, logits: torch.Tensor, sampled: torch.Tensor) -> torch.Tensor:
++        """Replace the keyed rows of ``sampled`` with the keyed draw.
++
++        ``logits`` are the torch sampler's logits after temperature, top-k
++        and top-p, the input of vLLM's keyed draw.
++        """
++        rows = logits.shape[0]
++        unused = mx.zeros((rows,), dtype=mx.int64)
++        tokens = watermark_kernel.gumbel_sample(
++            torch_to_mlx(logits),
++            unused,
++            unused,
++            mx.ones((rows,), dtype=mx.float32),
++            contexts=self.contexts,
++            keyed=self.keyed,
++            watermark_key=self.key,
++        )
++        mx.eval(tokens, self.keyed)
++        keyed = mlx_to_torch(self.keyed, device=sampled.device)
++        tokens_torch = mlx_to_torch(tokens, device=sampled.device)
++        return torch.where(keyed, tokens_torch.to(sampled.dtype), sampled)
++
++
++class ContextWindows:
++    """History windows of one marked request, as vLLM's repeat search sees them.
++
++    A window is the ``width`` tokens before a history position. vLLM searches
++    the windows of the last ``max_history`` positions before the newest token.
++    Windows that reach before the history hold padding and never match a
++    complete context, so they are not kept.
++
++    Each searched window is one index entry, about 330 bytes at width 4 when
++    the windows are distinct: about 2.5 MiB per request, under 3 MiB, at the
++    default ``max_history`` of 8192, and 41 MiB for 128K tokens with ``None``. A
++    lookup indexes only the windows added since the previous one, so the
++    first lookup after admission or readmission walks the whole searched
++    history (about 20 ms for 128K tokens); later ones take about 1 us.
++    """
++
++    def __init__(
++        self,
++        history_start: int,
++        prompt_len: int,
++        width: int,
++        max_history: int | None,
++        *,
++        search_history: bool,
++    ) -> None:
++        self._first_end = history_start + width
++        self._prompt_len = prompt_len
++        self._width = width
++        self._max_history = max_history
++        self._search_history = search_history
++        # Window ends held in ``_tails``: [_lo, _hi).
++        self._lo = self._hi = self._first_end
++        # Window without its last token -> {last token: count}.
++        self._tails: dict[tuple[int, ...], dict[int, int]] = {}
++
++    def lookup(self, token_ids: list[int]) -> tuple[list[int], list[int]] | None:
++        """Return the context before the newest token and the newest tokens
++        that would repeat a window, or ``None`` while the context reaches into
++        the prompt.
++
++        ``token_ids`` ends in the newest token, which this method never reads,
++        so it may still be pending on the device.
++        """
++        end = len(token_ids)
++        if end - self._prompt_len < self._width:
++            return None
++        # Only the newest token may be pending; the newest window ends before it.
++        if token_ids[end - 2] < 0:
++            raise RuntimeError(
++                "A watermark window holds a pending token placeholder; the "
++                "decode pipeline and request history are out of sync."
++            )
++        prefix = token_ids[end - self._width : end - 1]
++        if not self._search_history:
++            return prefix, []
++        lo = self._first_end
++        if self._max_history is not None:
++            lo = max(lo, end - self._max_history)
++        for window_end in range(self._lo, min(lo, self._hi)):
++            self._count(token_ids, window_end, -1)
++        self._lo = max(self._lo, lo)
++        for window_end in range(max(self._hi, self._lo), end):
++            self._count(token_ids, window_end, 1)
++        self._hi = max(self._hi, end)
++        return prefix, list(self._tails.get(tuple(prefix), ()))
++
++    def _count(self, token_ids: list[int], window_end: int, delta: int) -> None:
++        prefix = tuple(token_ids[window_end - self._width : window_end - 1])
++        tail = token_ids[window_end - 1]
++        tails = self._tails.setdefault(prefix, {})
++        count = tails.get(tail, 0) + delta
++        if count:
++            tails[tail] = count
++            return
++        del tails[tail]
++        if not tails:
++            del self._tails[prefix]
++
++
++class Watermark:
++    """The runner's watermark key, context rules and request windows."""
++
++    def __init__(self, config: WatermarkConfig) -> None:
++        self._key = config.key
++        self._width = config.context_width
++        self._search_history = config.deduplicate_contexts != "none"
++        self._search_prompt = config.deduplicate_contexts == "all"
++        self._max_history = config.deduplicate_contexts_max_history
++
++    def track(
++        self, sampling_params: SamplingParams, prompt_len: int
++    ) -> ContextWindows | None:
++        """Windows for a request this runner marks, else ``None``."""
++        if not is_watermarked(sampling_params):
++            return None
++        return ContextWindows(
++            0 if self._search_prompt else prompt_len,
++            prompt_len,
++            self._width,
++            self._max_history,
++            search_history=self._search_history,
++        )
++
++    def rows(
++        self,
++        states: Sequence[RequestState],
++        last_tokens: mx.array | None = None,
++    ) -> WatermarkRows | None:
++        """Keyed-draw inputs for ``states``, or ``None`` if none is marked.
++
++        ``last_tokens`` (int32, one per row) gives each row's newest token
++        while it is still pending on the device; otherwise it is read from
++        ``token_ids``.
++        """
++        if all(state.watermark is None for state in states):
++            return None
++        prefixes = np.full((len(states), self._width - 1), -1, dtype=np.int32)
++        marked = np.zeros(len(states), dtype=np.bool_)
++        repeats: list[list[int]] = []
++        for row, state in enumerate(states):
++            windows = state.watermark
++            found = None if windows is None else windows.lookup(state.token_ids)
++            if found is None:
++                repeats.append([])
++                continue
++            prefixes[row], row_repeats = found
++            marked[row] = True
++            repeats.append(row_repeats)
++        host_contexts = prefixes
++        if last_tokens is None:
++            newest = np.array(
++                [[state.token_ids[-1]] for state in states], dtype=np.int32
++            )
++            host_contexts = np.concatenate([prefixes, newest], axis=1)
++            last_tokens = mx.array(newest[:, 0])
++        if (host_contexts[marked] < 0).any():
++            raise RuntimeError(
++                "A watermark context holds a pending token placeholder; the "
++                "decode pipeline and request history are out of sync."
++            )
++        repeat_ids = np.full(
++            (len(states), max(1, *map(len, repeats))), -1, dtype=np.int32
++        )
++        for row, row_repeats in enumerate(repeats):
++            repeat_ids[row, : len(row_repeats)] = row_repeats
++        last = last_tokens.astype(mx.int32)[:, None]
++        repeated = mx.any(mx.array(repeat_ids) == last, axis=1)
++        return WatermarkRows(
++            contexts=mx.concatenate([mx.array(prefixes), last], axis=1),
++            keyed=mx.array(marked) & ~repeated,
++            key=self._key,
++        )
+diff --git a/vllm_metal/v1/watermark_kernel.py b/vllm_metal/v1/watermark_kernel.py
+new file mode 100644
+index 0000000..f57ffd8
+--- /dev/null
++++ b/vllm_metal/v1/watermark_kernel.py
+@@ -0,0 +1,244 @@
++# SPDX-License-Identifier: Apache-2.0
++# Added by Emagin8 UG (haftungsbeschränkt), 13 Dec 2026: the keyed gumbel_sample draw of "[Watermark][1/3] Add
++# vLLM's keyed Philox draw to gumbel_sample" (kernels_v2/sampling.metal, metal/sampling.cpp) as an MLX JIT kernel,
++# so the watermark runs on the official vllm-metal wheel without rebuilding sampling_kern.metallib or _paged_ops.
++# Generated by gen_watermark_kernel.py from that change's sampling.metal.
++"""Keyed Gumbel-max draw for watermarked rows, as an MLX JIT Metal kernel.
++
++The helpers and the kernel body are those of the patched ``kernels_v2/sampling.metal`` (the context reader is
++templated on its pointer; nothing else in them changed). The host side follows ``GumbelSamplePrimitive`` in
++``metal/sampling.cpp``: one 256-thread threadgroup per 1024-entry block of a row, then the largest score per row
++and the lowest token ID among equal scores. Logits are cast to float32 first, as the official sampler does; the
++compiled kernel reads every dtype as float, so the draw is the same. Calls without watermark inputs go to the
++compiled ``gumbel_sample`` of the installed wheel.
++"""
++
++from __future__ import annotations
++
++from functools import cache
++
++import mlx.core as mx
++
++BLOCK_SIZE = 1024
++THREADGROUP = 256
++
++HEADER = r"""
++inline uint rotate32(uint x, uint n) { return (x << n) | (x >> (32 - n)); }
++inline uint mix32(uint h, uint k) {
++    k = rotate32(k * 0xCC9E2D51u, 15) * 0x1B873593u;
++    return rotate32(h ^ k, 13) * 5u + 0xE6546B64u;
++}
++inline float uniform32(long seed, long position, uint token) {
++    uint h = mix32(0, uint(seed));
++    h = mix32(h, uint(ulong(seed) >> 32));
++    h = mix32(h, uint(position));
++    h = mix32(h, token) ^ 16u;
++    h = (h ^ (h >> 16)) * 0x85EBCA6Bu;
++    h = (h ^ (h >> 13)) * 0xC2B2AE35u;
++    h ^= h >> 16;
++    return float(h >> 16) * 1.52587890625e-05f
++         + (float(h & 0xFFFF) + 0.5f) * 2.3283064365386963e-10f;
++}
++inline float log1p_neg(float u) {
++    float p = 1.0f / 8;
++    for (int i = 7; i >= 1; --i) p = 1.0f / i + u * p;
++    return u < 0.25f ? -u * p : log(max(1.0f - u, 5.960464477539063e-08f));
++}
++
++inline uint4 philox4x32_10(uint4 c, uint2 k) {
++    for (int round = 0; round < 10; ++round) {
++        uint high_0 = mulhi(0xD2511F53u, c.x), low_0 = 0xD2511F53u * c.x;
++        uint high_1 = mulhi(0xCD9E8D57u, c.z), low_1 = 0xCD9E8D57u * c.z;
++        c = uint4(high_1 ^ c.y ^ k.x, low_1, high_0 ^ c.w ^ k.y, low_0);
++        k += uint2(0x9E3779B9u, 0xBB67AE85u);
++    }
++    return c;
++}
++// Absorbs the context four tokens per round; padding words are ~0 - lane.
++template <typename P>
++inline uint4 philox_context_state(P context, long width, uint2 key) {
++    uint4 state = uint4(0x574D4358u, uint(width), 0u, 0u);
++    for (long offset = 0; offset < width; offset += 4) {
++        uint4 words;
++        for (int lane = 0; lane < 4; ++lane)
++            words[lane] = offset + lane < width ? uint(context[offset + lane]) : ~uint(lane);
++        state = philox4x32_10(state ^ words, uint2(key.x ^ uint(offset), key.y));
++    }
++    return state;
++}
++// ((word >> 8) + 1) / (2^24 + 1), rounded to float32 as vLLM's Triton kernel.
++inline float philox_uniform(uint word) {
++    float scaled = float((word >> 8) + 1u) * 0x1p-24f;
++    return as_type<float>(as_type<uint>(scaled) - 1u);
++}
++"""
++
++SOURCE = r"""
++    uint2 group = uint2(threadgroup_position_in_grid.xy);
++    uint tid = thread_index_in_threadgroup;
++    uint lane = thread_index_in_simdgroup;
++    uint simd_group = simdgroup_index_in_threadgroup;
++    const long block_size = params[1], blocks = params[2], apply_temperature = params[3];
++    const long indexed = params[4], context_width = params[5];
++    float temp = temperatures[group.y];
++    long seed = seeds[group.y];
++    long position = positions[group.y];
++    const long vocab = params[0];
++    auto row = logits + long(group.y) * vocab;  // row-contiguous float32 (ensure_row_contiguous)
++    const long start = long(group.x) * block_size;
++    const long end = min(vocab, start + block_size);
++    float best = -INFINITY;
++    uint index = UINT_MAX;
++    threadgroup uint4 context_state;
++    if (context_width > 0 && keyed[group.y]) {
++        uint2 key = uint2(uint(params[6]), uint(params[7]));
++        if (tid == 0)
++            context_state = philox_context_state(
++                contexts + long(group.y) * context_width, context_width, key);
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++        uint4 state = context_state;
++        key = uint2(key.x ^ state.w, key.y ^ 0x574D544Bu);
++        // One Philox call yields the words of four consecutive token IDs.
++        uint word_group = UINT_MAX;
++        uint4 words = 0;
++        for (long first = start + 4 * tid; first < end; first += 1024) {
++            for (long col = first; col < min(first + 4, end); ++col) {
++                float value = float(row[col]);
++                uint token = indexed ? token_ids[long(group.y) * vocab + col] : uint(col);
++                if (token >> 2 != word_group) {
++                    word_group = token >> 2;
++                    words = philox4x32_10(uint4(word_group, state.xyz), key);
++                }
++                if (value != -INFINITY) {
++                    // precise:: keeps the keyed draw IEEE-rounded whatever the fast-math
++                    // setting, matching the float32 CPU reference the tests compare against.
++                    if (apply_temperature && temp != 0.0f && temp != 1.0f)
++                        value = precise::divide(value, temp);
++                    value -= precise::log(-precise::log(philox_uniform(words[token & 3])));
++                }
++                if (isnan(value)) value = -INFINITY;
++                if (value > best || (value == best && token < index)) {
++                    best = value;
++                    index = token;
++                }
++            }
++        }
++    } else {
++        for (long col = start + tid; col < end; col += 256) {
++            float value = float(row[col]);
++            uint token = indexed ? token_ids[long(group.y) * vocab + col] : uint(col);
++            if (temp != 0.0f && value != -INFINITY) {
++                if (apply_temperature && temp != 1.0f) value /= temp;
++                value -= log(-log1p_neg(uniform32(seed, position, token)));
++            }
++            // Mask NaNs so an all-invalid row still selects its lowest candidate ID.
++            if (isnan(value)) value = -INFINITY;
++            if (value > best || (value == best && token < index)) {
++                best = value;
++                index = token;
++            }
++        }
++    }
++    threadgroup float maxima[8];
++    threadgroup uint indices[8];
++    float simd_best = simd_max(best);
++    uint simd_index = simd_min(best == simd_best ? index : UINT_MAX);
++    if (lane == 0) {
++        maxima[simd_group] = simd_best;
++        indices[simd_group] = simd_index;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (simd_group == 0) {
++        best = lane < 8 ? maxima[lane] : -INFINITY;
++        index = lane < 8 ? indices[lane] : UINT_MAX;
++        simd_best = simd_max(best);
++        simd_index = simd_min(best == simd_best ? index : UINT_MAX);
++        if (lane == 0) {
++            long out = long(group.y) * blocks + group.x;
++            maximum[out] = simd_best;
++            argmax[out] = long(simd_index);
++        }
++    }
++"""
++
++
++@cache
++def _kernel():
++    return mx.fast.metal_kernel(
++        name="faden_wm_gumbel_sample",
++        input_names=["logits", "seeds", "positions", "temperatures", "token_ids", "contexts", "keyed", "params"],
++        output_names=["argmax", "maximum"],
++        header=HEADER,
++        source=SOURCE,
++        ensure_row_contiguous=True,
++    )
++
++
++def gumbel_sample(
++    logits: mx.array,
++    seeds: mx.array,
++    positions: mx.array,
++    temperatures: mx.array,
++    token_ids: mx.array | None = None,
++    contexts: mx.array | None = None,
++    keyed: mx.array | None = None,
++    watermark_key: int = 0,
++) -> mx.array:
++    """The patched ``gumbel_sample`` binding's contract: one int64 token ID per row."""
++    if contexts is None and keyed is None:
++        from vllm_metal.metal import get_ops
++
++        return get_ops().gumbel_sample(
++            logits.astype(mx.float32), seeds, positions, temperatures, token_ids=token_ids
++        )
++    if (
++        logits.ndim != 2
++        or logits.shape[0] == 0
++        or logits.shape[1] == 0
++        or logits.dtype not in (mx.float32, mx.float16, mx.bfloat16)
++    ):
++        raise ValueError("gumbel_sample: expected nonempty fp16/bf16/fp32 [rows, vocab] logits")
++    rows, vocab = logits.shape
++    for value in (seeds, positions, temperatures):
++        if value.ndim != 1 or value.shape[0] != rows:
++            raise ValueError("gumbel_sample: one seed, position and temperature per row required")
++    if seeds.dtype != mx.int64 or positions.dtype != mx.int64 or temperatures.dtype != mx.float32:
++        raise ValueError("gumbel_sample: expected int64 seeds/positions and float32 temperatures")
++    if token_ids is not None and (
++        tuple(token_ids.shape) != tuple(logits.shape) or token_ids.dtype != mx.uint32
++    ):
++        raise ValueError("gumbel_sample: candidate IDs must be uint32 with the logits shape")
++    if (contexts is None) != (keyed is None):
++        raise ValueError("gumbel_sample: watermark contexts and keyed rows go together")
++    if contexts.ndim != 2 or contexts.shape[0] != rows or contexts.shape[1] == 0 or contexts.dtype != mx.int32:
++        raise ValueError("gumbel_sample: expected int32 [rows, context_width] watermark contexts")
++    if keyed.ndim != 1 or keyed.shape[0] != rows or keyed.dtype != mx.bool_:
++        raise ValueError("gumbel_sample: expected one bool keyed flag per row")
++    key = int(watermark_key)
++    if not 0 <= key < 2**64:
++        raise ValueError("gumbel_sample: watermark_key must fit in 64 bits")
++    blocks = (vocab + BLOCK_SIZE - 1) // BLOCK_SIZE
++    params = mx.array(
++        [vocab, BLOCK_SIZE, blocks, 1, int(token_ids is not None), contexts.shape[1], key & 0xFFFFFFFF, key >> 32],
++        dtype=mx.int64,
++    )
++    ids, scores = _kernel()(
++        inputs=[
++            logits.astype(mx.float32),
++            seeds,
++            positions,
++            temperatures,
++            token_ids if token_ids is not None else mx.zeros((1,), dtype=mx.uint32),
++            contexts,
++            keyed,
++            params,
++        ],
++        output_shapes=[(rows, blocks), (rows, blocks)],
++        output_dtypes=[mx.int64, mx.float32],
++        grid=(blocks * THREADGROUP, rows, 1),
++        threadgroup=(THREADGROUP, 1, 1),
++    )
++    best = mx.max(scores, axis=1, keepdims=True)
++    # Candidate order may differ from vocabulary order. Break ties by token ID.
++    winning = mx.where(scores == best, ids, mx.array(2**63 - 1, dtype=mx.int64))
++    return mx.min(winning, axis=1)

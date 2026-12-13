@@ -16,6 +16,9 @@ It runs on macOS 27 or later (`MIN_MACOS` in `build_mac_runtime.sh`, the manifes
 | `publish_deps.sh` | Uploads them as prerelease assets (release time only). |
 | `hash_lock.py` | Writes the `--hash` lines of the lock. |
 | `patch_mlx_lm_rlimit.py` | The raise-only RLIMIT_NOFILE patch (ml-explore/mlx-lm#1589). |
+| `vllm_metal_patch.py` | The text-watermark patch on the official vllm-metal wheel: drift check, anchor check, `patch -p1 -F0`, result check. |
+| `patches/` | The patch, its set (wheel, patch and per-file sha256, capability) and the kernel generator. |
+| `runtime_manifest.py` | Writes `RUNTIME-MANIFEST.json`; a capability only from a checked patch. |
 | `oci_pack.py` | The carrier image: FROM scratch, one layer, no entrypoint. |
 | `mint_manifest.py` | The backend catalogue entry for a build. |
 
@@ -38,6 +41,39 @@ No nightly index, git remote or other project's release is read at build time.
 without a hash, and a mirrored wheel whose hash isn't its `deps.json` pin.
 `uv pip install --require-hashes` refuses any file whose hash isn't listed.
 
+## The text-watermark patch on vllm-metal
+The runtime ships the official vllm-metal wheel and no native code of its own. vLLM's
+`gumbel` text watermark (Philox PRF) for the MLX backend is a patch to that wheel's
+Python files (`patches/vllm-metal-<version>-text-watermark.patch`). Its keyed draw runs
+as an MLX JIT kernel (`vllm_metal/v1/watermark_kernel.py`), so no compiled file changes.
+Every file the patch changes or adds carries a change note (Apache-2.0).
+
+The build applies it right after the install, in `vllm_metal_patch.py`:
+
+1. **Drift check** (also before the install): the patch set must match `deps.json`'s
+   vllm-metal version *and* wheel sha256, and be complete (patch sha256, an anchor for
+   every file the patch touches).
+2. **Anchor check:** every installed file the patch changes has the official wheel's
+   sha256, and no file it adds exists yet. Otherwise the build stops before any change.
+3. `patch -p1 -F0`: no fuzz, after a dry run, no backup files.
+4. **Result check:** every touched file has its recorded patched sha256.
+
+`RUNTIME-MANIFEST.json` then records the wheel and patch sha256 under
+`patches.vllm_metal_text_watermark` and the capability `text_watermark:
+gumbel/philox4x32-10-v1`. `runtime_manifest.py` takes both only from the record of a
+checked patch and hashes the files once more; a runtime without it names no capability.
+
+**On a vllm-metal bump** (the drift check fails until this is done):
+1. Rebase the watermark series onto the new release (one branch of the vllm-metal fork).
+2. Regenerate the kernel module from the series' patched `sampling.metal`:
+   `python patches/gen_watermark_kernel.py <sampling.metal> patches/watermark_kernel.py.in <out>`.
+3. Write the Python-only diff against the release tag as the new patch, with a change
+   note in every file. Record a new set: the official files' sha256 (`before`), the
+   patched files' sha256 (`after`), and the wheel and patch sha256.
+4. `python vllm_metal_patch.py check --wheel <official wheel>` checks the anchors against
+   the wheel itself and patches its files in a temporary folder.
+5. Run the tests below, then re-run the watermark re-certification on a Mac.
+
 ## Publishing the mirror (once per set of wheels, at release time)
 On an Apple Silicon Mac:
 
@@ -54,7 +90,8 @@ python collect_deps.py /tmp/mac-deps          # fetch, build from git, verify ag
 2. Set `release_tag` in `deps.json` to the next `mac-runtime-deps-<n>`. A published set is never changed.
 3. Run `python collect_deps.py /tmp/mac-deps --pin`, which writes the new sha256s.
 4. Run `python hash_lock.py`, which rewrites the `--hash` lines from PyPI and `deps.json`.
-5. Run `python -m pytest runtime-image/tests/test_mac_runtime.py`.
+5. Run `python -m pytest runtime-image/tests/test_mac_runtime.py runtime-image/tests/test_mac_vllm_metal_patch.py`.
+   A new vllm-metal pin also needs its patch set (see the watermark patch above).
 6. After review, run `./publish_deps.sh /tmp/mac-deps`. Then the CI build (`mac-runtime-release.yml`) can run.
 
 ## Building
