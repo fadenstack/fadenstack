@@ -1,7 +1,8 @@
 """``/api/public/provenance``: the public check page's API, without an account.
 
-Offered while the page is on (system setting ``provenance.public_check_enabled``, on by default)
-and the provenance module is on; otherwise every route here answers 404, as an unknown address does.
+Offered while the page is on (system setting ``provenance.public_check_enabled``, off until an
+administrator switches it on) and the provenance module is on; otherwise every route here answers 404,
+as an unknown address does.
 
 - ``GET  /api/public/provenance``          whom to ask for a text check (``provenance.public_check_contact``)
 - ``POST /api/public/provenance/check``    check a picture or a file: 10 checks a minute per address, up to

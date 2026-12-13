@@ -195,15 +195,16 @@ ebenfalls prüfen sollen.
 
 ## Die öffentliche Prüfseite {#the-public-check-page}
 
-Auch Personen ohne Konto können Bilder und Dateien prüfen, auf der öffentlichen Prüfseite unter `/check` Ihrer
-Installation (z. B. `https://ai.example.internal/check`). Sie ist von Anfang an eingeschaltet: Bilder und Dateien
-können an die Öffentlichkeit gelangen, und für sie verlangt der Verhaltenskodex zum AI Act eine Prüfung, die
-jeder nutzen kann. Personen von außen erreichen sie nur, wo sie Ihre Installation erreichen.
+Auf der öffentlichen Prüfseite unter `/check` Ihrer Installation (z. B. `https://ai.example.internal/check`)
+können auch Personen ohne Konto Bilder und Dateien prüfen. Die Seite ist ausgeschaltet, bis ein Administrator sie
+einschaltet. Schalten Sie sie ein, wenn hier erstellte Bilder oder Dateien Personen außerhalb Ihrer Organisation
+erreichen. Für solche Bilder und Dateien sieht der Verhaltenskodex zur KI-Verordnung eine Prüfung vor, die jeder
+nutzen kann. Personen von außen erreichen die Seite nur, wo sie Ihre Installation erreichen.
 
 1. Öffnen Sie **Einstellungen → Module** und auf der Karte **Herkunftsnachweis** die **Moduleinstellungen**.
-2. Geben Sie den **Kontakt für Textprüfungen** ein, z. B. `alex@example.com`, und wählen Sie **Speichern**.
-3. Um die Seite vom Netz zu nehmen, schalten Sie unter **Öffentliche Prüfseite** die Option **Öffentliche
-   Prüfseite anbieten** aus.
+2. Schalten Sie unter **Öffentliche Prüfseite** die Option **Öffentliche Prüfseite anbieten** ein.
+3. Geben Sie den **Kontakt für Textprüfungen** ein, z. B. `alex@example.com`, und wählen Sie **Speichern**.
+4. Um die Seite wieder vom Netz zu nehmen, schalten Sie **Öffentliche Prüfseite anbieten** aus.
 
 Die Seite prüft Bilder und Dateien bis 20 MB, 10 Prüfungen pro Minute und Adresse, und speichert nichts. Texte
 lehnt sie ab und nennt stattdessen Ihren Kontakt: Texte werden nur für Personen mit einem Konto geprüft (der

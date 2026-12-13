@@ -173,14 +173,16 @@ role has. Give it to [roles of your own](users.md#roles-of-your-own) whose peopl
 
 ## The public check page
 
-People without an account can check pictures and files on the public check page, at `/check` of your
-installation (for example `https://ai.example.internal/check`). It is on from the start: pictures and files can
-reach the public, and for them the AI Act's code of practice asks for detection anyone can use. People outside
-can only use it where they can reach your installation.
+On the public check page at `/check` of your installation (for example `https://ai.example.internal/check`),
+people without an account can check pictures and files. The page is off until an administrator switches it on.
+Switch it on if pictures or files made here reach people outside your organisation. For such pictures and files,
+the AI Act's code of practice asks for detection anyone can use. People outside can only use the page where they
+can reach your installation.
 
 1. Open **Settings → Modules** and, on the **Provenance** card, open **Module settings**.
-2. Enter the **Contact for text checks**, for example `alex@example.com`, and select **Save**.
-3. To take the page offline, switch off **Offer a public check page** under **Public check page**.
+2. Under **Public check page**, switch on **Offer a public check page**.
+3. Enter the **Contact for text checks**, for example `alex@example.com`, and select **Save**.
+4. To take the page offline again, switch off **Offer a public check page**.
 
 The page checks pictures and files up to 20 MB, 10 checks a minute per address, and keeps nothing. Texts are
 refused there, and the page names your contact instead: texts are checked only for people with an account (the
