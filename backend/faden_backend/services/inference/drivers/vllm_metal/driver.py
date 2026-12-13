@@ -34,6 +34,7 @@ class VllmMetalDriver:
     """
 
     key: str = KEY
+    label: str = "Mac (vLLM Metal)"
 
     def __init__(self) -> None:
         self.environment_manager = VllmMetalEnvironmentManager()

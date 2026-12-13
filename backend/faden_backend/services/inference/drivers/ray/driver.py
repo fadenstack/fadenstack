@@ -88,6 +88,7 @@ class RayDriver(InferenceDriver):
     """
 
     key: str = "ray"
+    label: str = "Ray"
 
     def __init__(self) -> None:
         self.environment_manager = RayEnvironmentManager()

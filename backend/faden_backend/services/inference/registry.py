@@ -42,6 +42,10 @@ class DriverRegistry:
         """
         return self._drivers.get(key)
 
+    def label(self, key: str) -> str:
+        """Return the registered driver's display label, or the key if unknown."""
+        return getattr(self.get(key), "label", key)
+
     def contains(self, key: str) -> bool:
         """
         Check whether a driver key is registered.
