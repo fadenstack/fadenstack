@@ -299,6 +299,9 @@ describe("F2 frontend driver-seam guard", () => {
   const keys = new Set<string>(exceptionsDoc.driver_keys);
 
   describe("self-tests", () => {
+    // Fixed on purpose: the snippets below must not depend on which drivers are registered.
+    const sampleKeys = new Set(["ray", "standalone"]);
+
     it.each([
       ["strict equality literal", 'const x = driver === "ray";'],
       ["strict inequality literal", 'const x = driver !== "standalone";'],
@@ -308,12 +311,12 @@ describe("F2 frontend driver-seam guard", () => {
       ["local const equality", 'const D = "standalone"; const x = driver === D;'],
       ["local const switch case", 'const D = "ray"; switch (driver) { case D: break; }'],
     ])("catches %s", (_label, snippet) => {
-      const hits = scanSnippet(snippet, keys);
+      const hits = scanSnippet(snippet, sampleKeys);
       expect(hits).toHaveLength(1);
     });
 
     it("catches imported driver-key consts", () => {
-      const hits = scanSnippet("const x = driver === STANDALONE_DRIVER;", keys, {
+      const hits = scanSnippet("const x = driver === STANDALONE_DRIVER;", sampleKeys, {
         importedConsts: new Set(["STANDALONE_DRIVER"]),
       });
       expect(hits).toHaveLength(1);
@@ -326,7 +329,7 @@ describe("F2 frontend driver-seam guard", () => {
       ["object property / label", 'const labels = { ray: "Ray", standalone: "Mac" };'],
       ["log string", 'console.log("driver ray standalone");'],
     ])("ignores %s", (_label, snippet) => {
-      expect(scanSnippet(snippet, keys)).toEqual([]);
+      expect(scanSnippet(snippet, sampleKeys)).toEqual([]);
     });
 
     it("enforces exception-list rules", () => {
