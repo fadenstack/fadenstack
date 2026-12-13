@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "dashboard_host '192.0.2.99' is neither loopback nor the address of one of this cluster's machines. Ray's dashboard and job API would listen there."
+  },
+  "status": 409
+}

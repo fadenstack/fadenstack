@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "Only a deployment on a standalone environment can be force-deleted."
+  },
+  "status": 409
+}

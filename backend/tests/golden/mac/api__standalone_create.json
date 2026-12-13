@@ -1,0 +1,40 @@
+{
+  "body": {
+    "address": null,
+    "capabilities": {},
+    "config": {},
+    "control_plane_id": "<id:1>",
+    "created_at": "<ts>",
+    "description": "Serving on mac-studio-01.",
+    "desired_state": "running",
+    "generation": 1,
+    "head_node_id": null,
+    "id": "<id:2>",
+    "name": "studio-mac",
+    "observed_generation": 0,
+    "observed_status": {},
+    "progress": null,
+    "runtime_version": null,
+    "status": "pending",
+    "status_message": null,
+    "updated_at": "<ts>"
+  },
+  "control_plane": {
+    "config": {},
+    "created_at": "<ts>",
+    "credential_ref": null,
+    "description": "Each machine serves on its own: no cluster, no Ray.",
+    "driver": "standalone",
+    "enabled": true,
+    "generation": 1,
+    "id": "<id:1>",
+    "name": "standalone",
+    "observed_generation": 0,
+    "observed_status": {},
+    "status": "pending",
+    "status_message": null,
+    "updated_at": "<ts>"
+  },
+  "control_plane_status": 200,
+  "status": 201
+}

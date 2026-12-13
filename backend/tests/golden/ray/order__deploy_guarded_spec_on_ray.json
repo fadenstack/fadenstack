@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "Only an administrator (superuser) may set this: engine.config.trust_remote_code runs the Python code that ships inside the model's repository on the GPU machines."
+  },
+  "status": 403
+}

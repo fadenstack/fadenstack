@@ -1,0 +1,32 @@
+{
+  "body": {
+    "blockers": [
+      "No network facts reported for node(s) unreg-plan-node - the agent has not sent an inventory carrying its network summary yet"
+    ],
+    "candidates": [],
+    "created_at": "<ts>",
+    "environment_id": "<id:1>",
+    "head_selection_reason": "Selected stable node unreg-plan-node (not draining, scheduler eligible)",
+    "inventory_revisions": {
+      "<id:2>": "4f53cda18c2baa0c0354bb5f9a3ecbe5"
+    },
+    "plan_id": "<id:3>",
+    "recommended_candidate_id": null,
+    "recommended_head_node_id": "<id:2>",
+    "rejected": [],
+    "runtime": {
+      "bundle_id": null,
+      "compatible": false,
+      "detail": "No certified Ray runtime bundle covers unreg-plan-node. A node needs an image built for its CPU architecture and accelerator before it can join a cluster.",
+      "node_bundles": {},
+      "node_results": {
+        "<id:2>": "No certified vllm runtime bundle for this platform (aarch64)"
+      },
+      "resolved": false
+    },
+    "warnings": [
+      "No certified Ray runtime bundle covers unreg-plan-node. A node needs an image built for its CPU architecture and accelerator before it can join a cluster."
+    ]
+  },
+  "status": 200
+}

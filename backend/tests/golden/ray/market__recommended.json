@@ -1,0 +1,847 @@
+{
+  "body": {
+    "cluster_id": "<id:1>",
+    "groups": [
+      "start",
+      "chat",
+      "code",
+      "reasoning",
+      "vision",
+      "embedding",
+      "images"
+    ],
+    "hub": "online",
+    "items": [
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.tiny_verified",
+          "group": "start",
+          "verified": {
+            "date": "2026-09-21",
+            "on": "DGX Spark pair (2 \u00d7 GB10)"
+          }
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen2.5-0.5B-Instruct",
+        "params_b": 0.5,
+        "repo_id": "Qwen/Qwen2.5-0.5B-Instruct",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.tiny",
+          "group": "start",
+          "verified": {
+            "date": "2026-09-24",
+            "on": "DGX Spark pair (2 \u00d7 GB10), 0.1 of one GB10"
+          }
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-0.6B",
+        "params_b": 0.6,
+        "repo_id": "Qwen/Qwen3-0.6B",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.small_capable",
+          "group": "start",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3.5-4B",
+        "params_b": 4.7,
+        "repo_id": "Qwen/Qwen3.5-4B",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "microsoft",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.small_capable",
+          "group": "start",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Phi-4-mini-instruct",
+        "params_b": 3.8,
+        "repo_id": "microsoft/Phi-4-mini-instruct",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.all_rounder",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3.5-9B",
+        "params_b": 9.7,
+        "repo_id": "Qwen/Qwen3.5-9B",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "meta-llama",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.all_rounder",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Llama-3.1-8B-Instruct",
+        "params_b": 8.0,
+        "repo_id": "meta-llama/Llama-3.1-8B-Instruct",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.flagship_fp8",
+          "group": "chat",
+          "verified": {
+            "date": "2026-09-19",
+            "on": "DGX Spark pair (2 \u00d7 GB10)"
+          }
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3.8-27B-FP8",
+        "params_b": 27.8,
+        "repo_id": "Qwen/Qwen3.8-27B-FP8",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.flagship",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3.8-27B",
+        "params_b": 27.8,
+        "repo_id": "Qwen/Qwen3.8-27B",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.moe_fast",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3.6-35B-A3B-FP8",
+        "params_b": 36.0,
+        "repo_id": "Qwen/Qwen3.6-35B-A3B-FP8",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "google",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.gemma",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "gemma-4-26B-A4B-it",
+        "params_b": 25.8,
+        "repo_id": "google/gemma-4-26B-A4B-it",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "mistralai",
+        "capabilities": [
+          "tools"
+        ],
+        "curated": {
+          "blurb": "marketplace.blurb.mistral_small",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Mistral-Small-3.2-24B-Instruct-2506",
+        "params_b": 24.0,
+        "repo_id": "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "meta-llama",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.large_dense",
+          "group": "chat",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Llama-3.3-70B-Instruct",
+        "params_b": 70.6,
+        "repo_id": "meta-llama/Llama-3.3-70B-Instruct",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.coder",
+          "group": "code",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-Coder-30B-A3B-Instruct",
+        "params_b": 30.5,
+        "repo_id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.coder_large",
+          "group": "code",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-Coder-Next-FP8",
+        "params_b": 79.7,
+        "repo_id": "Qwen/Qwen3-Coder-Next-FP8",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "openai",
+        "capabilities": [
+          "tools"
+        ],
+        "curated": {
+          "blurb": "marketplace.blurb.gpt_oss_small",
+          "group": "reasoning",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "gpt-oss-20b",
+        "params_b": 20.0,
+        "repo_id": "openai/gpt-oss-20b",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "openai",
+        "capabilities": [
+          "tools"
+        ],
+        "curated": {
+          "blurb": "marketplace.blurb.gpt_oss_large",
+          "group": "reasoning",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "gpt-oss-120b",
+        "params_b": 120.0,
+        "repo_id": "openai/gpt-oss-120b",
+        "runnable": true,
+        "task": "chat",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.vision",
+          "group": "vision",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-VL-8B-Instruct",
+        "params_b": 8.8,
+        "repo_id": "Qwen/Qwen3-VL-8B-Instruct",
+        "runnable": true,
+        "task": "vision",
+        "weights_bytes": null
+      },
+      {
+        "author": "google",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.gemma",
+          "group": "vision",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "gemma-4-31B-it",
+        "params_b": 31.3,
+        "repo_id": "google/gemma-4-31B-it",
+        "runnable": true,
+        "task": "vision",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.embedding_small",
+          "group": "embedding",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-Embedding-0.6B",
+        "params_b": 0.6,
+        "repo_id": "Qwen/Qwen3-Embedding-0.6B",
+        "runnable": true,
+        "task": "embedding",
+        "weights_bytes": null
+      },
+      {
+        "author": "Qwen",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.embedding_large",
+          "group": "embedding",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "safetensors",
+        "local": null,
+        "name": "Qwen3-Embedding-8B",
+        "params_b": 7.6,
+        "repo_id": "Qwen/Qwen3-Embedding-8B",
+        "runnable": true,
+        "task": "embedding",
+        "weights_bytes": null
+      },
+      {
+        "author": "Tongyi-MAI",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.images_turbo",
+          "group": "images",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "diffusers",
+        "local": null,
+        "name": "Z-Image-Turbo",
+        "params_b": 6.2,
+        "repo_id": "Tongyi-MAI/Z-Image-Turbo",
+        "runnable": true,
+        "task": "images",
+        "weights_bytes": null
+      },
+      {
+        "author": "black-forest-labs",
+        "capabilities": [],
+        "curated": {
+          "blurb": "marketplace.blurb.images_large",
+          "group": "images",
+          "verified": null
+        },
+        "fit": {
+          "context": null,
+          "copies": 0,
+          "copies_now": 0,
+          "gpu_bytes": null,
+          "gpus_per_copy": null,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": null,
+          "notes": [
+            "size_unknown"
+          ],
+          "shareable": false,
+          "status": "unknown",
+          "suggested_gpu_memory_utilization": null,
+          "tensor_parallel": null,
+          "weights_bytes": null
+        },
+        "format": "diffusers",
+        "local": null,
+        "name": "FLUX.1-schnell",
+        "params_b": 12.0,
+        "repo_id": "black-forest-labs/FLUX.1-schnell",
+        "runnable": true,
+        "task": "images",
+        "weights_bytes": null
+      }
+    ]
+  },
+  "status": 200
+}

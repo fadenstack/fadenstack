@@ -1,0 +1,32 @@
+{
+  "body": {
+    "blockers": [
+      "No network facts reported for node(s) spark-plan-01 - the agent has not sent an inventory carrying its network summary yet"
+    ],
+    "candidates": [],
+    "created_at": "<ts>",
+    "environment_id": "<id:1>",
+    "head_selection_reason": "Selected stable node spark-plan-01 (not draining, scheduler eligible)",
+    "inventory_revisions": {
+      "<id:2>": "4f53cda18c2baa0c0354bb5f9a3ecbe5"
+    },
+    "plan_id": "<id:3>",
+    "recommended_candidate_id": null,
+    "recommended_head_node_id": "<id:2>",
+    "rejected": [],
+    "runtime": {
+      "bundle_id": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0",
+      "compatible": true,
+      "detail": "Every member node runs faden-ray-vllm-gb10-ray2.58-vllm0.31.0",
+      "node_bundles": {
+        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
+      },
+      "node_results": {
+        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0 (image ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0)"
+      },
+      "resolved": true
+    },
+    "warnings": []
+  },
+  "status": 200
+}

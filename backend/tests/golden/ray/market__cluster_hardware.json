@@ -1,0 +1,36 @@
+[
+  {
+    "accelerator": "NVIDIA GB10",
+    "environment_id": "<id:1>",
+    "gpu_bytes": 130663055360,
+    "gpu_count": 2,
+    "machines": [
+      {
+        "gpus": [
+          {
+            "free_bytes": 21611151360,
+            "name": "NVIDIA GB10",
+            "total_bytes": 130663055360
+          }
+        ],
+        "name": "spark-0",
+        "node_id": "<id:2>"
+      },
+      {
+        "gpus": [
+          {
+            "free_bytes": 123376500736,
+            "name": "NVIDIA GB10",
+            "total_bytes": 130663055360
+          }
+        ],
+        "name": "spark-1",
+        "node_id": "<id:3>"
+      }
+    ],
+    "metal": null,
+    "name": "dgx-pair",
+    "status": "ready",
+    "vllm_version": "0.31.0"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "members": [
+    {
+      "joined_at": null,
+      "member_status": null,
+      "node_id": "<id:1>"
+    }
+  ],
+  "prometheus_synced": [],
+  "raised": {
+    "message": "simulated driver failure",
+    "type": "RuntimeError"
+  }
+}

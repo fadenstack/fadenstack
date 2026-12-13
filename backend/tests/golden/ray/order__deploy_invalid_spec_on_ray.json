@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "invalid deployment spec: unsupported or missing api_version: 'inference.fadenstack.com/v999'"
+  },
+  "status": 409
+}

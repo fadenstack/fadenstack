@@ -1,0 +1,25 @@
+{
+  "body": {
+    "address": null,
+    "capabilities": {},
+    "config": {},
+    "control_plane_id": "<id:1>",
+    "created_at": "<ts>",
+    "description": "Serving on mac-studio-02.",
+    "desired_state": "running",
+    "generation": 1,
+    "head_node_id": null,
+    "id": "<id:2>",
+    "name": "studio-first",
+    "observed_generation": 0,
+    "observed_status": {},
+    "progress": null,
+    "runtime_version": null,
+    "status": "pending",
+    "status_message": null,
+    "updated_at": "<ts>"
+  },
+  "first_status": 201,
+  "same_id": true,
+  "second_status": 200
+}

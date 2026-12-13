@@ -1,0 +1,24 @@
+{
+  "image_configs": [
+    {
+      "deployment_config": {
+        "logging_config": {
+          "enable_access_log": false,
+          "encoding": "JSON"
+        },
+        "num_replicas": 1,
+        "ray_actor_options": {
+          "num_gpus": 1.0
+        }
+      },
+      "model_loading_config": {
+        "model_id": "org-tiny-model",
+        "model_source": "org/tiny-model"
+      },
+      "pipeline_config": {
+        "dtype": "bfloat16",
+        "num_inference_steps": 20
+      }
+    }
+  ]
+}
