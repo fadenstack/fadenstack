@@ -14,7 +14,7 @@ from typing import Any
 #: the only driver there was before others existed.
 DEFAULT_DRIVER = "ray"
 
-
+#: Until the bundle catalogue uses the registered key too.
 _CATALOGUE_DRIVER_KEYS = {"vllm-metal": "standalone"}
 
 

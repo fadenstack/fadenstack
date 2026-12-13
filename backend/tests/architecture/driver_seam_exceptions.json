@@ -85,7 +85,7 @@
       "file": "faden_backend/services/inference/service.py",
       "kind": "driver-import",
       "reason": "Imports Ray config/TLS/compiler and standalone admission/policy/deployment helpers directly.",
-      "removed_by": "step 2 (lines 308, 339, 342, 465, 508, 530, 867, 907, 926); step 11 (line 963)",
+      "removed_by": "step 2 (lines 308, 339, 342, 465, 508, 530, 867, 907, 927); step 11 (line 964)",
       "where": "lines 308, 339, 342, 465, 508, 530, 867, 907, 927, 964"
     },
     {
@@ -93,7 +93,7 @@
       "file": "faden_backend/services/inference/service.py",
       "kind": "key-compare",
       "reason": "Branches on 'ray' and 'vllm-metal' for config checks, admission and force delete.",
-      "removed_by": "step 1 (lines 477, 490); step 2 (lines 307, 388, 430, 872, 905)",
+      "removed_by": "step 2",
       "where": "lines 307, 388, 430, 872, 905"
     },
     {

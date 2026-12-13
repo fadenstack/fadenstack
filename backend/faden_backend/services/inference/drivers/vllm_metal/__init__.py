@@ -1,4 +1,4 @@
-"""The ``standalone`` driver: one machine, one native engine per deployment, no Ray.
+"""The ``vllm-metal`` driver: one machine, one native engine per deployment, no Ray.
 
 Built for a Mac running vLLM-Metal from a native runtime bundle (``bundles.py``
 ``NativeRuntimeSpec``), but nothing here is Mac-specific beyond what the bundle
