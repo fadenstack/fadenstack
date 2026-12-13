@@ -1756,6 +1756,9 @@ class GatewayService:
                     status_code = result.status_code
                     retry_count = attempt
                     break
+                except GatewayError:
+                    # Refused before the model was asked (request_fields.py): the same request would be again.
+                    raise
                 except Exception as exc:
                     if attempt >= settings.retry_pre_first_token:
                         # The cause -- a machine's address and port, a TLS alert, a

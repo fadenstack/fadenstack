@@ -24,7 +24,7 @@ import litellm
 
 from faden_gateway.db.crypto import decrypt_provider_key
 from faden_gateway.db.models.gateway import ProviderType
-from faden_gateway.services.gateway import upstream_tls
+from faden_gateway.services.gateway import request_fields, upstream_tls
 from faden_gateway.services.gateway.ssl_helpers import build_ssl_kwargs
 from faden_gateway.settings import settings
 
@@ -66,6 +66,9 @@ _DIRECT_BODY_KEYS = frozenset(
     {"messages", "stream", "stream_options", "reasoning_effort", _TEMPLATE_KWARGS, *_OPENAI_PARAMS},
 )
 _DONE = b"data: [DONE]\n\n"
+#: The providers that may be a vLLM server, whose requests are checked first (``request_fields``): the
+#: gateway's own engines, and a remote server that speaks OpenAI's API.
+_MAY_BE_VLLM = frozenset({ProviderType.VLLM, ProviderType.REMOTE_OPENAI, ProviderType.REMOTE_CUSTOM})
 
 
 # Models whose chat template refused the gateway's system messages: theirs go
@@ -775,6 +778,8 @@ class LLMAdapter:
         iterator of ``ModelResponse`` chunks for streaming.
         *first_token_timeout_sec* is the model's own wait for a streamed
         reply to start (see :meth:`_stream_direct`).
+        Raises ``GatewayError`` (400) for a request whose fields must not go
+        to a model server as they are (``request_fields``).
         """
         model_name = _build_litellm_model_name(
             provider_type=provider_type,
@@ -842,6 +847,11 @@ class LLMAdapter:
         if str(kwargs["model"]) in _SYSTEM_FIRST:
             kwargs["messages"] = _system_first(kwargs["messages"]) or kwargs["messages"]
         kwargs = _remembered_effort(kwargs, str(kwargs["model"]))
+        if provider_type in _MAY_BE_VLLM:
+            request_fields.check(
+                {key: kwargs[key] for key in _DIRECT_BODY_KEYS if key in kwargs and key != "stream"},
+                logit_bias_max=request_fields.LOGIT_BIAS_MAX if provider_type == ProviderType.VLLM else None,
+            )
 
         if stream:
             # Request token usage in the final streaming chunk (OpenAI-compatible).
