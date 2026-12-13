@@ -18,6 +18,13 @@ DEFAULT_DRIVER = "ray"
 _CATALOGUE_DRIVER_KEYS = {"vllm-metal": "standalone"}
 
 
+def resolve_driver(key: str) -> type | None:
+    """Resolve the driver class for a registered key."""
+    from faden_backend.services.inference.registry import registry  # noqa: PLC0415
+
+    return registry.get(key)
+
+
 def catalogue_driver(key: str) -> str:
     """Map a registered key to the bundle catalogue's driver key."""
     return _CATALOGUE_DRIVER_KEYS.get(key, key)

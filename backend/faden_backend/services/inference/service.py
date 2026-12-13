@@ -50,6 +50,8 @@ from faden_backend.db.models.inference import (
     InferenceEnvironment,
 )
 from faden_backend.services.inference import engine_guard
+from faden_backend.services.inference.contracts import AdmissionRefused
+from faden_backend.services.inference.driver_key import DEFAULT_DRIVER, driver_key_for, resolve_driver
 from faden_backend.services.inference.reconciliation import (
     control_plane_observation,
     deployment_observation,
@@ -83,6 +85,20 @@ class ConflictError(InferenceError):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
+
+
+def _driver_hook(driver: type | None, manager_name: str, hook_name: str) -> Any:
+    if driver is None:
+        return None
+    manager = getattr(driver(), manager_name, None)
+    return getattr(manager, hook_name, None)
+
+
+async def _run_admission(hook: Any, session: AsyncSession, *args: Any) -> Any:
+    try:
+        return await hook(session, *args)
+    except AdmissionRefused as exc:
+        raise ConflictError(str(exc)) from exc
 
 
 class ForbiddenError(InferenceError):
@@ -421,16 +437,13 @@ class EnvironmentService:
         """
         environment = await self.get(environment_id)
         node_role = _enum(role, EnvironmentNodeRole, what="role")
-        control_plane = await self.control_plane_dao.get(environment.control_plane_id)
-        driver = getattr(control_plane, "driver", None) or "ray"
-        # As 0.7.2 did for every environment: the Ray TLS membership check runs
-        # for every driver -- ``ray`` and any other string an older backend
-        # accepted (its schema's example was ``vllm``) -- except standalone,
-        # which has no Ray and its own admission.
-        if driver == "vllm-metal":
-            await self._require_standalone_member(environment, node_id)
-        else:
-            await self._require_ray_tls_member(environment, node_id)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        if driver is None:
+            # Older versions accepted unregistered keys and applied default membership rules.
+            driver = resolve_driver(DEFAULT_DRIVER)
+        admit_member = _driver_hook(driver, "environment_manager", "admit_member")
+        if admit_member is not None:
+            await _run_admission(admit_member, self.session, environment, node_id)
         try:
             member = await self.node_dao.add_node(environment_id, node_id, node_role)
         except IntegrityError as exc:
@@ -501,40 +514,6 @@ class EnvironmentService:
         )
         await self.add_node(environment.id, node_id, "head")
         return environment, True
-
-    async def _require_standalone_member(self, environment: InferenceEnvironment, node_id: uuid.UUID) -> None:
-        """Refuse a second machine, or one whose agent cannot serve natively, in a standalone environment."""
-        from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.vllm_metal.admission import (  # noqa: PLC0415
-            node_refusal,
-        )
-
-        members = await self.node_dao.list_for_environment(environment.id)
-        others = [m for m in members if m.node_id != node_id]
-        if others:
-            raise ConflictError(
-                "A standalone environment runs on exactly one machine, and this one already has it. "
-                "Make another environment for the other machine."
-            )
-        node = await NodeControlDAO(self.session).get_node_by_id(node_id)
-        if node is None:
-            return  # the membership insert reports the unknown node
-        problem = node_refusal(node)
-        if problem:
-            raise ConflictError(problem)
-
-    async def _require_ray_tls_member(self, environment: InferenceEnvironment, node_id: uuid.UUID) -> None:
-        """Refuse a machine that cannot apply the Ray TLS its cluster has switched on."""
-        from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
-        from faden_backend.services.inference import ray_tls  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig  # noqa: PLC0415
-
-        if not RayEnvironmentConfig.model_validate(environment.config_json or {}).ray_tls:
-            return
-        node = await NodeControlDAO(self.session).get_node_by_id(node_id)
-        problem = await ray_tls.member_refusal(self.session, environment, node)
-        if problem:
-            raise ConflictError(problem)
 
     async def remove_node(self, environment_id: uuid.UUID, node_id: uuid.UUID) -> None:
         """Remove an infra node from an environment (no-op if absent).

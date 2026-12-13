@@ -11,13 +11,16 @@ see it stopped and stop themselves.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
+from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import EnvironmentStatus, InferenceEnvironment
 from faden_backend.db.models.node_control import NodeCommandType, NodeHealthStatus
 from faden_backend.services.inference.bundles import default_bundle_registry
+from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.driver_key import catalogue_driver
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal
 from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
@@ -32,6 +35,21 @@ STAGE_TIMEOUT_SEC = 3600
 
 class VllmMetalEnvironmentManager:
     """``EnvironmentManager`` for the standalone driver."""
+
+    async def admit_member(self, session: Any, environment: InferenceEnvironment, node_id: uuid.UUID) -> None:
+        """Refuse a second machine or one whose agent cannot serve natively."""
+        members = await EnvironmentNodeDAO(session).list_for_environment(environment.id)
+        if any(member.node_id != node_id for member in members):
+            raise AdmissionRefused(
+                "A standalone environment runs on exactly one machine, and this one already has it. "
+                "Make another environment for the other machine."
+            )
+        node = await NodeControlDAO(session).get_node_by_id(node_id)
+        if node is None:
+            return  # the membership insert reports the unknown node
+        problem = node_refusal(node)
+        if problem:
+            raise AdmissionRefused(problem)
 
     async def reconcile_environment(
         self,
