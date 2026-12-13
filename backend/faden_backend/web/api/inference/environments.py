@@ -25,6 +25,7 @@ from faden_backend.services.inference.observability import (
     ObservabilityUnsupported,
 )
 from faden_backend.services.inference.planner import InferenceEnvironmentPlan
+from faden_backend.services.inference.registry import registry
 from faden_backend.services.inference.service import (
     EnvironmentService,
     InferenceError,
@@ -115,8 +116,15 @@ async def create_standalone_environment(
     Idempotent per machine (200 with the one it already has, 201 when made);
     409 with a sentence when its agent cannot serve natively.
     """
+    entry_point = "environment_per_machine"
+    driver = registry.entry_point(entry_point)
+    if driver is None:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="No registered driver sets up an environment on a single machine.",
+        )
     try:
-        env, created = await service.create_standalone(body.node_id, body.name)
+        env, created = await driver.entry_points[entry_point](service.session, body.node_id, body.name)
     except InferenceError as exc:
         raise _map_inference_error(exc)
     if not created:

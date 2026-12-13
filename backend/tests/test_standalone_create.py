@@ -13,7 +13,10 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
-from faden_backend.services.inference.service import ConflictError, DeploymentService, EnvironmentService
+from faden_backend.services.inference.drivers.vllm_metal.environment_per_machine import (
+    create_environment_per_machine,
+)
+from faden_backend.services.inference.service import ConflictError, DeploymentService
 from tests.test_inference_api import API, authed_fapp, superuser  # noqa: F401  (fixtures)
 from tests.test_native_bundles import MAC
 from tests.test_standalone_driver import _environment, _member, _node, _spec
@@ -28,20 +31,19 @@ async def test_drivers_lists_ray_and_vllm_metal(authed_fapp: FastAPI, client: As
 
 
 async def test_one_call_makes_the_environment_and_a_second_returns_it(dbsession: AsyncSession) -> None:
-    service = EnvironmentService(dbsession)
     mac = await _node(dbsession, MAC)
-    env, created = await service.create_standalone(mac.id)
-    again, created_again = await service.create_standalone(mac.id)
+    env, created = await create_environment_per_machine(dbsession, mac.id)
+    again, created_again = await create_environment_per_machine(dbsession, mac.id)
     assert created is True and created_again is False and again.id == env.id
     other = await _node(dbsession, MAC, host="10.0.0.10")
-    second, _ = await service.create_standalone(other.id)
+    second, _ = await create_environment_per_machine(dbsession, other.id)
     assert second.id != env.id and second.control_plane_id == env.control_plane_id  # one plane, one env per Mac
 
 
 async def test_a_mac_whose_agent_cannot_serve_gets_a_sentence(dbsession: AsyncSession) -> None:
     old = await _node(dbsession, {k: v for k, v in MAC.items() if k != "native_runtime"})
     with pytest.raises(ConflictError, match="native model runtime"):
-        await EnvironmentService(dbsession).create_standalone(old.id)
+        await create_environment_per_machine(dbsession, old.id)
 
 
 async def test_a_mac_in_a_ray_cluster_is_refused(dbsession: AsyncSession) -> None:
@@ -49,7 +51,7 @@ async def test_a_mac_in_a_ray_cluster_is_refused(dbsession: AsyncSession) -> Non
     mac = await _node(dbsession, MAC)
     await _member(dbsession, ray_env, mac)
     with pytest.raises(ConflictError, match="already a member"):
-        await EnvironmentService(dbsession).create_standalone(mac.id)
+        await create_environment_per_machine(dbsession, mac.id)
 
 
 async def test_the_endpoint_is_201_then_200(authed_fapp: FastAPI, client: AsyncClient, dbsession: AsyncSession) -> None:
@@ -142,12 +144,11 @@ async def test_a_mac_runs_one_model_at_a_time(dbsession: AsyncSession) -> None:
 
 
 async def test_the_downgraded_agent_still_opens_its_environment(dbsession: AsyncSession) -> None:
-    service = EnvironmentService(dbsession)
     mac = await _node(dbsession, MAC)
-    env, _ = await service.create_standalone(mac.id)
+    env, _ = await create_environment_per_machine(dbsession, mac.id)
     mac.capabilities_json = {k: v for k, v in MAC.items() if k != "native_runtime"}
     await dbsession.flush()
-    again, created = await service.create_standalone(mac.id, name="another")
+    again, created = await create_environment_per_machine(dbsession, mac.id, name="another")
     assert again.id == env.id and created is False
 
 
@@ -169,7 +170,7 @@ async def test_two_concurrent_requests_get_the_same_environment(_engine: AsyncEn
 
     async def request(name: str) -> tuple[Any, bool]:
         async with maker() as session:
-            result = await EnvironmentService(session).create_standalone(node_id, name)
+            result = await create_environment_per_machine(session, node_id, name)
             await session.commit()
             return result
 

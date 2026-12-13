@@ -9,6 +9,9 @@ from faden_backend.services.inference.capabilities import CapabilityDocument
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.inference.drivers.vllm_metal.environment import VllmMetalEnvironmentManager
+from faden_backend.services.inference.drivers.vllm_metal.environment_per_machine import (
+    create_environment_per_machine,
+)
 from faden_backend.services.inference.observability import LogPage, LogSource
 
 
@@ -35,6 +38,7 @@ class VllmMetalDriver:
 
     key: str = KEY
     label: str = "Mac (vLLM Metal)"
+    entry_points = {"environment_per_machine": create_environment_per_machine}
 
     def __init__(self) -> None:
         self.environment_manager = VllmMetalEnvironmentManager()
