@@ -50,14 +50,6 @@
     },
     {
       "count": 1,
-      "file": "faden_backend/services/inference/planner.py",
-      "kind": "key-compare",
-      "reason": "Labels Ray runtime bundle messages by comparing driver to 'ray'.",
-      "removed_by": "step 2",
-      "where": "line 645"
-    },
-    {
-      "count": 1,
       "file": "faden_backend/services/inference/ray_tls.py",
       "kind": "driver-import",
       "reason": "Imports RayEnvironmentConfig from drivers.ray.schemas.",
@@ -81,20 +73,12 @@
       "where": "lines 360, 371, 639"
     },
     {
-      "count": 10,
+      "count": 1,
       "file": "faden_backend/services/inference/service.py",
       "kind": "driver-import",
       "reason": "Imports Ray config/TLS/compiler and standalone admission/policy/deployment helpers directly.",
       "removed_by": "step 2 (lines 308, 339, 342, 465, 508, 530, 867, 907, 927); step 11 (line 964)",
-      "where": "lines 308, 339, 342, 465, 508, 530, 867, 907, 927, 964"
-    },
-    {
-      "count": 5,
-      "file": "faden_backend/services/inference/service.py",
-      "kind": "key-compare",
-      "reason": "Branches on 'ray' and 'vllm-metal' for config checks, admission and force delete.",
-      "removed_by": "step 2",
-      "where": "lines 307, 388, 430, 872, 905"
+      "where": "line 964"
     },
     {
       "count": 11,
