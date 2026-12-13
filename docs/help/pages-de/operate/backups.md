@@ -38,6 +38,14 @@ faden backup
 Der Befehl fragt nach einer Bestätigung (`-y` überspringt sie), schreibt dann `~/fadenstack/backups/<time>/` und
 listet auf, was er gesichert hat.
 
+Eine Sicherung entsteht nur, wenn sich jede Datenbank sichern ließ. Schlägt eine fehl, bleibt von diesem Lauf
+nichts zurück, und keine ältere Sicherung wird gelöscht:
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| **`pg_dump failed for <database>: ...`**, danach **`Not every database could be dumped, so no backup was made.`** | Die erste Zeile nennt den Grund, z. B. eine volle Festplatte. Beheben Sie ihn und starten Sie die Sicherung erneut. Die früheren Sicherungen sind noch da. |
+| **`The databases could not be listed: ...`**, danach dieselbe zweite Zeile | Postgres hat nicht geantwortet, als es nach seinen Datenbanken gefragt wurde. Prüfen Sie `faden status` und starten Sie die Sicherung erneut. |
+
 | Option | Was sie tut |
 |---|---|
 | `--output-dir PATH` | Die Sicherung woanders hinschreiben, z. B. auf eine eingehängte Sicherungsplatte. Ein relativer Pfad gilt innerhalb des Installationsverzeichnisses |

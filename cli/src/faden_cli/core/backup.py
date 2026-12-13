@@ -28,7 +28,7 @@ from faden_cli.core import backup_crypto, restore_swap
 from faden_cli.core.compose import ComposeContext, up as compose_up
 from faden_cli.core.console import console, error, info, success, warning
 from faden_cli.core.private_files import PRIVATE_DIR, open_private, private_dir, write_private
-from faden_cli.core.registry import DATABASES, POSTGRES_CONTAINER
+from faden_cli.core.registry import POSTGRES_CONTAINER
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
@@ -139,10 +139,14 @@ def _docker_bin() -> str:
     return docker
 
 
-def existing_databases(docker: str) -> list[str] | None:
-    """The databases the Postgres server holds, or ``None`` when it cannot say.
+class DatabaseListError(RuntimeError):
+    """Postgres did not say which databases it holds; the text is its reason."""
 
-    A backup takes these rather than a fixed list: the list named ``pii``,
+
+def existing_databases(docker: str) -> list[str]:
+    """The databases the Postgres server holds; :class:`DatabaseListError` when it cannot say.
+
+    A backup takes these, never a fixed list: the list named ``pii``,
     absent where the PII module was never on (a failed dump, a warning), and
     missed ``rag``, which an install had -- so it was never backed up.
     """
@@ -155,24 +159,38 @@ def existing_databases(docker: str) -> list[str] | None:
         check=False,
     )
     if proc.returncode != 0:
-        return None
-    names = [line.strip() for line in proc.stdout.decode("utf-8", errors="replace").splitlines() if line.strip()]
-    return names or None
+        raise DatabaseListError(_reason(proc))
+    return [line.strip() for line in proc.stdout.decode("utf-8", errors="replace").splitlines() if line.strip()]
+
+
+def _reason(proc: subprocess.CompletedProcess[bytes]) -> str:
+    """The first line of what a failed command said."""
+    said = proc.stderr.decode("utf-8", errors="replace").strip()
+    return said.splitlines()[0] if said else f"exit code {proc.returncode}"
 
 
 def dump_databases(
     backup_dir: Path,
     *,
     databases: list[str] | None = None,
+    failed: list[str] | None = None,
 ) -> dict[str, str]:
     """Dump each database with ``pg_dump -Fc`` via docker exec.
 
     Returns a mapping of *database name* → *dump filename* for
-    databases that were successfully dumped.
+    databases that were successfully dumped. Each one that was not goes into *failed*, with pg_dump's
+    reason: :func:`create_backup` fails the backup then, rather than make one that lacks a database. So does
+    a server that does not say which databases it has: a guess could leave one out, and nobody would know.
     """
     docker = _docker_bin()
-    targets = databases or existing_databases(docker) or list(DATABASES)
     results: dict[str, str] = {}
+    try:
+        targets = databases or existing_databases(docker)
+    except DatabaseListError as exc:
+        if failed is None:
+            raise
+        failed.append(f"The databases could not be listed: {exc}")
+        return results
 
     for db in targets:
         dump_file = f"{db}.dump"
@@ -190,9 +208,17 @@ def dump_databases(
         if proc.returncode != 0:
             stderr = proc.stderr.decode("utf-8", errors="replace").strip()
             warning(f"  pg_dump failed for {db}: {stderr}")
+            if failed is not None:
+                failed.append(f"pg_dump failed for {db}: {_reason(proc)}")
             continue
 
-        write_private(dump_path, proc.stdout)
+        try:
+            write_private(dump_path, proc.stdout)
+        except OSError as exc:  # a full disk, mostly
+            if failed is None:
+                raise
+            failed.append(f"pg_dump failed for {db}: {exc.strerror or exc}")
+            continue
         results[db] = dump_file
 
     return results
@@ -1197,7 +1223,7 @@ def create_backup(
 
     1. Ensure postgres is running
     2. Create timestamped directory
-    3. Dump databases
+    3. Dump databases; one that does not dump fails the backup, and its directory is removed
     4. Snapshot .env
     5. Optionally snapshot volumes
     6. Collect migration heads
@@ -1221,12 +1247,20 @@ def create_backup(
     info("Ensuring PostgreSQL is running…")
     compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60)
 
-    # 2. Dump databases
+    # 2. Dump databases. A backup that lacks one would restore an install without it, and nobody would know
+    # until then. Nor may it count for the rotation below: it would push out a whole one.
     console.print("\n[bold cyan]Dumping databases…[/bold cyan]")
-    result.databases = dump_databases(backup_dir)
-    if not result.databases:
+    failed: list[str] = []
+    result.databases = dump_databases(backup_dir, failed=failed)
+    if failed or not result.databases:
         result.ok = False
-        result.errors.append("No databases were dumped successfully.")
+        result.errors.extend(failed)
+        if not is_backup(backup_dir):  # never a whole one, whoever made it
+            shutil.rmtree(backup_dir, ignore_errors=True)
+        result.errors.append(
+            ("Not every database could be dumped" if failed else "No database was dumped")
+            + ", so no backup was made. The backups from before are all still there."
+        )
         return result
     _warn_if_langfuse_left_out(ctx)
 

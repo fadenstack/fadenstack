@@ -36,6 +36,14 @@ faden backup
 
 It asks for confirmation (`-y` skips it), then writes `~/fadenstack/backups/<time>/` and lists what it saved.
 
+A backup is made only when every database could be saved. If one fails, nothing of that run is kept, and no older
+backup is deleted:
+
+| You see | What to do |
+|---|---|
+| **`pg_dump failed for <database>: ...`**, then **`Not every database could be dumped, so no backup was made.`** | The first line gives the reason, for example a full disk. Fix it and run the backup again. The backups from before are still there. |
+| **`The databases could not be listed: ...`**, then the same second line | Postgres did not answer when it was asked which databases it has. Check `faden status` and run the backup again. |
+
 | Option | What it does |
 |---|---|
 | `--output-dir PATH` | Write the backup elsewhere, such as a mounted backup disk. A relative path is taken inside the install directory |
