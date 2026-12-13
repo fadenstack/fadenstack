@@ -62,6 +62,26 @@ async def test_the_endpoint_is_201_then_200(authed_fapp: FastAPI, client: AsyncC
     assert first.json()["id"] == second.json()["id"]
 
 
+async def test_mac_create_uses_the_vllm_metal_plane_and_reuses_the_environment(
+    authed_fapp: FastAPI, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    mac = await _node(dbsession, MAC)
+    await dbsession.commit()
+    url = f"{API}/environments/standalone"
+    first = await client.post(url, json={"node_id": str(mac.id), "name": "mac-first"})
+    assert first.status_code == 201, first.text
+    env = first.json()
+
+    plane = await client.get(f"{API}/control-planes/{env['control_plane_id']}")
+    assert plane.status_code == 200, plane.text
+    assert plane.json()["driver"] == "vllm-metal"
+    assert plane.json()["name"] == "standalone"
+
+    second = await client.post(url, json={"node_id": str(mac.id), "name": "mac-second"})
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == env["id"]
+
+
 async def _deployer(session: AsyncSession) -> tuple[Any, Any, Any]:
     env = await _environment(session)
     node = await _node(session, {**MAC, "metal": {"unified_memory_bytes": 64 * 2**30}})
