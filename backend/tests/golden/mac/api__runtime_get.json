@@ -1,0 +1,14 @@
+{
+  "body": {
+    "applied": true,
+    "restarting": false,
+    "runs": [],
+    "runtimes": [],
+    "settings_applying": false,
+    "settings_pending": false,
+    "settings_reasons": [],
+    "update": null,
+    "withdrawn": []
+  },
+  "status": 200
+}

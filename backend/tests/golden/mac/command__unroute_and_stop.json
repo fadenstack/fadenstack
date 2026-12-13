@@ -1,0 +1,28 @@
+{
+  "commands": [
+    {
+      "command_type": "model_tls_route",
+      "idempotency_key": "standalone:deployment:<id:1>:unroute:f8fb6b804a3ebf20",
+      "payload": {
+        "action": "remove",
+        "generation": 2,
+        "owner": "<id:1>",
+        "public_port": 8100
+      }
+    },
+    {
+      "command_type": "stop_native_worker",
+      "idempotency_key": "standalone:deployment:<id:1>:stop:9377afa435cd7505",
+      "payload": {
+        "deployment_id": "<id:1>",
+        "grace_s": 30
+      }
+    }
+  ],
+  "phase": "stopped",
+  "reconcile_result": {
+    "id": "<id:1>",
+    "reason": "dispatched to driver",
+    "reconciled": true
+  }
+}

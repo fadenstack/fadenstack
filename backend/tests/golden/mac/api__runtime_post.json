@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "No machine of this cluster can run faden-native-vllm-metal-darwin-arm64-vllm0.34.0: it is built for other hardware."
+  },
+  "status": 409
+}

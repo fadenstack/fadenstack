@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "node-mac-ord-engmem cannot run this: kv_cache_dtype: a quantized KV cache is not supported by vLLM-Metal."
+  },
+  "status": 409
+}

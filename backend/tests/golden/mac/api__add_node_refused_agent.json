@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "mac-no-native cannot serve models on its own yet: its agent does not run a native model runtime. Update the agent on that machine, then try again."
+  },
+  "status": 409
+}

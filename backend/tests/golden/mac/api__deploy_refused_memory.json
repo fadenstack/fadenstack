@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "The model asks for 64.0 GiB but this Mac's GPU can give an engine at most about 36.0 GiB, after keeping memory for the system."
+  },
+  "status": 409
+}

@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "mac-empty has no machine yet. Add the Mac it should run on, then deploy."
+  },
+  "status": 409
+}

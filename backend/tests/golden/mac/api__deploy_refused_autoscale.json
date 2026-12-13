@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "A standalone environment runs one copy of a model; set scale.replicas to 1."
+  },
+  "status": 409
+}
