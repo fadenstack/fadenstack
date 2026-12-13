@@ -523,6 +523,7 @@ async def _sync_prometheus_targets(
     """
     try:
         from faden_backend.services.llm.monitoring import (  # noqa: PLC0415
+            cluster_models,
             get_monitoring_provisioner,
         )
 
@@ -565,9 +566,11 @@ async def _sync_prometheus_targets(
         # A cluster with scrape targets and no dashboard is a cluster whose
         # metrics exist and cannot be looked at.  Rendered here, from the
         # same name the targets are labelled with, so the two cannot drift.
+        # Its model list follows the cluster's deployments on every reconcile.
         await provisioner.provision_environment(
             environment_id=environment.id,
             environment_name=environment.name,
+            models=await cluster_models(context.session, environment.id),
         )
     except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
         log.exception(

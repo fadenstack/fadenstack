@@ -66,13 +66,16 @@ Open **Clusters** and select the cluster.
 |---|---|
 | At the top | Its state, **Check now** (look at the cluster at once instead of waiting for the next check), **Stop** or **Start**, **Add machines**, **Deploy a model** and **Delete**. |
 | A summary | **Machines** up, **Accelerators**, **Free accelerators**, **Deployments**. |
-| **How this cluster is wired** | The machines and how they connect. Select a machine to see what it runs, and to **Drain** it or **Remove from cluster**. |
+| **How this cluster is wired** | The machines and how they connect. Select a machine to see what it runs, and to **Drain** it or **Remove from cluster**. If the server collects the cluster's metrics, **Open the metrics dashboard** opens its Grafana dashboard. |
 | **Models on this cluster** | Each deployment with its state and copies. |
+| Cards | The **Runtime**, **Model traffic**, **Traffic between machines** and **Where the machines get models**. |
+| **Advanced** | The **Health checks** the server ran, **Change the network**, and the raw status. |
 
 When a deployment on the cluster fails to start, a banner at the top says so, with the message the engine gave.
 [Failures and logs](failures.md#what-the-deployment-messages-mean) says what such messages mean.
-| Cards | The **Runtime**, **Model traffic**, **Traffic between machines** and **Where the machines get models**. |
-| **Advanced** | The **Health checks** the server ran, **Change the network**, and the raw status. |
+
+The cluster's Grafana dashboard draws each model as a line of its own. Choose the models under **Model** at the
+top. **Replicas** lists every model on the cluster, including one that has not answered a request yet.
 
 ![Further down a cluster's page: the Model traffic, Runtime, Traffic between machines and Where the machines get models cards, Models running here without a deployment, and Advanced opened on its health checks](../images/operate/cluster-advanced.png)
 
