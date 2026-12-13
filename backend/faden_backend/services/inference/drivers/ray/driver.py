@@ -16,7 +16,7 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.services.inference.capabilities import CapabilityDocument
 from faden_backend.services.inference.contracts import InferenceDriver
-from faden_backend.services.inference.drivers.ray.admission import RayEnvironmentManager
+from faden_backend.services.inference.drivers.ray.admission import RayDeploymentManager, RayEnvironmentManager
 from faden_backend.services.inference.drivers.ray.client import (
     _INTERACTIVE_PROBE_BUDGET_SEC,
     RayClusterClient,
@@ -30,9 +30,6 @@ from faden_backend.services.inference.observability import (
     MetricsPartial,
     ReplicaMetrics,
     ScrapeTarget,
-)
-from faden_backend.services.inference.drivers.ray.deployment import (
-    RayDeploymentManager,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only

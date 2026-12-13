@@ -12,6 +12,7 @@ from faden_backend.db.models.inference import InferenceEnvironment
 from faden_backend.services.inference import ray_tls
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.drivers.ray.addresses import machine_addresses
+from faden_backend.services.inference.drivers.ray.deployment import RayDeploymentManager as BaseRayDeploymentManager
 from faden_backend.services.inference.drivers.ray.environment import RayEnvironmentManager as BaseRayEnvironmentManager
 from faden_backend.services.inference.drivers.ray.schemas import (
     NEW_CLUSTER_PORTS,
@@ -52,3 +53,13 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
         except EnvironmentConfigRefused as exc:
             raise AdmissionRefused(str(exc)) from exc
         return config
+
+
+class RayDeploymentManager(BaseRayDeploymentManager):
+    """Ray lifecycle and deployment admission."""
+
+    async def admit(
+        self, session: AsyncSession, environment: InferenceEnvironment, spec: dict[str, Any],
+        *, previous: dict[str, Any] | None = None,
+    ) -> None:
+        """Accept a deployment after shared spec validation."""

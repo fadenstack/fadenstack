@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from faden_backend.db.dao.inference_dao import EndpointDAO, EnvironmentNodeDAO
+from faden_backend.db.dao.inference_dao import DeploymentDAO, EndpointDAO, EnvironmentNodeDAO
 from faden_backend.db.models.inference import (
     DeploymentDesiredState,
     DeploymentPhase,
@@ -85,6 +85,43 @@ def _save_native(deployment: InferenceDeployment, native: dict[str, Any]) -> Non
 
 class VllmMetalDeploymentManager:
     """``DeploymentOrchestrator`` for the standalone driver."""
+
+    async def admit(
+        self, session: Any, environment: InferenceEnvironment, spec: dict[str, Any],
+        *, previous: dict[str, Any] | None = None,
+    ) -> None:
+        """Refuse a deployment that the machine cannot serve."""
+        machines = await EnvironmentNodeDAO(session).machines(environment.id)
+        if not machines:
+            raise AdmissionRefused(
+                f"{environment.name} has no machine yet. Add the Mac it should run on, then deploy."
+            )
+        node = machines[0]
+        problem = node_refusal(node)
+        if problem:
+            raise AdmissionRefused(problem)
+        scale = spec.get("scale") or {}
+        replicas = scale.get("replicas") or 1
+        if replicas != 1 or scale.get("autoscale"):
+            raise AdmissionRefused("A standalone environment runs one copy of a model; set scale.replicas to 1.")
+        memory = ((spec.get("resources") or {}).get("replica") or {}).get("memory")
+        engine = (spec.get("engine") or {}).get("config") or {}
+        extensions = spec.get("extensions") or {}
+        extension = extensions[KEY] if KEY in extensions else None
+        refused = metal_policy.check(engine) or metal_policy.check_extra_args(
+            (extension or {}).get("extra_args"), engine,
+        )
+        if refused:
+            raise AdmissionRefused(f"{node.agent_id or node.host} cannot run this: {refused}")
+        try:
+            memory_budget(node, memory, engine.get("gpu_memory_utilization"))
+        except ValueError as exc:
+            raise AdmissionRefused(str(exc)) from exc
+        if await DeploymentDAO(session).list_all(environment_id=environment.id):
+            raise AdmissionRefused(
+                f"{environment.name} already serves a model. A Mac runs one model at a time: "
+                "delete that deployment first."
+            )
 
     async def request_force_delete(
         self, session: Any, deployment: InferenceDeployment, environment: InferenceEnvironment,

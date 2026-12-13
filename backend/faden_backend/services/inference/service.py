@@ -796,7 +796,10 @@ class DeploymentService:
         self.validate_spec(spec)
         refuse_new_pictures(spec)
         self._guard_spec(spec, previous=None, allow_guarded=allow_guarded)
-        await self._admit_standalone(environment, spec)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        admit = _driver_hook(driver, "deployment_manager", "admit")
+        if admit is not None:
+            await _run_admission(admit, self.session, environment, spec)
         try:
             return await self.dao.create(
                 environment_id=environment_id,
@@ -833,54 +836,6 @@ class DeploymentService:
         _queue_for_reconcile(deployment)
         await self.session.flush()
         wake_reconciler_after_commit(self.session)
-
-    async def _admit_standalone(self, environment: InferenceEnvironment, spec: dict[str, Any]) -> None:
-        """Refuse, with a sentence, a standalone deployment its machine cannot serve.
-
-        Asked here so the operator hears it when they deploy, instead of
-        watching a deployment wait for something that will not come. The
-        reconciler asks again on every pass (the agent can change under it).
-        """
-        from faden_backend.services.inference.driver_key import driver_key_for  # noqa: PLC0415
-
-        if await driver_key_for(self.session, environment) != "vllm-metal":
-            return
-        from faden_backend.services.inference.drivers.vllm_metal.admission import (  # noqa: PLC0415
-            KEY,
-            memory_budget,
-            node_refusal,
-        )
-
-        machines = await EnvironmentNodeDAO(self.session).machines(environment.id)
-        if not machines:
-            raise ConflictError(
-                f"{environment.name} has no machine yet. Add the Mac it should run on, then deploy."
-            )
-        node = machines[0]
-        problem = node_refusal(node)
-        if problem:
-            raise ConflictError(problem)
-        replicas = ((spec.get("scale") or {}).get("replicas")) or 1
-        if replicas != 1 or (spec.get("scale") or {}).get("autoscale"):
-            raise ConflictError("A standalone environment runs one copy of a model; set scale.replicas to 1.")
-        memory = (((spec.get("resources") or {}).get("replica") or {}).get("memory"))
-        engine = (spec.get("engine") or {}).get("config") or {}
-        from faden_backend.services.inference.drivers.vllm_metal import metal_policy  # noqa: PLC0415
-
-        refused = metal_policy.check(engine) or metal_policy.check_extra_args(
-            ((spec.get("extensions") or {}).get(KEY) or {}).get("extra_args"), engine,
-        )
-        if refused:
-            raise ConflictError(f"{node.agent_id or node.host} cannot run this: {refused}")
-        try:
-            memory_budget(node, memory, engine.get("gpu_memory_utilization"))
-        except ValueError as exc:
-            raise ConflictError(str(exc)) from exc
-        if await self.dao.list_all(environment_id=environment.id):
-            raise ConflictError(
-                f"{environment.name} already serves a model. A Mac runs one model at a time: "
-                "delete that deployment first."
-            )
 
     def validate_spec(self, spec: dict[str, Any]) -> InferenceDeploymentSpecV1Alpha1:
         """Validate a spec without persisting.
