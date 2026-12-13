@@ -92,6 +92,16 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
   licence texts are served by the console at `/third-party-licenses.md` (written by the build) and
   `/licenses/supplement.md` (what the build tools add).
 - **The console API and gateway images** contain lxml, which links GNU libiconv (LGPL-2.1).
+- **The PII images** (`ghcr.io/fadenstack/pii`) contain spaCy's language packages, unchanged, with their licence
+  files and the licences of the data they were trained on (`*.dist-info/LICENSE`, `LICENSES_SOURCES`). The standard
+  image has `en_core_web_lg` 3.8.0. The images with tags ending in `-cpu` and `-gpu` have `en_core_web_sm`,
+  `de_core_news_sm`, `fr_core_news_sm` and `es_core_news_sm` 3.8.0. The English and German packages are under the
+  MIT licence. The French one is under the LGPL-LR (Lesser General Public License for Linguistic Resources), and the
+  Spanish one is under the GNU GPL 3.0. The `-gpu` image also contains NVIDIA software under NVIDIA's terms: CUDA
+  libraries and developer tools, which PyTorch and Triton bring. So the `-cpu` and `-gpu` images are not Apache-2.0
+  as a whole. From 0.7.3 on, the French and the Spanish package files are attached to each release on GitHub. We also
+  provide them on request, as above. The detection models of the `-cpu` and `-gpu` images (GLiNER and GLiNER2,
+  Apache-2.0) are not in the images: `faden deploy` downloads them from Hugging Face.
 - **The standalone `faden` and `faden-agent` binaries** bundle their Python dependencies, the Python they were
   built with, PyInstaller's bootloader and native libraries: OpenSSL, libffi, xz, zlib, bzip2, libmpdec, expat,
   libuuid and others, depending on the platform (the Windows binary also the Microsoft C runtime). Each release
