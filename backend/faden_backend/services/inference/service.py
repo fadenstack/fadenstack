@@ -320,17 +320,9 @@ class EnvironmentService:
         control_plane = await self.control_plane_dao.get(control_plane_id)
         if not control_plane:
             raise NotFoundError("control plane", control_plane_id)
-        if control_plane.driver == "ray":
-            from faden_backend.services.inference.drivers.ray.schemas import (  # noqa: PLC0415
-                NEW_CLUSTER_PORTS,
-                NEW_CLUSTER_SETTINGS,
-            )
-
-            # Recorded on the cluster, so clusters made before keep the ports
-            # (and the unencrypted Ray traffic) they run on; anything the
-            # caller set wins.
-            config = {**NEW_CLUSTER_PORTS, **NEW_CLUSTER_SETTINGS, **(config or {})}
-            await self._check_ray_config(None, config)
+        prepare_config = _driver_hook(resolve_driver(control_plane.driver), "environment_manager", "prepare_config")
+        if prepare_config is not None:
+            config = await _run_admission(prepare_config, self.session, None, config)
         try:
             return await self.dao.create(
                 control_plane_id=control_plane_id,
@@ -343,31 +335,6 @@ class EnvironmentService:
             )
         except IntegrityError as exc:
             raise ConflictError(f"environment name already exists: {name}") from exc
-
-    async def _check_ray_config(
-        self, environment: InferenceEnvironment | None, config: dict[str, Any],
-    ) -> None:
-        """Refuse a Ray cluster setting that sends traffic or code somewhere it should not go.
-
-        The rules are in ``drivers/ray/schemas.check_environment_config``; a
-        value the cluster already has is not asked again.
-        """
-        from faden_backend.services.inference.drivers.ray.addresses import (  # noqa: PLC0415
-            machine_addresses,
-        )
-        from faden_backend.services.inference.drivers.ray.schemas import (  # noqa: PLC0415
-            EnvironmentConfigRefused,
-            check_environment_config,
-        )
-
-        try:
-            check_environment_config(
-                config,
-                machine_addresses=await machine_addresses(self.session, environment) if environment else [],
-                previous=(environment.config_json or {}) if environment else None,
-            )
-        except EnvironmentConfigRefused as exc:
-            raise ConflictError(str(exc)) from exc
 
     async def get(self, environment_id: uuid.UUID) -> InferenceEnvironment:
         """Fetch an environment or raise :class:`NotFoundError`."""
@@ -401,8 +368,12 @@ class EnvironmentService:
             current = await self.dao.get(environment_id)
             if current is not None:
                 control_plane = await self.control_plane_dao.get(current.control_plane_id)
-                if control_plane is not None and control_plane.driver == "ray":
-                    await self._check_ray_config(current, config)
+                if control_plane is not None:
+                    prepare_config = _driver_hook(
+                        resolve_driver(control_plane.driver), "environment_manager", "prepare_config",
+                    )
+                    if prepare_config is not None:
+                        config = await _run_admission(prepare_config, self.session, current, config)
         ds: EnvironmentDesiredState | None = ...
         if desired_state is not ...:
             if desired_state is None:
