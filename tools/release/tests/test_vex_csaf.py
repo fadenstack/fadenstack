@@ -1,0 +1,269 @@
+"""Tests for vex_csaf.py."""
+
+import json
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import vex_csaf as vc  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SUBJECT = "pkg:generic/p/p-1.0.0.whl@1.0.0"
+NOW = datetime(2026, 11, 17, 12, 0, 0, tzinfo=UTC)
+
+
+def findings(vex: str = "openvex_repo.json") -> list[vc.Finding]:
+    items = vc.parse_osv(json.loads((FIXTURES / "osv_findings.json").read_text(encoding="utf-8")))
+    vc.match(items, vc.load_statements(FIXTURES / vex), SUBJECT)
+    return items
+
+
+def by_id(items: list[vc.Finding], ident: str) -> vc.Finding:
+    return next(f for f in items if ident in f.ids)
+
+
+def test_findings_are_grouped_by_alias() -> None:
+    items = findings()
+    assert len(items) == 3
+    assert by_id(items, "GHSA-8r7q-cvjq-x353").primary == "CVE-2014-1402"
+    assert by_id(items, "CVE-2014-1402").high
+
+
+def test_addressed_by_alias_not_affected() -> None:
+    f = by_id(findings(), "PYSEC-2014-8")  # statement names the CVE, finding came as PYSEC/GHSA
+    assert f.status == "not_affected" and f.addressed
+
+
+def test_ghsa_statement_matches_cve_finding() -> None:
+    f = by_id(findings(), "CVE-2023-25577")
+    assert f.status == "affected"
+
+
+def test_unaddressed_becomes_under_investigation() -> None:
+    f = by_id(findings(), "CVE-2014-0012")
+    assert f.status == "under_investigation" and not f.addressed and not f.high
+
+
+def test_statement_for_another_product_does_not_match() -> None:
+    items = vc.parse_osv(json.loads((FIXTURES / "osv_findings.json").read_text(encoding="utf-8")))
+    stmts = [{"vulnerability": {"name": "CVE-2014-1402"}, "products": [{"@id": "pkg:pypi/other"}], "status": "not_affected"}]
+    vc.match(items, stmts, SUBJECT)
+    assert by_id(items, "CVE-2014-1402").status == "under_investigation"
+
+
+def test_openvex_document_shape() -> None:
+    items = findings()
+    doc = vc.build_openvex(items, product="p", version="1.0.0", subject_purl=SUBJECT, author="Test", id_base="https://example.invalid/vex", now=NOW)
+    assert doc["@context"] == "https://openvex.dev/ns/v0.2.0"
+    assert doc["author"] == "Test" and doc["version"] == 1
+    assert len(doc["statements"]) == 3
+    statuses = {s["vulnerability"]["name"]: s["status"] for s in doc["statements"]}
+    assert statuses == {"CVE-2014-1402": "not_affected", "CVE-2014-0012": "under_investigation", "CVE-2023-25577": "affected"}
+    first = next(s for s in doc["statements"] if s["vulnerability"]["name"] == "CVE-2014-1402")
+    assert first["justification"] == "vulnerable_code_not_in_execute_path"
+    assert first["products"][0]["@id"] == SUBJECT
+    assert "GHSA-8r7q-cvjq-x353" in first["vulnerability"]["aliases"]
+
+
+def test_csaf_only_for_affected(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    code = vc.main([
+        "--osv", str(FIXTURES / "osv_findings.json"), "--vex", str(FIXTURES / "openvex_repo.json"),
+        "--out-dir", str(out), "--product", "p", "--version", "1.0.0", "--subject-purl", SUBJECT,
+        "--author", "Test", "--author-url", "https://example.invalid", "--summary-file", "",
+    ])
+    assert code == 0  # one high finding is not_affected, the other has no fix
+    names = sorted(p.name for p in out.iterdir())
+    assert names == ["p-1.0.0.openvex.json", "p-1_0_0-cve-2023-25577.csaf.json"]
+    csaf = json.loads((out / names[1]).read_text(encoding="utf-8"))
+    assert csaf["document"]["category"] == "csaf_vex" and csaf["document"]["csaf_version"] == "2.0"
+    vuln = csaf["vulnerabilities"][0]
+    assert vuln["cve"] == "CVE-2023-25577"
+    assert vuln["product_status"]["known_affected"] == ["CSAFPID-0001"]
+    assert vuln["remediations"][0]["details"].startswith("Upgrade werkzeug")
+
+
+def run(vex: str, tmp_path: Path, *extra: str) -> int:
+    return vc.main([
+        "--osv", str(FIXTURES / "osv_findings.json"), "--vex", str(FIXTURES / vex), "--out-dir", str(tmp_path / "o"),
+        "--product", "p", "--version", "1.0.0", "--subject-purl", SUBJECT, "--author", "Test",
+        "--author-url", "https://example.invalid", "--summary-file", "", *extra,
+    ])
+
+
+def test_fail_rule_fails_on_unaddressed_high(tmp_path: Path) -> None:
+    assert run("openvex_empty.json", tmp_path) == 1
+
+
+def test_fail_rule_is_off_in_a_dry_run(tmp_path: Path) -> None:
+    assert run("openvex_empty.json", tmp_path, "--dry-run") == 0
+
+
+def test_missing_vex_file_means_no_statements(tmp_path: Path) -> None:
+    assert run("does-not-exist.json", tmp_path) == 1
+    doc = json.loads(next((tmp_path / "o").glob("*.openvex.json")).read_text(encoding="utf-8"))
+    assert {s["status"] for s in doc["statements"]} == {"under_investigation"}
+
+
+# The fail rule (stops_release)
+
+TAR = "pkg:npm/tar@7.5.22"
+IMAGE = "pkg:oci/mcp@sha256:ab?repository_url=ghcr.io/fadenstack/mcp"
+
+
+def finding(score: float | None = 7.5, fixed: tuple[str, ...] = ("7.5.23",), **more: object) -> vc.Finding:
+    return vc.Finding(ids={"CVE-2026-1"}, primary="CVE-2026-1", package="tar", version="7.5.22", purl=TAR, score=score,
+                      label="", fixed_in=list(fixed), **more)
+
+
+def judged(f: vc.Finding, *statements: dict, subject: str = IMAGE) -> vc.Finding:
+    vc.match([f], [{"vulnerability": {"name": "CVE-2026-1"}, **s} for s in statements], subject)
+    return f
+
+
+def said(status: str, part: str = TAR, product: str = "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp", **more: str) -> dict:
+    return {"status": status, "products": [{"@id": product, "subcomponents": [{"@id": part}]}], **more}
+
+
+WHY = {"impact_statement": "Not reached."}
+
+
+def test_a_fix_that_is_missing_stops_the_release() -> None:
+    assert vc.stops_release(finding()) == "a fix exists: 7.5.23"
+    for status in ("affected", "under_investigation"):
+        assert vc.stops_release(judged(finding(), said(status))) == "a fix exists: 7.5.23"
+    assert vc.stops_release(judged(finding(), said("not_affected", **WHY))) == ""
+    assert vc.stops_release(judged(finding(), said("not_affected", justification="component_not_present"))) == ""
+
+
+def test_a_flaw_without_a_severity_is_judged_as_a_high_one() -> None:
+    assert vc.stops_release(finding(score=None))
+    assert not vc.stops_release(finding(score=None, fixed=()))
+    assert not vc.stops_release(finding(score=6.9))
+
+
+def test_a_flaw_without_a_fix_passes_and_is_named() -> None:
+    for f in (finding(fixed=()), judged(finding(fixed=()), said("affected")), finding(score=None, fixed=())):
+        assert vc.stops_release(f) == ""
+        text = vc.summary_markdown("x", [f], vc.evaluate([f]), dry_run=False)
+        assert f"- CVE-2026-1 (tar 7.5.22): {f.status}" in text and "No finding stops the release." in text
+
+
+def test_no_word_about_versions_is_no_word_about_a_fix() -> None:
+    assert "OSV does not say" in vc.stops_release(finding(fixed=(), fix_known=False))
+    assert not vc.stops_release(finding(score=5.0, fixed=(), fix_known=False))
+
+
+@pytest.mark.parametrize("f", [finding(), finding(fixed=()), finding(score=3.1, fixed=())])
+def test_fixed_never_covers_what_the_scan_still_finds(f: vc.Finding) -> None:
+    judged(f, said("fixed"))
+    assert vc.stops_release(f) == "the statement says fixed, but the scan still finds it"
+    assert f.status == "under_investigation"  # and it is not published as fixed
+    judged(f, said("fixed", "pkg:npm/tar"))
+    assert "says fixed" in vc.stops_release(f)
+
+
+def test_fixed_in_another_version_is_no_word_about_this_one() -> None:
+    f = judged(finding(score=3.1), said("fixed", "pkg:npm/tar@7.5.23"))
+    assert f.refused == "" and vc.stops_release(f) == ""
+
+
+def test_not_affected_needs_a_reason() -> None:
+    f = judged(finding(), said("not_affected"))
+    assert f.refused == "the statement says not_affected without a reason" and vc.stops_release(f)
+
+
+def test_a_statement_for_a_version_covers_that_version_only() -> None:
+    assert not judged(finding(), said("not_affected", "pkg:npm/tar@7.5.21", **WHY)).addressed
+    f = judged(finding(), said("not_affected", "pkg:npm/tar", timestamp="2026-11-02T10:00:00Z", **WHY))
+    assert f.addressed and f.any_version
+    text = vc.summary_markdown("x", [f], vc.evaluate([f]), dry_run=False)
+    assert "not_affected (statement of 2026-11-02, names no version)" in text
+
+
+def test_affected_needs_the_version() -> None:
+    f = judged(finding(fixed=()), said("affected", "pkg:npm/tar"))
+    assert f.refused == "the statement says affected without naming this version" and f.status == "under_investigation"
+
+
+def test_the_newest_statement_counts_even_when_it_is_refused() -> None:
+    old = said("not_affected", timestamp="2026-11-01T00:00:00Z", **WHY)
+    assert not judged(finding(), old, said("affected", "pkg:npm/tar", timestamp="2026-12-01T00:00:00Z")).addressed
+    assert judged(finding(), old, said("affected", "pkg:npm/tar", timestamp="2026-10-01T00:00:00Z")).addressed
+
+
+def test_a_statement_about_one_image_does_not_cover_another() -> None:
+    other = "pkg:oci/frontend@sha256:cd?repository_url=ghcr.io/fadenstack/frontend"
+    assert not judged(finding(), said("not_affected", **WHY), subject=other).addressed
+    mirror = "pkg:oci/mcp@sha256:ab?repository_url=registry.example/mcp"
+    assert not judged(finding(), said("not_affected", **WHY), subject=mirror).addressed
+
+
+def test_a_product_names_each_of_its_files() -> None:
+    wheel = "pkg:generic/fadenstack-cli/faden_cli-0.7.3-py3-none-any.whl@0.7.3"
+    assert judged(finding(), said("not_affected", product="pkg:generic/fadenstack-cli", **WHY), subject=wheel).addressed
+    assert not judged(finding(), said("not_affected", product="pkg:generic/fadenstack", **WHY), subject=wheel).addressed
+
+
+@pytest.mark.parametrize(("purl", "parts"), [
+    ("pkg:npm/%40babel/core@7.29.7", ("pkg:npm/@babel/core", "7.29.7", "")),
+    ("pkg:npm/@babel/core", ("pkg:npm/@babel/core", "", "")),
+    ("pkg:deb/debian/zlib1g@1%3A1.2.13.dfsg-1?arch=amd64", ("pkg:deb/debian/zlib1g", "1:1.2.13.dfsg-1", "")),
+    (IMAGE, ("pkg:oci/mcp", "sha256:ab", "ghcr.io/fadenstack/mcp")),
+])
+def test_the_parts_of_a_package_url(purl: str, parts: tuple[str, str, str]) -> None:
+    assert vc._purl_parts(purl) == parts
+
+
+def record(name: str, ecosystem: str, *events: dict, kind: str = "SEMVER") -> dict:
+    return {"affected": [{"package": {"name": name, "ecosystem": ecosystem}, "ranges": [{"type": kind, "events": list(events)}]}]}
+
+
+@pytest.mark.parametrize(("records", "fixes", "known"), [
+    ([record("tar", "npm", {"introduced": "0"}, {"fixed": "7.5.23"})], ["7.5.23"], True),
+    ([record("tar", "npm", {"introduced": "0"}, {"last_affected": "7.5.22"})], ["after 7.5.22"], True),
+    ([record("tar", "npm", {"introduced": "0"}, {"fixed": "0123456789abcdef"}, kind="GIT")], ["commit 0123456789ab"], True),
+    ([record("tar", "npm", {"introduced": "0"})], [], True),
+    ([record("tar", "npm", {"introduced": "0"}), record("node-tar", "npm", {"fixed": "9"})], [], True),
+    ([record("Tar", "npm", {"introduced": "0"}, {"fixed": "8"})], ["8"], True),  # another spelling: better one too many
+    ([{"affected": []}], [], False),
+])
+def test_where_a_fix_comes_from(records: list[dict], fixes: list[str], known: bool) -> None:
+    assert vc._fixes(records, {"name": "tar", "ecosystem": "npm"}) == (fixes, "", known)
+
+
+def test_the_date_of_the_document_counts_for_a_statement_without_one() -> None:
+    assert {s["timestamp"] for s in vc.load_statements(FIXTURES / "openvex_repo.json")} == {"2026-02-01T00:00:00Z"}
+
+
+def test_our_own_statements_cover_what_they_name() -> None:
+    """Each statement in .vex/openvex.json is accepted for the version and the image it names."""
+    for stmt in vc.load_statements(Path(__file__).parents[3] / ".vex" / "openvex.json"):
+        for product in stmt["products"]:
+            for part in product["subcomponents"]:
+                f = vc.Finding(ids={stmt["vulnerability"]["name"]}, primary="x", package="x", version="x", purl=part["@id"],
+                               score=9.8, label="", fixed_in=["9"])
+                vc.match([f], [stmt], product["@id"].replace("?", "@sha256:ab?"))
+                assert f.addressed and not f.refused and not f.any_version, stmt["vulnerability"]["name"]
+
+
+def test_label_alone_makes_a_finding_high() -> None:
+    f = vc.Finding(ids={"X"}, primary="X", package="p", version="1", purl="", score=None, label="CRITICAL")
+    assert f.high
+    assert not vc.Finding(ids={"X"}, primary="X", package="p", version="1", purl="", score=6.9, label="MODERATE").high
+    assert vc.Finding(ids={"X"}, primary="X", package="p", version="1", purl="", score=7.0, label="").high
+
+
+def test_empty_osv_result(tmp_path: Path) -> None:
+    osv = tmp_path / "osv.json"
+    osv.write_text('{"results": []}', encoding="utf-8")
+    code = vc.main([
+        "--osv", str(osv), "--vex", str(tmp_path / "none.json"), "--out-dir", str(tmp_path / "o"), "--product", "p",
+        "--version", "1", "--subject-purl", SUBJECT, "--author", "T", "--author-url", "https://example.invalid", "--summary-file", "",
+    ])
+    assert code == 0
+    doc = json.loads((tmp_path / "o" / "p-1.openvex.json").read_text(encoding="utf-8"))
+    assert doc["statements"] == []

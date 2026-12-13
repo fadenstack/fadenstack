@@ -1,0 +1,102 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-4000-8000-000000000001",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "name": "example",
+      "version": "1.0.0",
+      "purl": "pkg:oci/example@sha256:0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "c0",
+      "name": "libssl3",
+      "version": "3.0.17-1~deb12u2",
+      "purl": "pkg:deb/debian/libssl3@3.0.17-1~deb12u2?arch=amd64&distro=debian-12.15&upstream=openssl"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c1",
+      "name": "openssl",
+      "version": "3.0.17-1~deb12u2",
+      "purl": "pkg:deb/debian/openssl@3.0.17-1~deb12u2?arch=amd64&distro=debian-12.15"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c2",
+      "name": "libpam0g",
+      "version": "1.5.2-6+deb12u1",
+      "purl": "pkg:deb/debian/libpam0g@1.5.2-6%2Bdeb12u1?arch=amd64&distro=debian-12.15&upstream=pam"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c3",
+      "name": "libssl3t64",
+      "version": "3.0.13-0ubuntu3.5",
+      "purl": "pkg:deb/ubuntu/libssl3t64@3.0.13-0ubuntu3.5?arch=amd64&distro=ubuntu-24.04&upstream=openssl"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c4",
+      "name": "libcrypto3",
+      "version": "3.5.4-r0",
+      "purl": "pkg:apk/alpine/libcrypto3@3.5.4-r0?arch=x86_64&distro=alpine-3.23.0&upstream=openssl"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c5",
+      "name": "openssl-4.0-libcrypto",
+      "version": "4.0.0-r0",
+      "purl": "pkg:apk/wolfi/openssl-4.0-libcrypto@4.0.0-r0?arch=x86_64&distro=wolfi-20230201&upstream=openssl-4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c6",
+      "name": "stdlib",
+      "version": "go1.26.7",
+      "purl": "pkg:golang/stdlib@go1.26.7"
+    },
+    {
+      "type": "application",
+      "bom-ref": "c7",
+      "name": "python",
+      "version": "3.13.10",
+      "purl": "pkg:generic/python@3.13.10"
+    },
+    {
+      "type": "application",
+      "bom-ref": "c8",
+      "name": "erlang",
+      "version": "27.3.4.6",
+      "purl": "pkg:generic/erlang@27.3.4.6"
+    },
+    {
+      "type": "library",
+      "bom-ref": "c9",
+      "name": "jinja2",
+      "version": "3.1.6",
+      "purl": "pkg:pypi/jinja2@3.1.6"
+    },
+    {
+      "type": "application",
+      "bom-ref": "noname",
+      "name": "launcher.exe"
+    },
+    {
+      "type": "operating-system",
+      "bom-ref": "os",
+      "name": "debian",
+      "version": "12"
+    },
+    {
+      "type": "file",
+      "bom-ref": "f",
+      "name": "/etc/passwd"
+    }
+  ]
+}
