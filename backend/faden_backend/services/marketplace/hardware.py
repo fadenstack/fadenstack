@@ -50,7 +50,7 @@ def gpus_from_utilization(utilization: dict[str, Any] | None) -> list[Gpu]:
 
 def metal_from_node(node: Any) -> dict[str, Any] | None:
     """A Mac's memory for :func:`fit.plan_metal`, from its ``metal`` capability (estimated until a runtime is staged)."""
-    from faden_backend.services.inference.drivers.standalone.admission import working_set_bytes  # noqa: PLC0415
+    from faden_backend.services.inference.drivers.vllm_metal.admission import working_set_bytes  # noqa: PLC0415
 
     working_set, estimated = working_set_bytes(node)
     if not working_set:
@@ -84,6 +84,7 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
 
     from faden_backend.services.inference.driver_key import (  # noqa: PLC0415
         DEFAULT_DRIVER,
+        catalogue_driver,
         driver_keys_by_control_plane,
     )
 
@@ -106,12 +107,12 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
                 name=node.agent_id or node.host,
                 gpus=gpus_from_utilization(getattr(snapshot, "utilization_json", None)),
             ))
-            if driver == "standalone" and metal is None:
+            if driver == "vllm-metal" and metal is None:
                 metal = metal_from_node(node) or {"working_set_bytes": 0, "estimated": True}
             if version is None:
                 try:
                     bundle = default_bundle_registry.resolve_for_node(
-                        node, driver=driver, environment=env,
+                        node, driver=catalogue_driver(driver), environment=env,
                     )
                     version = bundle.compatibility_matrix.vllm_version if bundle is not None else None
                     if bundle is not None:

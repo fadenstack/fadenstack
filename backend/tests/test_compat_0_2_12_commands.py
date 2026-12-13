@@ -62,7 +62,7 @@ def test_the_native_commands_are_built_only_by_the_standalone_driver() -> None:
     root = Path(__file__).resolve().parents[1] / "faden_backend"
     pattern = re.compile(r"NodeCommandType\.(%s)\b" % "|".join(c.upper() for c in GATED_NEW_COMMANDS))
     users = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if pattern.search(p.read_text())}
-    outside = {u for u in users if u != "db/models/node_control.py" and not u.startswith("services/inference/drivers/standalone/")}
+    outside = {u for u in users if u != "db/models/node_control.py" and not u.startswith("services/inference/drivers/vllm_metal/")}
     assert not outside, outside
 
 

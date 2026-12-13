@@ -50,10 +50,10 @@ API = "/api/inference"
 API_VERSION = "inference.fadenstack.com/v1alpha1"
 STEP2_XFAIL = pytest.mark.xfail(strict=True, reason="K1/K2/K4: green in step 2")
 
-ALL_DRIVERS = ("ray", "standalone", SeamTestDriver.key)
+ALL_DRIVERS = ("ray", "vllm-metal", SeamTestDriver.key)
 STEP2_DRIVERS = (
     "ray",
-    "standalone",
+    "vllm-metal",
     pytest.param(SeamTestDriver.key, marks=STEP2_XFAIL),
 )
 
@@ -148,7 +148,7 @@ async def test_reconcile_result_and_no_ray_post_step_for_others(
     dbsession.add(cp)
     await dbsession.flush()
 
-    caps = MAC if driver_key == "standalone" else DGX_SPARK_PLATFORM
+    caps = MAC if driver_key == "vllm-metal" else DGX_SPARK_PLATFORM
     node = await _add_node(dbsession, agent_id=f"rec-{driver_key}-node", caps=caps)
     env = InferenceEnvironment(
         control_plane_id=cp.id,
@@ -248,7 +248,7 @@ async def test_marketplace_without_advice_matches_gpu_planner(
     node = await _add_node(
         dbsession,
         agent_id=f"mkt-{driver_key}-node",
-        caps=DGX_SPARK_PLATFORM if driver_key != "standalone" else {**MAC, "metal": {"unified_memory_bytes": 64 * 2**30}},
+        caps=DGX_SPARK_PLATFORM if driver_key != "vllm-metal" else {**MAC, "metal": {"unified_memory_bytes": 64 * 2**30}},
     )
     dbsession.add(InferenceEnvironmentNode(environment_id=env.id, node_id=node.id, role="head"))
     await NodeControlDAO(dbsession).upsert_inventory_snapshot(
@@ -279,7 +279,7 @@ async def test_marketplace_without_advice_matches_gpu_planner(
     )
     actual_plan = fit.plan(needs, hw)
 
-    if driver_key == "standalone":
+    if driver_key == "vllm-metal":
         assert hw.metal is not None
         assert actual_plan.status == "fits"
     else:
@@ -377,7 +377,7 @@ async def test_deploy_admission(
             },
         )
         assert r.status_code == 201, r.text
-    elif driver_key == "standalone":
+    elif driver_key == "vllm-metal":
         mac = await _add_node(dbsession, agent_id="admit-mac", caps=MAC)
         assert (
             await client.post(
@@ -419,7 +419,7 @@ async def test_force_delete(
         name=f"force-{driver_key}",
         config={"ray_tls": False} if driver_key == "ray" else None,
     )
-    if driver_key == "standalone":
+    if driver_key == "vllm-metal":
         mac = await _add_node(
             dbsession,
             agent_id="force-mac",
@@ -444,7 +444,7 @@ async def test_force_delete(
     assert created.status_code == 201, created.text
     dep_id = created.json()["id"]
 
-    if driver_key == "standalone":
+    if driver_key == "vllm-metal":
         assert (await client.delete(f"{API}/deployments/{dep_id}")).status_code == 204
         row = await dbsession.get(InferenceDeployment, uuid.UUID(dep_id))
         assert row is not None
@@ -488,7 +488,7 @@ async def test_planner_sentence_names_driver_label(
     node_text = r.json()["runtime"]["node_results"][str(node.id)]
     if driver_key == "ray":
         assert "Ray" in node_text
-    elif driver_key == "standalone":
+    elif driver_key == "vllm-metal":
         assert "standalone" in node_text or "Mac" in node_text
     else:
         assert SeamTestDriver.label in node_text

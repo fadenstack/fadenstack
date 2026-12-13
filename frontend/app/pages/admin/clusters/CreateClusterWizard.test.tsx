@@ -292,7 +292,7 @@ describe("CreateClusterWizard", () => {
   });
 
   it("binds a Ray cluster to the ray plane while a standalone plane exists", async () => {
-    const standalone = { ...controlPlane, id: "standalone-plane", driver: "standalone" };
+    const standalone = { ...controlPlane, id: "standalone-plane", driver: "vllm-metal" };
     vi.spyOn(inferenceApi, "listControlPlanes").mockResolvedValue([standalone, controlPlane]);
     const create = vi.spyOn(inferenceApi, "createControlPlane");
     renderWizard();
@@ -307,9 +307,9 @@ describe("CreateClusterWizard", () => {
   });
 
   it("creates a ray plane when only a standalone plane exists, never drivers[0]", async () => {
-    const standalone = { ...controlPlane, id: "standalone-plane", driver: "standalone" };
+    const standalone = { ...controlPlane, id: "standalone-plane", driver: "vllm-metal" };
     vi.spyOn(inferenceApi, "listControlPlanes").mockResolvedValue([standalone]);
-    vi.spyOn(inferenceApi, "listDrivers").mockResolvedValue(["standalone", "ray"]);
+    vi.spyOn(inferenceApi, "listDrivers").mockResolvedValue(["vllm-metal", "ray"]);
     const create = vi.spyOn(inferenceApi, "createControlPlane").mockResolvedValue(controlPlane);
     renderWizard();
     await walkToNetworkStep();

@@ -21,6 +21,12 @@ from tests.test_standalone_driver import _environment, _member, _node, _spec
 pytestmark = pytest.mark.anyio()
 
 
+async def test_drivers_lists_ray_and_vllm_metal(authed_fapp: FastAPI, client: AsyncClient) -> None:
+    response = await client.get(f"{API}/drivers")
+    assert response.status_code == 200
+    assert response.json() == ["ray", "vllm-metal"]
+
+
 async def test_one_call_makes_the_environment_and_a_second_returns_it(dbsession: AsyncSession) -> None:
     service = EnvironmentService(dbsession)
     mac = await _node(dbsession, MAC)

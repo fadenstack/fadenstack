@@ -133,7 +133,7 @@ describe("ClusterDetailPage", () => {
     await screen.findByText("Add machines");
     expect(screen.queryByTestId("experimental-chip")).not.toBeInTheDocument();
     cleanup();
-    vi.spyOn(inferenceApi, "getControlPlane").mockResolvedValue({ ...controlPlane, driver: "standalone" });
+    vi.spyOn(inferenceApi, "getControlPlane").mockResolvedValue({ ...controlPlane, driver: "vllm-metal" });
     renderPage(<ClusterDetailPage />, { path: "/admin/clusters/:id", initialPath: `/admin/clusters/${ENV_ID}` });
     const heading = await screen.findByRole("heading", { name: "dgx-pair" });
     const chip = await screen.findByTestId("experimental-chip");

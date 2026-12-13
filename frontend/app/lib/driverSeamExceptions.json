@@ -1,7 +1,7 @@
 {
   "driver_keys": [
     "ray",
-    "standalone"
+    "vllm-metal"
   ],
   "entries": [
     {

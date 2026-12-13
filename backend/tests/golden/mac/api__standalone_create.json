@@ -24,7 +24,7 @@
     "created_at": "<ts>",
     "credential_ref": null,
     "description": "Each machine serves on its own: no cluster, no Ray.",
-    "driver": "standalone",
+    "driver": "vllm-metal",
     "enabled": true,
     "generation": 1,
     "id": "<id:1>",

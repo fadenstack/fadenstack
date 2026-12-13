@@ -1,4 +1,4 @@
-"""The ``standalone`` driver: one Mac, its native runtime, one engine per deployment.
+"""The ``vllm-metal`` driver: one Mac, its native runtime, one engine per deployment.
 
 The agent side (C2) is not here: the commands are answered by a script, and
 what is checked is what the backend asks for and how it reads the answers --
@@ -32,9 +32,10 @@ from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 from faden_backend.services.inference import reconciliation
 from faden_backend.services.inference.bundles import default_bundle_registry
-from faden_backend.services.inference.drivers.standalone.commands import NativeCommands, StepOutcome
+from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands, StepOutcome
 from faden_backend.services.inference.registry import registry
 from faden_backend.services.inference.service import ConflictError, DeploymentService, EnvironmentService
+from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_inference_api import (  # noqa: F401  (fixtures)
     API,
     authed_fapp,
@@ -99,7 +100,7 @@ async def _node(session: AsyncSession, caps: dict[str, Any], host: str = "10.0.0
     return node
 
 
-async def _environment(session: AsyncSession, driver: str = "standalone") -> InferenceEnvironment:
+async def _environment(session: AsyncSession, driver: str = "vllm-metal") -> InferenceEnvironment:
     cp = InferenceControlPlane(name=f"cp-{uuid.uuid4().hex[:6]}", driver=driver)
     session.add(cp)
     await session.flush()
@@ -152,8 +153,8 @@ class _Ctx:
 
 
 async def test_the_standalone_driver_is_registered() -> None:
-    assert "standalone" in registry.keys()
-    driver = registry.get("standalone")()
+    assert "vllm-metal" in registry.keys()
+    driver = registry.get("vllm-metal")()
     assert driver.environment_manager is not None and driver.deployment_manager is not None
 
 
@@ -267,6 +268,23 @@ async def _ready_environment(dbsession: AsyncSession) -> tuple[InferenceEnvironm
     return env, mac
 
 
+async def test_mac_start_uses_the_catalogue_runtime(dbsession: AsyncSession) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    agent = SealingFakeNodeControl(
+        dbsession,
+        results={NodeCommandType.START_NATIVE_WORKER.value: {"pid": 4242, "port": 28100}},
+    )
+    ctx = _Ctx(dbsession)
+    ctx.node_control = agent
+
+    await reconciliation.reconcile_deployment(ctx, dep)
+
+    starts = agent.by_type(NodeCommandType.START_NATIVE_WORKER.value)
+    assert len(starts) == 1, dep.phase_message
+    assert starts[0].payload_json["bundle_id"] == "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+
+
 async def test_a_deployment_starts_routes_and_publishes_in_that_order(dbsession: AsyncSession, script: Script) -> None:
     env, mac = await _ready_environment(dbsession)
     dep = await _deployment(dbsession, env)
@@ -304,7 +322,7 @@ async def test_a_deployment_starts_routes_and_publishes_in_that_order(dbsession:
     assert endpoint.status == EndpointStatus.PUBLISHED.value
     assert endpoint.published_json["base_url"] == f"https://10.0.0.9:{public}/v1"
     assert endpoint.published_json["machine_tls"] is True
-    assert endpoint.published_json["driver"] == "standalone"
+    assert endpoint.published_json["driver"] == "vllm-metal"
 
 
 async def test_an_engine_that_died_fails_with_its_error(dbsession: AsyncSession, script: Script) -> None:
@@ -431,7 +449,7 @@ async def test_the_planner_asks_for_the_environments_driver(dbsession: AsyncSess
     ray = InferenceEnvironmentPlanner._runtime_readiness(None, [gb10])  # noqa: SLF001 - default is Ray, as before
     assert ray.compatible
     assert InferenceEnvironmentPlanner._runtime_readiness(None, [gb10], driver="ray") == ray  # noqa: SLF001
-    native = InferenceEnvironmentPlanner._runtime_readiness(None, [mac], driver="standalone")  # noqa: SLF001
+    native = InferenceEnvironmentPlanner._runtime_readiness(None, [mac], driver="vllm-metal")  # noqa: SLF001
     assert native.compatible
     refused = InferenceEnvironmentPlanner._runtime_readiness(None, [mac], driver="ray")  # noqa: SLF001
     assert not refused.compatible
@@ -520,7 +538,7 @@ async def test_a_crashing_engine_backs_off_then_gives_up_until_asked_again(
     """Review #3: no restart loop. 30 s, 60 s, 120 s, then FAILED until an operator or a new generation."""
     from datetime import UTC, datetime, timedelta
 
-    from faden_backend.services.inference.drivers.standalone import deployment as module
+    from faden_backend.services.inference.drivers.vllm_metal import deployment as module
     from faden_backend.services.inference.service import _queue_for_reconcile
 
     clock = [datetime(2026, 11, 28, 12, 0, tzinfo=UTC)]
@@ -724,7 +742,7 @@ async def test_a_failed_workers_log_tail_is_returned_and_a_failed_answer_is_expl
 ) -> None:
     env, _mac = await _ready_environment(dbsession)
     dep = await _deployment(dbsession, env)
-    driver = registry.get("standalone")()
+    driver = registry.get("vllm-metal")()
     script.status = {"ok": True, "lines": ["faden: starting", "zmq.error.ZMQError: ipc path too long"], "cursor": "9"}
     page = await driver.logs(dbsession, dep, source="engine", node_control=object())
     assert [line.message for line in page.lines][-1].startswith("zmq.error.ZMQError")
@@ -826,7 +844,7 @@ async def test_the_engine_log_drops_scrape_and_probe_lines_and_keeps_the_rest(
 ) -> None:
     env, _mac = await _ready_environment(dbsession)
     dep = await _deployment(dbsession, env)
-    driver = registry.get("standalone")()
+    driver = registry.get("vllm-metal")()
     real = ["faden: starting", "WARNING: slow step", 'INFO:     127.0.0.1:1 - "POST /v1/chat HTTP/1.1" 200 OK',
             'INFO:     127.0.0.1:2 - "GET /metrics HTTP/1.1" 500 Internal Server Error']
     health = 'INFO:     127.0.0.1:3 - "GET /health HTTP/1.1" 200 OK'
@@ -844,7 +862,7 @@ async def test_a_page_of_only_scrape_lines_is_empty_and_the_cursor_still_advance
 ) -> None:
     env, _mac = await _ready_environment(dbsession)
     dep = await _deployment(dbsession, env)
-    driver = registry.get("standalone")()
+    driver = registry.get("vllm-metal")()
     script.status = {"ok": True, "lines": [SCRAPE] * 5, "cursor": "777"}
     page = await driver.logs(dbsession, dep, source="engine", tail=5, cursor="700", node_control=object())
     assert page.lines == [] and page.detail in (None, "")

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from faden_backend.services.inference.drivers.standalone import admission
+from faden_backend.services.inference.drivers.vllm_metal import admission
 
 GiB = 2**30
 

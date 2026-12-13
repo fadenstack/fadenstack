@@ -6,6 +6,6 @@ and the agent's capabilities say. The command set it sends is the contract in
 ``fadenstack-dev/apple-silicon-serving/tracks/CONTRACTS.md`` (§ C1).
 """
 
-from faden_backend.services.inference.drivers.standalone.driver import StandaloneDriver
+from faden_backend.services.inference.drivers.vllm_metal.driver import VllmMetalDriver
 
-__all__ = ["StandaloneDriver"]
+__all__ = ["VllmMetalDriver"]

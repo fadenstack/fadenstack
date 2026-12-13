@@ -1,7 +1,7 @@
 /**
  * F3 console conformance guard: cluster controls rendered from a capability document per driver key.
  *
- * ``ray`` and ``standalone`` pass today; ``seam-test`` (a single-machine, single-copy driver)
+ * ``ray`` and ``vllm-metal`` pass today; ``seam-test`` (a single-machine, single-copy driver)
  * is marked ``it.fails`` until step 8 makes the console read capability documents instead of
  * switching on driver keys.
  */
@@ -48,8 +48,8 @@ const CAPABILITIES_BY_KEY: Record<string, Record<string, unknown>> = {
     routing: { strategies: ["default", "prefix_affinity"] },
     artifacts: { local_path: true, faden_sync: true },
   },
-  standalone: {
-    driver: "standalone",
+  "vllm-metal": {
+    driver: "vllm-metal",
     deployment: { fixed_replicas: true, autoscaling: false },
     topology: { multi_node: false, tensor_parallel: false, pipeline_parallel: false },
     routing: { strategies: ["default"] },
@@ -77,7 +77,7 @@ function mockDetailForDriver(driverKey: string) {
   vi.spyOn(inferenceApi, "getEnvironment").mockResolvedValue(env);
   vi.spyOn(inferenceApi, "listControlPlanes").mockResolvedValue([cp]);
   vi.spyOn(inferenceApi, "getControlPlane").mockResolvedValue(cp);
-  vi.spyOn(inferenceApi, "listDrivers").mockResolvedValue(["ray", "standalone", "seam-test"]);
+  vi.spyOn(inferenceApi, "listDrivers").mockResolvedValue(["ray", "vllm-metal", "seam-test"]);
   vi.spyOn(inferenceApi, "listEnvironmentNodes").mockResolvedValue(environmentNodes);
   vi.spyOn(inferenceApi, "listEnvironmentPools").mockResolvedValue(computePools);
   vi.spyOn(inferenceApi, "listDeployments").mockResolvedValue([deployment]);
@@ -109,8 +109,8 @@ describe("F3 console driver conformance", () => {
     expect(await screen.findByRole("button", { name: "Add machines" })).toBeInTheDocument();
   });
 
-  it("hides multi-node controls for standalone from its capability document", async () => {
-    await renderClusterForDriver("standalone");
+  it("hides multi-node controls for vllm-metal from its capability document", async () => {
+    await renderClusterForDriver("vllm-metal");
     expect(screen.queryByRole("button", { name: "Add machines" })).not.toBeInTheDocument();
   });
 

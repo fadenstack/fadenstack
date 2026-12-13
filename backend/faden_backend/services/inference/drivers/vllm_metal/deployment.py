@@ -35,13 +35,14 @@ from faden_backend.db.models.llm import LLMModel
 from faden_backend.db.models.node_control import NodeCommandType
 from faden_backend.services import machine_tls
 from faden_backend.services.inference.bundles import default_bundle_registry
-from faden_backend.services.inference.drivers.standalone import metal_policy
-from faden_backend.services.inference.drivers.standalone.admission import memory_budget, node_refusal
-from faden_backend.services.inference.drivers.standalone.commands import NativeCommands
+from faden_backend.services.inference.driver_key import catalogue_driver
+from faden_backend.services.inference.drivers.vllm_metal import metal_policy
+from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, memory_budget, node_refusal
+from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
 
 log = logging.getLogger(__name__)
 
-DRIVER_KEY = "standalone"
+DRIVER_KEY = KEY
 
 #: Public ports handed out when a deployment names none. Below 12768 so that
 #: the internal port (+20000) stays under the ephemeral range.
@@ -81,7 +82,7 @@ def _save_native(deployment: InferenceDeployment, native: dict[str, Any]) -> Non
     deployment.observed_status_json = observed
 
 
-class StandaloneDeploymentManager:
+class VllmMetalDeploymentManager:
     """``DeploymentOrchestrator`` for the standalone driver."""
 
     async def reconcile_deployment(
@@ -150,7 +151,9 @@ class StandaloneDeploymentManager:
         except ValueError as exc:
             self._fail(deployment, str(exc))
             return
-        bundle = default_bundle_registry.resolve_for_node(node, driver=DRIVER_KEY, environment=environment)
+        bundle = default_bundle_registry.resolve_for_node(
+            node, driver=catalogue_driver(DRIVER_KEY), environment=environment,
+        )
         if bundle is None or bundle.native is None:
             self._fail(deployment, f"No certified native runtime for {node.agent_id or node.host}.")
             return
@@ -481,7 +484,7 @@ class StandaloneDeploymentManager:
             if native.get("force_delete") and machines:
                 # The operator finished a delete its machine could not answer:
                 # the row goes now, and the machine is cleaned up when it is
-                # back (StandaloneEnvironmentManager, ``cleanup``).
+                # back (VllmMetalEnvironmentManager, ``cleanup``).
                 await self._leave_cleanup(session, deployment, native, machines[0])
                 await self._retire(session, deployment.id)
                 self._observe(

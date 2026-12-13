@@ -1,4 +1,4 @@
-"""The standalone driver: what the registry constructs for ``driver="standalone"``."""
+"""The driver for a Mac running vLLM Metal."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import re
 from typing import Any
 
 from faden_backend.services.inference.capabilities import CapabilityDocument
-from faden_backend.services.inference.drivers.standalone.deployment import StandaloneDeploymentManager
-from faden_backend.services.inference.drivers.standalone.environment import StandaloneEnvironmentManager
+from faden_backend.services.inference.drivers.vllm_metal.admission import KEY
+from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
+from faden_backend.services.inference.drivers.vllm_metal.environment import VllmMetalEnvironmentManager
 from faden_backend.services.inference.observability import LogPage, LogSource
 
 
@@ -25,18 +26,18 @@ def _is_probe_noise(line: str) -> bool:
     return bool(_PROBE_ACCESS.search(line))
 
 
-class StandaloneDriver:
+class VllmMetalDriver:
     """One machine, a native engine per deployment, no Ray (``InferenceDriver``).
 
     Constructed with no arguments by the registry; the reconciler hands in the
     session and node control at call time.
     """
 
-    key: str = "standalone"
+    key: str = KEY
 
     def __init__(self) -> None:
-        self.environment_manager = StandaloneEnvironmentManager()
-        self.deployment_manager = StandaloneDeploymentManager()
+        self.environment_manager = VllmMetalEnvironmentManager()
+        self.deployment_manager = VllmMetalDeploymentManager()
 
     async def probe(self, control_plane: Any) -> dict:
         """A standalone control plane has no service of its own to reach."""
@@ -68,7 +69,7 @@ class StandaloneDriver:
         """The engine's log, read from its machine (``native_worker_logs``)."""
         from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO  # noqa: PLC0415
         from faden_backend.db.models.node_control import NodeCommandType  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.standalone.commands import NativeCommands  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands  # noqa: PLC0415
         from faden_backend.services.inference.observability import LogLine  # noqa: PLC0415
 
         machines = await EnvironmentNodeDAO(session).machines(deployment.environment_id)
@@ -94,11 +95,11 @@ class StandaloneDriver:
 
     async def deployment_metrics(self, session: Any, deployment: Any, **_: Any) -> Any:
         """The deployment's scrape target (the Mac's metrics port) and state, as the Ray driver's shape."""
-        from faden_backend.services.inference.drivers.standalone import metrics  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal import metrics  # noqa: PLC0415
 
         return await metrics.deployment_metrics(session, deployment)
 
     async def environment_metrics(self, session: Any, environment: Any, **_: Any) -> Any:
-        from faden_backend.services.inference.drivers.standalone import metrics  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal import metrics  # noqa: PLC0415
 
         return await metrics.environment_metrics(session, environment)

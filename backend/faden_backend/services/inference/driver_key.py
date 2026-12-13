@@ -2,7 +2,7 @@
 
 Bundle resolution, hardware views and post-reconcile steps used to say
 ``driver="ray"`` outright. That was true while Ray was the only driver; with
-``standalone`` beside it, a Mac in a standalone environment was asked for a Ray
+``vllm-metal`` beside it, a Mac in a standalone environment was asked for a Ray
 runtime and found none.
 """
 
@@ -13,6 +13,14 @@ from typing import Any
 #: What an environment without a control plane (or a test double) runs under:
 #: the only driver there was before others existed.
 DEFAULT_DRIVER = "ray"
+
+
+_CATALOGUE_DRIVER_KEYS = {"vllm-metal": "standalone"}
+
+
+def catalogue_driver(key: str) -> str:
+    """Map a registered key to the bundle catalogue's driver key."""
+    return _CATALOGUE_DRIVER_KEYS.get(key, key)
 
 
 async def driver_key_for(session: Any, environment: Any) -> str:

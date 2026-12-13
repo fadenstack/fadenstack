@@ -31,14 +31,14 @@ pytestmark = pytest.mark.anyio()
 @pytest.fixture(autouse=True)
 def _managers_do_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """What the managers do is test_standalone_driver's business; here only the target sync after them."""
-    from faden_backend.services.inference.drivers.standalone.deployment import StandaloneDeploymentManager
-    from faden_backend.services.inference.drivers.standalone.environment import StandaloneEnvironmentManager
+    from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
+    from faden_backend.services.inference.drivers.vllm_metal.environment import VllmMetalEnvironmentManager
 
     async def nothing(self: Any, *_: Any, **__: Any) -> None:
         return None
 
-    monkeypatch.setattr(StandaloneEnvironmentManager, "reconcile_environment", nothing)
-    monkeypatch.setattr(StandaloneDeploymentManager, "reconcile_deployment", nothing)
+    monkeypatch.setattr(VllmMetalEnvironmentManager, "reconcile_environment", nothing)
+    monkeypatch.setattr(VllmMetalDeploymentManager, "reconcile_deployment", nothing)
 
 
 MAC_METRICS = dict(MAC, native_metrics={"port": 9468})
@@ -75,7 +75,7 @@ async def test_the_driver_returns_the_machines_scrape_target(dbsession: AsyncSes
     env, node, dep = await _mac_env(dbsession)
     dep.phase = DeploymentPhase.RUNNING.value
     await dbsession.flush()
-    driver = registry.get("standalone")()
+    driver = registry.get("vllm-metal")()
 
     metrics = await driver.deployment_metrics(dbsession, dep)
     assert isinstance(metrics, DeploymentMetrics)
@@ -91,7 +91,7 @@ async def test_the_driver_returns_the_machines_scrape_target(dbsession: AsyncSes
 async def test_an_agent_without_the_metrics_port_says_so_instead_of_inventing_a_target(dbsession: AsyncSession) -> None:
     env, _, dep = await _mac_env(dbsession, MAC)
     dep.phase = DeploymentPhase.RUNNING.value
-    metrics = await registry.get("standalone")().deployment_metrics(dbsession, dep)
+    metrics = await registry.get("vllm-metal")().deployment_metrics(dbsession, dep)
     assert metrics.scrape_targets == []
     assert metrics.partials and "upgrade" in metrics.partials[0].reason
 
@@ -99,7 +99,7 @@ async def test_an_agent_without_the_metrics_port_says_so_instead_of_inventing_a_
 async def test_a_deployment_that_is_not_serving_has_no_target(dbsession: AsyncSession) -> None:
     _, _, dep = await _mac_env(dbsession)
     dep.phase = DeploymentPhase.PENDING.value
-    metrics = await registry.get("standalone")().deployment_metrics(dbsession, dep)
+    metrics = await registry.get("vllm-metal")().deployment_metrics(dbsession, dep)
     assert metrics.scrape_targets == []
 
 
@@ -192,7 +192,7 @@ def test_nothing_new_reaches_a_linux_or_0_2_12_agent() -> None:
     """The backend only READS ``capabilities_json.native_metrics`` (sent by a Mac agent) and issues no command for metrics."""
     from types import SimpleNamespace
 
-    from faden_backend.services.inference.drivers.standalone.metrics import metrics_port
+    from faden_backend.services.inference.drivers.vllm_metal.metrics import metrics_port
     from tests.test_native_bundles import GB10
 
     assert metrics_port(SimpleNamespace(capabilities_json=GB10)) is None

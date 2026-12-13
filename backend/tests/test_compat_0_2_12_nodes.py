@@ -193,7 +193,7 @@ async def test_only_the_standalone_route_carries_owner_and_generation(dbsession:
     )
     from faden_backend.db.models.inference import EnvironmentStatus
     from faden_backend.services.inference import reconciliation
-    from faden_backend.services.inference.drivers.standalone.commands import NativeCommands
+    from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
     from tests.test_native_bundles import native_bundle
 
     bundle = native_bundle()

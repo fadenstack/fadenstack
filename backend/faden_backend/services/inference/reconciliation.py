@@ -368,8 +368,8 @@ async def reconcile_environment(
         # refreshed them, and they are per node -- a cluster that gained a machine
         # gains a scrape target here rather than whenever someone notices.
         await _sync_prometheus_targets(context, environment, driver)
-    elif getattr(driver, "key", None) == "standalone":
-        from faden_backend.services.inference.drivers.standalone.metrics import (  # noqa: PLC0415
+    elif getattr(driver, "key", None) == "vllm-metal":
+        from faden_backend.services.inference.drivers.vllm_metal.metrics import (  # noqa: PLC0415
             sync_native_targets,
         )
 
@@ -636,8 +636,8 @@ async def reconcile_deployment(
 
     # A Mac's metrics target follows its deployment: it appears once the engine
     # serves and goes on stop or delete (the environment pass repeats this).
-    if getattr(driver, "key", None) == "standalone" and env is not None:
-        from faden_backend.services.inference.drivers.standalone.metrics import (  # noqa: PLC0415
+    if getattr(driver, "key", None) == "vllm-metal" and env is not None:
+        from faden_backend.services.inference.drivers.vllm_metal.metrics import (  # noqa: PLC0415
             sync_native_targets,
         )
 

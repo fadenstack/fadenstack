@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+KEY = "vllm-metal"
+
 #: The agent implements the native command set (CONTRACTS § C1). Version 1.
 NATIVE_RUNTIME_CAPABILITY = "native_runtime"
 #: The agent's model-TLS proxy runs natively on this machine (B1).

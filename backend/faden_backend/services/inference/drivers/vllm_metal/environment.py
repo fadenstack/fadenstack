@@ -18,18 +18,19 @@ from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
 from faden_backend.db.models.inference import EnvironmentStatus, InferenceEnvironment
 from faden_backend.db.models.node_control import NodeCommandType, NodeHealthStatus
 from faden_backend.services.inference.bundles import default_bundle_registry
-from faden_backend.services.inference.drivers.standalone.admission import node_refusal
-from faden_backend.services.inference.drivers.standalone.commands import NativeCommands
+from faden_backend.services.inference.driver_key import catalogue_driver
+from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal
+from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
 
 log = logging.getLogger(__name__)
 
-DRIVER_KEY = "standalone"
+DRIVER_KEY = KEY
 
 #: Fetching a 2-3 GB runtime over a slow link, verifying and extracting it.
 STAGE_TIMEOUT_SEC = 3600
 
 
-class StandaloneEnvironmentManager:
+class VllmMetalEnvironmentManager:
     """``EnvironmentManager`` for the standalone driver."""
 
     async def reconcile_environment(
@@ -70,7 +71,9 @@ class StandaloneEnvironmentManager:
             self._set_members(members, "unknown")
             self._observe(environment, EnvironmentStatus.FAILED, problem)
             return
-        bundle = default_bundle_registry.resolve_for_node(node, driver=DRIVER_KEY, environment=environment)
+        bundle = default_bundle_registry.resolve_for_node(
+            node, driver=catalogue_driver(DRIVER_KEY), environment=environment,
+        )
         if bundle is None or bundle.native is None:
             caps = node.capabilities_json or {}
             self._observe(

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from faden_backend.services.inference.drivers.ray.commands import NodeCommandGateway
-from faden_backend.services.inference.drivers.standalone.commands import NativeCommands
+from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
 
 pytestmark = pytest.mark.anyio()
 

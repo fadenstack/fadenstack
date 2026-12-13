@@ -4,7 +4,7 @@
  * standalone environment is one Mac running one model at a time, with none of those.
  */
 export const RAY_DRIVER = "ray";
-export const STANDALONE_DRIVER = "standalone";
+export const STANDALONE_DRIVER = "vllm-metal";
 
 export interface DriverUi {
   /** Network plan and Ray fabric. */

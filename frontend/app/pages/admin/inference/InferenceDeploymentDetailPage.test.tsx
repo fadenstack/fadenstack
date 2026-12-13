@@ -79,7 +79,7 @@ describe("InferenceDeploymentDetailPage", () => {
   });
 
   it("marks a Mac (standalone) deployment experimental, and a Ray one not", async () => {
-    vi.spyOn(inferenceApi, "getControlPlane").mockResolvedValue({ ...controlPlane, driver: "standalone" });
+    vi.spyOn(inferenceApi, "getControlPlane").mockResolvedValue({ ...controlPlane, driver: "vllm-metal" });
     const { unmount } = renderPage(<InferenceDeploymentDetailPage />, { path: ROUTE, initialPath: URL });
     await screen.findByRole("heading", { name: "qwen-serve" });
     const chip = await screen.findByTestId("experimental-chip");

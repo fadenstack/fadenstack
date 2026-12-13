@@ -27,7 +27,7 @@ from faden_backend.db.models.inference import (
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 from faden_backend.services.inference import reconciliation
-from faden_backend.services.inference.drivers.standalone import commands as standalone_commands
+from faden_backend.services.inference.drivers.vllm_metal import commands as standalone_commands
 from faden_backend.services.inference.reconciliation import ReconciliationContext
 from faden_backend.services.inference.service import (
     ControlPlaneService,
@@ -241,7 +241,7 @@ def _mac_spec(**over: Any) -> dict[str, Any]:
 async def _create_standalone_env(
     client: AsyncClient, *, name: str = "mac-env"
 ) -> dict[str, Any]:
-    cp = await client.post(f"{API}/control-planes", json={"name": f"cp-{name}", "driver": "standalone"})
+    cp = await client.post(f"{API}/control-planes", json={"name": f"cp-{name}", "driver": "vllm-metal"})
     assert cp.status_code == 201, cp.text
     env = await client.post(
         f"{API}/environments",
@@ -643,7 +643,7 @@ async def test_api_force_offline(
 async def _seed_fixed_mac_stack(
     dbsession: AsyncSession, *, env_status: str = EnvironmentStatus.PENDING.value
 ) -> tuple[InferenceEnvironment, InfraNode, InferenceDeployment]:
-    cp = InferenceControlPlane(id=_FIXED_CP_ID, name="mac-fixed-cp", driver="standalone")
+    cp = InferenceControlPlane(id=_FIXED_CP_ID, name="mac-fixed-cp", driver="vllm-metal")
     dbsession.add(cp)
     await dbsession.flush()
     node = InfraNode(

@@ -46,7 +46,7 @@
       "kind": "driver-import",
       "reason": "Imports NodeCommandGateway from drivers.ray.commands.",
       "removed_by": "step 11",
-      "where": "line 728"
+      "where": "line 730"
     },
     {
       "count": 1,
@@ -54,7 +54,7 @@
       "kind": "key-compare",
       "reason": "Labels Ray runtime bundle messages by comparing driver to 'ray'.",
       "removed_by": "step 2",
-      "where": "line 643"
+      "where": "line 645"
     },
     {
       "count": 1,
@@ -76,7 +76,7 @@
       "count": 3,
       "file": "faden_backend/services/inference/reconciliation.py",
       "kind": "key-compare",
-      "reason": "Dispatches driver post-reconcile steps by comparing driver.key to 'ray' and 'standalone'.",
+      "reason": "Dispatches driver post-reconcile steps by comparing driver.key to 'ray' and 'vllm-metal'.",
       "removed_by": "step 3",
       "where": "lines 360, 371, 639"
     },
@@ -89,12 +89,12 @@
       "where": "lines 308, 339, 342, 465, 508, 530, 867, 907, 926, 963"
     },
     {
-      "count": 7,
+      "count": 5,
       "file": "faden_backend/services/inference/service.py",
       "kind": "key-compare",
-      "reason": "Branches on 'ray' and 'standalone' for config checks, admission, create_standalone and force delete.",
+      "reason": "Branches on 'ray' and 'vllm-metal' for config checks, admission and force delete.",
       "removed_by": "step 1 (lines 477, 490); step 2 (lines 307, 388, 430, 872, 905)",
-      "where": "lines 307, 388, 430, 477, 490, 872, 905"
+      "where": "lines 307, 388, 430, 872, 905"
     },
     {
       "count": 11,
@@ -116,7 +116,7 @@
       "count": 1,
       "file": "faden_backend/services/marketplace/hardware.py",
       "kind": "driver-import",
-      "reason": "Imports working_set_bytes from drivers.standalone.admission.",
+      "reason": "Imports working_set_bytes from drivers.vllm_metal.admission.",
       "removed_by": "step 7",
       "where": "line 53"
     },
@@ -124,9 +124,9 @@
       "count": 1,
       "file": "faden_backend/services/marketplace/hardware.py",
       "kind": "key-compare",
-      "reason": "Builds Metal hardware descriptor by comparing driver to 'standalone'.",
+      "reason": "Builds Metal hardware descriptor by comparing driver to 'vllm-metal'.",
       "removed_by": "step 7",
-      "where": "line 109"
+      "where": "line 110"
     },
     {
       "count": 1,
@@ -188,7 +188,7 @@
       "count": 1,
       "file": "faden_backend/web/api/llm/marketplace.py",
       "kind": "driver-import",
-      "reason": "Imports metal_policy from drivers.standalone.",
+      "reason": "Imports metal_policy from drivers.vllm_metal.",
       "removed_by": "step 7",
       "where": "line 21"
     },

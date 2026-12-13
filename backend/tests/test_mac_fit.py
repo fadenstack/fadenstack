@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from faden_backend.services.inference.drivers.standalone import admission, metal_policy
+from faden_backend.services.inference.drivers.vllm_metal import admission, metal_policy
 from faden_backend.services.marketplace import fit as fit_mod
 
 GiB = 2**30

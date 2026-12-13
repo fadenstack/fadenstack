@@ -18,7 +18,7 @@ from starlette import status
 
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.users import User, current_active_user
-from faden_backend.services.inference.drivers.standalone import metal_policy
+from faden_backend.services.inference.drivers.vllm_metal import metal_policy
 from faden_backend.services.llm import image_generation
 from faden_backend.services.marketplace import compat as compat_mod
 from faden_backend.services.marketplace import curated as curated_mod

@@ -427,7 +427,7 @@ class EnvironmentService:
         # for every driver -- ``ray`` and any other string an older backend
         # accepted (its schema's example was ``vllm``) -- except standalone,
         # which has no Ray and its own admission.
-        if driver == "standalone":
+        if driver == "vllm-metal":
             await self._require_standalone_member(environment, node_id)
         else:
             await self._require_ray_tls_member(environment, node_id)
@@ -462,7 +462,7 @@ class EnvironmentService:
         from sqlalchemy import text  # noqa: PLC0415
 
         from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.standalone.admission import node_refusal  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal  # noqa: PLC0415
 
         await self.session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"standalone-env:{node_id}"},
@@ -474,7 +474,7 @@ class EnvironmentService:
         for membership in await self.node_dao.list_for_node(node_id):
             env = await self.dao.get(membership.environment_id)
             plane = planes.get(env.control_plane_id) if env else None
-            if env is not None and plane is not None and plane.driver == "standalone":
+            if env is not None and plane is not None and plane.driver == KEY:
                 return env, False
             if env is not None:
                 raise ConflictError(
@@ -487,11 +487,11 @@ class EnvironmentService:
         # The control plane is shared: its name is unique, so first-time creators take turns.
         await self.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('standalone-plane'))"))
         plane = next(
-            (cp for cp in await self.control_plane_dao.list_all() if cp.driver == "standalone" and cp.enabled), None,
+            (cp for cp in await self.control_plane_dao.list_all() if cp.driver == KEY and cp.enabled), None,
         )
         if plane is None:
             plane = await ControlPlaneService(self.session).create(
-                name="standalone", driver="standalone",
+                name="standalone", driver=KEY,
                 description="Each machine serves on its own: no cluster, no Ray.",
             )
         label = getattr(node, "agent_id", None) or getattr(node, "host", None) or str(node_id)[:8]
@@ -505,7 +505,7 @@ class EnvironmentService:
     async def _require_standalone_member(self, environment: InferenceEnvironment, node_id: uuid.UUID) -> None:
         """Refuse a second machine, or one whose agent cannot serve natively, in a standalone environment."""
         from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.standalone.admission import (  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal.admission import (  # noqa: PLC0415
             node_refusal,
         )
 
@@ -864,12 +864,12 @@ class DeploymentService:
         from datetime import UTC, datetime  # noqa: PLC0415
 
         from faden_backend.services.inference.driver_key import driver_key_for  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.standalone.deployment import (  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal.deployment import (  # noqa: PLC0415
             FORCE_DELETE_AFTER_SEC,
         )
 
         environment = await self.environment_dao.get(deployment.environment_id)
-        if environment is None or await driver_key_for(self.session, environment) != "standalone":
+        if environment is None or await driver_key_for(self.session, environment) != "vllm-metal":
             raise ConflictError("Only a deployment on a standalone environment can be force-deleted.")
         if deployment.desired_state != DeploymentDesiredState.DELETED.value:
             raise ConflictError("Delete it first; force only finishes a delete its machine has not answered.")
@@ -902,9 +902,9 @@ class DeploymentService:
         """
         from faden_backend.services.inference.driver_key import driver_key_for  # noqa: PLC0415
 
-        if await driver_key_for(self.session, environment) != "standalone":
+        if await driver_key_for(self.session, environment) != "vllm-metal":
             return
-        from faden_backend.services.inference.drivers.standalone.admission import (  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal.admission import (  # noqa: PLC0415
             memory_budget,
             node_refusal,
         )
@@ -923,7 +923,7 @@ class DeploymentService:
             raise ConflictError("A standalone environment runs one copy of a model; set scale.replicas to 1.")
         memory = (((spec.get("resources") or {}).get("replica") or {}).get("memory"))
         engine = (spec.get("engine") or {}).get("config") or {}
-        from faden_backend.services.inference.drivers.standalone import metal_policy  # noqa: PLC0415
+        from faden_backend.services.inference.drivers.vllm_metal import metal_policy  # noqa: PLC0415
 
         refused = metal_policy.check(engine) or metal_policy.check_extra_args(
             ((spec.get("extensions") or {}).get("standalone") or {}).get("extra_args"), engine,
