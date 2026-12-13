@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ipaddress
+import json
 import ssl
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -38,7 +39,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_gateway.db.models.gateway import ChatAttachment, ChatMessage, ExtractionStatus, ProviderType
 from faden_gateway.services.gateway import media_fetch, media_urls, upstream_tls
 from faden_gateway.services.gateway.errors import GatewayError
-from faden_gateway.settings import settings
+from faden_gateway.settings import Settings, settings
+from tests.pictures import data_url, jpeg, png
 from tests.test_agent_routes import URL as AGENT_URL
 from tests.test_agent_routes import _chat as _agent_chat
 from tests.test_agent_routes import _headers as _agent_headers
@@ -537,6 +539,99 @@ async def test_the_size_cap_holds_for_the_whole_request_as_it_streams(
     assert both.value.code == "media_url_too_large", "600 + 600 is more than the request's 1000"
 
 
+def _files(count: int, *, times: int = 1) -> list[dict[str, Any]]:
+    """A message that names *count* different files by URL, each *times* over."""
+    urls = [f"https://cdn.example.net/{n}.pdf" for n in range(count)]
+    parts = [{"type": "file", "file": {"file_id": url}} for _ in range(times) for url in urls]
+    return [{"role": "user", "content": parts}]
+
+
+@pytest.fixture
+def looked_up(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The host names that were resolved."""
+    names: list[str] = []
+    resolve = media_urls.resolve
+
+    async def counting(host: str) -> list[str]:
+        names.append(host)
+        return await resolve(host)
+
+    monkeypatch.setattr(media_urls, "resolve", counting)
+    return names
+
+
+@pytest.mark.anyio
+async def test_a_request_names_only_so_many_urls(
+    web: _Web, looked_up: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert Settings.model_fields["media_url_max_count"].default == 20
+    for n in range(40):
+        web.add(f"https://cdn.example.net/{n}.pdf", b"%PDF", content_type="application/pdf")
+    assert len(await media_fetch.fetch_messages(_files(20, times=3))) == 20, "each counts once"
+
+    web.requests.clear()
+    looked_up.clear()
+    with pytest.raises(GatewayError) as refused:
+        await media_fetch.fetch_messages(_files(21))
+    assert (refused.value.status_code, refused.value.code) == (400, "too_many_media_urls")
+    assert (refused.value.param or "").startswith("messages[0].content[20]")
+    assert "FADEN_GATEWAY_MEDIA_URL_MAX_COUNT" in refused.value.message
+    assert looked_up == [] and web.requests == [], "counted before the first is looked up"
+
+    monkeypatch.setattr(settings, "media_max_pictures", 30)
+    assert len(await media_fetch.fetch_messages(_files(30))) == 30, "as many as pictures, where those are more"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+@pytest.mark.parametrize("content", [
+    _files(21)[0]["content"],
+    [{"type": "image_url", "image_url": {"url": DATA_URL}, "uuid": [f"https://cdn.example.net/{n}" for n in range(21)]}],
+], ids=["files", "in-one-part"])
+async def test_too_many_urls_are_refused_before_one_is_looked_up(
+    content: list[dict[str, Any]], stream: bool, web: _Web, looked_up: list[str],
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "stream": stream, "messages": [{"role": "user", "content": content}],
+    })
+
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "too_many_media_urls"), r.text
+    assert sent == [] and web.requests == []
+    assert "cdn.example.net" not in looked_up
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("size", [400, 401, 402], ids=lambda n: f"{n}-bytes")
+@pytest.mark.parametrize("kind", ["image", "file"])
+async def test_a_url_named_in_several_places_counts_in_each(
+    size: int, kind: str, web: _Web, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is fetched once, and the model gets the file once per place."""
+    monkeypatch.setattr(settings, "media_url_max_bytes", size * 2)
+    url = "https://cdn.example.net/a"
+    web.add(url, b"x" * size, content_type="image/png" if kind == "image" else "application/pdf")
+    part = {"type": "image_url", "image_url": {"url": url}} if kind == "image" else {
+        "type": "file", "file": {"file_id": url},
+    }
+    twice = {"messages": [{"role": "user", "content": [part, part]}]}
+    fetched = await media_fetch.fetch_messages(twice["messages"])
+    assert len(web.requests) == 1
+    out = await media_fetch.inline(twice, fetched)
+    assert json.dumps(out).count(";base64,") == 2, "exactly the limit"
+
+    again = {"messages": [*twice["messages"], {"role": "user", "content": [part]}]}
+    with pytest.raises(GatewayError) as refused:
+        await media_fetch.inline(again, fetched)
+    assert refused.value.code == "media_url_too_large"
+    assert (refused.value.param or "").startswith("messages[1].content[0]")
+
+
 @pytest.mark.anyio
 async def test_what_comes_back_must_be_the_parts_kind(web: _Web) -> None:
     web.add("https://cdn.example.net/page", b"<html>sign in</html>", content_type="text/html; charset=utf-8")
@@ -651,8 +746,8 @@ async def test_what_leaves_has_only_data_urls_and_the_clients_messages_are_not_c
     ("url", "kind"),
     [
         ({"url": "http://169.254.169.254/latest/meta-data/iam/"}, "image_url"),
-        ({"url": "http://10.0.0.7:8080/admin"}, "audio_url"),
-        ({"url": "http://localhost:6379/"}, "video_url"),
+        ({"url": "http://10.0.0.7:8080/admin"}, "image_url"),
+        ({"url": "http://localhost:6379/"}, "input_image"),
     ],
 )
 async def test_an_internal_media_url_is_refused_before_the_model_is_asked(
@@ -676,6 +771,72 @@ async def test_an_internal_media_url_is_refused_before_the_model_is_asked(
     assert "data: URL" in error["message"]
     assert sent == [], "the model was not asked"
     assert web.requests == [], "nor was the address"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("content", "code"), [
+    (_picture({"url": CAT})[0]["content"] + [{"type": "video_url", "video_url": {"url": CAT}}], "video_not_allowed"),
+    (_picture({"url": CAT})[0]["content"] + [{"type": "audio_url", "audio_url": {"url": CAT}}], "audio_not_allowed"),
+    (_picture({"url": CAT})[0]["content"] * 21, "too_many_pictures"),
+], ids=["video", "sound", "many-pictures"])
+async def test_what_a_request_may_not_carry_is_refused_before_anything_is_fetched(
+    content: list[dict[str, Any]], code: str, web: _Web,
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "messages": [{"role": "user", "content": content}],
+    })
+
+    assert (r.status_code, r.json()["error"]["code"]) == (400, code), r.text
+    assert sent == [] and web.requests == []
+
+
+@pytest.mark.anyio
+async def test_a_fetched_pictures_size_counts_too(
+    web: _Web, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+    web.add("https://cdn.example.net/poster.png", png(20_000, 9_000))
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "messages": _picture({"url": "https://cdn.example.net/poster.png"}),
+    })
+
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "pictures_too_large"), r.text
+    assert sent == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+async def test_a_file_named_too_often_is_refused_on_the_route(
+    stream: bool, web: _Web,
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+    sent: list[dict[str, Any]] = []
+    _model_answers(monkeypatch, "ok", sent)
+    monkeypatch.setattr(settings, "media_url_max_bytes", 5_000)
+    url = "https://cdn.example.net/report.pdf"
+    web.add(url, b"x" * 1_000, content_type="application/pdf")
+
+    r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
+        "model": ALIAS, "stream": stream,
+        "messages": [{"role": "user", "content": [{"type": "file", "file": {"file_id": url}}] * 6}],
+    })
+
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "media_url_too_large"
+    assert r.json()["error"]["param"].startswith("messages[0].content[5]")
+    assert sent == [] and web.asked() == [url]
 
 
 @pytest.mark.anyio
@@ -710,7 +871,7 @@ async def test_data_urls_go_on_untouched_and_public_urls_as_what_the_gateway_fet
     fastapi_app.state.gateway_observability = _Observability()
     sent: list[dict[str, Any]] = []
     _model_answers(monkeypatch, "a cat", sent)
-    sdk_picture = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0jpeg").decode()
+    sdk_picture = data_url(jpeg(), "image/jpeg")
 
     r = await client.post("/v1/chat/completions", headers={"Authorization": f"Bearer {_token()}"}, json={
         "model": ALIAS, "stream": stream, "messages": [{"role": "user", "content": [

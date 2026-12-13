@@ -31,6 +31,7 @@ from faden_gateway.services.gateway.context_assembler import (
     DROPPED_SEARCHABLE,
     FALLBACK_BUDGET,
     REPLY_RESERVE,
+    AssembledContext,
     in_context,
 )
 from faden_gateway.services.gateway.usage_group import GroupsUnavailableError, UsageGroupResolver, usage_team
@@ -945,18 +946,25 @@ def _cap_output(payload: dict[str, Any]) -> None:
 
 
 def _report_left_out(
-    notices: list[dict[str, Any]] | None, pictures: list[Any], payload: dict[str, Any],
-    *, unreadable: Sequence[Any] = (),
+    notices: list[dict[str, Any]] | None, assembled: AssembledContext, payload: dict[str, Any],
 ) -> None:
     """Each of the chat's files the turn's model did not get, as a Faden event on *notices*.
 
-    Pictures for a model that does not take pictures, and files whose text could not be read.
+    Pictures for a model that does not take pictures, pictures past the limit of one request, and pictures and
+    files that could not be read.
     """
     if notices is None:
         return
     model = str(payload.get("model") or "").strip()
-    notices.extend(faden_events.picture_left_out(str(p.id), p.filename, model) for p in pictures)
-    notices.extend(faden_events.file_unreadable(str(f.id), f.filename) for f in unreadable)
+    notices.extend(
+        faden_events.picture_left_out(str(p.id), p.filename, model) for p in assembled.pictures_left_out
+    )
+    for left_out, event in (
+        (assembled.pictures_over_limit, faden_events.picture_over_limit),
+        (assembled.pictures_unreadable, faden_events.picture_unreadable),
+        (assembled.files_unreadable, faden_events.file_unreadable),
+    ):
+        notices.extend(event(str(file.id), file.filename) for file in left_out)
 
 
 def _allowing_personal_data(mcp_tools: list[dict[str, Any]] | None) -> set[str]:
@@ -1402,6 +1410,8 @@ class _Prepared:
     pii_scope: str = ""
     #: The media URLs the client sent, fetched by the gateway: (url, kind) -> data: URL (media_fetch.py).
     media: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: What the client's own pictures leave for the chat's attached ones (picture_check.py); None: no chat.
+    picture_room: picture_check.Room | None = None
     token_mapping: dict[str, str] | None = None
     decision: RoutingDecision | None = None
     fallback_outcome: str = "not_used"
@@ -1746,6 +1756,9 @@ class GatewayService:
                     status_code = result.status_code
                     retry_count = attempt
                     break
+                except GatewayError:
+                    # Refused before the model was asked (request_fields.py): the same request would be again.
+                    raise
                 except Exception as exc:
                     if attempt >= settings.retry_pre_first_token:
                         # The cause -- a machine's address and port, a TLS alert, a
@@ -3260,6 +3273,9 @@ class GatewayService:
         # administrator allowed it for the route or the request declared exempt work (text_marking.py).
         if chat and self.provenance_client is not None and req.purpose is None:
             candidates = text_marking.admit(candidates)
+        if chat:
+            # What a request may not carry is refused before any of it is fetched (picture_check.py).
+            picture_check.checked({"messages": payload.get("messages")})
         if chat and media_fetch.needed(payload.get("messages")):
             # The media URLs the client sent, checked and fetched by the gateway before anything is
             # stored or sent: the model gets them as data: URLs (inlined below), and nothing after the
@@ -3273,9 +3289,11 @@ class GatewayService:
         if chat:
             # Each picture the client sent, by its first bytes, as the gateway fetched it: refused (400)
             # before anything is stored or a model asked, at the place the client put it. Checked again on
-            # what leaves, which holds the chat's own pictures too (picture_check.py).
+            # what leaves, which holds the chat's own pictures too (picture_check.py). Those get what room the
+            # client's leave.
             client_media = await media_fetch.inline({"messages": payload.get("messages")}, req.media)
-            picture_check.checked(client_media)
+            req.picture_room = picture_check.Room.for_request()
+            picture_check.checked(client_media, req.picture_room)
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
             if req.checks:
@@ -3445,8 +3463,9 @@ class GatewayService:
             # Last, on what leaves: every media URL as the data: URL the gateway fetched for it. The
             # tool rounds, the retries and the background turn all send this payload on.
             egress = await media_fetch.inline(egress, req.media)
-            # Then every picture by its first bytes (PNG, JPEG, WebP, GIF only), and no field that names a
-            # multimodal item held elsewhere (picture_check.py; vLLM 0.31.0's advisories, release plan §12.3).
+            # Then every picture by its first bytes (PNG, JPEG, WebP, GIF only), their number and size
+            # together, and no field that names a multimodal item held elsewhere (picture_check.py; vLLM
+            # 0.31.0's advisories, release plan §12.3).
             egress = picture_check.checked(egress)
             # A watermarked model would give the same request the same answer: the request ends in an
             # invisible variation, and n answers are asked for one by one (answer_variety).
@@ -3823,6 +3842,7 @@ class GatewayService:
             budget_cap=settings.session_token_budget,
             history_cap=settings.session_history_max_tokens,
             factor=req.context_factor if req is not None else 1.0,
+            room=req.picture_room if req is not None else None,
         )
 
         # Current request messages become the "tail" of the assembled context
@@ -3887,7 +3907,7 @@ class GatewayService:
                     project=project,
                 )
 
-        _report_left_out(notices, assembled.pictures_left_out, payload, unreadable=assembled.files_unreadable)
+        _report_left_out(notices, assembled, payload)
         payload["messages"] = assembled.messages
         if req is not None:
             req.chat_dropped, req.chat_kept_from = assembled.dropped, assembled.kept_from
@@ -4528,7 +4548,8 @@ class GatewayService:
         """A whole chat answer: as sent, or ``n`` answers asked for one by one and joined (answer_variety).
 
         A split request's answers are asked for at once, so they take as long as one; the first that fails
-        is the answer.
+        is the answer. With pictures they are asked for in turn: each call sends them all, and the model server
+        would open every copy at the same time (picture_check.py).
         """
         assert req.decision is not None and req.egress_payload is not None  # noqa: S101
         candidate = req.decision.candidate
@@ -4537,20 +4558,31 @@ class GatewayService:
                 **_candidate_adapter_kwargs(candidate), payload=req.tool_names.out(req.egress_payload),
                 stream=False,
             )
-        # Each call its own kwargs: the adapter takes the headers out of the extra parameters it is given.
-        results = await asyncio.gather(*(
-            self.adapter.completion(
-                **_candidate_adapter_kwargs(candidate),
-                payload=req.tool_names.out(answer_variety.one_of(req.unvaried_payload, candidate, index)),
-                stream=False,
-            )
-            for index in range(req.split_choices)
-        ))
         from faden_gateway.services.gateway.llm_adapter import CompletionResult  # noqa: PLC0415
 
-        failed = next((r for r in results if r.status_code >= 400 or not isinstance(r.payload, dict)), None)
-        if failed is not None:
-            return failed
+        unvaried = req.unvaried_payload
+
+        async def answer(index: int) -> Any:
+            # Each call its own kwargs: the adapter takes the headers out of the extra parameters it is given.
+            return await self.adapter.completion(
+                **_candidate_adapter_kwargs(candidate),
+                payload=req.tool_names.out(answer_variety.one_of(unvaried, candidate, index)), stream=False,
+            )
+
+        def failed(result: Any) -> bool:
+            return result.status_code >= 400 or not isinstance(result.payload, dict)
+
+        if picture_check.has_pictures(unvaried):
+            results = []
+            for index in range(req.split_choices):
+                results.append(await answer(index))
+                if failed(results[-1]):
+                    return results[-1]
+        else:
+            results = await asyncio.gather(*(answer(index) for index in range(req.split_choices)))
+        failure = next((r for r in results if failed(r)), None)
+        if failure is not None:
+            return failure
         return CompletionResult(status_code=200, payload=answer_variety.merged([r.payload for r in results]))
 
     async def _complete(self, req: _Prepared, payload: dict[str, Any]) -> UpstreamResult:

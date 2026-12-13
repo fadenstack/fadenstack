@@ -94,6 +94,8 @@
   "jump_to_latest": "Jump to the latest message",
   "picture_not_sent": "{{file}} was not sent: {{model}} does not take pictures. Choose a model that does.",
   "picture_unreadable": "{{file}} was not sent: its text could not be read.",
+  "picture_over_limit": "{{file}} was not sent: the pictures together are over the limit for one request. The chat's newest pictures go first.",
+  "picture_file_unreadable": "{{file}} was not sent: the picture could not be read. Save it as PNG or JPEG and attach it again.",
   "pictures_unchecked_file": "Pictures are not checked for personal data, so {{file}} went to the model as it is.",
   "pictures_unchecked_many": "Pictures are not checked for personal data, so {{count}} pictures went to the model as they are.",
   "pictures_unchecked_none": "Pictures are not checked for personal data, so the picture went to the model as it is.",

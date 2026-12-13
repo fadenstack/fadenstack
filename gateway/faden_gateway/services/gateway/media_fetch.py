@@ -9,6 +9,8 @@ gateway fetches a URL a client sent:
 
 * each http(s) media URL of the client's messages is checked
   (:mod:`media_urls`) and fetched here, before the request goes any further;
+* a request may name only so many of them (:func:`max_urls`), counted before
+  the first is looked up: what it makes the gateway send to others is bounded;
 * the connection goes only to an address the check allows: the host is
   resolved again when connecting, every address checked, the connection made
   to that address (TLS still verifies the host name), and the address the
@@ -18,15 +20,17 @@ gateway fetches a URL a client sent:
 * what comes back must be the part's kind (``image/*`` for a picture,
   ``audio/*``, ``video/*``; any file but a web page for a file part), at most
   ``media_url_max_bytes`` for the whole request, counted as it streams, within
-  ``media_url_timeout_sec``;
+  ``media_url_timeout_sec``. A URL named in several places is fetched once and
+  counts in each: the model gets the file once per place;
 * the model gets a ``data:`` URL in the URL's place (:func:`inline`), on every
   route -- streamed, whole, background turns, retries, the agents' -- because
   they all leave through the same step.
 
 A refusal is a 400 in OpenAI's shape, the part as ``param``:
 ``media_url_not_allowed``, ``media_url_too_large``, ``media_url_unreachable``,
-``media_url_unsupported_type``. With ``media_url_check`` off, nothing is
-fetched and the URLs go on as they are, as they used to.
+``media_url_unsupported_type``, ``too_many_media_urls``. With
+``media_url_check`` off, nothing is fetched and the URLs go on as they are, as
+they used to.
 
 Hosts in ``media_url_allowed_hosts`` are fetched here too (the point is that
 nothing downstream fetches); only their internal addresses are allowed.
@@ -212,8 +216,23 @@ def _too_large(where: str) -> GatewayError:
     return media_urls.refused(
         where,
         f"{where}: the media this request names by URL is more than {limit / (1 << 20):g} MB in all, the "
-        "most the gateway fetches for one request (FADEN_GATEWAY_MEDIA_URL_MAX_BYTES). Send smaller files.",
+        "most the gateway fetches for one request (FADEN_GATEWAY_MEDIA_URL_MAX_BYTES). Send smaller files, "
+        "and name each one once.",
         code="media_url_too_large",
+    )
+
+
+def max_urls() -> int:
+    """How many different media URLs one request may name: at least as many as it may carry pictures."""
+    return max(settings.media_url_max_count, settings.media_max_pictures)
+
+
+def _too_many(where: str) -> GatewayError:
+    return media_urls.refused(
+        where,
+        f"{where}: this request names more than {max_urls()} files by URL, the most the gateway fetches for one "
+        "request (FADEN_GATEWAY_MEDIA_URL_MAX_COUNT). Send fewer.",
+        code="too_many_media_urls",
     )
 
 
@@ -349,7 +368,9 @@ async def _fetch_all(wanted: dict[MediaKey, str]) -> dict[MediaKey, str]:
 
 
 async def _fetched(wanted: dict[MediaKey, str]) -> dict[MediaKey, str]:
-    """Every URL of *wanted* checked first -- one refused, none is fetched -- then fetched."""
+    """Every URL of *wanted* counted, then checked -- one refused, none is fetched -- then fetched."""
+    if len(wanted) > max_urls():
+        raise _too_many(list(wanted.values())[max_urls()])
     spec = settings.media_url_allowed_hosts
     for (url, _kind), where in wanted.items():
         await media_urls.check_url(where, url, allowed_hosts=spec)
@@ -372,6 +393,22 @@ async def fetch_messages(messages: Any) -> dict[MediaKey, str]:
     return await _fetched(wanted) if wanted else {}
 
 
+def _check_total(messages: Any, fetched: dict[MediaKey, str]) -> None:
+    """A 400 where *messages* name more than one request may bring in, each place a URL is named counted."""
+    sizes = {key: _size(url) for key, url in fetched.items()}
+    left = settings.media_url_max_bytes
+    for where, url, kind in media_urls.sources(messages):
+        left -= sizes.get((url, kind), 0)
+        if left < 0:
+            raise _too_large(where)
+
+
+def _size(data_url: str) -> int:
+    """The bytes of the file in a ``data:`` URL made by :func:`fetch`."""
+    encoded = len(data_url) - data_url.index(",") - 1
+    return encoded // 4 * 3 - data_url.count("=", -2)
+
+
 async def inline(payload: dict[str, Any], fetched: dict[MediaKey, str]) -> dict[str, Any]:
     """*payload* with each media URL in its messages as the ``data:`` URL fetched for it.
 
@@ -385,5 +422,6 @@ async def inline(payload: dict[str, Any], fetched: dict[MediaKey, str]) -> dict[
     missing = {key: where for key, where in media_urls.wanted(messages).items() if key not in fetched}
     if missing:
         fetched = {**fetched, **await _fetched(missing)}
+    _check_total(messages, fetched)
     replaced = media_urls.replace_sources(messages, fetched)
     return payload if replaced is messages else {**payload, "messages": replaced}

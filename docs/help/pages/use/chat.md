@@ -104,4 +104,5 @@ The sidebar opens from the round menu button in a bottom corner, or from the log
 | **The model did not start its reply within … s; it may be busy.** | Many people are using that model. Select **Retry**, try again later, or pick another model. |
 | **The server restarted while this reply was being written.** | Select **Retry**. |
 | **Image generation is turned off in this version. …** | The model answered with a picture, or the request asked for one. This version makes no pictures: ask for the answer in words, or pick another model. |
-| **… only PNG, JPEG, WebP and GIF pictures are taken; this one is …** | The picture is in another format, whatever its name ends in. Save it as PNG or JPEG and add it again. |
+| **… was not sent: the picture could not be read. …** | The file is damaged, or it has another format than its name says. Save it as PNG or JPEG and attach it again. |
+| **… was not sent: the pictures together are over the limit for one request. …** | The chat has more pictures than one question can take (see [Knowledge](knowledge.md)). Ask about the older ones in a new chat, or make the pictures smaller. |

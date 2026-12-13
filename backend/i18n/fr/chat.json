@@ -94,6 +94,8 @@
   "jump_to_latest": "Aller au dernier message",
   "picture_not_sent": "{{file}} n’a pas été envoyé : {{model}} ne prend pas en charge les images. Choisissez un modèle qui les prend en charge.",
   "picture_unreadable": "{{file}} n'a pas été envoyé : son texte n'a pas pu être lu.",
+  "picture_over_limit": "{{file}} n’a pas été envoyé : les images dépassent ensemble la limite d’une requête. Les images les plus récentes du chat passent en premier.",
+  "picture_file_unreadable": "{{file}} n’a pas été envoyé : l’image n’a pas pu être lue. Enregistrez-la au format PNG ou JPEG et joignez-la à nouveau.",
   "pictures_unchecked_file": "Les images ne sont pas vérifiées pour les données personnelles ; {{file}} a donc été transmis au modèle tel quel.",
   "pictures_unchecked_many": "Les images ne sont pas vérifiées pour les données personnelles ; {{count}} images ont donc été transmises au modèle telles quelles.",
   "pictures_unchecked_none": "Les images ne sont pas vérifiées pour les données personnelles ; l'image a donc été transmise au modèle telle quelle.",

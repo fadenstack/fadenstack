@@ -33,6 +33,7 @@ from faden_gateway.db.models.gateway import (
     MemoryFact,
     SessionSummary,
 )
+from faden_gateway.services.gateway import picture_check
 from faden_gateway.services.gateway.file_store import FileStore
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,10 @@ class AssembledContext:
     searchable: list[ChatAttachment] = field(default_factory=list)
     #: Pictures not sent: the turn's model does not take pictures.
     pictures_left_out: list[ChatAttachment] = field(default_factory=list)
+    #: Pictures not sent: past what one request's pictures may take (``picture_check.Room``).
+    pictures_over_limit: list[ChatAttachment] = field(default_factory=list)
+    #: Pictures not sent: not readable, or not one of the formats the gateway lets through.
+    pictures_unreadable: list[ChatAttachment] = field(default_factory=list)
     #: Files whose text could not be read: named to the model and to the chat, not sent (0.7.2 H.3).
     files_unreadable: list[ChatAttachment] = field(default_factory=list)
     total_token_estimate: int = 0
@@ -137,6 +142,16 @@ class AssembledContext:
     project_files_indexed: bool = False
     #: The messages just left out that the chat's summary does not cover yet: what a summary would add.
     uncovered: list[ChatMessage] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _Pictures:
+    """The chat's pictures, read before the first one goes in, so the newest get the room."""
+
+    #: The ones that go, by attachment.
+    sent: dict[uuid.UUID, bytes] = field(default_factory=dict)
+    #: The ones there is no room for. A picture in neither could not be read.
+    over_limit: set[uuid.UUID] = field(default_factory=set)
 
 
 def in_context(msg: Any) -> bool:
@@ -266,11 +281,13 @@ class ContextAssembler:
         budget_cap: int | None = None,
         history_cap: int = HISTORY_CAP,
         factor: float = 1.0,
+        room: picture_check.Room | None = None,
     ) -> None:
         """The budget from *window*, the model's context length, when known.
 
         It is then ``prompt_budget``'s, at most *budget_cap*; without a window, *token_budget* is the
         budget, as before. *factor*: 0.75 for the retry after the model said the context was too long.
+        *room*: what the pictures the client sent leave for the chat's own; a whole request's when not given.
         """
         self.dao = dao
         self.max_recent_messages = max_recent_messages
@@ -288,6 +305,7 @@ class ContextAssembler:
         self._vision = vision
         self._sees_pictures: bool | None = None
         self._vision_asked = False
+        self.room = room
 
     async def assemble(
         self,
@@ -445,9 +463,42 @@ class ContextAssembler:
         if project_files and _files_tokens(project_files) > PROJECT_FILES_SHARE * self.token_budget:
             budget, total_tokens = self._project_index(result, project_files, budget, total_tokens)
             project_files = [a for a in project_files if not _readable(a)]
+        pictures = await self._read_pictures([*project_files, *own])
         for att in [*project_files, *own]:
-            budget, total_tokens = await self._inject_one(result, att, budget, total_tokens)
+            budget, total_tokens = await self._inject_one(result, att, pictures, budget, total_tokens)
         return budget, total_tokens
+
+    async def _read_pictures(self, files: list[ChatAttachment]) -> _Pictures:
+        """The pictures among *files*, read from the store, the last first while there is room for them.
+
+        *files*: the project's, then the chat's own, each oldest first. So the chat's newest picture goes
+        first and the project's oldest last. One that is too large takes no room, and the next may still fit.
+        Nothing is read for a model that does not take pictures, nor once the number is reached or the steps
+        for reading sizes are used up.
+        """
+        pictures = _Pictures()
+        waiting = [a for a in reversed(files) if a.extraction_status == ExtractionStatus.SKIPPED]
+        if not waiting or self.file_store is None or await self._takes_pictures() is False:
+            return pictures
+        # A copy: the context can be built twice for one turn, each time with the same room.
+        room = picture_check.Room.for_request() if self.room is None else self.room.copy()
+        for att in waiting:
+            if room.pictures < 1 or room.steps.left < 1:
+                pictures.over_limit.add(att.id)
+                continue
+            try:
+                data = await self.file_store.get_bytes(att.storage_key)
+            except Exception:
+                logger.warning("Failed to read image attachment %s", att.filename, exc_info=True)
+                continue
+            pixels = picture_check.pixels_of(data, room.steps)
+            if pixels is None:
+                continue
+            if room.take(pixels):
+                pictures.sent[att.id] = data
+            else:
+                pictures.over_limit.add(att.id)
+        return pictures
 
     def _project_index(
         self,
@@ -477,6 +528,7 @@ class ContextAssembler:
         self,
         result: AssembledContext,
         att: ChatAttachment,
+        pictures: _Pictures,
         budget: int,
         total_tokens: int,
     ) -> tuple[int, int]:
@@ -504,9 +556,7 @@ class ContextAssembler:
             budget, total_tokens = self._unreadable(result, att, budget, total_tokens)
 
         elif att.extraction_status == ExtractionStatus.SKIPPED and self.file_store:
-            budget, total_tokens = await self._inject_picture(
-                result, att, self.file_store, budget, total_tokens,
-            )
+            budget, total_tokens = await self._inject_picture(result, att, pictures, budget, total_tokens)
 
         return budget, total_tokens
 
@@ -514,35 +564,35 @@ class ContextAssembler:
         self,
         result: AssembledContext,
         att: ChatAttachment,
-        file_store: FileStore,
+        pictures: _Pictures,
         budget: int,
         total_tokens: int,
     ) -> tuple[int, int]:
         """An image attachment as an image_url content part, for a model that may take pictures."""
+        why = ""
         if await self._takes_pictures() is False:
-            return self._picture_left_out(result, att, budget, total_tokens)
-        try:
-            img_bytes = await file_store.get_bytes(att.storage_key)
-            b64 = base64.b64encode(img_bytes).decode("ascii")
-            data_uri = f"data:{att.content_type};base64,{b64}"
-            img_tokens = _IMAGE_TOKEN_ESTIMATE
-            if img_tokens > budget:
-                return budget, total_tokens
-            result.messages.append({
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": f"[Attached image: {att.filename}]"},
-                    {"type": "image_url", "image_url": {"url": data_uri}},
-                ],
-            })
-            result.attachments_used.append(att)
-            total_tokens += img_tokens
-            budget -= img_tokens
-        except Exception:
-            logger.warning(
-                "Failed to read image attachment %s", att.filename, exc_info=True,
-            )
-        return budget, total_tokens
+            why = "this model does not take pictures"
+            result.pictures_left_out.append(att)
+        elif att.id in pictures.over_limit:
+            why = "the pictures together are over the limit for one request"
+            result.pictures_over_limit.append(att)
+        elif att.id not in pictures.sent:
+            why = "the picture could not be read"
+            result.pictures_unreadable.append(att)
+        if why:
+            return self._picture_note(result, att, why, budget, total_tokens)
+        if budget < _IMAGE_TOKEN_ESTIMATE:
+            return budget, total_tokens
+        b64 = base64.b64encode(pictures.sent[att.id]).decode("ascii")
+        result.messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": f"[Attached image: {att.filename}]"},
+                {"type": "image_url", "image_url": {"url": f"data:{att.content_type};base64,{b64}"}},
+            ],
+        })
+        result.attachments_used.append(att)
+        return budget - _IMAGE_TOKEN_ESTIMATE, total_tokens + _IMAGE_TOKEN_ESTIMATE
 
     async def _takes_pictures(self) -> bool | None:
         """Whether the turn's model takes pictures; asked of ``vision`` the first time only."""
@@ -553,23 +603,24 @@ class ContextAssembler:
             self._sees_pictures = await self._vision()
         return self._sees_pictures
 
-    def _picture_left_out(
+    def _picture_note(
         self,
         result: AssembledContext,
         att: ChatAttachment,
+        why: str,
         budget: int,
         total_tokens: int,
     ) -> tuple[int, int]:
-        """A picture for a model that does not take pictures: named, not sent.
+        """A picture not sent: named, with the reason.
 
-        Sent anyway, it can fail the request at a model that cannot read it.
-        The model is told, so it does not answer as if nothing had been
-        attached; the chat is told through ``pictures_left_out``.
+        Sent anyway, it can fail the request: at a model that does not take
+        pictures, or at the gateway's own last check (``picture_check``). The
+        model is told, so it does not answer as if nothing had been attached;
+        the chat is told through the lists on *result*.
         """
-        note = f"[Attached image: {att.filename} -- not sent: this model does not take pictures.]"
+        note = f"[Attached image: {att.filename} -- not sent: {why}.]"
         note_tokens = _estimate_tokens(note)
         result.messages.append({"role": "system", "content": note})
-        result.pictures_left_out.append(att)
         return budget - note_tokens, total_tokens + note_tokens
 
     def _unreadable(

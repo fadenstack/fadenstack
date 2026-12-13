@@ -134,8 +134,9 @@ the service refuses unsupported coverage instead of silently ignoring that categ
     (under **Settings → Modules → PII / Privacy → Module settings**, beside **If detection fails**): the person is
     then told why, and nothing is sent. To keep pictures from just one model at an outside provider, switch off
     **Send the chat's pictures to this model** on its provider (see [Remote providers](providers.md)): the web chat
-    then leaves them out and says so. Audio and other content that is not text still follows **If detection
-    fails**.
+    then leaves them out and says so. Sound and video are not taken in any request (see
+    [What a request may carry](models.md#what-a-request-may-carry)). Other content that is not text still follows
+    **If detection fails**.
 
 ??? info "More about the fields (the same in both places)"
     The fields are the same in both places:

@@ -100,6 +100,46 @@ While it is off:
 
 No setting turns image generation on again.
 
+## What a request may carry
+
+The server limits the pictures and files in one request. The limits for pictures bound the memory that one request can
+take on the machine a model runs on. All limits apply to the chat, to agents and to applications that use the API:
+
+- at most 20 pictures;
+- at most 178,956,970 pixels (width times height) for all pictures together, which is about 179 megapixels, or 14
+  photos of 12 megapixels;
+- PNG, JPEG, WebP and GIF pictures only;
+- at most 20 different addresses (URLs) of pictures and files, which the server fetches;
+- at most 20 MB for everything fetched from these addresses. A file counts each time the request names it;
+- no sound, no video, and no embeddings in place of content.
+
+A request to `/v1/embeddings` takes text only, or the token numbers of a text.
+
+In the chat, attached pictures over a limit stay behind, and the reply names them. The chat's newest pictures go
+first. When an app or an agent sends more than a limit allows, its request is refused with an error (400) before a
+model is asked.
+
+Whoever runs the server can change the numbers. Set them in `.env`, then run `faden up`:
+
+```bash
+FADEN_GATEWAY_MEDIA_MAX_PICTURES=20
+FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS=178956970
+FADEN_GATEWAY_MEDIA_URL_MAX_COUNT=20
+FADEN_GATEWAY_MEDIA_URL_MAX_BYTES=20971520
+```
+
+A higher limit for pictures lets one request use more memory on a model's machine. If you allow more than 20 pictures,
+a request may name as many addresses too.
+
+With `FADEN_GATEWAY_MEDIA_URL_CHECK=false`, model servers fetch pictures from their URLs themselves. Such a picture
+counts towards the 20, but its pixels are not counted and its format is not checked. The two limits for addresses do
+not apply then.
+
+The server also holds a request's output schemas to a size budget. Before it answers, a model builds a grammar
+from the schema of a `response_format`, or of a tool that a request forces with `tool_choice`. A very large schema
+makes that step slow. A request whose schemas go over the budget is refused with an error (400) before a model is
+asked. The error names the field. Raise the budget with `FADEN_GATEWAY_SCHEMA_MAX_COST` (default `1000000`).
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from

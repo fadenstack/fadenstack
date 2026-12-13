@@ -122,13 +122,33 @@ export interface PendingApproval {
 
 /** A file of the chat the gateway did not send to the model (``faden.attachment_left_out``). */
 export interface LeftOutFile {
-  /** Why: ``no_vision``, a picture for a model that does not take pictures. */
+  /** Why: a key of ``LEFT_OUT_TEXTS``, or one the page does not know yet. */
   reason: string;
   file: string;
   model: string;
   /** The gateway's own words, for a reason the page does not know. */
   message: string;
 }
+
+/** What the chat says for each reason the gateway gives (``faden_events.py``): the text's key, and its English. */
+const LEFT_OUT_TEXTS: Record<string, { key: string; text: string }> = {
+  no_vision: {
+    key: "picture_not_sent",
+    text: "{{file}} was not sent: {{model}} does not take pictures. Choose a model that does.",
+  },
+  unreadable: {
+    key: "picture_unreadable",
+    text: "{{file}} was not sent: its text could not be read.",
+  },
+  picture_limit: {
+    key: "picture_over_limit",
+    text: "{{file}} was not sent: the pictures together are over the limit for one request. The chat's newest pictures go first.",
+  },
+  picture_unreadable: {
+    key: "picture_file_unreadable",
+    text: "{{file}} was not sent: the picture could not be read. Save it as PNG or JPEG and attach it again.",
+  },
+};
 
 /** What a gateway event means for the page; ``null`` for the ones it does not show. */
 export function readFadenEvent(event: FadenEvent):
@@ -281,21 +301,12 @@ export function useChatStream({
   const [streamingNotes, setStreamingNotes] = useState<string[]>([]);
   const [replyNotes, setReplyNotes] = useState<Record<string, string[]>>({});
   const noteOf = useCallback(
-    (left: LeftOutFile) =>
-      left.reason === "no_vision" && left.file
-        ? t("picture_not_sent", {
-            ns: "chat",
-            defaultValue: "{{file}} was not sent: {{model}} does not take pictures. Choose a model that does.",
-            file: left.file,
-            model: left.model,
-          })
-        : left.reason === "unreadable" && left.file
-          ? t("picture_unreadable", {
-              ns: "chat",
-              defaultValue: "{{file}} was not sent: its text could not be read.",
-              file: left.file,
-            })
-          : left.message,
+    (left: LeftOutFile) => {
+      const known = left.file ? LEFT_OUT_TEXTS[left.reason] : undefined;
+      return known
+        ? t(known.key, { ns: "chat", defaultValue: known.text, file: left.file, model: left.model })
+        : left.message;
+    },
     [t],
   );
   /** Chats that showed the note on unchecked pictures: a project's picture goes with every turn. */
