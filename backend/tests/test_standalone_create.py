@@ -9,7 +9,7 @@ from httpx import AsyncClient
 from fastapi import FastAPI
 import asyncio
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
@@ -80,6 +80,25 @@ async def test_mac_create_uses_the_vllm_metal_plane_and_reuses_the_environment(
     second = await client.post(url, json={"node_id": str(mac.id), "name": "mac-second"})
     assert second.status_code == 200, second.text
     assert second.json()["id"] == env["id"]
+
+
+@pytest.mark.parametrize("lock", ["standalone-env:{node_id}", "standalone-plane"])
+async def test_a_create_waits_for_the_one_before_it(
+    authed_fapp: FastAPI, client: AsyncClient, dbsession: AsyncSession, _engine: AsyncEngine, lock: str,
+) -> None:
+    """Every backend process on one database queues on these two names: the machine's, then the shared plane's."""
+    mac = await _node(dbsession, MAC)
+    await dbsession.commit()
+    async with _engine.connect() as earlier:
+        await earlier.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": lock.format(node_id=mac.id)},
+        )
+        request = asyncio.create_task(client.post(f"{API}/environments/standalone", json={"node_id": str(mac.id)}))
+        done, _ = await asyncio.wait({request}, timeout=1)
+        await earlier.rollback()
+        response = await request
+    assert not done, "answered while the earlier request still held the lock"
+    assert response.status_code == 201, response.text
 
 
 async def _deployer(session: AsyncSession) -> tuple[Any, Any, Any]:

@@ -36,6 +36,13 @@ def test_a_mac_whose_agent_cannot_serve_is_refused_with_a_sentence(caps: dict[st
     assert "studio" in problem and words in problem and "Update the agent" in problem
 
 
+def test_the_refusal_names_the_native_runtime_first_and_word_for_word() -> None:
+    assert admission.node_refusal(mac(native_runtime=0, model_tls_native=0)) == (
+        "studio cannot serve models on its own yet: its agent does not run a native model runtime or put its "
+        "model-TLS proxy in front of a native runtime. Update the agent on that machine, then try again."
+    )
+
+
 def test_the_working_set_is_the_reported_one_when_there_is_one() -> None:
     node = mac(metal={"recommended_max_working_set_bytes": 55_662_788_608, "unified_memory_bytes": 68_719_476_736})
     assert admission.working_set_bytes(node) == (55_662_788_608, False)

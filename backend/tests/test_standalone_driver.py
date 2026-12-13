@@ -257,6 +257,16 @@ async def test_a_mac_below_the_minimum_os_fails_the_environment(dbsession: Async
     assert script.asked == []
 
 
+async def test_two_machines_fail_the_environment_with_a_sentence(dbsession: AsyncSession, script: Script) -> None:
+    env = await _environment(dbsession)
+    for host in ("10.0.0.9", "10.0.0.10"):
+        await _member(dbsession, env, await _node(dbsession, MAC, host=host))
+    await reconciliation.reconcile_environment(_Ctx(dbsession), env)
+    assert env.status == EnvironmentStatus.FAILED
+    assert env.status_message == "A standalone environment runs on exactly one machine; remove the others."
+    assert script.asked == []
+
+
 # ── a deployment, start to delete ────────────────────────────────────────
 
 
@@ -284,6 +294,44 @@ async def test_mac_start_uses_the_catalogue_runtime(dbsession: AsyncSession) -> 
     starts = agent.by_type(NodeCommandType.START_NATIVE_WORKER.value)
     assert len(starts) == 1, dep.phase_message
     assert starts[0].payload_json["bundle_id"] == "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+
+
+async def test_a_refused_setting_is_named_before_the_memory(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(
+        dbsession, env,
+        engine={"name": "vllm", "config": {"quantization": "gptq"}}, resources={"replica": {"memory": "900Gi"}},
+    )
+    await reconciliation.reconcile_deployment(_Ctx(dbsession), dep)
+    assert dep.phase == DeploymentPhase.FAILED.value
+    assert "GPTQ" in dep.phase_message and "GiB" not in dep.phase_message
+
+
+async def test_the_runtime_an_environment_chose_is_used_everywhere(
+    authed_fapp: FastAPI, client: AsyncClient, dbsession: AsyncSession, script: Script,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch, _mac_runtime: Any,
+) -> None:
+    """The stage, the start, the plan and the marketplace's view, where the default would be another runtime."""
+    from faden_backend.services.marketplace.hardware import cluster_hardware
+
+    chosen = _mac_runtime.model_copy(update={
+        "bundle_id": "mac-preview",
+        "certification": _mac_runtime.certification.model_copy(update={"channel": "preview"}),
+        "compatibility_matrix": _mac_runtime.compatibility_matrix.model_copy(update={"vllm_version": "0.35.0"}),
+    })
+    monkeypatch.setitem(default_bundle_registry._bundles, chosen.bundle_id, chosen)  # noqa: SLF001
+    env, mac = await _ready_environment(dbsession)
+    env.config_json = {"runtime": "mac-preview"}
+    dep = await _deployment(dbsession, env)
+
+    await reconciliation.reconcile_deployment(_Ctx(dbsession), dep)
+    await reconciliation.reconcile_environment(_Ctx(dbsession), env)
+    assert {step: payload["bundle_id"] for step, _, payload in script.asked} == {
+        "start": "mac-preview", "stage": "mac-preview",
+    }
+    plan = await client.post(f"{API}/environments/{env.id}/plan", params={"validate": "false"})
+    assert plan.json()["runtime"]["node_results"][str(mac.id)].startswith("mac-preview ")
+    assert [c.vllm_version for c in await cluster_hardware(dbsession) if c.name == env.name] == ["0.35.0"]
 
 
 async def test_mac_deploy_checks_the_vllm_metal_extension_and_ignores_the_old_key(
