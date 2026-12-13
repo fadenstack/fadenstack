@@ -9,13 +9,14 @@ Scope:
 
 Hits (one per AST node):
     - ``key-compare``: an ``ast.Compare`` with a registered driver key as a string constant
-      among its operands (``left`` or ``comparators``).
+      among its operands (``left`` or ``comparators``), also inside a tuple, list or set
+      (``driver in ("ray", ...)``).
     - ``driver-import``: an ``ast.Import`` or ``ast.ImportFrom`` (absolute, relative, inside a
       function, or under ``TYPE_CHECKING``) targeting ``faden_backend.services.inference.drivers.<driver>``.
 
 Exception list (``driver_seam_exceptions.json``):
-    Fails when hits per ``(file, kind)`` exceed ``count``, an entry has no hits left, or a hit
-    has no entry.
+    Fails when hits per ``(file, kind)`` differ from ``count`` (fewer hits: lower the count, so
+    the list only shrinks), an entry has no hits left, or a hit has no entry.
 """
 
 from __future__ import annotations
@@ -72,6 +73,12 @@ def _resolve_import_from(node: ast.ImportFrom, package_parts: list[str]) -> str:
     return ".".join(base)
 
 
+def _holds_driver_key(operand: ast.expr, driver_keys: set[str]) -> bool:
+    if isinstance(operand, (ast.Tuple, ast.List, ast.Set)):
+        return any(_holds_driver_key(item, driver_keys) for item in operand.elts)
+    return isinstance(operand, ast.Constant) and isinstance(operand.value, str) and operand.value in driver_keys
+
+
 def scan_source(
     source: str,
     *,
@@ -84,13 +91,7 @@ def scan_source(
     hits: list[SeamHit] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Compare):
-            operands = [node.left, *node.comparators]
-            if any(
-                isinstance(op, ast.Constant)
-                and isinstance(op.value, str)
-                and op.value in driver_keys
-                for op in operands
-            ):
+            if any(_holds_driver_key(op, driver_keys) for op in (node.left, *node.comparators)):
                 hits.append(SeamHit(file=rel_file, kind="key-compare", lineno=node.lineno))
         elif isinstance(node, ast.Import):
             if any(_is_driver_module(alias.name) for alias in node.names):
@@ -166,6 +167,10 @@ def check_against_exceptions(
             errors.append(
                 f"{file_path} [{kind}] has {len(lines)} hits (lines {lines}), exceeding allowed {limit}"
             )
+        elif len(lines) < limit:
+            errors.append(
+                f"{file_path} [{kind}] has {len(lines)} hits left (lines {lines}); lower its count from {limit}"
+            )
 
     for (file_path, kind), limit in sorted(allowed.items()):
         if not actual_by_key.get((file_path, kind)):
@@ -186,6 +191,9 @@ def check_against_exceptions(
         ("neq_right", 'x = (driver != "standalone")\n', "key-compare"),
         ("eq_left", 'x = ("ray" == driver)\n', "key-compare"),
         ("chained_compare", 'x = (a == driver == "standalone")\n', "key-compare"),
+        ("in_tuple", 'x = driver in ("ray", "other")\n', "key-compare"),
+        ("not_in_set", 'x = driver not in {"standalone"}\n', "key-compare"),
+        ("in_list", 'x = driver in ["ray"]\n', "key-compare"),
         (
             "abs_import_module",
             "import faden_backend.services.inference.drivers.ray.schemas\n",
@@ -263,6 +271,8 @@ def test_self_exception_list_rules() -> None:
     assert check_against_exceptions([hit], [entry]) == []
     # Exceeding count fails.
     assert check_against_exceptions([hit, second], [entry]) != []
+    # Fewer hits than count fails until the count is lowered.
+    assert check_against_exceptions([hit], [{**entry, "count": 2}]) != []
     # Entry with 0 hits left fails.
     assert check_against_exceptions([], [entry]) != []
     # Hit with no entry fails.

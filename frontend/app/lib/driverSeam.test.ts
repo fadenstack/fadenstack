@@ -280,6 +280,8 @@ function checkAgainstExceptions(hits: SeamHit[], entries: ExceptionEntry[]): str
       errors.push(`unapproved ${kind} in ${file} (lines ${lines.join(", ")})`);
     } else if (lines.length > limit) {
       errors.push(`${file} [${kind}] has ${lines.length} hits (lines ${lines.join(", ")}), exceeding allowed ${limit}`);
+    } else if (lines.length < limit) {
+      errors.push(`${file} [${kind}] has ${lines.length} hits left (lines ${lines.join(", ")}); lower its count from ${limit}`);
     }
   }
 
@@ -334,6 +336,7 @@ describe("F2 frontend driver-seam guard", () => {
 
       expect(checkAgainstExceptions([h1], [entry])).toEqual([]);
       expect(checkAgainstExceptions([h1, h2], [entry]).length).toBeGreaterThan(0);
+      expect(checkAgainstExceptions([h1], [{ ...entry, count: 2 }]).length).toBeGreaterThan(0);
       expect(checkAgainstExceptions([], [entry]).length).toBeGreaterThan(0);
       expect(checkAgainstExceptions([h1], []).length).toBeGreaterThan(0);
     });
