@@ -37,6 +37,11 @@ In den eigenen Images von Fadenstack:
 | Konsole (Frontend) | npm-Pakete (React, React Router, MUI und andere); die Schriften Inter und Sora, ausgeliefert von der Konsole selbst | Jedes npm-Paket behält seine eigene Lizenz; Inter und Sora stehen unter der SIL Open Font License 1.1. Die Konsole liefert die Lizenztexte von allem, was in ihr gebündelt ist, unter `/third-party-licenses.md` aus, und die von dem, was die Build-Werkzeuge hinzufügen, unter `/licenses/supplement.md` |
 | Hilfe (von der Konsole unter `/help` ausgeliefert) | Zensical, seine Symbole (Lucide, Material Design Icons), die Schriften IBM Plex Sans, IBM Plex Mono und Sora | Zensical: MIT. Lucide: ISC. Material Design Icons: Pictogrammers Free License. Die Schriften: SIL Open Font License 1.1; „Plex“ ist ein reservierter Schriftname, deshalb sind die IBM-Plex-Dateien die von IBM, unverändert. Die Texte liegen unter `/help/assets/licenses/` und `/help/assets/fonts/` |
 | Konsolen-API, Gateway, PII | Swagger UI und ReDoc, für die Seiten der API-Dokumentation | Swagger UI: Apache License 2.0. ReDoc: MIT. Ihre Lizenz- und Hinweisdateien liegen daneben |
+| PII | Die Sprachpakete von spaCy, unverändert: Englisch im Standard-Image; Englisch, Deutsch, Französisch und Spanisch in den Images, deren Tag auf `-cpu` oder `-gpu` endet. Das `-gpu`-Image enthält auch Software von NVIDIA, die PyTorch und Triton mitbringen | Englisch und Deutsch: MIT. Französisch: LGPL-LR (Lesser General Public License for Linguistic Resources). Spanisch: GNU GPL 3.0. Ihre Lizenzdateien und die Lizenzen der Daten, mit denen sie trainiert wurden, bleiben im Image. Ab 0.7.3 liegen die Paketdateien für Französisch und Spanisch jedem Release auf GitHub bei. Die Software von NVIDIA steht unter den Bedingungen von NVIDIA: siehe [NVIDIA-Komponenten](#nvidia-components) |
+
+`faden deploy` lädt das Erkennungsmodell der Images mit `-cpu` und `-gpu` von Hugging Face herunter: GLiNER
+(`patronus-studio/gliner_small-v2.5-edge`) oder GLiNER2 (`fastino/gliner2-privacy-filter-PII-multi`). Es lädt eine
+feste Revision und prüft sie gegen ihre Prüfsumme. Beide Modelle stehen unter der Apache License 2.0.
 
 Das Werkzeug `faden` enthält die Dateien der Installation; seine Python-Abhängigkeiten installiert pip, und sie
 behalten ihre eigenen Lizenzen. Die eigenständigen Programme `faden` und `faden-agent` bündeln ihre
@@ -69,6 +74,9 @@ NVIDIAs eigene Python-Pakete sie verbreiten:
 | CUDA-Bibliotheken (Runtime, cuBLAS, cuDNN, NCCL und andere) | NVIDIAs Python-Pakete (`nvidia-*`); im Image für DGX Spark auch das Basis-Image von vLLM | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) und die eigene Lizenz des jeweiligen Pakets |
 | Entwicklerwerkzeuge: `ptxas`, `nvcc`, `nvdisasm`, `cuobjdump` | Das Basis-Image von vLLM, PyTorch, Triton und NVIDIAs Python-Pakete, die damit im laufenden Betrieb GPU-Code übersetzen | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) |
 | CUTLASS DSL (`nvidia-cutlass-dsl`) | Eine Abhängigkeit von vLLM | [NVIDIA CUTLASS DSL EULA](https://docs.nvidia.com/cutlass/4.6.0/media/docs/pythonDSL/license.html) |
+
+Auch das PII-Image, dessen Tag auf `-gpu` endet, enthält die CUDA-Bibliotheken von NVIDIA und die Werkzeuge `ptxas`,
+`nvdisasm` und `cuobjdump`. Die CUTLASS DSL enthält es nicht.
 
 ### In Prüfung {#under-review}
 

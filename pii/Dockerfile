@@ -49,14 +49,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
   uv sync --locked --inexact --no-dev --extra onnx
 ENV FADEN_PII_BATCH_SHORT=8 FADEN_PII_BATCH_LONG=2
 LABEL org.opencontainers.image.title="Fadenstack PII (CPU)" \
-  org.opencontainers.image.description="The Fadenstack PII module, neural variant for CPUs: finds personal data in text, such as names, e-mail addresses, phone numbers and places, so that the gateway can mask it before a request reaches a model. It detects with a GLiNER model on ONNX Runtime, with spaCy models for English, German, French and Spanish." \
+  org.opencontainers.image.description="The Fadenstack PII module, neural variant for CPUs: finds personal data in text, such as names, e-mail addresses, phone numbers and places, so that the gateway can mask it before a request reaches a model. It detects with a GLiNER model on ONNX Runtime, with spaCy models for English, German, French and Spanish. Its French language package is under the LGPL-LR and its Spanish one under the GNU GPL 3.0; see the image's NOTICE." \
   org.opencontainers.image.source="https://github.com/fadenstack/fadenstack" \
-  org.opencontainers.image.licenses="Apache-2.0"
+  org.opencontainers.image.licenses="Apache-2.0 AND GPL-3.0-only AND LGPLLR"
 
 FROM neural-base AS prod-gpu
 RUN --mount=type=cache,target=/root/.cache/uv \
   uv sync --locked --inexact --no-dev --extra gliner2
 LABEL org.opencontainers.image.title="Fadenstack PII (GPU)" \
-  org.opencontainers.image.description="The Fadenstack PII module, neural variant for NVIDIA GPUs: finds personal data in text, such as names, e-mail addresses, phone numbers and places, so that the gateway can mask it before a request reaches a model. It detects with GLiNER2 on PyTorch, with spaCy models for English, German, French and Spanish." \
+  org.opencontainers.image.description="The Fadenstack PII module, neural variant for NVIDIA GPUs: finds personal data in text, such as names, e-mail addresses, phone numbers and places, so that the gateway can mask it before a request reaches a model. It detects with GLiNER2 on PyTorch, with spaCy models for English, German, French and Spanish. Its French language package is under the LGPL-LR, its Spanish one under the GNU GPL 3.0, and it contains NVIDIA software under NVIDIA's terms; see the image's NOTICE." \
   org.opencontainers.image.source="https://github.com/fadenstack/fadenstack" \
-  org.opencontainers.image.licenses="Apache-2.0"
+  org.opencontainers.image.licenses="Apache-2.0 AND GPL-3.0-only AND LGPLLR AND LicenseRef-NVIDIA-Proprietary"

@@ -35,6 +35,11 @@ Inside Fadenstack's own images:
 | Console (frontend) | npm packages (React, React Router, MUI and others); the Inter and Sora fonts, served by the console itself | Each npm package keeps its own licence; Inter and Sora are under the SIL Open Font License 1.1. The console serves the licence texts of everything bundled into it at `/third-party-licenses.md`, and of what the build tools add at `/licenses/supplement.md` |
 | Help (served by the console at `/help`) | Zensical, its icons (Lucide, Material Design Icons), the IBM Plex Sans, IBM Plex Mono and Sora fonts | Zensical: MIT. Lucide: ISC. Material Design Icons: Pictogrammers Free License. The fonts: SIL Open Font License 1.1; "Plex" is a Reserved Font Name, so the IBM Plex files are IBM's own, unmodified. The texts are at `/help/assets/licenses/` and `/help/assets/fonts/` |
 | Console API, gateway, PII | Swagger UI and ReDoc, for the API documentation pages | Swagger UI: Apache License 2.0. ReDoc: MIT. Their licence and notice files ship next to them |
+| PII | spaCy's language packages, unchanged: English in the standard image; English, German, French and Spanish in the images with tags ending in `-cpu` and `-gpu`. The `-gpu` image also contains NVIDIA software, which PyTorch and Triton bring | English and German: MIT. French: LGPL-LR (Lesser General Public License for Linguistic Resources). Spanish: GNU GPL 3.0. Their licence files, and the licences of the data they were trained on, stay in the image. From 0.7.3 on, the French and the Spanish package files are attached to each release on GitHub. NVIDIA's software is under NVIDIA's terms: see [NVIDIA components](#nvidia-components) |
+
+`faden deploy` downloads the detection model of the `-cpu` and `-gpu` images from Hugging Face: GLiNER
+(`patronus-studio/gliner_small-v2.5-edge`) or GLiNER2 (`fastino/gliner2-privacy-filter-PII-multi`). It downloads a
+fixed revision and checks it against its checksum. Both models are under the Apache License 2.0.
 
 The `faden` tool carries the deployment files; pip installs its Python dependencies, which keep their own
 licences. The standalone `faden` and `faden-agent` binaries bundle their Python dependencies, the Python
@@ -66,6 +71,9 @@ Python packages distribute it:
 | CUDA libraries (runtime, cuBLAS, cuDNN, NCCL and others) | NVIDIA's Python packages (`nvidia-*`); in the DGX Spark image also vLLM's base image | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) and each package's own licence |
 | Developer tools: `ptxas`, `nvcc`, `nvdisasm`, `cuobjdump` | vLLM's base image, PyTorch, Triton and NVIDIA's Python packages, which use them to compile GPU code while models run | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) |
 | CUTLASS DSL (`nvidia-cutlass-dsl`) | A dependency of vLLM | [NVIDIA CUTLASS DSL EULA](https://docs.nvidia.com/cutlass/4.6.0/media/docs/pythonDSL/license.html) |
+
+The PII image with the tag ending in `-gpu` contains NVIDIA's CUDA libraries and the tools `ptxas`, `nvdisasm` and
+`cuobjdump` too. It does not contain the CUTLASS DSL.
 
 ### Under review
 

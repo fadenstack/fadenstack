@@ -19,3 +19,17 @@
    ReDoc: Copyright (c) 2015-present, Rebilly, Inc.; MIT.
    Their upstream license texts, Swagger UI NOTICE, and generated bundle
    license notices are in faden_pii/static/docs/.
+
+   Language packages by Explosion in the PII images, unchanged, with their
+   licence files in *.dist-info (the standard image has en_core_web_lg only):
+   en_core_web_lg, en_core_web_sm and de_core_news_sm 3.8.0: MIT.
+   fr_core_news_sm 3.8.0: LGPL-LR (Lesser General Public License for
+   Linguistic Resources).
+   es_core_news_sm 3.8.0: GNU General Public License 3.0.
+   From Fadenstack 0.7.3 on, the French and the Spanish package files are
+   attached to each release on GitHub; see THIRD-PARTY-NOTICES.md in the
+   Fadenstack repository.
+
+   The image with the tag ending in -gpu also contains NVIDIA software
+   (CUDA libraries and developer tools), which PyTorch and Triton bring. It
+   is under NVIDIA's terms and is not open source.
