@@ -48,14 +48,7 @@ pytestmark = [pytest.mark.anyio(), pytest.mark.usefixtures("register_seam_test_d
 
 API = "/api/inference"
 API_VERSION = "inference.fadenstack.com/v1alpha1"
-STEP2_XFAIL = pytest.mark.xfail(strict=True, reason="K1/K2/K4: green in step 2")
-
 ALL_DRIVERS = ("ray", "vllm-metal", SeamTestDriver.key)
-STEP2_DRIVERS = (
-    "ray",
-    "vllm-metal",
-    pytest.param(SeamTestDriver.key, marks=STEP2_XFAIL),
-)
 
 
 def _spec(**over: Any) -> dict[str, Any]:
@@ -333,7 +326,7 @@ async def test_bare_driver_gets_no_manager_answers(dbsession: AsyncSession) -> N
     }
 
 
-# ── K1 / K2 / K4: green for ray & standalone today, strict xfail for seam-test until step 2 ──
+# ── K1 / K2 / K4: admission, force delete and labels ──
 
 
 @pytest.mark.parametrize("driver_key", ALL_DRIVERS)
@@ -355,7 +348,7 @@ async def test_add_node_admission(
         assert r.json()["detail"] == MEMBER_REFUSAL
 
 
-@pytest.mark.parametrize("driver_key", STEP2_DRIVERS)
+@pytest.mark.parametrize("driver_key", ALL_DRIVERS)
 async def test_deploy_admission(
     driver_key: str, seam_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
