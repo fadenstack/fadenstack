@@ -8,6 +8,8 @@ Open the chat's menu and select **Apps**, or go to `/apps` on your organisation'
 
 ## What it shows
 
+![The Apps page offers Fadenstack for Office 0.3.10, with its download and the server's address to connect it to](../images/use/use-apps.png)
+
 For each app:
 
 - the download;

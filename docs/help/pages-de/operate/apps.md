@@ -22,6 +22,8 @@ Jede App meldet dem Server beim Start ihren Namen und ihre Version, dazu eine ku
 
 ## Der Bereich Apps auf Updates {#the-apps-section-on-updates}
 
+![Der Bereich Apps auf Updates: Fadenstack für Office 0.3.10 ist ein Sicherheitsupdate, und die hier eingesetzten Versionen 0.3.9 und 0.3.0 sind als veraltet markiert](../images/operate/updates-apps-section.png)
+
 Öffnen Sie in der Konsole **Updates** und sehen Sie unter **Apps** nach. Für jede App zeigt er:
 
 - das neueste Release;
@@ -33,6 +35,8 @@ Jede App meldet dem Server beim Start ihren Namen und ihre Version, dazu eine ku
 - die [Verbindungsdateien](#connection-files).
 
 ## Hinweise {#notices}
+
+![Ein Eintrag unter Handlungsbedarf: Fadenstack for Office 0.3.10 behebt Sicherheitsprobleme, hier laufen 0.3.9 und 0.3.0](../images/operate/attention-app-security.png)
 
 Die App-Liste fügt **Handlungsbedarf** im Dashboard Einträge hinzu. Jeder lässt sich wie die anderen stummschalten, und wer ein Release stummschaltet, schaltet das nächste nicht mit stumm.
 
@@ -51,6 +55,8 @@ Die App-Liste fügt **Handlungsbedarf** im Dashboard Einträge hinzu. Jeder läs
 Wenn der Server E-Mails senden kann, bekommen die Administratoren eine Nachricht für jedes Release einer App, das Sicherheitsprobleme einer im Einsatz befindlichen Version behebt. Nie für Neuigkeiten.
 
 ## Eine App allen anbieten {#offer-an-app-to-people}
+
+![Die Karte „Fadenstack für Office“, bei der „Allen anbieten“ eingeschaltet ist](../images/operate/updates-apps-offer.png)
 
 Schalten Sie bei einer App **Allen anbieten** ein (gespeichert in der Einstellung `updates.apps_offered`). Alle, die angemeldet sind, sehen sie dann auf ihrer Seite **Apps**: den Download, die neueste Version, das Ende des Supports und wie sie mit diesem Server verbunden wird, samt der Adresse des Servers. Siehe [Apps](../use/apps.md). Sonst erreicht nichts aus der App-Liste Personen, die keine Administratoren sind.
 
