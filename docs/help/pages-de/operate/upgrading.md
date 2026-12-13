@@ -337,8 +337,14 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.1) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` jenes Releases wieder her, in zwei
-Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
+diesem (0.7.2) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
+Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
+
+!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.3 nicht"
+    Führen Sie das Upgrade so bald wie möglich erneut aus. Schlüssel und Passwörter, die Sie nach der Sicherung
+    ersetzt haben, sind wieder die alten. Ersetzen Sie sie noch einmal (siehe
+    [Schlüssel erneuern](rotating-keys.md)).
 
 !!! warning "Releases vor 0.7.1 sind zurückgezogen"
     Releases vor 0.7.1 erzeugen Bilder ohne die Schutzmaßnahmen, die die EU-KI-Verordnung (Artikel 5) ab dem
@@ -349,27 +355,41 @@ Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nu
     liegen. Die Wiederherstellung bringt die Bildmodelle zurück, wie sie liefen: Stoppen Sie jedes sofort auf
     seiner Bereitstellungsseite, und führen Sie das Upgrade so bald wie möglich erneut aus.
 
-1. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
-   (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie):
-
-    ```bash
-    pipx install --force fadenstack==0.7.1      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.1   # mit uv installiert
-    faden --version
-    ```
-
-2. **Stellen Sie damit die Sicherung des Upgrades wieder her:**
+1. **Stellen Sie die Sicherung des Upgrades** mit dem `faden` wieder her, das Sie jetzt haben:
 
     ```bash
     faden restore ~/fadenstack/backups/<time>
     ```
 
-    Sie startet das frühere Release: Die `.env` der Sicherung nennt es (`VERSION`), und seine Images müssen auf dem
-    Server liegen oder in der Registry, die die `.env` nennt.
+    Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
+    müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
+    dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.2)**) und was noch zu
+    tun ist.
 
-| Die Wiederherstellung des früheren Releases ersetzt | Sie behält |
+2. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
+   (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie). Nennt die Zusammenfassung ein anderes Release, verwenden Sie
+   dieses im Befehl:
+
+    ```bash
+    pipx install --force fadenstack==0.7.2      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.2   # mit uv installiert
+    faden --version
+    ```
+
+3. **Führen Sie damit `faden deploy` aus.** Das bringt die Dateien der Installation zurück, die zum früheren
+   Release gehören:
+
+    ```bash
+    faden deploy
+    ```
+
+    Von da an betreut das frühere `faden` die Installation. Um wieder vorwärtszugehen, installieren Sie das neuere
+    `faden` und führen Sie `faden upgrade` aus.
+
+| Die Wiederherstellung ersetzt | Sie behält |
 |---|---|
-| Jede Datenbank, die die Sicherung enthält, genau als die der Sicherung: Die Tabellen, die dieses Release angelegt hat, gehen | Die Dateien der Installation, wie das Upgrade sie geschrieben hat; das frühere Release startet mit ihnen |
+| Jede Datenbank, die die Sicherung enthält, genau als die der Sicherung: Die Tabellen, die dieses Release angelegt hat, gehen | Die Dateien der Installation, wie das Upgrade sie geschrieben hat; das frühere Release startet mit ihnen, bis `faden deploy` (Schritt 3) seine eigenen schreibt |
 | Die `.env` und das Zertifikatsmaterial | Datenbanken und Volumes, die die Sicherung nicht enthält |
 | Die Volumes, die die Sicherung enthält (eine Sicherung mit `--include-volumes`) | Modelle, Runtime-Images, die Maschinen |
 
