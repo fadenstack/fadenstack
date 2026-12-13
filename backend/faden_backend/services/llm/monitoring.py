@@ -45,6 +45,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,10 @@ _TPL_UID = "__UID__"
 _TPL_TITLE = "__TITLE__"
 _TPL_RUNTIME_NAME = "__RUNTIME_NAME__"
 _TPL_INSTANCE = "__INSTANCE__"
+
+#: The template's "Replicas" panel. It reads Ray Serve's replica health, so it
+#: has nothing to show for a single vLLM container and is dropped there.
+_REPLICAS_PANEL_ID = 22
 
 #: Debounce window for Prometheus file_sd reloads (batch rapid writes).
 _RELOAD_DEBOUNCE_SEC = 2.5
@@ -162,6 +167,35 @@ STAT_QUERIES: dict[str, str] = {
         f"sum(rate({_either('num_preemptions_total')}[5m]))"
     ),
 }
+
+
+def _model_variable(models: Sequence[str]) -> dict[str, Any]:
+    r"""The dashboard's ``model`` choice for a cluster, from core's own list.
+
+    The template lists the ``model_name`` values of the generation counter.
+    Ray creates that counter only when it first goes up, so on a cluster a
+    model that has not served yet was missing from the list. Core knows which
+    models the cluster runs, so it writes the list itself.
+
+    Grafana reads a custom list as comma-separated values; ``\,`` keeps a
+    comma inside a name. Ray's served names hold only letters, digits, ``.``,
+    ``_`` and ``-`` (``drivers/ray/compiler.py``), so nothing else needs it.
+    ``.*`` for **All** matches every model, also one this list has not caught
+    up with yet.
+    """
+    names = sorted(set(models))
+    return {
+        "name": "model",
+        "label": "Model",
+        "type": "custom",
+        "query": ",".join(name.replace(",", "\\,") for name in names),
+        "multi": True,
+        "includeAll": True,
+        "allValue": ".*",
+        "current": {"selected": True, "text": ["All"], "value": ["$__all"]},
+        "options": [{"selected": True, "text": "All", "value": "$__all"}]
+        + [{"selected": False, "text": name, "value": name} for name in names],
+    }
 
 
 def dashboard_uid_for(runtime_id: uuid.UUID | str) -> str:
@@ -300,7 +334,16 @@ class MonitoringProvisioner:
         title: str,
         runtime_name: str,
         instance: str,
+        cluster: bool = False,
+        models: Sequence[str] | None = None,
     ) -> tuple[Path, object]:
+        """Fill the template for one runtime, or for a Ray cluster.
+
+        A cluster keeps the "Replicas" panel. With *models*, its ``model``
+        choice lists those names (see :func:`_model_variable`); without them,
+        for example when the list could not be read, it keeps the template's
+        own query.
+        """
         rendered = (
             self._template()
             .replace(_TPL_UID, dashboard_uid_for(runtime_id))
@@ -310,6 +353,13 @@ class MonitoringProvisioner:
         )
         # Fail fast on a broken render before touching the filesystem.
         data = json.loads(rendered)
+        if not cluster:
+            data["panels"] = [p for p in data["panels"] if p.get("id") != _REPLICAS_PANEL_ID]
+        elif models is not None:
+            variables = data["templating"]["list"]
+            data["templating"]["list"] = [
+                _model_variable(models) if v.get("name") == "model" else v for v in variables
+            ]
         return self.dashboard_path(runtime_id), data
 
     def dashboard_path(self, runtime_id: uuid.UUID | str) -> Path:
@@ -401,6 +451,7 @@ class MonitoringProvisioner:
         *,
         environment_id: uuid.UUID | str,
         environment_name: str,
+        models: Sequence[str] | None = None,
     ) -> str | None:
         """Render the runtime dashboard for a Ray cluster.
 
@@ -411,10 +462,12 @@ class MonitoringProvisioner:
         So nothing here had a reason to produce a dashboard for it, and
         Grafana ended up with one dashboard in total: the static overview.
 
-        The template needs no changes to serve this. Every panel selects on
-        ``runtime_name``, and :meth:`sync_ray_targets` already labels each of
-        the cluster's scrape targets with the environment's name under that
-        key -- so the cluster reads as "the runtime" and the panels populate.
+        Every panel selects on ``runtime_name``, and :meth:`sync_ray_targets`
+        already labels each of the cluster's scrape targets with the
+        environment's name under that key -- so the cluster reads as "the
+        runtime" and the panels populate. A cluster runs several models, so
+        every panel that a model can be chosen for draws one line per model.
+        *models* is the cluster's list (:func:`cluster_models`).
 
         ``__INSTANCE__`` has no single answer here on purpose: a cluster is
         several instances and the template's instance variable is only used
@@ -428,6 +481,8 @@ class MonitoringProvisioner:
             title=title,
             runtime_name=environment_name,
             instance=environment_name,
+            cluster=True,
+            models=models,
         )
         _atomic_write_json(path, data)
         log.info(
@@ -535,6 +590,8 @@ class MonitoringProvisioner:
                 title=f"Ray cluster · {env_name}",
                 runtime_name=env_name,
                 instance=env_name,
+                cluster=True,
+                models=await cluster_models(session, env_id),
             )
             _atomic_write_json(path, data)
             provisioned_paths.add(path.name)
@@ -814,6 +871,29 @@ def set_monitoring_provisioner(p: MonitoringProvisioner | None) -> None:
     """Test seam / explicit construction site."""
     global _provisioner
     _provisioner = p
+
+
+async def cluster_models(
+    session: AsyncSession | None, environment_id: uuid.UUID | str
+) -> list[str] | None:
+    """The models a cluster's dashboard lists, or ``None`` if they cannot be read.
+
+    ``None`` leaves the template's own list in place, which misses only the
+    models that have not served yet. Best-effort and import-local for the same
+    reason as :meth:`MonitoringProvisioner._monitored_environments`: a
+    dashboard is never worth a failed reconcile or startup.
+    """
+    try:
+        from faden_backend.services.inference.served_models import (  # noqa: PLC0415
+            cluster_served_models,
+        )
+
+        if session is None:
+            return None
+        return await cluster_served_models(session, uuid.UUID(str(environment_id)))
+    except Exception:  # a dashboard never fails its caller
+        log.warning("monitoring: could not list the models of cluster %s", environment_id, exc_info=True)
+        return None
 
 
 async def provision_for_runtime(session: AsyncSession, runtime_id: uuid.UUID | str) -> str | None:

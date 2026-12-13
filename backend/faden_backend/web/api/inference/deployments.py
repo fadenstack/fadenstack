@@ -23,6 +23,7 @@ from faden_backend.services.inference.observability import (
     MetricsPartial,
     ObservabilityUnsupported,
 )
+from faden_backend.services.inference.served_models import served_model_name
 from faden_backend.services.llm.monitoring import get_monitoring_provisioner
 from faden_backend.services.observability.service import ObservabilityService
 from faden_backend.services.inference.service import (
@@ -249,7 +250,9 @@ async def deployment_monitoring_stats(
     )
     if environment is None:
         return off
-    return await monitoring.stats(environment.id, environment.name)
+    # The cluster runs other models too: the figures are this deployment's.
+    model_name = await served_model_name(service.session, deployment.id)
+    return await monitoring.stats(environment.id, environment.name, model_name=model_name)
 
 
 @router.get("/{deployment_id}/metrics", response_model=DeploymentMetrics)
