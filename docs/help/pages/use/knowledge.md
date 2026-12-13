@@ -18,6 +18,8 @@ A model knows what it learned in training, not your organisation's documents. Th
 2. Pick one or more files. Each shows as a chip above the box; the × removes it.
 3. Type your question and send.
 
+You can also drag files from a folder onto the chat, or paste a screenshot or copied files into the message box. They show as chips too, and the same file types and limits apply. A whole folder is not taken. If you paste cells or a passage from a document, the text goes into the box, without a picture of it. While a reply is written, you cannot attach files.
+
 The model gets the text of the file along with your question. The file stays with the chat: you can go on asking about it in later messages without attaching it again. A file in a project's **Files** goes with every message in each of the project's chats.
 
 ??? info "Which files you can attach, and the limits"

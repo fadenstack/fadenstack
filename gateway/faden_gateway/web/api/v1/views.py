@@ -982,7 +982,9 @@ async def retry_turn(
 
     The new reply replaces it and answers the same question. The body may
     name another model (``model``; the failed reply's by default) and the
-    skills to use (``skills``). It streams as a chat completion does.
+    skills to use (``skills``). It streams as a chat completion does, with the
+    gateway's events for a client that asks for them: without them nobody can
+    approve a tool call, and a tool that needs approval is refused.
     """
     try:
         dao = service.session_dao
@@ -1030,6 +1032,7 @@ async def retry_turn(
             request_id=request_id,
             session_id=str(session_id),
             skills=_requested_skills(body.get("skills")),
+            faden_events=faden_events.wanted(request.headers.get(faden_events.HEADER)),
             background=True,
             # Less of the chat, after the model said it was too long (``context_length_exceeded``): 0.5 to 1.
             context_factor=(

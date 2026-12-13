@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -50,9 +51,11 @@ from tests.test_agent_routes import (  # noqa: F401 - the fixture the agent rout
     _profile,
     backend,
 )
+from tests.test_chat_turns import _stored, _turns
 from tests.test_chat_turns_background import _ended, _replies
 from tests.test_gateway_pipeline_combined import (
     ALIAS,
+    TEST_JWT_SECRET,
     _install_pii,
     _Observability,
     _pii,
@@ -858,6 +861,36 @@ async def test_a_chat_pages_reply_has_its_receipt_before_done(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(("sub", "tenant"), [("user-2", "tenant-a"), ("user-1", "tenant-b")], ids=["user", "tenant"])
+async def test_only_the_chats_owner_reads_its_receipts(
+    sub: str, tenant: str, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch, engine: _Engine,
+) -> None:
+    """Another user of the tenant, and the same user id in another tenant, get neither its messages nor its stream.
+
+    ASVS 5.0 V8.2.2: who may read a chat is asked for each chat.
+    """
+    await _seeded(fastapi_app, db_session)
+    sid = await _session(db_session)
+    await db_session.commit()
+    _answers(monkeypatch)
+    r = await client.post("/v1/chat/completions", headers=_auth(**EVENTS), json={
+        "model": ALIAS, "stream": True, "session_id": str(sid), "background": True,
+        "messages": [{"role": "user", "content": "What is on page 12?"}],
+    })
+    assert r.status_code == 200, r.text
+    await _settled()
+
+    token = jwt.encode({"sub": sub, "tenant_id": tenant}, TEST_JWT_SECRET, algorithm="HS256")
+    for path in ("messages", "stream"):
+        own = await client.get(f"/v1/sessions/{sid}/{path}", headers=_auth())
+        assert engine.receipts[0] in own.text, path
+        other = await client.get(f"/v1/sessions/{sid}/{path}", headers={"Authorization": f"Bearer {token}"})
+        assert other.status_code == 404, path
+        assert engine.receipts[0] not in other.text
+
+
+@pytest.mark.anyio
 async def test_a_whole_answer_in_a_chat_keeps_its_receipt_with_the_message(
     fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
     engine: _Engine,
@@ -1413,6 +1446,27 @@ async def test_a_route_allowed_to_answer_unmarked_answers_with_the_notice(
     )
     notice = {"type": "CUSTOM", "name": "faden.unmarked", "value": {"reason": "allowed-by-administrator"}}
     assert notice in events
+
+
+@pytest.mark.anyio
+async def test_a_reply_tried_again_has_its_receipt_and_says_it_is_unmarked(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+    engine: _Engine,
+) -> None:
+    """What the page is told about an answer's mark (EU AI Act Art. 50(2)), it is told after "Retry" too."""
+    await _seeded(fastapi_app, db_session)
+    sid = await _session(db_session)
+    await db_session.commit()
+    await _stored(db_session, sid, ("user", "What is on page 12?", "complete"), ("assistant", "", "failed"))
+    failed = (await _turns(db_session, sid))[-1]
+    _answers(monkeypatch)
+
+    r = await client.post(f"/v1/sessions/{sid}/turns/{failed.id}/retry", headers=_auth(**EVENTS), json={})
+
+    assert r.status_code == 200, r.text
+    events = [data for _, data in _sse(r.text) if isinstance(data, dict)]
+    assert [e["value"]["receipt"]["id"] for e in events if e.get("name") == "faden.provenance"] == engine.receipts
+    assert {"type": "CUSTOM", "name": "faden.unmarked", "value": {"reason": "allowed-by-administrator"}} in events
 
 
 @pytest.mark.anyio

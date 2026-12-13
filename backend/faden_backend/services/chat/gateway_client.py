@@ -38,6 +38,9 @@ _READ_TIMEOUT = 300.0  # 5 min for long generation
 #: trace id a reply's info button opens the debug panel with, and the reply's
 #: row in the chat (its turn), which the page tries again.
 FORWARDED_STREAM_HEADERS = ("x-langfuse-trace-id", "x-faden-turn-id")
+#: The chat page reads the gateway's events, of a reply and of one tried again: a tool that waits for the
+#: user's approval, one the chat's tool mode refused.
+_EVENTS = {"X-Faden-Events": "ag-ui"}
 
 #: The header that carries a caller's right to weaken a chat's PII policy below
 #: the tenant's (``pii.session:weaken``, or a superuser). Its value is a grant
@@ -291,10 +294,7 @@ class GatewayChatClient:
         chat client already shows, as before.
         """
         return await self._open_stream(
-            "POST", "/v1/chat/completions", jwt, json=payload,
-            # The chat page reads the gateway's events: a tool that waits for
-            # the user's approval, one the chat's tool mode refused.
-            extra_headers={"X-Faden-Events": "ag-ui"},
+            "POST", "/v1/chat/completions", jwt, json=payload, extra_headers=_EVENTS,
         )
 
     async def open_stream_retry(
@@ -302,7 +302,7 @@ class GatewayChatClient:
     ) -> GatewayStream:
         """Try a chat's last failed or stopped reply again; it streams like a completion."""
         return await self._open_stream(
-            "POST", f"/v1/sessions/{session_id}/turns/{turn_id}/retry", jwt, json=body,
+            "POST", f"/v1/sessions/{session_id}/turns/{turn_id}/retry", jwt, json=body, extra_headers=_EVENTS,
         )
 
     async def stop_turn(self, session_id: str, turn_id: str, jwt: str) -> Any:

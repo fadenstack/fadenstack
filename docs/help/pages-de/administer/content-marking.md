@@ -15,6 +15,7 @@ Wie Benutzer einen Text, ein Bild oder eine Datei prüfen, steht unter [Inhalte 
 | Jede vollständige Textantwort, jedes Modells | Einen signierten Beleg (siehe [Textantworten](#text-answers)) |
 | Textantworten Ihrer eigenen Modelle | Zusätzlich ein unsichtbares Text-Wasserzeichen, auf einer Runtime, die es hat |
 | Was die Agenten in Dokumente, E-Mails, Webformulare und Dateien schreiben | Eine Kennzeichnung dort und einen signierten Nachweis jeder Einfügung (siehe [Was die Agenten schreiben](#what-the-agents-write)) |
+| Antworten und Tabellen, die Benutzer aus dem Chat kopieren | Ein Kennzeichen in der formatierten Kopie (siehe [Was Benutzer aus dem Chat kopieren](#what-people-copy-from-the-chat)) |
 
 !!! tip "Bitten Sie darum, die Kennzeichnung zu erhalten"
     Die Kennzeichnung nützt nur, solange sie erhalten bleibt. Sagen Sie den Benutzern, dass sie sie nicht
@@ -155,7 +156,7 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
   Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet, und keine Antwort
   sagt, ob sie gekennzeichnet ist.
 - **Antworten ohne Kennzeichnung erlauben**, mit einer Begründung. Seine Antworten gehen dann mit einem Hinweis
-  hinaus: Der Chat zeigt ihn unter der Antwort, die API sendet den Header
+  hinaus: Der Chat zeigt ihn, während die Antwort ankommt, behält ihn aber nicht im Verlauf. Die API sendet den Header
   `x-faden-unmarked: allowed-by-administrator` (und das Ereignis `faden.unmarked`). Im Browser-Agenten und in
   den Office-Add-ins sehen Menschen den Hinweis nur, wenn sie in den Einstellungen des Bereichs **Hinweis, wenn
   eine Antwort kein KI-Kennzeichen trägt** einschalten (siehe
@@ -185,6 +186,19 @@ Markdown-Datei. Die Installation bewahrt den signierten Nachweis jeder Einfügun
 Diese Kennzeichen sind ein zweites Signal neben dem Wasserzeichen im Text: Ein
 E-Mail-Programm oder ein Webformular kann ein HTML-Attribut beim Einfügen oder Speichern verwerfen, und wer den
 reinen Text kopiert, lässt es zurück.
+
+## Was Benutzer aus dem Chat kopieren {#what-people-copy-from-the-chat}
+
+**Kopieren** unter einer Antwort und **Tabelle kopieren** legen zwei Fassungen in die Zwischenablage, eine
+formatierte und einen reinen Text. Die formatierte ist in ihrem HTML gekennzeichnet: Das Attribut
+`data-ai-generated` enthält die ID des Belegs der Antwort, und ein `title` sagt in der Sprache des Benutzers
+**KI-generiert**. Die ID nennt weder den Benutzer noch den Chat. Auch eine Antwort ohne Beleg wird gekennzeichnet,
+dann ohne ID.
+
+Der reine Text trägt dieses Kennzeichen nicht, ebenso wenig ein Codeblock, der mit **Code kopieren** kopiert wurde.
+Auch Text, den jemand von Hand markiert und kopiert, trägt es nicht. Schreibt das Modell das Text-Wasserzeichen,
+tragen es auch die kopierten Wörter (siehe [Textantworten](#text-answers)). Wie bei den Agenten kann ein Editor das
+Attribut beim Einfügen oder Speichern verwerfen.
 
 ## Wer Inhalte prüfen kann {#who-can-check-content}
 
@@ -230,7 +244,7 @@ fragt nach einer Bestätigung und hält fest, wer es wann ausgeschaltet hat; `fa
 ??? info "Was ausbleibt, solange es aus ist"
     Bilder gehen ungekennzeichnet hinaus, Antworten bekommen keinen Beleg, Modelle, die ab dann starten, starten
     ohne das Text-Wasserzeichen, und **Inhalte prüfen** verschwindet aus Chat und Konsole. Was vorher festgehalten
-    wurde, bleibt erhalten.
+    wurde, bleibt erhalten. Eine formatierte Kopie aus dem Chat sagt weiterhin, dass eine KI sie erzeugt hat.
 
 ## Nachweise {#records}
 

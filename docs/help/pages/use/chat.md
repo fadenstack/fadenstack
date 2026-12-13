@@ -12,7 +12,7 @@ Talk to your organisation's models: start a chat, pick a model, and find your ch
 2. Pick a model in the **Model** picker.
 3. Type your message and press Enter. Shift+Enter starts a new line.
 
-The reply appears as it is written. To add a file, select the paper clip before you send. A picture you attach shows in the message you sent.
+The reply appears as it is written. To add a file, select the paper clip before you send, drag the file onto the chat, or paste it into the message box. A picture you attach shows in the message you sent.
 
 ??? info "More about starting a chat"
     A model is already picked: the first in the list, or the one you picked last. A new chat is named after the start of your first message. The model reads an attached file along with your question, and can use it for the rest of the chat. What files you can add, and the limits, are on [Knowledge](knowledge.md).
@@ -48,7 +48,7 @@ You can: the reply keeps being written when you open another chat, go to another
 
 ## When a reply fails
 
-A failed reply stays in the chat with the reason. Select **Retry** under the chat's last reply to ask again with the model now picked; the new reply takes its place.
+A failed reply stays in the chat with the reason. Select **Retry** under the chat's last reply to ask again with the model now picked; the new reply takes its place. If it uses a tool that needs your approval, [it asks you again](tools.md#approve-a-tool).
 
 If the model says the chat is too long for it, the chat tries once more by itself, with fewer of the older messages. Only if that fails too does the reply fail.
 
@@ -57,18 +57,37 @@ If the model says the chat is too long for it, the chat tries once more by itsel
 
 ## Details of a reply
 
-![A reply with its size in tokens and the ⓘ that names the model, below the answer](../images/use/chat-reply-details.png)
+![A reply with a table and a line of code, each with its own copy button. Below the reply: the Copy button, the size in tokens and the ⓘ that names the model](../images/use/chat-reply-details.png)
 
-Under each reply: how long it took (if you had the chat open), its size in tokens (point at the badge for the prompt, the reply and the total), and an ⓘ that names the model. While the chat is open, its newest reply also shows how much of the model's context the chat used (**Context: 12.3K of 25.8K tokens**). To use an answer elsewhere, select its text and copy it.
+Under each reply: how long it took (if you had the chat open), its size in tokens (point at the badge for the prompt, the reply and the total), and an ⓘ that names the model. While the chat is open, its newest reply also shows how much of the model's context the chat used (**Context: 12.3K of 25.8K tokens**).
 
 In a long chat, the oldest messages stop going to the model once the chat no longer fits what the model reads at once; a line in the chat marks where. A model that uses tools can still search the chat's earlier messages when a question needs them, but it can miss a detail: for a new topic, start a new chat.
 
 !!! note "Summaries of long chats"
-    Your administrator can switch on summaries for a model. In a long chat, the model then writes a summary of the older messages, and the summary goes to the model in their place. Writing it counts in your usage, as a reply does. The summary is written by AI and can leave out or get wrong what was said; select **Show summary** on the line where older messages stop going to the model to read it. It is kept encrypted with the chat, administrators do not see it in the console, and it is deleted with the chat. Summaries are off unless your administrator switches them on.
+    Your administrator can switch on summaries for a model. In a long chat, the model then writes a summary of the older messages, and the summary goes to the model in their place. Writing it counts in your usage, as a reply does. When more messages drop out, the model first updates the summary and then answers. That answer can take longer, with a slow model by minutes. The summary is written by AI and can leave out or get wrong what was said; select **Show summary** on the line where older messages stop going to the model to read it. It is kept encrypted with the chat, administrators do not see it in the console, and it is deleted with the chat. Summaries are off unless your administrator switches them on.
 
     ![A long chat: the line where older messages stop going to the model, with Show summary and the label that AI wrote the summary; under it a question, its answer and how much of the model's context the chat used](../images/use/chat-summary.png)
 
     ![The summary opened: the label that AI wrote it, the summary itself, and the model that wrote it and when](../images/use/chat-summary-dialog.png)
+
+## Use a message again
+
+Select the pencil beside your own message (**Use again**). Its text goes into the message box, after anything you have typed there. Change it if you like, and send it. It goes as a new message, and the earlier one stays in the chat.
+
+Only the text comes back. Files you sent with the message are still in the chat. A message your organisation refused has no **Use again**, because its text is not kept.
+
+## Copy an answer
+
+Select **Copy** under an answer to use it elsewhere. A code block has its own button above it (**Copy code**), and a table has one below it (**Copy table**). **Copied** shows for a moment when it worked.
+
+??? info "What a copy carries"
+    - An answer and a table are copied twice: with their formatting, and as plain text. The program you paste into takes one of the two.
+    - The formatted copy carries a mark that you normally do not see. It says that AI generated the text. If the answer has a signed receipt, the mark names it. Please leave the mark in place. Some editors and mail programs drop it when you paste or save.
+    - The plain text of an answer is the answer as it is stored, without that mark. In a spreadsheet, each cell of a copied table lands in its own cell. Text that starts with `=`, `+`, `-` or `@` can become a formula there, in a table and also in a whole answer. Check such text before you paste it. If the spreadsheet warns about active content, paste without it or leave it switched off.
+    - **Copy code** copies plain text only, without the mark.
+    - The formatted copy has no pictures. A picture's description stands in its place, if it has one.
+
+    How to check a text later is on [Checking content](checking-content.md).
 
 ## Titles, projects and search
 
@@ -103,6 +122,8 @@ The sidebar opens from the round menu button in a bottom corner, or from the log
 | **Rate limit reached** with **Try again in N s.** | Your organisation limits how many requests can be sent in a given time. Wait, then select **Retry**. |
 | **The model did not start its reply within … s; it may be busy.** | Many people are using that model. Select **Retry**, try again later, or pick another model. |
 | **The server restarted while this reply was being written.** | Select **Retry**. |
+| **Copied as plain text only, without formatting** | The browser took the text, but not the formatting. Paste it as it is, or try another browser. |
+| **Not copied: the browser refused** | Select the text and copy it with Ctrl+C (on a Mac, Cmd+C). |
 | **Image generation is turned off in this version. …** | The model answered with a picture, or the request asked for one. This version makes no pictures: ask for the answer in words, or pick another model. |
 | **… was not sent: the picture could not be read. …** | The file is damaged, or it has another format than its name says. Save it as PNG or JPEG and attach it again. |
 | **… was not sent: the pictures together are over the limit for one request. …** | The chat has more pictures than one question can take (see [Knowledge](knowledge.md)). Ask about the older ones in a new chat, or make the pictures smaller. |
