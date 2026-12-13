@@ -16,6 +16,7 @@ the contracts — no implementations are registered.
 
 from __future__ import annotations
 
+import uuid
 from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,10 @@ from faden_backend.services.inference.observability import (
 from faden_backend.services.inference.schemas import InferenceDeploymentSpecV1Alpha1
 
 
+class AdmissionRefused(ValueError):
+    """An operator-facing refusal from an inference driver hook."""
+
+
 class InferenceDriver(Protocol):
     """Protocol shared by all backend control-plane drivers.
 
@@ -45,6 +50,9 @@ class InferenceDriver(Protocol):
     """
 
     key: str
+    label: str
+    environment_manager: EnvironmentManager | None
+    deployment_manager: DeploymentManager | None
 
     async def probe(self, control_plane: InferenceControlPlane) -> dict:
         """
@@ -162,3 +170,35 @@ class EnvironmentManager(Protocol):
     async def reconcile_environment(self, session: AsyncSession, environment: InferenceEnvironment) -> None:
         """Drive an environment toward its desired state."""
         ...  # pragma: no cover
+
+    async def admit_member(
+        self, session: AsyncSession, environment: InferenceEnvironment, node_id: uuid.UUID
+    ) -> None:
+        """Optional hook that raises AdmissionRefused if the member cannot join."""
+        ...
+
+    async def prepare_config(
+        self, session: AsyncSession, current: InferenceEnvironment | None, config: dict | None
+    ) -> dict | None:
+        """Optional hook that prepares config or raises AdmissionRefused."""
+        ...
+
+
+class DeploymentManager(Protocol):
+    """Protocol for reconciling and admitting deployments."""
+
+    async def reconcile_deployment(self, session: AsyncSession, deployment: InferenceDeployment) -> None:
+        """Drive a deployment toward its desired state."""
+        ...
+
+    async def admit(
+        self, session: AsyncSession, environment: InferenceEnvironment, spec: dict, *, previous=None
+    ) -> None:
+        """Optional hook that raises AdmissionRefused if the spec cannot be admitted."""
+        ...
+
+    async def request_force_delete(
+        self, session: AsyncSession, deployment: InferenceDeployment, environment: InferenceEnvironment
+    ) -> None:
+        """Optional hook that raises AdmissionRefused if force delete cannot go ahead."""
+        ...
