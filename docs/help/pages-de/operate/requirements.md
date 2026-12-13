@@ -145,15 +145,21 @@ Cluster, ob es auf einen Teil eines Beschleunigers passt, auf einen ganzen, vert
 | Server | GitHub | um seine eigene Kopie der Agent-Builds zu prüfen, falls er eine vorhält |
 | GPU-Maschinen | GitHub (die Releases des Projekts) | beim Installieren oder Aktualisieren des Agenten, sofern der Server die Agent-Builds nicht vorhält |
 | GPU-Maschinen | Hugging Face | nur in einem Cluster, der so eingestellt ist, dass seine Maschinen Modelle selbst herunterladen |
-| GPU-Maschinen | `usage-stats.ray.io`: die Nutzungsstatistik von Ray | einmal pro Stunde, solange ein Cluster läuft (siehe unten) |
+| GPU-Maschinen | `usage-stats.ray.io`: die Nutzungsstatistik von Ray | einmal pro Stunde, nur von einem Cluster, der vor Release 0.7.3 gestartet wurde (siehe unten) |
 
 Alles andere, was eine Maschine braucht – das Runtime-Image und die Modelle –, kommt vom Server. Eine Maschine
 ohne Internetzugang funktioniert, solange der Server die Agent-Builds vorhält; siehe
 [Maschinen ohne Internetzugang](machines.md#machines-without-internet-access).
 
-Ray, die Komponente, die die Modelle auf den GPU-Maschinen ausführt, sendet einmal pro Stunde eine
-Nutzungsstatistik an `usage-stats.ray.io`: Versionen, eine Sitzungskennung, die Zahl der Maschinen, CPUs und GPUs,
-die Größe des Arbeitsspeichers, den Hardwaretyp sowie die Architektur jedes laufenden Modells und wie es
-bereitgestellt ist. Wie jede Anfrage trägt jede Meldung die IP-Adresse der Maschine; Prompts, Dokumente, Antworten,
-Modellnamen oder Benutzernamen enthält sie nicht. Um sie abzustellen, sperren Sie `usage-stats.ray.io` für die
-GPU-Maschinen oder betreiben Sie diese ohne Internetzugang.
+Ray, die Komponente, die die Modelle auf den GPU-Maschinen ausführt, kann eine Nutzungsstatistik an
+`usage-stats.ray.io` senden. Ab Release 0.7.3 schaltet Fadenstack sie beim Start eines Clusters ab.
+
+Ein Cluster, der mit einem älteren Release gestartet wurde, sendet sie weiter einmal pro Stunde, auch nach dem
+Upgrade des Servers. Um das zu beenden,
+[stoppen Sie den Cluster und starten Sie ihn neu](clusters.md#stop-start-and-delete). Seine Modelle antworten erst
+wieder, wenn er läuft. Können Sie ihn noch nicht stoppen, sperren Sie `usage-stats.ray.io` für die GPU-Maschinen.
+
+Jede dieser Meldungen enthält Versionen, eine Sitzungskennung, die Zahl der Maschinen, CPUs und GPUs, die Größe des
+Arbeitsspeichers und den Hardwaretyp. Sie nennt auch die Architektur jedes laufenden Modells und wie es
+bereitgestellt ist. Wie jede Anfrage trägt sie die IP-Adresse der Maschine. Prompts, Dokumente, Antworten,
+Modellnamen oder Benutzernamen enthält sie nicht.

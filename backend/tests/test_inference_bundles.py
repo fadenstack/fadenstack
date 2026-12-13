@@ -309,6 +309,14 @@ def test_container_launch_spec_carries_semantic_requirements() -> None:
     assert any(m["container_path"] == "/models" for m in spec["mounts"])
 
 
+def test_the_runtime_container_sends_no_usage_report_of_rays() -> None:
+    """Ray reports its usage each hour unless RAY_USAGE_STATS_ENABLED is 0; every runtime's container has it."""
+    registry = RuntimeBundleRegistry()
+    x86 = registry.resolve_for_node(_node("box", machine="x86_64", gpu_vendor="nvidia"))
+    for bundle in (_gb10(), x86):
+        spec = registry.container_launch_spec(bundle, name="faden-ray-runtime")
+        assert spec["env"]["RAY_USAGE_STATS_ENABLED"] == "0"
+
 
 # ── resolution and node-supplied mounts ──────────────────────────────────
 

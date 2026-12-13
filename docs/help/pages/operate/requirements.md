@@ -135,14 +135,19 @@ a share of one accelerator, on one, across several, or not at all (see [Models](
 | Server | GitHub | to check its own copy of the agent builds, if it holds one |
 | GPU machines | GitHub (the project's releases) | installing or updating the agent, unless the server holds the agent builds |
 | GPU machines | Hugging Face | only on a cluster set to let its machines download models themselves |
-| GPU machines | `usage-stats.ray.io`: Ray's usage statistics | once an hour while a cluster runs (below) |
+| GPU machines | `usage-stats.ray.io`: Ray's usage statistics | once an hour, only from a cluster that was started before release 0.7.3 (below) |
 
 Everything else a machine needs, the runtime image and the models, comes from the server. A machine without
 internet access works as long as the server holds the agent builds; see
 [Machines without internet access](machines.md#machines-without-internet-access).
 
-Ray, the component that runs the models on the GPU machines, sends usage statistics to `usage-stats.ray.io` once
-an hour: versions, a session id, the number of machines, CPUs and GPUs, the memory size, the hardware type, and the
-architecture of each running model and how it is deployed. Like any request, each report carries the machine's IP
-address; it holds no prompts, documents, answers, model names or user names. To stop them, block
-`usage-stats.ray.io` for the GPU machines, or run them without internet access.
+Ray, the component that runs the models on the GPU machines, can send usage statistics to `usage-stats.ray.io`.
+From release 0.7.3, Fadenstack switches them off when it starts a cluster.
+
+A cluster that was started with an older release keeps sending them once an hour, also after the server's upgrade.
+To end that, [stop the cluster and start it again](clusters.md#stop-start-and-delete). Its models do not answer until
+it runs again. If you cannot stop it yet, block `usage-stats.ray.io` for the GPU machines.
+
+Each of these reports holds versions, a session id, the number of machines, CPUs and GPUs, the memory size and the
+hardware type. It also names the architecture of each running model and how it is deployed. Like any request, it
+carries the machine's IP address. It holds no prompts, documents, answers, model names or user names.
