@@ -210,6 +210,8 @@ def _restore_cmd(
             error(line)
         error(f"  pg_restore's whole output: {log_path}")
         sys.exit(1)
+    # The install runs the release whose .env the restore put back: the marker names that release again.
+    marked = _mark_release(install, ctx.env_file, manifest, env_restored=outcome.result.env_restored)
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
     result = outcome.result
@@ -231,11 +233,12 @@ def _restore_cmd(
     success("Restore complete.")
     console.print(f"  Databases: {', '.join(result.databases_restored)} (exactly the backup's; the ones before dropped)")
     if result.env_restored:
-        console.print("  .env: restored")
+        console.print("  .env: restored" + (f" (release {marked})" if marked else ""))
     if result.volumes_restored:
         console.print(f"  Volumes: {', '.join(result.volumes_restored)}")
     if result.tls_restored:
         console.print(f"  Certificate material: {len(result.tls_restored)} file(s); the machines still trust it")
+    _still_to_do(marked)
     console.print(f"  Log: {log_path}")
 
 
@@ -446,3 +449,49 @@ def _go_back(
              f"{started}): see `faden status`, and why with `faden logs <service>`."
     )
     return Outcome(False, result=result, messages=messages)
+
+
+def _mark_release(install: Path, env_file: object, manifest: dict, *, env_restored: bool) -> str | None:
+    """After a healthy restore that put back the backup's ``.env``: the marker names the release it runs.
+
+    A restore never unpacks deployment files, so the marker (``.faden-release``) still named the release that
+    ``faden deploy`` or ``faden upgrade`` unpacked last. After going back to an earlier release, that
+    release's ``faden`` refused the install as newer than itself. The manifest names the backup's release; a
+    backup without one, its ``.env`` (``VERSION``). A source checkout has no marker and gets none, and a value
+    that is no release version leaves the marker as it is. Returns the release, or None.
+    """
+    from faden_cli.core import bundle  # noqa: PLC0415
+    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+    from faden_cli.core.release_feed import parse_version  # noqa: PLC0415
+
+    if not env_restored or bundle.installed_release(install) is None:
+        return None
+    release = str(manifest.get("release") or "").strip()
+    if not release and env_file:
+        env_path = Path(str(env_file))
+        if env_path.is_file():
+            release = str(read_env_file(env_path).get("VERSION") or "").strip()
+    if not release or parse_version(release) is None:
+        return None
+    if bundle.installed_release(install) == release:
+        return release
+    try:
+        bundle.mark_release(install, release)
+    except OSError as exc:
+        warning(f"{install / bundle.MARKER} could not be written ({exc}). "
+                f'Write {{"version": "{release}"}} into it, or `faden deploy` refuses this install.')
+        return None
+    return release
+
+
+def _still_to_do(release: str | None) -> None:
+    """One line after going back to another release: its ``faden``, then ``faden deploy`` for its files."""
+    from faden_cli import __version__  # noqa: PLC0415
+    from faden_cli.core.release_feed import cli_install_command  # noqa: PLC0415
+    from faden_cli.core.update_check import installer  # noqa: PLC0415
+
+    if release is None or release == __version__:
+        return
+    command = cli_install_command(installer(), release, latest=False)
+    info(f"Still to do: install the faden of {release} (`{command}`), "
+         "then run `faden deploy`, which brings back that release's deployment files.")

@@ -118,3 +118,17 @@ def unpack(install_dir: Path) -> list[str]:
         encoding="utf-8",
     )
     return written
+
+
+def mark_release(install_dir: Path, release: str) -> None:
+    """Write the marker naming *release* without unpacking anything: ``faden restore`` does.
+
+    A restore puts back a backup's ``.env``, which names that release's images, and leaves the deployment
+    files as they are. The marker then names the release the install runs, so that this release's ``faden``
+    deploys and upgrades it instead of refusing it as newer than itself. Written whole or not at all.
+    """
+    marker = install_dir / MARKER
+    part = marker.with_name(MARKER + ".part")
+    restored_at = datetime.now(tz=UTC).isoformat(timespec="seconds")
+    part.write_text(json.dumps({"version": release, "restored_at": restored_at}) + "\n", encoding="utf-8")
+    part.replace(marker)

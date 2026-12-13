@@ -333,8 +333,13 @@ and every model on the cluster loads again. Plan a window for it.
     whole server taken before the upgrade: a virtual machine snapshot or a disk image.
 
 Every upgrade leaves a backup in `~/fadenstack/backups/<time>/` and names it. To go back to the release before
-this one (0.7.1), restore that backup with that release's `faden`, in two steps. Everything done after the
-backup is lost: chats, usage, approvals given since.
+this one (0.7.2), restore that backup with the `faden` you have now. Then install that release's `faden` and run
+`faden deploy` with it: three steps in all. Everything done after the backup is lost: chats, usage, approvals
+given since.
+
+!!! warning "Earlier releases do not have the security fixes of 0.7.3"
+    Upgrade again as soon as you can. Keys and passwords that you replaced after the backup are the old ones
+    again. Replace them once more (see [Rotating the keys](rotating-keys.md)).
 
 !!! warning "Releases before 0.7.1 are withdrawn"
     Releases before 0.7.1 make pictures without the safeguards the EU AI Act (Article 5) requires from
@@ -343,27 +348,38 @@ backup is lost: chats, usage, approvals given since.
     of them can be restored only while that release's images are still on the server. The restore brings back the picture models
     as they ran: stop each one on its deployment page at once, and upgrade again as soon as you can.
 
-1. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
-   `.env` says which):
-
-    ```bash
-    pipx install --force fadenstack==0.7.1      # installed with pipx
-    uv tool install --force fadenstack==0.7.1   # installed with uv
-    faden --version
-    ```
-
-2. **Restore the upgrade's backup** with it:
+1. **Restore the upgrade's backup** with the `faden` you have now:
 
     ```bash
     faden restore ~/fadenstack/backups/<time>
     ```
 
-    It starts the earlier release: the backup's `.env` names it (`VERSION`), and its images must be on the server
-    or in the registry the `.env` names.
+    It starts the earlier release, which the backup's `.env` names (`VERSION`). Its images must be on the server
+    or in the registry the `.env` names. The restore also records that release as the one the install runs. The
+    earlier release's `faden` then accepts the install as its own. The summary at the end names the release
+    (**.env: restored (release 0.7.2)**) and what is still to do.
 
-| The earlier release's restore replaces | It keeps |
+2. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
+   `.env` says which). If the summary names another release, use that one in the command:
+
+    ```bash
+    pipx install --force fadenstack==0.7.2      # installed with pipx
+    uv tool install --force fadenstack==0.7.2   # installed with uv
+    faden --version
+    ```
+
+3. **Run `faden deploy` with it.** This brings back the earlier release's deployment files:
+
+    ```bash
+    faden deploy
+    ```
+
+    From then on the earlier `faden` looks after the install. To move forward again, install the newer `faden` and
+    run `faden upgrade`.
+
+| The restore replaces | It keeps |
 |---|---|
-| Each database the backup holds, made exactly the backup's: the tables this release added go | The deployment files as the upgrade wrote them; the earlier release starts with them |
+| Each database the backup holds, made exactly the backup's: the tables this release added go | The deployment files as the upgrade wrote them; the earlier release starts with them until `faden deploy` (step 3) writes its own |
 | `.env` and the certificate material | Databases and volumes the backup does not hold |
 | The volumes the backup holds (a backup with `--include-volumes`) | Models, runtime images, the machines |
 
