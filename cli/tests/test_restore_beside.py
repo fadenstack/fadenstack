@@ -7,13 +7,14 @@ made after the backup. pg_restore's error was shown as a warning cut to 200 char
 
 Now every database is restored beside the live one (``<db>__restore``), swapped in by name in one transaction,
 and the old one dropped once the services are healthy; a pg_restore error, an unhealthy start or too little room
-each leave the install as it was. These tests run Postgres in a container of their own (the install's image,
-``pgvector/pgvector:pg17``) and talk to it as the restore does, through ``docker exec``; nothing else is reached.
+each leave the install as it was. These tests run Postgres in a container of their own (the install's image) and
+talk to it as the restore does, through ``docker exec``; nothing else is reached.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import shutil
 import subprocess
@@ -30,7 +31,9 @@ from click.testing import CliRunner
 from faden_cli.commands import restore
 from faden_cli.core import backend_tool, backup, env_gen, maintenance, provenance_keys, restore_swap
 
-IMAGE = "pgvector/pgvector:pg17"
+COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+#: The database image of an install, as the compose file names it.
+IMAGE = re.search(r"image: (pgvector/\S+)", COMPOSE.read_text("utf-8"))[1]
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 
 

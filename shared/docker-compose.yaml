@@ -76,7 +76,12 @@ services:
   # Database for RAG + Langfuse state
   # -----------------------------
   postgres:
-    image: pgvector/pgvector:pg17
+    # Fixed by digest (PostgreSQL 17.12, pgvector 0.8.7, Debian 12). The tag pg17
+    # moved to Debian 13 on 8 December 2026: another glibc, so PostgreSQL warns
+    # about its collations, and CREATE DATABASE fails until they are refreshed.
+    # Move it with a step in the upgrade for that, and take each minor release
+    # of PostgreSQL 17 for its security fixes.
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     container_name: faden-postgres
     logging: *faden-logging
     restart: unless-stopped
@@ -167,7 +172,10 @@ services:
       retries: 10
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    # Fixed by digest (MinIO of 10 December 2026, built on 12 December). The free registry has no tag but
+    # latest, which gets a new build every few days: two servers on one release ran different ones. Move it
+    # with every release, for the fixes of MinIO and of its base packages.
+    image: cgr.dev/chainguard/minio:latest@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
     container_name: faden-minio
     logging: *faden-logging
     restart: unless-stopped

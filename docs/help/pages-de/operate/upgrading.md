@@ -230,6 +230,26 @@ curl --cacert ~/fadenstack/tls/ca.crt https://ai.example.internal/api/health   #
 
 Melden Sie sich dann an der Konsole an. Maschinen und Cluster sind wie zuvor.
 
+### Server, die seit dem 8. Dezember 2026 installiert wurden {#servers-installed-since-8-december-2026}
+
+Dieser Schritt betrifft nur einen Server, der am 8. Dezember 2026 oder später zum ersten Mal installiert wurde, mit
+Release 0.7.2 oder älter. Seine Datenbank wurde mit einem neueren Build des Datenbank-Images erstellt, als Release
+0.7.3 verwendet. Ihre Daten lassen sich öffnen, aber PostgreSQL schreibt bei jeder Verbindung
+`collation version mismatch` in sein Log und legt keine weiteren Datenbanken an.
+
+Führen Sie das einmal nach dem Upgrade aus, wenn wenige Personen arbeiten:
+
+```bash
+docker exec faden-postgres sh -c '
+for db in $(psql -U postgres -Atc "SELECT datname FROM pg_database WHERE datallowconn"); do
+  psql -q -U postgres -d "$db" -c "REINDEX DATABASE \"$db\"" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+done'
+```
+
+Der Befehl baut die Indizes jeder Datenbank neu auf und vermerkt die Version der Bibliothek, mit der sie jetzt sortiert
+sind. Währenddessen erscheint dieselbe Warnung für jede Datenbank noch einmal. Das Speichern in eine Tabelle wartet,
+solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server schadet der Befehl nicht.
+
 ## Das PII-Modul aktualisieren {#upgrade-the-pii-module}
 
 Aufgelöste Erkennung, feste Modellrevision und Sprachpaket bleiben bei Upgrades erhalten, auch mit `-y`.

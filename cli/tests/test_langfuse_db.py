@@ -10,6 +10,7 @@ reached.
 from __future__ import annotations
 
 import inspect
+import re
 import secrets
 import shutil
 import subprocess
@@ -25,7 +26,9 @@ from faden_cli.commands import upgrade
 from faden_cli.core import backup, env_gen, langfuse_db, restore_swap
 from faden_cli.core.env_gen import read_env_file, write_env_file
 
-IMAGE = "pgvector/pgvector:pg17"
+COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+#: The database image of an install, as the compose file names it.
+IMAGE = re.search(r"image: (pgvector/\S+)", COMPOSE.read_text("utf-8"))[1]
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 
 URL = "postgresql://postgres:s3cret@postgres:5432/{}"
