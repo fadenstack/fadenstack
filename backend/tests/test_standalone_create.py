@@ -24,11 +24,7 @@ pytestmark = pytest.mark.anyio()
 async def test_drivers_lists_ray_and_vllm_metal(authed_fapp: FastAPI, client: AsyncClient) -> None:
     response = await client.get(f"{API}/drivers")
     assert response.status_code == 200
-    # test_driver_without_logs_returns_501 also registers its driver in the shared process.
-    assert response.json() in (
-        ["ray", "vllm-metal"],
-        ["mute-test-driver", "ray", "vllm-metal"],
-    )
+    assert response.json() == ["ray", "vllm-metal"]
 
 
 async def test_one_call_makes_the_environment_and_a_second_returns_it(dbsession: AsyncSession) -> None:

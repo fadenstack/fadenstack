@@ -306,11 +306,13 @@ async def test_driver_without_logs_returns_501(
     client: AsyncClient,
     fastapi_app: FastAPI,
     dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A driver with no log surface answers 501, never an empty log view."""
     viewer, _ = await _seed_roles(dbsession)
     _set_user(fastapi_app, viewer)
-    registry.register(_MuteDriver.key, _MuteDriver)
+    # For this test only: the registry lives as long as the process.
+    monkeypatch.setitem(registry._drivers, _MuteDriver.key, _MuteDriver)  # noqa: SLF001
     _, deployment = await _seed_deployment(dbsession, driver=_MuteDriver.key)
 
     logs = await client.get(f"{API}/deployments/{deployment.id}/logs")
