@@ -39,6 +39,7 @@ from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_inference_api import (  # noqa: F401  (fixtures)
     API,
     authed_fapp,
+    make_model,
     superuser,
 )
 from tests.test_native_bundles import GB10, MAC, X86, native_bundle
@@ -283,6 +284,42 @@ async def test_mac_start_uses_the_catalogue_runtime(dbsession: AsyncSession) -> 
     starts = agent.by_type(NodeCommandType.START_NATIVE_WORKER.value)
     assert len(starts) == 1, dep.phase_message
     assert starts[0].payload_json["bundle_id"] == "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+
+
+async def test_mac_deploy_checks_the_vllm_metal_extension_and_ignores_the_old_key(
+    authed_fapp: FastAPI, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    env, _ = await _ready_environment(dbsession)
+    model_id = await make_model(dbsession)
+    await dbsession.commit()
+    body = {"environment_id": str(env.id), "model_id": str(model_id), "name": "mac-model"}
+    extra_args = ["--trust-remote-code"]
+    refused = await client.post(
+        f"{API}/deployments",
+        json={**body, "spec": _spec(extensions={"vllm-metal": {"extra_args": extra_args}})},
+    )
+    assert refused.status_code == 409, refused.text
+    assert "--trust-remote-code is not allowed on a Mac" in refused.json()["detail"]
+
+    created = await client.post(
+        f"{API}/deployments",
+        json={**body, "spec": _spec(extensions={"standalone": {"extra_args": extra_args}})},
+    )
+    assert created.status_code == 201, created.text
+    dep = await dbsession.get(InferenceDeployment, uuid.UUID(created.json()["id"]))
+    assert dep is not None
+    agent = SealingFakeNodeControl(
+        dbsession,
+        results={NodeCommandType.START_NATIVE_WORKER.value: {"pid": 4242, "port": 28100}},
+    )
+    ctx = _Ctx(dbsession)
+    ctx.node_control = agent
+
+    await reconciliation.reconcile_deployment(ctx, dep)
+
+    starts = agent.by_type(NodeCommandType.START_NATIVE_WORKER.value)
+    assert len(starts) == 1, dep.phase_message
+    assert starts[0].payload_json["extra_args"] == ["--no-enable-prefix-caching"]
 
 
 async def test_a_deployment_starts_routes_and_publishes_in_that_order(dbsession: AsyncSession, script: Script) -> None:

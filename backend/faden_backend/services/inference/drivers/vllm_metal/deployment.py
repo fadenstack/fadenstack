@@ -139,7 +139,7 @@ class VllmMetalDeploymentManager:
         try:
             engine = dict((spec.get("engine") or {}).get("config") or {})
             refused = metal_policy.check(engine) or metal_policy.check_extra_args(
-                ((spec.get("extensions") or {}).get("standalone") or {}).get("extra_args"), engine,
+                ((spec.get("extensions") or {}).get(KEY) or {}).get("extra_args"), engine,
             )
             if refused:
                 raise ValueError(refused)
@@ -221,11 +221,11 @@ class VllmMetalDeploymentManager:
             "max_model_len": fields["max_model_len"],
             "extra_args": [
                 *fields["extra_args"],
-                *(((spec.get("extensions") or {}).get("standalone") or {}).get("extra_args") or []),
+                *(((spec.get("extensions") or {}).get(KEY) or {}).get("extra_args") or []),
             ],
             # Optional: an older agent ignores it and keeps its own formula.
             "start_timeout_s": start_timeout_s(getattr(model, "size_bytes", None)),
-            "env": dict(((spec.get("extensions") or {}).get("standalone") or {}).get("env") or {}),
+            "env": dict(((spec.get("extensions") or {}).get(KEY) or {}).get("env") or {}),
         }
         native["memory"] = budget
 

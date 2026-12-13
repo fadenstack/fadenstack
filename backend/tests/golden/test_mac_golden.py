@@ -421,7 +421,7 @@ async def test_api_deploy_refused_extension_args(
             "environment_id": env["id"],
             "model_id": str(model.id),
             "name": "d-ext",
-            "spec": _mac_spec(extensions={"standalone": {"extra_args": ["--trust-remote-code"]}}),
+            "spec": _mac_spec(extensions={"vllm-metal": {"extra_args": ["--trust-remote-code"]}}),
         },
     )
     assert_golden(
@@ -770,7 +770,7 @@ async def test_command_start_with_extension(
     monkeypatch.setattr(standalone_commands.uuid, "uuid4", lambda: _FIXED_ASK_UUID)
     _env, _node, dep = await _seed_fixed_mac_stack(dbsession, env_status=EnvironmentStatus.READY.value)
     dep.spec_json = _mac_spec(
-        extensions={"standalone": {"extra_args": ["--seed", "7"], "env": {"VLLM_LOGGING_LEVEL": "WARNING"}}}
+        extensions={"vllm-metal": {"extra_args": ["--seed", "7"], "env": {"VLLM_LOGGING_LEVEL": "WARNING"}}}
     )
     await dbsession.flush()
     ctx = ReconciliationContext(
@@ -796,7 +796,7 @@ async def test_command_start_with_extension(
 async def test_reconcile_refuses_extension_args(dbsession: AsyncSession) -> None:
     """The reconciler asks again, for a spec that did not come through today's deploy check."""
     _env, _node, dep = await _seed_fixed_mac_stack(dbsession, env_status=EnvironmentStatus.READY.value)
-    dep.spec_json = _mac_spec(extensions={"standalone": {"extra_args": ["--trust-remote-code"]}})
+    dep.spec_json = _mac_spec(extensions={"vllm-metal": {"extra_args": ["--trust-remote-code"]}})
     await dbsession.flush()
     ctx = ReconciliationContext(
         session=dbsession,

@@ -905,6 +905,7 @@ class DeploymentService:
         if await driver_key_for(self.session, environment) != "vllm-metal":
             return
         from faden_backend.services.inference.drivers.vllm_metal.admission import (  # noqa: PLC0415
+            KEY,
             memory_budget,
             node_refusal,
         )
@@ -926,7 +927,7 @@ class DeploymentService:
         from faden_backend.services.inference.drivers.vllm_metal import metal_policy  # noqa: PLC0415
 
         refused = metal_policy.check(engine) or metal_policy.check_extra_args(
-            ((spec.get("extensions") or {}).get("standalone") or {}).get("extra_args"), engine,
+            ((spec.get("extensions") or {}).get(KEY) or {}).get("extra_args"), engine,
         )
         if refused:
             raise ConflictError(f"{node.agent_id or node.host} cannot run this: {refused}")
