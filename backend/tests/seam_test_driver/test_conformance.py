@@ -457,7 +457,7 @@ async def test_force_delete(
         assert r.json()["detail"] == FORCE_DELETE_REFUSAL
 
 
-@pytest.mark.parametrize("driver_key", STEP2_DRIVERS)
+@pytest.mark.parametrize("driver_key", ALL_DRIVERS)
 async def test_planner_sentence_names_driver_label(
     driver_key: str, seam_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
