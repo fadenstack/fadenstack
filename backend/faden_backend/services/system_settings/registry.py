@@ -576,11 +576,12 @@ SETTINGS_REGISTRY: list[SettingDefinition] = [
         description=(
             "Offer the page /check, where anyone can check a picture or a file for marks without an "
             "account (10 checks a minute per address, up to 20 MB; nothing submitted is kept). Texts are "
-            "checked only for people with an account. On by default: pictures and files can reach the "
-            "public, and for them the Code of Practice asks for open detection."
+            "checked only for people with an account. Off until an administrator switches it on. Switch it "
+            "on if pictures or files made here reach people outside your organisation: for them, the AI "
+            "Act's code of practice asks for detection anyone can use."
         ),
         is_secret=False,
-        default=True,
+        default=False,
         apply_scope=SystemApplyScope.LIVE_RELOAD,
         service_targets=(),
     ),
