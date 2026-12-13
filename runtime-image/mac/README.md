@@ -1,8 +1,10 @@
 # Mac runtime (vLLM-Metal)
 
-A relocatable Python 3.12 + vLLM 0.34 + vLLM-Metal 0.34 + MLX tree, packed in an
+A relocatable Python 3.12 + vLLM 0.35 + vLLM-Metal 0.35 + MLX tree, packed in an
 OCI image used only as a carrier. Apple Silicon Macs fetch it through the backend
 and run it natively under the `standalone` driver. Nothing runs it as a container.
+It runs on macOS 27 or later (`MIN_MACOS` in `build_mac_runtime.sh`, the manifest's
+`min_os_version`), and the build host must run at least that macOS.
 
 | File | What it does |
 |---|---|
@@ -26,11 +28,10 @@ reads from exactly two places:
 
 | Wheel | Origin | Why it is mirrored |
 |---|---|---|
-| torch, torchaudio, torchvision `*.dev20261013` | PyTorch nightly index | Nightlies are pruned after a few months. |
-| vllm `0.34.0+cpu` | vLLM GitHub release | Another project's release, not PyPI. |
-| vllm-metal `0.34.0` | the Gate 0d certified wheel | It exists nowhere else. |
+| torch, torchaudio, torchvision `*.dev20261130` | PyTorch nightly index | Nightlies are pruned after a few months. |
+| vllm `0.35.0+cpu` | vLLM GitHub release | Another project's release, not PyPI. |
+| vllm-metal `0.35.0` | vllm-metal GitHub release v0.35.0, the official wheel | Another project's release, not PyPI. |
 | mlx-lm `0.32.3.dev12+g4cfc647` | git commit 4cfc647 | A git commit can be rewritten. |
-| mlx-vlm `0.7.11` | git commit b7bec92 | Same as mlx-lm. |
 
 No nightly index, git remote or other project's release is read at build time.
 `fetch_deps.py` refuses a lock that would read one. It also refuses a lock line
@@ -38,7 +39,7 @@ without a hash, and a mirrored wheel whose hash isn't its `deps.json` pin.
 `uv pip install --require-hashes` refuses any file whose hash isn't listed.
 
 ## Publishing the mirror (once per set of wheels, at release time)
-On an Apple Silicon Mac that holds the Gate 0d stage (for the vllm-metal wheel):
+On an Apple Silicon Mac:
 
 ```sh
 python collect_deps.py /tmp/mac-deps          # fetch, build from git, verify against deps.json
@@ -60,7 +61,7 @@ python collect_deps.py /tmp/mac-deps          # fetch, build from git, verify ag
 There are two paths, and both install exactly the pinned files.
 
 1. **With the mirror published** (CI, a cold machine, the release): the
-   off-PyPI wheels are downloaded from `mac-runtime-deps-1`.
+   off-PyPI wheels are downloaded from `mac-runtime-deps-2`.
    ```sh
    runtime-image/mac/build_mac_runtime.sh --out /tmp/macbuild
    ```

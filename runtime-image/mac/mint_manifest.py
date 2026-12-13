@@ -35,6 +35,10 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
     engines = runtime["engines"]
     vllm = _release(engines["vllm"])
     metal = _release(engines.get("vllm_metal") or vllm)
+    min_os = (runtime.get("target") or {}).get("min_os_version")
+    if not min_os:
+        raise SystemExit("RUNTIME-MANIFEST.json names no target.min_os_version")
+    macos = f"macOS {min_os.removesuffix('.0')}"
     checks = [
         {"name": "import vllm, vllm_metal, mlx", "status": "PASS", "detail": "smoke import in the built tree"},
         {"name": "metal available", "status": "PASS" if smoke.get("metal_available") else "FAIL", "detail": "mlx.core.metal.is_available()"},
@@ -69,7 +73,7 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
         },
         "unpacked_size_bytes": digests.get("unpacked_size_bytes"),
         "lock_sha256": runtime.get("lock_sha256"),
-        "target_hardware": {"platform": "Apple Silicon Mac", "gpu": "Apple (Metal)", "architecture": "arm64", "min_os": "macOS 26"},
+        "target_hardware": {"platform": "Apple Silicon Mac", "gpu": "Apple (Metal)", "architecture": "arm64", "min_os": macos},
         "stack_components": {
             "python": runtime["stack"]["python"],
             "vllm": vllm,
@@ -81,7 +85,7 @@ def mint(build: Path, *, status: str, channel: str) -> dict:
         "certification": {
             "overall_status": status,
             "channel": channel,
-            "hardware_target": "Apple Silicon (macOS 26)",
+            "hardware_target": f"Apple Silicon ({macos})",
             "timestamp": datetime.now(tz=UTC).isoformat(timespec="seconds"),
             "checks": checks,
         },

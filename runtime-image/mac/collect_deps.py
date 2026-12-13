@@ -2,8 +2,8 @@
 
 The runtime lock installs everything from PyPI by exact version, except the
 wheels listed in ``deps.json``: PyTorch nightlies (the index drops them after a
-few months), vLLM's own GitHub release wheel, two packages pinned to a git
-commit, and the vllm-metal wheel certified in Gate 0d. A cold build must not
+few months), the GitHub release wheels of vLLM and vllm-metal, and mlx-lm pinned
+to a git commit. A cold build must not
 depend on any of those origins, so they are mirrored once as release assets
 (``publish_deps.sh``) and the build fetches only the mirror, by sha256.
 
@@ -12,7 +12,7 @@ Each entry in ``deps.json`` says how its wheel is obtained:
   ``url``    downloaded from its upstream URL (byte-identical upstream file)
   ``git``    built with ``uv build --wheel`` at the pinned commit, with
              SOURCE_DATE_EPOCH set from the commit, so a rebuild is the same file
-  ``local``  copied from a local path (the certified vllm-metal wheel)
+  ``local``  copied from a local path (a wheel that exists nowhere else)
 
 Usage:
   python collect_deps.py <out-dir>            collect, verify against the pins

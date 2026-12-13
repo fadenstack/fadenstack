@@ -2,12 +2,13 @@
 # Build the Fadenstack Mac runtime (vLLM-Metal) as a relocatable tree and pack it
 # into an OCI carrier image. Runs on an Apple Silicon Mac, locally or in CI.
 #
-#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--load]
+#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load]
 #
 #   --out     work and output directory (default: ./build)
 #   --deps    a directory of the mirrored wheels to use before downloading
 #             (e.g. collect_deps.py output); each is still checked by sha256
-#   --tag     image tag (default: vllm0.34.0-metal0.34.0-1)
+#   --tag     image tag (default: vllm0.35.0-metal0.35.0-1)
+#   --repo    image repository (default: ghcr.io/fadenstack/mac-runtime-arm64)
 #   --load    also `docker load` the OCI tar into the local Docker (never pushes)
 #
 # Sources: PyPI by exact version, and the wheels in deps.json only from the
@@ -25,16 +26,21 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$PWD/build"
 DEPS=""
-TAG="vllm0.34.0-metal0.34.0-1"
+TAG="vllm0.35.0-metal0.35.0-1"
 REPO="ghcr.io/fadenstack/mac-runtime-arm64"
 LOAD=0
 PYTHON_VERSION="3.12.12"
+# The oldest macOS the runtime supports (RUNTIME-MANIFEST min_os_version). Wheels are
+# chosen for it, not for the build host: on a newer host uv would otherwise pick wheels
+# (mlx, mlx-metal) that do not load on this macOS. 27.0: the macOS the runtime is tested on.
+MIN_MACOS="27.0"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
     --deps) DEPS="$2"; shift 2 ;;
     --tag) TAG="$2"; shift 2 ;;
+    --repo) REPO="$2"; shift 2 ;;
     --load) LOAD=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -42,6 +48,9 @@ done
 
 [ "$(uname -s)/$(uname -m)" = "Darwin/arm64" ] || { echo "needs an Apple Silicon Mac" >&2; exit 2; }
 command -v uv >/dev/null || { echo "uv is required" >&2; exit 2; }
+# The smoke test runs the tree on this Mac, so the host must be at least the target.
+HOST_MACOS="$(sw_vers -productVersion)"
+[ "${HOST_MACOS%%.*}" -ge "${MIN_MACOS%%.*}" ] || { echo "macOS $HOST_MACOS is below the runtime's minimum $MIN_MACOS" >&2; exit 2; }
 
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
@@ -73,13 +82,15 @@ ln -sfn "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.arg
 echo "== install from the lock"
 LOCK="$OUT/requirements-lock.resolved.txt"
 sed "s#@WHEELS@#$(cd "$WHEELS" && pwd)#" "$HERE/requirements-lock.txt" > "$LOCK"
-# --no-deps: vllm 0.34.0+cpu pins torch==2.14.0 while the lock carries the 2.16
-# nightly vllm-metal was certified with (Gate 0d provenance). PyPI is the only
+# --no-deps: vllm's +cpu wheel pins a released torch while the lock carries the 2.16
+# nightly the vllm-metal release requires (its requirements-torch.txt). PyPI is the only
 # index; everything else is a verified local wheel.
 # --require-hashes: every line carries its sha256 (hash_lock.py), and a file
 # whose hash is not listed, or a line without one, fails the build.
 # --no-build: wheels only; nothing is ever built from an sdist at install time.
-uv pip install --python "$RT/venv/bin/python" --no-deps --require-hashes --no-build \
+# --python-platform + MACOSX_DEPLOYMENT_TARGET: wheels for MIN_MACOS, whatever the host runs.
+MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" uv pip install --python "$RT/venv/bin/python" --no-deps --require-hashes --no-build \
+  --python-platform aarch64-apple-darwin \
   --index-url https://pypi.org/simple \
   -r "$LOCK"
 
@@ -121,16 +132,17 @@ rm -rf "$OUT/reloc" && mkdir -p "$OUT/reloc" && cp -R "$RT" "$OUT/reloc/runtime"
 rm -rf "$OUT/reloc"
 
 echo "== manifest"
-# No __pycache__ from the smoke run, so the layer depends on the lock only.
+# No __pycache__ from the smoke run, so the layer depends on the lock only. Every Python
+# run after this one is -B, so none comes back (the check before the pack enforces it).
 find "$RT" -name '__pycache__' -type d -prune -exec rm -rf {} +
 PY_REL="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$PY" "$RT")"
-"$RT/venv/bin/python" -I - "$RT/RUNTIME-MANIFEST.json" "$SMOKE" "$OUT/freeze.txt" "$PY_REL" <<'PY'
+"$RT/venv/bin/python" -I -B - "$RT/RUNTIME-MANIFEST.json" "$SMOKE" "$OUT/freeze.txt" "$PY_REL" "$MIN_MACOS" <<'PY'
 import hashlib, json, sys
-out, smoke, freeze, py_rel = sys.argv[1], json.loads(sys.argv[2]), open(sys.argv[3]).read(), sys.argv[4]
+out, smoke, freeze, py_rel, min_macos = sys.argv[1], json.loads(sys.argv[2]), open(sys.argv[3]).read(), sys.argv[4], sys.argv[5]
 json.dump({
     "schema_version": "1.0.0",
     "kind": "python-venv",
-    "target": {"os": "darwin", "cpu": "arm64", "accelerator": "apple", "capabilities": ["metal"], "min_os_version": "26.0"},
+    "target": {"os": "darwin", "cpu": "arm64", "accelerator": "apple", "capabilities": ["metal"], "min_os_version": min_macos},
     "interpreter": {"implementation": "cpython", "version": smoke["python"], "abi": "cp312",
                     "path": py_rel},
     # pyvenv.cfg ``home`` is absolute; the agent rewrites it to <runtime_root>/<dirname(path)> after extracting.
@@ -145,12 +157,16 @@ json.dump({
 PY
 
 echo "== pack"
+# -B: the packer runs the runtime's own Python, which would otherwise write .pyc files into
+# the tree it is packing.
+PYC="$(find "$RT" -name '*.pyc' -print -quit)"
+[ -z "$PYC" ] || { echo "bytecode in the tree before packing: $PYC" >&2; exit 1; }
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
-"$RT/venv/bin/python" -I "$HERE/oci_pack.py" "$STAGE" "$OUT/mac-runtime.oci.tar" "$REPO:$TAG" "$OUT/digests.json"
+"$RT/venv/bin/python" -I -B "$HERE/oci_pack.py" "$STAGE" "$OUT/mac-runtime.oci.tar" "$REPO:$TAG" "$OUT/digests.json"
 cp "$RT/RUNTIME-MANIFEST.json" "$OUT/RUNTIME-MANIFEST.json"
 echo "$SMOKE" > "$OUT/smoke.json"
 # The backend catalogue entry, from the artifact (commit it to runtime-image/ once pushed).
-"$RT/venv/bin/python" -I "$HERE/mint_manifest.py" "$OUT" "$OUT"
+"$RT/venv/bin/python" -I -B "$HERE/mint_manifest.py" "$OUT" "$OUT"
 
 if [ "$LOAD" = 1 ]; then
   echo "== docker load (local only, no push)"

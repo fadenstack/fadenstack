@@ -236,6 +236,7 @@ def test_the_minted_entry_records_the_unpacked_size(tmp_path: Path) -> None:
         "interpreter": {"version": "3.12.12", "abi": "cp312", "path": "python/x/bin/python3.12"},
         "entrypoint": ["venv/bin/python"], "engines": {"vllm": "0.34.0+cpu", "vllm_metal": "0.34.0"},
         "stack": {"python": "3.12.12"}, "patches": {"mlx_lm_fd_cap_raise_only": True},
+        "target": {"min_os_version": "27.0"},
     }))
     (tmp_path / "smoke.json").write_text(json.dumps({
         "metal_available": True, "rlimit_nofile_before": [256, 1024], "rlimit_nofile_after": [256, 1024],
