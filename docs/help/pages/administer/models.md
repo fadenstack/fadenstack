@@ -135,6 +135,11 @@ With `FADEN_GATEWAY_MEDIA_URL_CHECK=false`, model servers fetch pictures from th
 counts towards the 20, but its pixels are not counted and its format is not checked. The two limits for addresses do
 not apply then.
 
+The server also holds a request's output schemas to a size budget. Before it answers, a model builds a grammar
+from the schema of a `response_format`, or of a tool that a request forces with `tool_choice`. A very large schema
+makes that step slow. A request whose schemas go over the budget is refused with an error (400) before a model is
+asked. The error names the field. Raise the budget with `FADEN_GATEWAY_SCHEMA_MAX_COST` (default `1000000`).
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from

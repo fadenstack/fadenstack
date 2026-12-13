@@ -142,6 +142,12 @@ Mit `FADEN_GATEWAY_MEDIA_URL_CHECK=false` holen die Modellserver Bilder selbst v
 zu den 20, aber seine Pixel werden nicht gezählt, und sein Format wird nicht geprüft. Die beiden Grenzen für Adressen
 gelten dann nicht.
 
+Der Server hält auch die Ausgabeschemata einer Anfrage auf ein Größenbudget. Bevor es antwortet, baut ein Modell
+aus dem Schema eines `response_format` oder eines Tools, das eine Anfrage mit `tool_choice` erzwingt, eine
+Grammatik. Ein sehr großes Schema macht diesen Schritt langsam. Eine Anfrage, deren Schemata über dem Budget
+liegen, wird mit einem Fehler (400) abgelehnt, bevor ein Modell gefragt wird. Der Fehler nennt das Feld. Erhöhen
+Sie das Budget mit `FADEN_GATEWAY_SCHEMA_MAX_COST` (Standard `1000000`).
+
 ## Zugangsbeschränkte Modelle und das Hugging-Face-Token {#gated-models-and-the-hugging-face-token}
 
 Öffentliche Modelle brauchen kein Token. Zugangsbeschränkte Modelle (darunter Llama, Gemma und einige

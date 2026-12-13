@@ -180,6 +180,9 @@ class Settings(BaseSettings):
     capacity_wait_sec: float = 30.0
     retry_pre_first_token: int = 1
     request_max_body_bytes: int = 2 * 1024 * 1024
+    #: The largest guided-output schema the gateway builds a grammar for (``request_schemas``). Past this
+    #: combined size cost, a 400 asks for a smaller schema. Only the gateway's own engines; admin-raisable.
+    schema_max_cost: int = Field(default=1_000_000, ge=1)
     stream_idle_timeout_sec: float = 60.0
 
     # LiteLLM settings

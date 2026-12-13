@@ -24,7 +24,7 @@ import litellm
 
 from faden_gateway.db.crypto import decrypt_provider_key
 from faden_gateway.db.models.gateway import ProviderType
-from faden_gateway.services.gateway import request_fields, upstream_tls
+from faden_gateway.services.gateway import request_fields, request_schemas, upstream_tls
 from faden_gateway.services.gateway.ssl_helpers import build_ssl_kwargs
 from faden_gateway.settings import settings
 
@@ -69,6 +69,21 @@ _DONE = b"data: [DONE]\n\n"
 #: The providers that may be a vLLM server, whose requests are checked first (``request_fields``): the
 #: gateway's own engines, and a remote server that speaks OpenAI's API.
 _MAY_BE_VLLM = frozenset({ProviderType.VLLM, ProviderType.REMOTE_OPENAI, ProviderType.REMOTE_CUSTOM})
+
+
+def _check_schema_budget(
+    provider_type: ProviderType,
+    kwargs: dict[str, Any],
+    *,
+    schema_max_cost: int,
+) -> None:
+    """Hold a request's guided-output schemas to the gateway's size budget (vLLM path only)."""
+    if provider_type != ProviderType.VLLM:
+        return
+    request_schemas.check(
+        {key: kwargs[key] for key in _DIRECT_BODY_KEYS if key in kwargs and key != "stream"},
+        schema_max_cost=schema_max_cost,
+    )
 
 
 # Models whose chat template refused the gateway's system messages: theirs go
@@ -778,8 +793,9 @@ class LLMAdapter:
         iterator of ``ModelResponse`` chunks for streaming.
         *first_token_timeout_sec* is the model's own wait for a streamed
         reply to start (see :meth:`_stream_direct`).
-        Raises ``GatewayError`` (400) for a request whose fields must not go
-        to a model server as they are (``request_fields``).
+        Raises ``GatewayError`` (400) for a request whose fields or
+        guided-output schema must not go to a model server as they are
+        (``request_fields``, ``request_schemas``).
         """
         model_name = _build_litellm_model_name(
             provider_type=provider_type,
@@ -852,6 +868,7 @@ class LLMAdapter:
                 {key: kwargs[key] for key in _DIRECT_BODY_KEYS if key in kwargs and key != "stream"},
                 logit_bias_max=request_fields.LOGIT_BIAS_MAX if provider_type == ProviderType.VLLM else None,
             )
+        _check_schema_budget(provider_type, kwargs, schema_max_cost=settings.schema_max_cost)
 
         if stream:
             # Request token usage in the final streaming chunk (OpenAI-compatible).
