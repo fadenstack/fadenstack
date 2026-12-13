@@ -606,7 +606,7 @@ jobs:
       attestations: write
       packages: write
       actions: read
-    uses: fadenstack/fadenstack/.github/workflows/release-supply-chain.yml@f7c915a32ad64f725be51b3154484bfc81fbbec1
+    uses: fadenstack/fadenstack/.github/workflows/release-supply-chain.yml@7bf0761d77770d9f2ecb7eab5e15f8124512ea82
     with:
       product: fadenstack
       version: ${{ needs.build.outputs.version }}
@@ -627,5 +627,5 @@ jobs:
       signing: keyless
       attest: true
       dry_run: false
-      tools_ref: f7c915a32ad64f725be51b3154484bfc81fbbec1
+      tools_ref: 7bf0761d77770d9f2ecb7eab5e15f8124512ea82
     secrets: inherit
