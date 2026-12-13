@@ -402,7 +402,7 @@ async def test_deploy_admission(
                 "environment_id": env["id"],
                 "model_id": str(model.id),
                 "name": "dep-seam",
-                "spec": _spec(),
+                "spec": _spec(scale={"replicas": 2}),
             },
         )
         assert r.status_code == 409

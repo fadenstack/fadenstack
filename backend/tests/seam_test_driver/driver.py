@@ -12,12 +12,15 @@ from faden_backend.services.inference.capabilities import CapabilityDocument
 from faden_backend.services.inference.service import ConflictError
 
 MEMBER_REFUSAL = "Seam test driver refuses this machine."
-DEPLOY_REFUSAL = "Seam test driver refuses this deployment."
+DEPLOY_REFUSAL = "Seam test driver runs one copy."
 FORCE_DELETE_REFUSAL = "Seam test driver refuses force delete."
 
 
 class SeamTestEnvironmentManager:
-    """In-memory environment manager that records reconcile calls."""
+    """In-memory environment manager: records reconcile calls, refuses every machine.
+
+    It has no ``prepare_config``: hooks are optional, and shared code must cope without one.
+    """
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -41,9 +44,12 @@ class SeamTestEnvironmentManager:
             "observation": {"driver": "seam-test", "reconciled": True},
         }
 
+    async def admit_member(self, session: Any, environment: Any, node_id: Any) -> None:
+        raise ConflictError(MEMBER_REFUSAL)
+
 
 class SeamTestDeploymentManager:
-    """In-memory deployment manager that records reconcile calls."""
+    """In-memory deployment manager: records reconcile calls, refuses a second copy and every force delete."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -66,6 +72,20 @@ class SeamTestDeploymentManager:
             **(deployment.observed_status_json or {}),
             "observation": {"driver": "seam-test", "reconciled": True},
         }
+
+    async def admit(
+        self,
+        session: Any,
+        environment: Any,
+        spec: dict[str, Any],
+        *,
+        previous: dict[str, Any] | None = None,
+    ) -> None:
+        if ((spec.get("scale") or {}).get("replicas") or 1) != 1:
+            raise ConflictError(DEPLOY_REFUSAL)
+
+    async def request_force_delete(self, session: Any, deployment: Any, environment: Any) -> None:
+        raise ConflictError(FORCE_DELETE_REFUSAL)
 
 
 class SeamTestDriver:
@@ -100,27 +120,6 @@ class SeamTestDriver:
                 "artifacts": {"local_path": True, "faden_sync": True},
             }
         )
-
-    async def admit_member(self, session: Any, environment: Any, node_id: Any) -> None:
-        raise ConflictError(MEMBER_REFUSAL)
-
-    async def admit(
-        self,
-        session: Any,
-        environment: Any,
-        spec: dict[str, Any],
-        *,
-        previous: dict[str, Any] | None = None,
-    ) -> None:
-        raise ConflictError(DEPLOY_REFUSAL)
-
-    async def request_force_delete(
-        self,
-        session: Any,
-        deployment: Any,
-        environment: Any,
-    ) -> None:
-        raise ConflictError(FORCE_DELETE_REFUSAL)
 
 
 class SeamTestBareDriver:
