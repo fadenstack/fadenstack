@@ -5,8 +5,10 @@ Every expected JSON file in ``mac/`` was recorded from the unchanged base commit
 
 from __future__ import annotations
 
+import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -32,6 +34,8 @@ from faden_backend.services.inference.service import (
     DeploymentService,
     EnvironmentService,
 )
+from faden_backend.services.llm import monitoring
+from faden_backend.services.llm.monitoring import MonitoringProvisioner
 from tests.golden.conftest import SealingFakeNodeControl, assert_golden
 from tests.test_native_bundles import MAC
 
@@ -407,6 +411,24 @@ async def test_api_deploy_refused_memory(
     )
 
 
+async def test_api_deploy_refused_extension_args(
+    golden_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    env, _mac, model = await _env_with_mac(client, dbsession, name="mac-ext")
+    r = await client.post(
+        f"{API}/deployments",
+        json={
+            "environment_id": env["id"],
+            "model_id": str(model.id),
+            "name": "d-ext",
+            "spec": _mac_spec(extensions={"standalone": {"extra_args": ["--trust-remote-code"]}}),
+        },
+    )
+    assert_golden(
+        "mac", "api", "deploy_refused_extension_args", {"status": r.status_code, "body": r.json()}
+    )
+
+
 async def test_api_deploy_refused_one_model(
     golden_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
@@ -577,7 +599,9 @@ async def test_api_force_waiting(
     assert soft.status_code == 204
     dep_row = await dbsession.get(InferenceDeployment, uuid.UUID(dep_id))
     assert dep_row is not None
-    dep_row.observed_status_json = {"native": {"deleting_since": datetime.now(tz=UTC).isoformat()}}
+    # A little ahead, so a slow run still answers "0 s of 300 s".
+    since = datetime.now(tz=UTC) + timedelta(seconds=0.9)
+    dep_row.observed_status_json = {"native": {"deleting_since": since.isoformat()}}
     await dbsession.flush()
     r = await client.delete(f"{API}/deployments/{dep_id}", params={"force": "true"})
     assert_golden("mac", "api", "force_waiting", {"status": r.status_code, "body": r.json()})
@@ -737,6 +761,115 @@ async def test_command_start_status_route_and_dep_reconcile(
             "commands": [_cmd_record(c) for c in fake.issued],
         },
     )
+
+
+async def test_command_start_with_extension(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The spec extension reaches the engine: its extra arguments and its environment."""
+    monkeypatch.setattr(standalone_commands.uuid, "uuid4", lambda: _FIXED_ASK_UUID)
+    _env, _node, dep = await _seed_fixed_mac_stack(dbsession, env_status=EnvironmentStatus.READY.value)
+    dep.spec_json = _mac_spec(
+        extensions={"standalone": {"extra_args": ["--seed", "7"], "env": {"VLLM_LOGGING_LEVEL": "WARNING"}}}
+    )
+    await dbsession.flush()
+    ctx = ReconciliationContext(
+        session=dbsession,
+        control_planes=ControlPlaneService(dbsession),
+        environments=EnvironmentService(dbsession),
+        deployments=DeploymentService(dbsession),
+    )
+    fake = SealingFakeNodeControl(
+        dbsession,
+        results={NodeCommandType.START_NATIVE_WORKER.value: {"pid": 4242, "port": 28100}},
+    )
+    ctx._node_control = fake  # noqa: SLF001
+    await reconciliation.reconcile_deployment(ctx, dep)
+    assert_golden(
+        "mac",
+        "command",
+        "start_with_extension",
+        {"commands": [_cmd_record(c) for c in fake.by_type(NodeCommandType.START_NATIVE_WORKER.value)]},
+    )
+
+
+async def test_reconcile_refuses_extension_args(dbsession: AsyncSession) -> None:
+    """The reconciler asks again, for a spec that did not come through today's deploy check."""
+    _env, _node, dep = await _seed_fixed_mac_stack(dbsession, env_status=EnvironmentStatus.READY.value)
+    dep.spec_json = _mac_spec(extensions={"standalone": {"extra_args": ["--trust-remote-code"]}})
+    await dbsession.flush()
+    ctx = ReconciliationContext(
+        session=dbsession,
+        control_planes=ControlPlaneService(dbsession),
+        environments=EnvironmentService(dbsession),
+        deployments=DeploymentService(dbsession),
+    )
+    fake = SealingFakeNodeControl(dbsession)
+    ctx._node_control = fake  # noqa: SLF001
+    await reconciliation.reconcile_deployment(ctx, dep)
+    assert_golden(
+        "mac",
+        "reconcile",
+        "refused_extension_args",
+        {"phase": dep.phase, "phase_message": dep.phase_message, "commands": [_cmd_record(c) for c in fake.issued]},
+    )
+
+
+async def test_reconcile_metrics_target_follows_the_deployment(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """One pass starts the engine AND registers its metrics target: the target step runs after the manager."""
+    monkeypatch.setattr(standalone_commands.uuid, "uuid4", lambda: _FIXED_ASK_UUID)
+    targets_file = tmp_path / "targets.json"
+    targets_file.write_text("[]", encoding="utf-8")
+    prov = MonitoringProvisioner(targets_file=str(targets_file))
+    monkeypatch.setattr(monitoring, "get_monitoring_provisioner", lambda: prov)
+
+    async def no_dashboard(**_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(prov, "provision_environment", no_dashboard)
+    monkeypatch.setattr(prov, "_schedule_reload", lambda: None)
+
+    env, node, dep = await _seed_fixed_mac_stack(dbsession, env_status=EnvironmentStatus.READY.value)
+    node.capabilities_json = {**MAC_64G, "native_metrics": {"port": 9468}}
+    await dbsession.flush()
+    ctx = ReconciliationContext(
+        session=dbsession,
+        control_planes=ControlPlaneService(dbsession),
+        environments=EnvironmentService(dbsession),
+        deployments=DeploymentService(dbsession),
+    )
+    ctx._node_control = SealingFakeNodeControl(  # noqa: SLF001
+        dbsession,
+        results={
+            NodeCommandType.STAGE_NATIVE_RUNTIME.value: {
+                "staged": True,
+                "runtime_root": "/var/db/fadenstack/runtimes/vllm0.34.0",
+            },
+            NodeCommandType.START_NATIVE_WORKER.value: {"pid": 4242, "port": 28100},
+            NodeCommandType.NATIVE_WORKER_STATUS.value: {"state": "ready", "port": 28100},
+            NodeCommandType.MODEL_TLS_ROUTE.value: {"protected": True},
+            NodeCommandType.STOP_NATIVE_WORKER.value: {"stopped": True},
+        },
+    )
+
+    def targets() -> Any:
+        return json.loads(targets_file.read_text(encoding="utf-8"))
+
+    recorded: dict[str, Any] = {"before": {"phase": dep.phase, "targets": targets()}}
+    await reconciliation.reconcile_deployment(ctx, dep)
+    recorded["deployment_pass"] = {"phase": dep.phase, "targets": targets()}
+
+    targets_file.write_text("[]", encoding="utf-8")
+    await reconciliation.reconcile_environment(ctx, env)
+    recorded["environment_pass"] = {"phase": dep.phase, "targets": targets()}
+
+    dep.desired_state = DeploymentDesiredState.STOPPED.value
+    dep.generation += 1
+    await reconciliation.reconcile_deployment(ctx, dep)
+    recorded["after_stop"] = {"phase": dep.phase, "targets": targets()}
+    assert_golden("mac", "reconcile", "metrics_target", recorded)
 
 
 async def test_command_unroute_and_stop(

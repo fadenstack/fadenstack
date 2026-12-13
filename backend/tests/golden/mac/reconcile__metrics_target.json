@@ -1,0 +1,44 @@
+{
+  "after_stop": {
+    "phase": "stopped",
+    "targets": []
+  },
+  "before": {
+    "phase": "pending",
+    "targets": []
+  },
+  "deployment_pass": {
+    "phase": "running",
+    "targets": [
+      {
+        "labels": {
+          "environment_id": "<id:1>",
+          "environment_name": "mac-fixed-env",
+          "job": "native",
+          "node_host": "10.0.0.9",
+          "runtime_name": "mac-fixed-env"
+        },
+        "targets": [
+          "10.0.0.9:9468"
+        ]
+      }
+    ]
+  },
+  "environment_pass": {
+    "phase": "running",
+    "targets": [
+      {
+        "labels": {
+          "environment_id": "<id:1>",
+          "environment_name": "mac-fixed-env",
+          "job": "native",
+          "node_host": "10.0.0.9",
+          "runtime_name": "mac-fixed-env"
+        },
+        "targets": [
+          "10.0.0.9:9468"
+        ]
+      }
+    ]
+  }
+}

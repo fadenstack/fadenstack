@@ -1,0 +1,5 @@
+{
+  "commands": [],
+  "phase": "failed",
+  "phase_message": "extra_args: --trust-remote-code is not allowed on a Mac (allowed: --dtype, --enable-auto-tool-choice, --enable-prefix-caching, --generation-config, --max-num-batched-tokens, --max-num-seqs, --no-enable-prefix-caching, --reasoning-parser, --seed, --tool-call-parser)."
+}

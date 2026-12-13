@@ -92,7 +92,9 @@ def normalise(value: Any) -> Any:
 
 
 def assert_golden(suite: str, area: str, case: str, actual: Any) -> None:
-    """Compare *actual* (normalised) against ``<suite>/<area>__<case>.json``.
+    """Compare *actual* (normalised) against ``<suite>/<area>__<case>.json``, as rendered text.
+
+    Text, not parsed values: in Python ``0 == False`` and ``1 == 1.0``, in JSON they differ.
 
     When ``SEAM_GOLDEN_RECORD=1`` and the file does not exist, writes the file and fails the test
     ("recorded"). Never overwrites an existing file.
@@ -109,8 +111,7 @@ def assert_golden(suite: str, area: str, case: str, actual: Any) -> None:
             f"missing golden file {suite}/{area}__{case}.json "
             "(run with SEAM_GOLDEN_RECORD=1 to record)"
         )
-    expected = json.loads(path.read_text(encoding="utf-8"))
-    assert normalised == expected
+    assert rendered == path.read_text(encoding="utf-8")
 
 
 class SealingFakeNodeControl:
