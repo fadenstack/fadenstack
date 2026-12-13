@@ -336,7 +336,7 @@ async def test_bare_driver_gets_no_manager_answers(dbsession: AsyncSession) -> N
 # ── K1 / K2 / K4: green for ray & standalone today, strict xfail for seam-test until step 2 ──
 
 
-@pytest.mark.parametrize("driver_key", STEP2_DRIVERS)
+@pytest.mark.parametrize("driver_key", ALL_DRIVERS)
 async def test_add_node_admission(
     driver_key: str, seam_authed_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
