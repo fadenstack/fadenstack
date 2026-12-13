@@ -35,6 +35,7 @@ from faden_backend.db.models.llm import LLMModel
 from faden_backend.db.models.node_control import NodeCommandType
 from faden_backend.services import machine_tls
 from faden_backend.services.inference.bundles import default_bundle_registry
+from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.driver_key import catalogue_driver
 from faden_backend.services.inference.drivers.vllm_metal import metal_policy
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, memory_budget, node_refusal
@@ -84,6 +85,27 @@ def _save_native(deployment: InferenceDeployment, native: dict[str, Any]) -> Non
 
 class VllmMetalDeploymentManager:
     """``DeploymentOrchestrator`` for the standalone driver."""
+
+    async def request_force_delete(
+        self, session: Any, deployment: InferenceDeployment, environment: InferenceEnvironment,
+    ) -> None:
+        """Record a force request after the delete has waited or its machine is offline."""
+        if deployment.desired_state != DeploymentDesiredState.DELETED.value:
+            raise AdmissionRefused("Delete it first; force only finishes a delete its machine has not answered.")
+        native = dict((deployment.observed_status_json or {}).get("native") or {})
+        machines = await EnvironmentNodeDAO(session).machines(environment.id)
+        offline = any(str(m.status) == "offline" for m in machines)
+        since = native.get("deleting_since")
+        waited = (
+            (datetime.now(tz=UTC) - datetime.fromisoformat(since)).total_seconds() if since else 0.0
+        )
+        if not offline and waited < FORCE_DELETE_AFTER_SEC:
+            raise AdmissionRefused(
+                f"The delete is still waiting for its machine ({int(waited)} s of {FORCE_DELETE_AFTER_SEC} s). "
+                "Force it once the machine is offline or the wait is over."
+            )
+        native["force_delete"] = True
+        _save_native(deployment, native)
 
     async def reconcile_deployment(
         self,

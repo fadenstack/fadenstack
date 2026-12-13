@@ -1,6 +1,6 @@
 {
   "body": {
-    "detail": "Only a deployment on a standalone environment can be force-deleted."
+    "detail": "Only a deployment on a Mac (vLLM Metal) environment can be force-deleted."
   },
   "status": 409
 }

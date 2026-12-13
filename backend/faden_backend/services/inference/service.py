@@ -810,35 +810,26 @@ class DeploymentService:
             raise ConflictError(f"deployment name already exists: {name}") from exc
 
     async def _force_delete(self, deployment: InferenceDeployment) -> None:
-        """Let the reconciler finish a standalone delete whose machine does not answer."""
-        from datetime import UTC, datetime  # noqa: PLC0415
+        """Ask the deployment manager to finish a delete, then queue reconciliation."""
+        from faden_backend.services.inference.registry import registry  # noqa: PLC0415
 
-        from faden_backend.services.inference.driver_key import driver_key_for  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.vllm_metal.deployment import (  # noqa: PLC0415
-            FORCE_DELETE_AFTER_SEC,
-        )
-
+        fallback = "Only a deployment on a standalone environment can be force-deleted."
         environment = await self.environment_dao.get(deployment.environment_id)
-        if environment is None or await driver_key_for(self.session, environment) != "vllm-metal":
-            raise ConflictError("Only a deployment on a standalone environment can be force-deleted.")
-        if deployment.desired_state != DeploymentDesiredState.DELETED.value:
-            raise ConflictError("Delete it first; force only finishes a delete its machine has not answered.")
-        native = dict((deployment.observed_status_json or {}).get("native") or {})
-        machines = await EnvironmentNodeDAO(self.session).machines(environment.id)
-        offline = any(str(m.status) == "offline" for m in machines)
-        since = native.get("deleting_since")
-        waited = (
-            (datetime.now(tz=UTC) - datetime.fromisoformat(since)).total_seconds() if since else 0.0
-        )
-        if not offline and waited < FORCE_DELETE_AFTER_SEC:
-            raise ConflictError(
-                f"The delete is still waiting for its machine ({int(waited)} s of {FORCE_DELETE_AFTER_SEC} s). "
-                "Force it once the machine is offline or the wait is over."
-            )
-        native["force_delete"] = True
-        observed = dict(deployment.observed_status_json or {})
-        observed["native"] = native
-        deployment.observed_status_json = observed
+        if environment is None:
+            raise ConflictError(fallback)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        if driver is None:
+            raise ConflictError(fallback)
+        request_force_delete = _driver_hook(driver, "deployment_manager", "request_force_delete")
+        if request_force_delete is None:
+            labels = [
+                registry.label(key) for key in registry.keys()
+                if _driver_hook(resolve_driver(key), "deployment_manager", "request_force_delete") is not None
+            ]
+            if not labels:
+                raise ConflictError(fallback)
+            raise ConflictError(f"Only a deployment on a {' or '.join(labels)} environment can be force-deleted.")
+        await _run_admission(request_force_delete, self.session, deployment, environment)
         _queue_for_reconcile(deployment)
         await self.session.flush()
         wake_reconciler_after_commit(self.session)
@@ -1034,9 +1025,7 @@ class DeploymentService:
         """Delete a deployment (endpoints are cascade-deleted by the DB).
 
         *force* finishes a delete already under way whose machine cannot be
-        reached (standalone only): the row goes, and the machine is cleaned up
-        when it reconnects. Refused until the machine is offline or the delete
-        has waited its normal time.
+        reached, if the deployment manager supports it and permits the request.
 
         The provider row the deployment owned goes with it. Not a cascade:
         ``llm_providers`` is in a different subsystem and deliberately has no

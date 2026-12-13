@@ -895,7 +895,9 @@ async def test_a_delete_on_an_offline_mac_can_be_forced_and_is_cleaned_up_on_rec
 async def test_force_delete_is_for_standalone_only(dbsession: AsyncSession) -> None:
     env = await _environment(dbsession, driver="ray")
     dep = await _deployment(dbsession, env)
-    with pytest.raises(ConflictError, match="standalone"):
+    with pytest.raises(
+        ConflictError, match=r"Only a deployment on a Mac \(vLLM Metal\) environment can be force-deleted\.",
+    ):
         await DeploymentService(dbsession).delete(dep.id, force=True)
 
 
