@@ -12,7 +12,7 @@ from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference import runtime_choice
 from faden_backend.services.inference.bundles import RuntimeBundleRegistry
 from tests.test_inference_api import API, authed_fapp, superuser  # noqa: F401 (fixtures)
-from tests.test_native_bundles import MAC
+from tests.test_native_bundles import GB10, MAC
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("authed_fapp")]
 
@@ -129,3 +129,20 @@ async def test_mac_has_no_runtime_settings_to_apply(
 
     assert response.status_code == 200, response.text
     assert response.json()["settings_pending"] is False
+
+
+async def test_mac_and_ray_list_runtimes_for_their_own_drivers(
+    client: AsyncClient, dbsession: AsyncSession, mac_environment: InferenceEnvironment,
+) -> None:
+    ray_environment = await make_environment(dbsession, driver="ray", capabilities=GB10)
+
+    ray = await client.get(runtime_url(ray_environment))
+    assert ray.status_code == 200, ray.text
+    assert [runtime["bundle_id"] for runtime in ray.json()["runtimes"]] == [
+        RAY_RUNTIME, "faden-ray-vllm-gb10-ray2.58-vllm0.29.0",
+    ]
+
+    mac = await client.get(runtime_url(mac_environment))
+    assert mac.status_code == 200, mac.text
+    mac_runtimes = [runtime["bundle_id"] for runtime in mac.json()["runtimes"]]
+    assert mac_runtimes and all(runtime.startswith("faden-native-vllm-metal-darwin-") for runtime in mac_runtimes)
