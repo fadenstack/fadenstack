@@ -165,3 +165,28 @@ async def test_mac_environment_manager_registers_the_native_target(
 
     assert environment.status == EnvironmentStatus.READY.value
     assert_native_target(targets_file, environment)
+
+
+async def test_mac_deployment_manager_registers_the_target_after_starting_the_worker(
+    dbsession: AsyncSession, targets_file: Path,
+) -> None:
+    environment, node, deployment = await _seed_fixed_mac_stack(
+        dbsession, env_status=EnvironmentStatus.READY.value,
+    )
+    node.capabilities_json = {**node.capabilities_json, "native_metrics": {"port": 9468}}
+    await dbsession.flush()
+    node_control = SealingFakeNodeControl(
+        dbsession,
+        results={
+            NodeCommandType.START_NATIVE_WORKER.value: {"pid": 4242, "port": 28100},
+            NodeCommandType.NATIVE_WORKER_STATUS.value: {"state": "ready", "port": 28100},
+            NodeCommandType.MODEL_TLS_ROUTE.value: {"protected": True},
+        },
+    )
+    manager = registry.get("vllm-metal")().deployment_manager
+
+    assert deployment.phase == DeploymentPhase.PENDING.value
+    await manager.reconcile_deployment(dbsession, deployment, node_control=node_control)
+
+    assert deployment.phase == DeploymentPhase.RUNNING.value
+    assert_native_target(targets_file, environment)

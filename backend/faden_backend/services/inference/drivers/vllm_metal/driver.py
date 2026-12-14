@@ -7,11 +7,13 @@ from typing import Any
 
 from faden_backend.services.inference.capabilities import CapabilityDocument
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY
-from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.inference.drivers.vllm_metal.environment_per_machine import (
     create_environment_per_machine,
 )
-from faden_backend.services.inference.drivers.vllm_metal.metrics import VllmMetalMetricsEnvironmentManager
+from faden_backend.services.inference.drivers.vllm_metal.metrics import (
+    VllmMetalMetricsDeploymentManager,
+    VllmMetalMetricsEnvironmentManager,
+)
 from faden_backend.services.inference.observability import LogPage, LogSource
 
 
@@ -42,7 +44,7 @@ class VllmMetalDriver:
 
     def __init__(self) -> None:
         self.environment_manager = VllmMetalMetricsEnvironmentManager()
-        self.deployment_manager = VllmMetalDeploymentManager()
+        self.deployment_manager = VllmMetalMetricsDeploymentManager()
 
     async def probe(self, control_plane: Any) -> dict:
         """A standalone control plane has no service of its own to reach."""

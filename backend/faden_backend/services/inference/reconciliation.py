@@ -452,15 +452,6 @@ async def reconcile_deployment(
         mgr_kwargs["node_control"] = _node_control_or_none(context)
     await mgr.reconcile_deployment(context.session, deployment, **mgr_kwargs)
 
-    # A Mac's metrics target follows its deployment: it appears once the engine
-    # serves and goes on stop or delete (the environment pass repeats this).
-    if getattr(driver, "key", None) == "vllm-metal" and env is not None:
-        from faden_backend.services.inference.drivers.vllm_metal.metrics import (  # noqa: PLC0415
-            sync_native_targets,
-        )
-
-        await sync_native_targets(context.session, env)
-
     # Generic inference publication reconciliation (Phase 5).
     #
     # Run whether or not a gateway is configured: the coordinator also owns

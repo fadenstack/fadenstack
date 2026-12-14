@@ -13,6 +13,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.inference.drivers.vllm_metal.environment import VllmMetalEnvironmentManager
 from faden_backend.services.inference.observability import (
     DeploymentMetrics,
@@ -24,7 +25,7 @@ from faden_backend.services.inference.observability import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from faden_backend.db.models.inference import InferenceEnvironment
+    from faden_backend.db.models.inference import InferenceDeployment, InferenceEnvironment
 
 log = logging.getLogger(__name__)
 
@@ -183,3 +184,19 @@ class VllmMetalMetricsEnvironmentManager(VllmMetalEnvironmentManager):
     ) -> None:
         await super().reconcile_environment(session, environment, node_control=node_control)
         await sync_native_targets(session, environment)
+
+
+class VllmMetalMetricsDeploymentManager(VllmMetalDeploymentManager):
+    """Refresh the native target after the deployment pass."""
+
+    async def reconcile_deployment(
+        self,
+        session: AsyncSession,
+        deployment: InferenceDeployment,
+        *,
+        node_control: Any = None,
+    ) -> None:
+        await super().reconcile_deployment(session, deployment, node_control=node_control)
+        environment = await _environment(session, deployment)
+        if environment is not None:
+            await sync_native_targets(session, environment)
