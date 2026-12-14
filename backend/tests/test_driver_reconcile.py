@@ -4,6 +4,7 @@ import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -190,3 +191,33 @@ async def test_mac_deployment_manager_registers_the_target_after_starting_the_wo
 
     assert deployment.phase == DeploymentPhase.RUNNING.value
     assert_native_target(targets_file, environment)
+
+
+async def test_ray_environment_manager_leaves_follow_ups_untouched_when_the_pass_raises(
+    dbsession: AsyncSession,
+    ray_head: tuple[InferenceEnvironment, InferenceEnvironmentNode],
+    ray_node_control: SealingFakeNodeControl,
+    targets_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment, member = ray_head
+    environment.observed_status_json = {
+        **environment.observed_status_json,
+        "cluster": _healthy_cluster_probe(),
+    }
+    await dbsession.flush()
+
+    async def unavailable(**_: Any) -> None:
+        raise RuntimeError("simulated command service failure")
+
+    monkeypatch.setattr(ray_node_control, "issue_command", unavailable)
+    manager = registry.get("ray")().environment_manager
+
+    with pytest.raises(RuntimeError, match="simulated command service failure"):
+        await manager.reconcile_environment(dbsession, environment, node_control=ray_node_control)
+
+    await dbsession.flush()
+    await dbsession.refresh(member)
+    assert member.member_status is None
+    assert member.joined_at is None
+    assert json.loads(targets_file.read_text(encoding="utf-8")) == []
