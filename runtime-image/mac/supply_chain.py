@@ -5,19 +5,43 @@ import argparse
 import json
 from pathlib import Path
 
+MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+
 
 def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _covers(statement: dict, vulnerability_id: str, purl: str | None) -> bool:
+    if statement["status"] not in {"not_affected", "fixed"}:
+        return False
+    if statement["vulnerability"]["name"] != vulnerability_id:
+        return False
+    for product in statement["products"]:
+        if product["@id"] != MAC_PRODUCT:
+            continue
+        if "subcomponents" not in product or any(
+            subcomponent["@id"] == purl for subcomponent in product["subcomponents"]
+        ):
+            return True
+    return False
+
+
 def _gate(report: Path, vex_dir: Path) -> int:
+    statements = [
+        statement
+        for path in sorted(vex_dir.glob("*.json"))
+        for statement in _read_json(path)["statements"]
+    ]
     blocked = False
     for match in _read_json(report)["matches"]:
         vulnerability = match["vulnerability"]
         artifact = match["artifact"]
         severity = vulnerability["severity"]
-        print(f"{vulnerability['id']} {severity} {artifact['name']} {artifact['version']} not covered")
-        if severity in {"High", "Critical"}:
+        covered = any(_covers(statement, vulnerability["id"], artifact.get("purl")) for statement in statements)
+        coverage = "covered" if covered else "not covered"
+        print(f"{vulnerability['id']} {severity} {artifact['name']} {artifact['version']} {coverage}")
+        if not covered and severity in {"High", "Critical"}:
             blocked = True
     return int(blocked)
 
