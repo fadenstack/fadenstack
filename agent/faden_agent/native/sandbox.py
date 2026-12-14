@@ -11,6 +11,7 @@ need (``allow default``) and then takes away, by path:
   (read/write); metadata stays visible so path lookups work;
 - writing anywhere but its home, its tmp, the per-user cache under
   ``/private/var/folders`` (Metal's shader cache) and ``/dev``;
+- removing, renaming or replacing its home and its tmp themselves;
 - signalling, inspecting or reading the arguments of any process outside
   its own sandbox (the agent runs as the same user).
 
@@ -27,7 +28,15 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
 
 def _q(path: str | os.PathLike[str]) -> str:
-    text = os.path.realpath(str(path))
+    return _quoted(os.path.realpath(path))
+
+
+def _q_own(path: Path) -> str:
+    """A folder the worker writes to: only its parent is resolved, so the rule is for this very path."""
+    return _quoted(os.path.join(os.path.realpath(path.parent), path.name))
+
+
+def _quoted(text: str) -> str:
     if any(ch in text for ch in '"\\\n\r\x00'):
         raise ValueError(f"path not allowed in a sandbox profile: {text!r}")
     return f'"{text}"'
@@ -62,7 +71,8 @@ def profile(
     for path in readable:
         lines.append(f"(allow file-read-data (subpath {_q(path)}))")
     for path in writable:
-        lines.append(f"(allow file-read-data file-write* (subpath {_q(path)}))")
+        lines.append(f"(allow file-read-data file-write* (subpath {_q_own(path)}))")
+        lines.append(f"(deny file-write-create file-write-unlink (literal {_q_own(path)}))")
     return "\n".join(lines) + "\n"
 
 

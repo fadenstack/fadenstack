@@ -20,6 +20,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -43,7 +44,8 @@ from faden_agent.native.common import (
     read_json_nofollow,
     write_json_durable,
 )
-from faden_agent.native.keyfile import clear_key_directory, remove_key, write_key
+from faden_agent.native.folders import clear_dir, fresh_dir
+from faden_agent.native.keyfile import remove_key, write_key
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +117,7 @@ class NativeRuntimeManager:
         self._lock = asyncio.Lock()
         self._stage_locks: dict[str, asyncio.Lock] = {}
         self._metal: dict[str, Any] = {"unified_memory_bytes": psutil.virtual_memory().total, "source": "sysctl"}
-        for directory in (paths.root, paths.runtimes, paths.workers, paths.logs, paths.home):
+        for directory in (paths.root, paths.runtimes, paths.workers, paths.logs):
             ensure_private_dir(directory)
 
     # ── records ───────────────────────────────────────────────────
@@ -180,17 +182,18 @@ class NativeRuntimeManager:
         venv = runtime / "runtime" / "venv"
         code = "import json, mlx.core as mx; f = getattr(mx, 'device_info', None) or mx.metal.device_info; print(json.dumps(f()))"
         try:
-            proc = await asyncio.create_subprocess_exec(
-                str(venv / "bin" / "python"), "-I", "-c", code,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                env=workers.probe_env(self.paths, venv), start_new_session=True,
-            )
-            try:
-                out, _ = await asyncio.wait_for(proc.communicate(), timeout=60)
-            except TimeoutError:
-                proc.kill()
-                await proc.communicate()
-                raise
+            with tempfile.TemporaryDirectory(prefix="probe-", dir=self.paths.root, ignore_cleanup_errors=True) as home:
+                proc = await asyncio.create_subprocess_exec(
+                    str(venv / "bin" / "python"), "-I", "-c", code,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                    env=workers.probe_env(home, venv), start_new_session=True,
+                )
+                try:
+                    out, _ = await asyncio.wait_for(proc.communicate(), timeout=60)
+                except TimeoutError:
+                    proc.kill()
+                    await proc.communicate()
+                    raise
             info = json.loads(out.decode().strip().splitlines()[-1])
             value = int(info["max_recommended_working_set_size"])
         except Exception as exc:  # noqa: BLE001 - the estimate stands in
@@ -375,17 +378,18 @@ class NativeRuntimeManager:
                     f"the state directory is too long: the worker's IPC socket path would be "
                     f"{self.paths.ipc_path_length(spec.deployment_id)} characters (limit {IPC_PATH_MAX}); "
                     f"use a shorter state directory than {self.paths.root}", code="state_dir_too_long")
+            home, tmp = self.paths.home(spec.deployment_id), self.paths.tmp(spec.deployment_id)
+            for folder in (home, tmp):
+                fresh_dir(folder)  # before the sandbox's rules name them
+            os.mkdir(home / "hf", 0o700)
             argv = workers.argv(spec, venv, key_path)
             if self._sandbox:
                 argv = sandboxing.wrap(argv, sandboxing.profile(
                     denied=self._sandbox_deny,
                     readable=[runtime, self._model_root],
-                    writable=[self.paths.home, self.paths.tmp(spec.deployment_id)],
+                    writable=[home, tmp],
                 ))
             env = workers.environment(spec, self.paths, venv)
-            clear_key_directory(key_path, required=spec.watermark_config is not None)
-            ensure_private_dir(self.paths.tmp(spec.deployment_id))
-            ensure_private_dir(self.paths.home / "hf")
             log_path = self.paths.log_file(spec.deployment_id)
             workers.rotate_if_big(log_path, 0)  # a new start, a fresh log (the last run's stays as .1)
             size = workers.snapshot_bytes(spec.snapshot)
@@ -400,7 +404,7 @@ class NativeRuntimeManager:
                                  f"{' (sandboxed)' if self._sandbox else ''}\n".encode())
                     popen = subprocess.Popen(  # noqa: S603 - argv list, no shell interpolation
                         argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, env=env,
-                        cwd=str(self.paths.tmp(spec.deployment_id)), start_new_session=True, close_fds=True,
+                        cwd=str(tmp), start_new_session=True, close_fds=True,
                     )
                     if spec.watermark_config is not None:
                         rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen)
@@ -603,11 +607,11 @@ class NativeRuntimeManager:
         self._handles.pop(deployment_id, None)
         if survivors:
             raise NativeError(f"processes {survivors} of {deployment_id} survived SIGKILL", code="stop_incomplete")
-        remove_key(self.paths.watermark_key(deployment_id))
+        for folder in (self.paths.tmp(deployment_id), self.paths.home(deployment_id)):
+            clear_dir(folder)
         code = handle.popen.poll() if handle is not None and handle.popen is not None else record.get("exit_code")
         record.update(state="stopped", stopped_at=time.time(), exit_code=code)
         self._save(record)
-        shutil.rmtree(self.paths.tmp(deployment_id), ignore_errors=True)
         log.info("Stopped native worker %s (exit %s)", deployment_id, code)
         return code
 

@@ -281,7 +281,7 @@ def argv(spec: WorkerSpec, venv: Path, key_path: Path) -> list[str]:
 
 def environment(spec: WorkerSpec, paths: NativePaths, venv: Path) -> dict[str, str]:
     """Built from nothing: the agent's own environment (credentials, env file) never reaches the worker."""
-    home = paths.home
+    home = paths.home(spec.deployment_id)
     env = {
         "PATH": f"{venv / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin",
         "HOME": str(home),
@@ -313,11 +313,12 @@ def marker(deployment_id: str, generation: int | str) -> str:
     return f"{deployment_id}:{generation}"
 
 
-def probe_env(paths: NativePaths, venv: Path) -> dict[str, str]:
+def probe_env(home: str, venv: Path) -> dict[str, str]:
+    """For the agent's own short run of the runtime's Python, in a folder made for it."""
     return {
         "PATH": f"{venv / 'bin'}:/usr/bin:/bin",
-        "HOME": str(paths.home),
-        "TMPDIR": str(paths.root / "tmp") + "/",
+        "HOME": home,
+        "TMPDIR": home + "/",
         "LANG": "en_US.UTF-8",
         "PYTHONNOUSERSITE": "1",
     }

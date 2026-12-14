@@ -154,7 +154,7 @@ async def test_old_runtime_refuses_watermark_before_start(runtime, monkeypatch) 
 async def test_supported_runtime_versions_start_with_watermark(runtime) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
-    report = runtime.paths.home / f"wm-{runtime.port}.json"
+    report = runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json"
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
 
 
@@ -204,7 +204,7 @@ async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime,
     payload["watermark_config"].update(deduplicate_contexts="single_turn", deduplicate_contexts_max_history=None)
     await runtime.manager.start_native_worker(payload)
     await runtime.ready()
-    report = runtime.paths.home / f"wm-{runtime.port}.json"
+    report = runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json"
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
     key_path = runtime.paths.watermark_key(runtime.deployment_id)
     assert key_path == runtime.key_path
@@ -227,7 +227,7 @@ async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime,
     status = await runtime.ready()
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 7391846205518374629}
     record_text = record_path.read_text()
-    env_text = (runtime.paths.home / f"env-{runtime.port}.json").read_text()
+    env_text = (runtime.paths.home(runtime.deployment_id) / f"env-{runtime.port}.json").read_text()
     logs = await runtime.manager.native_worker_logs({"deployment_id": runtime.deployment_id})
     assert "Started native worker" in caplog.text
     for output in (record_text, json.loads(record_text)["argv"], env_text, logs, started, status, caplog.text):
@@ -301,7 +301,7 @@ async def test_key_version_is_part_of_worker_identity_and_reported(runtime) -> N
     assert updated["generation"] == original["generation"]
     assert updated["argv"] == original["argv"]
     assert updated["watermark_key_version"] == 3
-    assert json.loads((runtime.paths.home / f"wm-{runtime.port}.json").read_text()) == {
+    assert json.loads((runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json").read_text()) == {
         "key_source": "file", "key": 4243,
     }
 
@@ -363,7 +363,7 @@ async def test_stop_removes_key(runtime) -> None:
 async def test_stop_keeps_key_while_child_ignoring_sigterm_is_alive(runtime, monkeypatch) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
-    children = (runtime.paths.home / f"kids-{runtime.port}.txt").read_text().split()
+    children = (runtime.paths.home(runtime.deployment_id) / f"kids-{runtime.port}.txt").read_text().split()
     stubborn = psutil.Process(int(children[0]))
     term_sent = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -566,51 +566,49 @@ async def test_watermarked_start_recreates_wm_with_directory_at_key_path(runtime
     assert not other.exists()
 
 
-async def test_watermarked_start_refuses_worker_temp_link(runtime, tmp_path, monkeypatch) -> None:
+async def test_watermarked_start_replaces_worker_temp_link(runtime, tmp_path) -> None:
     target = tmp_path / "other-temp"
     target.mkdir()
+    (target / "keep").write_text("keep")
     target.chmod(0o755)
     temp = runtime.paths.tmp(runtime.deployment_id)
     temp.parent.mkdir()
     temp.symlink_to(target, target_is_directory=True)
 
-    def unexpected_start(*args, **kwargs):
-        pytest.fail("A worker with a linked temporary directory reached process start")
-
-    monkeypatch.setattr(subprocess, "Popen", unexpected_start)
-    with pytest.raises(NativeError, match=str(temp)):
-        await runtime.manager.start_native_worker(runtime.payload())
-    assert not runtime.paths.worker_record(runtime.deployment_id).exists()
-    assert not list(target.iterdir())
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    info = temp.lstat()
+    assert stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700
+    assert runtime.key_path.read_text() == "4242\n"
+    assert [entry.name for entry in target.iterdir()] == ["keep"]
+    assert (target / "keep").read_text() == "keep"
     assert stat.S_IMODE(target.stat().st_mode) == 0o755
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="uses the macOS immutable file flag")
 @pytest.mark.parametrize("watermarked", [False, True])
-async def test_start_with_immutable_leftover(runtime, watermarked, caplog, monkeypatch) -> None:
+async def test_start_with_immutable_leftover(runtime, watermarked, monkeypatch) -> None:
     runtime.key_path.parent.mkdir(parents=True)
     runtime.key_path.touch()
     os.chflags(runtime.key_path, stat.UF_IMMUTABLE)
-    try:
-        if watermarked:
-            def unexpected_start(*args, **kwargs):
-                pytest.fail("A watermarked start with uncleared leftovers reached process start")
+    payload = runtime.payload()
+    if not watermarked:
+        del payload["watermark_config"]
 
-            monkeypatch.setattr(subprocess, "Popen", unexpected_start)
+    def unexpected_start(*args, **kwargs):
+        pytest.fail("A start with uncleared leftovers reached process start")
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", unexpected_start)
             with pytest.raises(NativeError, match=str(runtime.key_path.parent)):
-                await runtime.manager.start_native_worker(runtime.payload())
-            assert not runtime.paths.worker_record(runtime.deployment_id).exists()
-        else:
-            payload = runtime.payload()
-            del payload["watermark_config"]
-            await runtime.manager.start_native_worker(payload)
-            await runtime.ready()
-            warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
-            assert len(warnings) == 1
-            assert str(runtime.key_path.parent) in warnings[0]
-            assert "Operation not permitted" in warnings[0]
+                await runtime.manager.start_native_worker(payload)
+        assert not runtime.paths.worker_record(runtime.deployment_id).exists()
     finally:
         os.chflags(runtime.key_path, 0)
+
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
 
 
 async def test_start_replaces_key_link_placed_during_directory_creation(runtime, tmp_path, monkeypatch) -> None:
@@ -737,7 +735,7 @@ async def test_engine_gloo_uses_loopback(runtime, watermarked) -> None:
         del payload["watermark_config"]
     await runtime.manager.start_native_worker(payload)
     await runtime.ready()
-    env = json.loads((runtime.paths.home / f"env-{runtime.port}.json").read_text())
+    env = json.loads((runtime.paths.home(runtime.deployment_id) / f"env-{runtime.port}.json").read_text())
     assert env["GLOO_SOCKET_IFNAME"] == "lo0"
     assert env["VLLM_LOGGING_LEVEL"] == "INFO"
 

@@ -54,7 +54,7 @@ FAKE_VLLM = textwrap.dedent(
     with open(os.path.join(home, f"env-{port}.json"), "w") as fh:
         json.dump(dict(os.environ), fh)
     # What a hostile worker would try: the agent's state beside the native root.
-    state = os.path.join(home, "..", "..", "state.json")
+    state = os.path.join(home, "..", "..", "..", "state.json")
     probe = {}
     try:
         with open(state) as fh:
@@ -62,7 +62,7 @@ FAKE_VLLM = textwrap.dedent(
     except OSError as exc:
         probe["read"] = f"denied: {exc.strerror}"
     try:
-        with open(os.path.join(home, "..", "..", "planted"), "w") as fh:
+        with open(os.path.join(home, "..", "..", "..", "planted"), "w") as fh:
             fh.write("x")
         probe["write"] = "written"
     except OSError as exc:

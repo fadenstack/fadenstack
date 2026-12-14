@@ -142,14 +142,18 @@ class NativePaths:
     def logs(self) -> Path:
         return self.root / "logs"
 
-    @property
-    def home(self) -> Path:
-        return self.root / "home"
+    def home(self, deployment_id: str) -> Path:
+        """The worker's HOME, its own like :meth:`tmp`. (Earlier agents gave every worker ``<root>/home``.)"""
+        return self.root / "homes" / self._folder_name(deployment_id)
 
     def tmp(self, deployment_id: str) -> Path:
         """The worker's TMPDIR and ZMQ IPC directory. Kept SHORT: vLLM puts a 36-character uuid socket in it
         and a unix socket path may be at most 103 bytes on macOS (sockaddr_un.sun_path)."""
-        return self.root / "t" / hashlib.sha256(deployment_id.encode()).hexdigest()[:12]
+        return self.root / "t" / self._folder_name(deployment_id)
+
+    @staticmethod
+    def _folder_name(deployment_id: str) -> str:
+        return hashlib.sha256(deployment_id.encode()).hexdigest()[:12]
 
     def ipc_path_length(self, deployment_id: str) -> int:
         return len(str(self.tmp(deployment_id))) + 1 + 36
