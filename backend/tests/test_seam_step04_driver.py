@@ -1,0 +1,99 @@
+import uuid
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_backend.db.dao.inference_dao import EndpointDAO
+from faden_backend.db.models.inference import (
+    DeploymentPhase,
+    EnvironmentStatus,
+    InferenceControlPlane,
+    InferenceDeployment,
+    InferenceEnvironment,
+    InferenceEnvironmentNode,
+)
+from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
+from faden_backend.db.models.node_control import InfraNode, NodeCommandType
+from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
+from faden_backend.settings import settings
+from tests.golden.conftest import SealingFakeNodeControl
+from tests.test_native_bundles import MAC
+
+pytestmark = pytest.mark.anyio()
+
+MAC_034 = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+TOKENIZER = "Qwen/Qwen3-0.6B"
+START = NodeCommandType.START_NATIVE_WORKER.value
+
+
+@pytest.fixture
+async def deployment(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> InferenceDeployment:
+    monkeypatch.setattr(settings, "provenance_enabled", True)
+    monkeypatch.setattr(settings, "provenance_watermark_keys", "2:4242")
+    plane = InferenceControlPlane(name="test-watermark-plane", driver="vllm-metal")
+    node = InfraNode(
+        agent_id="test-watermark-mac", host="192.0.2.1", status="healthy",
+        capabilities_json={**MAC, "metal": {"unified_memory_bytes": 64 * 2**30}},
+    )
+    model = LLMModel(
+        id=uuid.UUID("11111111-1111-4111-8111-000000000004"),
+        display_name=TOKENIZER, source=ModelSource.HUGGINGFACE, status=ModelStatus.AVAILABLE,
+        hf_repo_id=TOKENIZER, hf_revision="main",
+    )
+    dbsession.add_all([plane, node, model])
+    await dbsession.flush()
+    environment = InferenceEnvironment(
+        name="test-watermark-env", control_plane_id=plane.id,
+        desired_state="running", status=EnvironmentStatus.READY.value,
+    )
+    dbsession.add(environment)
+    await dbsession.flush()
+    dbsession.add(InferenceEnvironmentNode(environment_id=environment.id, node_id=node.id, role="head"))
+    deployment = InferenceDeployment(
+        id=uuid.UUID("11111111-1111-4111-8111-000000000005"),
+        environment_id=environment.id, model_id=model.id, name="test-watermark-deployment",
+        spec_json={
+            "api_version": "inference.fadenstack.com/v1alpha1",
+            "engine": {"name": "vllm", "config": {}},
+            "scale": {"replicas": 1},
+            "artifacts": {"source": "local_path", "root_path": "/var/db/fadenstack/agent/models/qwen3-0.6b"},
+            "service": {"path": "/v1"},
+        },
+    )
+    dbsession.add(deployment)
+    await dbsession.flush()
+    return deployment
+
+
+def agent_for(dbsession: AsyncSession, echo: int | None = None) -> SealingFakeNodeControl:
+    version = {"watermark_key_version": echo} if echo is not None else {}
+    return SealingFakeNodeControl(dbsession, results={
+        START: {"pid": 1234, "port": 28100, **version},
+        NodeCommandType.NATIVE_WORKER_STATUS.value: {"state": "ready", "port": 28100, **version},
+        NodeCommandType.MODEL_TLS_ROUTE.value: {"protected": True},
+    })
+
+
+async def published_watermark(dbsession: AsyncSession, deployment: InferenceDeployment) -> dict[str, Any] | None:
+    assert deployment.phase == DeploymentPhase.RUNNING.value, deployment.phase_message
+    [endpoint] = await EndpointDAO(dbsession).list_for_deployment(deployment.id)
+    return endpoint.published_json["watermark"]
+
+
+async def test_mac_034_without_a_declared_capability_keeps_the_golden_start(
+    dbsession: AsyncSession, deployment: InferenceDeployment,
+) -> None:
+    environment = await dbsession.get(InferenceEnvironment, deployment.environment_id)
+    assert environment is not None
+    environment.config_json = {"runtime": MAC_034}
+    agent = agent_for(dbsession)
+
+    await VllmMetalDeploymentManager().reconcile_deployment(dbsession, deployment, node_control=agent)
+
+    [start] = agent.by_type(START)
+    assert start.payload_json["bundle_id"] == MAC_034
+    assert "watermark_config" not in start.payload_json
+    # Same IDs and payload as the recorded G2 start command.
+    assert start.idempotency_key == f"standalone:deployment:{deployment.id}:start:584bd527959adcb0"
+    assert await published_watermark(dbsession, deployment) is None
