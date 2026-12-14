@@ -22,6 +22,7 @@ from pathlib import Path
 FAKE_VLLM = textwrap.dedent(
     '''
     import http.server, json, os, signal, subprocess, sys, time
+    import re
 
     args = sys.argv[1:]
     assert args[0] == "serve", args
@@ -29,6 +30,27 @@ FAKE_VLLM = textwrap.dedent(
     served = args[args.index("--served-model-name") + 1]
     mode = os.environ.get("VLLM_FAKE_MODE", "ok")
     home = os.environ["HOME"]
+    if "--watermark-config" in args:
+        config = json.loads(args[args.index("--watermark-config") + 1])
+        if "key" in config and "key_file" in config:
+            print("ValueError: Set either key or key_file, not both.", flush=True)
+            sys.exit(1)
+        if "key_file" in config:
+            path = config["key_file"]
+            try:
+                with open(path) as fh:
+                    text = fh.read().strip()
+            except OSError as exc:
+                print(f"ValueError: Cannot read watermark key file '{path}': {exc.strerror}", flush=True)
+                sys.exit(1)
+            if not re.fullmatch(r"[0-9]{1,20}", text) or int(text) > 2**64 - 1:
+                print("ValueError: Invalid watermark key file", flush=True)
+                sys.exit(1)
+            source, key = "file", int(text)
+        else:
+            source, key = "inline", config["key"]
+        with open(os.path.join(home, f"wm-{port}.json"), "w") as fh:
+            json.dump({"key_source": source, "key": key}, fh)
     with open(os.path.join(home, f"env-{port}.json"), "w") as fh:
         json.dump(dict(os.environ), fh)
     # What a hostile worker would try: the agent's state beside the native root.
