@@ -120,3 +120,12 @@ async def test_mac_offers_a_preview_without_defaulting_to_it(
     assert response.status_code == 200, response.text
     assert response.json()["runs"] == [MAC_PREVIEW]
     assert response.json()["applied"] is False
+
+
+async def test_mac_has_no_runtime_settings_to_apply(
+    client: AsyncClient, mac_environment: InferenceEnvironment,
+) -> None:
+    response = await client.post(f"{runtime_url(mac_environment)}/apply-settings")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["settings_pending"] is False
