@@ -44,13 +44,13 @@ def _gate(report: Path, vex_dir: Path) -> int:
     for match in _read_json(report)["matches"]:
         vulnerability = match["vulnerability"]
         artifact = match["artifact"]
-        severity = vulnerability["severity"]
+        severity = str(vulnerability.get("severity", "Unknown"))
         finding_ids = {vulnerability["id"]}
         finding_ids.update(related["id"] for related in match.get("relatedVulnerabilities", []))
         covered = any(_covers(statement, finding_ids, artifact.get("purl")) for statement in statements)
         coverage = "covered" if covered else "not covered"
         print(f"{vulnerability['id']} {severity} {artifact['name']} {artifact['version']} {coverage}")
-        if not covered and severity in {"High", "Critical"}:
+        if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
             blocked = True
     return int(blocked)
 

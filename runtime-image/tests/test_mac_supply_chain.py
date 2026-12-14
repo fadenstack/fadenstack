@@ -53,12 +53,29 @@ def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subpr
     return _run("gate", report, vex)
 
 
-@pytest.mark.parametrize(("severity", "exit_code"), [("High", 1), ("Critical", 1), ("Medium", 0)])
+@pytest.mark.parametrize(
+    ("severity", "exit_code"),
+    [
+        ("High", 1), ("high", 1), ("Critical", 1), ("CRITICAL", 1),
+        ("Unknown", 1), ("Unexpected", 1), ("", 1),
+        ("Negligible", 0), ("LOW", 0), ("Medium", 0),
+    ],
+)
 def test_uncovered_finding_is_listed(tmp_path: Path, severity: str, exit_code: int) -> None:
     result = _gate(tmp_path, _finding(severity))
 
     assert result.returncode == exit_code
     assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx {severity} example 1.2 not covered"]
+
+
+def test_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> None:
+    finding = _finding("Unknown")
+    del finding["vulnerability"]["severity"]
+
+    result = _gate(tmp_path, finding)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx Unknown example 1.2 not covered"]
 
 
 @pytest.mark.parametrize(
