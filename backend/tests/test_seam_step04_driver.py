@@ -161,3 +161,28 @@ async def test_mac_keeps_the_start_key_version_until_the_next_generation(
     assert opened["watermark_config"] == {
         "algorithm": "gumbel", "context_width": 4, "enforce": True, "key": 9999, "key_version": 3,
     }
+
+
+@REQUIRES_CAPABILITY
+@pytest.mark.parametrize("reason", ["non-chat", "no-keys"])
+async def test_mac_omits_watermark_when_a_new_generation_is_ineligible(
+    dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch, reason: str,
+) -> None:
+    driver = VllmMetalDeploymentManager()
+    agent = agent_for(dbsession, echo=2)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent)
+    [original] = agent.by_type(START)
+    assert original.payload_json["watermark_config"]["key_version"] == 2
+    assert await published_watermark(dbsession, deployment) is not None
+
+    if reason == "non-chat":
+        deployment.spec_json = {**deployment.spec_json, "engine": {"name": "diffusers", "config": {}}}
+    else:
+        monkeypatch.setattr(settings, "provenance_watermark_keys", "")
+    deployment.generation += 1
+    new_agent = agent_for(dbsession)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=new_agent)
+
+    [replacement] = new_agent.by_type(START)
+    assert "watermark_config" not in replacement.payload_json
+    assert await published_watermark(dbsession, deployment) is None
