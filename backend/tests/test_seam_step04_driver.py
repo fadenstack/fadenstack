@@ -250,6 +250,22 @@ async def test_mac_publishes_record_only_for_the_matching_start_echo(
 
 
 @REQUIRES_CAPABILITY
+@pytest.mark.parametrize(("echo_in", "expected"), [(START, PUBLISHED_RECORD), (STATUS, None)])
+async def test_mac_confirms_the_watermark_from_the_start_result(
+    dbsession: AsyncSession, deployment: InferenceDeployment, echo_in: str, expected: dict[str, Any] | None,
+) -> None:
+    results = {START: {"pid": 1234, "port": 28100}, STATUS: {"state": "ready", "port": 28100}}
+    results[echo_in]["watermark_key_version"] = 2
+    agent = agent_for(dbsession, results=results)
+
+    await VllmMetalDeploymentManager().reconcile_deployment(dbsession, deployment, node_control=agent)
+
+    [start] = agent.by_type(START)
+    assert start.payload_json["watermark_config"]["key_version"] == 2
+    assert await published_watermark(dbsession, deployment) == expected
+
+
+@REQUIRES_CAPABILITY
 async def test_mac_publishes_the_repository_id_for_a_model_with_a_display_name(
     dbsession: AsyncSession, deployment: InferenceDeployment,
 ) -> None:
