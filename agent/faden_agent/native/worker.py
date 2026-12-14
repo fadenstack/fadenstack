@@ -67,6 +67,45 @@ class WorkerSpec:
     model_info: dict[str, str | None] = field(default_factory=dict)
     #: The backend's readiness deadline, already clamped; None: :func:`ready_timeout`.
     start_timeout_s: int | None = None
+    watermark_config: dict[str, Any] | None = field(default=None, repr=False)
+
+
+def supports_watermark(engines: Any) -> bool:
+    version = engines.get("vllm") if isinstance(engines, dict) else None
+    if not isinstance(version, str):
+        return False
+    release = re.fullmatch(r"([0-9]{1,6})\.([0-9]{1,6})(?:\.[0-9]+)?(?:\+[0-9A-Za-z.]+)?", version)
+    return release is not None and (int(release[1]), int(release[2])) >= (0, 35)
+
+
+def _watermark_config(value: Any) -> dict[str, Any]:
+    # ASVS 5.0 V2.2.1: validate the payload before using it to configure the engine.
+    if not isinstance(value, dict):
+        raise NativeError("watermark_config must be an object")
+    if value.keys() - {
+        "key", "key_version", "algorithm", "context_width", "enforce",
+        "deduplicate_contexts", "deduplicate_contexts_max_history",
+    }:
+        raise NativeError("watermark_config has an unexpected field")
+    key = value.get("key")
+    if type(key) is not int or not 0 < key < 2**64:
+        raise NativeError("watermark_config.key must be a positive unsigned 64-bit integer")
+    version = value.get("key_version")
+    if type(version) is not int or version < 1:
+        raise NativeError("watermark_config.key_version must be a positive integer")
+    if value.get("algorithm") != "gumbel":
+        raise NativeError("watermark_config.algorithm must be gumbel")
+    width = value.get("context_width")
+    if type(width) is not int or not 1 <= width <= 64:
+        raise NativeError("watermark_config.context_width must be an integer from 1 to 64")
+    if not isinstance(value.get("enforce"), bool):
+        raise NativeError("watermark_config.enforce must be a boolean")
+    if "deduplicate_contexts" in value and value["deduplicate_contexts"] not in ("none", "single_turn", "all"):
+        raise NativeError("watermark_config.deduplicate_contexts must be none, single_turn or all")
+    history = value.get("deduplicate_contexts_max_history")
+    if history is not None and (type(history) is not int or history < 1):
+        raise NativeError("watermark_config.deduplicate_contexts_max_history must be a positive integer or null")
+    return value.copy()
 
 
 def _int(value: Any, what: str, lo: int, hi: int) -> int:
@@ -198,6 +237,7 @@ def parse_spec(payload: dict[str, Any], *, model_root: Path) -> WorkerSpec:
         model_info={k: (str(model[k])[:256] if model.get(k) is not None else None)
                     for k in ("id", "hf_repo_id", "revision")},
         start_timeout_s=_start_timeout(payload.get("start_timeout_s")),
+        watermark_config=_watermark_config(payload["watermark_config"]) if "watermark_config" in payload else None,
     )
 
 

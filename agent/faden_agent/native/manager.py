@@ -330,9 +330,12 @@ class NativeRuntimeManager:
         # Model lock first, then the manager lock: a long sync of this model must never hold the manager
         # lock, or a stop (of any deployment) would wait for the whole copy.
         async with _lock_for_model_dir(model_dir), self._lock:
+            runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
+            stamp = staging.read_stamp(runtime) if runtime is not None else None
+            if spec.watermark_config is not None and stamp is not None and not workers.supports_watermark(stamp.get("engines")):
+                raise NativeError("watermark_config requires vLLM 0.35 or later", code="watermark_unsupported")
             current = self._record(spec.deployment_id)
             if current and current.get("state") in LIVE and self._leader(current) is not None:
-                runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
                 same = (
                     current.get("generation") == spec.generation
                     and runtime is not None
@@ -356,10 +359,8 @@ class NativeRuntimeManager:
                 )
             if any(r.get("port") == spec.port for r in live) or not workers.port_free(spec.port):
                 raise NativeError(f"port {spec.port} on 127.0.0.1 is in use", code="port_in_use")
-            runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
             if runtime is None:
                 raise NativeError(f"runtime {spec.bundle_id} is not staged", code="not_staged")
-            stamp = staging.read_stamp(runtime)
             if stamp is None:
                 raise NativeError(f"runtime {runtime} has no valid staged stamp", code="not_staged")
             venv = runtime / "runtime" / "venv"
