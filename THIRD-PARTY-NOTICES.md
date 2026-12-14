@@ -102,10 +102,11 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
   (the CUDA EULA) and the CUTLASS DSL (its own EULA), so they are not Apache-2.0 as a whole. Whether NVIDIA's terms
   allow redistributing some of these is under review: see [Help, Third-party components](docs/help/pages/operate/third-party.md#nvidia-components)
   and [runtime-image/NOTICE](runtime-image/NOTICE).
-- **The Mac runtime image** for the vLLM 0.35 preview includes FFmpeg libraries, libsndfile, libsoxr, soxr,
-  libquadmath and pycountry (LGPL), and certifi, tqdm, parts of orjson and libzmq (MPL). Their licence files stay in
-  their `*.dist-info` directories or beside their libraries. For the source of the LGPL components, see
-  [runtime-image/mac/NOTICE](runtime-image/mac/NOTICE), which ships with the image. We also provide it on
+- **The Mac runtime image** for the vLLM 0.35 preview includes FFmpeg libraries, libsndfile, LAME, mpg123,
+  libsoxr, soxr, libquadmath, pycountry and autocommand (LGPL), libgfortran and libgcc_s (GPL with the GCC Runtime
+  Library Exception), and certifi, tqdm, parts of orjson and libzmq (MPL). Their licence files stay in their
+  `*.dist-info` directories or beside their libraries. For the full list and the source of the LGPL components, see
+  [runtime-image/mac/NOTICE](runtime-image/mac/NOTICE), which ships with the image. We also provide that source on
   request, for three years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
 
 Help's [Third-party components](docs/help/pages/operate/third-party.md) page describes all of this for people
