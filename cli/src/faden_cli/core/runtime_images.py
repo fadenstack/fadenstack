@@ -48,10 +48,20 @@ class RuntimeImage:
     ref: str
     arch: str
     rootfs_layers: tuple[str, ...]
+    os: str = "linux"
+    rootfs_digest: str = ""
+    flavor: str = ""
+
+    @property
+    def target(self) -> str:
+        """The target name an operator selects."""
+        return self.flavor if self.os == "darwin" else self.arch
 
     @property
     def platform(self) -> str | None:
-        """Docker's name for the architecture (``linux/arm64``), or None when unknown."""
+        """The platform of the Docker image, including the Linux carrier for Mac runtimes."""
+        if self.os == "darwin":
+            return "linux/arm64"
         return _PLATFORMS.get(self.arch)
 
     @property
@@ -178,12 +188,16 @@ def pinned(image: str) -> list[RuntimeImage]:
         ref = str(manifest.get("release_tag") or manifest.get("target_image") or "")
         if not ref:
             continue
+        flavor = str(manifest.get("flavor") or "")
         images.append(
             RuntimeImage(
                 manifest=name,
                 ref=ref,
                 arch=_arch_of(manifest),
                 rootfs_layers=tuple(manifest.get("rootfs_layers") or ()),
+                os="darwin" if flavor.startswith("darwin-") else "linux",
+                rootfs_digest=str((manifest.get("native") or {}).get("rootfs_digest") or ""),
+                flavor=flavor,
             )
         )
     return images

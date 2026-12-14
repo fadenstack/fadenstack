@@ -259,3 +259,29 @@ def test_runtime_selection_keeps_mac_opt_in() -> None:
     with pytest.raises(ValueError) as error:
         rt.parse_selection("mac")
     assert str(error.value) == "unknown architecture 'mac'; use all, none, x86_64, aarch64 or darwin-arm64"
+
+
+def test_shipped_runtime_manifests_classify_by_target(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+) -> None:
+    runtime_dir = Path(__file__).resolve().parents[2] / "runtime-image"
+    manifests = {
+        path.name: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(runtime_dir.glob("runtime-manifest*.json"))
+    }
+    _use(monkeypatch, FakeDocker(manifests=manifests))
+
+    images = {image.manifest: image for image in rt.pinned("backend:x")}
+    mac_manifest = "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json"
+    mac = images[mac_manifest]
+    assert (mac.target, mac.platform) == ("darwin-arm64", "linux/arm64")
+    assert mac.rootfs_digest == manifests[mac_manifest]["native"]["rootfs_digest"]
+    assert {name: image.target for name, image in images.items() if name != mac_manifest} == {
+        "runtime-manifest-gb10-vllm0.29.0.json": "aarch64",
+        "runtime-manifest-gb10-vllm0.31.0.json": "aarch64",
+        "runtime-manifest-x86_64-vllm0.31.0.json": "x86_64",
+        "runtime-manifest-x86_64.json": "x86_64",
+    }
+    assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == {
+        mac_manifest,
+    }
