@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from faden_backend.services.inference.capabilities import CapabilityDocument
-from faden_backend.services.inference.service import ConflictError
+from faden_backend.services.inference.contracts import AdmissionRefused
 
 MEMBER_REFUSAL = "Seam test driver refuses this machine."
 DEPLOY_REFUSAL = "Seam test driver runs one copy."
@@ -45,7 +45,7 @@ class SeamTestEnvironmentManager:
         }
 
     async def admit_member(self, session: Any, environment: Any, node_id: Any) -> None:
-        raise ConflictError(MEMBER_REFUSAL)
+        raise AdmissionRefused(MEMBER_REFUSAL)
 
 
 class SeamTestDeploymentManager:
@@ -82,10 +82,10 @@ class SeamTestDeploymentManager:
         previous: dict[str, Any] | None = None,
     ) -> None:
         if ((spec.get("scale") or {}).get("replicas") or 1) != 1:
-            raise ConflictError(DEPLOY_REFUSAL)
+            raise AdmissionRefused(DEPLOY_REFUSAL)
 
     async def request_force_delete(self, session: Any, deployment: Any, environment: Any) -> None:
-        raise ConflictError(FORCE_DELETE_REFUSAL)
+        raise AdmissionRefused(FORCE_DELETE_REFUSAL)
 
 
 class SeamTestDriver:
