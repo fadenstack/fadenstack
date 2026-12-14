@@ -238,8 +238,12 @@ jobs:
           libffi, xz ...) and the bootloader inside it.
 
           Fadenstack-authored source and deployment files in this release are
-          licensed under Apache-2.0. Third-party packages and images retain
-          their own terms; see LICENSE, NOTICE, and docs/help/pages/operate/third-party.md.
+          licensed under Apache-2.0. The image of the provenance module is free
+          proprietary software under the Licence agreement for the Fadenstack
+          modules, version 1.0: https://fadenstack.com/legal/modules/
+
+          Third-party packages and images retain their own terms; see LICENSE,
+          NOTICE, and docs/help/pages/operate/third-party.md.
 
           Report a vulnerability to security@fadenstack.com, not in a public issue.
           Help: https://fadenstack.com/support/ (in German: https://fadenstack.com/de/support/)
