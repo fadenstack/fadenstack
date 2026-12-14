@@ -75,7 +75,7 @@ def supports_watermark(engines: Any) -> bool:
     version = engines.get("vllm") if isinstance(engines, dict) else None
     if not isinstance(version, str):
         return False
-    release = re.fullmatch(r"([0-9]{1,6})\.([0-9]{1,6})(?:\.[0-9]+)?(?:\+[0-9A-Za-z.]+)?", version)
+    release = re.fullmatch(r"([0-9]{1,6})\.([0-9]{1,6})(?:\.[0-9]+)?(?:\.post[0-9]+)?(?:\+[0-9A-Za-z.]+)?", version)
     return release is not None and (int(release[1]), int(release[2])) >= (0, 35)
 
 

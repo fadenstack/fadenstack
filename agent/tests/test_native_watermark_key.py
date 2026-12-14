@@ -106,7 +106,8 @@ async def runtime(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     built = build_runtime(source)
     manifest_path = built / "RUNTIME-MANIFEST.json"
     manifest = json.loads(manifest_path.read_text())
-    manifest["engines"]["vllm"] = getattr(request, "param", "0.35.0")
+    version = getattr(request, "param", "0.35.0")
+    manifest["engines"]["vllm"] = "0.35.0" if version is None else version
     manifest_path.write_text(json.dumps(manifest))
     image = carrier(tmp_path / "image.tar", layer_from_dir(source))
     models = tmp_path / "models"
@@ -116,10 +117,16 @@ async def runtime(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # Keep the fake worker's IPC path within the native socket length limit.
     with tempfile.TemporaryDirectory(prefix="fn-wm-", dir="/tmp") as work:
         paths = NativePaths(Path(work) / "native")
-        stage.stage_from_tar(
+        staged = stage.stage_from_tar(
             image.tar, paths=paths, bundle_id=BUNDLE, config_digest=image.config_digest,
             layer_digest=image.layer_digest, size_bytes=image.size_bytes,
         )
+        if version is None:
+            # Current staging requires vLLM metadata. Model an existing runtime without it on disk.
+            for path in (staged / stage.STAMP, staged / "runtime" / "RUNTIME-MANIFEST.json"):
+                metadata = json.loads(path.read_text())
+                del metadata["engines"]["vllm"]
+                path.write_text(json.dumps(metadata))
         manager = new_manager(paths, models)
         try:
             yield Runtime(manager, snapshot, deployment_id, port)
@@ -132,6 +139,29 @@ async def runtime(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 async def test_old_runtime_refuses_watermark_before_start(runtime, monkeypatch) -> None:
     def unexpected_start(*args, **kwargs):
         pytest.fail("The old runtime reached process start")
+
+    monkeypatch.setattr(subprocess, "Popen", unexpected_start)
+    with pytest.raises(NativeError) as error:
+        await runtime.manager.start_native_worker(runtime.payload())
+    assert error.value.error_code == "watermark_unsupported"
+    assert not runtime.key_path.parent.exists()
+    assert not runtime.paths.worker_record(runtime.deployment_id).exists()
+
+
+@pytest.mark.parametrize("runtime", [
+    "0.35.0+cpu", "0.35.0.post1", "0.35.0.post1+cpu", "0.100.0", "1.0.0",
+], indirect=True)
+async def test_supported_runtime_versions_start_with_watermark(runtime) -> None:
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    report = runtime.paths.home / f"wm-{runtime.port}.json"
+    assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
+
+
+@pytest.mark.parametrize("runtime", ["0.34.0+cpu", "0.9.0", "0.35.0rc1", None], indirect=True)
+async def test_staged_runtime_without_supported_version_refuses_watermark(runtime, monkeypatch) -> None:
+    def unexpected_start(*args, **kwargs):
+        pytest.fail("A runtime without a supported vLLM version reached process start")
 
     monkeypatch.setattr(subprocess, "Popen", unexpected_start)
     with pytest.raises(NativeError) as error:
