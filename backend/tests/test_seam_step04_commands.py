@@ -30,9 +30,8 @@ def test_command_digest_uses_the_key_version_and_omits_plain_and_sealed_keys():
     assert payload_hash(start_payload(key=4242, key_version=3)) == "c57b58ebe8fa61d4"
     assert payload_hash({"deployment_id": DEPLOYMENT_ID, "generation": 3}) == "23ffc2552bdea0d6"
 
-    nested = {"workers": [{"engine": start_payload()}]}
     for key in ({"key": 4242}, {"key_sealed": "example-sealed-value"}):
-        assert payload_hash({"workers": [{"engine": start_payload(**key)}]}) == payload_hash(nested)
+        assert payload_hash({"workers": [{"engine": start_payload(**key)}]}) == "369e3125c1c2073f"
 
 
 @pytest.mark.anyio
