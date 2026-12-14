@@ -16,12 +16,13 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.services.inference.capabilities import CapabilityDocument
 from faden_backend.services.inference.contracts import InferenceDriver
-from faden_backend.services.inference.drivers.ray.admission import RayDeploymentManager, RayEnvironmentManager
+from faden_backend.services.inference.drivers.ray.admission import RayDeploymentManager
 from faden_backend.services.inference.drivers.ray.client import (
     _INTERACTIVE_PROBE_BUDGET_SEC,
     RayClusterClient,
 )
 from faden_backend.services.inference.drivers.ray.logs import RayLogReader
+from faden_backend.services.inference.drivers.ray.post_reconcile import RayReconcileEnvironmentManager
 from faden_backend.services.inference.observability import (
     DeploymentMetrics,
     EnvironmentMetrics,
@@ -86,7 +87,7 @@ class RayDriver(InferenceDriver):
     label: str = "Ray"
 
     def __init__(self) -> None:
-        self.environment_manager = RayEnvironmentManager()
+        self.environment_manager = RayReconcileEnvironmentManager()
         self.deployment_manager = RayDeploymentManager()
 
     async def probe(

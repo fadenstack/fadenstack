@@ -482,21 +482,22 @@ async def test_a_deployment_on_a_mac_that_lost_its_capability_fails_instead_of_w
 async def test_reconcile_runs_the_ray_only_steps_for_ray_and_only_for_ray(
     dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, script: Script,
 ) -> None:
+    from faden_backend.services.inference.drivers.ray import post_reconcile
+    from faden_backend.services.inference.drivers.ray.environment import RayEnvironmentManager
+
     calls: list[tuple[str, Any]] = []
 
-    async def member_status(ctx: Any, env: Any) -> None:
+    async def member_status(session: Any, env: Any) -> None:
         calls.append(("member", env.id))
 
     async def prometheus(ctx: Any, env: Any, driver: Any = None) -> None:
         calls.append(("prometheus", getattr(driver, "key", None)))
 
-    class _RayEnv:
-        async def reconcile_environment(self, session: Any, environment: Any, **_: Any) -> None:
-            return None
+    async def ray_pass(self: Any, session: Any, environment: Any, **_: Any) -> None:
+        return None
 
-    ray_cls = registry.get("ray")
-    monkeypatch.setattr(ray_cls, "__init__", lambda self: setattr(self, "environment_manager", _RayEnv()))
-    monkeypatch.setattr(reconciliation, "_sync_member_status", member_status)
+    monkeypatch.setattr(RayEnvironmentManager, "reconcile_environment", ray_pass)
+    monkeypatch.setattr(post_reconcile, "sync_member_status", member_status)
     monkeypatch.setattr(reconciliation, "_sync_prometheus_targets", prometheus)
 
     ray_env = await _environment(dbsession, driver="ray")
@@ -702,18 +703,13 @@ async def test_a_ray_reconcile_still_syncs_members_and_metrics_with_its_own_driv
 ) -> None:
     from types import SimpleNamespace
 
+    from faden_backend.services.inference.drivers.ray.environment import RayEnvironmentManager
     from faden_backend.services.llm import monitoring
 
-    class _RayEnv:
-        async def reconcile_environment(self, session: Any, environment: Any, **_: Any) -> None:
-            return None
+    async def ray_pass(self: Any, session: Any, environment: Any, **_: Any) -> None:
+        return None
 
     ray_cls = registry.get("ray")
-    real_init = ray_cls.__init__
-
-    def init(self: Any) -> None:
-        real_init(self)
-        self.environment_manager = _RayEnv()
 
     scraped: list[str] = []
 
@@ -735,7 +731,7 @@ async def test_a_ray_reconcile_still_syncs_members_and_metrics_with_its_own_driv
             return 0
 
     provisioner = _Provisioner()
-    monkeypatch.setattr(ray_cls, "__init__", init)
+    monkeypatch.setattr(RayEnvironmentManager, "reconcile_environment", ray_pass)
     monkeypatch.setattr(ray_cls, "_scrape_targets", scrape)
     monkeypatch.setattr(monitoring, "get_monitoring_provisioner", lambda: provisioner)
 

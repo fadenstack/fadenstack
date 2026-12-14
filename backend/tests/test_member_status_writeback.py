@@ -32,7 +32,7 @@ from faden_backend.db.models.inference import (
     InferenceEnvironmentNode,
 )
 from faden_backend.db.models.node_control import InfraNode
-from faden_backend.services.inference.reconciliation import _sync_member_status
+from faden_backend.services.inference.drivers.ray.post_reconcile import sync_member_status
 
 
 class _Ctx:
@@ -131,7 +131,7 @@ async def test_a_live_cluster_stops_reading_as_not_reporting(
     worker_member = await _member(dbsession, env, worker, "worker")
     assert head_member.member_status is None  # the state being fixed
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert head_member.member_status == "alive"
     assert worker_member.member_status == "alive"
@@ -157,7 +157,7 @@ async def test_a_node_ray_reports_dead_is_recorded_dead(
     head_member = await _member(dbsession, env, head, "head")
     worker_member = await _member(dbsession, env, worker, "worker")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert head_member.member_status == "alive"
     assert worker_member.member_status == "dead"
@@ -191,7 +191,7 @@ async def test_a_restarted_raylets_dead_record_does_not_hide_the_live_one(
     head_member = await _member(dbsession, env, head, "head")
     worker_member = await _member(dbsession, env, worker, "worker")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert head_member.member_status == "alive"
     assert worker_member.member_status == "alive"
@@ -223,7 +223,7 @@ async def test_records_from_the_host_sdk_path_are_read_by_state(
     head_member = await _member(dbsession, env, head, "head")
     worker_member = await _member(dbsession, env, worker, "worker")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert head_member.member_status == "alive"
     assert worker_member.member_status == "dead"
@@ -250,7 +250,7 @@ async def test_a_cluster_on_management_addresses_matches_too(
     )
     member = await _member(dbsession, env, head, "head")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert member.member_status == "alive"
 
@@ -274,7 +274,7 @@ async def test_a_machine_the_cluster_does_not_know_is_unknown_not_dead(
     await _member(dbsession, env, head, "head")
     outsider = await _member(dbsession, env, stranger, "worker")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert outsider.member_status == "unknown"
 
@@ -293,7 +293,7 @@ async def test_an_unobserved_cluster_leaves_the_rows_alone(
     member = await _member(dbsession, env, head, "head")
     member.member_status = "alive"
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert member.member_status == "alive"
 
@@ -314,11 +314,11 @@ async def test_joining_is_stamped_once_and_not_rewritten(
     )
     member = await _member(dbsession, env, head, "head")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
     first = member.joined_at
     assert first is not None
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
     assert member.joined_at == first
 
 
@@ -342,7 +342,7 @@ async def test_a_node_that_never_joined_has_no_join_date(
     await _member(dbsession, env, head, "head")
     worker_member = await _member(dbsession, env, worker, "worker")
 
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
     assert worker_member.joined_at is None
 
@@ -360,7 +360,7 @@ async def test_a_malformed_observation_does_not_raise(
     await _member(dbsession, env, head, "head")
 
     # No exception, and nothing invented from nonsense.
-    await _sync_member_status(_Ctx(dbsession), env)
+    await sync_member_status(dbsession, env)
 
 
 # ── the other half of the same picture ───────────────────────────────────
