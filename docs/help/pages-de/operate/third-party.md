@@ -7,7 +7,8 @@ Der eigene Code von Fadenstack, seine Konfiguration und seine Dateien der Instal
 Apache License 2.0: die Dienste des Servers, das Kommandozeilenwerkzeug `faden`, der Node-Agent und der
 Runtime-Helfer. Diese Lizenz ändert nichts an den Bedingungen der unten aufgeführten Komponenten. Zu jedem
 Release werden SPDX-Softwarestücklisten (SBOMs) für seine Artefakte veröffentlicht; sie listen die darin
-gefundenen Pakete auf. Eine SBOM ist ein Verzeichnis, keine Einräumung von Rechten: Maßgeblich sind die
+gefundenen Pakete auf. Die der Programme `faden`, des Wheels und des Quellarchivs sind unvollständig (siehe
+SECURITY.md). Eine SBOM ist ein Verzeichnis, keine Einräumung von Rechten: Maßgeblich sind die
 Lizenzdateien und -hinweise in jedem Image.
 
 ## Auf dem Server {#on-the-server}

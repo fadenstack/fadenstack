@@ -6,8 +6,9 @@ reference for licence and compliance reviews.
 Fadenstack's own code, configuration and deployment files are under the Apache License 2.0: the server's
 services, the `faden` command-line tool, the node agent and the runtime helper. That licence does not change the
 terms of the components below. Each release publishes SPDX software bills of materials (SBOMs) for its
-artifacts; they list the packages found in them. An SBOM is an inventory, not a grant of rights: the licence files
-and notices inside each image are what count.
+artifacts; they list the packages found in them. Those of the `faden` programs, the wheel and the source archive
+are incomplete (see SECURITY.md). An SBOM is an inventory, not a grant of rights: the licence files and notices
+inside each image are what count.
 
 ## On the server
 

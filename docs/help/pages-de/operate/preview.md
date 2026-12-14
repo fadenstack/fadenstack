@@ -12,8 +12,10 @@ Preview: Das sagen die Download-Seite, `faden deploy`, `faden upgrade` und **Üb
   Fadenstack nicht von selbst konform, und ihre Kennzeichen halten noch nicht auf jedem Weg (siehe
   [Kennzeichnung von Inhalten](../administer/content-marking.md)).
 - Verlassen Sie sich bei rechtlich bedeutsamen Entscheidungen nicht allein darauf.
-- Das Modul Herkunftsnachweis ist kostenlose proprietäre Software unter einer eigenen Lizenz; der Rest von
-  Fadenstack steht unter Apache-2.0 (siehe [Komponenten Dritter](third-party.md)).
+- Das Modul Herkunftsnachweis ist kostenlose proprietäre Software unter dem [Lizenzvertrag für die
+  Fadenstack-Module](https://fadenstack.com/de/legal/modules/), Version 1.0. Wenn Sie fortfahren, nehmen Sie ihn
+  für Ihre Organisation an. Der übrige eigene Code von Fadenstack in diesem Release steht unter Apache-2.0 (siehe
+  [Komponenten Dritter](third-party.md)).
 
 Dass es eine Preview ist, ändert nichts an Ihren eigenen Pflichten nach dem AI Act oder dem Datenschutzrecht.
 
