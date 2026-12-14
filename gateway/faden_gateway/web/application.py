@@ -21,10 +21,20 @@ APP_ROOT = Path(__file__).parent.parent
 
 
 def _request_method_and_url(event: Event, _hint: Hint) -> Event:
-    """Keep only the method and the address of the request in what goes to Sentry."""
+    """Keep only the method and the address of the request in what goes to Sentry.
+
+    The query of a call the service makes goes neither into breadcrumbs nor spans.
+    """
     request = event.get("request")
     if isinstance(request, dict):
         event["request"] = {key: request[key] for key in ("method", "url") if key in request}
+    breadcrumbs = event.get("breadcrumbs")
+    crumbs = breadcrumbs.get("values", []) if isinstance(breadcrumbs, dict) else []
+    for item in [*crumbs, *event.get("spans", [])]:
+        data = item.get("data") if isinstance(item, dict) else None
+        if isinstance(data, dict):
+            for key in ("http.query", "http.fragment", "url.query", "url.fragment"):
+                data.pop(key, None)
     return event
 
 

@@ -4,6 +4,7 @@ import asyncio
 import secrets
 from typing import Any
 
+import httpx
 import pytest
 import sentry_sdk
 from fastapi import APIRouter
@@ -34,7 +35,7 @@ def test_a_report_holds_no_body_header_query_or_variable(
 ) -> None:
     """Both an answered and a failed request are reported, without what was sent."""
     # Made now: a report quotes the lines of the code around a failure.
-    parts = ("body", "header", "query", "variable")
+    parts = ("body", "header", "query", "variable", "outgoing")
     words = {part: secrets.token_hex(12) for part in parts}
     kept = _Kept()
     options: dict[str, Any] = {}
@@ -59,6 +60,11 @@ def test_a_report_holds_no_body_header_query_or_variable(
         @router.post("/report-check/failed", response_class=JSONResponse)
         def failed(payload: dict[str, str]) -> dict[str, bool]:
             held = words["variable"]
+            # A call the service makes: its query stays out of the report too.
+            outgoing = httpx.MockTransport(lambda _request: httpx.Response(200))
+            with httpx.Client(transport=outgoing) as call:
+                params = {"key": words["outgoing"]}
+                call.get("https://engine.invalid/v1", params=params)
             raise RuntimeError("the check fails here" if held and payload else "")
 
         app.include_router(router)
@@ -93,6 +99,7 @@ def test_a_report_holds_no_body_header_query_or_variable(
     sent = "\n".join(text for _, text in kept.sent)
     assert "RuntimeError" in sent
     assert "/report-check" in sent, "the address stays"
+    assert "engine.invalid" in sent, "the call is reported, without its query"
     for part, word in words.items():
         assert word not in sent, part
 
