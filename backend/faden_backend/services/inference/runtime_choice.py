@@ -41,6 +41,7 @@ from faden_backend.services.inference.bundles import (
     started_launches,
     started_runtimes,
 )
+from faden_backend.services.inference.driver_key import catalogue_driver, driver_key_for
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ async def _mounts_differ(
 async def environment_status(session: AsyncSession, environment_id: Any) -> dict[str, Any]:
     """What the machines run, whether they are there yet, and whether a newer stable runtime is out."""
     env = await _environment(session, environment_id)
+    driver = catalogue_driver(await driver_key_for(session, env))
     registry = default_bundle_registry
     started = started_runtimes(env)
     # The cluster's own choice, when this server still ships it.
@@ -107,10 +109,10 @@ async def environment_status(session: AsyncSession, environment_id: Any) -> dict
     update: str | None = None
     settings_pending: list[str] = []
     for node in await EnvironmentNodeDAO(session).machines(env.id):
-        fits = registry.runtimes_for(node)
+        fits = registry.runtimes_for(node, driver=driver)
         offered.update((b.bundle_id, b) for b in fits)
         default = registry.default_among(fits)
-        target = registry.resolve_for_node(node, environment=env)
+        target = registry.resolve_for_node(node, driver=driver, environment=env)
         if target is None:
             continue
         recorded = started.get(str(node.id))
