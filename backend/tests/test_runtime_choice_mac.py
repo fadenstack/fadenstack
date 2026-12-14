@@ -367,3 +367,39 @@ async def test_mac_records_an_already_staged_runtime_from_older_status(
     assert status["runs"] == [MAC_RUNTIME]
     assert status["applied"] is True
     assert status["restarting"] is False
+
+
+def register_newer_stable(catalogue: RuntimeBundleRegistry) -> None:
+    stable = catalogue.get_bundle(MAC_RUNTIME)
+    assert stable is not None
+    catalogue.register_bundle(stable.model_copy(update={
+        "bundle_id": MAC_NEWER_STABLE,
+        "certification": stable.certification.model_copy(update={"timestamp": "2026-12-01T10:00:00Z"}),
+    }))
+
+
+async def test_mac_keeps_its_staged_runtime_after_a_stop_and_start(
+    client: AsyncClient, dbsession: AsyncSession, mac_environment: InferenceEnvironment,
+    catalogue: RuntimeBundleRegistry,
+) -> None:
+    driver = driver_registry.get("vllm-metal")
+    assert driver is not None
+    manager = driver().environment_manager
+    env = mac_environment
+    service = EnvironmentService(dbsession)
+    node_control = SealingFakeNodeControl(dbsession, result_json=STAGED)
+    await manager.reconcile_environment(dbsession, env, node_control=node_control)
+    [stage] = node_control.by_type(STAGE)
+
+    await service.update(env.id, desired_state="stopped")
+    await manager.reconcile_environment(dbsession, env, node_control=node_control)
+    assert env.status == EnvironmentStatus.STOPPED
+    register_newer_stable(catalogue)
+    await service.update(env.id, desired_state="running")
+    await manager.reconcile_environment(dbsession, env, node_control=node_control)
+
+    assert node_control.by_type(STAGE) == [stage]
+    status = await read_runtime(client, runtime_url(env))
+    assert status["runs"] == [MAC_RUNTIME]
+    assert status["applied"] is True
+    assert status["update"] == MAC_NEWER_STABLE
