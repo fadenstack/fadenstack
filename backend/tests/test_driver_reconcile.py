@@ -1,6 +1,8 @@
 """Reconcile through the managers held by registered drivers."""
 
 import json
+import logging
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,9 +12,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.inference import (
+    DeploymentDesiredState,
     DeploymentPhase,
     EnvironmentStatus,
     InferenceControlPlane,
+    InferenceDeployment,
     InferenceEnvironment,
     InferenceEnvironmentNode,
 )
@@ -221,3 +225,23 @@ async def test_ray_environment_manager_leaves_follow_ups_untouched_when_the_pass
     assert member.member_status is None
     assert member.joined_at is None
     assert json.loads(targets_file.read_text(encoding="utf-8")) == []
+
+
+async def test_mac_deployment_manager_skips_metrics_without_an_environment(
+    dbsession: AsyncSession, targets_file: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    deployment = InferenceDeployment(
+        id=uuid.uuid4(), environment_id=uuid.uuid4(),
+        desired_state=DeploymentDesiredState.ACTIVE.value, generation=1,
+    )
+    manager = registry.get("vllm-metal")().deployment_manager
+
+    with caplog.at_level(logging.ERROR):
+        await manager.reconcile_deployment(
+            dbsession, deployment, node_control=SealingFakeNodeControl(dbsession),
+        )
+
+    assert deployment.phase == DeploymentPhase.FAILED.value
+    assert deployment.phase_message == "environment not found"
+    assert json.loads(targets_file.read_text(encoding="utf-8")) == []
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
