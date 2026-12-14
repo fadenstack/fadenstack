@@ -41,7 +41,8 @@ In den eigenen Images von Fadenstack:
 
 `faden deploy` lädt das Erkennungsmodell der Images mit `-cpu` und `-gpu` von Hugging Face herunter: GLiNER
 (`patronus-studio/gliner_small-v2.5-edge`) oder GLiNER2 (`fastino/gliner2-privacy-filter-PII-multi`). Es lädt eine
-feste Revision und prüft sie gegen ihre Prüfsumme. Beide Modelle stehen unter der Apache License 2.0.
+feste Revision und prüft sie gegen ihre Prüfsumme. Beide Modelle stehen unter der Apache License 2.0. Beide bauen
+auf DeBERTa-V3-Modellen von Microsoft auf, die unter der MIT-Lizenz stehen.
 
 Das Werkzeug `faden` enthält die Dateien der Installation; seine Python-Abhängigkeiten installiert pip, und sie
 behalten ihre eigenen Lizenzen. Die eigenständigen Programme `faden` und `faden-agent` bündeln ihre
@@ -54,7 +55,7 @@ Installation nennen, werden separat heruntergeladen und behalten ihre eigenen Be
 | Artefakt | Basiert auf | Bedingungen |
 |---|---|---|
 | Runtime-Image für NVIDIA DGX Spark | Das eigene Image von vLLM (`vllm/vllm-openai`, sein CUDA-13-Build für arm64), mit CUDA und verwandten Paketen von NVIDIA, dazu Ray und zusätzliche Python-Pakete | vLLM und Ray stehen unter Apache-2.0. Die Software von NVIDIA darin (CUDA-Bibliotheken, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. |
-| Runtime-Image für x86_64-Maschinen | Ein schlankes Python-Basis-Image, Betriebssystempakete, Ray und vLLM aus PyPI und die Python- und CUDA-Pakete, die diese nachziehen | Jede Komponente behält ihre eigene Lizenz. Die Software von NVIDIA darin (CUDA, cuDNN und verwandte Pakete, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image; die SBOM ist das Verzeichnis |
+| Runtime-Image für x86_64-Maschinen | Ein schlankes Python-Basis-Image, Betriebssystempakete, Ray und vLLM aus PyPI und die Python- und CUDA-Pakete, die diese nachziehen | Jede Komponente behält ihre eigene Lizenz. Die Software von NVIDIA darin (CUDA, cuDNN und verwandte Pakete, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. |
 | Modell-TLS-Proxy | nginx | Die Lizenz von nginx |
 | Die Modelle | Was Sie von Hugging Face bereitstellen oder importieren | Die eigene Lizenz jedes Modells, die der Administrator bei zugangsbeschränkten Modellen auf Hugging Face akzeptiert |
 

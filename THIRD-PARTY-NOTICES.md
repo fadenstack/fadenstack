@@ -101,7 +101,8 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
   libraries and developer tools, which PyTorch and Triton bring. So the `-cpu` and `-gpu` images are not Apache-2.0
   as a whole. From 0.7.3 on, the French and the Spanish package files are attached to each release on GitHub. We also
   provide them on request, as above. The detection models of the `-cpu` and `-gpu` images (GLiNER and GLiNER2,
-  Apache-2.0) are not in the images: `faden deploy` downloads them from Hugging Face.
+  Apache-2.0, built on DeBERTa V3 models under the MIT licence) are not in the images: `faden deploy` downloads
+  them from Hugging Face.
 - **The standalone `faden` and `faden-agent` binaries** bundle their Python dependencies, the Python they were
   built with, PyInstaller's bootloader and native libraries: OpenSSL, libffi, xz, zlib, bzip2, libmpdec, expat,
   libuuid and others, depending on the platform (the Windows binary also the Microsoft C runtime). Each release

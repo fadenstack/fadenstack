@@ -31,8 +31,10 @@ NOTICE = """[bold yellow]Fadenstack {version} is a Preview release.[/bold yellow
     supports marking AI-generated content; it does not by itself make your use of Fadenstack compliant,
     and its marks do not yet hold on every path (Help > Administer > Content marking).
   - Do not rely on it as the only control for legally significant decisions.
-  - The provenance module is free proprietary software under its own licence; the rest of Fadenstack is
-    Apache-2.0.
+  - The provenance module is free proprietary software under the Licence agreement for the Fadenstack
+    modules, version 1.0: https://fadenstack.com/legal/modules/ (binding German text:
+    https://fadenstack.com/de/legal/modules/). If you go on, you accept it for your organisation.
+    Fadenstack's other own code is under Apache-2.0.
 
   Details: {help_page}, and {downloads}
 """

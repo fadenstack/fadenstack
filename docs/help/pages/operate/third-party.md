@@ -39,7 +39,8 @@ Inside Fadenstack's own images:
 
 `faden deploy` downloads the detection model of the `-cpu` and `-gpu` images from Hugging Face: GLiNER
 (`patronus-studio/gliner_small-v2.5-edge`) or GLiNER2 (`fastino/gliner2-privacy-filter-PII-multi`). It downloads a
-fixed revision and checks it against its checksum. Both models are under the Apache License 2.0.
+fixed revision and checks it against its checksum. Both models are under the Apache License 2.0. Both are built on
+DeBERTa V3 models from Microsoft, which are under the MIT licence.
 
 The `faden` tool carries the deployment files; pip installs its Python dependencies, which keep their own
 licences. The standalone `faden` and `faden-agent` binaries bundle their Python dependencies, the Python
@@ -52,7 +53,7 @@ and keep their own terms.
 | Artifact | Built on | Terms |
 |---|---|---|
 | Runtime image for NVIDIA DGX Spark | vLLM's own image (`vllm/vllm-openai`, its CUDA 13 build for arm64), with NVIDIA's CUDA and related packages, plus Ray and added Python packages | vLLM and Ray are Apache-2.0. NVIDIA's software in it (CUDA libraries, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image. |
-| Runtime image for x86_64 machines | A slim Python base image, operating-system packages, Ray and vLLM from PyPI, and the Python and CUDA packages they pull in | Each component keeps its own licence. NVIDIA's software in it (CUDA, cuDNN and related packages, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image; its SBOM is the inventory |
+| Runtime image for x86_64 machines | A slim Python base image, operating-system packages, Ray and vLLM from PyPI, and the Python and CUDA packages they pull in | Each component keeps its own licence. NVIDIA's software in it (CUDA, cuDNN and related packages, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image. |
 | Model-TLS proxy | nginx | nginx's licence |
 | The models | Whatever you deploy from Hugging Face or import | Each model's own licence, which the administrator accepts on Hugging Face for gated models |
 

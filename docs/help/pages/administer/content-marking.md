@@ -72,7 +72,9 @@ Every picture that an image model returns through Fadenstack is marked before it
 
 **The receipt.** Every complete answer gets a signed receipt: a record that a model of this installation
 produced a text with this hash. The marking engine never stores the text, only a keyed hash of it. Checking a
-text later finds its receipt, even when line breaks and spacing were changed.
+text later finds its receipt, even when line breaks and spacing were changed. Right after an answer, a check may
+not find its receipt yet. If a check finds nothing, repeat it after a few minutes: in our test, every receipt was
+found one to twelve minutes after its answer.
 
 **The fingerprint.** An answer of 25 words or more also leaves a fingerprint with its receipt: keyed hashes of
 some of its five-word phrases, never the text. It finds an edited copy of the answer: words taken out, sentences
@@ -100,6 +102,15 @@ These answers carry no text watermark, and their receipt records which of these 
 
 While a running model changes over, the receipt can name the wrong case
 (see [The runtime decides](#the-runtime-decides)).
+
+**A low temperature weakens the watermark.** At a low temperature the model almost always takes its most likely word,
+so there is little room for a pattern. We tested one model (Qwen3-14B) with five answers at each setting, of about
+500 to 2,200 tokens. At the model's own setting of 0.6, the watermark was found in all five. At 0.15 and at 0.01 it
+was found in none. We did not test the values in between, and other models can differ. A low temperature can come
+from the request, from the route's settings or from the model's own defaults. Mistral-Small-3.2-24B-Instruct-2506,
+for example, has 0.15 as its default (as of December 2026). The receipt still says `applied: model`, because the
+runtime did apply the watermark. It does not say whether the watermark can be found. **Check content** found all of
+these answers by their receipt.
 
 !!! note "The same question, a new answer"
     With the text watermark, the model's choice of words is keyed, so exactly the same request would get exactly

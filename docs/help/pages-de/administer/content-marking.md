@@ -80,7 +80,9 @@ Jedes Bild, das ein Bildmodell über Fadenstack zurückgibt, wird gekennzeichnet
 **Der Beleg.** Jede vollständige Antwort bekommt einen signierten Beleg: einen Nachweis, dass ein Modell dieser
 Installation einen Text mit diesem Hash erzeugt hat. Der Kennzeichnungsdienst speichert den Text nie, nur einen mit einem
 Schlüssel gebildeten Hash davon. Eine spätere Prüfung findet den Beleg eines Textes auch dann, wenn Zeilenumbrüche und Abstände geändert
-wurden.
+wurden. Direkt nach einer Antwort findet eine Prüfung den Beleg unter Umständen noch nicht. Wiederholen Sie eine
+Prüfung ohne Ergebnis nach einigen Minuten: In unserem Test wurde jeder Beleg ein bis zwölf Minuten nach seiner
+Antwort gefunden.
 
 **Der Fingerabdruck.** Eine Antwort ab 25 Wörtern hinterlässt mit ihrem Beleg auch einen Fingerabdruck: mit einem
 Schlüssel gebildete Hashes einiger ihrer Fünf-Wort-Formulierungen, nie den Text. Er findet eine bearbeitete Kopie
@@ -114,6 +116,16 @@ Diese Antworten tragen kein Text-Wasserzeichen, und ihr Beleg hält fest, was da
 
 Während ein laufendes Modell umgestellt wird, kann der Beleg den falschen Fall nennen
 (siehe [Die Runtime entscheidet](#the-runtime-decides)).
+
+**Eine niedrige Temperatur schwächt das Wasserzeichen.** Bei niedriger Temperatur nimmt das Modell fast immer das
+wahrscheinlichste Wort, und für ein Muster bleibt wenig Raum. Wir haben ein Modell (Qwen3-14B) mit je fünf Antworten
+von etwa 500 bis 2.200 Tokens pro Einstellung getestet. Bei der eigenen Voreinstellung des Modells, 0,6, fand sich
+das Wasserzeichen in allen fünf. Bei 0,15 und bei 0,01 fand es sich in keiner. Die Werte dazwischen haben wir nicht
+getestet, und andere Modelle können sich anders verhalten. Eine niedrige Temperatur kann aus der Anfrage kommen, aus
+den Einstellungen der Route oder aus den Voreinstellungen des Modells. Mistral-Small-3.2-24B-Instruct-2506 hat zum
+Beispiel die Voreinstellung 0,15 (Stand: Dezember 2026). Im Beleg steht trotzdem `applied: model`, denn die Runtime
+hat das Wasserzeichen angewendet. Ob es sich finden lässt, sagt der Beleg nicht. **Inhalte prüfen** hat alle diese
+Antworten über ihren Beleg gefunden.
 
 !!! note "Dieselbe Frage, eine neue Antwort"
     Mit dem Text-Wasserzeichen ist die Wortwahl des Modells an den Schlüssel gebunden, sodass genau dieselbe
