@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
@@ -50,14 +51,18 @@ def _gate(report: Path, vex_dir: Path) -> int:
     return int(blocked)
 
 
+def _package_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def _check_sbom(sbom: Path, lock: Path) -> int:
-    components = {(item["name"], item["version"]) for item in _read_json(sbom)["components"]}
+    components = {(_package_name(item["name"]), item["version"]) for item in _read_json(sbom)["components"]}
     required = {
         tuple(line.strip().split()[0].split("==", 1))
         for line in lock.read_text(encoding="utf-8").splitlines()
         if "==" in line and not line.lstrip().startswith("#")
     }
-    missing = required - components
+    missing = {(name, version) for name, version in required if (_package_name(name), version) not in components}
     for name, version in sorted(missing):
         print(f"Missing: {name}=={version}")
     return int(bool(missing))

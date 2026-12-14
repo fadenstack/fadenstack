@@ -131,3 +131,17 @@ def test_check_sbom_lists_missing_lock_package(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert result.stdout.splitlines() == ["Missing: other==2.0"]
+
+
+def test_check_sbom_compares_names_per_pep_503(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text("Example._-Package==1.2\n", encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "example-package", "version": "1.2", "purl": "pkg:pypi/example-package@1.2"}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 0, result.stdout
