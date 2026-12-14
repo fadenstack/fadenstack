@@ -1,6 +1,9 @@
 """Reconcile through the managers held by registered drivers."""
 
+import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +15,8 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 from faden_backend.services.inference.registry import registry
+from faden_backend.services.llm import monitoring
+from faden_backend.services.llm.monitoring import MonitoringProvisioner
 from tests.golden.conftest import SealingFakeNodeControl
 from tests.golden.test_ray_golden import DGX_SPARK_PLATFORM, _healthy_cluster_probe
 
@@ -72,3 +77,49 @@ async def test_ray_environment_manager_writes_member_status_from_its_probe(
     assert member.member_status == "alive"
     assert member.joined_at is not None
     assert before <= member.joined_at <= datetime.now(UTC)
+
+
+@pytest.fixture
+async def targets_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[Path]:
+    targets = tmp_path / "targets.json"
+    targets.write_text("[]", encoding="utf-8")
+    provisioner = MonitoringProvisioner(
+        targets_file=str(targets),
+        dashboard_dir=str(tmp_path),
+        template_path=str(
+            Path(__file__).resolve().parents[2] / "shared/grafana/dashboards/templates/vllm-runtime.json"
+        ),
+    )
+    monkeypatch.setattr(monitoring, "get_monitoring_provisioner", lambda: provisioner)
+    monkeypatch.setattr(provisioner, "_prom_reload", lambda: True)
+    try:
+        yield targets
+    finally:
+        await provisioner.close()
+
+
+async def test_ray_environment_manager_registers_targets_from_its_probe(
+    dbsession: AsyncSession,
+    ray_head: tuple[InferenceEnvironment, InferenceEnvironmentNode],
+    ray_node_control: SealingFakeNodeControl,
+    targets_file: Path,
+) -> None:
+    environment, _ = ray_head
+    manager = registry.get("ray")().environment_manager
+
+    await manager.reconcile_environment(dbsession, environment, node_control=ray_node_control)
+
+    assert json.loads(targets_file.read_text(encoding="utf-8")) == [
+        {
+            "targets": ["10.0.0.1:40535"],
+            "labels": {
+                "job": "ray",
+                "environment_id": str(environment.id),
+                "environment_name": "rec-ray-env",
+                "runtime_name": "rec-ray-env",
+                "node_host": "10.0.0.1",
+            },
+        },
+    ]

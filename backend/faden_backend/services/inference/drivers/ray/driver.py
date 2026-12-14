@@ -87,7 +87,7 @@ class RayDriver(InferenceDriver):
     label: str = "Ray"
 
     def __init__(self) -> None:
-        self.environment_manager = RayReconcileEnvironmentManager()
+        self.environment_manager = RayReconcileEnvironmentManager(self)
         self.deployment_manager = RayDeploymentManager()
 
     async def probe(

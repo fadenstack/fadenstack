@@ -61,16 +61,16 @@
       "file": "faden_backend/services/inference/reconciliation.py",
       "kind": "driver-import",
       "reason": "Imports NodeCommandGateway and standalone metrics directly in reconciliation.",
-      "removed_by": "step 3 (lines 359, 532); step 11 (line 160)",
-      "where": "lines 160, 359, 532"
+      "removed_by": "step 3 (lines 354, 465); step 11 (line 160)",
+      "where": "lines 160, 354, 465"
     },
     {
-      "count": 3,
+      "count": 2,
       "file": "faden_backend/services/inference/reconciliation.py",
       "kind": "key-compare",
-      "reason": "Dispatches driver post-reconcile steps by comparing driver.key to 'ray' and 'vllm-metal'.",
+      "reason": "Dispatches standalone post-reconcile steps by comparing driver.key to 'vllm-metal'.",
       "removed_by": "step 3",
-      "where": "lines 353, 358, 531"
+      "where": "lines 353, 464"
     },
     {
       "count": 1,

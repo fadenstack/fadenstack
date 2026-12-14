@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,13 +15,18 @@ from faden_backend.services.inference.drivers.ray.admission import RayEnvironmen
 from faden_backend.services.inference.drivers.ray.schemas import RayClusterStatus
 
 if TYPE_CHECKING:
+    from faden_backend.services.inference.drivers.ray.driver import RayDriver
     from faden_backend.services.nodes.service import NodeControlService
 
 log = logging.getLogger(__name__)
 
 
 class RayReconcileEnvironmentManager(RayEnvironmentManager):
-    """Update member status after the Ray lifecycle pass."""
+    """Update members and monitoring after the Ray lifecycle pass."""
+
+    def __init__(self, driver: RayDriver) -> None:
+        super().__init__()
+        self._driver = driver
 
     async def reconcile_environment(
         self,
@@ -32,6 +37,7 @@ class RayReconcileEnvironmentManager(RayEnvironmentManager):
     ) -> None:
         await super().reconcile_environment(session, environment, node_control=node_control)
         await sync_member_status(session, environment)
+        await sync_prometheus_targets(session, environment, self._driver)
 
 
 async def sync_member_status(
@@ -125,4 +131,66 @@ async def sync_member_status(
     except Exception:  # noqa: BLE001 - a display field never fails a reconcile
         log.exception(
             "Could not record member status for environment %s", environment.id
+        )
+
+
+async def sync_prometheus_targets(
+    session: AsyncSession, environment: InferenceEnvironment, driver: Any = None
+) -> None:
+    """Register the environment's Ray metrics endpoints for file_sd discovery.
+
+    Best-effort: a monitoring problem must never fail a reconcile, because the
+    cluster is fine either way and a failed reconcile would stop real work.
+    """
+    try:
+        from faden_backend.services.llm.monitoring import (  # noqa: PLC0415
+            get_monitoring_provisioner,
+        )
+
+        # The shared accessor, not a fresh instance: it returns None when
+        # monitoring is disabled, and it owns the debounced reload state.
+        provisioner = get_monitoring_provisioner()
+        if provisioner is None:
+            return
+
+        # Stopped, failed, or on its way down: nothing is serving metrics, and
+        # the ports it had will not be reused. Keeping them left Prometheus
+        # dialling dead addresses for as long as the file lived.
+        if environment.desired_state != "running" or str(environment.status) in (
+            "stopped",
+            "failed",
+        ):
+            await provisioner.remove_ray_targets(environment.id)
+            return
+
+        stored = (environment.observed_status_json or {}).get("cluster") or {}
+        raw_targets = ((stored.get("metrics") or {}).get("targets")) or []
+        if not raw_targets:
+            return
+
+        # The environment's own driver (resolved from its control plane by
+        # the caller), not a hardcoded one.
+        if driver is None or not hasattr(driver, "_scrape_targets"):
+            return
+
+        # Reuse the driver's translation: Ray advertises fabric addresses, and
+        # a scrape target has to be one Prometheus can actually dial.
+        resolved = await driver._scrape_targets(
+            session, stored.get("metrics"), environment
+        )
+        await provisioner.sync_ray_targets(
+            environment_id=environment.id,
+            environment_name=environment.name,
+            targets=[{"address": t.address, "port": t.port} for t in resolved],
+        )
+        # A cluster with scrape targets and no dashboard is a cluster whose
+        # metrics exist and cannot be looked at.  Rendered here, from the
+        # same name the targets are labelled with, so the two cannot drift.
+        await provisioner.provision_environment(
+            environment_id=environment.id,
+            environment_name=environment.name,
+        )
+    except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
+        log.exception(
+            "Could not register Prometheus targets for environment %s", environment.id
         )

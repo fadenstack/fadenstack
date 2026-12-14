@@ -350,12 +350,7 @@ async def reconcile_environment(
         # The cluster went down, or came back: its models have to find out.
         await _requeue_deployments(context, environment)
 
-    if getattr(driver, "key", None) == "ray":
-        # Hand this cluster's metrics endpoints to Prometheus.  The reconcile just
-        # refreshed them, and they are per node -- a cluster that gained a machine
-        # gains a scrape target here rather than whenever someone notices.
-        await _sync_prometheus_targets(context, environment, driver)
-    elif getattr(driver, "key", None) == "vllm-metal":
+    if getattr(driver, "key", None) == "vllm-metal":
         from faden_backend.services.inference.drivers.vllm_metal.metrics import (  # noqa: PLC0415
             sync_native_targets,
         )
@@ -413,68 +408,6 @@ async def _requeue_deployments(
         _queue_for_reconcile(deployment)
     if deployments:
         wake_reconciler_after_commit(context.session)
-
-
-async def _sync_prometheus_targets(
-    context: ReconciliationContext, environment: InferenceEnvironment, driver: Any = None
-) -> None:
-    """Register the environment's Ray metrics endpoints for file_sd discovery.
-
-    Best-effort: a monitoring problem must never fail a reconcile, because the
-    cluster is fine either way and a failed reconcile would stop real work.
-    """
-    try:
-        from faden_backend.services.llm.monitoring import (  # noqa: PLC0415
-            get_monitoring_provisioner,
-        )
-
-        # The shared accessor, not a fresh instance: it returns None when
-        # monitoring is disabled, and it owns the debounced reload state.
-        provisioner = get_monitoring_provisioner()
-        if provisioner is None:
-            return
-
-        # Stopped, failed, or on its way down: nothing is serving metrics, and
-        # the ports it had will not be reused. Keeping them left Prometheus
-        # dialling dead addresses for as long as the file lived.
-        if environment.desired_state != "running" or str(environment.status) in (
-            "stopped",
-            "failed",
-        ):
-            await provisioner.remove_ray_targets(environment.id)
-            return
-
-        stored = (environment.observed_status_json or {}).get("cluster") or {}
-        raw_targets = ((stored.get("metrics") or {}).get("targets")) or []
-        if not raw_targets:
-            return
-
-        # The environment's own driver (resolved from its control plane by
-        # the caller), not a hardcoded one.
-        if driver is None or not hasattr(driver, "_scrape_targets"):
-            return
-
-        # Reuse the driver's translation: Ray advertises fabric addresses, and
-        # a scrape target has to be one Prometheus can actually dial.
-        resolved = await driver._scrape_targets(
-            context.session, stored.get("metrics"), environment
-        )
-        await provisioner.sync_ray_targets(
-            environment_id=environment.id,
-            environment_name=environment.name,
-            targets=[{"address": t.address, "port": t.port} for t in resolved],
-        )
-        # A cluster with scrape targets and no dashboard is a cluster whose
-        # metrics exist and cannot be looked at.  Rendered here, from the
-        # same name the targets are labelled with, so the two cannot drift.
-        await provisioner.provision_environment(
-            environment_id=environment.id,
-            environment_name=environment.name,
-        )
-    except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
-        log.exception(
-            "Could not register Prometheus targets for environment %s", environment.id
-        )
 
 
 async def reconcile_deployment(

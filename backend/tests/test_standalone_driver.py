@@ -490,7 +490,7 @@ async def test_reconcile_runs_the_ray_only_steps_for_ray_and_only_for_ray(
     async def member_status(session: Any, env: Any) -> None:
         calls.append(("member", env.id))
 
-    async def prometheus(ctx: Any, env: Any, driver: Any = None) -> None:
+    async def prometheus(session: Any, env: Any, driver: Any = None) -> None:
         calls.append(("prometheus", getattr(driver, "key", None)))
 
     async def ray_pass(self: Any, session: Any, environment: Any, **_: Any) -> None:
@@ -498,7 +498,7 @@ async def test_reconcile_runs_the_ray_only_steps_for_ray_and_only_for_ray(
 
     monkeypatch.setattr(RayEnvironmentManager, "reconcile_environment", ray_pass)
     monkeypatch.setattr(post_reconcile, "sync_member_status", member_status)
-    monkeypatch.setattr(reconciliation, "_sync_prometheus_targets", prometheus)
+    monkeypatch.setattr(post_reconcile, "sync_prometheus_targets", prometheus)
 
     ray_env = await _environment(dbsession, driver="ray")
     await reconciliation.reconcile_environment(_Ctx(dbsession), ray_env)
