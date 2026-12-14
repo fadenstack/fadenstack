@@ -230,7 +230,7 @@ def pull(image: RuntimeImage) -> int:
 
 
 def fetch(image: str, *, architectures: set[str]) -> Report:
-    """Put every runtime image *image* pins, for the chosen architectures, on this server."""
+    """Put every runtime image *image* pins, for the chosen targets, on this server."""
     report = Report(backend_image=image)
     try:
         images = pinned(image)
@@ -242,8 +242,14 @@ def fetch(image: str, *, architectures: set[str]) -> Report:
         return report
 
     for runtime in images:
-        if runtime.arch and runtime.arch not in architectures:
-            report.outcomes.append(Outcome(runtime, "skipped", f"{runtime.arch} not chosen"))
+        if runtime.target and runtime.target not in architectures:
+            detail = f"{runtime.target} not chosen"
+            if runtime.os == "darwin":
+                detail = (
+                    f"{runtime.target} is fetched only when chosen: add it to --runtime-images "
+                    f"(for example all,{runtime.target})"
+                )
+            report.outcomes.append(Outcome(runtime, "skipped", detail))
             continue
         # Identity is the content, as the backend checks it: the layer list.
         have = local_layers(runtime.ref)

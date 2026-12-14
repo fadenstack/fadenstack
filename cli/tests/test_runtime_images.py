@@ -285,3 +285,60 @@ def test_shipped_runtime_manifests_classify_by_target(
     assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == {
         mac_manifest,
     }
+
+
+MAC = "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1"
+MAC_LAYERS = ["sha256:" + "4" * 64, "sha256:" + "5" * 64]
+MANIFESTS_WITH_MAC = {
+    **MANIFESTS,
+    "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json": {
+        "flavor": "darwin-arm64",
+        "release_tag": MAC,
+        "target_hardware": {"architecture": "arm64", "min_os": "macOS 26"},
+        "native": {"rootfs_digest": rt.rootfs_digest(MAC_LAYERS)},
+    },
+}
+MAC_SKIP_DETAIL = (
+    "darwin-arm64 is fetched only when chosen: add it to --runtime-images (for example all,darwin-arm64)"
+)
+
+
+def test_all_pulls_linux_images_and_skips_mac(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        manifests=MANIFESTS_WITH_MAC,
+        registry={GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: MAC_LAYERS},
+    ))
+
+    report = rt.fetch("backend:x", architectures=rt.parse_selection("all"))
+
+    assert report.ok
+    by_ref = {outcome.image.ref: outcome for outcome in report.outcomes}
+    assert {ref: outcome.status for ref, outcome in by_ref.items()} == {GB10: "pulled", X86: "pulled", MAC: "skipped"}
+    assert by_ref[MAC].detail == MAC_SKIP_DETAIL
+    assert fake.pulls() == [
+        ["docker", "pull", "--platform", "linux/arm64", GB10],
+        ["docker", "pull", "--platform", "linux/amd64", X86],
+    ]
+
+
+def test_mac_only_pulls_the_linux_arm64_carrier(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        manifests=MANIFESTS_WITH_MAC,
+        registry={GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: MAC_LAYERS},
+    ))
+
+    report = rt.fetch("backend:x", architectures={"darwin-arm64"})
+
+    assert report.ok
+    assert {outcome.image.ref: outcome.status for outcome in report.outcomes} == {
+        GB10: "skipped", X86: "skipped", MAC: "pulled",
+    }
+    assert fake.pulls() == [["docker", "pull", "--platform", "linux/arm64", MAC]]
+
+
+def test_mac_only_skips_both_model_tls_images(docker: FakeDocker) -> None:
+    assert rt.fetch_model_tls({"darwin-arm64"}) == [
+        ("faden/model-tls-nginx:1.31.6-alpine-x86_64", "x86_64", "skipped"),
+        ("faden/model-tls-nginx:1.31.6-alpine-aarch64", "aarch64", "skipped"),
+    ]
+    assert docker.calls == []
