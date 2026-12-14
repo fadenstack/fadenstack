@@ -154,6 +154,9 @@ class NativePaths:
     def ipc_path_length(self, deployment_id: str) -> int:
         return len(str(self.tmp(deployment_id))) + 1 + 36
 
+    def watermark_key(self, deployment_id: str) -> Path:
+        return self.tmp(deployment_id) / "wm" / "key"
+
     def bundle_dir(self, bundle_id: str) -> Path:
         return self.runtimes / bundle_id
 

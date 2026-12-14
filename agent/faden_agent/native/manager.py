@@ -43,6 +43,7 @@ from faden_agent.native.common import (
     read_json_nofollow,
     write_json_durable,
 )
+from faden_agent.native.keyfile import write_key
 
 log = logging.getLogger(__name__)
 
@@ -330,6 +331,7 @@ class NativeRuntimeManager:
         # Model lock first, then the manager lock: a long sync of this model must never hold the manager
         # lock, or a stop (of any deployment) would wait for the whole copy.
         async with _lock_for_model_dir(model_dir), self._lock:
+            key_path = self.paths.watermark_key(spec.deployment_id)
             runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
             stamp = staging.read_stamp(runtime) if runtime is not None else None
             if spec.watermark_config is not None and stamp is not None and not workers.supports_watermark(stamp.get("engines")):
@@ -339,7 +341,9 @@ class NativeRuntimeManager:
                 same = (
                     current.get("generation") == spec.generation
                     and runtime is not None
-                    and current.get("cmd_sha256") == procs.cmd_hash(workers.argv(spec, runtime / "runtime" / "venv"))
+                    and current.get("cmd_sha256") == procs.cmd_hash(
+                        workers.argv(spec, runtime / "runtime" / "venv", key_path)
+                    )
                     and current.get("env_sha256") == _env_hash(spec.env)
                 )
                 if same:
@@ -369,7 +373,7 @@ class NativeRuntimeManager:
                     f"the state directory is too long: the worker's IPC socket path would be "
                     f"{self.paths.ipc_path_length(spec.deployment_id)} characters (limit {IPC_PATH_MAX}); "
                     f"use a shorter state directory than {self.paths.root}", code="state_dir_too_long")
-            argv = workers.argv(spec, venv)
+            argv = workers.argv(spec, venv, key_path)
             if self._sandbox:
                 argv = sandboxing.wrap(argv, sandboxing.profile(
                     denied=self._sandbox_deny,
@@ -384,6 +388,8 @@ class NativeRuntimeManager:
             size = workers.snapshot_bytes(spec.snapshot)
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
+                if spec.watermark_config is not None:
+                    write_key(key_path, spec.watermark_config["key"])
                 os.write(fd, f"faden: starting {spec.deployment_id} generation {spec.generation}: "
                              f"{' '.join(workers.vllm_args(spec, venv))}"
                              f"{' (sandboxed)' if self._sandbox else ''}\n".encode())

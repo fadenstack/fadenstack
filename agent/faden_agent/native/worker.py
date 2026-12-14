@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -257,7 +258,7 @@ def _start_timeout(value: Any) -> int | None:
     return int(min(max(seconds, lo), hi))
 
 
-def vllm_args(spec: WorkerSpec, venv: Path) -> list[str]:
+def vllm_args(spec: WorkerSpec, venv: Path, key_path: Path | None = None) -> list[str]:
     args = [
         str(venv / "bin" / "vllm"), "serve", str(spec.snapshot),
         "--host", "127.0.0.1",
@@ -267,11 +268,15 @@ def vllm_args(spec: WorkerSpec, venv: Path) -> list[str]:
     ]
     if spec.max_model_len:
         args += ["--max-model-len", str(spec.max_model_len)]
+    if spec.watermark_config is not None and key_path is not None:
+        config = {name: value for name, value in spec.watermark_config.items() if name not in ("key", "key_version")}
+        config["key_file"] = str(key_path)
+        args += ["--watermark-config", json.dumps(config, sort_keys=True, separators=(",", ":"))]
     return args + spec.extra_args
 
 
-def argv(spec: WorkerSpec, venv: Path) -> list[str]:
-    return ["/bin/sh", "-c", SHIM, "faden-vllm", *vllm_args(spec, venv)]
+def argv(spec: WorkerSpec, venv: Path, key_path: Path) -> list[str]:
+    return ["/bin/sh", "-c", SHIM, "faden-vllm", *vllm_args(spec, venv, key_path)]
 
 
 def environment(spec: WorkerSpec, paths: NativePaths, venv: Path) -> dict[str, str]:

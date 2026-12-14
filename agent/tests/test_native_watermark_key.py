@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -53,6 +55,19 @@ class Runtime:
             },
             **overrides,
         }
+
+    async def status(self) -> dict:
+        return await self.manager.native_worker_status({"deployment_id": self.deployment_id})
+
+    async def ready(self) -> dict:
+        async with asyncio.timeout(30):
+            while (status := await self.status())["state"] == "starting":
+                await asyncio.sleep(0.02)
+        assert status["state"] == "ready", status
+        return status
+
+    async def stop(self) -> dict:
+        return await self.manager.stop_native_worker({"deployment_id": self.deployment_id, "grace_s": 0.5})
 
 
 @pytest_asyncio.fixture
@@ -132,3 +147,82 @@ async def test_bad_watermark_field_is_refused_without_its_value(runtime, monkeyp
 async def test_backend_extra_args_cannot_supply_a_watermark(runtime) -> None:
     with pytest.raises(NativeError, match=r"^extra_args: '--watermark-config' is not allowed"):
         await runtime.manager.start_native_worker(runtime.payload(extra_args=["--watermark-config", "{}"]))
+
+
+async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime, caplog) -> None:
+    payload = runtime.payload()
+    payload["watermark_config"].update(deduplicate_contexts="single_turn", deduplicate_contexts_max_history=None)
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    report = runtime.paths.home / f"wm-{runtime.port}.json"
+    assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
+    key_path = runtime.paths.watermark_key(runtime.deployment_id)
+    assert key_path == runtime.key_path
+    info = key_path.lstat()
+    assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+    assert info.st_uid == os.getuid()
+    assert stat.S_IMODE(key_path.parent.stat().st_mode) == 0o700
+    assert key_path.read_text() == "4242\n"
+    record_path = runtime.paths.worker_record(runtime.deployment_id)
+    args = json.loads(record_path.read_text())["argv"]
+    assert args[args.index("--watermark-config") + 1] == (
+        '{"algorithm":"gumbel","context_width":4,"deduplicate_contexts":"single_turn",'
+        '"deduplicate_contexts_max_history":null,"enforce":true,"key_file":'
+        + json.dumps(str(key_path)) + "}"
+    )
+    await runtime.stop()
+
+    payload["watermark_config"]["key"] = 7391846205518374629
+    started = await runtime.manager.start_native_worker(payload)
+    status = await runtime.ready()
+    assert json.loads(report.read_text()) == {"key_source": "file", "key": 7391846205518374629}
+    record_text = record_path.read_text()
+    env_text = (runtime.paths.home / f"env-{runtime.port}.json").read_text()
+    logs = await runtime.manager.native_worker_logs({"deployment_id": runtime.deployment_id})
+    for output in (record_text, json.loads(record_text)["argv"], env_text, logs, started, status, caplog.text):
+        assert "7391846205518374629" not in str(output)
+
+
+async def test_key_is_created_private_and_synced_without_following_symlink(runtime, tmp_path, monkeypatch) -> None:
+    target = tmp_path / "keep"
+    target.write_text("keep")
+    runtime.key_path.parent.mkdir(parents=True)
+    runtime.key_path.symlink_to(target)
+    opened_modes = []
+    synced_modes = []
+    real_open = os.open
+    real_fsync = os.fsync
+
+    def key_stat(fd):
+        info = os.fstat(fd)
+        try:
+            path_info = runtime.key_path.lstat()
+        except FileNotFoundError:
+            return None
+        if os.path.samestat(info, path_info):
+            return info
+        return None
+
+    def observed_open(path, flags, mode=0o777, *, dir_fd=None):
+        fd = real_open(path, flags, mode, dir_fd=dir_fd)
+        if (info := key_stat(fd)) is not None:
+            opened_modes.append(stat.S_IMODE(info.st_mode))
+        return fd
+
+    def observed_fsync(fd):
+        if (info := key_stat(fd)) is not None:
+            synced_modes.append(stat.S_IMODE(info.st_mode))
+        return real_fsync(fd)
+
+    monkeypatch.setattr(os, "open", observed_open)
+    monkeypatch.setattr(os, "fsync", observed_fsync)
+    mask = os.umask(0)
+    try:
+        await runtime.manager.start_native_worker(runtime.payload())
+    finally:
+        os.umask(mask)
+    await runtime.ready()
+    assert opened_modes == [0o600]
+    assert synced_modes == [0o600]
+    assert target.read_text() == "keep"
+    assert stat.S_ISREG(runtime.key_path.lstat().st_mode)
