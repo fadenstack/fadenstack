@@ -148,6 +148,15 @@ Grammatik. Ein sehr großes Schema macht diesen Schritt langsam. Eine Anfrage, d
 liegen, wird mit einem Fehler (400) abgelehnt, bevor ein Modell gefragt wird. Der Fehler nennt das Feld. Erhöhen
 Sie das Budget mit `FADEN_GATEWAY_SCHEMA_MAX_COST` (Standard `1000000`).
 
+Das Budget gilt für Modelle auf Ihren eigenen Maschinen. Sein Fehler ist `schema_too_large`. Eine Anfrage kann es
+erreichen, wenn sie mit `tool_choice` auf `required` viele Tools auf einmal erzwingt: in unseren Tests ab etwa 35
+Tools mit verschachtelten Parametern oder ab etwa 100 Tools mit je einem Parameter.
+
+Bei Modellen auf Ihren eigenen Maschinen darf `logit_bias` höchstens 1.024 Token nennen. Außerdem begrenzt der
+Server, was die Felder einer Chat-Anfrage außerhalb des Chattextes enthalten dürfen. Überschreitet ein Feld eine
+Grenze, antwortet der Server mit dem Fehler 400 (`field_not_accepted`), nennt das Feld und sagt, was zu kürzen ist.
+Die Anfragen unserer Apps und SDKs bleiben in unseren Tests unter diesen Grenzen.
+
 ## Zugangsbeschränkte Modelle und das Hugging-Face-Token {#gated-models-and-the-hugging-face-token}
 
 Öffentliche Modelle brauchen kein Token. Zugangsbeschränkte Modelle (darunter Llama, Gemma und einige

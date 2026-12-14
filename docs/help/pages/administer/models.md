@@ -140,6 +140,15 @@ from the schema of a `response_format`, or of a tool that a request forces with 
 makes that step slow. A request whose schemas go over the budget is refused with an error (400) before a model is
 asked. The error names the field. Raise the budget with `FADEN_GATEWAY_SCHEMA_MAX_COST` (default `1000000`).
 
+The budget applies to models on your own machines. Its error is `schema_too_large`. A request can reach it when it
+forces many tools at once with `tool_choice` set to `required`: in our tests from about 35 tools with nested
+parameters, or from about 100 tools with one parameter each.
+
+For models on your own machines, `logit_bias` may name at most 1,024 tokens. The server also limits what the fields
+of a chat request may hold outside the text of the chat. If a field goes over a limit, the server answers with error
+400 (`field_not_accepted`), names the field and says what to shorten. The requests of our apps and SDKs stay below
+these limits in our tests.
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from
