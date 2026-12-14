@@ -37,6 +37,14 @@ def test_command_digest_uses_the_key_version_and_omits_plain_and_sealed_keys():
         assert payload_hash({"workers": [{"engine": start_payload(**key)}]}) == "369e3125c1c2073f"
 
 
+def test_command_digest_keeps_key_fields_outside_watermark_config():
+    assert payload_hash({
+        "deployment_id": DEPLOYMENT_ID,
+        "generation": 3,
+        "env": {"key": "example", "key_sealed": "example"},
+    }) == "369f08d947e1954f"
+
+
 @pytest.mark.anyio
 async def test_native_start_stores_only_the_sealed_key_and_uses_the_version_digest(dbsession: AsyncSession):
     node = InfraNode(agent_id="test-watermark-node", host="192.0.2.1", status="healthy")
