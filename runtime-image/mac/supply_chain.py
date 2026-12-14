@@ -77,6 +77,7 @@ def _check_sbom(sbom: Path, lock: Path) -> int:
 
 
 def _run_tool(name: str, executable: str, pin: str, arguments: list[str], output: Path) -> int:
+    output.unlink(missing_ok=True)
     if not pin:
         print(f"{name.upper()}_VERSION is empty", file=sys.stderr)
         return 1
@@ -89,7 +90,11 @@ def _run_tool(name: str, executable: str, pin: str, arguments: list[str], output
         return 1
     result = subprocess.run([executable, *arguments], stdout=subprocess.PIPE, check=False)
     if result.returncode == 0:
-        output.write_bytes(result.stdout)
+        try:
+            output.write_bytes(result.stdout)
+        except OSError:
+            output.unlink(missing_ok=True)
+            raise
     return result.returncode
 
 

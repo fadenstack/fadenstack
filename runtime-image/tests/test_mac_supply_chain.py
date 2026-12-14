@@ -24,6 +24,26 @@ def _run(*args: object) -> subprocess.CompletedProcess:
     )
 
 
+def _run_with_pin(tool: str, *args: object) -> subprocess.CompletedProcess:
+    run_with_pin = """
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("supply_chain", sys.argv.pop(1))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+setattr(module, sys.argv.pop(1), "1.2.3")
+raise SystemExit(module.main())
+"""
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-c", run_with_pin, str(MAC / "supply_chain.py"),
+         f"{tool.upper()}_VERSION", *map(str, args)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 def _write_json(path: Path, data: dict) -> Path:
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
@@ -187,7 +207,7 @@ def test_release_tool_refuses_empty_pin(tmp_path: Path, command: str, tool: str)
     executable = tmp_path / tool
     executable.write_text('#!/bin/sh\n: > "$0.called"\n', encoding="utf-8")
     executable.chmod(0o755)
-    output = tmp_path / "result.json"
+    output = _write_json(tmp_path / "result.json", {})
 
     result = _run(command, tmp_path / "input", output, f"--{tool}", executable)
 
@@ -197,13 +217,23 @@ def test_release_tool_refuses_empty_pin(tmp_path: Path, command: str, tool: str)
     assert not output.exists()
 
 
+def test_scan_removes_previous_output_when_tool_is_missing(tmp_path: Path) -> None:
+    output = _write_json(tmp_path / "report.json", {"matches": []})
+    executable = tmp_path / "missing-grype"
+
+    result = _run_with_pin("grype", "scan", tmp_path / "sbom.json", output, "--grype", executable)
+
+    assert result.returncode != 0
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("scan", "grype")])
 @pytest.mark.parametrize("version", ["1.2.3", "2.0.0"])
 def test_release_tool_checks_version_before_collecting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, tool: str, version: str,
 ) -> None:
     source = tmp_path / "input path"
-    output = tmp_path / "result.json"
+    output = _write_json(tmp_path / "result.json", {})
     if command == "sbom":
         source.mkdir()
         expected_args = f"scan dir:{source} -o cyclonedx-json@1.6"
@@ -227,26 +257,10 @@ def test_release_tool_checks_version_before_collecting(
     )
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
-    run_with_pin = """
-import importlib.util
-import sys
-
-spec = importlib.util.spec_from_file_location("supply_chain", sys.argv.pop(1))
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-setattr(module, sys.argv.pop(1), "1.2.3")
-raise SystemExit(module.main())
-"""
     args = [command, str(source), str(output)]
     if version != "1.2.3":
         args += [f"--{tool}", str(executable)]
-    result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", run_with_pin, str(MAC / "supply_chain.py"),
-         f"{tool.upper()}_VERSION", *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    result = _run_with_pin(tool, *args)
 
     if version == "1.2.3":
         assert result.returncode == 0, result.stderr
