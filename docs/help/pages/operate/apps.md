@@ -21,6 +21,8 @@ Each app reports its name and version to the server when it starts, with a short
 
 ## The Apps section on Updates
 
+![The Apps section on Updates: Fadenstack for Office 0.3.10 is a security update, and the versions in use here, 0.3.9 and 0.3.0, are marked outdated](../images/operate/updates-apps-section.png)
+
 In the console, open **Updates** and look at **Apps**. For each app it shows:
 
 - the newest release;
@@ -32,6 +34,8 @@ In the console, open **Updates** and look at **Apps**. For each app it shows:
 - the [connection files](#connection-files).
 
 ## Notices
+
+![An item in Needs attention: Fadenstack for Office 0.3.10 fixes security problems, and people here run 0.3.9 and 0.3.0](../images/operate/attention-app-security.png)
 
 The app list adds items to **Needs attention** on the dashboard. Each can be muted like the others, and muting one release does not mute the next.
 
@@ -50,6 +54,8 @@ The app list adds items to **Needs attention** on the dashboard. Each can be mut
 When the server can send e-mail, the administrators get one message for each app release that fixes security problems of a version in use. Never for news.
 
 ## Offer an app to people
+
+![The Fadenstack for Office card with Offer to people switched on](../images/operate/updates-apps-offer.png)
 
 Switch **Offer to people** on for an app (stored in the setting `updates.apps_offered`). Everyone who is signed in then sees it on their **Apps** page: the download, the newest version, the end of support, and how to connect it to this server, with the server's address. See [Apps](../use/apps.md). Nothing else from the app list reaches people who are not administrators.
 

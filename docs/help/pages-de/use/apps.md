@@ -8,6 +8,8 @@ Fadenstack hat eigene Apps für andere Orte, an denen Sie arbeiten: den Desktop-
 
 ## Was sie zeigt {#what-it-shows}
 
+![Die Seite Apps bietet Fadenstack für Office 0.3.10 an, mit dem Download und der Adresse des Servers zum Verbinden](../images/use/use-apps.png)
+
 Für jede App:
 
 - den Download;
