@@ -1,6 +1,8 @@
+import traceback
 import uuid
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.node_control import InfraNode, InfraNodeCommand, NodeCommandType
@@ -8,6 +10,7 @@ from faden_backend.services.inference.drivers.vllm_metal.commands import NativeC
 from faden_backend.services.nodes import payload_secrets
 
 DEPLOYMENT_ID = "00000000-0000-0000-0000-000000000001"
+WATERMARK_KEY = 7_123_456_789_012_345_678
 
 
 def start_payload(**watermark_fields):
@@ -60,3 +63,32 @@ async def test_native_start_stores_only_the_sealed_key_and_uses_the_version_dige
     assert machine == start_payload(key=4242)
     assert type(machine["watermark_config"]["key"]) is int
     assert payload_secrets.for_people(stored) == start_payload(key_sealed="sealed")
+
+
+@pytest.mark.anyio
+async def test_native_start_missing_node_error_omits_the_key(dbsession: AsyncSession):
+    with pytest.raises(ValueError, match="Node not found") as error:
+        await NativeCommands(dbsession, {}, owner=DEPLOYMENT_ID).step(
+            "start", node_id=uuid.uuid4(), command_type=NodeCommandType.START_NATIVE_WORKER.value,
+            payload=start_payload(key=WATERMARK_KEY), timeout_sec=60, wait_sec=0,
+        )
+
+    formatted = "".join(traceback.format_exception(error.value))
+    assert str(WATERMARK_KEY) not in formatted
+
+
+@pytest.mark.anyio
+async def test_native_start_database_error_contains_only_the_sealed_setting(dbsession: AsyncSession):
+    node = InfraNode(agent_id="test-watermark-db-error", host="192.0.2.1", status="healthy")
+    dbsession.add(node)
+    await dbsession.flush()
+    with pytest.raises(DBAPIError, match="value too long") as error:
+        async with dbsession.begin_nested():
+            await NativeCommands(dbsession, {}, owner="x" * 400).step(
+                "start", node_id=node.id, command_type=NodeCommandType.START_NATIVE_WORKER.value,
+                payload=start_payload(key=WATERMARK_KEY), timeout_sec=60, wait_sec=0,
+            )
+
+    formatted = "".join(traceback.format_exception(error.value))
+    assert str(WATERMARK_KEY) not in formatted
+    assert "key_sealed" in formatted

@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Any
 
@@ -18,6 +19,7 @@ from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandStatus, NodeCommandType
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.nodes import payload_secrets
+from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.settings import settings
 from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_native_bundles import MAC
@@ -177,6 +179,42 @@ async def test_mac_keeps_a_confirmed_record_when_the_status_question_is_unanswer
     assert deployment.observed_status_json["native"]["worker"] is None
     [endpoint] = await EndpointDAO(dbsession).list_for_deployment(deployment.id)
     assert endpoint.published_json["watermark"] == PUBLISHED_RECORD
+
+
+@REQUIRES_CAPABILITY
+async def test_mac_keeps_the_key_in_the_sealed_start_on_success_and_failure(
+    dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    key_digits = "7123456789012345678"
+    monkeypatch.setattr(settings, "provenance_watermark_keys", f"2:{key_digits}")
+    caplog.set_level(logging.DEBUG)
+    driver = VllmMetalDeploymentManager()
+    dao = EndpointDAO(dbsession)
+    success = agent_for(dbsession, echo=2)
+    failure = agent_for(dbsession, results={START: {"ok": False, "error": "no memory"}})
+
+    for agent in (success, failure):
+        await driver.reconcile_deployment(dbsession, deployment, node_control=agent)
+        [start] = agent.by_type(START)
+        assert start.payload_json["watermark_config"]["key_sealed"]
+        if agent is success:
+            assert await published_watermark(dbsession, deployment) == PUBLISHED_RECORD
+            assert deployment.observed_status_json["native"]["watermark"] == {"generation": 1, "key_version": 2}
+        else:
+            assert deployment.phase == DeploymentPhase.DEGRADED.value
+            assert "no memory" in deployment.phase_message
+
+        [endpoint] = await dao.list_for_deployment(deployment.id)
+        assert key_digits not in str(deployment.observed_status_json)
+        assert key_digits not in deployment.phase_message
+        assert key_digits not in str(endpoint.published_json)
+        for command in agent.issued:
+            assert key_digits not in str(command.payload_json)
+            assert key_digits not in command.idempotency_key
+            assert key_digits not in str(NodeControlService.serialize_command(command))
+        assert key_digits not in caplog.text
+        deployment.generation += 1
 
 
 @REQUIRES_CAPABILITY
