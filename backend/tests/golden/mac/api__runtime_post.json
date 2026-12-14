@@ -1,6 +1,26 @@
 {
   "body": {
-    "detail": "No machine of this cluster can run faden-native-vllm-metal-darwin-arm64-vllm0.34.0: it is built for other hardware."
+    "applied": true,
+    "restarting": false,
+    "runs": [
+      "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+    ],
+    "runtimes": [
+      {
+        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.34.0",
+        "certification_status": "uncertified",
+        "channel": "stable",
+        "default": true,
+        "image": "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1",
+        "runtime_version": "",
+        "vllm_version": "0.34.0"
+      }
+    ],
+    "settings_applying": false,
+    "settings_pending": false,
+    "settings_reasons": [],
+    "update": null,
+    "withdrawn": []
   },
-  "status": 409
+  "status": 200
 }
