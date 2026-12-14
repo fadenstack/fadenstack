@@ -116,3 +116,18 @@ def test_vex_matches_related_ids_and_aliases(
 
     assert result.returncode == exit_code
     assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx Critical example 1.2 {coverage}"]
+
+
+def test_check_sbom_lists_missing_lock_package(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text("example==1.2\nother==2.0\n", encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "example", "version": "1.2", "purl": PURL}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Missing: other==2.0"]

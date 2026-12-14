@@ -50,13 +50,31 @@ def _gate(report: Path, vex_dir: Path) -> int:
     return int(blocked)
 
 
+def _check_sbom(sbom: Path, lock: Path) -> int:
+    components = {(item["name"], item["version"]) for item in _read_json(sbom)["components"]}
+    required = {
+        tuple(line.strip().split()[0].split("==", 1))
+        for line in lock.read_text(encoding="utf-8").splitlines()
+        if "==" in line and not line.lstrip().startswith("#")
+    }
+    missing = required - components
+    for name, version in sorted(missing):
+        print(f"Missing: {name}=={version}")
+    return int(bool(missing))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     gate = commands.add_parser("gate", help="check the Grype findings against OpenVEX")
     gate.add_argument("report", type=Path)
     gate.add_argument("vex_dir", type=Path)
+    check_sbom = commands.add_parser("check-sbom", help="check the SBOM against the runtime lock")
+    check_sbom.add_argument("sbom", type=Path)
+    check_sbom.add_argument("lock", type=Path)
     args = parser.parse_args()
+    if args.command == "check-sbom":
+        return _check_sbom(args.sbom, args.lock)
     return _gate(args.report, args.vex_dir)
 
 
