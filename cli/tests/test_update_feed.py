@@ -49,12 +49,42 @@ def test_the_github_release_text_has_the_summary_highlights_and_notes_page() -> 
         today=TODAY,
     )
     assert update_feed.notes(feed, "0.4.2") == (
-        "Fixes.\n\n**What's new**\n\n- One line.\n- Another.\n\n"
+        "Fixes.\n\n**New**\n\n- One line.\n- Another.\n\n"
         "Release notes: https://fadenstack.com/releases/#v0.4.2\n"
     )
-    assert "What's new" not in update_feed.notes(feed, "0.4.1")
+    assert update_feed.notes(feed, "0.4.1") == "Fixes.\n\nRelease notes: https://fadenstack.com/releases/#v0.4.1\n"
     with pytest.raises(update_feed.BuildError, match=r"no entry for 0.4.9"):
         update_feed.notes(feed, "0.4.9")
+
+
+def test_the_github_release_text_puts_security_fixes_first_and_sorts_the_highlights() -> None:
+    highlights = [
+        "Known limit: a limit.",
+        "A new thing.",
+        "Fixed: a fixed thing.",
+        "Fixed in the text, not at its start: still new.",
+    ]
+    fixes = [
+        {"id": "", "severity": "", "summary": "A flaw, now fixed (0.7.0 to 0.7.2)."},
+        {"id": "FS-2026-3", "summary": "Details: https://fadenstack.com/security/notices/fs-2026-3/"},
+    ]
+    feed = update_feed.build(
+        {"releases": [entry("0.7.3", highlights=highlights, fixes=fixes)]},
+        version="0.7.3",
+        agent=None,
+        today=TODAY,
+    )
+    assert update_feed.notes(feed, "0.7.3") == (
+        "Fixes.\n\n"
+        "**Security fixes**\n\n- A flaw, now fixed (0.7.0 to 0.7.2).\n"
+        "- `FS-2026-3` Details: https://fadenstack.com/security/notices/fs-2026-3/\n\n"
+        "**New**\n\n- A new thing.\n- Fixed in the text, not at its start: still new.\n\n"
+        "**Fixed**\n\n- A fixed thing.\n\n"
+        "**Known limitations**\n\n- A limit.\n\n"
+        "Release notes: https://fadenstack.com/releases/#v0.7.3\n"
+    )
+    # The feed and the releases page keep the highlights as they are, in one list.
+    assert feed["releases"][0]["highlights"] == highlights
 
 
 def test_a_tag_without_an_entry_is_refused() -> None:

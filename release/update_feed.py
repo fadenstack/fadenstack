@@ -155,15 +155,36 @@ def build(source: dict, *, version: str | None, agent: str | None, today: date) 
     return feed
 
 
+#: A highlight that starts with one of these goes under its section in the GitHub release's text.
+_SECTIONS = {"Fixed: ": "Fixed", "Known limit: ": "Known limitations"}
+
+
 def notes(feed: dict, version: str) -> str:
-    """The top of the GitHub release's text for *version*: its summary and highlights, as the feed has them."""
+    """The top of the GitHub release's text for *version*, from its entry in the feed.
+
+    The summary, then the sections Security fixes (the entry's fixes), New, Fixed and Known limitations,
+    in this order (AGENTS.md). A highlight that starts with "Fixed: " or "Known limit: " goes under Fixed
+    or Known limitations, without those words; the others go under New. The feed keeps the highlights as
+    one list.
+    """
     wanted = release_feed.parse_version(version)
     entry = next((r for r in feed["releases"] if release_feed.parse_version(r["version"]) == wanted), None)
     if entry is None:
         raise BuildError(f"release/releases.yaml has no entry for {version}")
+    sections: dict[str, list[str]] = {"Security fixes": [], "New": [], "Fixed": [], "Known limitations": []}
+    for fix in entry["fixes"]:
+        sections["Security fixes"].append(f"`{fix['id']}` {fix['summary']}" if fix["id"] else fix["summary"])
+    for line in entry["highlights"]:
+        start = next((s for s in _SECTIONS if line.startswith(s)), None)
+        if start is None:
+            sections["New"].append(line)
+        else:
+            text = line.removeprefix(start)
+            sections[_SECTIONS[start]].append(text[:1].upper() + text[1:])
     lines = [entry["summary"], ""]
-    if entry["highlights"]:
-        lines += ["**What's new**", ""] + [f"- {h}" for h in entry["highlights"]] + [""]
+    for title, items in sections.items():
+        if items:
+            lines += [f"**{title}**", ""] + [f"- {item}" for item in items] + [""]
     lines.append(f"Release notes: {entry['notes_url']}")
     return "\n".join(lines) + "\n"
 
@@ -426,7 +447,10 @@ def main(argv: list[str] | None = None) -> int:
     p_verify.add_argument("folder", type=Path)
     p_keygen = sub.add_parser("keygen", help="a new key pair (private.key, public.txt)")
     p_keygen.add_argument("folder", type=Path)
-    p_notes = sub.add_parser("notes", help="the release's summary and highlights, as Markdown for its GitHub release")
+    p_notes = sub.add_parser(
+        "notes",
+        help="the release's summary, security fixes and highlights, as Markdown for its GitHub release",
+    )
     p_notes.add_argument("--version", required=True)
     p_notes.add_argument("--out", type=Path, required=True)
     p_notes.add_argument("--source", type=Path, default=RELEASES)
