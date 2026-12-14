@@ -248,6 +248,21 @@ async def test_mac_publishes_record_only_for_the_matching_start_echo(
 
 
 @REQUIRES_CAPABILITY
+async def test_mac_publishes_the_repository_id_for_a_model_with_a_display_name(
+    dbsession: AsyncSession, deployment: InferenceDeployment,
+) -> None:
+    model = await dbsession.get(LLMModel, deployment.model_id)
+    assert model is not None
+    model.display_name = "Example chat model"
+
+    await VllmMetalDeploymentManager().reconcile_deployment(dbsession, deployment, node_control=agent_for(dbsession, echo=2))
+
+    record = await published_watermark(dbsession, deployment)
+    assert record is not None
+    assert record["tokenizer"] == TOKENIZER
+
+
+@REQUIRES_CAPABILITY
 async def test_mac_keeps_the_start_key_version_until_the_next_generation(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
