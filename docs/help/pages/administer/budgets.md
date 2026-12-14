@@ -110,6 +110,11 @@ Budgets follow the team tree (see [Teams in a tree](users.md#teams-in-a-tree)):
 | **Soft** | Nothing is refused. The alerts go out, and the bar stays red. | Watching costs without stopping anyone. |
 | **Shadow** | Nothing is refused. The list counts how many requests a hard budget would have refused. | Trying out an amount before you switch the budget to **Hard**. |
 
+A hard budget can be exceeded while the server cannot check it. When the server cannot reach its counters (Redis),
+it lets requests through. When it cannot look up a person's team, the budgets of that team and of the teams above it
+do not apply to the request. Its use may then count toward no team. If you use an outside provider, set a spending
+limit there too.
+
 ### What people see when a budget refuses
 
 In the chat, people see **Budget used up** with a message in their language that names the kind of budget, for

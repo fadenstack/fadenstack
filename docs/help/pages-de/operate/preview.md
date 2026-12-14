@@ -1,7 +1,7 @@
 # Preview-Releases
 
-Fadenstack 0.5.0 ist ein **Preview**-Release. Es hat eine normale Versionsnummer und ist trotzdem eine Preview:
-Das sagen die Versionshinweise, die Download-Seite, `faden deploy`, `faden upgrade` und **Über** in der Konsole.
+Dieses Release von Fadenstack ist ein **Preview**-Release. Es hat eine normale Versionsnummer und ist trotzdem eine
+Preview: Das sagen die Download-Seite, `faden deploy`, `faden upgrade` und **Über** in der Konsole.
 
 ## Was Preview bedeutet
 

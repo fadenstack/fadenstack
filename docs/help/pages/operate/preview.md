@@ -1,7 +1,7 @@
 # Preview releases
 
-Fadenstack 0.5.0 is a **Preview** release. It has a normal version number, and it is a Preview all the same:
-the release notes, the downloads page, `faden deploy`, `faden upgrade` and the console's **About** say so.
+This release of Fadenstack is a **Preview** release. It has a normal version number, and it is a Preview all the
+same: the downloads page, `faden deploy`, `faden upgrade` and the console's **About** say so.
 
 ## What Preview means
 
