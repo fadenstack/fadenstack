@@ -64,8 +64,8 @@ from faden_cli.core.pii_runtime import options as pii_options
     default=None,
     metavar="ARCHS",
     help=(
-        "Runtime images to fetch for machines: all, none, or architectures such as "
-        "x86_64,aarch64. Default: what deploy chose (all)."
+        "Runtime images to fetch for machines. Choose all (Linux images), none, or comma-separated targets "
+        "such as x86_64,aarch64. Include darwin-arm64 for a Mac cluster. The saved choice is used by default."
     ),
 )
 @click.option(

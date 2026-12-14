@@ -181,6 +181,9 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
 | `--no-backup` | Die Sicherung überspringen. Nur, wenn Sie eine aktuelle haben |
 | `--runtime-images ARCHS` | Welche Runtime-Images geholt werden: `all`, `none`, `x86_64`, `aarch64`. Bleibt gespeichert |
 
+Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z. B. mit
+`--runtime-images all,darwin-arm64`, denn `all` wählt nur die Linux-Images aus.
+
 !!! note "Der Chat prüft seit Release 0.4.2 die Rollen"
     Bisher konnte jedes aktive Konto chatten. Jetzt chattet, wer `default_user` hat oder eine Rolle mit den
     Berechtigungen `chat.*`. Nach dem Upgrade chattet ein Konto, dem Sie nur andere Rollen gegeben haben, etwa

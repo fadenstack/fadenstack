@@ -416,3 +416,15 @@ def test_runtime_layer_list_takes_precedence_over_a_native_digest(
 
     assert [outcome.status for outcome in report.outcomes] == ["present"]
     assert fake.pulls() == []
+
+
+def test_runtime_images_help_shows_how_to_select_mac_alongside_linux() -> None:
+    result = CliRunner().invoke(cmd.runtime_images_cmd, ["--help"])
+
+    assert result.exit_code == 0
+    assert "all (Linux images)" in result.output
+    assert "Include darwin-arm64 for a Mac cluster." in result.output
+    assert any(
+        line.strip().startswith("faden runtime-images --arch all,darwin-arm64 ")
+        for line in result.output.splitlines()
+    )

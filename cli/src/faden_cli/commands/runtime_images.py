@@ -155,17 +155,21 @@ def _check(cfg: FadenConfig) -> bool:
     "--arch",
     "arch",
     default=None,
-    help="Which to fetch: all, none, or architectures such as x86_64,aarch64 (remembered for upgrades).",
+    help=(
+        "Choose all (Linux images), none, or comma-separated targets such as x86_64,aarch64. "
+        "Include darwin-arm64 for a Mac cluster. The choice is remembered for upgrades."
+    ),
 )
 @click.option("--check", is_flag=True, default=False, help="Only show what this server holds; fetch nothing.")
 def runtime_images_cmd(*, arch: str | None, check: bool) -> None:
-    r"""Fetch the runtime images machines download from this server.
+    """Fetch the runtime images machines download from this server.
 
     \b
     Examples:
-        faden runtime-images                 # fetch what this release pins
-        faden runtime-images --arch x86_64   # only for x86_64 machines, from now on
-        faden runtime-images --check         # what is here, what is missing
+        faden runtime-images                          # fetch the saved selection
+        faden runtime-images --arch x86_64            # only for x86_64 machines, from now on
+        faden runtime-images --arch all,darwin-arm64  # Linux and Mac runtime images
+        faden runtime-images --check                  # what is here, what is missing
     """
     cfg = load_config()
     if not cfg.install_dir:

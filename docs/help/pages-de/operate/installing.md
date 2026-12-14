@@ -87,6 +87,8 @@ faden deploy --runtime-images x86_64
 `--runtime-images` legt fest, welche Runtime-Images der Server für die Maschinen vorhält: `all` (Standard),
 `none` oder `x86_64`, `aarch64` (NVIDIA DGX Spark), durch Kommas getrennt. Die Auswahl bleibt für Upgrades
 gespeichert.
+Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z. B. mit
+`--runtime-images all,darwin-arm64`, denn `all` wählt nur die Linux-Images aus.
 
 ### Die Runtime-Images {#the-runtime-images}
 

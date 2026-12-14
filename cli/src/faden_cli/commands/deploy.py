@@ -403,8 +403,9 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     default=None,
     metavar="ARCHS",
     help=(
-        "Runtime images to fetch for the machines that will run models: all (default), none, "
-        "or architectures such as x86_64,aarch64. Remembered for upgrades."
+        "Runtime images to fetch for the machines that will run models. Choose all (Linux images, the default), "
+        "none, or comma-separated targets such as x86_64,aarch64. Include darwin-arm64 for a Mac cluster. "
+        "The choice is remembered for upgrades."
     ),
 )
 @click.option(
