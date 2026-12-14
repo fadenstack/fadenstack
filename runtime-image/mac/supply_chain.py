@@ -11,6 +11,8 @@ from pathlib import Path
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
 SYFT_VERSION = ""
 GRYPE_VERSION = ""
+LOCK_PIN = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)==([A-Za-z0-9][A-Za-z0-9.!+_-]*)")
+LOCK_HASH = re.compile(r"--hash=[A-Za-z0-9_]+:[A-Fa-f0-9]+")
 
 
 def _read_json(path: Path) -> dict:
@@ -65,11 +67,22 @@ def _check_sbom(sbom: Path, lock: Path) -> int:
         print("Expected CycloneDX 1.6")
         return 1
     components = {(_package_name(item["name"]), item["version"]) for item in document.get("components", [])}
-    required = {
-        tuple(line.strip().split()[0].split("==", 1))
-        for line in lock.read_text(encoding="utf-8").splitlines()
-        if "==" in line and not line.lstrip().startswith("#")
-    }
+    required = set()
+    for line_number, raw_line in enumerate(lock.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = line.removesuffix(" \\").rstrip()
+        if LOCK_HASH.fullmatch(line):
+            continue
+        pin = LOCK_PIN.fullmatch(line)
+        if pin is None:
+            print(f"{lock.name}:{line_number}: expected a name==version pin or a hash")
+            return 1
+        required.add(pin.groups())
+    if not required:
+        print(f"{lock.name}:1: expected at least one name==version pin")
+        return 1
     missing = {(name, version) for name, version in required if (_package_name(name), version) not in components}
     for name, version in sorted(missing):
         print(f"Missing: {name}=={version}")

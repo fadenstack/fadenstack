@@ -186,6 +186,57 @@ def test_check_sbom_compares_names_per_pep_503(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout
 
 
+@pytest.mark.parametrize(
+    ("lock_text", "line_number"),
+    [
+        pytest.param("# Lock\nname>=2\n", 2, id="range"),
+        pytest.param("# Lock\nname @ https://example.com/name.whl\n", 2, id="direct-url"),
+        pytest.param("# Lock\n-r file\n", 2, id="include"),
+        pytest.param('# Lock\nname==2 ; python_version<"3"\n', 2, id="marker"),
+        pytest.param("# Lock\nname[x]==2\n", 2, id="extras"),
+        pytest.param("name==2\n-r file\n", 2, id="invalid-line-after-pin"),
+        pytest.param("", 1, id="empty"),
+        pytest.param("# Lock\n", 1, id="comment-only"),
+    ],
+)
+def test_check_sbom_rejects_invalid_locks(
+    tmp_path: Path, lock_text: str, line_number: int,
+) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text(lock_text, encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "name", "version": "2", "purl": "pkg:pypi/name@2"}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 1
+    assert f"requirements-lock.txt:{line_number}:" in result.stdout
+
+
+def test_check_sbom_accepts_hash_continued_pins(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text(
+        "# Package pins with hashes\n"
+        "\n"
+        "example==1.2 \\\n"
+        "    --hash=sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e \\\n"
+        "    --hash=sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae\n",
+        encoding="utf-8",
+    )
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "example", "version": "1.2", "purl": PURL}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 0, result.stdout
+
+
 @pytest.mark.parametrize(("format_name", "version"), [("SPDX", "1.6"), ("CycloneDX", "1.5")])
 def test_check_sbom_requires_cyclonedx_1_6(tmp_path: Path, format_name: str, version: str) -> None:
     lock = tmp_path / "requirements-lock.txt"
