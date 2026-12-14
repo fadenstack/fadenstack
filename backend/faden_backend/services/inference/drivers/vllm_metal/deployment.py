@@ -34,12 +34,14 @@ from faden_backend.db.models.inference import (
 from faden_backend.db.models.llm import LLMModel
 from faden_backend.db.models.node_control import NodeCommandType
 from faden_backend.services import machine_tls
-from faden_backend.services.inference.bundles import default_bundle_registry
+from faden_backend.services.inference.bundles import RuntimeBundleManifest, default_bundle_registry
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.driver_key import catalogue_driver
 from faden_backend.services.inference.drivers.vllm_metal import metal_policy
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, memory_budget, node_refusal
 from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
+from faden_backend.services.llm.kinds import CHAT, deployment_kind
+from faden_backend.services.provenance import watermark
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +83,29 @@ def _save_native(deployment: InferenceDeployment, native: dict[str, Any]) -> Non
     observed = dict(deployment.observed_status_json or {})
     observed["native"] = native
     deployment.observed_status_json = observed
+
+
+def _runtime_has_watermark(bundle: RuntimeBundleManifest) -> bool:
+    capabilities = getattr(bundle, "runtime_capabilities", None)
+    return getattr(capabilities, "text_watermark", None) is True
+
+
+def _start_watermark(
+    bundle: RuntimeBundleManifest, spec: dict[str, Any], engine: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Fields for the start command and the separate record eligible for publication."""
+    if not _runtime_has_watermark(bundle) or deployment_kind(spec) != CHAT:
+        return {}, None
+    keys = watermark.installed_keys()
+    if keys is None:
+        return {}, None
+    key = keys.pick(None)
+    if key is None:
+        return {}, None
+    setting, record = watermark.split(engine, key)
+    if setting is None or record is None:
+        return {}, None
+    return watermark.payload_field(setting, key), record
 
 
 class VllmMetalDeploymentManager:
@@ -290,6 +315,8 @@ class VllmMetalDeploymentManager:
 
         if self._held_back(deployment, native):
             return
+        watermark_field, watermark_record = _start_watermark(bundle, spec, engine)
+        start_payload.update(watermark_field)
         start = await commands.step(
             "start", node_id=node.id, command_type=NodeCommandType.START_NATIVE_WORKER.value,
             payload=start_payload, timeout_sec=START_TIMEOUT_SEC,
@@ -346,7 +373,11 @@ class VllmMetalDeploymentManager:
 
         native.pop("restarts", None)  # it serves: the count starts over
         base = f"https://{node.host}:{public_port}"
-        await self._publish(session, deployment, base, spec, served_name)
+        echo = (start.result or {}).get("watermark_key_version")
+        published_watermark = None
+        if watermark_record is not None and type(echo) is int and echo == watermark_record["key_version"]:
+            published_watermark = {**watermark_record, "tokenizer": model.hf_repo_id}
+        await self._publish(session, deployment, base, spec, served_name, watermark_record=published_watermark)
         self._observe(
             deployment, DeploymentPhase.RUNNING, f"Serving on {base}/v1",
             observed={"reason": "ready", "base_url": f"{base}/v1"}, ready=1, total=1,
@@ -500,6 +531,7 @@ class VllmMetalDeploymentManager:
 
     async def _publish(
         self, session: Any, deployment: InferenceDeployment, base: str, spec: dict[str, Any], served_name: str,
+        *, watermark_record: dict[str, Any] | None,
     ) -> None:
         path = str((spec.get("service") or {}).get("path") or "/v1")
         dao = EndpointDAO(session)
@@ -520,7 +552,7 @@ class VllmMetalDeploymentManager:
                 "base_url": f"{base}{path}",
                 "machine_tls": True,
                 "model_tls_pending": False,
-                "watermark": None,
+                "watermark": watermark_record,
             },
         )
 

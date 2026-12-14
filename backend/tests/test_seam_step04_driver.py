@@ -16,6 +16,7 @@ from faden_backend.db.models.inference import (
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
+from faden_backend.services.nodes import payload_secrets
 from faden_backend.settings import settings
 from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_native_bundles import MAC
@@ -25,6 +26,9 @@ pytestmark = pytest.mark.anyio()
 MAC_034 = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
 TOKENIZER = "Qwen/Qwen3-0.6B"
 START = NodeCommandType.START_NATIVE_WORKER.value
+REQUIRES_CAPABILITY = pytest.mark.xfail(
+    strict=True, reason="step 6: runtime_capabilities.text_watermark, after the 0.7.3 merge",
+)
 
 
 @pytest.fixture
@@ -97,3 +101,33 @@ async def test_mac_034_without_a_declared_capability_keeps_the_golden_start(
     # Same IDs and payload as the recorded G2 start command.
     assert start.idempotency_key == f"standalone:deployment:{deployment.id}:start:584bd527959adcb0"
     assert await published_watermark(dbsession, deployment) is None
+
+
+@REQUIRES_CAPABILITY
+@pytest.mark.parametrize(("echo", "expected"), [
+    (2, {"algorithm": "gumbel", "context_width": 4, "key_version": 2, "tokenizer": TOKENIZER}),
+    (None, None),
+    (3, None),
+])
+async def test_mac_publishes_record_only_for_the_matching_start_echo(
+    dbsession: AsyncSession, deployment: InferenceDeployment, echo: int | None, expected: dict[str, Any] | None,
+) -> None:
+    agent = agent_for(dbsession, echo)
+
+    await VllmMetalDeploymentManager().reconcile_deployment(dbsession, deployment, node_control=agent)
+
+    [start] = agent.by_type(START)
+    config = start.payload_json["watermark_config"]
+    assert "key" not in config
+    assert config["key_sealed"]
+    opened = payload_secrets.for_machine(start.payload_json)
+    assert opened is not None
+    assert opened["watermark_config"] == {
+        "algorithm": "gumbel", "context_width": 4, "enforce": True, "key": 4242, "key_version": 2,
+    }
+    assert await published_watermark(dbsession, deployment) == expected
+
+    native = deployment.observed_status_json["native"]
+    assert native["worker"] == {
+        "state": "ready", "port": 28100, **({"watermark_key_version": echo} if echo is not None else {}),
+    }
