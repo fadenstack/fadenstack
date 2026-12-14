@@ -44,9 +44,22 @@ class StepOutcome:
         return self.state == "failed"
 
 
+def _without_watermark_keys(value: Any, *, watermark_config: bool = False) -> Any:
+    if isinstance(value, dict):
+        return {
+            name: _without_watermark_keys(item, watermark_config=name == "watermark_config")
+            for name, item in value.items()
+            if not watermark_config or name not in ("key", "key_sealed")
+        }
+    if isinstance(value, (list, tuple)):
+        return [_without_watermark_keys(item) for item in value]
+    return value
+
+
 def payload_hash(payload: dict[str, Any]) -> str:
-    """A stable digest of a command payload: the same request is the same command."""
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    """A stable command digest that includes the watermark key version and omits the secret."""
+    digest_payload = _without_watermark_keys(payload)
+    return hashlib.sha256(json.dumps(digest_payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 class NativeCommands:
