@@ -1,4 +1,5 @@
 import logging
+import re
 from importlib import metadata
 from pathlib import Path
 
@@ -20,10 +21,15 @@ from faden_mcp.web.lifespan import lifespan_setup
 APP_ROOT = Path(__file__).parent.parent
 
 
+#: The query of an address in a line of text, such as the server's access line.
+_QUERY = re.compile(r"\?[^\s\"']+")
+
+
 def _request_method_and_url(event: Event, _hint: Hint) -> Event:
     """Keep only the method and the address of the request in what goes to Sentry.
 
-    The query of a call the service makes goes neither into breadcrumbs nor spans.
+    Breadcrumbs and spans keep no query of an address: not of a call the service
+    makes, nor in a log line such as the server's access line.
     """
     request = event.get("request")
     if isinstance(request, dict):
@@ -37,6 +43,8 @@ def _request_method_and_url(event: Event, _hint: Hint) -> Event:
         if isinstance(data, dict):
             for key in ("http.query", "http.fragment", "url.query", "url.fragment"):
                 data.pop(key, None)
+        if isinstance(item, dict) and isinstance(item.get("message"), str):
+            item["message"] = _QUERY.sub("", item["message"])
     return event
 
 

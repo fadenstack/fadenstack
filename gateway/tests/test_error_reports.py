@@ -35,7 +35,8 @@ class _Kept(Transport):
 @pytest.fixture
 def unset_log_levels() -> Iterator[None]:
     """As in a real start: httpx is on and has no level, so it would log each call."""
-    loggers = (logging.getLogger(), logging.getLogger("httpx"))
+    names = (None, "httpx", "uvicorn.access")
+    loggers = tuple(logging.getLogger(name) for name in names)
     kept = [(logger.level, logger.disabled) for logger in loggers]
     for logger in loggers:
         logger.setLevel(logging.NOTSET)
@@ -77,6 +78,10 @@ def test_a_report_holds_no_body_header_query_or_variable(
         @router.post("/report-check/failed", response_class=JSONResponse)
         def failed(payload: dict[str, str]) -> dict[str, bool]:
             held = words["variable"]
+            # The line the server logs for a request names its query.
+            path = f"/report-check/failed?q={words['query']}"
+            access = logging.getLogger("uvicorn.access")
+            access.info('%s - "%s %s HTTP/1.1" %d', "127.0.0.1:1", "POST", path, 500)
             # A call the service makes: its query stays out of the report too.
             outgoing = httpx.MockTransport(lambda _request: httpx.Response(200))
             with httpx.Client(transport=outgoing) as call:
