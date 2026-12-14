@@ -403,3 +403,30 @@ async def test_mac_keeps_its_staged_runtime_after_a_stop_and_start(
     assert status["runs"] == [MAC_RUNTIME]
     assert status["applied"] is True
     assert status["update"] == MAC_NEWER_STABLE
+
+
+async def test_mac_keeps_its_staged_runtime_when_a_new_stable_runtime_fails_to_stage(
+    client: AsyncClient, dbsession: AsyncSession, mac_environment: InferenceEnvironment,
+    catalogue: RuntimeBundleRegistry,
+) -> None:
+    driver = driver_registry.get("vllm-metal")
+    assert driver is not None
+    manager = driver().environment_manager
+    env = mac_environment
+    succeeded = SealingFakeNodeControl(dbsession, result_json=STAGED)
+    await manager.reconcile_environment(dbsession, env, node_control=succeeded)
+    register_newer_stable(catalogue)
+    url = runtime_url(env)
+    switched = await client.post(url, json={"runtime": MAC_NEWER_STABLE})
+    assert switched.status_code == 200, switched.text
+
+    failed = SealingFakeNodeControl(dbsession, status=NodeCommandStatus.FAILED.value)
+    await manager.reconcile_environment(dbsession, env, node_control=failed)
+    [stage] = failed.by_type(STAGE)
+    assert stage.payload_json["bundle_id"] == MAC_NEWER_STABLE
+    assert env.status == EnvironmentStatus.FAILED
+
+    status = await read_runtime(client, url)
+    assert status["runs"] == [MAC_NEWER_STABLE]
+    assert status["applied"] is False
+    assert status["restarting"] is True
