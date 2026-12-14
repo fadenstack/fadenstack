@@ -302,6 +302,7 @@ def environment(spec: WorkerSpec, paths: NativePaths, venv: Path) -> dict[str, s
         MARKER_ENV: marker(spec.deployment_id, spec.generation),
     }
     env.update(spec.env)
+    env["GLOO_SOCKET_IFNAME"] = "lo0"
     return env
 
 

@@ -389,3 +389,20 @@ async def test_reconcile_sweeps_leftover_key_and_preserves_adopted_key(runtime) 
         assert status["pid"] == started["pid"] and status["watermark_key_version"] == 2
     finally:
         await second.close()
+
+
+@pytest.mark.parametrize("watermarked", [False, True])
+async def test_engine_gloo_uses_loopback(runtime, watermarked) -> None:
+    payload = runtime.payload(env={"VLLM_LOGGING_LEVEL": "INFO"})
+    if not watermarked:
+        del payload["watermark_config"]
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    env = json.loads((runtime.paths.home / f"env-{runtime.port}.json").read_text())
+    assert env["GLOO_SOCKET_IFNAME"] == "lo0"
+    assert env["VLLM_LOGGING_LEVEL"] == "INFO"
+
+
+async def test_backend_env_cannot_override_gloo_interface(runtime) -> None:
+    with pytest.raises(NativeError, match=r"^env: 'GLOO_SOCKET_IFNAME' is not allowed"):
+        await runtime.manager.start_native_worker(runtime.payload(env={"GLOO_SOCKET_IFNAME": "en0"}))
