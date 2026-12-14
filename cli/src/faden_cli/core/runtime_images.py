@@ -101,22 +101,26 @@ def normalise_arch(value: str) -> str:
 
 
 def parse_selection(value: str | None) -> set[str]:
-    """``all`` / ``none`` / ``x86_64,aarch64`` -> the architectures to fetch.
+    """``all`` selects Linux targets; ``darwin-arm64`` must be named explicitly.
 
     Raises:
         ValueError: an architecture nobody builds a runtime for.
     """
     text = (value or "all").strip().lower()
-    if text in {"", "all"}:
-        return set(ARCHITECTURES)
+    if not text:
+        text = "all"
     if text == "none":
         return set()
     chosen: set[str] = set()
     for part in text.split(","):
-        arch = normalise_arch(part)
-        if not arch:
-            raise ValueError(f"unknown architecture {part.strip()!r}; use all, none, x86_64 or aarch64")
-        chosen.add(arch)
+        part = part.strip()
+        if part == "all":
+            chosen.update(ARCHITECTURES)
+            continue
+        target = part if part == "darwin-arm64" else normalise_arch(part)
+        if not target:
+            raise ValueError(f"unknown architecture {part!r}; use all, none, x86_64, aarch64 or darwin-arm64")
+        chosen.add(target)
     return chosen
 
 

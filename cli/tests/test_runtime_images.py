@@ -247,3 +247,15 @@ def test_a_model_tls_image_that_is_not_the_pinned_build_is_not_tagged(monkeypatc
     monkeypatch.setattr(rt.shutil, "which", lambda name: "docker")
     assert [o for _t, _a, o in rt.fetch_model_tls({"x86_64"})] == ["mismatch", "skipped"]
     assert not [c for c in fake.calls if c[1] == "tag"]
+
+
+def test_runtime_selection_keeps_mac_opt_in() -> None:
+    assert rt.parse_selection("darwin-arm64") == {"darwin-arm64"}
+    assert rt.parse_selection("all,darwin-arm64") == {"x86_64", "aarch64", "darwin-arm64"}
+    assert rt.parse_selection("darwin-arm64, all") == {"x86_64", "aarch64", "darwin-arm64"}
+    assert rt.parse_selection("arm64") == {"aarch64"}
+    assert rt.parse_selection("all") == {"x86_64", "aarch64"}
+    assert rt.parse_selection(None) == {"x86_64", "aarch64"}
+    with pytest.raises(ValueError) as error:
+        rt.parse_selection("mac")
+    assert str(error.value) == "unknown architecture 'mac'; use all, none, x86_64, aarch64 or darwin-arm64"
