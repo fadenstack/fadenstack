@@ -324,6 +324,12 @@ class VllmMetalDeploymentManager:
             "start", node_id=node.id, command_type=NodeCommandType.START_NATIVE_WORKER.value,
             payload=start_payload, timeout_sec=START_TIMEOUT_SEC,
         )
+        echo = (start.result or {}).get("watermark_key_version")
+        published_watermark = None
+        if start.done and watermark_record is not None and type(echo) is int and echo == watermark_record["key_version"]:
+            published_watermark = {**watermark_record, "tokenizer": model.hf_repo_id}
+        await self._clear_unconfirmed_watermark(session, deployment, published_watermark)
+
         if start.failed:
             await self._engine_down(deployment, native, commands, node, f"did not start: {start.error}")
             return
@@ -342,6 +348,8 @@ class VllmMetalDeploymentManager:
         native["worker"] = status
         if state in ("failed", "stopped"):
             # Gone: started again after a back-off, a few times at most.
+            if published_watermark is not None:
+                await self._clear_unconfirmed_watermark(session, deployment, None)
             await self._engine_down(
                 deployment, native, commands, node, f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
             )
@@ -376,10 +384,6 @@ class VllmMetalDeploymentManager:
 
         native.pop("restarts", None)  # it serves: the count starts over
         base = f"https://{node.host}:{public_port}"
-        echo = (start.result or {}).get("watermark_key_version")
-        published_watermark = None
-        if watermark_record is not None and type(echo) is int and echo == watermark_record["key_version"]:
-            published_watermark = {**watermark_record, "tokenizer": model.hf_repo_id}
         await self._publish(session, deployment, base, spec, served_name, watermark_record=published_watermark)
         self._observe(
             deployment, DeploymentPhase.RUNNING, f"Serving on {base}/v1",
@@ -531,6 +535,19 @@ class VllmMetalDeploymentManager:
         from faden_backend.services.inference.drivers.ray.compiler import _sanitize_model_id  # noqa: PLC0415
 
         return _sanitize_model_id(getattr(model, "display_name", None), getattr(model, "hf_repo_id", None))
+
+    async def _clear_unconfirmed_watermark(
+        self, session: Any, deployment: InferenceDeployment, confirmed: dict[str, Any] | None,
+    ) -> None:
+        dao = EndpointDAO(session)
+        for endpoint in await dao.list_for_deployment(deployment.id):
+            if endpoint.name != "openai":
+                continue
+            published = endpoint.published_json or {}
+            record = published.get("watermark")
+            if record is not None and record != confirmed:
+                await dao.update(endpoint.id, published={**published, "watermark": None})
+            return
 
     async def _publish(
         self, session: Any, deployment: InferenceDeployment, base: str, spec: dict[str, Any], served_name: str,

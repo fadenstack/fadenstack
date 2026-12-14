@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.dao.inference_dao import EndpointDAO
 from faden_backend.db.models.inference import (
     DeploymentPhase,
+    EndpointStatus,
     EnvironmentStatus,
     InferenceControlPlane,
     InferenceDeployment,
@@ -14,7 +15,7 @@ from faden_backend.db.models.inference import (
     InferenceEnvironmentNode,
 )
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
-from faden_backend.db.models.node_control import InfraNode, NodeCommandType
+from faden_backend.db.models.node_control import InfraNode, NodeCommandStatus, NodeCommandType
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.nodes import payload_secrets
 from faden_backend.settings import settings
@@ -26,6 +27,9 @@ pytestmark = pytest.mark.anyio()
 MAC_034 = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
 TOKENIZER = "Qwen/Qwen3-0.6B"
 START = NodeCommandType.START_NATIVE_WORKER.value
+STATUS = NodeCommandType.NATIVE_WORKER_STATUS.value
+ROUTE = NodeCommandType.MODEL_TLS_ROUTE.value
+PUBLISHED_RECORD = {"algorithm": "gumbel", "context_width": 4, "key_version": 2, "tokenizer": TOKENIZER}
 REQUIRES_CAPABILITY = pytest.mark.xfail(
     strict=True, reason="step 6: runtime_capabilities.text_watermark, after the 0.7.3 merge",
 )
@@ -70,12 +74,15 @@ async def deployment(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -
     return deployment
 
 
-def agent_for(dbsession: AsyncSession, echo: int | None = None) -> SealingFakeNodeControl:
+def agent_for(
+    dbsession: AsyncSession, echo: int | None = None, *, results: dict[str, dict[str, Any]] | None = None,
+) -> SealingFakeNodeControl:
     version = {"watermark_key_version": echo} if echo is not None else {}
     return SealingFakeNodeControl(dbsession, results={
         START: {"pid": 1234, "port": 28100, **version},
-        NodeCommandType.NATIVE_WORKER_STATUS.value: {"state": "ready", "port": 28100, **version},
-        NodeCommandType.MODEL_TLS_ROUTE.value: {"protected": True},
+        STATUS: {"state": "ready", "port": 28100, **version},
+        ROUTE: {"protected": True},
+        **(results or {}),
     })
 
 
@@ -103,9 +110,78 @@ async def test_mac_034_without_a_declared_capability_keeps_the_golden_start(
     assert await published_watermark(dbsession, deployment) is None
 
 
+@pytest.mark.parametrize(("results", "phase"), [
+    ({STATUS: {"state": "starting"}}, DeploymentPhase.DEGRADED),
+    ({ROUTE: {"ok": False, "error": "port refused"}}, DeploymentPhase.FAILED),
+])
+async def test_mac_clears_an_old_record_when_a_new_start_does_not_confirm_it(
+    dbsession: AsyncSession, deployment: InferenceDeployment,
+    results: dict[str, dict[str, Any]], phase: DeploymentPhase,
+) -> None:
+    driver = VllmMetalDeploymentManager()
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent_for(dbsession))
+    dao = EndpointDAO(dbsession)
+    [endpoint] = await dao.list_for_deployment(deployment.id)
+    published = dict(endpoint.published_json, watermark=None)
+    await dao.update(endpoint.id, published={**published, "watermark": PUBLISHED_RECORD})
+    address, message = endpoint.address, endpoint.status_message
+
+    deployment.generation += 1
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent_for(dbsession, results=results))
+
+    assert deployment.phase == phase.value
+    await dbsession.refresh(endpoint)
+    assert endpoint.published_json == published
+    assert endpoint.status == EndpointStatus.PUBLISHED.value
+    assert endpoint.address == address
+    assert endpoint.status_message == message
+
+
+@REQUIRES_CAPABILITY
+@pytest.mark.parametrize("keys", ["", "2:4242,3:9999"])
+async def test_mac_clears_a_confirmed_record_while_an_unconfirmed_replacement_loads(
+    dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch, keys: str,
+) -> None:
+    driver = VllmMetalDeploymentManager()
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent_for(dbsession, echo=2))
+    assert await published_watermark(dbsession, deployment) == PUBLISHED_RECORD
+
+    monkeypatch.setattr(settings, "provenance_watermark_keys", keys)
+    deployment.generation += 1
+    replacement = agent_for(dbsession, results={STATUS: {"state": "starting"}})
+    await driver.reconcile_deployment(dbsession, deployment, node_control=replacement)
+
+    [start] = replacement.by_type(START)
+    if keys:
+        assert start.payload_json["watermark_config"]["key_version"] == 3
+    else:
+        assert "watermark_config" not in start.payload_json
+    assert deployment.phase == DeploymentPhase.DEGRADED.value
+    [endpoint] = await EndpointDAO(dbsession).list_for_deployment(deployment.id)
+    assert endpoint.published_json["watermark"] is None
+
+
+@REQUIRES_CAPABILITY
+async def test_mac_keeps_a_confirmed_record_when_the_status_question_is_unanswered(
+    dbsession: AsyncSession, deployment: InferenceDeployment,
+) -> None:
+    driver = VllmMetalDeploymentManager()
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent_for(dbsession, echo=2))
+    assert await published_watermark(dbsession, deployment) == PUBLISHED_RECORD
+
+    silent_agent = SealingFakeNodeControl(dbsession, status=NodeCommandStatus.QUEUED.value)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=silent_agent)
+
+    assert not silent_agent.by_type(START)
+    assert deployment.phase == DeploymentPhase.DEGRADED.value
+    assert deployment.observed_status_json["native"]["worker"] is None
+    [endpoint] = await EndpointDAO(dbsession).list_for_deployment(deployment.id)
+    assert endpoint.published_json["watermark"] == PUBLISHED_RECORD
+
+
 @REQUIRES_CAPABILITY
 @pytest.mark.parametrize(("echo", "expected"), [
-    (2, {"algorithm": "gumbel", "context_width": 4, "key_version": 2, "tokenizer": TOKENIZER}),
+    (2, PUBLISHED_RECORD),
     (None, None),
     (3, None),
 ])
