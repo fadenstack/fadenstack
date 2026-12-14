@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandStatus, NodeCommandType
+from faden_backend.services.inference.drivers.vllm_metal import deployment as metal_deployment
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.nodes import payload_secrets
 from faden_backend.services.nodes.service import NodeControlService
@@ -290,6 +292,43 @@ async def test_mac_keeps_the_start_key_version_until_the_next_generation(
     assert opened["watermark_config"] == {
         "algorithm": "gumbel", "context_width": 4, "enforce": True, "key": 9999, "key_version": 3,
     }
+
+
+@REQUIRES_CAPABILITY
+async def test_mac_restarts_with_the_generations_key_version_after_rotation(
+    dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(metal_deployment, "datetime", Clock)
+    driver = VllmMetalDeploymentManager()
+    initial = agent_for(dbsession, echo=2)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=initial)
+    [original] = initial.by_type(START)
+    assert original.payload_json["watermark_config"]["key_version"] == 2
+    assert await published_watermark(dbsession, deployment) == PUBLISHED_RECORD
+
+    monkeypatch.setattr(settings, "provenance_watermark_keys", "2:4242,3:9999")
+    failed = agent_for(dbsession, results={STATUS: {"state": "failed", "last_error": "engine exited"}})
+    await driver.reconcile_deployment(dbsession, deployment, node_control=failed)
+    assert deployment.phase == DeploymentPhase.DEGRADED.value
+    assert not failed.by_type(START)
+
+    restarted = agent_for(dbsession, echo=2)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=restarted)
+    assert not restarted.by_type(START)
+    now += timedelta(seconds=31)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=restarted)
+
+    [replacement] = restarted.by_type(START)
+    assert replacement.id != original.id
+    assert replacement.payload_json["generation"] == original.payload_json["generation"]
+    assert replacement.payload_json["watermark_config"]["key_version"] == 2
 
 
 @REQUIRES_CAPABILITY
