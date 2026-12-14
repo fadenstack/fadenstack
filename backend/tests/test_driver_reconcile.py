@@ -173,6 +173,32 @@ async def test_ray_environment_manager_keeps_member_row_when_status_writeback_fa
     ) in caplog.record_tuples
 
 
+async def test_ray_environment_manager_writes_member_status_when_targets_write_fails(
+    dbsession: AsyncSession,
+    ray_head: tuple[InferenceEnvironment, InferenceEnvironmentNode],
+    ray_node_control: SealingFakeNodeControl,
+    targets_file: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    environment, member = ray_head
+    targets_file.rename(targets_file.with_suffix(".previous.json"))
+    targets_file.mkdir()
+    manager = registry.get("ray")().environment_manager
+
+    await manager.reconcile_environment(dbsession, environment, node_control=ray_node_control)
+
+    await dbsession.flush()
+    await dbsession.refresh(member)
+    assert member.member_status == "alive"
+    assert member.joined_at is not None
+    assert (
+        "faden_backend.services.inference.drivers.ray.post_reconcile",
+        logging.ERROR,
+        f"Could not register Prometheus targets for environment {environment.id}",
+    ) in caplog.record_tuples
+    assert "IsADirectoryError" in caplog.text
+
+
 def assert_native_target(targets_file: Path, environment: InferenceEnvironment) -> None:
     assert json.loads(targets_file.read_text(encoding="utf-8")) == [
         {
