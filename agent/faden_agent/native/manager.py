@@ -659,7 +659,8 @@ class NativeRuntimeManager:
             failed.append(deployment_id)
             log.warning("Native worker %s did not survive the agent restart", deployment_id)
         kept_keys = {self.paths.watermark_key(deployment_id) for deployment_id in adopted}
-        for key_path in self.paths.root.glob("t/*/wm/key"):
+        for temp in self.paths.root.glob("t/*"):
+            key_path = temp / "wm" / "key"
             if key_path not in kept_keys:
                 remove_key(key_path)
         return {"adopted": adopted, "failed": failed}

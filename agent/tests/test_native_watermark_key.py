@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import socket
@@ -280,12 +281,89 @@ async def test_worker_exit_removes_key(runtime, monkeypatch) -> None:
     assert not runtime.key_path.exists()
 
 
+@pytest.mark.parametrize("immutable", [
+    False, pytest.param(True, marks=pytest.mark.skipif(sys.platform != "darwin", reason="macOS file flag")),
+])
+async def test_worker_exit_records_failure_with_directory_at_key_path(runtime, immutable) -> None:
+    started = await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    runtime.key_path.unlink()
+    runtime.key_path.mkdir()
+    entry = runtime.key_path / "leftover"
+    entry.touch()
+    if immutable:
+        os.chflags(entry, stat.UF_IMMUTABLE)
+    try:
+        os.kill(started["pid"], signal.SIGTERM)
+        await runtime.wait_for_record(state="failed")
+        assert runtime.key_path.exists() is immutable
+    finally:
+        if immutable:
+            os.chflags(entry, 0)
+
+
 async def test_stop_removes_key(runtime) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
     assert runtime.key_path.is_file()
     assert (await runtime.stop())["stopped"] is True
     assert not runtime.key_path.exists()
+
+
+@pytest.mark.parametrize("watermarked", [False, True])
+async def test_stop_removes_directory_at_key_path(runtime, watermarked) -> None:
+    payload = runtime.payload()
+    if not watermarked:
+        del payload["watermark_config"]
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    runtime.key_path.unlink(missing_ok=True)
+    runtime.key_path.mkdir(parents=True)
+    (runtime.key_path / "leftover").touch()
+
+    assert (await runtime.stop())["stopped"] is True
+    await runtime.wait_for_record(state="stopped", stopped=True)
+    assert not runtime.key_path.exists()
+
+
+@pytest.mark.parametrize("watermarked", [False, True])
+async def test_stop_clears_key_in_mode_zero_directory(runtime, watermarked) -> None:
+    payload = runtime.payload()
+    if not watermarked:
+        del payload["watermark_config"]
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    wm_dir = runtime.key_path.parent
+    wm_dir.mkdir(exist_ok=True)
+    runtime.key_path.touch()
+    wm_dir.chmod(0)
+    try:
+        assert (await runtime.stop())["stopped"] is True
+        await runtime.wait_for_record(state="stopped", stopped=True)
+        assert not runtime.key_path.exists()
+    finally:
+        if wm_dir.exists():
+            wm_dir.chmod(0o700)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="uses the macOS immutable file flag")
+async def test_stop_warns_once_if_key_cannot_be_removed(runtime, caplog) -> None:
+    payload = runtime.payload()
+    payload["watermark_config"]["key"] = 7391846205518374629
+    await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    os.chflags(runtime.key_path, stat.UF_IMMUTABLE)
+    try:
+        assert (await runtime.stop())["stopped"] is True
+        await runtime.wait_for_record(state="stopped", stopped=True)
+        assert runtime.key_path.is_file()
+        warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert str(runtime.key_path) in warnings[0]
+        assert "Operation not permitted" in warnings[0]
+        assert "7391846205518374629" not in warnings[0]
+    finally:
+        os.chflags(runtime.key_path, 0)
 
 
 async def test_readiness_timeout_removes_key(runtime, monkeypatch) -> None:
@@ -389,6 +467,34 @@ async def test_reconcile_sweeps_leftover_key_and_preserves_adopted_key(runtime) 
         assert status["pid"] == started["pid"] and status["watermark_key_version"] == 2
     finally:
         await second.close()
+
+
+@pytest.mark.parametrize("immutable", [
+    False, pytest.param(True, marks=pytest.mark.skipif(sys.platform != "darwin", reason="macOS file flag")),
+])
+async def test_reconcile_sweeps_leftovers_beside_directory_at_key_path(runtime, immutable) -> None:
+    runtime.key_path.mkdir(parents=True)
+    entry = runtime.key_path / "leftover"
+    entry.touch()
+    ordinary = runtime.paths.watermark_key("ordinary")
+    ordinary.parent.mkdir(parents=True)
+    ordinary.touch()
+    unreadable = runtime.paths.watermark_key("unreadable")
+    unreadable.parent.mkdir(parents=True)
+    unreadable.touch()
+    unreadable.parent.chmod(0)
+    if immutable:
+        os.chflags(entry, stat.UF_IMMUTABLE)
+    try:
+        assert await runtime.manager.reconcile() == {"adopted": [], "failed": []}
+        assert runtime.key_path.exists() is immutable
+        assert not ordinary.exists()
+        assert stat.S_IMODE(unreadable.parent.stat().st_mode) == 0o700
+        assert not unreadable.exists()
+    finally:
+        unreadable.parent.chmod(0o700)
+        if immutable:
+            os.chflags(entry, 0)
 
 
 @pytest.mark.parametrize("watermarked", [False, True])
