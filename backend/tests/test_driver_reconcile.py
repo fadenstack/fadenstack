@@ -329,6 +329,26 @@ async def test_mac_deployment_manager_leaves_targets_untouched_when_the_pass_rai
     assert targets_file.read_bytes() == before
 
 
+async def test_mac_environment_manager_leaves_targets_untouched_when_the_pass_raises(
+    dbsession: AsyncSession,
+    targets_file: Path,
+    failing_mac_node_control: tuple[SealingFakeNodeControl, RuntimeError],
+) -> None:
+    environment, node, deployment = await _seed_fixed_mac_stack(dbsession)
+    node.capabilities_json = {**node.capabilities_json, "native_metrics": {"port": 9468}}
+    deployment.phase = DeploymentPhase.RUNNING.value
+    await dbsession.flush()
+    before = targets_file.read_bytes()
+    node_control, command_error = failing_mac_node_control
+    manager = registry.get("vllm-metal")().environment_manager
+
+    with pytest.raises(RuntimeError) as raised:
+        await manager.reconcile_environment(dbsession, environment, node_control=node_control)
+
+    assert raised.value is command_error
+    assert targets_file.read_bytes() == before
+
+
 async def test_mac_deployment_manager_skips_metrics_without_an_environment(
     dbsession: AsyncSession, targets_file: Path, caplog: pytest.LogCaptureFixture,
 ) -> None:
