@@ -167,6 +167,7 @@ async def switch(session: AsyncSession, environment_id: Any, runtime_id: str) ->
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
     env = await _environment(session, environment_id)
+    driver = catalogue_driver(await driver_key_for(session, env))
     registry = default_bundle_registry
     runtime = registry.get_bundle(runtime_id)
     if runtime is None:
@@ -174,7 +175,7 @@ async def switch(session: AsyncSession, environment_id: Any, runtime_id: str) ->
     if runtime.certification.status == "failed":
         raise RuntimeChoiceError(f"{runtime_id} failed its certification; it cannot be chosen.")
     nodes = await EnvironmentNodeDAO(session).machines(env.id)
-    if not any(runtime in registry.runtimes_for(node) for node in nodes):
+    if not any(runtime in registry.runtimes_for(node, driver=driver) for node in nodes):
         raise RuntimeChoiceError(f"No machine of this cluster can run {runtime_id}: it is built for other hardware.")
 
     if (env.config_json or {}).get(RUNTIME_KEY) == runtime_id:

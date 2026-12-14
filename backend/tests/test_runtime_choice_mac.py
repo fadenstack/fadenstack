@@ -15,6 +15,7 @@ from tests.test_native_bundles import MAC
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("authed_fapp")]
 
 MAC_RUNTIME = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+RAY_RUNTIME = "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
 
 
 async def make_environment(
@@ -58,3 +59,18 @@ async def test_mac_lists_and_defaults_to_the_shipped_runtime(
     assert runtime["default"] is True
     assert runtime["channel"] == "stable"
     assert runtime["vllm_version"] == "0.34.0"
+
+
+async def test_mac_accepts_its_runtime_and_refuses_a_ray_runtime(
+    client: AsyncClient, mac_environment: InferenceEnvironment,
+) -> None:
+    url = runtime_url(mac_environment)
+    accepted = await client.post(url, json={"runtime": MAC_RUNTIME})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["runs"] == [MAC_RUNTIME]
+
+    refused = await client.post(url, json={"runtime": RAY_RUNTIME})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == (
+        "No machine of this cluster can run faden-ray-vllm-gb10-ray2.58-vllm0.31.0: it is built for other hardware."
+    )
