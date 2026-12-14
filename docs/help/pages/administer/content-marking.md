@@ -98,6 +98,9 @@ These answers carry no text watermark, and their receipt records which of these 
   answer says whether it was marked (see [Models that cannot mark their answers](#models-that-cannot-mark-their-answers));
 - answers of a deployment for which a superuser switched the watermark off.
 
+While a running model changes over, the receipt can name the wrong case
+(see [The runtime decides](#the-runtime-decides)).
+
 !!! note "The same question, a new answer"
     With the text watermark, the model's choice of words is keyed, so exactly the same request would get exactly
     the same answer. Fadenstack therefore varies each request to a watermarking model invisibly: trying again
@@ -121,6 +124,9 @@ vLLM 0.29 and the x86_64 one with vLLM 0.26 have none.
 - A superuser can switch the watermark off for one deployment with the engine setting `watermark_config: false`
   (see [Engine settings](deployments.md#engine-settings)). The receipts of its answers then say that they carry
   none.
+- **Stop a model before you change its watermark setting or its cluster's runtime**, and start it again afterwards.
+  If it keeps running, a receipt can name the wrong setting until the change is complete. It can then name a
+  watermark that the answer does not carry. A check can still find such an answer by its receipt or its fingerprint.
 
 ## Models that cannot mark their answers
 

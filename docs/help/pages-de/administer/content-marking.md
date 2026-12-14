@@ -112,6 +112,9 @@ Diese Antworten tragen kein Text-Wasserzeichen, und ihr Beleg hält fest, was da
   [Modelle, die ihre Antworten nicht kennzeichnen können](#models-that-cannot-mark-their-answers));
 - Antworten einer Bereitstellung, für die ein Superuser das Wasserzeichen ausgeschaltet hat.
 
+Während ein laufendes Modell umgestellt wird, kann der Beleg den falschen Fall nennen
+(siehe [Die Runtime entscheidet](#the-runtime-decides)).
+
 !!! note "Dieselbe Frage, eine neue Antwort"
     Mit dem Text-Wasserzeichen ist die Wortwahl des Modells an den Schlüssel gebunden, sodass genau dieselbe
     Anfrage genau dieselbe Antwort bekäme. Fadenstack variiert deshalb jede Anfrage an ein Modell mit
@@ -136,6 +139,10 @@ doch dort ist es nicht gemessen. Die GB10-Runtime mit vLLM 0.29 und die x86_64-R
 - Ein Superuser kann das Wasserzeichen für eine einzelne Bereitstellung mit der Engine-Einstellung
   `watermark_config: false` ausschalten (siehe [Engine-Einstellungen](deployments.md#engine-settings)). Die Belege
   ihrer Antworten vermerken dann, dass sie keines tragen.
+- **Stoppen Sie ein Modell, bevor Sie seine Einstellung für das Wasserzeichen oder die Runtime seines Clusters
+  ändern**, und starten Sie es danach wieder. Läuft es weiter, kann ein Beleg die falsche Einstellung nennen, bis die
+  Änderung abgeschlossen ist. Er kann dann ein Wasserzeichen nennen, das die Antwort nicht trägt. Eine Prüfung kann
+  eine solche Antwort trotzdem über ihren Beleg oder ihren Fingerabdruck finden.
 
 ## Modelle, die ihre Antworten nicht kennzeichnen können {#models-that-cannot-mark-their-answers}
 
