@@ -43,7 +43,7 @@ from faden_agent.native.common import (
     read_json_nofollow,
     write_json_durable,
 )
-from faden_agent.native.keyfile import remove_key, write_key
+from faden_agent.native.keyfile import clear_key_directory, remove_key, write_key
 
 log = logging.getLogger(__name__)
 
@@ -383,6 +383,7 @@ class NativeRuntimeManager:
                     writable=[self.paths.home, self.paths.tmp(spec.deployment_id)],
                 ))
             env = workers.environment(spec, self.paths, venv)
+            clear_key_directory(key_path, required=spec.watermark_config is not None)
             ensure_private_dir(self.paths.tmp(spec.deployment_id))
             ensure_private_dir(self.paths.home / "hf")
             log_path = self.paths.log_file(spec.deployment_id)

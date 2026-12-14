@@ -16,7 +16,10 @@ _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def _restore_dir_access(name: str, directory: int) -> None:
-    mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+    try:
+        mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+    except FileNotFoundError:
+        return
     if stat.S_ISDIR(mode) and mode & 0o700 != 0o700:
         os.chmod(name, 0o700, dir_fd=directory, follow_symlinks=False)
 
@@ -41,12 +44,36 @@ def _unlink_key(path: Path, directory: int) -> None:
 def _remove_entry(name: str, directory: int) -> None:
     try:
         mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
-        if stat.S_ISDIR(mode):
-            shutil.rmtree(name, dir_fd=directory)
-        else:
+        if not stat.S_ISDIR(mode):
             os.unlink(name, dir_fd=directory)
+            return
     except FileNotFoundError:
-        pass
+        return
+    shutil.rmtree(name, dir_fd=directory)
+
+
+def _cleanup_message(path: Path, error: BaseException) -> str:
+    reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+    return f"Could not remove native watermark entry {path}: {reason}"
+
+
+def clear_key_directory(path: Path, *, required: bool) -> None:
+    wm = path.parent
+    try:
+        try:
+            temp = os.open(wm.parent, _DIRECTORY_FLAGS)
+        except FileNotFoundError:
+            return
+        try:
+            _restore_dir_access(wm.name, temp)
+            _remove_entry(wm.name, temp)
+        finally:
+            os.close(temp)
+    except (OSError, RecursionError) as exc:
+        message = _cleanup_message(wm, exc)
+        if required:
+            raise NativeError(message, code="watermark_cleanup_failed") from exc
+        log.warning("%s", message)
 
 
 def write_key(path: Path, key: int) -> None:
@@ -84,4 +111,4 @@ def remove_key(path: Path) -> None:
     try:
         _remove_key(path)
     except (OSError, RecursionError) as exc:
-        log.warning("Could not remove native watermark entry %s: %s", path, exc)
+        log.warning("%s", _cleanup_message(path, exc))

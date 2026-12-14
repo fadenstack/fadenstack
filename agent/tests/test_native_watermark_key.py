@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psutil
@@ -32,9 +32,9 @@ pytestmark = [
 BUNDLE = "faden-native-vllm-metal"
 
 
-def new_manager(paths: NativePaths, models: Path) -> NativeRuntimeManager:
+def new_manager(paths: NativePaths, models: Path, *, poll_interval: float = 0.05) -> NativeRuntimeManager:
     manager = NativeRuntimeManager(
-        paths=paths, model_root=models, probe_metal=False, poll_interval=0.05,
+        paths=paths, model_root=models, probe_metal=False, poll_interval=poll_interval,
         sandbox=sys.platform == "darwin",
     )
     manager.cleanup_grace_s = manager.restart_grace_s = 0.5
@@ -395,6 +395,130 @@ async def test_new_generation_without_watermark_removes_previous_key(runtime) ->
     assert started["pid"] != first["pid"]
     assert not runtime.key_path.exists()
     assert (await runtime.ready())["generation"] == 2
+
+
+async def test_unwatermarked_start_clears_previous_key_before_watcher_runs(runtime, monkeypatch) -> None:
+    monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
+    manager = new_manager(runtime.paths, runtime.snapshot.parent, poll_interval=60)
+    runtime = replace(runtime, manager=manager)
+    try:
+        first = await manager.start_native_worker(runtime.payload(env={"VLLM_FAKE_MODE": "exit"}))
+        leader = psutil.Process(first["pid"])
+        await asyncio.to_thread(leader.wait, timeout=5)
+        assert runtime.key_path.is_file()
+        payload = runtime.payload(generation=2)
+        del payload["watermark_config"]
+
+        started = await manager.start_native_worker(payload)
+        assert started["pid"] != first["pid"]
+        status = await runtime.status()
+        assert status["generation"] == 2 and status["state"] in {"starting", "ready"}
+        assert not runtime.key_path.parent.exists()
+    finally:
+        await runtime.stop()
+        await manager.close()
+
+
+async def test_start_and_stop_do_not_follow_watermark_directory_link(runtime, tmp_path) -> None:
+    target = tmp_path / "other-wm"
+    target.mkdir()
+    target.chmod(0o755)
+    (target / "key").write_text("keep")
+    wm_dir = runtime.key_path.parent
+    wm_dir.parent.mkdir(parents=True)
+    wm_dir.symlink_to(target, target_is_directory=True)
+
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert (target / "key").read_text() == "keep"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+    assert stat.S_ISDIR(wm_dir.lstat().st_mode)
+    assert stat.S_IMODE(wm_dir.stat().st_mode) == 0o700
+    assert (await runtime.manager.start_native_worker(runtime.payload()))["existing"] is True
+    assert runtime.key_path.read_text() == "4242\n"
+
+    runtime.key_path.unlink()
+    wm_dir.rmdir()
+    wm_dir.symlink_to(target, target_is_directory=True)
+    assert (await runtime.stop())["stopped"] is True
+    assert (target / "key").read_text() == "keep"
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+
+
+async def test_watermarked_start_recreates_wm_with_directory_at_key_path(runtime) -> None:
+    runtime.key_path.mkdir(parents=True)
+    (runtime.key_path / "leftover").touch()
+    other = runtime.key_path.parent / "other"
+    other.touch()
+
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert runtime.key_path.read_text() == "4242\n"
+    assert not other.exists()
+
+
+async def test_watermarked_start_refuses_worker_temp_link(runtime, tmp_path, monkeypatch) -> None:
+    target = tmp_path / "other-temp"
+    target.mkdir()
+    target.chmod(0o755)
+    temp = runtime.paths.tmp(runtime.deployment_id)
+    temp.parent.mkdir()
+    temp.symlink_to(target, target_is_directory=True)
+
+    def unexpected_start(*args, **kwargs):
+        pytest.fail("A worker with a linked temporary directory reached process start")
+
+    monkeypatch.setattr(subprocess, "Popen", unexpected_start)
+    with pytest.raises(NativeError, match=str(temp)):
+        await runtime.manager.start_native_worker(runtime.payload())
+    assert not runtime.paths.worker_record(runtime.deployment_id).exists()
+    assert not list(target.iterdir())
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="uses the macOS immutable file flag")
+@pytest.mark.parametrize("watermarked", [False, True])
+async def test_start_with_immutable_leftover(runtime, watermarked, caplog, monkeypatch) -> None:
+    runtime.key_path.parent.mkdir(parents=True)
+    runtime.key_path.touch()
+    os.chflags(runtime.key_path, stat.UF_IMMUTABLE)
+    try:
+        if watermarked:
+            def unexpected_start(*args, **kwargs):
+                pytest.fail("A watermarked start with uncleared leftovers reached process start")
+
+            monkeypatch.setattr(subprocess, "Popen", unexpected_start)
+            with pytest.raises(NativeError, match=str(runtime.key_path.parent)):
+                await runtime.manager.start_native_worker(runtime.payload())
+            assert not runtime.paths.worker_record(runtime.deployment_id).exists()
+        else:
+            payload = runtime.payload()
+            del payload["watermark_config"]
+            await runtime.manager.start_native_worker(payload)
+            await runtime.ready()
+            warnings = [record.message for record in caplog.records if record.levelno == logging.WARNING]
+            assert len(warnings) == 1
+            assert str(runtime.key_path.parent) in warnings[0]
+            assert "Operation not permitted" in warnings[0]
+    finally:
+        os.chflags(runtime.key_path, 0)
+
+
+async def test_start_replaces_key_link_placed_during_directory_creation(runtime, tmp_path, monkeypatch) -> None:
+    target = tmp_path / "keep"
+    target.write_text("keep")
+    real_mkdir = os.mkdir
+
+    def mkdir_with_leftover(path, mode=0o777, *, dir_fd=None):
+        real_mkdir(path, mode, dir_fd=dir_fd)
+        if path == runtime.key_path.parent:
+            runtime.key_path.symlink_to(target)
+
+    monkeypatch.setattr(os, "mkdir", mkdir_with_leftover)
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert target.read_text() == "keep"
+    assert stat.S_ISREG(runtime.key_path.lstat().st_mode)
 
 
 async def test_spawn_failure_removes_key(runtime, monkeypatch) -> None:
