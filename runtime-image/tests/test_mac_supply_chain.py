@@ -51,11 +51,12 @@ def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subpr
     return _run("gate", report, vex)
 
 
-def test_uncovered_high_fails(tmp_path: Path) -> None:
-    result = _gate(tmp_path, _finding("High"))
+@pytest.mark.parametrize(("severity", "exit_code"), [("High", 1), ("Critical", 1), ("Medium", 0)])
+def test_uncovered_finding_is_listed(tmp_path: Path, severity: str, exit_code: int) -> None:
+    result = _gate(tmp_path, _finding(severity))
 
-    assert result.returncode == 1
-    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx High example 1.2 not covered"]
+    assert result.returncode == exit_code
+    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx {severity} example 1.2 not covered"]
 
 
 @pytest.mark.parametrize(
@@ -89,3 +90,29 @@ def test_vex_covers_only_applicable_findings(
 
     assert result.returncode == exit_code
     assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx High example 1.2 {coverage}"]
+
+
+@pytest.mark.parametrize(
+    ("name", "aliases", "exit_code", "coverage"),
+    [
+        ("CVE-2026-1000", [], 0, "covered"),
+        ("CVE-2026-1001", ["CVE-2026-1000"], 0, "covered"),
+        ("CVE-2026-1001", ["GHSA-xxxx-xxxx-xxxx"], 0, "covered"),
+        ("CVE-2026-1001", ["CVE-2026-1002"], 1, "not covered"),
+    ],
+)
+def test_vex_matches_related_ids_and_aliases(
+    tmp_path: Path, name: str, aliases: list[str], exit_code: int, coverage: str,
+) -> None:
+    finding = _finding("Critical")
+    finding["relatedVulnerabilities"] = [{"id": "CVE-2026-1000"}]
+    statement = {
+        "vulnerability": {"name": name, "aliases": aliases},
+        "products": [{"@id": MAC_PRODUCT}],
+        "status": "fixed",
+    }
+
+    result = _gate(tmp_path, finding, statement)
+
+    assert result.returncode == exit_code
+    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx Critical example 1.2 {coverage}"]

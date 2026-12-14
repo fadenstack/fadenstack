@@ -12,10 +12,12 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _covers(statement: dict, vulnerability_id: str, purl: str | None) -> bool:
+def _covers(statement: dict, finding_ids: set[str], purl: str | None) -> bool:
     if statement["status"] not in {"not_affected", "fixed"}:
         return False
-    if statement["vulnerability"]["name"] != vulnerability_id:
+    vulnerability = statement["vulnerability"]
+    statement_ids = {vulnerability["name"], *vulnerability.get("aliases", [])}
+    if statement_ids.isdisjoint(finding_ids):
         return False
     for product in statement["products"]:
         if product["@id"] != MAC_PRODUCT:
@@ -38,7 +40,9 @@ def _gate(report: Path, vex_dir: Path) -> int:
         vulnerability = match["vulnerability"]
         artifact = match["artifact"]
         severity = vulnerability["severity"]
-        covered = any(_covers(statement, vulnerability["id"], artifact.get("purl")) for statement in statements)
+        finding_ids = {vulnerability["id"]}
+        finding_ids.update(related["id"] for related in match.get("relatedVulnerabilities", []))
+        covered = any(_covers(statement, finding_ids, artifact.get("purl")) for statement in statements)
         coverage = "covered" if covered else "not covered"
         print(f"{vulnerability['id']} {severity} {artifact['name']} {artifact['version']} {coverage}")
         if not covered and severity in {"High", "Critical"}:
