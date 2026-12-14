@@ -745,3 +745,13 @@ async def test_engine_gloo_uses_loopback(runtime, watermarked) -> None:
 async def test_backend_env_cannot_override_gloo_interface(runtime) -> None:
     with pytest.raises(NativeError, match=r"^env: 'GLOO_SOCKET_IFNAME' is not allowed"):
         await runtime.manager.start_native_worker(runtime.payload(env={"GLOO_SOCKET_IFNAME": "en0"}))
+
+
+async def test_worker_environment_forces_loopback_over_spec_settings(runtime) -> None:
+    spec = worker.parse_spec(runtime.payload(), model_root=runtime.snapshot.parent)
+    spec.env = {"GLOO_SOCKET_IFNAME": "en0", "VLLM_LOGGING_LEVEL": "INFO"}
+
+    env = worker.environment(spec, runtime.paths, runtime.paths.root / "venv")
+
+    assert env["GLOO_SOCKET_IFNAME"] == "lo0"
+    assert env["VLLM_LOGGING_LEVEL"] == "INFO"
