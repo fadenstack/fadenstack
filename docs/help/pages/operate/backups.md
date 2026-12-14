@@ -124,6 +124,24 @@ encrypted ones exist.
 !!! warning
     Without the recovery key, the backups made with it cannot be restored, by anyone.
 
+### Reading .env from an encrypted backup {#env-from-an-encrypted-backup}
+
+To read a line of `.env` from an encrypted backup, start a restore and answer No when it asks.
+
+!!! warning
+    Yes replaces the databases with those in the backup. Everything changed since the backup is then lost. With `-y`, that happens at once, without a question. So leave out `-y`.
+
+1. Run `faden restore <backup folder>`. It opens the backup with the recovery key. If the key is no longer on the server, type it in or name its file with `--key-file`.
+2. Wait for the question `Proceed with restore?` and do not answer yet.
+3. Open a second terminal as the same user. Read the line you need in `<backup folder>/.opened/.env.bak`.
+4. In the first terminal, press Enter. That means No. The command prints `Aborted!`, restores nothing and deletes the opened copy.
+
+The opened copy needs about as much disk space as the backup.
+
+Do not close the first terminal while the command asks. Otherwise the whole backup stays in `.opened`, decrypted. To delete that copy, run `faden restore <backup folder> --verify-only`.
+
+Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse keys](rotating-keys.md#langfuse-keys) says what to do then.
+
 ## Restore
 
 !!! warning "Under testing"

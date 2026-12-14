@@ -164,3 +164,18 @@ Replace these as well:
 | Your own certificate | Get a new one with a new key from its issuer and have the old one revoked. Then run `faden tls use` (see [Your own certificate](https.md#your-own-certificate)) |
 | The encryption between the gateway and the machines | `faden tls machine-ca --replace` (see [Model traffic](https.md#model-traffic-the-gateway-and-the-machines)) |
 | A cluster's token and its certificate authority | No command replaces them. [Delete the cluster](clusters.md#stop-start-and-delete) and create it again |
+
+## Langfuse keys {#langfuse-keys}
+
+These steps apply only if `faden secrets status` warns about `LANGFUSE_SALT` and `LANGFUSE_ENCRYPTION_KEY` below its table. `faden secrets rotate` does not change these keys. Put their old values back from a backup:
+
+1. Find an older backup whose `.env.bak` has other values in these two lines than your `.env` has now. If it is encrypted, see [Reading .env from an encrypted backup](backups.md#env-from-an-encrypted-backup).
+2. Copy both lines into your `.env`, in place of the current ones.
+3. Run `faden up`. Langfuse restarts, and `faden secrets status` no longer names the keys.
+4. In Langfuse, enter again the model provider connections and other integrations that you saved while the replaced values were in use.
+
+**If you have no such backup, or no recovery key for it,** make two new values. Run `openssl rand -hex 32` once for each line, put the results into `.env`, and run `faden up`. Then enter all model provider connections and other integrations in Langfuse again, older ones too.
+
+In both cases, the traces stay readable. If neither way helps, contact [support](https://fadenstack.com/support/).
+
+If somebody else could read the database or a backup from the time of the replaced values, also [replace the secrets stored there](#after-a-leak).

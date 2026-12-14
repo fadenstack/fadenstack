@@ -174,3 +174,18 @@ Ersetzen Sie auch diese:
 | Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und lassen Sie das alte widerrufen. Führen Sie dann `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
 | Die Verschlüsselung zwischen dem Gateway und den Maschinen | `faden tls machine-ca --replace` (siehe [Modellverkehr](https.md#model-traffic-the-gateway-and-the-machines)) |
 | Das Token und die Zertifizierungsstelle eines Clusters | Kein Befehl ersetzt sie. [Löschen Sie den Cluster](clusters.md#stop-start-and-delete) und erstellen Sie ihn neu |
+
+## Schlüssel von Langfuse {#langfuse-keys}
+
+Diese Schritte gelten nur, wenn `faden secrets status` unter seiner Tabelle vor `LANGFUSE_SALT` und `LANGFUSE_ENCRYPTION_KEY` warnt. `faden secrets rotate` ändert diese Schlüssel nicht. Holen Sie ihre alten Werte aus einer Sicherung zurück:
+
+1. Suchen Sie eine ältere Sicherung, deren `.env.bak` in diesen Zeilen andere Werte hat als jetzt Ihre `.env`. Ist sie verschlüsselt, siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup).
+2. Ersetzen Sie in Ihrer `.env` beide Zeilen durch die aus der Sicherung.
+3. Führen Sie `faden up` aus. Langfuse startet neu, und `faden secrets status` nennt die Schlüssel nicht mehr.
+4. Geben Sie in Langfuse die Provider-Verbindungen und anderen Integrationen neu ein, die Sie gespeichert haben, solange die ersetzten Werte galten.
+
+**Fehlt eine solche Sicherung oder ihr Wiederherstellungsschlüssel,** erzeugen Sie zwei neue Werte. Führen Sie `openssl rand -hex 32` einmal je Zeile aus, tragen Sie die Ergebnisse in `.env` ein, und führen Sie `faden up` aus. Geben Sie danach alle Provider-Verbindungen und anderen Integrationen in Langfuse neu ein, auch ältere.
+
+In beiden Fällen bleiben die Traces lesbar. Hilft beides nicht, wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
+
+Konnte jemand anderes die Datenbank oder eine Sicherung aus der Zeit der ersetzten Werte lesen, [ersetzen Sie auch die dort gespeicherten Geheimnisse](#after-a-leak).

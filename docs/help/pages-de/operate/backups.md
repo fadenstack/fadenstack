@@ -130,6 +130,24 @@ wie sie sind, und werden wie bisher wiederhergestellt; löschen Sie sie, sobald 
     Ohne den Wiederherstellungsschlüssel lassen sich die damit angelegten Sicherungen nicht wiederherstellen, von
     niemandem.
 
+### Die .env aus einer verschlüsselten Sicherung lesen {#env-from-an-encrypted-backup}
+
+Um eine Zeile der `.env` aus einer verschlüsselten Sicherung zu lesen, starten Sie eine Wiederherstellung und beantworten die Rückfrage mit Nein.
+
+!!! warning
+    Ein Ja ersetzt die Datenbanken durch die aus der Sicherung. Alle Änderungen seitdem gehen dann verloren. Mit `-y` geschieht das sofort, ohne Rückfrage. Lassen Sie `-y` deshalb weg.
+
+1. Führen Sie `faden restore <backup folder>` aus. Der Befehl öffnet die Sicherung mit dem Wiederherstellungsschlüssel. Liegt dieser nicht mehr auf dem Server, geben Sie ihn ein oder nennen seine Datei mit `--key-file`.
+2. Warten Sie auf die Frage `Proceed with restore?` und antworten Sie noch nicht.
+3. Öffnen Sie ein zweites Terminal als derselbe Benutzer. Lesen Sie die Zeile in `<backup folder>/.opened/.env.bak`.
+4. Drücken Sie im ersten Terminal die Eingabetaste. Das bedeutet Nein. Der Befehl gibt `Aborted!` aus, stellt nichts wieder her und löscht die geöffnete Kopie.
+
+Die geöffnete Kopie braucht etwa so viel Speicherplatz wie die Sicherung.
+
+Schließen Sie das erste Terminal nicht, solange der Befehl fragt. Sonst bleibt die ganze Sicherung entschlüsselt in `.opened` liegen. Diese Kopie löscht `faden restore <backup folder> --verify-only`.
+
+Ohne den Wiederherstellungsschlüssel lässt sich die Sicherung nicht öffnen. Was dann bei Langfuse hilft, steht unter [Schlüssel von Langfuse](rotating-keys.md#langfuse-keys).
+
 ## Wiederherstellen {#restore}
 
 !!! warning "Wird noch getestet"
