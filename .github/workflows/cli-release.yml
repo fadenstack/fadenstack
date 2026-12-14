@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           pip install pyyaml cryptography packaging
           python release/update_feed.py build --version "${{ steps.version.outputs.version }}" --out "$RUNNER_TEMP/feed"
-          # The release's summary and highlights head its GitHub release (job publish).
+          # The release's summary, security fixes and highlights head its GitHub release (job publish).
           python release/update_feed.py notes --version "${{ steps.version.outputs.version }}" --out release-notes.md
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -215,7 +215,8 @@ jobs:
         with:
           packages-dir: dist/
 
-      # What is new (from release/releases.yaml), then how to install it and the licences.
+      # What is new (from release/releases.yaml), how to install it, the licences, then where to report
+      # a vulnerability and where to get help (AGENTS.md).
       - name: The release's text
         env:
           VERSION: ${{ needs.build.outputs.version }}
@@ -237,8 +238,15 @@ jobs:
           libffi, xz ...) and the bootloader inside it.
 
           Fadenstack-authored source and deployment files in this release are
-          licensed under Apache-2.0. Third-party packages and images retain
-          their own terms; see LICENSE, NOTICE, and docs/help/pages/operate/third-party.md.
+          licensed under Apache-2.0. The image of the provenance module is free
+          proprietary software under the Licence agreement for the Fadenstack
+          modules, version 1.0: https://fadenstack.com/legal/modules/
+
+          Third-party packages and images retain their own terms; see LICENSE,
+          NOTICE, and docs/help/pages/operate/third-party.md.
+
+          Report a vulnerability to security@fadenstack.com, not in a public issue.
+          Help: https://fadenstack.com/support/ (in German: https://fadenstack.com/de/support/)
           EOF
           } > release-body.md
 
