@@ -1,6 +1,8 @@
 """Fixture-based checks of the Mac runtime release commands."""
 
 import json
+import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -176,3 +178,65 @@ def test_release_tool_refuses_empty_pin(tmp_path: Path, command: str, tool: str)
     assert f"{tool.upper()}_VERSION is empty" in result.stderr
     assert not executable.with_suffix(".called").exists()
     assert not output.exists()
+
+
+@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("scan", "grype")])
+@pytest.mark.parametrize("version", ["1.2.3", "2.0.0"])
+def test_release_tool_checks_version_before_collecting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, tool: str, version: str,
+) -> None:
+    source = tmp_path / "input path"
+    output = tmp_path / "result.json"
+    if command == "sbom":
+        source.mkdir()
+        expected_args = f"scan dir:{source} -o cyclonedx-json@1.6"
+        document = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}
+    else:
+        _write_json(source, {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []})
+        expected_args = f"sbom:{source} -o json"
+        document = {"matches": []}
+
+    executable = tmp_path / tool
+    executable.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f"  'version -o json') printf '%s\\n' {shlex.quote(json.dumps({'version': version}))} ;;\n"
+        f"  {shlex.quote(expected_args)})\n"
+        '    : > "$0.called"\n'
+        f"    printf '%s\\n' {shlex.quote(json.dumps(document))} ;;\n"
+        "  *) exit 2 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    run_with_pin = """
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("supply_chain", sys.argv.pop(1))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+setattr(module, sys.argv.pop(1), "1.2.3")
+raise SystemExit(module.main())
+"""
+    args = [command, str(source), str(output)]
+    if version != "1.2.3":
+        args += [f"--{tool}", str(executable)]
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", run_with_pin, str(MAC / "supply_chain.py"),
+         f"{tool.upper()}_VERSION", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    if version == "1.2.3":
+        assert result.returncode == 0, result.stderr
+        assert executable.with_suffix(".called").exists()
+        assert json.loads(output.read_text(encoding="utf-8")) == document
+    else:
+        assert result.returncode == 1
+        assert f"Expected {tool} 1.2.3, found 2.0.0" in result.stderr
+        assert not executable.with_suffix(".called").exists()
+        assert not output.exists()
