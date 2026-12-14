@@ -15,7 +15,9 @@ need (``allow default``) and then takes away, by path:
 - signalling, inspecting or reading the arguments of any process outside
   its own sandbox (the agent runs as the same user);
 - opening apps, sending Apple events and starting launchd jobs, because what
-  runs that way is not in this sandbox.
+  runs that way is not in this sandbox;
+- asking macOS for any service but those in ``SERVICES``, so for example
+  neither the keychain nor the clipboard.
 
 The log is a file descriptor the agent opened, so it needs no path rule.
 """
@@ -27,6 +29,15 @@ from collections.abc import Iterable
 from pathlib import Path
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+
+#: The macOS services a worker may ask: the compiler of Metal kernels, and the
+#: look-ups of its account's cache folder, user and groups.
+SERVICES = (
+    '(xpc-service-name "com.apple.MTLCompilerService")',
+    '(global-name "com.apple.bsd.dirhelper")',
+    '(global-name "com.apple.system.opendirectoryd.libinfo")',
+    '(global-name "com.apple.system.opendirectoryd.membership")',
+)
 
 
 def _q(path: str | os.PathLike[str]) -> str:
@@ -69,6 +80,7 @@ def profile(
     # A program that macOS starts or steers for the worker would not inherit
     # this sandbox: no opening apps, no Apple events, no launchd jobs.
     lines += ["(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)"]
+    lines += ["(deny mach-lookup)", f"(allow mach-lookup {' '.join(SERVICES)})"]
     lines.append("(deny file-write*)")
     lines.append('(allow file-write* (subpath "/private/var/folders") (subpath "/dev"))')
     for path in denied:

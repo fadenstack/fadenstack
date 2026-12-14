@@ -259,6 +259,45 @@ for operation in ("lsopen", "appleevent-send", "job-creation", "process-fork"):
     assert [said[op] for op in ("lsopen", "appleevent-send", "job-creation", "process-fork")] == ["1", "1", "1", "0"]
 
 
+@real_sandbox
+async def test_a_worker_reaches_only_the_macos_services_it_needs(setup: Setup) -> None:
+    script = '''
+import ctypes, uuid
+system = ctypes.CDLL(None)
+port = ctypes.c_uint.in_dll(system, "bootstrap_port")
+def found(service):
+    return system.bootstrap_look_up(port, f"com.apple.{service}".encode(), ctypes.byref(ctypes.c_uint())) == 0
+for service in ("bsd.dirhelper", "system.opendirectoryd.libinfo", "system.opendirectoryd.membership", "SecurityServer", "logd"):
+    say(service, lambda: found(service))
+def compiled():
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    create = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal").MTLCreateSystemDefaultDevice
+    objc.sel_registerName.restype = objc.objc_getClass.restype = create.restype = ctypes.c_void_p
+    def send(target, name, *args, kinds=()):
+        call = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, *kinds)(("objc_msgSend", objc))
+        return call(target, objc.sel_registerName(name), *args)
+    def text(value):
+        return send(objc.objc_getClass(b"NSString"), b"stringWithUTF8String:", value.encode(), kinds=[ctypes.c_char_p])
+    device = create()
+    if not device:
+        return "no GPU"
+    number = uuid.uuid4().int % 10**9  # a kernel that no cache holds
+    source = text(f"kernel void made(device float *x [[buffer(0)]]) {{ x[0] = x[0] * {number}.0f; }}")
+    three, two = [ctypes.c_void_p] * 3, [ctypes.c_void_p] * 2
+    library = send(device, b"newLibraryWithSource:options:error:", source, None, None, kinds=three)
+    made = library and send(library, b"newFunctionWithName:", text("made"), kinds=two[:1])
+    return bool(made and send(device, b"newComputePipelineStateWithFunction:error:", made, None, kinds=two))
+say("compiled", compiled)
+'''
+    free = await setup.run(setup.manager(sandbox=False, max_workers=2), setup.deployment(), script)
+    held = await setup.run(setup.manager(sandbox=True, max_workers=2), setup.deployment(), script)
+    look_ups = ("bsd.dirhelper", "system.opendirectoryd.libinfo", "system.opendirectoryd.membership")
+    assert {free[name] for name in (*look_ups, "SecurityServer", "logd")} == {"True"}
+    assert [held[name] for name in look_ups] == ["True"] * 3
+    assert held["SecurityServer"] == held["logd"] == "False"
+    assert held["compiled"] == free["compiled"] and free["compiled"] in ("True", "no GPU")
+
+
 # ── what a start finds at the folder's path ───────────────────────
 
 
