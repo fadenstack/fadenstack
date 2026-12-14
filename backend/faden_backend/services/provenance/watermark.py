@@ -156,6 +156,17 @@ def apply(kwargs: dict[str, Any], key: tuple[int, int]) -> dict[str, Any] | None
     }
 
 
+def split(kwargs: dict, key: tuple[int, int]) -> tuple[dict | None, dict | None]:
+    """Apply the watermark to a copy and return the setting without the key, plus the record."""
+    engine = kwargs.copy()
+    record = apply(engine, key)
+    if record is None:
+        return None, None
+    setting = engine["watermark_config"]
+    del setting["key"]
+    return setting, record
+
+
 def leave_out(kwargs: dict[str, Any]) -> None:
     """Without the watermark: a spec's own ``watermark_config`` never reaches the engine (it holds a key)."""
     kwargs.pop("watermark_config", None)
