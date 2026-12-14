@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
+from sentry_sdk.types import Event, Hint
 
 from faden_gateway.log import configure_logging
 from faden_gateway.services.gateway.errors import GatewayError, error_from, unreadable_request
@@ -17,6 +18,14 @@ from faden_gateway.web.api.router import api_router, public_router
 from faden_gateway.web.lifespan import lifespan_setup
 
 APP_ROOT = Path(__file__).parent.parent
+
+
+def _request_method_and_url(event: Event, _hint: Hint) -> Event:
+    """Keep only the method and the address of the request in what goes to Sentry."""
+    request = event.get("request")
+    if isinstance(request, dict):
+        event["request"] = {key: request[key] for key in ("method", "url") if key in request}
+    return event
 
 
 def get_app() -> FastAPI:
@@ -34,6 +43,11 @@ def get_app() -> FastAPI:
             dsn=settings.sentry_dsn,
             traces_sample_rate=settings.sentry_sample_rate,
             environment=settings.environment,
+            send_default_pii=False,
+            max_request_body_size="never",
+            include_local_variables=False,
+            before_send=_request_method_and_url,
+            before_send_transaction=_request_method_and_url,
             integrations=[
                 FastApiIntegration(transaction_style="endpoint"),
                 LoggingIntegration(
