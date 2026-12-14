@@ -9,12 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.inference import InferenceControlPlane, InferenceEnvironment, InferenceEnvironmentNode
 from faden_backend.db.models.node_control import InfraNode
+from faden_backend.services.inference import runtime_choice
+from faden_backend.services.inference.bundles import RuntimeBundleRegistry
 from tests.test_inference_api import API, authed_fapp, superuser  # noqa: F401 (fixtures)
 from tests.test_native_bundles import MAC
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("authed_fapp")]
 
 MAC_RUNTIME = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+MAC_PREVIEW = "faden-native-vllm-metal-darwin-arm64-preview"
 RAY_RUNTIME = "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
 
 
@@ -39,6 +42,25 @@ async def make_environment(
 @pytest.fixture()
 async def mac_environment(dbsession: AsyncSession) -> InferenceEnvironment:
     return await make_environment(dbsession, driver="vllm-metal", capabilities=MAC)
+
+
+@pytest.fixture()
+def catalogue(monkeypatch: pytest.MonkeyPatch) -> RuntimeBundleRegistry:
+    catalogue = RuntimeBundleRegistry()
+    monkeypatch.setattr(runtime_choice, "default_bundle_registry", catalogue)
+    return catalogue
+
+
+@pytest.fixture()
+def preview_catalogue(catalogue: RuntimeBundleRegistry) -> RuntimeBundleRegistry:
+    stable = catalogue.get_bundle(MAC_RUNTIME)
+    assert stable is not None
+    preview = stable.model_copy(update={
+        "bundle_id": MAC_PREVIEW,
+        "certification": stable.certification.model_copy(update={"channel": "preview"}),
+    })
+    catalogue.register_bundle(preview)
+    return catalogue
 
 
 def runtime_url(env: InferenceEnvironment) -> str:
@@ -74,3 +96,27 @@ async def test_mac_accepts_its_runtime_and_refuses_a_ray_runtime(
     assert refused.json()["detail"] == (
         "No machine of this cluster can run faden-ray-vllm-gb10-ray2.58-vllm0.31.0: it is built for other hardware."
     )
+
+
+@pytest.mark.usefixtures("preview_catalogue")
+async def test_mac_offers_a_preview_without_defaulting_to_it(
+    client: AsyncClient, mac_environment: InferenceEnvironment,
+) -> None:
+    url = runtime_url(mac_environment)
+    response = await client.get(url)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["runs"] == [MAC_RUNTIME]
+    assert body["update"] is None
+    runtimes = {runtime["bundle_id"]: runtime for runtime in body["runtimes"]}
+    assert set(runtimes) == {MAC_RUNTIME, MAC_PREVIEW}
+    assert runtimes[MAC_RUNTIME]["default"] is True
+    assert runtimes[MAC_PREVIEW]["default"] is False
+    assert runtimes[MAC_PREVIEW]["channel"] == "preview"
+
+    switched = await client.post(url, json={"runtime": MAC_PREVIEW})
+    assert switched.status_code == 200, switched.text
+    response = await client.get(url)
+    assert response.status_code == 200, response.text
+    assert response.json()["runs"] == [MAC_PREVIEW]
+    assert response.json()["applied"] is False
