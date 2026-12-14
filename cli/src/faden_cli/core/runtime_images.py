@@ -217,6 +217,15 @@ def local_layers(ref: str) -> tuple[str, ...] | None:
         return None
 
 
+def matches_layers(image: RuntimeImage, layers: tuple[str, ...] | None) -> bool:
+    """Whether the inspected image has the layer identity pinned by the release."""
+    if layers is None:
+        return False
+    if not image.rootfs_layers and image.rootfs_digest:
+        return rootfs_digest(layers) == image.rootfs_digest
+    return layers == image.rootfs_layers
+
+
 def pull(image: RuntimeImage) -> int:
     """``docker pull`` it, for its own platform, showing Docker's progress."""
     cmd = [_docker(), "pull"]
@@ -251,9 +260,9 @@ def fetch(image: str, *, architectures: set[str]) -> Report:
                 )
             report.outcomes.append(Outcome(runtime, "skipped", detail))
             continue
-        # Identity is the content, as the backend checks it: the layer list.
+        # Identity is the pinned layer list or the native carrier's layer digest.
         have = local_layers(runtime.ref)
-        if have is not None and have == runtime.rootfs_layers:
+        if matches_layers(runtime, have):
             report.outcomes.append(Outcome(runtime, "present"))
             continue
         if not runtime.published:
@@ -265,7 +274,7 @@ def fetch(image: str, *, architectures: set[str]) -> Report:
             report.outcomes.append(Outcome(runtime, "failed", "docker pull failed"))
             continue
         have = local_layers(runtime.ref)
-        if runtime.rootfs_layers and have != runtime.rootfs_layers:
+        if (runtime.rootfs_layers or runtime.rootfs_digest) and not matches_layers(runtime, have):
             # The tag was moved, or the registry serves another build: the
             # backend would refuse to hand this to a machine.
             report.outcomes.append(

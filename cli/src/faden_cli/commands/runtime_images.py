@@ -100,13 +100,14 @@ def _model_tls_images(chosen: set[str]) -> bool:
 
 def _say(outcome: rt.Outcome) -> None:
     """One line (or two) per image, in the operator's terms."""
-    what = f"{outcome.image.ref} ({outcome.image.arch or 'any architecture'})"
+    what = f"{outcome.image.ref} ({outcome.image.target or 'any architecture'})"
     if outcome.status == "present":
         success(f"{what}: already on this server.")
     elif outcome.status == "pulled":
         success(f"{what}: pulled.")
     elif outcome.status == "skipped":
-        console.print(f"  [dim]{what}: skipped, not chosen (--runtime-images).[/dim]")
+        detail = outcome.detail if outcome.image.os == "darwin" else "not chosen (--runtime-images)"
+        console.print(f"  [dim]{what}: skipped, {detail}.[/dim]")
     elif outcome.status == "not_published":
         warning(
             f"{what}: this release names a build that is on no registry.\n"
@@ -139,12 +140,12 @@ def _check(cfg: FadenConfig) -> bool:
         if here is None:
             state = "[yellow]no[/yellow]"
             everything = False
-        elif here == runtime.rootfs_layers:
+        elif rt.matches_layers(runtime, here):
             state = "[green]yes[/green]"
         else:
             state = "[red]a different build[/red]"
             everything = False
-        table.add_row(runtime.arch or "-", runtime.ref, state)
+        table.add_row(runtime.target or "-", runtime.ref, state)
     console.print(table)
     return everything
 

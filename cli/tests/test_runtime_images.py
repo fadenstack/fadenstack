@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from faden_cli.commands import runtime_images as cmd
 from faden_cli.core import runtime_images as rt
@@ -342,3 +343,76 @@ def test_mac_only_skips_both_model_tls_images(docker: FakeDocker) -> None:
         ("faden/model-tls-nginx:1.31.6-alpine-aarch64", "aarch64", "skipped"),
     ]
     assert docker.calls == []
+
+
+@pytest.mark.parametrize(("store", "registry", "status", "pulls"), [
+    ({MAC: MAC_LAYERS}, {}, "present", []),
+    ({}, {MAC: list(reversed(MAC_LAYERS))}, "mismatch", [["docker", "pull", "--platform", "linux/arm64", MAC]]),
+])
+def test_mac_carrier_identity_uses_its_native_digest(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+    store: dict[str, list[str]], registry: dict[str, list[str]], status: str, pulls: list[list[str]],
+) -> None:
+    fake = _use(monkeypatch, FakeDocker(store, registry=registry, manifests=MANIFESTS_WITH_MAC))
+
+    report = rt.fetch("backend:x", architectures={"darwin-arm64"})
+
+    assert [outcome.status for outcome in report.outcomes if outcome.image.ref == MAC] == [status]
+    assert report.ok is (status == "present")
+    assert fake.pulls() == pulls
+
+
+@pytest.mark.parametrize(("mac_layers", "state", "exit_code"), [
+    (MAC_LAYERS, "yes", 0),
+    (list(reversed(MAC_LAYERS)), "a different build", 1),
+])
+def test_runtime_images_check_shows_the_mac_target_and_build(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker, tmp_path: Path,
+    mac_layers: list[str], state: str, exit_code: int,
+) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        {GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: mac_layers}, manifests=MANIFESTS_WITH_MAC,
+    ))
+    monkeypatch.setenv("FADEN_CONFIG", str(tmp_path / "faden.yaml"))
+    monkeypatch.setenv("COLUMNS", "180")
+    cmd.save_config(FadenConfig(install_dir=str(tmp_path)))
+
+    with cmd.console.capture() as capture:
+        result = CliRunner().invoke(cmd.runtime_images_cmd, ["--check"])
+
+    assert "Architecture" in capture.get()
+    mac_row, = [line for line in capture.get().splitlines() if MAC in line]
+    assert [cell.strip() for cell in mac_row.strip("│").split("│")] == ["darwin-arm64", MAC, state]
+    assert result.exit_code == exit_code
+    assert fake.pulls() == []
+
+
+def test_runtime_images_reports_how_to_select_the_skipped_mac_carrier(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker, tmp_path: Path,
+) -> None:
+    _use(monkeypatch, FakeDocker({X86: X86_LAYERS}, manifests=MANIFESTS_WITH_MAC))
+    cfg = FadenConfig(install_dir=str(tmp_path), runtime_images="x86_64")
+
+    with cmd.console.capture() as capture:
+        cmd.run_step(cfg)
+
+    output = " ".join(capture.get().split())
+    assert f"{MAC} (darwin-arm64): skipped, {MAC_SKIP_DETAIL}." in output
+    assert f"{GB10} (aarch64): skipped, not chosen (--runtime-images)." in output
+
+
+def test_runtime_layer_list_takes_precedence_over_a_native_digest(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+) -> None:
+    manifests = {
+        "runtime-manifest.json": {
+            **MANIFESTS["runtime-manifest.json"],
+            "native": {"rootfs_digest": rt.rootfs_digest(X86_LAYERS)},
+        },
+    }
+    fake = _use(monkeypatch, FakeDocker({GB10: GB10_LAYERS}, manifests=manifests))
+
+    report = rt.fetch("backend:x", architectures={"aarch64"})
+
+    assert [outcome.status for outcome in report.outcomes] == ["present"]
+    assert fake.pulls() == []
