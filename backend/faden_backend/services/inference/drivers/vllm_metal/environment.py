@@ -19,7 +19,7 @@ from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import EnvironmentStatus, InferenceEnvironment
 from faden_backend.db.models.node_control import NodeCommandType, NodeHealthStatus
-from faden_backend.services.inference.bundles import default_bundle_registry
+from faden_backend.services.inference.bundles import RUNTIME_KEY, default_bundle_registry
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.driver_key import catalogue_driver
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal
@@ -143,6 +143,10 @@ class VllmMetalEnvironmentManager:
         native["staged"] = stage.result
         native["staged_at"] = native.get("staged_at") or datetime.now(tz=UTC).isoformat()
         self._save(environment, native)
+        environment.observed_status_json = {
+            **environment.observed_status_json,
+            RUNTIME_KEY: {str(node.id): bundle.bundle_id},
+        }
         environment.runtime_version = bundle.compatibility_matrix.vllm_version or environment.runtime_version
         offline = str(getattr(node, "status", "") or "") == NodeHealthStatus.OFFLINE.value
         pending = await self._clean_up(environment, native, node, node_control, offline=offline)
