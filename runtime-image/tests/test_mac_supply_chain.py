@@ -161,3 +161,18 @@ def test_check_sbom_requires_cyclonedx_1_6(tmp_path: Path, format_name: str, ver
 
     assert result.returncode == 1
     assert "Expected CycloneDX 1.6" in result.stdout
+
+
+@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("scan", "grype")])
+def test_release_tool_refuses_empty_pin(tmp_path: Path, command: str, tool: str) -> None:
+    executable = tmp_path / tool
+    executable.write_text('#!/bin/sh\n: > "$0.called"\n', encoding="utf-8")
+    executable.chmod(0o755)
+    output = tmp_path / "result.json"
+
+    result = _run(command, tmp_path / "input", output, f"--{tool}", executable)
+
+    assert result.returncode == 1
+    assert f"{tool.upper()}_VERSION is empty" in result.stderr
+    assert not executable.with_suffix(".called").exists()
+    assert not output.exists()
