@@ -35,6 +35,8 @@ approve. The button says how many assistants it signs in, for example **Sign in 
 When the app asked from another network than your browser's (your browser on your phone, say), the code that came
 with the link is not enough: the page asks you to type the code your app shows, then **Continue**. A link someone
 else sent you carries their code, and you cannot type a code that no app of yours shows.
+The page cannot always tell that a request came from another network, for example behind a company's proxy. So
+check every time that the code is the one your own app shows.
 
 ## What to check before you approve
 
