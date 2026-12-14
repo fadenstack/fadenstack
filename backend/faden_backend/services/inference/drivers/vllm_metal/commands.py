@@ -3,7 +3,7 @@
 A native step can take far longer than one pass (staging a 2 GB runtime, a
 cold engine start of ~100 s), so a pass never waits it out. The command's id
 is kept on the resource's observed status; the next pass reads that command
-instead of issuing another, and a changed payload issues a new one.
+instead of issuing another, and a changed machine or payload issues a new one.
 """
 
 from __future__ import annotations
@@ -93,12 +93,13 @@ class NativeCommands:
         Waits at most *wait_sec* in this pass: a short command answers within
         it, a long one is read again on the next pass.
         """
+        node_uuid = node_id if isinstance(node_id, uuid.UUID) else uuid.UUID(node_id)
         digest = payload_hash(payload)
         entry = self._record.get(step)
         command = None
         if isinstance(entry, dict) and entry.get("payload") == digest and entry.get("id"):
             command = await self._gateway.get_command(entry["id"])
-        if command is None:
+        if command is None or getattr(command, "node_id", node_uuid) != node_uuid:
             command = await self._gateway.issue(
                 node_id=node_id,
                 command_type=command_type,

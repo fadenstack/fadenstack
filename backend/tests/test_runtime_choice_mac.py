@@ -7,12 +7,20 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_backend.db.models.inference import InferenceControlPlane, InferenceEnvironment, InferenceEnvironmentNode
+from faden_backend.db.models.inference import (
+    EnvironmentStatus,
+    InferenceControlPlane,
+    InferenceDeployment,
+    InferenceEnvironment,
+    InferenceEnvironmentNode,
+)
+from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandStatus, NodeCommandType
-from faden_backend.services.inference import runtime_choice
+from faden_backend.services.inference import membership, runtime_choice
 from faden_backend.services.inference.bundles import RuntimeBundleRegistry
 from faden_backend.services.inference.drivers.vllm_metal import environment as mac_driver
 from faden_backend.services.inference.registry import registry as driver_registry
+from faden_backend.services.inference.service import EnvironmentService
 from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_inference_api import API, authed_fapp, superuser  # noqa: F401 (fixtures)
 from tests.test_native_bundles import GB10, MAC
@@ -225,3 +233,137 @@ async def test_mac_keeps_its_staged_runtime_when_a_newer_stable_one_is_offered(
     status = await read_runtime(client, runtime_url(mac_environment))
     assert status["runs"] == [MAC_RUNTIME]
     assert status["update"] == MAC_NEWER_STABLE
+
+
+async def replace_stopped_mac(
+    session: AsyncSession, env: InferenceEnvironment, old_node_id: uuid.UUID,
+) -> InfraNode:
+    assert env.status == EnvironmentStatus.STOPPED
+    result = await membership.remove_member(session, None, env.id, old_node_id)
+    assert result == {"removed": True, "pending": False}
+    replacement = InfraNode(
+        agent_id=f"node-{uuid.uuid4().hex[:8]}", host="192.0.2.10", status="healthy", capabilities_json=MAC,
+    )
+    session.add(replacement)
+    await session.flush()
+    await EnvironmentService(session).add_node(env.id, replacement.id, role="head")
+    return replacement
+
+
+@pytest.mark.parametrize("agent_too_old", [False, True], ids=["capable-agent", "agent-updated"])
+async def test_mac_stages_the_runtime_on_a_replacement_machine(
+    client: AsyncClient, dbsession: AsyncSession, mac_environment: InferenceEnvironment, agent_too_old: bool,
+) -> None:
+    driver = driver_registry.get("vllm-metal")
+    assert driver is not None
+    manager = driver().environment_manager
+    env = mac_environment
+    service = EnvironmentService(dbsession)
+    succeeded = SealingFakeNodeControl(dbsession, result_json=STAGED)
+    await manager.reconcile_environment(dbsession, env, node_control=succeeded)
+    [original_stage] = succeeded.by_type(STAGE)
+    assert env.observed_status_json["runtime"] == {str(original_stage.node_id): MAC_RUNTIME}
+
+    await service.update(env.id, desired_state="stopped")
+    await manager.reconcile_environment(dbsession, env, node_control=succeeded)
+    replacement = await replace_stopped_mac(dbsession, env, original_stage.node_id)
+    await service.update(env.id, desired_state="running")
+    running = SealingFakeNodeControl(dbsession, status=NodeCommandStatus.RUNNING.value)
+    if agent_too_old:
+        replacement.capabilities_json = {**MAC, "native_runtime": 0}
+        await manager.reconcile_environment(dbsession, env, node_control=running)
+        assert env.status == EnvironmentStatus.FAILED
+        assert env.head_node_id == replacement.id
+        assert running.by_type(STAGE) == []
+        replacement.capabilities_json = MAC
+
+    await manager.reconcile_environment(dbsession, env, node_control=running)
+    assert [command.node_id for command in running.by_type(STAGE)] == [replacement.id]
+    [stage] = running.by_type(STAGE)
+    assert stage.payload_json == original_stage.payload_json
+    assert stage.idempotency_key == original_stage.idempotency_key
+    assert env.status == EnvironmentStatus.PREPARING
+    assert str(replacement.id) not in env.observed_status_json.get("runtime", {})
+
+    stage.status = NodeCommandStatus.SUCCEEDED.value
+    stage.result_json = STAGED
+    await dbsession.flush()
+    await manager.reconcile_environment(dbsession, env, node_control=running)
+    assert env.status == EnvironmentStatus.READY
+    assert env.observed_status_json["runtime"] == {str(replacement.id): MAC_RUNTIME}
+    status = await read_runtime(client, runtime_url(env))
+    assert status["runs"] == [MAC_RUNTIME]
+    assert status["applied"] is True
+    assert status["restarting"] is False
+
+    await manager.reconcile_environment(dbsession, env, node_control=running)
+    assert running.by_type(STAGE) == [stage]
+
+
+async def test_mac_deployment_sends_its_start_step_to_the_replacement_machine(
+    dbsession: AsyncSession, mac_environment: InferenceEnvironment,
+) -> None:
+    driver_type = driver_registry.get("vllm-metal")
+    assert driver_type is not None
+    driver = driver_type()
+    env = mac_environment
+    service = EnvironmentService(dbsession)
+    start_type = NodeCommandType.START_NATIVE_WORKER.value
+    node_control = SealingFakeNodeControl(dbsession, results={
+        STAGE: STAGED,
+        start_type: {"pid": 4242, "port": 28100},
+        NodeCommandType.NATIVE_WORKER_STATUS.value: {"state": "starting"},
+    })
+    await driver.environment_manager.reconcile_environment(dbsession, env, node_control=node_control)
+    [original_stage] = node_control.by_type(STAGE)
+    model = LLMModel(
+        display_name="test-model", source=ModelSource.HUGGINGFACE, status=ModelStatus.AVAILABLE,
+        hf_repo_id="test/model", hf_revision="main",
+    )
+    dbsession.add(model)
+    await dbsession.flush()
+    deployment = InferenceDeployment(
+        environment_id=env.id, model_id=model.id, name="test-deployment",
+        spec_json={"artifacts": {"source": "local_path", "root_path": "/var/db/fadenstack/agent/models/test-model"}},
+    )
+    dbsession.add(deployment)
+    await dbsession.flush()
+    await driver.deployment_manager.reconcile_deployment(dbsession, deployment, node_control=node_control)
+    assert [command.node_id for command in node_control.by_type(start_type)] == [original_stage.node_id]
+
+    await service.update(env.id, desired_state="stopped")
+    await driver.environment_manager.reconcile_environment(dbsession, env, node_control=node_control)
+    replacement = await replace_stopped_mac(dbsession, env, original_stage.node_id)
+    await service.update(env.id, desired_state="running")
+    await driver.environment_manager.reconcile_environment(dbsession, env, node_control=node_control)
+    await driver.deployment_manager.reconcile_deployment(dbsession, deployment, node_control=node_control)
+    await driver.deployment_manager.reconcile_deployment(dbsession, deployment, node_control=node_control)
+
+    assert [command.node_id for command in node_control.by_type(start_type)] == [
+        original_stage.node_id, replacement.id,
+    ]
+
+
+async def test_mac_records_an_already_staged_runtime_from_older_status(
+    client: AsyncClient, dbsession: AsyncSession, mac_environment: InferenceEnvironment,
+) -> None:
+    driver = driver_registry.get("vllm-metal")
+    assert driver is not None
+    manager = driver().environment_manager
+    env = mac_environment
+    node_control = SealingFakeNodeControl(dbsession, result_json=STAGED)
+    await manager.reconcile_environment(dbsession, env, node_control=node_control)
+    [stage] = node_control.by_type(STAGE)
+    observed = dict(env.observed_status_json)
+    observed.pop("runtime")
+    env.observed_status_json = observed
+    await dbsession.flush()
+
+    await manager.reconcile_environment(dbsession, env, node_control=node_control)
+
+    assert node_control.by_type(STAGE) == [stage]
+    assert env.observed_status_json["runtime"] == {str(stage.node_id): MAC_RUNTIME}
+    status = await read_runtime(client, runtime_url(env))
+    assert status["runs"] == [MAC_RUNTIME]
+    assert status["applied"] is True
+    assert status["restarting"] is False
