@@ -278,6 +278,30 @@ async def test_a_start_is_refused_while_an_entry_cannot_be_removed(setup: Setup,
     assert_new_folder(getattr(setup.paths, name)(deployment_id))
 
 
+async def test_a_start_leaves_the_target_of_a_link_that_appears_during_the_clearing(
+    setup: Setup, tmp_path: Path, monkeypatch
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "leftover").write_text("keep")
+    deployment_id = setup.deployment()
+    entry = setup.paths.tmp(deployment_id) / "entry"
+    entry.mkdir(parents=True)
+    real_open = os.open
+
+    def open_after_the_exchange(path, flags, mode=0o777, *, dir_fd=None):
+        if path == entry.name and not entry.is_symlink():
+            entry.rmdir()
+            entry.symlink_to(other)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", open_after_the_exchange)
+        with pytest.raises(NativeError, match=str(entry)):
+            await setup.manager().start_native_worker(setup.payload(deployment_id))
+    assert (other / "leftover").read_text() == "keep"
+
+
 async def test_the_rules_name_the_folder_itself_below_its_real_parent(tmp_path: Path) -> None:
     real, other = tmp_path / "real", tmp_path / "other"
     real.mkdir()
@@ -353,6 +377,7 @@ async def test_a_worker_with_the_earlier_shared_home_is_kept_and_the_next_start_
         while (await first.native_worker_status({"deployment_id": deployment_id}))["state"] != "ready":
             await asyncio.sleep(0.02)
     await first.close()
+    shutil.rmtree(setup.paths.root / "homes", ignore_errors=True)  # an earlier agent made none
 
     second = setup.manager()
     assert await second.reconcile() == {"adopted": [deployment_id], "failed": []}
