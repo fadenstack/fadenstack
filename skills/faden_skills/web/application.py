@@ -45,6 +45,8 @@ def get_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     configure_logging()
     if settings.sentry_dsn:
+        # httpx logs each call with its query; Sentry keeps the call without it.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
             traces_sample_rate=settings.sentry_sample_rate,

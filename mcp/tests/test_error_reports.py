@@ -1,7 +1,9 @@
 """A report to Sentry names a request's method and address, none of its content."""
 
 import asyncio
+import logging
 import secrets
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -30,6 +32,21 @@ class _Kept(Transport):
             self.sent.append((item.type or "", text))
 
 
+@pytest.fixture
+def unset_log_levels() -> Iterator[None]:
+    """As in a real start: httpx is on and has no level, so it would log each call."""
+    loggers = (logging.getLogger(), logging.getLogger("httpx"))
+    kept = [(logger.level, logger.disabled) for logger in loggers]
+    for logger in loggers:
+        logger.setLevel(logging.NOTSET)
+        logger.disabled = False
+    yield
+    for logger, (level, disabled) in zip(loggers, kept, strict=True):
+        logger.setLevel(level)
+        logger.disabled = disabled
+
+
+@pytest.mark.usefixtures("unset_log_levels")
 def test_a_report_holds_no_body_header_query_or_variable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
