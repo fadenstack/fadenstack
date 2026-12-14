@@ -237,6 +237,91 @@ def test_check_sbom_accepts_hash_continued_pins(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout
 
 
+@pytest.mark.parametrize("include_wheel", [False, True], ids=["missing", "present"])
+def test_check_sbom_checks_mirrored_wheel(tmp_path: Path, include_wheel: bool) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text(
+        "example==1.2\n"
+        "mlx-lm @ file://@WHEELS@/mlx_lm-0.32.3.dev12+g4cfc64784-py3-none-any.whl \\\n"
+        "    --hash=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
+        encoding="utf-8",
+    )
+    components = [{"name": "example", "version": "1.2", "purl": PURL}]
+    if include_wheel:
+        components.append({
+            "name": "mlx-lm",
+            "version": "0.32.3.dev12+g4cfc64784",
+            "purl": "pkg:pypi/mlx-lm@0.32.3.dev12%2Bg4cfc64784",
+        })
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": components,
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    if include_wheel:
+        assert result.returncode == 0, result.stdout
+        assert result.stdout == ""
+    else:
+        assert result.returncode == 1
+        assert result.stdout.splitlines() == ["Missing: mlx-lm==0.32.3.dev12+g4cfc64784"]
+
+
+def test_check_sbom_rejects_mirrored_wheel_with_different_package_name(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text(
+        "# Mirrored wheels\n"
+        "example @ file://@WHEELS@/other-1.2-py3-none-any.whl\n",
+        encoding="utf-8",
+    )
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "example", "version": "1.2", "purl": PURL}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 1
+    assert result.stdout.startswith("requirements-lock.txt:2:")
+
+
+def test_check_sbom_checks_every_package_in_the_runtime_lock(tmp_path: Path) -> None:
+    lock = MAC / "requirements-lock.txt"
+    # Read the literal PyPI pins from the lock. The mirrored versions are recorded
+    # separately so the expectation does not use the CLI's wheel filename parser.
+    lock_lines = lock.read_text(encoding="utf-8").splitlines()
+    pypi_pins = [line.split()[0] for line in lock_lines if "==" in line and not line.lstrip().startswith("#")]
+    mirrored_pins = [
+        "mlx-lm==0.32.3.dev12+g4cfc64784",
+        "torch==2.16.0.dev20261130",
+        "torchaudio==2.11.0.dev20261130",
+        "torchvision==0.30.0.dev20261130",
+        "vllm==0.35.0+cpu",
+        "vllm-metal==0.35.0",
+    ]
+    pins = sorted(pypi_pins + mirrored_pins)
+    document = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}
+    sbom = _write_json(tmp_path / "empty.json", document)
+
+    missing = _run("check-sbom", sbom, lock)
+
+    assert missing.returncode == 1
+    assert sorted(missing.stdout.splitlines()) == [f"Missing: {pin}" for pin in pins]
+
+    document["components"] = [
+        {"name": name, "version": version} for name, version in (pin.split("==") for pin in pins)
+    ]
+    sbom = _write_json(tmp_path / "complete.json", document)
+
+    complete = _run("check-sbom", sbom, lock)
+
+    assert complete.returncode == 0, complete.stdout
+    assert complete.stdout == ""
+
+
 @pytest.mark.parametrize(("format_name", "version"), [("SPDX", "1.6"), ("CycloneDX", "1.5")])
 def test_check_sbom_requires_cyclonedx_1_6(tmp_path: Path, format_name: str, version: str) -> None:
     lock = tmp_path / "requirements-lock.txt"

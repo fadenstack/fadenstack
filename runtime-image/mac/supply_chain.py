@@ -11,7 +11,17 @@ from pathlib import Path
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
 SYFT_VERSION = ""
 GRYPE_VERSION = ""
-LOCK_PIN = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)==([A-Za-z0-9][A-Za-z0-9.!+_-]*)")
+PACKAGE_NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+PACKAGE_VERSION = r"[A-Za-z0-9][A-Za-z0-9.!+_-]*"
+WHEEL_VERSION = r"[A-Za-z0-9][A-Za-z0-9.!+_]*"
+WHEEL_TAG = r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*"
+LOCK_PIN = re.compile(rf"({PACKAGE_NAME})==({PACKAGE_VERSION})")
+# The mirror reference uses the lock format checked by fetch_deps.py.
+LOCK_WHEEL_PIN = re.compile(
+    rf"({PACKAGE_NAME}) @ file://@WHEELS@/"
+    rf"([A-Za-z0-9](?:[A-Za-z0-9._]*[A-Za-z0-9])?)-({WHEEL_VERSION})"
+    rf"(?:-[0-9][A-Za-z0-9_]*)?(?:-{WHEEL_TAG}){{3}}\.whl"
+)
 LOCK_HASH = re.compile(r"--hash=[A-Za-z0-9_]+:[A-Fa-f0-9]+")
 
 
@@ -61,6 +71,18 @@ def _package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _lock_pin(line: str) -> tuple[str, str] | None:
+    pin = LOCK_PIN.fullmatch(line)
+    if pin:
+        return pin[1], pin[2]
+    wheel = LOCK_WHEEL_PIN.fullmatch(line)
+    if wheel:
+        name, distribution, version = wheel.groups()
+        if _package_name(name) == _package_name(distribution):
+            return name, version
+    return None
+
+
 def _check_sbom(sbom: Path, lock: Path) -> int:
     document = _read_json(sbom)
     if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.6":
@@ -75,13 +97,13 @@ def _check_sbom(sbom: Path, lock: Path) -> int:
         line = line.removesuffix(" \\").rstrip()
         if LOCK_HASH.fullmatch(line):
             continue
-        pin = LOCK_PIN.fullmatch(line)
+        pin = _lock_pin(line)
         if pin is None:
-            print(f"{lock.name}:{line_number}: expected a name==version pin or a hash")
+            print(f"{lock.name}:{line_number}: expected a name==version pin, a matching mirrored wheel pin or a hash")
             return 1
-        required.add(pin.groups())
+        required.add(pin)
     if not required:
-        print(f"{lock.name}:1: expected at least one name==version pin")
+        print(f"{lock.name}:1: expected at least one package pin")
         return 1
     missing = {(name, version) for name, version in required if (_package_name(name), version) not in components}
     for name, version in sorted(missing):
