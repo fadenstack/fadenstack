@@ -199,6 +199,7 @@ async def test_backend_extra_args_cannot_supply_a_watermark(runtime) -> None:
 
 
 async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime, caplog) -> None:
+    caplog.set_level(logging.DEBUG)
     payload = runtime.payload()
     payload["watermark_config"].update(deduplicate_contexts="single_turn", deduplicate_contexts_max_history=None)
     await runtime.manager.start_native_worker(payload)
@@ -228,6 +229,7 @@ async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime,
     record_text = record_path.read_text()
     env_text = (runtime.paths.home / f"env-{runtime.port}.json").read_text()
     logs = await runtime.manager.native_worker_logs({"deployment_id": runtime.deployment_id})
+    assert "Started native worker" in caplog.text
     for output in (record_text, json.loads(record_text)["argv"], env_text, logs, started, status, caplog.text):
         assert "7391846205518374629" not in str(output)
 
@@ -304,6 +306,24 @@ async def test_key_version_is_part_of_worker_identity_and_reported(runtime) -> N
     }
 
 
+async def test_worker_without_watermark_omits_key_version(runtime) -> None:
+    payload = runtime.payload()
+    del payload["watermark_config"]
+    started = await runtime.manager.start_native_worker(payload)
+    status = await runtime.ready()
+    kept = await runtime.manager.start_native_worker(payload)
+    assert kept["existing"] is True
+    record = json.loads(runtime.paths.worker_record(runtime.deployment_id).read_text())
+    for output in (started, status, kept, record):
+        assert "watermark_key_version" not in output
+
+
+async def test_empty_payload_environment_has_base_identity(runtime) -> None:
+    await runtime.manager.start_native_worker(runtime.payload(env={}))
+    record = json.loads(runtime.paths.worker_record(runtime.deployment_id).read_text())
+    assert record["env_sha256"] == "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+
+
 async def test_worker_exit_removes_key(runtime, monkeypatch) -> None:
     monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
     await runtime.manager.start_native_worker(runtime.payload(env={"VLLM_FAKE_MODE": "exit"}))
@@ -337,6 +357,35 @@ async def test_stop_removes_key(runtime) -> None:
     await runtime.ready()
     assert runtime.key_path.is_file()
     assert (await runtime.stop())["stopped"] is True
+    assert not runtime.key_path.exists()
+
+
+async def test_stop_keeps_key_while_child_ignoring_sigterm_is_alive(runtime, monkeypatch) -> None:
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    children = (runtime.paths.home / f"kids-{runtime.port}.txt").read_text().split()
+    stubborn = psutil.Process(int(children[0]))
+    term_sent = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    real_signal = psutil.Process.send_signal
+
+    def observe_signal(process, sig):
+        real_signal(process, sig)
+        if process.pid == stubborn.pid and sig == signal.SIGTERM:
+            loop.call_soon_threadsafe(term_sent.set)
+
+    monkeypatch.setattr(psutil.Process, "send_signal", observe_signal)
+    stopping = asyncio.create_task(runtime.manager.stop_native_worker({
+        "deployment_id": runtime.deployment_id, "grace_s": 2,
+    }))
+    try:
+        await asyncio.wait_for(term_sent.wait(), timeout=10)
+        assert not stopping.done()
+        assert stubborn.is_running() and stubborn.status() != psutil.STATUS_ZOMBIE
+        assert runtime.key_path.is_file()
+    finally:
+        stopped = await stopping
+    assert stopped["stopped"] is True
     assert not runtime.key_path.exists()
 
 
@@ -415,6 +464,22 @@ async def test_stop_with_corrupt_record_removes_key(runtime) -> None:
     assert not runtime.key_path.exists()
 
 
+async def test_stop_with_corrupt_record_removes_key_after_engine_exits(runtime, monkeypatch) -> None:
+    monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
+    manager = new_manager(runtime.paths, runtime.snapshot.parent, poll_interval=60)
+    runtime = replace(runtime, manager=manager)
+    try:
+        started = await manager.start_native_worker(runtime.payload(env={"VLLM_FAKE_MODE": "exit"}))
+        leader = psutil.Process(started["pid"])
+        await asyncio.to_thread(leader.wait, timeout=5)
+        assert runtime.key_path.is_file()
+        runtime.paths.worker_record(runtime.deployment_id).write_text("{")
+        assert (await runtime.stop())["stopped"] is False
+        assert not runtime.key_path.exists()
+    finally:
+        await manager.close()
+
+
 async def test_new_generation_without_watermark_removes_previous_key(runtime) -> None:
     first = await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
@@ -425,6 +490,20 @@ async def test_new_generation_without_watermark_removes_previous_key(runtime) ->
     assert started["pid"] != first["pid"]
     assert not runtime.key_path.exists()
     assert (await runtime.ready())["generation"] == 2
+
+
+async def test_restart_removes_old_key_even_when_replacement_port_is_busy(runtime) -> None:
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert runtime.key_path.is_file()
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        with pytest.raises(NativeError) as error:
+            await runtime.manager.start_native_worker(runtime.payload(generation=2, port=busy.getsockname()[1]))
+    assert error.value.error_code == "port_in_use"
+    await runtime.wait_for_record(state="stopped", stopped=True)
+    assert not runtime.key_path.exists()
 
 
 async def test_unwatermarked_start_clears_previous_key_before_watcher_runs(runtime, monkeypatch) -> None:
