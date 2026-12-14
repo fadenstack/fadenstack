@@ -760,6 +760,17 @@ class TestStopAndUninstall:
                      layout.marker, layout.cli_link):
             assert not gone.exists() and not gone.is_symlink(), gone
 
+    def test_uninstall_removes_native_watermark_key(self, mac: FakeMac, layout: Layout) -> None:
+        from faden_agent.native import NativePaths
+
+        _ready(mac, layout)
+        paths = NativePaths.for_state_path(layout.state_dir / "state.json")
+        key_path = paths.watermark_key("example")
+        key_path.parent.mkdir(parents=True, mode=0o700)
+        key_path.write_text("4242\n")
+        assert ds.uninstall(mac, layout, say=lambda _m: None, sleep=lambda _s: None) is True
+        assert not key_path.exists()
+
     def test_uninstall_never_touches_an_account_it_did_not_create(self, mac: FakeMac, layout: Layout) -> None:
         mac.users[ds.SERVICE_USER] = {"UniqueID": "470", "PrimaryGroupID": "470"}
         mac.groups[ds.SERVICE_USER] = {"PrimaryGroupID": "470"}

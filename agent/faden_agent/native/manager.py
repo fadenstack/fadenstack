@@ -43,7 +43,7 @@ from faden_agent.native.common import (
     read_json_nofollow,
     write_json_durable,
 )
-from faden_agent.native.keyfile import write_key
+from faden_agent.native.keyfile import remove_key, write_key
 
 log = logging.getLogger(__name__)
 
@@ -388,55 +388,68 @@ class NativeRuntimeManager:
             log_path = self.paths.log_file(spec.deployment_id)
             workers.rotate_if_big(log_path, 0)  # a new start, a fresh log (the last run's stays as .1)
             size = workers.snapshot_bytes(spec.snapshot)
-            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try:
-                if spec.watermark_config is not None:
-                    write_key(key_path, spec.watermark_config["key"])
-                os.write(fd, f"faden: starting {spec.deployment_id} generation {spec.generation}: "
-                             f"{' '.join(workers.vllm_args(spec, venv))}"
-                             f"{' (sandboxed)' if self._sandbox else ''}\n".encode())
-                popen = subprocess.Popen(  # noqa: S603 - argv list, no shell interpolation
-                    argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, env=env,
-                    cwd=str(self.paths.tmp(spec.deployment_id)), start_new_session=True, close_fds=True,
-                )
-            finally:
-                os.close(fd)
-            try:
-                created = psutil.Process(popen.pid).create_time()
-            except psutil.Error:
-                created = time.time()
-            record = {
-                "v": RECORD_VERSION,
-                "deployment_id": spec.deployment_id,
-                "generation": spec.generation,
-                "bundle_id": spec.bundle_id,
-                "layer_digest": stamp["layer_digest"],
-                "pid": popen.pid,
-                "pgid": popen.pid,
-                "started_at": created,
-                "argv": argv,
-                "sandboxed": self._sandbox,
-                "marker": workers.marker(spec.deployment_id, spec.generation),
-                "cmd_sha256": procs.cmd_hash(argv),
-                "env_sha256": _env_hash(spec.env),
-                **watermark,
-                "port": spec.port,
-                "served_model_name": spec.served_model_name,
-                "model": {**spec.model_info, "name": spec.model_name, "snapshot_path": str(spec.snapshot),
-                          "bytes": size},
-                "runtime_root": str(runtime / "runtime"),
-                "log_path": str(log_path),
-                "timeout_s": spec.start_timeout_s or workers.ready_timeout(size),
-                "state": "starting",
-                "ready_at": None,
-                "exit_code": None,
-                "last_error": None,
-                "stopped_at": None,
-            }
-            self._save(record)
-            self._watch(spec.deployment_id, _Handle(popen=popen))
+            async with contextlib.AsyncExitStack() as rollback:
+                fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                try:
+                    if spec.watermark_config is not None:
+                        rollback.callback(remove_key, key_path)
+                        write_key(key_path, spec.watermark_config["key"])
+                    os.write(fd, f"faden: starting {spec.deployment_id} generation {spec.generation}: "
+                                 f"{' '.join(workers.vllm_args(spec, venv))}"
+                                 f"{' (sandboxed)' if self._sandbox else ''}\n".encode())
+                    popen = subprocess.Popen(  # noqa: S603 - argv list, no shell interpolation
+                        argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, env=env,
+                        cwd=str(self.paths.tmp(spec.deployment_id)), start_new_session=True, close_fds=True,
+                    )
+                    if spec.watermark_config is not None:
+                        rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen)
+                finally:
+                    os.close(fd)
+                try:
+                    created = psutil.Process(popen.pid).create_time()
+                except psutil.Error:
+                    created = time.time()
+                record = {
+                    "v": RECORD_VERSION,
+                    "deployment_id": spec.deployment_id,
+                    "generation": spec.generation,
+                    "bundle_id": spec.bundle_id,
+                    "layer_digest": stamp["layer_digest"],
+                    "pid": popen.pid,
+                    "pgid": popen.pid,
+                    "started_at": created,
+                    "argv": argv,
+                    "sandboxed": self._sandbox,
+                    "marker": workers.marker(spec.deployment_id, spec.generation),
+                    "cmd_sha256": procs.cmd_hash(argv),
+                    "env_sha256": _env_hash(spec.env),
+                    **watermark,
+                    "port": spec.port,
+                    "served_model_name": spec.served_model_name,
+                    "model": {**spec.model_info, "name": spec.model_name, "snapshot_path": str(spec.snapshot),
+                              "bytes": size},
+                    "runtime_root": str(runtime / "runtime"),
+                    "log_path": str(log_path),
+                    "timeout_s": spec.start_timeout_s or workers.ready_timeout(size),
+                    "state": "starting",
+                    "ready_at": None,
+                    "exit_code": None,
+                    "last_error": None,
+                    "stopped_at": None,
+                }
+                self._save(record)
+                self._watch(spec.deployment_id, _Handle(popen=popen))
+                rollback.pop_all()
             log.info("Started native worker %s (pid %s, port %s)", spec.deployment_id, popen.pid, spec.port)
             return {"ok": True, "pid": popen.pid, "port": spec.port, "started_at": created, **watermark}
+
+    async def _stop_failed_start(self, deployment_id: str, popen: subprocess.Popen[bytes]) -> None:
+        found = await asyncio.to_thread(procs.marked, uid=os.getuid(), prefix=f"{deployment_id}:")
+        # macOS may not expose the marker while the child is still in the launch shim.
+        if popen.poll() is None and all(proc.pid != popen.pid for proc in found):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                found.append(psutil.Process(popen.pid))
+        await asyncio.to_thread(procs.stop_processes, found, grace_s=self.cleanup_grace_s, reap=popen.poll)
 
     def _leader(self, record: dict[str, Any]) -> psutil.Process | None:
         handle = self._handles.get(record["deployment_id"])
@@ -474,12 +487,16 @@ class NativeRuntimeManager:
                 return
             log_path = Path(record["log_path"])
             if self._leader(record) is None:
-                code = handle.popen.poll() if handle.popen is not None else None
-                record.update(state="failed", exit_code=code,
-                              last_error=workers.last_error(log_path) or f"the worker exited (code {code})")
-                # Its children may outlive it: the recorded ones are still found.
-                await asyncio.to_thread(procs.stop_worker, record, None, grace_s=self.cleanup_grace_s / 2)
-                self._save(record)
+                async with self._lock:
+                    if self._handles.get(deployment_id) is not handle:
+                        return
+                    code = handle.popen.poll() if handle.popen is not None else None
+                    record.update(state="failed", exit_code=code,
+                                  last_error=workers.last_error(log_path) or f"the worker exited (code {code})")
+                    # Its children may outlive it: the recorded ones are still found.
+                    await asyncio.to_thread(procs.stop_worker, record, None, grace_s=self.cleanup_grace_s / 2)
+                    remove_key(self.paths.watermark_key(deployment_id))
+                    self._save(record)
                 log.warning("Native worker %s exited: %s", deployment_id, record["last_error"])
                 return
             leader = self._leader(record)
@@ -494,13 +511,17 @@ class NativeRuntimeManager:
                     self._save(record)
                     log.info("Native worker %s is ready", deployment_id)
                 elif time.time() - float(record["started_at"]) > float(record.get("timeout_s") or 300):
-                    tail = workers.last_error(log_path)
-                    record.update(state="failed",
-                                  last_error=f"not ready after {record['timeout_s']} s" + (f": {tail}" if tail else ""))
-                    self._save(record)  # before stopping: a status asked meanwhile says why
-                    await self._stop_record(record, grace_s=self.cleanup_grace_s)
-                    record.update(stopped_at=time.time())
-                    self._save(record)
+                    async with self._lock:
+                        if self._handles.get(deployment_id) is not handle:
+                            return
+                        tail = workers.last_error(log_path)
+                        record.update(state="failed",
+                                      last_error=f"not ready after {record['timeout_s']} s" + (f": {tail}" if tail else ""))
+                        self._save(record)  # before stopping: a status asked meanwhile says why
+                        await self._stop_record(record, grace_s=self.cleanup_grace_s)
+                        remove_key(self.paths.watermark_key(deployment_id))
+                        record.update(stopped_at=time.time())
+                        self._save(record)
                     return
             workers.rotate_if_big(log_path)
             await asyncio.sleep(self._poll if record["state"] == "starting" else self._poll * 2.5)
@@ -551,10 +572,14 @@ class NativeRuntimeManager:
                 record = None
             if record is None:
                 # No readable record: anything still carrying its marker goes.
+                handle = self._handles.pop(deployment_id, None)
+                if handle is not None and handle.watcher is not None:
+                    handle.watcher.cancel()
                 found = await asyncio.to_thread(procs.marked, uid=os.getuid(), prefix=f"{deployment_id}:")
                 left = await self._stop_unrecorded(deployment_id, grace_s=grace) if found else []
                 if left:
                     raise NativeError(f"processes {left} of {deployment_id} survived SIGKILL", code="stop_incomplete")
+                remove_key(self.paths.watermark_key(deployment_id))
                 corrupt = self.paths.worker_record(deployment_id)
                 if corrupt.exists() or corrupt.is_symlink():
                     corrupt.rename(corrupt.with_name(f"{corrupt.name}.corrupt-{int(time.time())}"))
@@ -577,6 +602,7 @@ class NativeRuntimeManager:
         self._handles.pop(deployment_id, None)
         if survivors:
             raise NativeError(f"processes {survivors} of {deployment_id} survived SIGKILL", code="stop_incomplete")
+        remove_key(self.paths.watermark_key(deployment_id))
         code = handle.popen.poll() if handle is not None and handle.popen is not None else record.get("exit_code")
         record.update(state="stopped", stopped_at=time.time(), exit_code=code)
         self._save(record)
@@ -632,6 +658,10 @@ class NativeRuntimeManager:
             self._save(record)
             failed.append(deployment_id)
             log.warning("Native worker %s did not survive the agent restart", deployment_id)
+        kept_keys = {self.paths.watermark_key(deployment_id) for deployment_id in adopted}
+        for key_path in self.paths.root.glob("t/*/wm/key"):
+            if key_path not in kept_keys:
+                remove_key(key_path)
         return {"adopted": adopted, "failed": failed}
 
     async def close(self) -> None:

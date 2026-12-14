@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import socket
 import stat
 import subprocess
@@ -14,6 +15,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
 import pytest
 import pytest_asyncio
 
@@ -27,6 +29,15 @@ pytestmark = [
     pytest.mark.skipif(sys.platform == "win32", reason="POSIX native worker"),
 ]
 BUNDLE = "faden-native-vllm-metal"
+
+
+def new_manager(paths: NativePaths, models: Path) -> NativeRuntimeManager:
+    manager = NativeRuntimeManager(
+        paths=paths, model_root=models, probe_metal=False, poll_interval=0.05,
+        sandbox=sys.platform == "darwin",
+    )
+    manager.cleanup_grace_s = manager.restart_grace_s = 0.5
+    return manager
 
 
 @dataclass
@@ -69,6 +80,17 @@ class Runtime:
     async def stop(self) -> dict:
         return await self.manager.stop_native_worker({"deployment_id": self.deployment_id, "grace_s": 0.5})
 
+    async def wait_for_record(self, *, stopped: bool = False, **expected) -> dict:
+        path = self.paths.worker_record(self.deployment_id)
+        async with asyncio.timeout(30):
+            while True:
+                record = json.loads(path.read_text())
+                if (not stopped or record.get("stopped_at") is not None) and all(
+                    record.get(name) == value for name, value in expected.items()
+                ):
+                    return record
+                await asyncio.sleep(0.02)
+
 
 @pytest_asyncio.fixture
 async def runtime(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -97,11 +119,7 @@ async def runtime(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             image.tar, paths=paths, bundle_id=BUNDLE, config_digest=image.config_digest,
             layer_digest=image.layer_digest, size_bytes=image.size_bytes,
         )
-        manager = NativeRuntimeManager(
-            paths=paths, model_root=models, probe_metal=False, poll_interval=0.05,
-            sandbox=sys.platform == "darwin",
-        )
-        manager.cleanup_grace_s = manager.restart_grace_s = 0.5
+        manager = new_manager(paths, models)
         try:
             yield Runtime(manager, snapshot, deployment_id, port)
         finally:
@@ -253,3 +271,121 @@ async def test_key_version_is_part_of_worker_identity_and_reported(runtime) -> N
     assert json.loads((runtime.paths.home / f"wm-{runtime.port}.json").read_text()) == {
         "key_source": "file", "key": 4243,
     }
+
+
+async def test_worker_exit_removes_key(runtime, monkeypatch) -> None:
+    monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
+    await runtime.manager.start_native_worker(runtime.payload(env={"VLLM_FAKE_MODE": "exit"}))
+    await runtime.wait_for_record(state="failed", exit_code=3)
+    assert not runtime.key_path.exists()
+
+
+async def test_stop_removes_key(runtime) -> None:
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert runtime.key_path.is_file()
+    assert (await runtime.stop())["stopped"] is True
+    assert not runtime.key_path.exists()
+
+
+async def test_readiness_timeout_removes_key(runtime, monkeypatch) -> None:
+    monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
+    monkeypatch.setattr(worker, "START_TIMEOUT_RANGE", (1, 3600))
+    payload = runtime.payload(env={"VLLM_FAKE_MODE": "never"}, start_timeout_s=1)
+    await runtime.manager.start_native_worker(payload)
+    assert runtime.key_path.is_file()
+    failed = await runtime.wait_for_record(state="failed", stopped=True)
+    assert failed["last_error"].startswith("not ready after 1 s")
+    assert not runtime.key_path.exists()
+
+
+async def test_stop_with_corrupt_record_removes_key(runtime) -> None:
+    await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    runtime.paths.worker_record(runtime.deployment_id).write_text("{")
+    assert (await runtime.stop())["stopped"] is True
+    assert not runtime.key_path.exists()
+
+
+async def test_new_generation_without_watermark_removes_previous_key(runtime) -> None:
+    first = await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    assert runtime.key_path.is_file()
+    replacement = runtime.payload(generation=2)
+    del replacement["watermark_config"]
+    started = await runtime.manager.start_native_worker(replacement)
+    assert started["pid"] != first["pid"]
+    assert not runtime.key_path.exists()
+    assert (await runtime.ready())["generation"] == 2
+
+
+async def test_spawn_failure_removes_key(runtime, monkeypatch) -> None:
+    def fail_spawn(*args, **kwargs):
+        assert runtime.key_path.is_file()
+        raise OSError("engine could not start")
+
+    monkeypatch.setattr(subprocess, "Popen", fail_spawn)
+    with pytest.raises(OSError, match="engine could not start"):
+        await runtime.manager.start_native_worker(runtime.payload())
+    assert not runtime.key_path.exists()
+    assert not runtime.paths.worker_record(runtime.deployment_id).exists()
+
+
+async def test_record_write_failure_removes_key_and_stops_spawned_worker(runtime, monkeypatch) -> None:
+    record_path = runtime.paths.worker_record(runtime.deployment_id)
+    real_replace = os.replace
+    real_popen = subprocess.Popen
+    spawned = []
+
+    def observe_spawn(*args, **kwargs):
+        child = real_popen(*args, **kwargs)
+        spawned.append(child)
+        return child
+
+    def fail_record_write(source, target, **kwargs):
+        if target == record_path:
+            raise OSError("worker record could not be saved")
+        real_replace(source, target, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", observe_spawn)
+    monkeypatch.setattr(os, "replace", fail_record_write)
+    with pytest.raises(OSError, match="worker record could not be saved"):
+        await runtime.manager.start_native_worker(runtime.payload())
+    assert len(spawned) == 1
+    assert spawned[0].poll() is not None
+    assert not runtime.key_path.exists()
+    assert not record_path.exists()
+
+
+async def test_reconcile_removes_dead_workers_key(runtime) -> None:
+    started = await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    await runtime.manager.close()
+    leader = psutil.Process(started["pid"])
+    os.killpg(started["pid"], signal.SIGKILL)
+    await asyncio.to_thread(leader.wait, timeout=5)
+    assert runtime.key_path.is_file()
+    second = new_manager(runtime.paths, runtime.snapshot.parent)
+    try:
+        assert await second.reconcile() == {"adopted": [], "failed": [runtime.deployment_id]}
+        assert not runtime.key_path.exists()
+    finally:
+        await second.close()
+
+
+async def test_reconcile_sweeps_leftover_key_and_preserves_adopted_key(runtime) -> None:
+    started = await runtime.manager.start_native_worker(runtime.payload())
+    await runtime.ready()
+    await runtime.manager.close()
+    leftover = runtime.paths.tmp("leftover") / "wm" / "key"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("4243\n")
+    second = new_manager(runtime.paths, runtime.snapshot.parent)
+    try:
+        assert await second.reconcile() == {"adopted": [runtime.deployment_id], "failed": []}
+        assert not leftover.exists()
+        assert runtime.key_path.read_text() == "4242\n"
+        status = await second.native_worker_status({"deployment_id": runtime.deployment_id})
+        assert status["pid"] == started["pid"] and status["watermark_key_version"] == 2
+    finally:
+        await second.close()
