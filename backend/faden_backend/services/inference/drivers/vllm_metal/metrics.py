@@ -11,14 +11,20 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from faden_backend.services.inference.drivers.vllm_metal.environment import VllmMetalEnvironmentManager
 from faden_backend.services.inference.observability import (
     DeploymentMetrics,
     EnvironmentMetrics,
     MetricsPartial,
     ScrapeTarget,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from faden_backend.db.models.inference import InferenceEnvironment
 
 log = logging.getLogger(__name__)
 
@@ -163,3 +169,17 @@ async def sync_native_targets(session: Any, environment: Any) -> None:
         )
     except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
         log.exception("Could not register Prometheus targets for environment %s", getattr(environment, "id", "?"))
+
+
+class VllmMetalMetricsEnvironmentManager(VllmMetalEnvironmentManager):
+    """Refresh the native target after the environment pass."""
+
+    async def reconcile_environment(
+        self,
+        session: AsyncSession,
+        environment: InferenceEnvironment,
+        *,
+        node_control: Any = None,
+    ) -> None:
+        await super().reconcile_environment(session, environment, node_control=node_control)
+        await sync_native_targets(session, environment)

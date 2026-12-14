@@ -9,6 +9,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.inference import (
+    DeploymentPhase,
+    EnvironmentStatus,
     InferenceControlPlane,
     InferenceEnvironment,
     InferenceEnvironmentNode,
@@ -18,6 +20,7 @@ from faden_backend.services.inference.registry import registry
 from faden_backend.services.llm import monitoring
 from faden_backend.services.llm.monitoring import MonitoringProvisioner
 from tests.golden.conftest import SealingFakeNodeControl
+from tests.golden.test_mac_golden import _seed_fixed_mac_stack
 from tests.golden.test_ray_golden import DGX_SPARK_PLATFORM, _healthy_cluster_probe
 
 pytestmark = pytest.mark.anyio
@@ -123,3 +126,42 @@ async def test_ray_environment_manager_registers_targets_from_its_probe(
             },
         },
     ]
+
+
+def assert_native_target(targets_file: Path, environment: InferenceEnvironment) -> None:
+    assert json.loads(targets_file.read_text(encoding="utf-8")) == [
+        {
+            "targets": ["10.0.0.9:9468"],
+            "labels": {
+                "job": "native",
+                "environment_id": str(environment.id),
+                "environment_name": "mac-fixed-env",
+                "runtime_name": "mac-fixed-env",
+                "node_host": "10.0.0.9",
+            },
+        },
+    ]
+
+
+async def test_mac_environment_manager_registers_the_native_target(
+    dbsession: AsyncSession, targets_file: Path,
+) -> None:
+    environment, node, deployment = await _seed_fixed_mac_stack(dbsession)
+    node.capabilities_json = {**node.capabilities_json, "native_metrics": {"port": 9468}}
+    deployment.phase = DeploymentPhase.RUNNING.value
+    await dbsession.flush()
+    node_control = SealingFakeNodeControl(
+        dbsession,
+        results={
+            NodeCommandType.STAGE_NATIVE_RUNTIME.value: {
+                "staged": True,
+                "runtime_root": "/var/db/fadenstack/runtimes/vllm0.34.0",
+            },
+        },
+    )
+    manager = registry.get("vllm-metal")().environment_manager
+
+    await manager.reconcile_environment(dbsession, environment, node_control=node_control)
+
+    assert environment.status == EnvironmentStatus.READY.value
+    assert_native_target(targets_file, environment)

@@ -350,13 +350,6 @@ async def reconcile_environment(
         # The cluster went down, or came back: its models have to find out.
         await _requeue_deployments(context, environment)
 
-    if getattr(driver, "key", None) == "vllm-metal":
-        from faden_backend.services.inference.drivers.vllm_metal.metrics import (  # noqa: PLC0415
-            sync_native_targets,
-        )
-
-        await sync_native_targets(context.session, environment)
-
     return {
         "id": str(environment.id),
         "reconciled": True,
