@@ -91,7 +91,7 @@ def _runtime_has_watermark(bundle: RuntimeBundleManifest) -> bool:
 
 
 def _start_watermark(
-    bundle: RuntimeBundleManifest, spec: dict[str, Any], engine: dict[str, Any],
+    bundle: RuntimeBundleManifest, spec: dict[str, Any], engine: dict[str, Any], native: dict[str, Any], generation: int,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Fields for the start command and the separate record eligible for publication."""
     if not _runtime_has_watermark(bundle) or deployment_kind(spec) != CHAT:
@@ -99,12 +99,15 @@ def _start_watermark(
     keys = watermark.installed_keys()
     if keys is None:
         return {}, None
-    key = keys.pick(None)
+    previous = native.get("watermark") or {}
+    pinned = previous.get("key_version") if previous.get("generation") == generation else None
+    key = keys.pick(pinned)
     if key is None:
         return {}, None
     setting, record = watermark.split(engine, key)
     if setting is None or record is None:
         return {}, None
+    native["watermark"] = {"generation": generation, "key_version": record["key_version"]}
     return watermark.payload_field(setting, key), record
 
 
@@ -315,7 +318,7 @@ class VllmMetalDeploymentManager:
 
         if self._held_back(deployment, native):
             return
-        watermark_field, watermark_record = _start_watermark(bundle, spec, engine)
+        watermark_field, watermark_record = _start_watermark(bundle, spec, engine, native, start_payload["generation"])
         start_payload.update(watermark_field)
         start = await commands.step(
             "start", node_id=node.id, command_type=NodeCommandType.START_NATIVE_WORKER.value,

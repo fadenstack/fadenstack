@@ -131,3 +131,33 @@ async def test_mac_publishes_record_only_for_the_matching_start_echo(
     assert native["worker"] == {
         "state": "ready", "port": 28100, **({"watermark_key_version": echo} if echo is not None else {}),
     }
+
+
+@REQUIRES_CAPABILITY
+async def test_mac_keeps_the_start_key_version_until_the_next_generation(
+    dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver = VllmMetalDeploymentManager()
+    agent = agent_for(dbsession, echo=2)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent)
+    [original] = agent.by_type(START)
+    original_config = dict(original.payload_json["watermark_config"])
+    assert original_config["key_version"] == 2
+    await dbsession.flush()
+    await dbsession.refresh(deployment)
+
+    monkeypatch.setattr(settings, "provenance_watermark_keys", "2:4242,3:9999")
+    await driver.reconcile_deployment(dbsession, deployment, node_control=agent)
+    assert [command.id for command in agent.by_type(START)] == [original.id]
+    assert original.payload_json["watermark_config"] == original_config
+
+    deployment.generation += 1
+    new_agent = agent_for(dbsession, echo=3)
+    await driver.reconcile_deployment(dbsession, deployment, node_control=new_agent)
+    [replacement] = new_agent.by_type(START)
+    assert replacement.id != original.id
+    opened = payload_secrets.for_machine(replacement.payload_json)
+    assert opened is not None
+    assert opened["watermark_config"] == {
+        "algorithm": "gumbel", "context_width": 4, "enforce": True, "key": 9999, "key_version": 3,
+    }
