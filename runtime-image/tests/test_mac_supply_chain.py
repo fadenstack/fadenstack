@@ -145,3 +145,19 @@ def test_check_sbom_compares_names_per_pep_503(tmp_path: Path) -> None:
     result = _run("check-sbom", sbom, lock)
 
     assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(("format_name", "version"), [("SPDX", "1.6"), ("CycloneDX", "1.5")])
+def test_check_sbom_requires_cyclonedx_1_6(tmp_path: Path, format_name: str, version: str) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text("example==1.2\n", encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": format_name,
+        "specVersion": version,
+        "components": [{"name": "example", "version": "1.2", "purl": PURL}],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 1
+    assert "Expected CycloneDX 1.6" in result.stdout

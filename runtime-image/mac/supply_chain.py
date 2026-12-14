@@ -56,7 +56,11 @@ def _package_name(name: str) -> str:
 
 
 def _check_sbom(sbom: Path, lock: Path) -> int:
-    components = {(_package_name(item["name"]), item["version"]) for item in _read_json(sbom)["components"]}
+    document = _read_json(sbom)
+    if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.6":
+        print("Expected CycloneDX 1.6")
+        return 1
+    components = {(_package_name(item["name"]), item["version"]) for item in document.get("components", [])}
     required = {
         tuple(line.strip().split()[0].split("==", 1))
         for line in lock.read_text(encoding="utf-8").splitlines()
