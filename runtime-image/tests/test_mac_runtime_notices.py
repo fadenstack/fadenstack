@@ -22,3 +22,13 @@ def test_build_stages_notice_before_manifest_and_pack(source: str) -> None:
     assert copies, f"{source} must be copied into the runtime tree"
     assert copies[0] < manifest < pack
     assert (MAC / source).is_file()
+
+
+def test_notice_offers_lgpl_sources_for_three_years() -> None:
+    notice = (MAC / "NOTICE").read_text(encoding="utf-8")
+    paragraphs = [" ".join(paragraph.split()) for paragraph in notice.split("\n\n")]
+
+    assert (
+        "We provide the source of the LGPL components named above on request, for three years after each release: "
+        "<https://emagin8.de/contact?subject=Fadenstack%20source%20request>."
+    ) in paragraphs
