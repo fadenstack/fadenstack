@@ -32,6 +32,45 @@ class _Kept(Transport):
             self.sent.append((item.type or "", text))
 
 
+#: A model server the checks call: a mock answers for it, without a network.
+_ENGINE = "https://engine.invalid/v1"
+
+
+def _answering(status: int) -> httpx.Client:
+    """A client whose every call gets *status*."""
+    answer = httpx.MockTransport(lambda _request: httpx.Response(status))
+    return httpx.Client(transport=answer)
+
+
+def _check_routes(words: dict[str, str]) -> APIRouter:
+    """An answered request, and a failing one that meets every word on its way."""
+    router = APIRouter()
+
+    @router.post("/report-check", response_class=JSONResponse)
+    def answered(payload: dict[str, str]) -> dict[str, bool]:
+        return {"ok": bool(payload)}
+
+    @router.post("/report-check/failed", response_class=JSONResponse)
+    def failed(payload: dict[str, str]) -> dict[str, bool]:
+        held = words["variable"]
+        # The line the server logs for a request names its query.
+        path = f"/report-check/failed?q=O'{words['query']}"
+        access = logging.getLogger("uvicorn.access")
+        access.info('%s - "%s %s HTTP/1.1" %d', "127.0.0.1:1", "POST", path, 500)
+        # Calls the service makes: their query stays out of the report too.
+        with _answering(200) as call:
+            call.get(_ENGINE, params={"key": words["outgoing"]})
+        with _answering(401) as call:
+            refused = call.get(_ENGINE, params={"key": words["refused"]})
+        address = f"{_ENGINE}?key={words['logged']}"
+        logging.getLogger("faden.check").error("A call to %s failed", address)
+        if held and payload:
+            refused.raise_for_status()  # Its error names the whole address.
+        return {"ok": False}
+
+    return router
+
+
 @pytest.fixture
 def unset_log_levels() -> Iterator[None]:
     """As in a real start: httpx is on and has no level, so it would log each call."""
@@ -53,7 +92,7 @@ def test_a_report_holds_no_body_header_query_or_variable(
 ) -> None:
     """Both an answered and a failed request are reported, without what was sent."""
     # Made now: a report quotes the lines of the code around a failure.
-    parts = ("body", "header", "query", "variable", "outgoing")
+    parts = ("body", "header", "query", "variable", "outgoing", "refused", "logged")
     words = {part: secrets.token_hex(12) for part in parts}
     kept = _Kept()
     options: dict[str, Any] = {}
@@ -69,27 +108,7 @@ def test_a_report_holds_no_body_header_query_or_variable(
     previous = sentry_sdk.get_client()
     try:
         app = get_app()
-        router = APIRouter()
-
-        @router.post("/report-check", response_class=JSONResponse)
-        def answered(payload: dict[str, str]) -> dict[str, bool]:
-            return {"ok": bool(payload)}
-
-        @router.post("/report-check/failed", response_class=JSONResponse)
-        def failed(payload: dict[str, str]) -> dict[str, bool]:
-            held = words["variable"]
-            # The line the server logs for a request names its query.
-            path = f"/report-check/failed?q={words['query']}"
-            access = logging.getLogger("uvicorn.access")
-            access.info('%s - "%s %s HTTP/1.1" %d', "127.0.0.1:1", "POST", path, 500)
-            # A call the service makes: its query stays out of the report too.
-            outgoing = httpx.MockTransport(lambda _request: httpx.Response(200))
-            with httpx.Client(transport=outgoing) as call:
-                params = {"key": words["outgoing"]}
-                call.get("https://engine.invalid/v1", params=params)
-            raise RuntimeError("the check fails here" if held and payload else "")
-
-        app.include_router(router)
+        app.include_router(_check_routes(words))
 
         async def send() -> list[int]:
             transport = ASGITransport(app=app, raise_app_exceptions=False)
@@ -119,7 +138,8 @@ def test_a_report_holds_no_body_header_query_or_variable(
     kinds = {kind for kind, _ in kept.sent}
     assert {"event", "transaction"} <= kinds, kinds
     sent = "\n".join(text for _, text in kept.sent)
-    assert "RuntimeError" in sent
+    assert "HTTPStatusError" in sent
+    assert "A call to" in sent, "the logged error goes out, without the query"
     assert "/report-check" in sent, "the address stays"
     assert "engine.invalid" in sent, "the call is reported, without its query"
     for part, word in words.items():
