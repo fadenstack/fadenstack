@@ -35,11 +35,6 @@ from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference.drivers.ray.post_reconcile import sync_member_status
 
 
-class _Ctx:
-    def __init__(self, session: AsyncSession) -> None:
-        self.session = session
-
-
 async def _node(session: AsyncSession, host: str) -> InfraNode:
     node = InfraNode(
         agent_id=f"agent-{uuid.uuid4().hex[:8]}",
