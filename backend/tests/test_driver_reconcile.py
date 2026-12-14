@@ -133,6 +133,46 @@ async def test_ray_environment_manager_registers_targets_from_its_probe(
     ]
 
 
+async def test_ray_environment_manager_keeps_member_row_when_status_writeback_fails(
+    dbsession: AsyncSession,
+    ray_head: tuple[InferenceEnvironment, InferenceEnvironmentNode],
+    ray_node_control: SealingFakeNodeControl,
+    targets_file: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    environment, member = ray_head
+    node = await dbsession.get(InfraNode, member.node_id)
+    assert node is not None
+    # While the agent reconnects, reconciliation keeps the last observation.
+    node.status = "offline"
+    node.last_seen = datetime.now(UTC)
+    environment.status = EnvironmentStatus.READY.value
+    environment.observed_status_json = {
+        **environment.observed_status_json,
+        "cluster": {**_healthy_cluster_probe(), "nodes": 1},
+    }
+    joined_at = datetime(2026, 1, 1, tzinfo=UTC)
+    member.member_status = "dead"
+    member.joined_at = joined_at
+    await dbsession.flush()
+    manager = registry.get("ray")().environment_manager
+
+    await manager.reconcile_environment(dbsession, environment, node_control=ray_node_control)
+
+    await dbsession.flush()
+    await dbsession.refresh(member)
+    assert member.member_status == "dead"
+    assert member.joined_at == joined_at
+    (target,) = json.loads(targets_file.read_text(encoding="utf-8"))
+    assert target["targets"] == ["10.0.0.1:40535"]
+    assert target["labels"]["environment_id"] == str(environment.id)
+    assert (
+        "faden_backend.services.inference.drivers.ray.post_reconcile",
+        logging.ERROR,
+        f"Could not record member status for environment {environment.id}",
+    ) in caplog.record_tuples
+
+
 def assert_native_target(targets_file: Path, environment: InferenceEnvironment) -> None:
     assert json.loads(targets_file.read_text(encoding="utf-8")) == [
         {
