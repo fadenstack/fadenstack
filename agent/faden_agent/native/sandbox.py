@@ -13,7 +13,9 @@ need (``allow default``) and then takes away, by path:
   ``/private/var/folders`` (Metal's shader cache) and ``/dev``;
 - removing, renaming or replacing its home and its tmp themselves;
 - signalling, inspecting or reading the arguments of any process outside
-  its own sandbox (the agent runs as the same user).
+  its own sandbox (the agent runs as the same user);
+- opening apps, sending Apple events and starting launchd jobs, because what
+  runs that way is not in this sandbox.
 
 The log is a file descriptor the agent opened, so it needs no path rule.
 """
@@ -64,6 +66,9 @@ def profile(
         "(allow process-info* (target same-sandbox))",
         '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
     ]
+    # A program that macOS starts or steers for the worker would not inherit
+    # this sandbox: no opening apps, no Apple events, no launchd jobs.
+    lines += ["(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)"]
     lines.append("(deny file-write*)")
     lines.append('(allow file-write* (subpath "/private/var/folders") (subpath "/dev"))')
     for path in denied:

@@ -221,6 +221,44 @@ for name, at in {({"HOME": one["HOME"], "TMPDIR": one["TMPDIR"]})!r}.items():
         assert (Path(one[name]) / "note").read_text() == "from-one"
 
 
+@real_sandbox
+async def test_macos_starts_no_program_for_a_worker(setup: Setup) -> None:
+    label = f"faden-test-{uuid.uuid4().hex}"
+    try:
+        said = await setup.run(setup.manager(sandbox=True), setup.deployment(), f'''
+import ctypes, pathlib, plistlib, subprocess, time
+home = pathlib.Path(os.environ["HOME"])
+def program(name):
+    return f'#!/bin/sh\\necho ran > "{{home}}/{{name}}"\\n'
+def ran(name, *command):
+    done = subprocess.run(command, capture_output=True, timeout=20)
+    end = time.monotonic() + (5 if done.returncode == 0 else 1)
+    while time.monotonic() < end and not (home / name).exists():
+        time.sleep(0.05)
+    return (done.returncode == 0, (home / name).exists())
+def app():
+    inside = home / "Test.app" / "Contents"
+    (inside / "MacOS").mkdir(parents=True)
+    (inside / "Info.plist").write_bytes(plistlib.dumps({{
+        "CFBundleIdentifier": "{label}", "CFBundleExecutable": "test", "CFBundlePackageType": "APPL", "LSBackgroundOnly": True}}))
+    (inside / "MacOS" / "test").write_text(program("app-ran"))
+    (inside / "MacOS" / "test").chmod(0o755)
+    return ran("app-ran", "/usr/bin/open", "-g", "-n", str(inside.parent))
+def job():
+    (home / "job").write_text(program("job-ran"))
+    return ran("job-ran", "/bin/launchctl", "submit", "-l", "{label}", "--", "/bin/sh", str(home / "job"))
+say("app", app)
+say("job", job)
+for operation in ("lsopen", "appleevent-send", "job-creation", "process-fork"):
+    say(operation, lambda: ctypes.CDLL(None).sandbox_check(os.getpid(), operation.encode(), 0))
+''')
+    finally:
+        subprocess.run(["/bin/launchctl", "remove", label], capture_output=True, check=False)
+    assert said["app"] == said["job"] == "(False, False)"
+    # The sandbox's own answer, which needs no login session: 1 is refused, 0 is allowed.
+    assert [said[op] for op in ("lsopen", "appleevent-send", "job-creation", "process-fork")] == ["1", "1", "1", "0"]
+
+
 # ── what a start finds at the folder's path ───────────────────────
 
 
