@@ -332,6 +332,7 @@ class NativeRuntimeManager:
         # lock, or a stop (of any deployment) would wait for the whole copy.
         async with _lock_for_model_dir(model_dir), self._lock:
             key_path = self.paths.watermark_key(spec.deployment_id)
+            watermark = {"watermark_key_version": spec.watermark_config["key_version"]} if spec.watermark_config else {}
             runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
             stamp = staging.read_stamp(runtime) if runtime is not None else None
             if spec.watermark_config is not None and stamp is not None and not workers.supports_watermark(stamp.get("engines")):
@@ -345,10 +346,11 @@ class NativeRuntimeManager:
                         workers.argv(spec, runtime / "runtime" / "venv", key_path)
                     )
                     and current.get("env_sha256") == _env_hash(spec.env)
+                    and current.get("watermark_key_version") == watermark.get("watermark_key_version")
                 )
                 if same:
                     return {"ok": True, "pid": current["pid"], "port": current["port"],
-                            "started_at": current["started_at"], "existing": True}
+                            "started_at": current["started_at"], "existing": True, **watermark}
                 # A new generation or a changed payload: the old engine goes first (C1 contract).
                 log.info("Restarting native worker %s: generation %s -> %s",
                          spec.deployment_id, current.get("generation"), spec.generation)
@@ -417,6 +419,7 @@ class NativeRuntimeManager:
                 "marker": workers.marker(spec.deployment_id, spec.generation),
                 "cmd_sha256": procs.cmd_hash(argv),
                 "env_sha256": _env_hash(spec.env),
+                **watermark,
                 "port": spec.port,
                 "served_model_name": spec.served_model_name,
                 "model": {**spec.model_info, "name": spec.model_name, "snapshot_path": str(spec.snapshot),
@@ -433,7 +436,7 @@ class NativeRuntimeManager:
             self._save(record)
             self._watch(spec.deployment_id, _Handle(popen=popen))
             log.info("Started native worker %s (pid %s, port %s)", spec.deployment_id, popen.pid, spec.port)
-            return {"ok": True, "pid": popen.pid, "port": spec.port, "started_at": created}
+            return {"ok": True, "pid": popen.pid, "port": spec.port, "started_at": created, **watermark}
 
     def _leader(self, record: dict[str, Any]) -> psutil.Process | None:
         handle = self._handles.get(record["deployment_id"])
@@ -509,6 +512,8 @@ class NativeRuntimeManager:
             return {"ok": True, "state": "stopped", "port": None}
         out = {"ok": True, **{k: record.get(k) for k in
                               ("state", "pid", "port", "ready_at", "exit_code", "last_error", "generation", "started_at")}}
+        if "watermark_key_version" in record:
+            out["watermark_key_version"] = record["watermark_key_version"]
         if record.get("state") in LIVE and deployment_id not in self._handles:
             out["state"] = "failed"  # nothing watches it: the agent never adopted it
             out["last_error"] = "the worker is not tracked by this agent"

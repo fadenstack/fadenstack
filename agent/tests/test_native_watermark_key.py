@@ -226,3 +226,30 @@ async def test_key_is_created_private_and_synced_without_following_symlink(runti
     assert synced_modes == [0o600]
     assert target.read_text() == "keep"
     assert stat.S_ISREG(runtime.key_path.lstat().st_mode)
+
+
+async def test_key_version_is_part_of_worker_identity_and_reported(runtime) -> None:
+    payload = runtime.payload()
+    started = await runtime.manager.start_native_worker(payload)
+    await runtime.ready()
+    record_path = runtime.paths.worker_record(runtime.deployment_id)
+    original = json.loads(record_path.read_text())
+    kept = await runtime.manager.start_native_worker(payload)
+    assert kept["existing"] is True and kept["pid"] == started["pid"]
+    assert kept["watermark_key_version"] == 2
+    assert started["watermark_key_version"] == 2
+    assert original["watermark_key_version"] == 2
+    assert (await runtime.status())["watermark_key_version"] == 2
+
+    payload["watermark_config"].update(key=4243, key_version=3)
+    restarted = await runtime.manager.start_native_worker(payload)
+    assert restarted["pid"] != started["pid"]
+    assert restarted["watermark_key_version"] == 3
+    assert (await runtime.ready())["watermark_key_version"] == 3
+    updated = json.loads(record_path.read_text())
+    assert updated["generation"] == original["generation"]
+    assert updated["argv"] == original["argv"]
+    assert updated["watermark_key_version"] == 3
+    assert json.loads((runtime.paths.home / f"wm-{runtime.port}.json").read_text()) == {
+        "key_source": "file", "key": 4243,
+    }
