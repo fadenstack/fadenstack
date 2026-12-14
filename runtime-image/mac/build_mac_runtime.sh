@@ -157,6 +157,9 @@ rm -rf "$OUT/reloc" && mkdir -p "$OUT/reloc" && cp -R "$RT" "$OUT/reloc/runtime"
 "$OUT/reloc/runtime/venv/bin/python" -I -c 'import vllm_metal, sys; assert sys.prefix.endswith("reloc/runtime/venv"), sys.prefix'
 rm -rf "$OUT/reloc"
 
+cp "$HERE/NOTICE" "$RT/"
+cp "$HERE/../../LICENSE" "$RT/"
+
 echo "== manifest"
 # No __pycache__ from the smoke run, so the layer depends on the lock only. Every Python
 # run after this one is -B, so none comes back (the check before the pack enforces it).

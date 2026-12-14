@@ -1,0 +1,32 @@
+Fadenstack Mac runtime
+
+Copyright 2026 Emagin8 UG (haftungsbeschränkt) and contributors.
+
+The Fadenstack build files are licensed under the Apache License, Version 2.0.
+See LICENSE.
+
+This image is not Apache-2.0 as a whole. Each component keeps its own licence.
+Licence files stay in the component's *.dist-info directory or beside its library.
+The patched vllm-metal files carry change notes.
+
+| Component | Licence | Inside |
+| --- | --- | --- |
+| FFmpeg 9.0.2 (libavcodec, libavformat, libavutil, libavfilter, libavdevice, libswscale, libswresample) | LGPL-2.1-or-later | opencv-python 5.1.0.95 and opencv-python-headless 5.1.0.95 (cv2/.dylibs, LICENSE-3RD-PARTY.txt) |
+| libsndfile 1.2.2 | LGPL-2.1-or-later | soundfile 0.14.0 (_soundfile_data/, COPYING) |
+| libsoxr 0.1.3 and soxr 1.2.0 | LGPL-2.1-or-later | soxr 1.2.0 (COPYING.LGPL, LICENSE-libsoxr.txt) |
+| libquadmath | LGPL-2.1-or-later | scipy 1.18.1 (scipy/.dylibs, LICENSE.txt) |
+| libgfortran and libgcc_s | GPL-3.0-or-later with the GCC Runtime Library Exception | scipy 1.18.1 |
+| pycountry 26.2.16 | LGPL-2.1-only | pycountry 26.2.16 |
+| certifi 2026.11.20, tqdm 4.70.1 (with MIT), orjson 3.13.0 (in part), libzmq | MPL-2.0 | certifi 2026.11.20, tqdm 4.70.1, orjson 3.13.0, pyzmq 27.3.0 (libzmq) |
+
+Source of the LGPL components
+
+- FFmpeg 9.0.2 libraries: source location: to be confirmed
+- libsndfile 1.2.2: source location: to be confirmed
+- libsoxr 0.1.3: source location: to be confirmed
+- soxr 1.2.0: source location: to be confirmed
+- libquadmath in scipy 1.18.1: source location: to be confirmed
+- pycountry 26.2.16: source location: to be confirmed
+
+We also provide it on
+request, for three years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
