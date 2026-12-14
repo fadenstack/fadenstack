@@ -293,6 +293,42 @@ async def test_ray_environment_manager_leaves_follow_ups_untouched_when_the_pass
     assert json.loads(targets_file.read_text(encoding="utf-8")) == []
 
 
+@pytest.fixture
+def failing_mac_node_control(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> tuple[SealingFakeNodeControl, RuntimeError]:
+    node_control = SealingFakeNodeControl(dbsession)
+    error = RuntimeError("simulated command service failure")
+
+    async def unavailable(**_: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(node_control, "issue_command", unavailable)
+    return node_control, error
+
+
+async def test_mac_deployment_manager_leaves_targets_untouched_when_the_pass_raises(
+    dbsession: AsyncSession,
+    targets_file: Path,
+    failing_mac_node_control: tuple[SealingFakeNodeControl, RuntimeError],
+) -> None:
+    _, node, deployment = await _seed_fixed_mac_stack(
+        dbsession, env_status=EnvironmentStatus.READY.value,
+    )
+    node.capabilities_json = {**node.capabilities_json, "native_metrics": {"port": 9468}}
+    deployment.phase = DeploymentPhase.RUNNING.value
+    await dbsession.flush()
+    before = targets_file.read_bytes()
+    node_control, command_error = failing_mac_node_control
+    manager = registry.get("vllm-metal")().deployment_manager
+
+    with pytest.raises(RuntimeError) as raised:
+        await manager.reconcile_deployment(dbsession, deployment, node_control=node_control)
+
+    assert raised.value is command_error
+    assert targets_file.read_bytes() == before
+
+
 async def test_mac_deployment_manager_skips_metrics_without_an_environment(
     dbsession: AsyncSession, targets_file: Path, caplog: pytest.LogCaptureFixture,
 ) -> None:
