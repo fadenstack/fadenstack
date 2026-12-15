@@ -58,6 +58,31 @@ The swaps run during the build, before SBOM generation. The build writes
 Mach-O shape, updated RECORDs and `"release_signature": "none"`. The OpenSSL
 entry also records its checked `OPENSSLDIR` and `MODULESDIR` under `/var/empty`.
 
+## Release check
+
+`mac-runtime-release.yml` generates CycloneDX 1.6 and SPDX SBOMs with Syft.
+`supply_chain.py check-sbom` checks the CycloneDX packages against the runtime
+lock. `tools/release/osv_scan.py` prepares that SBOM for osv-scanner, checks that
+OSV answered for the included ecosystems and reports components it could not
+scan. `supply_chain.py native-scan` checks the upstream tags in
+`native-libraries.json` against OSV and checks the recorded marker IDs. Its
+report lists assumed versions and entries without a usable OSV marker.
+`native-cover` checks bundled dylibs and native executables against the
+inventory. Python extension modules outside `.dylibs` and executables in
+CPython's and the venv's `bin/` directories are handled through their packages.
+
+When adding a library, record its shipped version and how it was found, the
+wheel or CPython build that carries it, and its paths relative to the runtime
+root. For a static library, name the file that contains it. Record the upstream
+repository, release tag and an old tag with a verified OSV ID, or record the
+repositories and tags tried if none give a marker. Confirm entries marked
+`unconfirmed` before the release.
+
+Before a push, `supply_chain.py gate` checks both reports against the Mac
+product's OpenVEX statements. Findings above medium and findings of unknown
+severity block a push unless covered. The Mac line currently has no release
+artifact signature or provenance attestation.
+
 ## The text-watermark patch on vllm-metal
 The runtime ships the official vllm-metal wheel and no native code of its own. vLLM's
 `gumbel` text watermark (Philox PRF) for the MLX backend is a patch to that wheel's

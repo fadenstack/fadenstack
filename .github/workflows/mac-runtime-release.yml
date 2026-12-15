@@ -17,7 +17,8 @@
 # runtime-image/mac/deps.json, fetched from the mac-runtime-deps-<n>
 # prerelease (published once with collect_deps.py + publish_deps.sh).
 #
-# Runner: an Apple Silicon macOS runner (macOS 26, the bundle's minimum).
+# vLLM 0.35 and vLLM-Metal 0.35.
+# Runner: Apple Silicon macOS at or above MIN_MACOS in build_mac_runtime.sh.
 # Override with the repository variable MAC_RUNTIME_RUNNER.
 
 name: Release Mac Runtime
@@ -26,9 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (e.g. vllm0.34.0-metal0.34.0-1)"
+        description: "Image tag (e.g. vllm0.35.0-metal0.35.0-1)"
         required: true
-        default: vllm0.34.0-metal0.34.0-1
+        default: vllm0.35.0-metal0.35.0-1
         type: string
       push:
         description: "Push to GHCR (off: build and validate only)"
@@ -46,10 +47,13 @@ concurrency:
 env:
   IMAGE: ghcr.io/fadenstack/mac-runtime-arm64
   CRANE: github.com/google/go-containerregistry/cmd/crane@v0.20.2
+  SYFT_VERSION: v1.57.2
+  OSV_SCANNER_VERSION: v2.7.1
+  OSV_SCANNER_SHA256: b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3
 
 jobs:
   build:
-    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-26' }}
+    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-27' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -65,8 +69,13 @@ jobs:
       - name: Check the runner is the bundle's platform
         run: |
           test "$(uname -s)/$(uname -m)" = Darwin/arm64
-          major="$(sw_vers -productVersion | cut -d. -f1)"
-          test "$major" -ge 26 || { echo "macOS $major is below the bundle minimum 26"; exit 1; }
+          minimum="$(sed -n 's/^MIN_MACOS="\([0-9][0-9.]*\)"$/\1/p' runtime-image/mac/build_mac_runtime.sh)"
+          test -n "$minimum" || { echo "Missing MIN_MACOS in build_mac_runtime.sh"; exit 1; }
+          version="$(sw_vers -productVersion)"
+          test "${version%%.*}" -ge "${minimum%%.*}" || {
+            echo "macOS $version is below the bundle minimum $minimum"
+            exit 1
+          }
 
       - name: Build, patch, smoke-test and pack
         env:
@@ -80,12 +89,53 @@ jobs:
 
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         id: syft
+        with:
+          syft-version: ${{ env.SYFT_VERSION }}
+
+      - name: Install osv-scanner
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_darwin_arm64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | shasum -a 256 -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+
       - name: SBOM of the runtime tree
         env:
           SYFT: ${{ steps.syft.outputs.cmd }}
           TAG: ${{ inputs.tag }}
         run: |
-          "$SYFT" scan "dir:$RUNNER_TEMP/build/stage/runtime" -o "spdx-json=$RUNNER_TEMP/build/mac-runtime-arm64-$TAG.spdx.json"
+          build="$RUNNER_TEMP/build"
+          sbom="$build/mac-runtime-arm64-$TAG.cdx.json"
+          python3 runtime-image/mac/supply_chain.py sbom "$build/stage/runtime" "$sbom" --syft "$SYFT"
+          python3 runtime-image/mac/supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt
+          "$SYFT" scan "dir:$build/stage/runtime" -o "spdx-json=$build/mac-runtime-arm64-$TAG.spdx.json"
+
+      - name: Scan and gate the release
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/build"
+          mac=runtime-image/mac/supply_chain.py
+          tool=tools/release/osv_scan.py
+          inventory=runtime-image/mac/native-libraries.json
+          prepared="$RUNNER_TEMP/mac-runtime.scan.cdx.json"
+          index="$RUNNER_TEMP/mac-runtime.index.json"
+          python3 "$tool" prepare --input "$build/mac-runtime-arm64-$TAG.cdx.json" --output "$prepared" --index "$index"
+          if grep -q '"purl"' "$prepared"; then
+            raw="$RUNNER_TEMP/mac-runtime.osv-raw.json"
+            python3 "$mac" osv-scan "$prepared" "$raw" --osv-scanner "$RUNNER_TEMP/osv-scanner"
+            set -- --osv "$raw"
+          else
+            set --
+          fi
+          python3 "$tool" finish "$@" --index "$index" --output "$build/osv.json" --label "Mac runtime"
+          native_status=0
+          python3 "$mac" native-scan "$inventory" "$build/native-osv.json" || native_status=$?
+          python3 "$mac" native-cover "$inventory" "$build/stage/runtime"
+          test "$native_status" -eq 0
+          python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json
 
       - name: Push to GHCR
         if: ${{ inputs.push }}
@@ -102,6 +152,7 @@ jobs:
           test "$pushed" = "$want" || { echo "registry holds $pushed, built $want"; exit 1; }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
         with:
           name: mac-runtime-${{ inputs.tag }}
           path: |
@@ -111,3 +162,7 @@ jobs:
             ${{ runner.temp }}/build/smoke.json
             ${{ runner.temp }}/build/freeze.txt
             ${{ runner.temp }}/build/*.spdx.json
+            ${{ runner.temp }}/build/*.cdx.json
+            ${{ runner.temp }}/build/osv.json
+            ${{ runner.temp }}/build/native-osv.json
+            ${{ runner.temp }}/build/native-swaps.json

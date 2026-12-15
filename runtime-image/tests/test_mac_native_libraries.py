@@ -196,3 +196,40 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
         item["version_source"].startswith("assumed")
         for item in inventory if item["name"] in {"libXdmcp", "libwebp"}
     )
+
+
+def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
+    import yaml
+
+    path = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    env = workflow["env"]
+    build_steps = workflow["jobs"]["build"]["steps"]
+    syft, = [step for step in build_steps if "download-syft@" in step.get("uses", "")]
+    syft_pin = syft["with"]["syft-version"]
+    assert syft_pin == "${{ env.SYFT_VERSION }}"
+    assert env["SYFT_VERSION"] == f"v{supply_chain.SYFT_VERSION}"
+    assert env["OSV_SCANNER_VERSION"] == f"v{supply_chain.OSV_SCANNER_VERSION}"
+    assert env["OSV_SCANNER_SHA256"] == "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3"
+    installed, = [step["run"] for step in build_steps if step.get("name") == "Install osv-scanner"]
+    assert "${OSV_SCANNER_VERSION}/osv-scanner_darwin_arm64" in installed
+    assert 'echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | shasum -a 256 -c -' in installed
+
+    host_check, = [step["run"] for step in build_steps if step.get("name") == "Check the runner is the bundle's platform"]
+    assert "MIN_MACOS" in host_check and "runtime-image/mac/build_mac_runtime.sh" in host_check
+    scripts = "\n".join(step.get("run", "") for step in build_steps)
+    commands = [
+        'supply_chain.py sbom', 'supply_chain.py check-sbom', '"$SYFT" scan',
+        '"$tool" prepare', '"$mac" osv-scan', '"$tool" finish',
+        '"$mac" native-scan', '"$mac" native-cover', '"$mac" gate', 'go run "$CRANE" push',
+    ]
+    offsets = [scripts.index(command) for command in commands]
+    assert offsets == sorted(offsets)
+    scan, = [step["run"] for step in build_steps if step.get("name") == "Scan and gate the release"]
+    assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan
+    assert '"$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json' in scan
+    push, = [step for step in build_steps if step.get("name") == "Push to GHCR"]
+    assert push["if"] == "${{ inputs.push }}"
+    upload, = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
+    for artifact in ("*.spdx.json", "*.cdx.json", "osv.json", "native-osv.json", "native-swaps.json"):
+        assert "${{ runner.temp }}/build/" + artifact in upload.splitlines()
