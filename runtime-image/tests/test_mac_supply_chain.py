@@ -102,6 +102,32 @@ def test_osv_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
+    ("severity", "covered"),
+    [("High", False), ("Unknown", False), ("High", True), ("Unknown", True)],
+)
+def test_osv_gate_checks_records_outside_groups(tmp_path: Path, severity: str, covered: bool) -> None:
+    finding = _finding("Low")
+    ungrouped = {"id": "OSV-EXAMPLE-1", "aliases": ["CVE-2026-1000"]}
+    if severity == "High":
+        ungrouped["database_specific"] = {"severity": "High"}
+    finding["vulnerabilities"].append(ungrouped)
+    statement = {
+        "vulnerability": {"name": "CVE-2026-1000"},
+        "products": [{"@id": MAC_PRODUCT, "subcomponents": [{"@id": PURL}]}],
+        "status": "fixed",
+    }
+
+    result = _gate(tmp_path, finding, statement if covered else None)
+
+    assert result.returncode == (0 if covered else 1)
+    coverage = "covered" if covered else "not covered"
+    assert result.stdout.splitlines() == [
+        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered",
+        f"OSV-EXAMPLE-1 {severity} example 1.2 {coverage}",
+    ]
+
+
+@pytest.mark.parametrize(
     ("product", "status", "subcomponent", "exit_code", "coverage"),
     [
         (MAC_PRODUCT, "not_affected", PURL, 0, "covered"),
