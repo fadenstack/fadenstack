@@ -293,6 +293,17 @@ class NativeEngines(BaseModel):
     mlx_lm: str | None = None
 
 
+class NativePatchRecord(BaseModel):
+    """Evidence for a checked patch to a wheel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wheel: str = Field(min_length=1)
+    wheel_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    patch: str = Field(min_length=1)
+    patch_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class NativePatches(BaseModel):
     """Changes the runtime carries on top of upstream packages."""
 
@@ -302,6 +313,7 @@ class NativePatches(BaseModel):
     #: (ml-explore/mlx-lm#1589): without it every vLLM-Metal process is capped
     #: at 2048 open files. A runtime without it is not certified.
     mlx_lm_fd_cap_raise_only: bool = False
+    records: dict[str, NativePatchRecord] = Field(default_factory=dict)
 
 
 class NativeRuntimeSpec(BaseModel):
@@ -362,6 +374,14 @@ class NativeRuntimeSpec(BaseModel):
         return last.rsplit(":", 1)[1] if ":" in last else "latest"
 
 
+class RuntimeCapabilities(BaseModel):
+    """Capabilities declared by a runtime build."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text_watermark: bool | None = Field(default=None, strict=True)
+
+
 class RuntimeBundleManifest(BaseModel):
     """Top-level immutable runtime bundle manifest document."""
 
@@ -384,6 +404,10 @@ class RuntimeBundleManifest(BaseModel):
     container: ContainerSpec | None = None
     #: A runtime the agent runs natively, carried in an OCI image (Mac).
     native: NativeRuntimeSpec | None = None
+    runtime_capabilities: RuntimeCapabilities = Field(
+        default_factory=RuntimeCapabilities,
+        exclude_if=lambda capabilities: capabilities.text_watermark is None,
+    )
     platform_tuning: PlatformTuning = Field(default_factory=PlatformTuning)
     compatibility_matrix: CompatibilityMatrix
     certification: CertificationEvidence = Field(default_factory=CertificationEvidence)
