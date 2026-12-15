@@ -1,5 +1,6 @@
 """Catalogue fields for native runtimes and compatibility with shipped entries."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -77,3 +78,25 @@ def test_bundle_models_refuse_invalid_fields(
         bundles.RuntimeBundleManifest.model_validate(data)
 
     assert [(e["loc"], e["type"]) for e in exc.value.errors()] == [((*parent, key), error)]
+
+
+def write_entry(path: Path, entry: dict) -> Path:
+    path.write_text(json.dumps(entry), encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def mac_entry() -> dict:
+    return json.loads(MAC_MANIFEST.read_text(encoding="utf-8"))
+
+
+def test_catalogue_loads_declared_capability_and_patch_record(tmp_path: Path, mac_entry: dict) -> None:
+    mac_entry["runtime_capabilities"] = {"text_watermark": True}
+    mac_entry["native"]["patches"]["records"] = {PATCH_NAME: PATCH_RECORD}
+
+    bundle = bundles.load_bundle_manifest(write_entry(tmp_path / "runtime-manifest-checked.json", mac_entry))
+
+    assert bundle.runtime_capabilities.text_watermark is True
+    assert bundle.native is not None
+    assert bundle.native.patches.records[PATCH_NAME].model_dump(mode="json") == PATCH_RECORD
+    assert bundle.native.patches.mlx_lm_fd_cap_raise_only is True

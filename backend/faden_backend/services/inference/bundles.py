@@ -568,6 +568,7 @@ def native_bundle_from_manifest(
         driver=driver,
         target_architecture=target_architecture,
         native=spec,
+        runtime_capabilities=RuntimeCapabilities.model_validate(manifest.get("runtime_capabilities", {})),
         compatibility_matrix=CompatibilityMatrix(
             vllm_version=str(stack.get("vllm") or spec.engines.vllm),
             python_version=_opt(stack.get("python")) or spec.interpreter.version,
@@ -754,6 +755,38 @@ _FLAVORS: dict[str, dict[str, Any]] = {
 }
 
 
+def load_bundle_manifest(path: Path) -> RuntimeBundleManifest:
+    """Load a minted catalogue entry and identify the file if it is refused."""
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise BundleValidationError("expected a JSON object")
+        flavor = dict(_FLAVORS.get(str(manifest.get("flavor")), {}))
+        runtime_id = str(manifest.get("runtime_id") or "")
+        if not flavor or not runtime_id:
+            raise BundleValidationError(
+                f"no known flavor ({manifest.get('flavor')!r}) or no runtime_id; "
+                "mint it with runtime-image/rebuild_runtime_image.py"
+            )
+        if flavor.pop("native", False):
+            return native_bundle_from_manifest(
+                manifest,
+                bundle_id=runtime_id,
+                description=flavor.pop("what"),
+                report_ref=f"runtime-image/{path.name}",
+                **flavor,
+            )
+        return RuntimeBundleManifest.from_runtime_manifest(
+            manifest,
+            bundle_id=runtime_id,
+            description=_described(manifest, flavor.pop("what")),
+            report_ref=f"runtime-image/{path.name}",
+            **flavor,
+        )
+    except (AttributeError, OSError, TypeError, ValueError) as exc:
+        raise BundleValidationError(f"{path.name}: {exc}") from exc
+
+
 def _catalogue() -> dict[str, RuntimeBundleManifest]:
     """Every runtime shipped beside the code, by runtime id."""
     paths = _manifest_paths()
@@ -761,33 +794,10 @@ def _catalogue() -> dict[str, RuntimeBundleManifest]:
         log.warning("No runtime manifests shipped with this backend; no machine can run a cluster")
     runtimes: dict[str, RuntimeBundleManifest] = {}
     for path in paths:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        flavor = dict(_FLAVORS.get(str(manifest.get("flavor")), {}))
-        runtime_id = str(manifest.get("runtime_id") or "")
-        if not flavor or not runtime_id:
-            raise BundleValidationError(
-                f"{path.name} names no known flavor ({manifest.get('flavor')!r}) or no runtime_id; "
-                "mint it with runtime-image/rebuild_runtime_image.py"
-            )
-        if runtime_id in runtimes:
-            raise BundleValidationError(f"{path.name}: runtime {runtime_id} is minted twice")
-        if flavor.get("native"):
-            flavor.pop("native")
-            runtimes[runtime_id] = native_bundle_from_manifest(
-                manifest,
-                bundle_id=runtime_id,
-                description=flavor.pop("what"),
-                report_ref=f"runtime-image/{path.name}",
-                **flavor,
-            )
-            continue
-        runtimes[runtime_id] = RuntimeBundleManifest.from_runtime_manifest(
-            manifest,
-            bundle_id=runtime_id,
-            description=_described(manifest, flavor.pop("what")),
-            report_ref=f"runtime-image/{path.name}",
-            **flavor,
-        )
+        bundle = load_bundle_manifest(path)
+        if bundle.bundle_id in runtimes:
+            raise BundleValidationError(f"{path.name}: runtime {bundle.bundle_id} is minted twice")
+        runtimes[bundle.bundle_id] = bundle
     return runtimes
 
 
