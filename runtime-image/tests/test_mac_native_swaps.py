@@ -201,3 +201,77 @@ def test_shape_comparison_uses_mach_o_headers(tmp_path, monkeypatch, field, chan
             "arch": "arm64", "minos": "11.0",
             "dependencies": ["/usr/lib/libSystem.B.dylib", "@loader_path/libbrotlicommon.1.2.0.dylib"],
         }
+
+
+@pytest.mark.parametrize("eol", [b"\r\n", b"\n"])
+def test_install_swap_signs_when_needed_and_records_the_final_bytes(tmp_path, monkeypatch, eol):
+    import subprocess
+
+    swaps = load_module("native_swaps")
+    name = "PIL/.dylibs/libbrotlidec.1.2.0.dylib"
+    site = tmp_path / "site"
+    target = site / name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"abc")
+    built = tmp_path / target.name
+    built.write_bytes(b"ab")
+    records = []
+    for package in ("pillow-13.0.0", "pillow-copy-13.0.0", "unrelated"):
+        record = site / f"{package}.dist-info" / "RECORD"
+        record.parent.mkdir()
+        first = f"{name},sha256=old,3".encode() if package != "unrelated" else b"other,,"
+        record.write_bytes(eol.join([first, b'"other,file",,', b"end,,"]))
+        records.append(record)
+
+    commands = []
+
+    def fake_codesign(command, *, check, **kwargs):
+        commands.append(command[:-1])
+        path = Path(command[-1])
+        if command[1] == "--force":
+            path.write_bytes(b"hello")
+            return subprocess.CompletedProcess(command, 0)
+        return subprocess.CompletedProcess(command, 1 if path.read_bytes() == b"ab" else 0)
+
+    def fake_otool(command, *, text):
+        return otool_output(command[3], command[4])
+
+    monkeypatch.setattr(subprocess, "run", fake_codesign)
+    monkeypatch.setattr(subprocess, "check_output", fake_otool)
+    pin = {
+        "version": "1.2.1", "tag": "v1.2.1", "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+        "url": "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz",
+        "sha256": "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f",
+    }
+    old = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    new = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    report = swaps.install_swap(
+        site, built.parent, {name: old}, "brotli", pin, "Pillow ships a wheel with Brotli >= 1.2.1",
+    )
+    assert target.read_bytes() == b"hello"
+    assert commands == [
+        ["codesign", "--verify"], ["codesign", "--force", "--sign", "-"], ["codesign", "--verify"],
+    ]
+    first = f"{name},sha256=LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ,5".encode()
+    assert records[0].read_bytes() == records[1].read_bytes() == eol.join([first, b'"other,file",,', b"end,,"])
+    assert records[2].read_bytes() == eol.join([b"other,,", b'"other,file",,', b"end,,"])
+    dependencies = ["/usr/lib/libSystem.B.dylib", "@loader_path/libbrotlicommon.1.2.0.dylib"]
+    assert report == {
+        "library": "brotli", "version": "1.2.1", "tag": "v1.2.1",
+        "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+        "archive": {
+            "url": "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz",
+            "sha256": "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f",
+        },
+        "files": {name: {
+            "old_sha256": old, "new_sha256": new,
+            "install_name": "/DLC/PIL/.dylibs/libbrotlidec.1.2.0.dylib", "arch": "arm64", "minos": "11.0",
+            "dependencies_before": dependencies, "dependencies_after": dependencies,
+        }},
+        "records": ["pillow-13.0.0.dist-info/RECORD", "pillow-copy-13.0.0.dist-info/RECORD"],
+        "undo_when": "Pillow ships a wheel with Brotli >= 1.2.1",
+    }
+    commands.clear()
+    built.write_bytes(b"hello")
+    swaps.install_swap(site, built.parent, {name: new}, "brotli", pin, report["undo_when"])
+    assert commands == [["codesign", "--verify"]]

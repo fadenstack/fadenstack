@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import hashlib
+import io
 import json
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -112,6 +115,35 @@ def compare_shape(before: Path, after: Path) -> tuple[dict, dict]:
     return original, replacement
 
 
+
+def update_records(site: Path, replacements: dict[str, tuple[str, int]]) -> list[str]:
+    changed = []
+    for record in sorted(site.glob("*.dist-info/RECORD")):
+        lines = record.read_bytes().splitlines(keepends=True)
+        rows = csv.reader(line.decode("utf-8") for line in lines)
+        updated = []
+        start = 0
+        for row in rows:
+            name = row[0] if row else None
+            if name in replacements:
+                digest, size = replacements[name]
+                encoded = base64.urlsafe_b64encode(bytes.fromhex(digest)).decode("ascii").rstrip("=")
+                ending = re.search(rb"\r\n$|[\r\n]$", lines[rows.line_num - 1])
+                ending = ending[0].decode("ascii") if ending else ""
+                line = io.StringIO(newline="")
+                csv.writer(line).writerow([name, f"sha256={encoded}", size])
+                updated.append((line.getvalue().removesuffix("\r\n") + ending).encode("utf-8"))
+            elif name != "vllm/vllm-rs":
+                updated.extend(lines[start:rows.line_num])
+            start = rows.line_num
+        original = b"".join(lines)
+        result = b"".join(updated)
+        if result != original:
+            record.write_bytes(result)
+            changed.append(record.relative_to(site).as_posix())
+    return changed
+
+
 def remove_vllm_rs(site: Path) -> None:
     relative = "vllm/vllm-rs"
     try:
@@ -119,17 +151,42 @@ def remove_vllm_rs(site: Path) -> None:
         print(f"removed {relative}")
     except FileNotFoundError:
         print(f"{relative} is already absent")
-    for record in sorted(site.glob("*.dist-info/RECORD")):
-        lines = record.read_bytes().splitlines(keepends=True)
-        rows = csv.reader(line.decode("utf-8") for line in lines)
-        kept = []
-        start = 0
-        for row in rows:
-            if not row or row[0] != relative:
-                kept.extend(lines[start:rows.line_num])
-            start = rows.line_num
-        if kept != lines:
-            record.write_bytes(b"".join(kept))
+    update_records(site, {})
+
+
+def verify_signature(path: Path) -> None:
+    verify = ["codesign", "--verify", str(path)]
+    if subprocess.run(verify, capture_output=True, check=False).returncode:
+        subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True)
+        subprocess.run(verify, check=True)
+
+
+def install_swap(site: Path, built: Path, expected: dict[str, str], library: str,
+                 pin: dict, undo_when: str) -> dict:
+    originals = check_originals(site, expected)
+    comparisons = {
+        name: compare_shape(site / name, built / Path(name).name)
+        for name in originals
+    }
+    files = {}
+    replacements = {}
+    for name, old_sha256 in originals.items():
+        target = site / name
+        before, after = comparisons[name]
+        shutil.copyfile(built / target.name, target)
+        verify_signature(target)
+        new_sha256 = sha256(target)
+        replacements[name] = (new_sha256, target.stat().st_size)
+        files[name] = {
+            "old_sha256": old_sha256, "new_sha256": new_sha256,
+            "install_name": after["install_name"], "arch": after["arch"], "minos": after["minos"],
+            "dependencies_before": before["dependencies"], "dependencies_after": after["dependencies"],
+        }
+    return {
+        "library": library, "version": pin["version"], "tag": pin["tag"], "commit": pin["commit"],
+        "archive": {"url": pin["url"], "sha256": pin["sha256"]},
+        "files": files, "records": update_records(site, replacements), "undo_when": undo_when,
+    }
 
 
 def main() -> None:
