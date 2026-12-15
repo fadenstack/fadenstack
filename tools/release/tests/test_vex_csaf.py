@@ -240,14 +240,17 @@ def test_the_date_of_the_document_counts_for_a_statement_without_one() -> None:
 
 
 def test_our_own_statements_cover_what_they_name() -> None:
-    """Each statement in .vex/openvex.json is accepted for the version and the image it names."""
+    """Each statement in .vex/openvex.json is accepted for the version and the image it names.
+
+    An under_investigation statement is accepted too: the release's document then carries its text.
+    """
     for stmt in vc.load_statements(Path(__file__).parents[3] / ".vex" / "openvex.json"):
         for product in stmt["products"]:
             for part in product["subcomponents"]:
                 f = vc.Finding(ids={stmt["vulnerability"]["name"]}, primary="x", package="x", version="x", purl=part["@id"],
                                score=9.8, label="", fixed_in=["9"])
                 vc.match([f], [stmt], product["@id"].replace("?", "@sha256:ab?"))
-                assert f.addressed and not f.refused and not f.any_version, stmt["vulnerability"]["name"]
+                assert f.statement is stmt and not f.any_version, stmt["vulnerability"]["name"]
 
 
 def test_label_alone_makes_a_finding_high() -> None:
