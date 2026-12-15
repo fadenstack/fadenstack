@@ -58,6 +58,35 @@ The swaps run during the build, before SBOM generation. The build writes
 Mach-O shape, updated RECORDs and `"release_signature": "none"`. The OpenSSL
 entry also records its checked `OPENSSLDIR` and `MODULESDIR` under `/var/empty`.
 
+## Inputs
+
+This engine accepts text and images only. Anything else is refused with the same text,
+`This engine accepts text and images only.` (a 400), and a speech-to-text model does not
+start: `This engine accepts text and images only; speech-to-text models are not served.`
+The audio and video limits are 0 for every model (one line is logged at start), and no
+refusal reads an environment variable, a flag or a request field. The patch sets are in
+`patches/inputs/` (`vllm-0.35.0-text-and-images-only` and, after the watermark set,
+`vllm-metal-0.35.0-text-and-images-only`); `vllm_metal_patch.py apply-inputs` applies them
+the way the watermark patch is applied and `smoke_inputs.py` checks the built tree.
+
+Images: PNG and the other 34 formats of vLLM's allowlist (AVIF, BLP, BMP, CUR, DCX, DDS,
+DIB, FITS, FLI, FTEX, GBR, GIF, ICO, IM, IMT, IPTC, JPEG, MCIDAS, MSP, PCD, PCX, PIXAR,
+PPM, PSD, QOI, SGI, SPIDER, SUN, TGA, TIFF, WEBP, XBM, XPM, XVTHUMB). JPEG 2000 is not
+accepted: it is off the allowlist, Pillow's plugin is removed, and the image loader refuses
+its signatures with the fixed text. The image backend is Pillow only.
+
+| Refused | Where (file: function) |
+|---|---|
+| audio, video and `*_embeds` parts of a chat or render request | `vllm/renderers/chat_utils/item_tracker.py`: `_validate_add`; `content_parser.py`: the six `parse_*_embeds` |
+| `features` on `/inference/v1/generate` | `vllm/entrypoints/scale_out/token_in_token_out/serving.py`: `build_engine_input` |
+| audio and video bytes, files and base64 | `vllm/multimodal/media/audio.py`, `video.py`, `image.py` (embeddings): `load_*`; `video_decoders/`: `decode_video`, `decode_opencv`, `decode_torchcodec`, `decode_pynvvideocodec`, `decode_deepstream`, and the two OpenCV capture helpers |
+| any other modality at the engine | `vllm/v1/engine/input_processor.py`: `_validate_model_input` |
+
+The build removes torchcodec, orjson and `PIL/Jpeg2KImagePlugin.py` (`native_swaps.py remove`,
+recorded with file hashes in `native-swaps.json`); four vLLM files that imported orjson use
+the standard `json` module. A later release that enables audio, video or JPEG 2000 must
+first take the upstream fixes for those paths.
+
 ## Release check
 
 `mac-runtime-release.yml` generates CycloneDX 1.6 and SPDX SBOMs with Syft.
