@@ -113,6 +113,9 @@ SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()[
 echo "== remove vllm-rs"
 "$PY" -I -B "$HERE/native_swaps.py" remove-vllm-rs "$SITE"
 
+echo "== Mach-O dependencies"
+"$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"
+
 echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 "$RT/venv/bin/python" -I "$HERE/patch_mlx_lm_rlimit.py" "$SITE"
 

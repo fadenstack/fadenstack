@@ -275,3 +275,56 @@ def test_install_swap_signs_when_needed_and_records_the_final_bytes(tmp_path, mo
     built.write_bytes(b"hello")
     swaps.install_swap(site, built.parent, {name: new}, "brotli", pin, report["undo_when"])
     assert commands == [["codesign", "--verify"]]
+
+
+@pytest.mark.parametrize("forbidden", [None, "/opt/homebrew/lib/libextra.dylib", "/Users/example/libextra.dylib"])
+def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeypatch, forbidden):
+    import struct
+    import subprocess
+
+    swaps = load_module("native_swaps")
+    package = tmp_path / "venv" / "site-packages"
+    package.mkdir(parents=True)
+    (package / "text.so").write_text("ordinary text")
+    (package / "Java.class").write_bytes(b"\xca\xfe\xba\xbe\x00\x00\x00\x3d" + b"\x00" * 24)
+    thin = tmp_path / "python3.12"
+    thin.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 28)
+    fat = package / "extension"
+    fat.write_bytes(struct.pack(">7I", 0xCAFEBABE, 1, 0x0100000C, 0, 32, 32, 5)
+                    + b"\x00" * 4 + thin.read_bytes())
+    checked = []
+
+    def fake_otool(command, *, text):
+        flag, file = command[3:]
+        path = Path(file)
+        if flag == "-L":
+            checked.append(path.name)
+        if path == thin:
+            return f"{file}:\n" + (
+                "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1.0.0)\n"
+                if flag == "-L" else ""
+            )
+        assert path == fat
+        result = ""
+        second_path = forbidden or "@loader_path/libok.dylib"
+        for arch, dependencies in (
+            ("x86_64", ("/System/Library/example", "@executable_path/libok.dylib")),
+            ("arm64", (second_path, "@rpath/libok.dylib")),
+        ):
+            result += f"{file} (architecture {arch}):\n"
+            identity = "/DLC/vendor/libextension.dylib"
+            if flag == "-D":
+                result += f"{identity}\n"
+            else:
+                for dependency in (identity, *dependencies):
+                    result += f"\t{dependency} (compatibility version 1.0.0, current version 1.0.0)\n"
+        return result
+
+    monkeypatch.setattr(subprocess, "check_output", fake_otool)
+    if forbidden:
+        with pytest.raises(SystemExit) as exc:
+            swaps.check_tree(tmp_path)
+        assert f"extension: disallowed Mach-O dependency {forbidden}" in str(exc.value)
+    else:
+        swaps.check_tree(tmp_path)
+        assert sorted(checked) == ["extension", "python3.12"]

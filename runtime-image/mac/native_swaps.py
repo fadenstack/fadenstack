@@ -9,6 +9,7 @@ import io
 import json
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -189,6 +190,46 @@ def install_swap(site: Path, built: Path, expected: dict[str, str], library: str
     }
 
 
+MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
+FAT_MAGIC = {
+    b"\xca\xfe\xba\xbe": ">I", b"\xca\xfe\xba\xbf": ">Q",
+    b"\xbe\xba\xfe\xca": "<I", b"\xbf\xba\xfe\xca": "<Q",
+}
+ALLOWED_LOAD_PREFIXES = ("/usr/lib/", "/System/Library/", "@loader_path/", "@rpath/", "@executable_path/")
+
+
+def is_mach_o(path: Path) -> bool:
+    with path.open("rb") as stream:
+        magic = stream.read(4)
+        if magic in MACH_O_MAGIC:
+            return True
+        if magic not in FAT_MAGIC:
+            return False
+        # A Java class shares the 32-bit fat magic. Check the first slice's magic.
+        offset_format = FAT_MAGIC[magic]
+        stream.seek(16)
+        raw_offset = stream.read(struct.calcsize(offset_format))
+        if len(raw_offset) != struct.calcsize(offset_format):
+            return False
+        offset, = struct.unpack(offset_format, raw_offset)
+        if offset < 28 or offset > path.stat().st_size - 4:
+            return False
+        stream.seek(offset)
+        return stream.read(4) in MACH_O_MAGIC
+
+
+def check_tree(runtime: Path) -> None:
+    if not runtime.is_dir():
+        raise SystemExit(f"{runtime}: expected a runtime directory")
+    for path in sorted(runtime.rglob("*")):
+        if path.is_symlink() or not path.is_file() or not is_mach_o(path):
+            continue
+        for _, dependencies in dylib_loads(path):
+            for dependency in dependencies:
+                if not dependency.startswith(ALLOWED_LOAD_PREFIXES):
+                    raise SystemExit(f"{path}: disallowed Mach-O dependency {dependency}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -197,7 +238,12 @@ def main() -> None:
     unpack.add_argument("dest", type=Path)
     remove = commands.add_parser("remove-vllm-rs")
     remove.add_argument("site", type=Path)
+    tree = commands.add_parser("check-tree")
+    tree.add_argument("runtime", type=Path)
     args = parser.parse_args()
+    if args.command == "check-tree":
+        check_tree(args.runtime)
+        return
     if args.command == "remove-vllm-rs":
         remove_vllm_rs(args.site)
         return
