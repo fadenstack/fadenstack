@@ -337,8 +337,20 @@ def check_tree(runtime: Path) -> None:
             continue
         for _, dependencies in dylib_loads(path):
             for dependency in dependencies:
-                if not dependency.startswith(ALLOWED_LOAD_PREFIXES):
+                if not allowed_load(dependency, path, runtime):
                     raise SystemExit(f"{path}: disallowed Mach-O dependency {dependency}")
+
+
+def allowed_load(dependency: str, path: Path, runtime: Path) -> bool:
+    if not dependency.startswith(ALLOWED_LOAD_PREFIXES):
+        return False
+    if dependency.startswith("/"):
+        return ".." not in Path(dependency).parts
+    if dependency.startswith("@loader_path/"):
+        relative = dependency.removeprefix("@loader_path/")
+        target = Path(os.path.normpath(path.parent / relative))
+        return target.is_relative_to(Path(os.path.normpath(runtime)))
+    return True
 
 
 def main() -> None:

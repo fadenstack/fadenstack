@@ -296,7 +296,17 @@ def test_install_swap_signs_when_needed_and_records_the_final_bytes(tmp_path, mo
     assert commands == [["codesign", "--verify"]]
 
 
-@pytest.mark.parametrize("forbidden", [None, "/opt/homebrew/lib/libextra.dylib", "/Users/example/libextra.dylib"])
+@pytest.mark.parametrize("forbidden", [
+    None,
+    "/opt/homebrew/lib/libextra.dylib",
+    "/Users/example/libextra.dylib",
+    "/usr/local/lib/x.dylib",
+    "/usr/libexec/x",
+    "/System/Volumes/x",
+    "/usr/lib/../../opt/x.dylib",
+    "/System/Library/../../opt/x.dylib",
+    "@loader_path/../../../../opt/x.dylib",
+])
 def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeypatch, forbidden):
     import struct
     import subprocess
