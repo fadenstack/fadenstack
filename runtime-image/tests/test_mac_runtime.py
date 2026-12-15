@@ -241,7 +241,9 @@ def test_the_minted_entry_records_the_unpacked_size(tmp_path: Path) -> None:
     (tmp_path / "smoke.json").write_text(json.dumps({
         "metal_available": True, "rlimit_nofile_before": [256, 1024], "rlimit_nofile_after": [256, 1024],
     }))
-    assert minter.mint(tmp_path, status="uncertified", channel="stable")["native"]["unpacked_size_bytes"] == 40
+    entry = minter.mint(tmp_path, status="uncertified", channel="stable")
+    assert entry["native"]["unpacked_size_bytes"] == 40
+    assert entry["target_hardware"]["min_os_version"] == "27.0"
 
 
 def test_the_shipped_entry_records_the_unpacked_size() -> None:

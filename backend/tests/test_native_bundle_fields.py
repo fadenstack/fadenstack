@@ -1,5 +1,6 @@
 """Catalogue fields for native runtimes and compatibility with shipped entries."""
 
+import importlib.util
 import json
 import re
 import uuid
@@ -192,3 +193,84 @@ def test_mac_floor_must_be_a_dotted_version(tmp_path: Path, mac_entry: dict) -> 
 
     with pytest.raises(bundles.BundleValidationError, match=rf"{re.escape(MAC_035)}.*min_os_version"):
         bundles.load_bundle_manifest(path)
+
+
+@pytest.fixture(scope="module")
+def minter():
+    spec = importlib.util.spec_from_file_location("mint_manifest", RUNTIME_IMAGE / "mac" / "mint_manifest.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def write_mac_build(build: Path, *, record: bool, declared: bool, kernel: str) -> None:
+    smoke = {
+        "python": "3.12.12", "vllm": "0.35.0+cpu", "vllm_metal": "0.35.0", "mlx": "0.32.5",
+        "mlx_lm": "0.32.3.dev12+g4cfc64784", "torch": "2.16.0.dev20261130", "transformers": "5.25.1",
+        "metal_available": True, "rlimit_nofile_before": [256, 1024], "rlimit_nofile_after": [2048, 1024],
+        "watermark_kernel": kernel,
+    }
+    runtime = {
+        "schema_version": "1.0.0",
+        "kind": "python-venv",
+        "target": {
+            "os": "darwin", "cpu": "arm64", "accelerator": "apple", "capabilities": ["metal"],
+            "min_os_version": "27.0",
+        },
+        "interpreter": {
+            "implementation": "cpython", "version": "3.12.12", "abi": "cp312", "path": "python/bin/python3.12",
+        },
+        "pyvenv_home_rewrite": True,
+        "venv": "venv",
+        "entrypoint": ["venv/bin/python", "-m", "vllm.entrypoints.openai.api_server"],
+        "engines": {key: smoke[key] for key in ("vllm", "vllm_metal", "mlx", "mlx_lm")},
+        "stack": {key: smoke[key] for key in ("python", "torch", "transformers")},
+        "patches": {"mlx_lm_fd_cap_raise_only": True},
+        "lock_sha256": "c" * 64,
+    }
+    if record:
+        runtime["patches"][PATCH_NAME] = PATCH_RECORD
+    if declared:
+        runtime["capabilities"] = {"text_watermark": "gumbel/philox4x32-10-v1"}
+    write_entry(build / "RUNTIME-MANIFEST.json", runtime)
+    write_entry(build / "digests.json", {
+        "image": "r:t", "manifest_digest": "sha256:" + "1" * 64, "config_digest": "sha256:" + "2" * 64,
+        "layer_digest": "sha256:" + "3" * 64, "size_bytes": 10, "unpacked_size_bytes": 40,
+    })
+    write_entry(build / "smoke.json", smoke)
+
+
+@pytest.mark.parametrize(
+    ("record", "declared", "kernel", "expected"),
+    [
+        (True, True, "ran: keyed draws repeat", True),
+        (True, True, "failed: keyed draws differ", False),
+        (False, False, "ran: keyed draws repeat", None),
+        (True, False, "ran: keyed draws repeat", None),
+        (False, True, "ran: keyed draws repeat", None),
+    ],
+    ids=["passed", "failed", "plain", "record-only", "declaration-only"],
+)
+def test_minted_mac_entry_loads_with_the_build_evidence(
+    tmp_path: Path, minter, record: bool, declared: bool, kernel: str, expected: bool | None,
+) -> None:
+    write_mac_build(tmp_path, record=record, declared=declared, kernel=kernel)
+
+    entry = minter.mint(tmp_path, status="uncertified", channel="preview")
+    bundle = bundles.load_bundle_manifest(write_entry(tmp_path / "minted-mac.json", entry))
+
+    assert bundle.bundle_id == MAC_035
+    assert entry["target_hardware"]["min_os"] == "macOS 27"
+    assert entry["target_hardware"]["min_os_version"] == "27.0"
+    assert bundle.target_architecture.min_os_version == "27.0"
+    assert bundle.runtime_capabilities.text_watermark is expected
+    assert bundle.native is not None
+    if expected is None:
+        assert "runtime_capabilities" not in entry
+    else:
+        assert entry["runtime_capabilities"] == {"text_watermark": expected}
+    if record:
+        assert bundle.native.patches.records[PATCH_NAME].model_dump(mode="json") == PATCH_RECORD
+    else:
+        assert entry["native"]["patches"] == {"mlx_lm_fd_cap_raise_only": True}

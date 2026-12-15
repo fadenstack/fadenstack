@@ -336,12 +336,14 @@ def test_the_catalogue_entry_carries_the_capability_only_when_the_build_had_it(t
     record = patcher.apply(site, patcher.select(pins, patches), patches)
     patched = manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record)
     entry = _minted(tmp_path, patched)
-    assert entry["native"]["capabilities"] == {"text_watermark": "gumbel/philox4x32-10-v1"}
+    assert entry["runtime_capabilities"] == {"text_watermark": True}
+    assert entry["native"]["patches"]["records"]["vllm_metal_text_watermark"]["patch_sha256"] == record["patch_sha256"]
     assert entry["target_hardware"]["min_os"] == "macOS 27"
+    assert entry["target_hardware"]["min_os_version"] == "27.0"
     assert any(c["name"] == "vllm-metal text watermark patch" and c["status"] == "PASS" for c in entry["certification"]["checks"])
 
     plain = _minted(tmp_path, manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0"))
-    assert "capabilities" not in plain["native"]
+    assert "runtime_capabilities" not in plain
     assert not any("watermark" in c["name"] for c in plain["certification"]["checks"])
 
 
@@ -361,6 +363,7 @@ def test_the_build_patches_vllm_metal_after_the_lock_check_and_before_the_smoke(
 
 def test_the_build_targets_macos_27_and_packs_without_bytecode() -> None:
     assert 'MIN_MACOS="27.0"' in SCRIPT
+    assert '"$PY_REL" "$MIN_MACOS"' in SCRIPT
     assert "--python-platform aarch64-apple-darwin" in SCRIPT
     assert 'MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"' in SCRIPT
     after_cleanup = SCRIPT[SCRIPT.index("find \"$RT\" -name '__pycache__'"):]
