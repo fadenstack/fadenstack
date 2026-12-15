@@ -5,6 +5,8 @@ import argparse
 import csv
 import hashlib
 import json
+import re
+import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -52,6 +54,62 @@ def check_originals(site: Path, expected: dict[str, str]) -> dict[str, str]:
             )
         actual[name] = got
     return actual
+
+
+def otool(flag: str, path: Path) -> str:
+    return subprocess.check_output(["otool", "-arch", "all", flag, str(path)], text=True)
+
+
+def otool_sections(output: str) -> list[list[str]]:
+    sections: list[list[str]] = []
+    for line in output.splitlines():
+        if line.endswith(":") and not line[0].isspace():
+            sections.append([])
+        elif line.strip():
+            sections[-1].append(line.strip())
+    return sections
+
+
+def dylib_loads(path: Path) -> list[tuple[str | None, list[str]]]:
+    libraries = otool_sections(otool("-L", path))
+    identities = otool_sections(otool("-D", path))
+    if not libraries or len(libraries) != len(identities):
+        raise SystemExit(f"{path}: could not read Mach-O dependency and install name sections")
+    loads = []
+    for names, ids in zip(libraries, identities, strict=True):
+        dependencies = [line.rsplit(" (compatibility version ", 1)[0] for line in names]
+        identity = ids[0] if ids else None
+        if identity is not None:
+            if len(ids) != 1 or not dependencies or dependencies[0] != identity:
+                raise SystemExit(f"{path}: could not identify LC_ID_DYLIB in the library listing")
+            dependencies.pop(0)
+        loads.append((identity, sorted(dependencies)))
+    return loads
+
+
+def dylib_shape(path: Path) -> dict:
+    loads = dylib_loads(path)
+    headers = re.findall(r"^\s*MH_MAGIC(?:_64)?\s+(\S+)\s+(\S+)", otool("-hv", path), re.MULTILINE)
+    minimums = re.findall(r"^\s*minos\s+([0-9.]+)\s*$", otool("-l", path), re.MULTILINE)
+    if len(loads) != 1 or loads[0][0] is None:
+        raise SystemExit(f"{path}: could not read one dylib install_name")
+    if len(headers) != 1:
+        raise SystemExit(f"{path}: could not read one dylib arch")
+    if len(minimums) != 1:
+        raise SystemExit(f"{path}: could not read one dylib minos")
+    cpu, subtype = headers[0]
+    arch = "arm64e" if cpu == "ARM64" and subtype == "E" else cpu.lower()
+    install_name, dependencies = loads[0]
+    return {"install_name": install_name, "arch": arch, "minos": minimums[0], "dependencies": dependencies}
+
+
+def compare_shape(before: Path, after: Path) -> tuple[dict, dict]:
+    original = dylib_shape(before)
+    replacement = dylib_shape(after)
+    for field in original:
+        if original[field] != replacement[field]:
+            raise SystemExit(f"{before.name}: {field} changed from {original[field]!r} to {replacement[field]!r}")
+    return original, replacement
 
 
 def remove_vllm_rs(site: Path) -> None:

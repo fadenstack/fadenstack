@@ -148,3 +148,56 @@ def test_original_dylib_must_match_the_reviewed_wheel(tmp_path):
             swaps.check_originals(tmp_path, expected)
         assert f"{name}: the wheel changed" in str(exc.value)
         assert "check whether it already ships the fixed version, then drop or renew this swap" in str(exc.value)
+
+
+def otool_output(flag, path, *, install_name="/DLC/PIL/.dylibs/libbrotlidec.1.2.0.dylib",
+                 arch="ARM64", minos="11.0", dependency="@loader_path/libbrotlicommon.1.2.0.dylib"):
+    """Match the verbose Mach header, LC_BUILD_VERSION and dylib listings from otool."""
+    if flag == "-hv":
+        return (f"{path}:\nMach header\n      magic  cputype cpusubtype caps filetype ncmds sizeofcmds flags\n"
+                f"MH_MAGIC_64 {arch} ALL 0x00 DYLIB 17 1664 NOUNDEFS DYLDLINK TWOLEVEL\n")
+    if flag == "-l":
+        return (f"{path}:\nLoad command 7\n       cmd LC_BUILD_VERSION\n   cmdsize 32\n"
+                f"  platform MACOS\n     minos {minos}\n       sdk 27.0\n    ntools 1\n")
+    if flag == "-D":
+        return f"{path}:\n{install_name}\n"
+    if flag == "-L":
+        return (f"{path}:\n"
+                f"\t{install_name} (compatibility version 1.0.0, current version 1.2.0)\n"
+                "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)\n"
+                f"\t{dependency} (compatibility version 1.0.0, current version 1.2.0)\n")
+    raise AssertionError(flag)
+
+
+@pytest.mark.parametrize(("field", "changed"), [
+    ("install_name", "/DLC/other.dylib"),
+    ("arch", "X86_64"),
+    ("minos", "15.0"),
+    ("dependency", "@loader_path/libother.dylib"),
+    (None, None),
+])
+def test_shape_comparison_uses_mach_o_headers(tmp_path, monkeypatch, field, changed):
+    swaps = load_module("native_swaps")
+    name = "PIL/.dylibs/libbrotlidec.1.2.0.dylib"
+    before = tmp_path / "wheel" / name
+    after = tmp_path / "built" / before.name
+
+    def fake_otool(command, *, text):
+        assert command[:3] == ["otool", "-arch", "all"]
+        path = Path(command[4])
+        change = {field: changed} if field and path == after else {}
+        return otool_output(command[3], path, **change)
+
+    monkeypatch.setattr(swaps.subprocess, "check_output", fake_otool)
+    if field:
+        with pytest.raises(SystemExit) as exc:
+            swaps.compare_shape(before, after)
+        assert before.name in str(exc.value)
+        assert ("dependencies" if field == "dependency" else field) in str(exc.value)
+    else:
+        original, replacement = swaps.compare_shape(before, after)
+        assert original == replacement == {
+            "install_name": "/DLC/PIL/.dylibs/libbrotlidec.1.2.0.dylib",
+            "arch": "arm64", "minos": "11.0",
+            "dependencies": ["/usr/lib/libSystem.B.dylib", "@loader_path/libbrotlicommon.1.2.0.dylib"],
+        }
