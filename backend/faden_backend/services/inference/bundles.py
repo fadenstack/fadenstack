@@ -557,6 +557,12 @@ def native_bundle_from_manifest(
     native = manifest.get("native")
     if not isinstance(native, dict):
         raise BundleValidationError(f"runtime manifest {bundle_id} has no native section")
+    hardware = manifest.get("target_hardware") or {}
+    if "min_os_version" in hardware:
+        floor = hardware["min_os_version"]
+        if not isinstance(floor, str) or not re.fullmatch(r"\d+(\.\d+)*", floor):
+            raise BundleValidationError(f"runtime manifest {bundle_id} has an invalid target_hardware.min_os_version")
+        target_architecture = target_architecture.model_copy(update={"min_os_version": floor})
     stack = manifest.get("stack_components") or {}
     cert = manifest.get("certification") or {}
     checks = cert.get("checks") or []
@@ -997,7 +1003,7 @@ def node_os_version(caps: dict[str, Any]) -> str | None:
 
 
 def _version_tuple(text: str) -> tuple[int, ...]:
-    return tuple(int(p) for p in re.findall(r"\d+", text)[:3]) or (0,)
+    return tuple(int(p) for p in re.findall(r"\d+", text)) or (0,)
 
 
 class RuntimeBundleRegistry:
@@ -1189,7 +1195,12 @@ class RuntimeBundleRegistry:
         minimum = bundle.target_architecture.min_os_version
         if minimum:
             have = node_os_version(caps)
-            if have is None or _version_tuple(have) < _version_tuple(minimum):
+            reported = _version_tuple(have or "")
+            required = _version_tuple(minimum)
+            width = max(len(reported), len(required))
+            if have is None or (
+                reported + (0,) * (width - len(reported)) < required + (0,) * (width - len(required))
+            ):
                 return False, (
                     f"OS version too old: bundle needs {bundle_os} {minimum} or later, "
                     f"node reports {have or 'no version'}"
