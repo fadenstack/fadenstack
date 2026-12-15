@@ -268,14 +268,15 @@ It then builds as usual and also writes, in the output folder:
   (`not done`; a second build at the same commit may later set `same` or `different`).
 
 **Check and push** (`mac-runtime-release.yml`, inputs `prebuilt_url` and `prebuilt_sha256`). Upload `mac-runtime.oci.tar`,
-`digests.json` and `release-record.json` to one folder at an https address, then start the workflow with the tar's
-URL and the SHA-256 you type. The job on a GitHub-hosted runner downloads the three files, then stops before any
+`digests.json`, `release-record.json` and `native-swaps.json` to one folder at an https address, then start the workflow with the tar's
+URL and the SHA-256 you type. The job on a GitHub-hosted runner downloads the four files, then stops before any
 scan unless
-- the tar's SHA-256 equals the typed value and the record's value;
+- the tar's SHA-256 equals the typed value and the record's value, and `native-swaps.json` (the record of what the build
+  removed: orjson and torchcodec) is the file whose SHA-256 the release record names;
 - `digests.json` is the content the record holds, and the manifest digest recomputed from the unpacked OCI layout equals it;
 - the unpacked files hash to the record's file list and `RUNTIME-MANIFEST.json` is the file the record names.
 
-Nothing from the image is run. The job then runs the SBOM, the SBOM check, the OSV scan, `native-scan`, `native-cover`,
+Nothing from the image is run. The job then runs the SBOM, the SBOM check (every lock pin must be in the SBOM except the packages `native-swaps.json` removed, which must not be), the OSV scan, `native-scan`, `native-cover`,
 `sbom-native`, `vex-stamp` and the gate, with no build and no smoke test. The push is its own job with the environment
 `mac-runtime-release` (the owner sets the required reviewer in the repository settings); only that job has
 `packages: write`, and nothing needed for the push is on the Mac.

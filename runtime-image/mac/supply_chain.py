@@ -295,7 +295,43 @@ def _lock_pin(line: str) -> tuple[str, str] | None:
     return None
 
 
-def _check_sbom(sbom: Path, lock: Path) -> int:
+_OWN_METADATA = re.compile(r"([^/]+)-([^/-]+)\.dist-info/METADATA")
+
+
+def _removed_packages(record: Path) -> set[tuple[str, str]] | None:
+    """The (name, version) of every package the build's removal record (native-swaps.json) removed with its own
+    dist-info, or None (after a message) when the record is missing or malformed. An entry without the package's
+    own METADATA (a binary inside another package) removes no pin."""
+    try:
+        entries = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"{record.name}: cannot be read as the removal record: {error}")
+        return None
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        print(f"{record.name}: expected a list of removal entries")
+        return None
+    removed = set()
+    for entry in entries:
+        if entry.get("action") != "removed":
+            continue
+        files = entry.get("files")
+        if not isinstance(files, dict) or not isinstance(entry.get("library"), str):
+            print(f"{record.name}: a removal entry has no library name or no file list")
+            return None
+        for name in files:
+            match = _OWN_METADATA.fullmatch(name)
+            if match:
+                removed.add((_package_name(match[1]), match[2]))
+    return removed
+
+
+def _check_sbom(sbom: Path, lock: Path, removed_record: Path | None = None) -> int:
+    removed: set[tuple[str, str]] = set()
+    if removed_record is not None:
+        found = _removed_packages(removed_record)
+        if found is None:
+            return 1
+        removed = found
     document = _read_json(sbom)
     if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.6":
         print("Expected CycloneDX 1.6")
@@ -317,10 +353,17 @@ def _check_sbom(sbom: Path, lock: Path) -> int:
     if not required:
         print(f"{lock.name}:1: expected at least one package pin")
         return 1
-    missing = {(name, version) for name, version in required if (_package_name(name), version) not in components}
+    pinned = {(_package_name(name), version) for name, version in required}
+    unknown = sorted(removed - pinned)
+    for name, version in unknown:
+        print(f"Removal record names {name}=={version}, which {lock.name} does not pin")
+    present = sorted(removed & components)
+    for name, version in present:
+        print(f"Removed but in the SBOM: {name}=={version}")
+    missing = {(name, version) for name, version in required if (_package_name(name), version) not in components | removed}
     for name, version in sorted(missing):
         print(f"Missing: {name}=={version}")
-    return int(bool(missing))
+    return int(bool(missing or unknown or present))
 
 
 def _check_version(name: str, executable: str, pin: str) -> int:
@@ -655,6 +698,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     check_sbom = commands.add_parser("check-sbom", help="check the SBOM against the runtime lock")
     check_sbom.add_argument("sbom", type=Path)
     check_sbom.add_argument("lock", type=Path)
+    check_sbom.add_argument("--removed", type=Path, default=None, help="the build's removal record (native-swaps.json): its removed packages need not be in the SBOM")
     sbom = commands.add_parser("sbom", help="generate a CycloneDX 1.6 SBOM with Syft")
     sbom.add_argument("runtime_dir")
     sbom.add_argument("output", type=Path)
@@ -684,7 +728,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     record.add_argument("--check", action="store_true", help="only prove that the file holds the shipped statements")
     args = parser.parse_args(argv)
     if args.command == "check-sbom":
-        return _check_sbom(args.sbom, args.lock)
+        return _check_sbom(args.sbom, args.lock, args.removed)
     if args.command == "sbom":
         return _sbom(args.syft, args.runtime_dir, args.output)
     if args.command == "osv-scan":

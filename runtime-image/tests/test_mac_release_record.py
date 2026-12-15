@@ -255,6 +255,7 @@ SOURCE = {
 }
 
 
+SWAPS = json.dumps([{"library": "orjson", "action": "removed", "files": {"orjson-3.13.0.dist-info/METADATA": "a" * 64}}])
 ENGINE_CHECK = {
     "ran": True, "ok": True, "started": True, "problems": [],
     "switches": {"enable_scale_out": True, "limit_mm_per_prompt": {"video": 1, "audio": 1, "image": 1}, "VLLM_METAL_MULTIMODAL_MODE": "multimodal-native"},
@@ -279,6 +280,7 @@ def built(tmp_path) -> dict:
     (out / "release-source.json").write_text(json.dumps(SOURCE))
     (out / "build-host.json").write_text(json.dumps(HOST))
     (out / "engine-check.json").write_text(json.dumps(ENGINE_CHECK))
+    (out / "native-swaps.json").write_text(SWAPS)
     assert records.main(["record", str(out)]) == 0
     return {
         "out": out, "tar": out / "mac-runtime.oci.tar", "digests": digests,
@@ -290,7 +292,7 @@ def built(tmp_path) -> dict:
 def test_the_release_record_holds_every_field_from_the_builds_own_output(built) -> None:
     record = built["record"]
     assert sorted(record) == [
-        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "pin_files",
+        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "native_swaps_sha256", "pin_files",
         "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256",
     ]
     assert record["commit"] == COMMIT and record["clean"] is True
@@ -302,6 +304,7 @@ def test_the_release_record_holds_every_field_from_the_builds_own_output(built) 
     assert record["file_list_sha256"] == built["list_sha"] == hashlib.sha256(LIST_TEXT.encode()).hexdigest()
     assert record["runtime_manifest_sha256"] == hashlib.sha256((built["out"] / "RUNTIME-MANIFEST.json").read_bytes()).hexdigest()
     assert record["reproduced"] == "not done"
+    assert record["native_swaps_sha256"] == hashlib.sha256(SWAPS.encode()).hexdigest()
     assert record["engine_check"] == {k: v for k, v in ENGINE_CHECK.items() if k != "problems"}
 
 
@@ -341,6 +344,7 @@ def test_no_record_is_written_when_the_manifest_disagrees_with_the_files_of_the_
 def _check(built, **override) -> None:
     arguments = {
         "tar": built["tar"], "typed": built["tar_sha"], "record": built["record"], "digests": built["digests"], "image": IMAGE,
+        "native_swaps": built["out"] / "native-swaps.json",
     }
     records.check_prebuilt(**{**arguments, **override})
 
@@ -371,6 +375,15 @@ def test_the_digests_file_is_refused_when_it_is_not_the_content_the_record_holds
         _check(built, digests=other)
 
 
+def test_native_swaps_json_must_be_the_file_the_record_names(built, tmp_path) -> None:
+    other = tmp_path / "native-swaps.json"
+    other.write_text("[]")
+    with pytest.raises(SystemExit, match="native-swaps.json is not the file the release record names"):
+        _check(built, native_swaps=other)
+    with pytest.raises(SystemExit, match="native-swaps.json is not the file"):
+        _check(built, native_swaps=tmp_path / "none.json")
+
+
 def test_the_image_name_must_be_the_one_the_workflow_pushes(built) -> None:
     with pytest.raises(SystemExit, match="names 'ghcr.io/example/mac-runtime-arm64:tag-1', not 'ghcr.io/example/other:tag-1'"):
         _check(built, image="ghcr.io/example/other:tag-1")
@@ -394,7 +407,7 @@ def test_the_manifest_digest_recomputed_from_the_layout_must_equal_digests_json(
     other = {**built["digests"], "manifest_digest": "sha256:" + "5" * 64}
     tar, sha, record = _retarget(built, tmp_path, {})
     with pytest.raises(SystemExit, match="digests.json says sha256:" + "5" * 64):
-        records.check_prebuilt(tar, sha, {**record, "digests": other}, other, IMAGE)
+        records.check_prebuilt(tar, sha, {**record, "digests": other}, other, IMAGE, built["out"] / "native-swaps.json")
 
 
 def test_a_manifest_blob_that_does_not_hash_to_the_digest_in_the_index_is_refused(built, tmp_path) -> None:
@@ -403,20 +416,20 @@ def test_a_manifest_blob_that_does_not_hash_to_the_digest_in_the_index_is_refuse
         blob = source.extractfile(name).read()
     tar, sha, record = _retarget(built, tmp_path, {name: blob.replace(b"schemaVersion", b"schemaVersiom")})
     with pytest.raises(SystemExit, match="the manifest blob hashes to"):
-        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE)
+        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE, built["out"] / "native-swaps.json")
 
 
 def test_an_oci_layout_without_one_manifest_is_refused(built, tmp_path) -> None:
     tar, sha, record = _retarget(built, tmp_path, {"index.json": b'{"manifests": []}'})
     with pytest.raises(SystemExit, match="exactly one manifest"):
-        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE)
+        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE, built["out"] / "native-swaps.json")
 
 
 def test_the_check_command_exits_1_with_one_line_on_a_mismatch(built, tmp_path, capsys) -> None:
     (tmp_path / "r.json").write_text(json.dumps(built["record"]))
     (tmp_path / "d.json").write_text(json.dumps(built["digests"]))
     arguments = ["check-prebuilt", "--tar", str(built["tar"]), "--record", str(tmp_path / "r.json"),
-                 "--digests", str(tmp_path / "d.json"), "--image", IMAGE]
+                 "--digests", str(tmp_path / "d.json"), "--image", IMAGE, "--native-swaps", str(built["out"] / "native-swaps.json")]
     assert records.main([*arguments, "--sha256", built["tar_sha"]]) == 0
     assert records.main([*arguments, "--sha256", "0" * 64]) == 1
     assert capsys.readouterr().err.startswith("release_record check-prebuilt: the tar's SHA-256 is " + built["tar_sha"])
@@ -627,7 +640,7 @@ def test_the_checks_come_before_the_unpack_and_both_before_the_first_scan_step(w
     assert script.index("check-prebuilt") < script.index("unpack")
     flat = " ".join(script.replace("\\\n", " ").split())
     assert ('check-prebuilt --tar "$build/mac-runtime.oci.tar" --sha256 "$TYPED_SHA256" --record "$build/release-record.json" '
-            '--digests "$build/digests.json" --image "$IMAGE:$TAG"') in flat
+            '--digests "$build/digests.json" --image "$IMAGE:$TAG" --native-swaps "$build/native-swaps.json"') in flat
     assert 'unpack --tar "$build/mac-runtime.oci.tar" --record "$build/release-record.json" --digests "$build/digests.json" --out "$build/stage"' in flat
     assert script.startswith("set -euo pipefail")
     env = _steps(workflow)["Check and unpack the prebuilt image"]["env"]
@@ -639,9 +652,9 @@ def test_the_download_takes_an_https_address_and_fetches_the_three_files_beside_
     assert step["env"] == {"URL": "${{ inputs.prebuilt_url }}"}
     script = step["run"]
     assert "https://*)" in script and "exit 1" in script
-    for name in ("mac-runtime.oci.tar", "digests.json", "release-record.json"):
+    for name in ("mac-runtime.oci.tar", "digests.json", "release-record.json", "native-swaps.json"):
         assert name in script
-    assert script.count("curl -fsSL --proto '=https'") == 3
+    assert script.count("curl -fsSL --proto '=https'") == 4
     assert "Authorization" not in script and "GITHUB_TOKEN" not in script
 
 

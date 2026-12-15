@@ -14,8 +14,8 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
   release_record.py record     OUT_DIR
       writes <out>/release-record.json from the build's own output, including the result of
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
-  release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF
-      the tar's SHA-256 equals the typed one and the record's, the record holds the digests.json content,
+  release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF --native-swaps FILE
+      the tar's SHA-256 equals the typed one and the record's, native-swaps.json is the file the record names, the record holds the digests.json content,
       and the manifest digest recomputed from the OCI layout equals digests.json.
   release_record.py unpack     --tar FILE --record FILE --digests FILE --out DIR
       unpacks the layer without running anything and checks the file list and the manifest against
@@ -167,6 +167,8 @@ def build_record(out: Path) -> dict:
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
     digests = json.loads((out / "digests.json").read_text(encoding="utf-8"))
+    if not (out / "native-swaps.json").is_file():
+        raise SystemExit("no native-swaps.json (the record of what the build removed); no record")
     engine_file = out / "engine-check.json"
     if not engine_file.is_file():
         raise SystemExit("the engine input check did not run (no engine-check.json); no record")
@@ -191,6 +193,7 @@ def build_record(out: Path) -> dict:
         "file_list_sha256": list_sha,
         "engine_check": {k: engine[k] for k in ("ran", "ok", "started", "switches", "probes", "log_limits_line")},
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
+        "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
         "reproduced": "not done",
     }
 
@@ -215,7 +218,7 @@ def _blob(digest: str) -> str:
     return f"blobs/sha256/{digest[7:]}"
 
 
-def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: str) -> None:
+def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: str, native_swaps: Path) -> None:
     """The first failure ends the check, before anything is unpacked or scanned."""
     if not SHA256.fullmatch(typed):
         raise SystemExit("the typed SHA-256 is not 64 lowercase hex characters")
@@ -224,6 +227,8 @@ def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: st
         raise SystemExit(f"the tar's SHA-256 is {actual}, not the typed {typed}")
     if record.get("tar_sha256") != actual:
         raise SystemExit(f"the tar's SHA-256 is {actual}, but the release record says {record.get('tar_sha256')}")
+    if not native_swaps.is_file() or sha256_file(native_swaps) != record.get("native_swaps_sha256"):
+        raise SystemExit("native-swaps.json is not the file the release record names")
     if record.get("digests") != digests:
         raise SystemExit("digests.json is not the content the release record holds")
     if digests.get("image") != image:
@@ -293,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     chk.add_argument("--record", type=Path, required=True)
     chk.add_argument("--digests", type=Path, required=True)
     chk.add_argument("--image", required=True)
+    chk.add_argument("--native-swaps", type=Path, required=True)
     unp = sub.add_parser("unpack")
     unp.add_argument("--tar", type=Path, required=True)
     unp.add_argument("--record", type=Path, required=True)
@@ -311,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         elif args.command == "check-prebuilt":
             check_prebuilt(args.tar, args.sha256, json.loads(args.record.read_text(encoding="utf-8")),
-                           json.loads(args.digests.read_text(encoding="utf-8")), args.image)
+                           json.loads(args.digests.read_text(encoding="utf-8")), args.image, args.native_swaps)
         else:
             unpack(args.tar, json.loads(args.record.read_text(encoding="utf-8")),
                    json.loads(args.digests.read_text(encoding="utf-8")), args.out)

@@ -1027,3 +1027,103 @@ def test_gate_refuses_a_known_issue_whose_aliases_are_not_a_list(tmp_path: Path,
     assert result.returncode == 1
     assert result.stdout == ""
     assert "CVE-2026-2000 needs aliases" in result.stderr
+
+
+# -- check-sbom with the build's removal record (native-swaps.json) ------------------------------------
+
+# The shape of the entries the build's remove step writes (what the E4c2 build recorded, with fewer files).
+REMOVAL_RECORD = [
+    {"library": "brotli", "version": "1.2.1", "files": {"PIL/.dylibs/libbrotlicommon.1.2.0.dylib": {"old_sha256": "a"}}},
+    {"library": "vllm-rs", "action": "removed", "files": {"vllm/vllm-rs": "0" * 64}, "records_updated": []},
+    {"library": "torchcodec", "action": "removed", "records_updated": [],
+     "files": {"torchcodec/__init__.py": "1" * 64, "torchcodec-1.0.0.dist-info/METADATA": "2" * 64, "torchcodec-1.0.0.dist-info/RECORD": "3" * 64}},
+    {"library": "orjson", "action": "removed", "records_updated": [],
+     "files": {"orjson/__init__.py": "4" * 64, "orjson-3.13.0.dist-info/METADATA": "5" * 64}},
+    {"library": "pillow-jpeg2000", "action": "removed", "files": {"PIL/Jpeg2KImagePlugin.py": "6" * 64},
+     "records_updated": ["pillow-13.0.0.dist-info/RECORD"]},
+]
+
+
+def _removal_case(tmp_path: Path, *, sbom_packages=("example==1.2",), lock_text="example==1.2\norjson==3.13.0\ntorchcodec==1.0.0\n", record=REMOVAL_RECORD):
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text(lock_text, encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX", "specVersion": "1.6",
+        "components": [{"name": name, "version": version, "purl": f"pkg:pypi/{name}@{version}"} for name, version in (p.split("==") for p in sbom_packages)],
+    })
+    swaps = tmp_path / "native-swaps.json"
+    swaps.write_text(json.dumps(record) if not isinstance(record, str) else record, encoding="utf-8")
+    return sbom, lock, swaps
+
+
+def test_check_sbom_without_the_removal_record_still_requires_every_pin(tmp_path: Path) -> None:
+    sbom, lock, _ = _removal_case(tmp_path)
+    result = _run("check-sbom", sbom, lock)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Missing: orjson==3.13.0", "Missing: torchcodec==1.0.0"]
+
+
+def test_check_sbom_leaves_out_exactly_the_packages_the_record_removed(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 0, result.stdout
+
+
+def test_check_sbom_still_lists_a_missing_pin_the_record_did_not_remove(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\norjson==3.13.0\ntorchcodec==1.0.0\nother==2.0\n")
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Missing: other==2.0"]
+
+
+def test_check_sbom_does_not_leave_out_a_pin_whose_version_differs_from_the_removed_one(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\norjson==3.14.0\ntorchcodec==1.0.0\n")
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert "Missing: orjson==3.14.0" in result.stdout.splitlines()
+    assert "Removal record names orjson==3.13.0, which requirements-lock.txt does not pin" in result.stdout.splitlines()
+
+
+def test_check_sbom_fails_when_a_removed_package_is_in_the_sbom_after_all(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path, sbom_packages=("example==1.2", "Orjson==3.13.0"))
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Removed but in the SBOM: orjson==3.13.0"]
+
+
+def test_check_sbom_fails_when_the_record_names_a_package_the_lock_does_not_pin(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\ntorchcodec==1.0.0\n")
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Removal record names orjson==3.13.0, which requirements-lock.txt does not pin"]
+
+
+@pytest.mark.parametrize(
+    ("record", "message"),
+    [
+        ("not json", "cannot be read as the removal record"),
+        ('{"library": "orjson"}', "expected a list of removal entries"),
+        ('["orjson"]', "expected a list of removal entries"),
+        ('[{"library": "orjson", "action": "removed"}]', "a removal entry has no library name or no file list"),
+        ('[{"action": "removed", "files": {}}]', "a removal entry has no library name or no file list"),
+        ('[{"library": "orjson", "action": "removed", "files": []}]', "a removal entry has no library name or no file list"),
+    ],
+)
+def test_check_sbom_fails_on_a_malformed_removal_record(tmp_path: Path, record: str, message: str) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path, record=record)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert message in result.stdout
+
+
+def test_check_sbom_fails_when_the_removal_record_is_missing(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    swaps.unlink()
+    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    assert result.returncode == 1
+    assert "cannot be read as the removal record" in result.stdout
+
+
+def test_the_workflow_passes_the_removal_record_to_check_sbom() -> None:
+    workflow = (MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml").read_text(encoding="utf-8")
+    assert ('supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt --removed "$build/native-swaps.json"') in workflow

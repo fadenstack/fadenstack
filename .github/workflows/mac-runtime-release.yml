@@ -23,7 +23,7 @@
 # Prebuilt path (inputs prebuilt_url and prebuilt_sha256): GitHub's hosted runners stop at
 # macOS 26 and the runtime needs 27, so the image is built on a workstation with
 # `build_mac_runtime.sh --release` (built on a workstation, not on CI; no build provenance).
-# The job downloads the tar, digests.json and release-record.json from one folder, checks the
+# The job downloads the tar, digests.json, release-record.json and native-swaps.json from one folder, checks the
 # SHA-256s and the manifest digest, unpacks without running anything, then runs the same
 # SBOM, scan and gate steps. No build and no smoke test run on that path. The push is a
 # separate job with the environment mac-runtime-release.
@@ -39,7 +39,7 @@ on:
         default: vllm0.35.0-metal0.35.0-1
         type: string
       prebuilt_url:
-        description: "Prebuilt image: https address of mac-runtime.oci.tar (digests.json and release-record.json beside it); empty: build here"
+        description: "Prebuilt image: https address of mac-runtime.oci.tar (digests.json, release-record.json and native-swaps.json beside it); empty: build here"
         required: false
         default: ""
         type: string
@@ -120,6 +120,7 @@ jobs:
           curl -fsSL --proto '=https' -o "$build/mac-runtime.oci.tar" "$URL"
           curl -fsSL --proto '=https' -o "$build/digests.json" "$folder/digests.json"
           curl -fsSL --proto '=https' -o "$build/release-record.json" "$folder/release-record.json"
+          curl -fsSL --proto '=https' -o "$build/native-swaps.json" "$folder/native-swaps.json"
 
       # Before any scan: the typed and the recorded SHA-256, the manifest digest, the unpacked files.
       - name: Check and unpack the prebuilt image
@@ -133,7 +134,8 @@ jobs:
           build="$RUNNER_TEMP/build"
           record_tool=runtime-image/mac/release_record.py
           python3 -I -B "$record_tool" check-prebuilt --tar "$build/mac-runtime.oci.tar" --sha256 "$TYPED_SHA256" \
-            --record "$build/release-record.json" --digests "$build/digests.json" --image "$IMAGE:$TAG"
+            --record "$build/release-record.json" --digests "$build/digests.json" --image "$IMAGE:$TAG" \
+            --native-swaps "$build/native-swaps.json"
           python3 -I -B "$record_tool" unpack --tar "$build/mac-runtime.oci.tar" \
             --record "$build/release-record.json" --digests "$build/digests.json" --out "$build/stage"
           {
@@ -162,7 +164,7 @@ jobs:
           build="$RUNNER_TEMP/build"
           sbom="$build/mac-runtime-arm64-$TAG.cdx.json"
           python3 runtime-image/mac/supply_chain.py sbom "$build/stage/runtime" "$sbom" --syft "$SYFT"
-          python3 runtime-image/mac/supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt
+          python3 runtime-image/mac/supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt --removed "$build/native-swaps.json"
           "$SYFT" scan "dir:$build/stage/runtime" -o "spdx-json=$build/mac-runtime-arm64-$TAG.spdx.json"
 
       - name: Scan and gate the release
