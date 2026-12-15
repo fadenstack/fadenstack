@@ -936,7 +936,7 @@ def test_vex_record_keeps_statements_of_other_digests(tmp_path: Path) -> None:
     assert names == ["CVE-2026-3000", "CVE-2026-3001"]
 
 
-@pytest.mark.parametrize("kind", ["two-digests", "digestless", "other-document-id", "no-statements"])
+@pytest.mark.parametrize("kind", ["two-digests", "mixed-products", "digestless", "other-document-id", "no-statements"])
 def test_vex_record_refuses_a_shipped_document_for_no_single_digest(tmp_path: Path, kind: str) -> None:
     repository = _repository_vex(tmp_path)
     before = repository.read_bytes()
@@ -945,6 +945,11 @@ def test_vex_record_refuses_a_shipped_document_for_no_single_digest(tmp_path: Pa
         document = json.loads(shipped.read_text(encoding="utf-8"))
         other = {**document["statements"][0], "products": [{"@id": OTHER_DIGEST_PRODUCT}]}
         document["statements"].append(other)
+        _write_json(shipped, document)
+    elif kind == "mixed-products":
+        shipped = _shipped(tmp_path, _statement("CVE-2026-3000"))
+        document = json.loads(shipped.read_text(encoding="utf-8"))
+        document["statements"][0]["products"].append({"@id": OTHER_PRODUCT})
         _write_json(shipped, document)
     elif kind == "digestless":
         shipped = _write_json(tmp_path / "shipped.json", {"statements": [_statement("CVE-2026-3000")]})
