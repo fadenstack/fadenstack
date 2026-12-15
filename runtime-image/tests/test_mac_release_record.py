@@ -119,12 +119,18 @@ def test_a_host_that_passes_gives_no_problem_and_pending_updates_are_recorded() 
         ({"updates": ""}, "system updates are pending or unreadable ('unknown')"),
         ({"sw_vers": ""}, "macos_version could not be read"),
         ({"clang": ""}, "command_line_tools could not be read"),
+        ({"clang": "xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), missing xcrun\n"}, "command_line_tools could not be read"),
+        ({"clang": "clang version 21.0.0\n"}, "command_line_tools could not be read"),
+        ({"clang": "Apple clang version 21.0.0 (clang-2100.0.40.1) /private/path\n"}, "command_line_tools could not be read"),
+        ({"sw_vers": "ProductVersion:\t\t27.x\nBuildVersion:\t\t27C5033\n"}, "macos_version could not be read"),
+        ({"sw_vers": "ProductVersion:\t\t27.2\nBuildVersion:\t\t27C50 33/x\n"}, "macos_build could not be read"),
     ],
 )
 def test_a_release_build_stops_when_filevault_is_off_updates_are_pending_or_a_value_cannot_be_read(checkout, kwargs, message) -> None:
-    with pytest.raises(SystemExit, match=message.replace("(", r"\(").replace(")", r"\)")):
+    with pytest.raises(SystemExit, match=message.replace("(", r"\(").replace(")", r"\)")) as raised:
         _preflight(checkout, fake_commands(**kwargs))
     assert not checkout["out"].exists()
+    assert "/Library" not in str(raised.value) and "/private" not in str(raised.value)
 
 
 # -- source and output folder ----------------------------------------------------------------------

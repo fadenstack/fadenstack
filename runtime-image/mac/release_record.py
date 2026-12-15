@@ -44,6 +44,14 @@ RECORD_VERSION = "1.0.0"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 #: (argv) -> (exit code, stdout and stderr). The one place commands are started; tests pass a fake.
+#: What each recorded value must look like; anything else (an error line with a path, say) stops the build
+#: and nothing of it is written.
+HOST_SHAPES = {
+    "macos_version": re.compile(r"[0-9]+(\.[0-9]+)*"),
+    "macos_build": re.compile(r"[0-9A-Za-z]+"),
+    "command_line_tools": re.compile(r"Apple clang version [0-9]+(\.[0-9]+)* \([A-Za-z0-9.\-]+\)"),
+}
+
 Runner = Callable[[list[str]], tuple[int, str]]
 
 
@@ -99,9 +107,10 @@ def host_problems(host: dict) -> list[str]:
         problems.append(f"FileVault is not on ({host.get('filevault')!r}); a release build needs FileVault on")
     if host.get("software_update") != "No new software available.":
         problems.append(f"system updates are pending or unreadable ({host.get('software_update')!r}); install them first")
-    for key in ("macos_version", "macos_build", "command_line_tools"):
-        if host.get(key) in (None, "", "unknown"):
-            problems.append(f"{key} could not be read")
+    for key, shape in HOST_SHAPES.items():
+        value = host.get(key)
+        if not isinstance(value, str) or not shape.fullmatch(value):
+            problems.append(f"{key} could not be read or does not look as expected")
     return problems
 
 
