@@ -74,12 +74,14 @@ def test_fetch_checks_local_and_mirrored_archives(tmp_path, monkeypatch):
 
     monkeypatch.setattr(fetcher.urllib.request, "urlopen", download)
     dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / "python.tar.gz").write_bytes(b"stale cache")
     fetcher.fetch(dest, source=source, pins=pins)
     assert downloads == ["https://github.com/example/runtime/releases/download/archives/mirror-brotli.tar.gz"]
     assert {p.name: p.read_bytes() for p in dest.iterdir()} == {
         "python.tar.gz": b"python", "brotli.tar.gz": b"brotli", "openssl.tar.gz": b"openssl",
     }
-    (dest / "openssl.tar.gz").unlink()
+    (dest / "openssl.tar.gz").write_bytes(b"stale cache")
     (source / "openssl.tar.gz").write_bytes(b"changed")
     with pytest.raises(SystemExit, match=r"openssl\.tar\.gz: sha256 .* refusing it"):
         fetcher.fetch(dest, source=source, pins=pins)
