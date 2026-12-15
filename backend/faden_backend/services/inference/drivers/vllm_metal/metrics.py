@@ -140,7 +140,10 @@ async def sync_native_targets(session: Any, environment: Any) -> None:
             DeploymentPhase,
             InferenceDeployment,
         )
-        from faden_backend.services.llm.monitoring import get_monitoring_provisioner  # noqa: PLC0415
+        from faden_backend.services.llm.monitoring import (  # noqa: PLC0415
+            cluster_models,
+            get_monitoring_provisioner,
+        )
 
         provisioner = get_monitoring_provisioner()
         if provisioner is None:
@@ -165,8 +168,12 @@ async def sync_native_targets(session: Any, environment: Any) -> None:
             environment_name=environment.name,
             targets=[{"address": target.address, "port": target.port}],
         )
+        # The same model list the backend's start renders into this dashboard
+        # (MonitoringProvisioner.rebuild_all), so the two writes agree.
         await provisioner.provision_environment(
-            environment_id=environment.id, environment_name=environment.name,
+            environment_id=environment.id,
+            environment_name=environment.name,
+            models=await cluster_models(session, environment.id),
         )
     except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
         log.exception("Could not register Prometheus targets for environment %s", getattr(environment, "id", "?"))

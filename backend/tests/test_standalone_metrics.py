@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_backend.db.models.inference import DeploymentDesiredState, DeploymentPhase
+from faden_backend.db.dao.inference_dao import EndpointDAO
+from faden_backend.db.models.inference import DeploymentDesiredState, DeploymentPhase, EndpointStatus
 from faden_backend.services.inference import reconciliation
 from faden_backend.services.inference.observability import DeploymentMetrics, EnvironmentMetrics
 from faden_backend.services.inference.registry import registry
@@ -199,3 +200,27 @@ def test_nothing_new_reaches_a_linux_or_0_2_12_agent() -> None:
     for junk in ("9468", [9468], {"port": "x"}, {"port": 0}, {"port": 70000}, {}, None):
         assert metrics_port(SimpleNamespace(capabilities_json={"native_metrics": junk})) is None
     assert metrics_port(SimpleNamespace(capabilities_json={"native_metrics": {"port": 9468}})) == 9468
+
+
+async def test_the_dashboard_gets_the_model_list_the_backend_start_renders(
+    dbsession: AsyncSession, prov: MonitoringProvisioner, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reconcile and the backend's start write the same dashboard file, so both name the published model."""
+    rendered: list[Any] = []
+
+    async def record(**kwargs: Any) -> None:
+        rendered.append(kwargs.get("models"))
+
+    monkeypatch.setattr(prov, "provision_environment", record)
+    env, _, dep = await _mac_env(dbsession)
+    dep.phase = DeploymentPhase.RUNNING.value
+    endpoint = await EndpointDAO(dbsession).create(
+        dep.id, name="openai", address="http://10.0.0.9:8000", path="/v1", status=EndpointStatus.PUBLISHED,
+    )
+    endpoint.published_json = {"model": "Qwen3-0.6B"}
+    await dbsession.flush()
+
+    await reconciliation.reconcile_environment(_Ctx(dbsession), env)
+
+    assert rendered == [["Qwen3-0.6B"]]
+    assert rendered[0] == await monitoring.cluster_models(dbsession, env.id)
