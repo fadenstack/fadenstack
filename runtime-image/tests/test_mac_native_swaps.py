@@ -425,6 +425,8 @@ def test_build_brotli_links_the_wheel_names_at_macos_11(tmp_path, monkeypatch):
     ("4.2.0", {0: b"OpenSSL 4.2.0 15 Dec 2026"}, r"OpenSSL.*4\.1"),
     ("4.1.1", {4: b'OPENSSLDIR: "/opt/homebrew/etc/openssl@4"'}, "OPENSSLDIR.* /var/empty"),
     ("4.1.1", {8: b'MODULESDIR: "/var/empty-other/lib/ossl-modules"'}, "MODULESDIR.* /var/empty"),
+    ("4.1.1", {4: b'OPENSSLDIR: "/var/empty/../tmp"'}, "OPENSSLDIR.* /var/empty"),
+    ("4.1.1", {8: b'MODULESDIR: "/var/empty/../tmp"'}, "MODULESDIR.* /var/empty"),
 ])
 def test_build_openssl_checks_version_and_restores_wheel_load_paths(
     tmp_path, monkeypatch, pin, version_override, error,
