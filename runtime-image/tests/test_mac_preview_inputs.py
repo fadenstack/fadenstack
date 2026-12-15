@@ -390,6 +390,223 @@ def test_the_refusal_module_and_every_refusing_branch_read_no_environment_flag_o
         assert [ast.unparse(n.test) for n in ifs] == [condition], path
 
 
+# ── the second text: models that take images and video as one input ─────
+
+SECOND_TEXT = "This model takes images and video as one combined input, which this engine does not accept. Send text only."
+
+
+def test_the_second_text_is_its_own_constant_and_a_400_and_a_value_error(refusals) -> None:
+    assert refusals.VISION_CHUNK_REFUSAL_TEXT == SECOND_TEXT
+    assert refusals.VISION_CHUNK_REFUSAL_TEXT != refusals.REFUSAL_TEXT == TEXT
+    with pytest.raises(refusals.TextAndImagesOnlyError) as caught:
+        refusals.refuse_vision_chunk()
+    assert str(caught.value) == SECOND_TEXT
+    assert isinstance(caught.value, refusals.VLLMValidationError) and isinstance(caught.value, ValueError)
+    # The text must not say or imply that images are accepted for that model.
+    assert "text and images" not in SECOND_TEXT.lower() and "accepts" not in SECOND_TEXT.lower()
+    assert "Send text only." in SECOND_TEXT
+
+
+@pytest.mark.parametrize(("modalities", "want"), [
+    (["vision_chunk"], SECOND_TEXT), (["image", "vision_chunk"], SECOND_TEXT), (["audio"], TEXT), (["video"], TEXT),
+    (["audio_embeds"], TEXT), (["image_embeds"], TEXT), ([""], TEXT),
+])
+def test_the_input_layer_wall_uses_the_second_text_only_for_vision_chunk(refusals, modalities, want) -> None:
+    with pytest.raises(refusals.TextAndImagesOnlyError) as caught:
+        refusals.refuse_modalities_but_image({m: 1 for m in modalities})
+    assert str(caught.value) == want
+
+
+@needs_wheels
+def test_the_parser_refuses_an_image_part_with_the_second_text_for_a_combined_input_model_and_not_otherwise(vllm_site, refusals) -> None:
+    ((path, qualified),) = WALL_PARSER
+    function = _bare(_function(_tree(vllm_site, path), qualified))
+    namespace = {"refuse_media": refusals.refuse_media, "refuse_vision_chunk": refusals.refuse_vision_chunk}
+    exec(compile(ast.fix_missing_locations(ast.Module([function], [])), path, "exec"), namespace)
+    validate = namespace["call"]
+    unified = types.SimpleNamespace(use_unified_vision_chunk_modality=True)
+    with pytest.raises(refusals.TextAndImagesOnlyError) as caught:
+        validate(unified, "image")
+    assert str(caught.value) == SECOND_TEXT
+    # Audio and video stay with the first text, whatever the model.
+    for modality in ("audio", "video", "audio_embeds", "image_embeds"):
+        with pytest.raises(refusals.TextAndImagesOnlyError) as caught:
+            validate(unified, modality)
+        assert str(caught.value) == TEXT
+    # A model with separate image input: an image goes on to the ordinary checks, no refusal.
+    plain = types.SimpleNamespace(use_unified_vision_chunk_modality=False, _items_by_modality={"image": []},
+                                  model_config=types.SimpleNamespace(multimodal_config=None))
+    try:
+        validate(plain, "image")
+    except refusals.TextAndImagesOnlyError:
+        pytest.fail("an image was refused for a model with separate image input")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@needs_wheels
+def test_the_second_text_is_refused_in_the_parser_before_fetching_and_in_the_input_layer_with_the_one_constant(vllm_site) -> None:
+    ((tracker, qualified),) = WALL_PARSER
+    function = _function(_tree(vllm_site, tracker), qualified)
+    branch = next(n for n in ast.walk(function) if isinstance(n, ast.If) and ast.unparse(n.test) == "use_vision_chunk")
+    assert ast.unparse(branch.body[0]) == "refuse_vision_chunk()"
+    # Where the parser calls _validate_add: before any fetch_* of the same part.
+    content = (vllm_site / "vllm/renderers/chat_utils/content_parser.py").read_text(encoding="utf-8")
+    assert content.index("_validate_add") < content.index("fetch_image")
+    assert "from vllm.multimodal.text_and_images_only import refuse_media, refuse_vision_chunk" in (vllm_site / tracker).read_text(encoding="utf-8")
+    # The input layer reaches the text through the same module's wall, which holds the one constant.
+    engine = (vllm_site / "vllm/v1/engine/input_processor.py").read_text(encoding="utf-8")
+    assert "from vllm.multimodal.text_and_images_only import refuse_modalities_but_image" in engine
+    wall = _function(_tree(vllm_site, "vllm/multimodal/text_and_images_only.py"), "refuse_modalities_but_image")
+    assert "refuse_vision_chunk()" in ast.unparse(wall) and "'vision_chunk'" in ast.unparse(wall)
+    holders = [str(f.relative_to(vllm_site)) for f in sorted(vllm_site.rglob("*.py")) if "as one combined input" in f.read_text(encoding="utf-8")]
+    assert holders == ["vllm/multimodal/text_and_images_only.py"]
+
+
+@needs_wheels
+def test_the_branches_that_refuse_with_the_second_text_read_no_environment_flag_or_argument(vllm_site) -> None:
+    tree = _tree(vllm_site, "vllm/multimodal/text_and_images_only.py")
+    for name in ("refuse_vision_chunk", "refuse_modalities_but_image", "TextAndImagesOnlyError"):
+        source = ast.unparse(_function(tree, name))
+        assert not re.search(r"environ|envs|getenv|\bos\b|\bsys\b|argv|args\.", source), name
+    # In the parser the refusal sits inside the branch upstream already takes for the model; the added
+    # lines hold the call and comments only.
+    patch = (INPUTS / "vllm-0.35.0-text-and-images-only.patch").read_text(encoding="utf-8")
+    block = next(b for b in re.split(r"(?m)^(?=diff --git )", patch)[1:] if "/item_tracker.py " in b.splitlines()[0])
+    added = [l[1:].strip() for l in block.splitlines() if l.startswith("+") and not l.startswith("+++")]
+    code = [l for l in added if l and not l.startswith("#")]
+    assert code == [
+        "from vllm.multimodal.text_and_images_only import refuse_media, refuse_vision_chunk",
+        "if modality != \"image\":", "refuse_media()", "refuse_vision_chunk()",
+    ]
+
+
+# ── JPEG 2000 by content, under any name or MIME type ──────────────────
+
+
+def _image_io(vllm_site, refusals):
+    """``ImageMediaIO.load_bytes`` / ``load_base64`` / ``load_file`` of the patched file, compiled alone with the
+    real refusal and Pillow's open replaced by a stand-in that records that it was reached."""
+    tree = _tree(vllm_site, "vllm/multimodal/media/image.py")
+    methods = []
+    for name in ("load_bytes", "load_base64", "load_file"):
+        method = _bare(_function(tree, f"ImageMediaIO.{name}"))
+        method.name = name
+        methods.append(method)
+    klass = ast.ClassDef(name="Io", bases=[], keywords=[], body=methods, decorator_list=[], type_params=[])
+    reached: list[bytes] = []
+
+    def open_image(stream):
+        reached.append(stream.read())
+        raise OSError("pillow was reached")
+
+    import base64
+
+    namespace = {
+        "refuse_jpeg2000": refusals.refuse_jpeg2000, "open_image": open_image, "BytesIO": io.BytesIO,
+        "envs": types.SimpleNamespace(VLLM_MAX_IMAGE_PIXELS=0),
+        "pybase64": types.SimpleNamespace(b64decode=lambda data, validate: base64.b64decode(data, validate=validate)),
+        "Image": types.SimpleNamespace(UnidentifiedImageError=ValueError, DecompressionBombError=ValueError),
+    }
+    exec(compile(ast.fix_missing_locations(ast.Module([klass], [])), "image.py", "exec"), namespace)
+    return namespace["Io"](), reached
+
+
+@needs_wheels
+@pytest.mark.parametrize("data_name", ["JP2", "J2K"])
+@pytest.mark.parametrize("claimed", ["image/png", "image/jpeg", "image/jp2", "application/octet-stream"])
+def test_jpeg2000_is_refused_by_content_when_it_arrives_as_a_data_url_of_another_type(vllm_site, refusals, data_name, claimed) -> None:
+    import base64
+
+    io_object, reached = _image_io(vllm_site, refusals)
+    data = getattr(smoke, data_name)
+    url = f"data:{claimed};base64,{base64.b64encode(data).decode()}"
+    media_type, payload = url.removeprefix("data:").split(";base64,")
+    with pytest.raises(refusals.TextAndImagesOnlyError, match=re.escape(TEXT)):
+        io_object.load_base64(media_type, payload)
+    assert reached == []
+
+
+@needs_wheels
+@pytest.mark.parametrize("data_name", ["JP2", "J2K"])
+def test_jpeg2000_is_refused_by_content_under_a_png_file_name_and_a_png_is_not(vllm_site, refusals, tmp_path, data_name) -> None:
+    io_object, reached = _image_io(vllm_site, refusals)
+    path = tmp_path / "photo.png"
+    path.write_bytes(getattr(smoke, data_name))
+    with pytest.raises(refusals.TextAndImagesOnlyError, match=re.escape(TEXT)):
+        io_object.load_file(path)
+    with pytest.raises(refusals.TextAndImagesOnlyError, match=re.escape(TEXT)):
+        io_object.load_bytes(path.read_bytes())
+    assert reached == []
+    # A PNG passes the refusal and reaches Pillow, by each of the three entries.
+    path.write_bytes(smoke.PNG)
+    for call in (lambda: io_object.load_file(path), lambda: io_object.load_bytes(smoke.PNG),
+                 lambda: io_object.load_base64("image/jpeg", __import__("base64").b64encode(smoke.PNG).decode())):
+        with pytest.raises(ValueError, match="pillow was reached"):
+            call()
+    assert reached == [smoke.PNG] * 3
+
+
+@needs_wheels
+def test_every_image_load_function_reaches_the_jpeg2000_refusal_on_the_raw_bytes_before_pillow_opens_them(vllm_site) -> None:
+    tree = _tree(vllm_site, "vllm/multimodal/media/image.py")
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ImageMediaIO")
+    loaders = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name.startswith("load_")}
+    assert set(loaders) == {"load_bytes", "load_base64", "load_file"}
+    body = _body_after_docstring(loaders["load_bytes"])
+    assert ast.unparse(body[0]) == "refuse_jpeg2000(data)"
+    assert "open_image" not in ast.unparse(body[0]) and any("open_image(" in ast.unparse(n) for n in body[1:])
+    for name in ("load_base64", "load_file"):
+        (only,) = _body_after_docstring(loaders[name])
+        assert isinstance(only, ast.Return) and ast.unparse(only.value).startswith("self.load_bytes(")
+        assert "open_image" not in ast.unparse(only)
+    # Nothing else in the class opens an image.
+    assert [n.name for n in cls.body if isinstance(n, ast.FunctionDef) and "open_image(" in ast.unparse(n)] == ["load_bytes"]
+
+
+# ── no torchcodec probe on the import path ───────────────────────────────
+
+E4_SITE = MAC.parents[2] / "inputs" / "E4c" / "site-packages"
+
+
+@needs_wheels
+def test_the_image_module_does_not_probe_torchcodec_and_the_probe_result_stays_not_available(vllm_site) -> None:
+    tree = _tree(vllm_site, "vllm/multimodal/image.py")
+    text = ast.unparse(tree)
+    assert "has_torchcodec" not in text and "_has_module" not in text and "find_spec" not in text
+    assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and "torchcodec" in ast.unparse(n)]
+    # What remains is the placeholder, at module level, with no condition: it is "not available".
+    (assign,) = [n for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "torchcodec_decode_image"]
+    assert ast.unparse(assign.value).startswith("PlaceholderModule('torchcodec').placeholder_attr(")
+    assert not [n for n in tree.body if isinstance(n, ast.If) and "torchcodec" in ast.unparse(n.test)]
+    # No refusal depends on it.
+    assert "torchcodec" not in (vllm_site / "vllm/multimodal/text_and_images_only.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not E4_SITE.is_dir(), reason="the E4 site-packages text files (inputs/E4c/site-packages) are absent")
+@needs_wheels
+def test_the_image_module_was_the_only_probe_that_ran_at_import_and_the_patched_set_leaves_none(vllm_site) -> None:
+    """The warning "Module torchcodec.decoders was found but failed to import" comes from ``_has_module``. In the
+    official tree the only calls of it for torchcodec are ``has_torchcodec_image_decoding()`` at the top level of
+    ``vllm/multimodal/image.py`` and in ``ImageMediaIO.__init__``; no other file of vllm or vllm_metal calls a
+    ``has_torchcodec*`` probe or ``_has_module("torchcodec...")``. The patched set leaves neither."""
+    callers: dict[str, int] = {}
+    for package in ("vllm", "vllm_metal"):
+        for path in sorted((E4_SITE / package).rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            if "def has_torchcodec" in text:
+                continue
+            calls = re.findall(r"has_torchcodec\w*\(|_has_module\(\s*[\"']torchcodec", text)
+            if calls:
+                callers[str(path.relative_to(E4_SITE))] = len(calls)
+    # image.py at import (patched here); media/image.py only when a request asks for the torchcodec backend
+    # (already patched by the E4c set: the backend is Pillow only).
+    assert callers == {"vllm/multimodal/image.py": 1, "vllm/multimodal/media/image.py": 1}, callers
+    patched = (vllm_site / "vllm/multimodal/image.py").read_text(encoding="utf-8")
+    assert "has_torchcodec" not in patched and "_has_module" not in patched
+    assert "has_torchcodec_image_decoding(" not in (vllm_site / "vllm/multimodal/media/image.py").read_text(encoding="utf-8")
+
+
 # ── the three walls ───────────────────────────────────────────────────────
 
 
@@ -865,6 +1082,9 @@ def good_site(tmp_path_factory, vllm_site) -> Path:
     shutil.copy(vllm_site / "vllm/multimodal/text_and_images_only.py", _touch(site / "vllm/multimodal/text_and_images_only.py"))
     _touch(site / "vllm/__init__.py")
     _touch(site / "vllm/multimodal/__init__.py")
+    _touch(site / "vllm/multimodal/image.py")
+    _touch(site / "vllm_metal/__init__.py")
+    (site / "vllm_metal/platform.py").write_text("# platform, as the inputs set leaves it\n")
     by_module: dict[str, list[str]] = {}
     for module, qualified in smoke.REFUSING:
         by_module.setdefault(module, []).append(qualified)
@@ -895,13 +1115,36 @@ def _touch(path: Path) -> Path:
     return path
 
 
-def _record_for(site: Path, tmp: Path, *, break_with: bytes | None = None) -> Path:
-    files = {"vllm/multimodal/text_and_images_only.py": _sha((site / "vllm/multimodal/text_and_images_only.py").read_bytes())}
+WATERMARK_PLATFORM = b"# platform, as the watermark set leaves it\n"
+
+
+def _record_for(site: Path, tmp: Path) -> Path:
+    """The two inputs records for the stand-in tree, the watermark record beside them and the folder of
+    their patch sets (``tmp/patches``), consistent with each other: the metal set follows the watermark
+    set on ``vllm_metal/platform.py``."""
+    keys = {"wheel": "w.whl", "wheel_sha256": "a" * 64, "patch_sha256": "b" * 64}
+    modalities = {"input_modalities": "text-and-images-only"}
+    vllm_files = {"vllm/multimodal/text_and_images_only.py": _sha((site / "vllm/multimodal/text_and_images_only.py").read_bytes())}
+    metal_files = {"vllm_metal/platform.py": _sha((site / "vllm_metal/platform.py").read_bytes())}
     records = [
-        {"name": "vllm_text_and_images_only", "package": "vllm", "files": files, "capabilities": {"input_modalities": "text-and-images-only"}},
-        {"name": "vllm_metal_text_and_images_only", "package": "vllm-metal", "files": {},
-         "capabilities": {"input_modalities": "text-and-images-only"}},
+        {"name": "vllm_text_and_images_only", "package": "vllm", "patch": "v.patch", "files": vllm_files, "capabilities": modalities, **keys},
+        {"name": "vllm_metal_text_and_images_only", "package": "vllm-metal", "patch": "m.patch", "files": metal_files, "capabilities": modalities, **keys},
     ]
+    watermark = {
+        "name": "vllm_metal_text_watermark", "package": "vllm-metal", "patch": "w.patch", "capabilities": {"text_watermark": "x"},
+        "files": {"vllm_metal/platform.py": _sha(WATERMARK_PLATFORM)}, **keys,
+    }
+    patches = tmp / "patches"
+    patches.mkdir(exist_ok=True)
+    (patches / "v.json").write_text(json.dumps({
+        "name": "vllm_text_and_images_only", "requires": [],
+        "files": {f: {"before": None, "after": a} for f, a in vllm_files.items()},
+    }))
+    (patches / "m.json").write_text(json.dumps({
+        "name": "vllm_metal_text_and_images_only", "requires": ["vllm_metal_text_watermark"],
+        "files": {f: {"before": _sha(WATERMARK_PLATFORM), "after": a} for f, a in metal_files.items()},
+    }))
+    (tmp / "vllm-metal-patch.json").write_text(json.dumps(watermark))
     path = tmp / "inputs-patch.json"
     path.write_text(json.dumps(records))
     return path
@@ -910,7 +1153,8 @@ def _record_for(site: Path, tmp: Path, *, break_with: bytes | None = None) -> Pa
 def _run_smoke(site: Path, record: Path) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     return subprocess.run(
-        [sys.executable, "-I", "-B", str(MAC / "smoke_inputs.py"), "--site", str(site), "--record", str(record)],
+        [sys.executable, "-I", "-B", str(MAC / "smoke_inputs.py"), "--site", str(site), "--record", str(record),
+         "--inputs-patches", str(record.parent / "patches")],
         capture_output=True, text=True, env=env, timeout=120,
     )
 
@@ -924,6 +1168,9 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
         "ok  every audio and video loader and decoder refuses",
         "ok  Pillow refuses JPEG 2000 and opens a PNG",
         "ok  the patch records match the tree",
+        "ok  importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning",
+        "ok  the second refusal text exists and differs from the first",
+        "ok  the manifest check passes on the tree",
     ]
 
 
@@ -989,6 +1236,74 @@ def test_the_smoke_fails_without_a_readable_record(good_site, tmp_path) -> None:
     result = _run_smoke(good_site, tmp_path / "missing.json")
     assert result.returncode == 1
     assert "cannot be read" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_importing_vllm_prints_about_torchcodec(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / "vllm/multimodal/image.py").write_text(
+        "import sys\nprint('Module torchcodec.decoders was found but failed to import', file=sys.stderr)\n"
+    )
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "FAIL importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning" in result.stderr
+    assert "printed about torchcodec: Module torchcodec.decoders was found" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_one_of_the_three_imports_fails(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / "vllm_metal/__init__.py").write_text("raise ImportError('cannot import')\n")
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "FAIL importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning" in result.stderr
+    assert "failed (1)" in result.stderr
+
+
+@needs_wheels
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("VISION_CHUNK_REFUSAL_TEXT = (", "VISION_CHUNK_REFUSAL_TEXT = REFUSAL_TEXT\n_UNUSED = (", "the second text is the same as the first"),
+        ("VISION_CHUNK_REFUSAL_TEXT = (", "_SECOND = (", "VISION_CHUNK_REFUSAL_TEXT is missing"),
+        ("Send text only.", "Send text and images.", "says text and images are accepted"),
+        ("            if modality == \"vision_chunk\":\n                refuse_vision_chunk()\n", "", "not 'This model takes images"),
+    ],
+)
+def test_the_smoke_fails_when_the_second_text_is_missing_equal_or_not_the_one_the_wall_raises(good_site, tmp_path, old, new, message) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / "vllm/multimodal/text_and_images_only.py"
+    assert old in target.read_text(), old
+    target.write_text(target.read_text().replace(old, new, 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "FAIL the second refusal text exists and differs from the first" in result.stderr
+    assert message in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_runs_the_manifest_check_and_fails_when_it_does(good_site, tmp_path) -> None:
+    record = _record_for(good_site, tmp_path)
+    metal = tmp_path / "patches" / "m.json"
+    broken = json.loads(metal.read_text())
+    broken["requires"] = []
+    metal.write_text(json.dumps(broken))
+    result = _run_smoke(good_site, record)
+    assert result.returncode == 1
+    assert "FAIL the manifest check passes on the tree: broken patch chain for vllm_metal/platform.py" in result.stderr
+    assert result.stderr.count("FAIL") == 1
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_watermark_record_is_missing(good_site, tmp_path) -> None:
+    record = _record_for(good_site, tmp_path)
+    (tmp_path / "vllm-metal-patch.json").unlink()
+    result = _run_smoke(good_site, record)
+    assert result.returncode == 1
+    assert "FAIL the manifest check passes on the tree: cannot read the records" in result.stderr
 
 
 # ── the build script ─────────────────────────────────────────────────────

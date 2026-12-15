@@ -1,13 +1,22 @@
 """Smoke check of the "text and images only" build, run with the stage venv's Python (-I -B).
 
   smoke_inputs.py --site <site-packages> --record <inputs-patch.json>
+                  [--vllm-metal-patch <vllm-metal-patch.json>] [--inputs-patches <patch set folder>]
 
 It checks the built tree, not the patch files:
 
 * torchcodec and orjson cannot be imported;
 * every audio and video loader and decoder raises the fixed refusal text;
 * Pillow no longer opens a JPEG 2000 image (UnidentifiedImageError) and still opens a PNG;
-* the files named in the patch records have the sha256 the records give.
+* the files named in the patch records have the sha256 the records give;
+* importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning;
+* the second refusal text (models that take images and video as one input) exists, differs from
+  the first and is the one the modality wall raises for ``vision_chunk``;
+* the manifest check (``runtime_manifest.check_records``, the function the build's manifest step
+  calls) passes on the tree against the watermark record and the inputs records.
+
+The watermark record is ``vllm-metal-patch.json`` next to the inputs record unless
+``--vllm-metal-patch`` names it.
 
 Each failure is one line on stderr and the exit code is 1; success prints one "ok" line
 for each check.
@@ -19,6 +28,7 @@ import importlib
 import inspect
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -151,6 +161,65 @@ def images(site: Path) -> list[str]:
     return problems
 
 
+IMPORTS = "import vllm, vllm.multimodal.image, vllm_metal"
+
+
+def torchcodec_quiet(site: Path) -> list[str]:
+    """Import vllm, its image module and vllm_metal in a fresh interpreter: it must succeed and
+    print no word about torchcodec (neither a warning nor a traceback)."""
+    code = f"import sys; sys.path.insert(0, {str(site)!r}); {IMPORTS}"
+    run = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, check=False)
+    output = run.stdout + run.stderr
+    problems = []
+    if run.returncode != 0:
+        problems.append(f"`{IMPORTS}` failed ({run.returncode}): {output.strip().splitlines()[-1] if output.strip() else 'no output'}")
+    if "torchcodec" in output.lower():
+        line = next(l for l in output.splitlines() if "torchcodec" in l.lower())
+        problems.append(f"`{IMPORTS}` printed about torchcodec: {line.strip()}")
+    return problems
+
+
+def second_text() -> list[str]:
+    try:
+        module = importlib.import_module("vllm.multimodal.text_and_images_only")
+    except Exception as error:  # noqa: BLE001
+        return [f"vllm.multimodal.text_and_images_only cannot be loaded: {type(error).__name__}: {error}"]
+    second = getattr(module, "VISION_CHUNK_REFUSAL_TEXT", None)
+    if not isinstance(second, str) or not second:
+        return ["VISION_CHUNK_REFUSAL_TEXT is missing"]
+    problems = []
+    if second == REFUSAL_TEXT or getattr(module, "REFUSAL_TEXT", None) != REFUSAL_TEXT:
+        problems.append("the second text is the same as the first, or the first is not the fixed text")
+    if "text and images" in second.lower():
+        problems.append("the second text says text and images are accepted")
+    for label, modalities, want in (("vision_chunk", ["vision_chunk"], second), ("audio", ["audio"], REFUSAL_TEXT), ("video", ["video"], REFUSAL_TEXT)):
+        try:
+            module.refuse_modalities_but_image(modalities)
+        except Exception as error:  # noqa: BLE001
+            if str(error) != want or not isinstance(error, ValueError):
+                problems.append(f"the modality wall raised {str(error)!r} for {label}, not {want!r}")
+        else:
+            problems.append(f"the modality wall let {label} through")
+    return problems
+
+
+def manifest_check(site: Path, record: Path, watermark: Path | None, patches: Path | None) -> list[str]:
+    """The manifest step's own check (``runtime_manifest.check_records``) on the built tree."""
+    import runtime_manifest
+
+    watermark = watermark or record.parent / "vllm-metal-patch.json"
+    try:
+        watermark_record = json.loads(watermark.read_text(encoding="utf-8"))
+        inputs_records = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return [f"cannot read the records: {error}"]
+    try:
+        runtime_manifest.check_records(site, watermark_record, inputs_records, patches or runtime_manifest.INPUTS)
+    except SystemExit as error:
+        return [str(error)]
+    return []
+
+
 def records(site: Path, record: Path) -> list[str]:
     from vllm_metal_patch import result_problems
 
@@ -170,10 +239,13 @@ def records(site: Path, record: Path) -> list[str]:
 
 
 CHECKS = (
-    ("torchcodec and orjson are not installed", lambda site, record: removed_packages()),
-    ("every audio and video loader and decoder refuses", lambda site, record: refusals()),
-    ("Pillow refuses JPEG 2000 and opens a PNG", lambda site, record: images(site)),
-    ("the patch records match the tree", records),
+    ("torchcodec and orjson are not installed", lambda args: removed_packages()),
+    ("every audio and video loader and decoder refuses", lambda args: refusals()),
+    ("Pillow refuses JPEG 2000 and opens a PNG", lambda args: images(args.site)),
+    ("the patch records match the tree", lambda args: records(args.site, args.record)),
+    ("importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning", lambda args: torchcodec_quiet(args.site)),
+    ("the second refusal text exists and differs from the first", lambda args: second_text()),
+    ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches)),
 )
 
 
@@ -181,12 +253,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--record", type=Path, required=True)
+    parser.add_argument("--vllm-metal-patch", type=Path, default=None)
+    parser.add_argument("--inputs-patches", type=Path, default=None)
     args = parser.parse_args(argv)
     sys.path.insert(0, str(args.site))
     sys.path.insert(1, str(Path(__file__).resolve().parent))
     failed = False
     for label, check in CHECKS:
-        problems = check(args.site, args.record)
+        problems = check(args)
         if problems:
             failed = True
             for line in problems:

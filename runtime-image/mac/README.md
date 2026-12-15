@@ -68,6 +68,13 @@ refusal reads an environment variable, a flag or a request field. The patch sets
 `patches/inputs/` (`vllm-0.35.0-text-and-images-only` and, after the watermark set,
 `vllm-metal-0.35.0-text-and-images-only`); `vllm_metal_patch.py apply-inputs` applies them
 the way the watermark patch is applied and `smoke_inputs.py` checks the built tree.
+Models that take images and video as one combined input (`use_unified_vision_chunk`, for
+example Kimi-K2.5) serve text only in this preview: an image part for such a model is refused
+before anything is fetched with `This model takes images and video as one combined input, which
+this engine does not accept. Send text only.` (`vllm/multimodal/text_and_images_only.py`,
+`VISION_CHUNK_REFUSAL_TEXT`). `RUNTIME-MANIFEST.json` names the input limit
+(`input_modalities: "text-and-images-only"`, from the inputs records) and the manifest step
+checks the tree against the watermark and both inputs records before it writes it.
 
 Images: PNG and the other 34 formats of vLLM's allowlist (AVIF, BLP, BMP, CUR, DCX, DDS,
 DIB, FITS, FLI, FTEX, GBR, GIF, ICO, IM, IMT, IPTC, JPEG, MCIDAS, MSP, PCD, PCX, PIXAR,
