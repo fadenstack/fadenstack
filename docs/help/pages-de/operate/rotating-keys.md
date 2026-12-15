@@ -85,6 +85,8 @@ Was geschieht, in dieser Reihenfolge:
    kein veröffentlichter Schlüssel mehr übrig ist. Die Dienste starten noch einmal neu, und die Wartungsseite
    verschwindet.
 
+**Ist der Befehl fertig, führen Sie `faden backup` aus.** Die Erneuerung hat ihre Sicherung in Schritt 1 angelegt, vor den neuen Schlüsseln. Diese und alle älteren Sicherungen enthalten die alten Schlüssel, bis dahin also keine die neuen. Nach `--resume` enthält die Sicherung der Fortsetzung die neuen Schlüssel neben den alten. Führen Sie auch dann `faden backup` aus.
+
 Rechnen Sie für die Neustarts mit einigen Minuten. Die Chats sind der große Teil: Je mehr Chats, desto länger
 dauert Schritt 4.
 
@@ -185,6 +187,8 @@ Diese Schritte gelten nur, wenn `faden secrets status` unter seiner Tabelle vor 
 4. Geben Sie in Langfuse die Provider-Verbindungen und anderen Integrationen neu ein, die Sie gespeichert haben, solange die ersetzten Werte galten.
 
 **Fehlt eine solche Sicherung oder ihr Wiederherstellungsschlüssel,** erzeugen Sie zwei neue Werte. Führen Sie `openssl rand -hex 32` einmal je Zeile aus, tragen Sie die Ergebnisse in `.env` ein, und führen Sie `faden up` aus. Geben Sie danach alle Provider-Verbindungen und anderen Integrationen in Langfuse neu ein, auch ältere.
+
+Führen Sie auf beiden Wegen nach `faden up` auch `faden backup` aus: Bis dahin kann die neueste Sicherung noch die ersetzten Werte enthalten.
 
 In beiden Fällen bleiben die Traces lesbar. Hilft beides nicht, wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
 

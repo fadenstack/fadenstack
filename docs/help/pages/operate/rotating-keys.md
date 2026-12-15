@@ -82,6 +82,8 @@ What happens, in this order:
 5. **Only then the old keys are removed from `.env`**, and `FADEN_ALLOW_PUBLISHED_KEYS` with them when no published
    key is left. The services restart once more and the maintenance page goes away.
 
+**When the command has finished, run `faden backup`.** The rotation took its backup in step 1, before the new keys. That backup and every older one hold the old keys, so until then no backup holds the new ones. After `--resume`, the resume's own backup holds the new keys next to the old ones. Run `faden backup` then too.
+
 Expect a few minutes for the restarts. Chats are the large part: the more chats, the longer step 4 takes.
 
 !!! note
@@ -175,6 +177,8 @@ These steps apply only if `faden secrets status` warns about `LANGFUSE_SALT` and
 4. In Langfuse, enter again the model provider connections and other integrations that you saved while the replaced values were in use.
 
 **If you have no such backup, or no recovery key for it,** make two new values. Run `openssl rand -hex 32` once for each line, put the results into `.env`, and run `faden up`. Then enter all model provider connections and other integrations in Langfuse again, older ones too.
+
+Whichever way you took, run `faden backup` after `faden up`: until then, the newest backup can still hold the replaced values.
 
 In both cases, the traces stay readable. If neither way helps, contact [support](https://fadenstack.com/support/).
 
