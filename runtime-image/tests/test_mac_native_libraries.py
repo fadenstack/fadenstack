@@ -290,8 +290,12 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     offsets = [scripts.index(command) for command in commands]
     assert offsets == sorted(offsets)
     scan, = [step["run"] for step in build_steps if step.get("name") == "Scan and gate the release"]
+    scan_lines = scan.splitlines()
+    assert scan_lines[0] == "set -euo pipefail"
+    status_check = 'test "$native_status" -eq 0'
+    gate = 'python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json'
+    assert scan_lines.index(status_check) < scan_lines.index(gate)
     assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan
-    assert '"$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json' in scan
     push, = [step for step in build_steps if step.get("name") == "Push to GHCR"]
     assert push["if"] == "${{ inputs.push }}"
     upload, = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
