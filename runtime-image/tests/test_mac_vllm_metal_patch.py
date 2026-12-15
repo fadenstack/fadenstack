@@ -296,7 +296,7 @@ def test_a_checked_patch_gives_the_capability_and_both_sha256(tmp_path: Path) ->
     site, patches, pins = _synthetic(tmp_path)
     patch_set = patcher.select(pins, patches)
     record = patcher.apply(site, patch_set, patches)
-    manifest = manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record)
+    manifest = manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record, **_inputs_stack(tmp_path, site))
     assert manifest["capabilities"] == {"text_watermark": "gumbel/philox4x32-10-v1"}
     assert manifest["patches"]["vllm_metal_text_watermark"] == {
         "wheel": patch_set["wheel"], "wheel_sha256": patch_set["wheel_sha256"],
@@ -309,15 +309,37 @@ def test_a_checked_patch_gives_the_capability_and_both_sha256(tmp_path: Path) ->
 def test_a_record_whose_files_changed_since_the_check_gives_no_manifest(tmp_path: Path) -> None:
     site, patches, pins = _synthetic(tmp_path)
     record = patcher.apply(site, patcher.select(pins, patches), patches)
+    stack = _inputs_stack(tmp_path, site)
     (site / "pkg" / "mod.py").write_text(OFFICIAL)
-    with pytest.raises(SystemExit, match="changed after the patch was checked"):
-        manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record)
+    with pytest.raises(SystemExit, match="changed after the patches were checked"):
+        manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record, **stack)
 
 
 def test_a_record_without_its_sha256_gives_no_capability(tmp_path: Path) -> None:
     record = {"name": "vllm_metal_text_watermark", "files": {}, "capabilities": {"text_watermark": "x"}}
     with pytest.raises(SystemExit, match="incomplete"):
         manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=tmp_path, patch_record=record)
+
+
+def _inputs_stack(tmp_path: Path, site: Path) -> dict:
+    """Two inputs records (vllm, vllm-metal) for files of their own under *site*, with their sets in a
+    folder: the keyword arguments ``build`` takes besides the watermark record."""
+    folder = tmp_path / "inputs-sets"
+    folder.mkdir(exist_ok=True)
+    records = []
+    for package, name in (("vllm", "vllm_text_and_images_only"), ("vllm-metal", "vllm_metal_text_and_images_only")):
+        text = f"# {name}\n"
+        (site / f"{name}.py").write_text(text)
+        files = {f"{name}.py": _sha(text.encode())}
+        record = {
+            "name": name, "package": package, "wheel": f"{package}.whl", "wheel_sha256": "a" * 64, "patch": f"{name}.patch",
+            "patch_sha256": "b" * 64, "files": files, "capabilities": {"input_modalities": "text-and-images-only"},
+        }
+        (folder / f"{name}.json").write_text(json.dumps({
+            "name": name, "requires": [], "files": {f: {"before": None, "after": a} for f, a in files.items()},
+        }))
+        records.append(record)
+    return {"inputs_records": records, "inputs_patches": folder}
 
 
 def _minted(tmp_path: Path, runtime: dict) -> dict:
@@ -334,7 +356,7 @@ def _minted(tmp_path: Path, runtime: dict) -> dict:
 def test_the_catalogue_entry_carries_the_capability_only_when_the_build_had_it(tmp_path: Path) -> None:
     site, patches, pins = _synthetic(tmp_path)
     record = patcher.apply(site, patcher.select(pins, patches), patches)
-    patched = manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record)
+    patched = manifests.build(SMOKE, "freeze", "python/bin/python3.12", "27.0", site=site, patch_record=record, **_inputs_stack(tmp_path, site))
     entry = _minted(tmp_path, patched)
     assert entry["runtime_capabilities"] == {"text_watermark": True}
     assert entry["native"]["patches"]["records"]["vllm_metal_text_watermark"]["patch_sha256"] == record["patch_sha256"]

@@ -184,9 +184,10 @@ echo "== manifest"
 find "$RT" -name '__pycache__' -type d -prune -exec rm -rf {} +
 echo "$SMOKE" > "$OUT/smoke.json"
 PY_REL="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$PY" "$RT")"
-# The capability (text_watermark) only from the patch step's record, re-checked against the tree.
+# The capabilities only from the patch steps' records (watermark, then inputs), re-checked against the tree.
 "$RT/venv/bin/python" -I -B "$HERE/runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json" "$OUT/smoke.json" "$OUT/freeze.txt" \
-  "$PY_REL" "$MIN_MACOS" --site "$SITE" --vllm-metal-patch "$OUT/vllm-metal-patch.json"
+  "$PY_REL" "$MIN_MACOS" --site "$SITE" --vllm-metal-patch "$OUT/vllm-metal-patch.json" \
+  --inputs-patch "$OUT/inputs-patch.json"
 
 echo "== pack"
 # -B: the packer runs the runtime's own Python, which would otherwise write .pyc files into
