@@ -1070,6 +1070,37 @@ def test_the_remove_command_replaces_the_vllm_rs_command(tmp_path, monkeypatch) 
 # ── smoke_inputs.py ──────────────────────────────────────────────────────
 
 
+TRACKER = "vllm/renderers/chat_utils/item_tracker.py"
+INPUT_LAYER = "vllm/v1/engine/input_processor.py"
+# What the real tracker and input layer do with the modality (item_tracker.py ``_validate_add``, input_processor.py
+# ``_validate_model_input``, as the built tree has them), without the rest of vLLM.
+TRACKER_STUB = """\
+from vllm.multimodal.text_and_images_only import refuse_media, refuse_vision_chunk
+
+
+class MultiModalItemTracker:
+    def __init__(self, model_config):
+        self._model_config = model_config
+
+    def add(self, modality, item):
+        if modality != "image":
+            refuse_media()
+        if getattr(self._model_config.hf_config, "use_unified_vision_chunk", False):
+            refuse_vision_chunk()
+        return None
+"""
+INPUT_LAYER_STUB = """\
+from vllm.multimodal.text_and_images_only import refuse_modalities_but_image
+
+
+class InputProcessor:
+    def _validate_model_input(self, prompt_input, prompt_type):
+        self._validate_prompt_len(len(prompt_input["prompt_token_ids"]), prompt_type)
+        if prompt_input["type"] == "multimodal":
+            refuse_modalities_but_image(prompt_input["mm_placeholders"], prompt_input["mm_hashes"], prompt_input["mm_kwargs"])
+"""
+
+
 @pytest.fixture(scope="module")
 def good_site(tmp_path_factory, vllm_site) -> Path:
     """A built-tree stand-in: the shipped refusal module, a stub for each loader, Pillow without its JPEG 2000 plugin."""
@@ -1085,6 +1116,12 @@ def good_site(tmp_path_factory, vllm_site) -> Path:
     _touch(site / "vllm/multimodal/image.py")
     _touch(site / "vllm_metal/__init__.py")
     (site / "vllm_metal/platform.py").write_text("# platform, as the inputs set leaves it\n")
+    _touch(site / "vllm/renderers/__init__.py")
+    _touch(site / "vllm/renderers/chat_utils/__init__.py")
+    _touch(site / "vllm/v1/__init__.py")
+    _touch(site / "vllm/v1/engine/__init__.py")
+    _touch(site / TRACKER).write_text(TRACKER_STUB)
+    _touch(site / INPUT_LAYER).write_text(INPUT_LAYER_STUB)
     by_module: dict[str, list[str]] = {}
     for module, qualified in smoke.REFUSING:
         by_module.setdefault(module, []).append(qualified)
@@ -1170,6 +1207,7 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
         "ok  the patch records match the tree",
         "ok  importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning",
         "ok  the second refusal text exists and differs from the first",
+        "ok  the combined image-and-video input and audio and video are refused by the tracker and the input layer",
         "ok  the manifest check passes on the tree",
     ]
 
@@ -1282,6 +1320,71 @@ def test_the_smoke_fails_when_the_second_text_is_missing_equal_or_not_the_one_th
     assert result.returncode == 1
     assert "FAIL the second refusal text exists and differs from the first" in result.stderr
     assert message in result.stderr
+
+
+COMBINED = "FAIL the combined image-and-video input and audio and video are refused by the tracker and the input layer: "
+
+
+@needs_wheels
+@pytest.mark.parametrize(
+    ("path", "old", "new", "message"),
+    [
+        # An image part of a combined-input model gets through, or is refused without the flag.
+        (TRACKER, "        if getattr(self._model_config.hf_config, \"use_unified_vision_chunk\", False):\n            refuse_vision_chunk()\n", "",
+         "tracker.add('image') with use_unified_vision_chunk=True: not refused, expected 'This model takes images and video"),
+        (TRACKER, "getattr(self._model_config.hf_config, \"use_unified_vision_chunk\", False)", "True",
+         "tracker.add('image') with use_unified_vision_chunk=False: refused with 'This model takes images and video as one combined input, which this engine does not accept. Send text only.', must pass"),
+        # Video or audio refused with the wrong text, or let through, with and without the flag.
+        (TRACKER, "        if modality != \"image\":\n            refuse_media()\n", "        if modality == \"audio\":\n            refuse_media()\n",
+         "tracker.add('video') with use_unified_vision_chunk=False: not refused, expected 'This engine accepts text and images only.'"),
+        (TRACKER, "        if modality != \"image\":\n            refuse_media()\n", "        if modality == \"video\":\n            refuse_media()\n",
+         "tracker.add('audio') with use_unified_vision_chunk=True: refused with 'This model takes images"),
+        (TRACKER, "            refuse_media()\n", "            refuse_vision_chunk()\n",
+         "tracker.add('video') with use_unified_vision_chunk=True: refused with 'This model takes images"),
+        # The input layer: vision_chunk passes, video or audio refused with the other text, or an image refused.
+        (INPUT_LAYER, "        if prompt_input[\"type\"] == \"multimodal\":\n            refuse_modalities_but_image(", "        if prompt_input[\"type\"] == \"embeds\":\n            refuse_modalities_but_image(",
+         "_validate_model_input('vision_chunk'): not refused"),
+        (INPUT_LAYER, "refuse_modalities_but_image(prompt_input[\"mm_placeholders\"], prompt_input[\"mm_hashes\"], prompt_input[\"mm_kwargs\"])",
+         "refuse_modalities_but_image(list(prompt_input[\"mm_placeholders\"]) and [])", "_validate_model_input('video'): not refused"),
+        (INPUT_LAYER, "refuse_modalities_but_image(", "from vllm.multimodal.text_and_images_only import refuse_media\n            refuse_media() if prompt_input[\"mm_placeholders\"] else None\n            (lambda *a: None)(",
+         "_validate_model_input('vision_chunk'): refused with 'This engine accepts text and images only.', expected 'This model takes images"),
+    ],
+)
+def test_the_smoke_fails_when_the_tracker_or_the_input_layer_refuses_the_wrong_input_or_with_the_wrong_text(good_site, tmp_path, path, old, new, message) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / path
+    assert old in target.read_text(), old
+    target.write_text(target.read_text().replace(old, new, 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert COMBINED + message in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_refusal_is_a_subclass_of_the_one_error_instead_of_that_error(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / TRACKER
+    target.write_text(target.read_text().replace(
+        "from vllm.multimodal.text_and_images_only import refuse_media, refuse_vision_chunk\n",
+        "from vllm.multimodal.text_and_images_only import TextAndImagesOnlyError, refuse_media\n\n\n"
+        "class _Other(TextAndImagesOnlyError):\n    pass\n\n\n"
+        "def refuse_vision_chunk():\n    from vllm.multimodal.text_and_images_only import VISION_CHUNK_REFUSAL_TEXT\n    raise _Other(VISION_CHUNK_REFUSAL_TEXT)\n",
+    ))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "tracker.add('image') with use_unified_vision_chunk=True: not refused" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_tracker_cannot_be_loaded(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / TRACKER).unlink()
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert COMBINED + "the tracker or the input layer cannot be loaded" in result.stderr
 
 
 @needs_wheels

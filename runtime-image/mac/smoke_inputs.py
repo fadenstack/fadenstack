@@ -12,6 +12,10 @@ It checks the built tree, not the patch files:
 * importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning;
 * the second refusal text (models that take images and video as one input) exists, differs from
   the first and is the one the modality wall raises for ``vision_chunk``;
+* a model that takes images and video as one input is refused as the engine's own code does it: the real
+  ``MultiModalItemTracker.add`` (with ``hf_config.use_unified_vision_chunk`` True and False) and the real
+  ``InputProcessor._validate_model_input`` run with the model config and the engine object as the only
+  stand-ins; nothing that refuses is replaced;
 * the manifest check (``runtime_manifest.check_records``, the function the build's manifest step
   calls) passes on the tree against the watermark record and the inputs records.
 
@@ -30,6 +34,7 @@ import io
 import json
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 REFUSAL_TEXT = "This engine accepts text and images only."
@@ -203,6 +208,55 @@ def second_text() -> list[str]:
     return problems
 
 
+def combined_input() -> list[str]:
+    """The refusals of audio, video and the combined image-and-video input, from the real code.
+
+    ``MultiModalItemTracker.add`` (the chat parser's tracker) and ``InputProcessor._validate_model_input``
+    (the engine's input layer) are called as they are; only the model config (``hf_config`` with
+    ``use_unified_vision_chunk``) and the engine object (``_validate_prompt_len`` that accepts everything)
+    are stand-ins. A refusal counts only as the exact ``TextAndImagesOnlyError`` with the exact text; any
+    other exception is a later, ordinary check of the stand-in and counts as "not refused".
+    """
+    try:
+        from vllm.multimodal import text_and_images_only as refusals_module
+        from vllm.renderers.chat_utils.item_tracker import MultiModalItemTracker
+        from vllm.v1.engine.input_processor import InputProcessor
+    except Exception as error:  # noqa: BLE001
+        return [f"the tracker or the input layer cannot be loaded: {type(error).__name__}: {error}"]
+    first = getattr(refusals_module, "REFUSAL_TEXT", None)
+    second = getattr(refusals_module, "VISION_CHUNK_REFUSAL_TEXT", None)
+    error_class = refusals_module.TextAndImagesOnlyError
+    problems = []
+
+    def check(label: str, call, want: str | None) -> None:
+        try:
+            call()
+        except Exception as error:  # noqa: BLE001
+            refused = type(error) is error_class
+            got = str(error) if refused else None
+        else:
+            refused, got = False, None
+        if want is None and refused:
+            problems.append(f"{label}: refused with {got!r}, must pass")
+        elif want is not None and got != want:
+            problems.append(f"{label}: {'refused with ' + repr(got) if refused else 'not refused'}, expected {want!r}")
+
+    for unified in (True, False):
+        for modality in ("image", "video", "audio"):
+            model_config = types.SimpleNamespace(hf_config=types.SimpleNamespace(use_unified_vision_chunk=unified), multimodal_config=None)
+            tracker = MultiModalItemTracker(model_config)
+            want = second if modality == "image" and unified else None if modality == "image" else first
+            check(f"tracker.add({modality!r}) with use_unified_vision_chunk={unified}", lambda t=tracker, m=modality: t.add(m, (object(), None)), want)
+    engine = types.SimpleNamespace(_validate_prompt_len=lambda *args, **kwargs: None)
+    for modality, want in (("vision_chunk", second), ("video", first), ("audio", first), ("image", None)):
+        prompt = {
+            "type": "multimodal", "prompt_token_ids": [1, 2, 3],
+            "mm_placeholders": {modality: []}, "mm_hashes": {modality: []}, "mm_kwargs": {modality: []},
+        }
+        check(f"_validate_model_input({modality!r})", lambda p=prompt: InputProcessor._validate_model_input(engine, p, "decoder"), want)
+    return problems
+
+
 def manifest_check(site: Path, record: Path, watermark: Path | None, patches: Path | None) -> list[str]:
     """The manifest step's own check (``runtime_manifest.check_records``) on the built tree."""
     import runtime_manifest
@@ -245,6 +299,7 @@ CHECKS = (
     ("the patch records match the tree", lambda args: records(args.site, args.record)),
     ("importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning", lambda args: torchcodec_quiet(args.site)),
     ("the second refusal text exists and differs from the first", lambda args: second_text()),
+    ("the combined image-and-video input and audio and video are refused by the tracker and the input layer", lambda args: combined_input()),
     ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches)),
 )
 
