@@ -1,5 +1,5 @@
-# Build and publish the Mac runtime: a relocatable Python 3.12 + vLLM 0.34 +
-# vLLM-Metal 0.34 + MLX tree, packed as an OCI image used only as a carrier
+# Build and publish the Mac runtime: a relocatable Python 3.12 + vLLM 0.35 +
+# vLLM-Metal 0.35 + MLX tree, packed as an OCI image used only as a carrier
 # (FROM scratch, one layer, no entrypoint). Machines never run it as a
 # container: the node agent fetches it through the backend's /images/save and
 # extracts it natively (runtime-image/mac/oci_pack.py says why the config
@@ -7,7 +7,7 @@
 #
 #   runtime-image/mac/build_mac_runtime.sh -> ghcr.io/fadenstack/mac-runtime-arm64:<tag>
 #
-# Manual runs default to push off: build, smoke-test and pack only. The same
+# Manual runs default to push off: build, smoke-test, pack and scan. The same
 # script builds locally on a Mac (never pushes there). After a pushed build,
 # commit the digests it prints into
 # runtime-image/runtime-manifest-darwin-arm64-vllm-metal<v>.json so the backend
@@ -17,7 +17,6 @@
 # runtime-image/mac/deps.json, fetched from the mac-runtime-deps-<n>
 # prerelease (published once with collect_deps.py + publish_deps.sh).
 #
-# vLLM 0.35 and vLLM-Metal 0.35.
 # Runner: Apple Silicon macOS at or above MIN_MACOS in build_mac_runtime.sh.
 # Override with the repository variable MAC_RUNTIME_RUNNER.
 
@@ -53,7 +52,7 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-27' }}
+    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
     timeout-minutes: 90
     permissions:
       contents: read

@@ -202,7 +202,10 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     import yaml
 
     path = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    document = path.read_text(encoding="utf-8")
+    assert "vLLM 0.35" in document.splitlines()[0]
+    assert "vLLM-Metal 0.35" in document.splitlines()[1]
+    workflow = yaml.safe_load(document)
     env = workflow["env"]
     build_steps = workflow["jobs"]["build"]["steps"]
     syft, = [step for step in build_steps if "download-syft@" in step.get("uses", "")]
