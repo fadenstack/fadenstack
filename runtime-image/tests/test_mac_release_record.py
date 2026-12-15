@@ -827,36 +827,49 @@ def test_the_input_check_refuses_a_sha256_in_capitals_or_of_the_wrong_length(tmp
     assert result.returncode == 1 and "prebuilt_sha256 must be 64 lowercase hex characters" in result.stdout
 
 
-def _gh_view(shape: str) -> str:
-    return f'[ "$1 $2" = "release view" ] && echo \'{shape}\' && exit 0\nexit 9\n'
+def _gh_view(draft: bool, names: list[str]) -> str:
+    """A stand-in for ``gh release view --json isDraft,assets --jq EXPR``: it applies the real jq expression of the step (gh prints a string result raw, as jq -r does)."""
+    data = json.dumps({"isDraft": draft, "assets": [{"name": name, "size": 1} for name in names]})
+    return (
+        'if [ "$1 $2" = "release view" ]; then\n  while [ $# -gt 0 ]; do [ "$1" = "--jq" ] && expr="$2"; shift; done\n'
+        f"  echo '{data}' | jq -r \"$expr\"\n  exit 0\nfi\nexit 9\n"
+    )
 
 
-FOUR = '["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json"]'
+FOUR = ["digests.json", "mac-runtime.oci.tar", "native-swaps.json", "release-record.json"]
+needs_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed")
 
 
-def _view(tmp_path, shape: str):
-    return _bash(_fetch_script(1), {"GH_TOKEN": "t", "PREBUILT_TAG": "mac-runtime-v1"}, tmp_path, _gh_view(shape))
+def _view(tmp_path, draft: bool, names: list[str]):
+    return _bash(_fetch_script(1), {"GH_TOKEN": "t", "PREBUILT_TAG": "mac-runtime-v1"}, tmp_path, _gh_view(draft, names))
 
 
+@needs_jq
 def test_a_draft_release_with_exactly_the_four_assets_passes_the_shape_check(tmp_path) -> None:
-    assert _view(tmp_path, f"[true,{FOUR}]").returncode == 0
+    assert _view(tmp_path, True, FOUR).returncode == 0
+    assert _view(tmp_path, True, list(reversed(FOUR))).returncode == 0
 
 
+@needs_jq
 @pytest.mark.parametrize(
-    "shape",
+    ("draft", "names"),
     [
-        f"[false,{FOUR}]",
-        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json","extra.txt"]]',
-        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json"]]',
-        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json","release-record.json"]]',
-        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.jsonx"]]',
-        "[true,[]]",
-        "",
+        (False, FOUR),
+        (True, [*FOUR, "extra.txt"]),
+        (True, [*FOUR, "release-record.json"]),
+        (True, FOUR[:3]),
+        (True, [*FOUR[:3], "release-record.jsonx"]),
+        (True, []),
     ],
 )
-def test_a_published_release_an_extra_or_missing_or_renamed_asset_fails_the_shape_check(tmp_path, shape) -> None:
-    result = _view(tmp_path, shape)
+def test_a_published_release_an_extra_or_missing_or_renamed_asset_fails_the_shape_check(tmp_path, draft, names) -> None:
+    result = _view(tmp_path, draft, names)
     assert result.returncode == 1 and "must be a draft with exactly the assets" in result.stdout
+
+
+def test_the_shape_check_asks_for_the_draft_flag_and_every_asset_name_without_a_limit(workflow) -> None:
+    view = " ".join(workflow["jobs"]["fetch"]["steps"][1]["run"].split())
+    assert "--jq '[.isDraft, ([.assets[].name] | sort)] | @json'" in view
 
 
 def test_the_download_asks_for_the_four_names_one_by_one_and_for_this_repository_only(tmp_path) -> None:
