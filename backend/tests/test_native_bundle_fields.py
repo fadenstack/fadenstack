@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -188,6 +189,27 @@ def test_node_version_is_compared_to_its_runtime_floor(
     assert registry.validate_node_compatibility(bundle, mac_node(version)) == expected
 
 
+@pytest.mark.parametrize("os_report", ["macOS", "macOS-unknown-arm64-arm-64bit"])
+def test_mac_without_a_reported_version_cannot_use_a_runtime_with_a_floor(
+    tmp_path: Path, mac_entry: dict, os_report: str,
+) -> None:
+    registry = bundles.RuntimeBundleRegistry()
+    entry = newer_mac_entry(mac_entry, "27.0")
+    newer = bundles.load_bundle_manifest(write_entry(tmp_path / "newer-mac.json", entry))
+    registry.register_bundle(newer)
+    shipped = registry.get_bundle(MAC_034)
+    assert shipped is not None
+    node = InfraNode(id=uuid.uuid4(), capabilities_json={**MAC, "os": os_report})
+
+    assert registry.validate_node_compatibility(newer, node) == (
+        False, "OS version too old: bundle needs darwin 27.0 or later, node reports no version",
+    )
+    assert registry.validate_node_compatibility(shipped, node) == (
+        False, "OS version too old: bundle needs darwin 26.0 or later, node reports no version",
+    )
+    assert registry.resolve_for_node(node, driver="standalone") is None
+
+
 def test_mac_floor_must_be_a_dotted_version(tmp_path: Path, mac_entry: dict) -> None:
     entry = newer_mac_entry(mac_entry, "macOS 27")
     path = write_entry(tmp_path / "newer-mac.json", entry)
@@ -197,7 +219,7 @@ def test_mac_floor_must_be_a_dotted_version(tmp_path: Path, mac_entry: dict) -> 
 
 
 @pytest.fixture(scope="module")
-def minter():
+def minter() -> ModuleType:
     spec = importlib.util.spec_from_file_location("mint_manifest", RUNTIME_IMAGE / "mac" / "mint_manifest.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -254,7 +276,7 @@ def write_mac_build(build: Path, *, record: bool, declared: bool, kernel: str) -
     ids=["passed", "failed", "plain", "record-only", "declaration-only"],
 )
 def test_minted_mac_entry_loads_with_the_build_evidence(
-    tmp_path: Path, minter, record: bool, declared: bool, kernel: str, expected: bool | None,
+    tmp_path: Path, minter: ModuleType, record: bool, declared: bool, kernel: str, expected: bool | None,
 ) -> None:
     write_mac_build(tmp_path, record=record, declared=declared, kernel=kernel)
 
