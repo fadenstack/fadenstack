@@ -41,6 +41,23 @@ No nightly index, git remote or other project's release is read at build time.
 without a hash, and a mirrored wheel whose hash isn't its `deps.json` pin.
 `uv pip install --require-hashes` refuses any file whose hash isn't listed.
 
+## Replaced libraries
+
+`build_mac_runtime.sh` calls `native_swaps.py` after the installed lock check and
+before the Mach-O tree check. It builds the replacements from the pinned source
+archives in `deps.json`, checks each original file's sha256, compares the Mach-O
+shape, verifies the copied files with `codesign` and updates their wheel RECORDs.
+
+| Wheel | Replacement | Undo when |
+|---|---|---|
+| Pillow | Brotli 1.2.1, keeping `libbrotlidec.1.2.0.dylib` and `libbrotlicommon.1.2.0.dylib` | Pillow ships a wheel with Brotli >= 1.2.1 |
+| OpenCV | OpenSSL 4.1.1, keeping `libssl.4.dylib` and `libcrypto.4.dylib` | OpenCV ships a wheel with OpenSSL >= 4.1.1 |
+
+The swaps run during the build, before SBOM generation. The build writes
+`native-swaps.json` in the output directory with each swap's source, file hashes,
+Mach-O shape, updated RECORDs and `"release_signature": "none"`. The OpenSSL
+entry also records its checked `OPENSSLDIR` and `MODULESDIR` under `/var/empty`.
+
 ## The text-watermark patch on vllm-metal
 The runtime ships the official vllm-metal wheel and no native code of its own. vLLM's
 `gumbel` text watermark (Philox PRF) for the MLX backend is a patch to that wheel's
