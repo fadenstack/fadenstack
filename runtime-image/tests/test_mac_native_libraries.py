@@ -89,6 +89,19 @@ def test_native_scan_requires_the_known_marker(
         assert "CVE-2022-0778" in captured.err
 
 
+def test_native_scan_requires_marker_id_in_the_marker_response(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    opener = FixtureOSV(_queries({"vulns": [{"id": "CVE-2022-0778"}]}, {}))
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 1
+    opener.assert_complete()
+    assert "OpenSSL 4.1.1 (opencv-python): OSV marker openssl-3.0.1 did not return CVE-2022-0778" in capsys.readouterr().err
+    assert not output.exists()
+
+
 @pytest.mark.parametrize(
     ("vector", "score", "severity"),
     [
