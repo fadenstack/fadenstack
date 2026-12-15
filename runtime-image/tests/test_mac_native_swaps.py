@@ -337,3 +337,46 @@ def test_setuptools_is_locked_to_the_reviewed_wheel():
             if requirement.startswith("setuptools==")] == [
         ("setuptools==84.2.1", ["ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"]),
     ]
+
+
+def test_build_brotli_links_the_wheel_names_at_macos_11(tmp_path, monkeypatch):
+    import subprocess
+
+    swaps = load_module("native_swaps")
+    source = tmp_path / "source"
+    common = source / "c/common/constants.c"
+    decoder = source / "c/dec/decode.c"
+    for file in (common, decoder):
+        file.parent.mkdir(parents=True)
+        file.write_text("fixture")
+    originals = tmp_path / "site" / "PIL" / ".dylibs"
+    originals.mkdir(parents=True)
+    built = tmp_path / "built"
+    built.mkdir()
+
+    def fake_otool(command, *, text):
+        flag, path = command[3:]
+        name = Path(path).name
+        return otool_output(flag, path, install_name=f"/DLC/PIL/.dylibs/{name}")
+
+    commands = []
+
+    def clang(command, *, env, check):
+        assert env["MACOSX_DEPLOYMENT_TARGET"] == "11.0"
+        assert check
+        commands.append(command)
+        Path(command[command.index("-o") + 1]).write_bytes(b"dylib")
+
+    monkeypatch.setattr(subprocess, "check_output", fake_otool)
+    monkeypatch.setattr(subprocess, "run", clang)
+    swaps.build_brotli(source, built, originals)
+    common_name = "libbrotlicommon.1.2.0.dylib"
+    decoder_name = "libbrotlidec.1.2.0.dylib"
+    flags = ["clang", "-arch", "arm64", "-O2", "-fPIC", "-dynamiclib", "-I", str(source / "c/include")]
+    version = ["-compatibility_version", "1.0.0", "-current_version", "1.2.0"]
+    assert commands == [
+        [*flags, "-install_name", f"/DLC/PIL/.dylibs/{common_name}", *version,
+         "-o", str(built / common_name), str(common)],
+        [*flags, "-install_name", f"/DLC/PIL/.dylibs/{decoder_name}", *version,
+         "-o", str(built / decoder_name), str(decoder), str(built / common_name)],
+    ]

@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import struct
@@ -188,6 +189,35 @@ def install_swap(site: Path, built: Path, expected: dict[str, str], library: str
         "archive": {"url": pin["url"], "sha256": pin["sha256"]},
         "files": files, "records": update_records(site, replacements), "undo_when": undo_when,
     }
+
+
+BROTLI_COMMON = "libbrotlicommon.1.2.0.dylib"
+BROTLI_DECODER = "libbrotlidec.1.2.0.dylib"
+
+
+def dylib_linker_identity(path: Path) -> list[str]:
+    sections = otool_sections(otool("-L", path))
+    identity = re.fullmatch(r"(.+) \(compatibility version ([0-9.]+), current version ([0-9.]+)\)", sections[0][0])
+    if not identity:
+        raise SystemExit(f"{path}: could not read dylib linker identity")
+    name, compatibility, current = identity.groups()
+    return ["-install_name", name, "-compatibility_version", compatibility, "-current_version", current]
+
+
+def build_brotli(source: Path, built: Path, originals: Path) -> None:
+    env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "11.0"}
+    clang = ["clang", "-arch", "arm64", "-O2", "-fPIC", "-dynamiclib", "-I", str(source / "c/include")]
+    common = built / BROTLI_COMMON
+    # Link the decoder against the common library's loader-relative install name,
+    # then restore the common library's own ID to the name used in the Pillow wheel.
+    common_identity = dylib_linker_identity(originals / BROTLI_COMMON)
+    decoder_identity = dylib_linker_identity(originals / BROTLI_DECODER)
+    common_sources = sorted(str(path) for path in (source / "c/common").glob("*.c"))
+    decoder_sources = sorted(str(path) for path in (source / "c/dec").glob("*.c"))
+    subprocess.run([*clang, *common_identity, "-o", str(common), *common_sources], env=env, check=True)
+    subprocess.run([
+        *clang, *decoder_identity, "-o", str(built / BROTLI_DECODER), *decoder_sources, str(common),
+    ], env=env, check=True)
 
 
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
