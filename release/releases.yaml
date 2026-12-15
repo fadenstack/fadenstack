@@ -33,7 +33,7 @@ releases:
       0.7.3 fixes 14 security flaws, though some fixes have limits. Upgrade, then do the steps below that apply to
       your server.
     highlights:
-      - "If you first installed your server on or after 8 December 2026 with 0.7.2 or older, run one command after upgrading. Otherwise, PostgreSQL warns at every connection and refuses new databases. https://help.fadenstack.com/operate/upgrading/#servers-installed-since-8-december-2026"
+      - "If your server downloaded its database image on or after 8 December 2026 with 0.7.2 or older, run one command after upgrading. Do it even without a warning: only servers first installed then show one. https://help.fadenstack.com/operate/upgrading/#servers-installed-since-8-december-2026"
       - "If you use your own client: chat requests with sound or video now get error 400. So do requests over a new limit, and the error names the field. https://help.fadenstack.com/administer/models/#what-a-request-may-carry"
       - "Clusters started with 0.7.3 send no usage statistics to the Ray project (usage-stats.ray.io). A cluster started earlier sends them once an hour until you stop and start it."
       - "In the chat, you can copy an answer, a code block or a table, drop or paste files, and reuse your own message. Retry asks before it runs a tool that needs approval."
@@ -41,6 +41,7 @@ releases:
       - "Fixed: A backup now fails and names the database if one cannot be saved. Before, it skipped that database with only a warning."
       - "Fixed: A model server on the same machine now works at `host.docker.internal`. Before, Test connection passed, but the chat failed."
       - "Known limit: At a low temperature, the text watermark of your own models is weak or missing. Some models have a low default, and the receipt still says it was applied. https://help.fadenstack.com/administer/content-marking/"
+      - "Known limit: The Linux program `faden-linux-amd64` needs an x86-64 processor with AVX2 and glibc 2.38 or newer, such as Ubuntu 24.04 or Debian 13. Elsewhere, install `faden` with pipx or uv. https://help.fadenstack.com/operate/requirements/"
     fixes:
       - id: FS-2026-3
         severity: high
