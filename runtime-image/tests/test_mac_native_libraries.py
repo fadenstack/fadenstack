@@ -260,6 +260,187 @@ def test_native_cover_rejects_patterns_without_a_file(
     ]
 
 
+ZLIB_NG = {
+    "name": "zlib-ng", "version": "2.3.3", "version_source": "string in the extension", "shipped_by": "numpy",
+    "static_in": ["venv/lib/python3.12/site-packages/numpy/_core/_umath.*.so"],
+    "version_check": {
+        "file": "venv/lib/python3.12/site-packages/numpy/_core/_umath.cpython-312-darwin.so",
+        "pattern": r"zlib-ng (\d+\.\d+\.\d+)",
+    },
+    "osv": {"none": "no upstream tag in OSV"},
+}
+UMATH = "venv/lib/python3.12/site-packages/numpy/_core/_umath.cpython-312-darwin.so"
+MACHO = b"\xcf\xfa\xed\xfe"
+LARGE = 5 * 1024 * 1024
+
+
+def _write_native(runtime: Path, relative: str, content: bytes = b"", *, size: int = 0, magic: bytes = MACHO) -> None:
+    path = runtime / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as handle:
+        handle.write(magic + content)
+        handle.truncate(max(size, len(magic) + len(content)))
+
+
+def test_native_cover_checks_the_version_of_a_static_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", ZLIB_NG)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, UMATH, b"\x00zlib-ng 2.3.3\x00")
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"zlib-ng 2.3.2", f"zlib-ng 2.3.3 (numpy): version_check found 2.3.2 in {UMATH}, expected 2.3.3"),
+        (b"no version here", f"zlib-ng 2.3.3 (numpy): version_check pattern not found in {UMATH}"),
+        (None, f"zlib-ng 2.3.3 (numpy): version_check file {UMATH} does not exist"),
+    ],
+)
+def test_native_cover_fails_a_static_copy_with_another_or_no_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes | None, message: str,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", {**ZLIB_NG, "static_in": []})
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    if content is not None:
+        _write_native(runtime, UMATH, content)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [message]
+
+
+def test_native_cover_fails_a_static_in_pattern_without_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    entry = {**ZLIB_NG, "static_in": ["venv/old/*.so"]}
+    del entry["version_check"]
+    inventory = _inventory(tmp_path / "list.json", entry)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == ["zlib-ng 2.3.3 (numpy): no runtime file matches venv/old/*.so"]
+
+
+@pytest.mark.parametrize("path", ["/etc/hosts", "../outside"])
+def test_native_cover_rejects_static_paths_outside_the_runtime(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], path: str,
+) -> None:
+    entry = {**ZLIB_NG, "static_in": [path]}
+    del entry["version_check"]
+    inventory = _inventory(tmp_path / "list.json", entry)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"zlib-ng 2.3.3 (numpy): {path} must be relative to the runtime",
+    ]
+
+
+def test_native_cover_fails_a_large_file_with_an_unreviewed_static_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    extension = "venv/lib/python3.12/site-packages/PIL/_imaging.so"
+    _write_native(runtime, extension, b"\x00libpng version 1.6.43\x00", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Static copy not covered by any static_in: {extension} (libpng)",
+    ]
+
+
+@pytest.mark.parametrize("clearing", ["static_in", "none"])
+def test_native_cover_accepts_a_reviewed_static_copy(tmp_path: Path, clearing: str) -> None:
+    extension = "venv/lib/python3.12/site-packages/PIL/_imaging.so"
+    reviewed = {
+        "name": "libpng", "version": "1.6.43", "version_source": "string in the extension", "shipped_by": "pillow",
+        "static_in": ["venv/lib/python3.12/site-packages/PIL/*.so"],
+        "osv": {"none": "reviewed: not scanned"} if clearing == "none" else LIBRARY["osv"],
+    }
+    inventory = _inventory(tmp_path / "list.json", LIBRARY, reviewed)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, extension, b"libpng version 1.6.43", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("size", "magic", "fails"),
+    [(LARGE, MACHO, False), (LARGE + 1, MACHO, True), (LARGE + 1, b"text", False), (LARGE + 1, b"\xca\xfe\xba\xbe", True)],
+)
+def test_native_cover_scans_only_mach_o_files_over_5_mb(
+    tmp_path: Path, size: int, magic: bytes, fails: bool,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, "share/data.bin", b"libpng version 1.6.43", size=size, magic=magic)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == int(fails)
+
+
+@pytest.mark.parametrize(
+    ("label", "text"),
+    [
+        ("libpng", b"libpng version 1.6.43"),
+        ("libjpeg-turbo", b"libjpeg-turbo version 3.0.4 (build 20240101)"),
+        ("LIBTIFF", b"LIBTIFF, Version 4.6.0"),
+        ("OpenJPEG", b"openjpeg-2.5.2"),
+        ("zlib", b" inflate 1.3.1 Copyright 1995-2024 Mark Adler "),
+        ("zlib", b" deflate 1.3.1 Copyright 1995-2024 Jean-loup Gailly and Mark Adler "),
+        ("OpenSSL", b"OpenSSL 3.5.10 1 Dec 2026"),
+        ("BoringSSL", b"BoringSSL"),
+        ("protobuf", b"This program requires version 3.21.12 of the Protocol Buffer runtime library"),
+        ("libwebp", b"libwebp 1.4.0"),
+        ("HarfBuzz", b"HarfBuzz 9.0.0"),
+        ("Brotli", b"brotli 1.1.0"),
+        ("zstd", b"zstd 1.5.6"),
+        ("lz4", b"lz4 1.9.4"),
+        ("snappy", b"snappy 1.2.1"),
+    ],
+)
+def test_native_cover_knows_the_version_strings_of_static_libraries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], label: str, text: bytes,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, "venv/lib/ext.so", b"\x00" + text + b"\x00", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Static copy not covered by any static_in: venv/lib/ext.so ({label})",
+    ]
+
+
+def test_native_cover_leaves_a_large_file_without_version_strings_alone(tmp_path: Path) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, "venv/lib/ext.so", b"nothing to see", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+
+
+def test_static_entries_keep_the_form_of_the_reviewed_inventory() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+    for library in inventory:
+        for path in [*library.get("static_in", []), *([library["version_check"]["file"]] if "version_check" in library else [])]:
+            assert not Path(path).is_absolute() and ".." not in Path(path).parts
+        if "version_check" in library:
+            assert re.compile(library["version_check"]["pattern"]).groups == 1
+
+
 def test_reviewed_inventory_names_the_native_libraries() -> None:
     inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
     assert {

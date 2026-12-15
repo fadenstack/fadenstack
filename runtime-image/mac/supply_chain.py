@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import mmap
 import re
 import stat
 import subprocess
@@ -515,34 +516,104 @@ def _native_candidate(path: Path, relative: Path) -> bool:
     return not in_python_bin and relative.suffix != ".so" and bool(path.stat().st_mode & 0o111)
 
 
+LARGE_MACHO_BYTES = 5 * 1024 * 1024
+_SEMVER = rb"[ /_-]v?\d+\.\d+\.\d+"
+# Version strings that libraries leave in the files that contain them.
+STATIC_VERSION_PATTERNS = {
+    "libpng": rb"libpng version \d+\.\d+\.\d+",
+    "libjpeg-turbo": rb"libjpeg-turbo version \d|D\. R\. Commander",
+    "LIBTIFF": rb"LIBTIFF, Version \d+\.\d+\.\d+",
+    "OpenJPEG": rb"(?i:openjpeg|openjp2)" + _SEMVER,
+    "zlib": rb" inflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Mark Adler"
+            rb"| deflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Jean-loup Gailly",
+    "OpenSSL": rb"OpenSSL \d+\.\d+\.\d+[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}",
+    "BoringSSL": rb"BoringSSL",
+    "protobuf": rb"of the Protocol Buffer runtime library",
+    "libwebp": rb"(?i:libwebp)" + _SEMVER,
+    "HarfBuzz": rb"(?i:harfbuzz)" + _SEMVER,
+    "Brotli": rb"(?i:brotli)" + _SEMVER,
+    "zstd": rb"(?i:zstd)" + _SEMVER,
+    "lz4": rb"(?i:lz4)" + _SEMVER,
+    "snappy": rb"(?i:snappy)" + _SEMVER,
+}
+_STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
+
+
+def _identity(library: dict) -> str:
+    return f"{library['name']} {library['version']} ({library['shipped_by']})"
+
+
+def _version_check_problem(library: dict, runtime: Path) -> str | None:
+    check = library["version_check"]
+    relative = check["file"]
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        return f"{_identity(library)}: {relative} must be relative to the runtime"
+    path = runtime / relative
+    if not path.is_file():
+        return f"{_identity(library)}: version_check file {relative} does not exist"
+    try:
+        pattern = re.compile(check["pattern"].encode())
+    except re.error as exc:
+        return f"{_identity(library)}: version_check pattern is invalid: {exc}"
+    if pattern.groups != 1:
+        return f"{_identity(library)}: version_check pattern needs exactly one group"
+    match = pattern.search(path.read_bytes())
+    if match is None:
+        return f"{_identity(library)}: version_check pattern not found in {relative}"
+    found = match[1].decode("utf-8", "replace")
+    if found != library["version"]:
+        return f"{_identity(library)}: version_check found {found} in {relative}, expected {library['version']}"
+    return None
+
+
+def _static_labels(path: Path) -> list[str]:
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return [label for label, pattern in _STATIC_VERSION_REGEXES.items() if pattern.search(data)]
+
+
 def _native_cover(inventory: Path, runtime: Path) -> int:
     if not runtime.is_dir():
         print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
         return 1
     listed = set()
+    static_named = set()
     stale = False
     for library in _read_json(inventory)["libraries"]:
-        for pattern in library["files"]:
-            matches = {path for path in runtime.glob(pattern) if path.is_file()}
-            if not matches:
-                print(
-                    f"{library['name']} {library['version']} ({library['shipped_by']}): "
-                    f"no runtime file matches {pattern}",
-                    file=sys.stderr,
-                )
+        for field in ("files", "static_in"):
+            for pattern in library.get(field, []):
+                if field == "static_in" and (Path(pattern).is_absolute() or ".." in Path(pattern).parts):
+                    print(f"{_identity(library)}: {pattern} must be relative to the runtime", file=sys.stderr)
+                    stale = True
+                    continue
+                matches = {path for path in runtime.glob(pattern) if path.is_file()}
+                if not matches:
+                    print(f"{_identity(library)}: no runtime file matches {pattern}", file=sys.stderr)
+                    stale = True
+                (listed if field == "files" else static_named).update(matches)
+        if "version_check" in library:
+            problem = _version_check_problem(library, runtime)
+            if problem:
+                print(problem, file=sys.stderr)
                 stale = True
-            listed.update(matches)
     missing = []
+    unreviewed = []
     for path in runtime.rglob("*"):
         relative = path.relative_to(runtime)
-        if path in listed or not stat.S_ISREG(path.lstat().st_mode) or not _native_candidate(path, relative):
+        if not stat.S_ISREG(path.lstat().st_mode):
             continue
         with path.open("rb") as handle:
-            if handle.read(4) in MACH_O_MAGIC:
-                missing.append(relative.as_posix())
+            is_macho = handle.read(4) in MACH_O_MAGIC
+        if not is_macho:
+            continue
+        if path not in listed and _native_candidate(path, relative):
+            missing.append(relative.as_posix())
+        if path.stat().st_size > LARGE_MACHO_BYTES and path not in static_named:
+            unreviewed.extend((relative.as_posix(), label) for label in _static_labels(path))
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
-    return int(stale or bool(missing))
+    for name, label in sorted(unreviewed):
+        print(f"Static copy not covered by any static_in: {name} ({label})", file=sys.stderr)
+    return int(stale or bool(missing) or bool(unreviewed))
 
 
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
