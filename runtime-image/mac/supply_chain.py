@@ -207,10 +207,11 @@ def _osv_request(opener, path: str, payload: dict | None = None) -> dict:
     return document
 
 
-def _query_ids(opener, repo: str, tag: str) -> set[str]:
-    document = _osv_request(opener, "query", {"package": {"name": repo, "ecosystem": "GIT"}, "version": tag})
+def _query_ids(opener, payload: dict) -> set[str]:
+    document = _osv_request(opener, "query", payload)
     if document.get("next_page_token"):
-        raise ValueError(f"OSV returned a partial result for {tag}")
+        version = payload.get("version") or payload["commit"]
+        raise ValueError(f"OSV returned a partial result for {version}")
     vulnerabilities = document.get("vulns", [])
     if not isinstance(vulnerabilities, list):
         raise ValueError("expected an OSV vulnerability list")
@@ -271,19 +272,26 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
             print(f"{name} {version} ({library['shipped_by']}): not scanned, {osv['none']}")
             continue
         try:
+            tag_commit = osv.get("tag_commit")
+            if not isinstance(tag_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_commit):
+                raise ValueError("tag_commit must be 40 lowercase hexadecimal characters")
             if osv.get("unconfirmed"):
                 raise ValueError(osv["unconfirmed"])
             repo = osv["repo"]
-            ids = _query_ids(opener, repo, osv["tag"])
-            marker_ids = _query_ids(opener, repo, osv["marker_tag"])
+            package = {"name": repo, "ecosystem": "GIT"}
+            tag_ids = _query_ids(opener, {"package": package, "version": osv["tag"]})
+            marker_ids = _query_ids(opener, {"package": package, "version": osv["marker_tag"]})
             if osv["marker_id"] not in marker_ids:
                 raise ValueError(f"OSV marker {osv['marker_tag']} did not return {osv['marker_id']}")
+            commit_ids = _query_ids(opener, {"commit": tag_commit})
+            ids_by_query = {"tag": tag_ids, "commit": commit_ids}
             vulnerabilities = []
-            for vid in sorted(ids):
+            for vid in sorted(tag_ids | commit_ids):
                 record = _osv_request(opener, f"vulns/{quote(vid, safe='')}")
                 if record.get("id") != vid:
                     raise ValueError(f"OSV returned the wrong record for {vid}")
-                vulnerabilities.append(record)
+                found_by = [query for query, ids in ids_by_query.items() if vid in ids]
+                vulnerabilities.append({**record, "found_by": found_by})
             if vulnerabilities:
                 purl = f"pkg:generic/{quote(name, safe='')}@{quote(version, safe='')}?vcs_url={quote(repo, safe='')}"
                 results.append({

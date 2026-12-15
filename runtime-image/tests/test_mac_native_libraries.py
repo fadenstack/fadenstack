@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -16,6 +17,7 @@ supply_chain = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(supply_chain)
 
 REPO = "https://github.com/openssl/openssl"
+TAG_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 LIBRARY = {
     "name": "OpenSSL",
     "version": "4.1.1",
@@ -24,6 +26,7 @@ LIBRARY = {
     "files": ["venv/lib/python3.12/site-packages/cv2/.dylibs/libssl.4.dylib"],
     "osv": {
         "ecosystem": "GIT", "repo": REPO, "tag": "openssl-4.1.1",
+        "tag_commit": TAG_COMMIT,
         "marker_tag": "openssl-3.0.1", "marker_id": "CVE-2022-0778",
     },
 }
@@ -52,12 +55,15 @@ class FixtureOSV:
         assert next(self.responses, None) is None
 
 
-def _queries(shipped: dict, marker: dict) -> list[tuple[str, dict | None, dict]]:
+def _queries(shipped: dict, marker: dict, *, commit: dict | None = None) -> list[tuple[str, dict | None, dict]]:
     package = {"name": REPO, "ecosystem": "GIT"}
-    return [
+    responses = [
         ("query", {"package": package, "version": "openssl-4.1.1"}, shipped),
         ("query", {"package": package, "version": "openssl-3.0.1"}, marker),
     ]
+    if commit is not None:
+        responses.append(("query", {"commit": TAG_COMMIT}, commit))
+    return responses
 
 
 @pytest.mark.parametrize("marker_ids", [["CVE-2022-0778"], [], ["CVE-2022-0000"]])
@@ -68,7 +74,7 @@ def test_native_scan_requires_the_known_marker(
     output = tmp_path / "results.json"
     output.write_text('{"results": []}', encoding="utf-8")
     marker = {"vulns": [{"id": vid} for vid in marker_ids]} if marker_ids else {}
-    opener = FixtureOSV(_queries({}, marker))
+    opener = FixtureOSV(_queries({}, marker, commit={} if marker_ids == ["CVE-2022-0778"] else None))
 
     result = supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener)
 
@@ -131,7 +137,7 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
         "severity": [{"type": "CVSS_V4" if vector.startswith("CVSS:4.0/") else "CVSS_V3", "score": vector}],
     }
     opener = FixtureOSV([
-        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}, commit={}),
         ("vulns/OSV-EXAMPLE-1", None, detail),
     ])
 
@@ -164,7 +170,7 @@ def test_native_scan_uses_the_highest_cvss3_score(tmp_path: Path, high_first: bo
         "severity": [{"type": "CVSS_V3", "score": vector} for vector in vectors],
     }
     opener = FixtureOSV([
-        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}, commit={}),
         ("vulns/OSV-EXAMPLE-1", None, detail),
     ])
 
@@ -277,6 +283,7 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
         else:
             assert osv["ecosystem"] == "GIT"
             assert osv["repo"].startswith("https://")
+            assert re.fullmatch(r"[0-9a-f]{40}", osv.get("tag_commit", "")), library
             assert osv["marker_tag"]
             assert (osv["marker_id"] and osv["tag"]) or osv["unconfirmed"]
     assert all(
@@ -327,6 +334,53 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     upload, = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
     for artifact in ("*.spdx.json", "*.cdx.json", "osv.json", "native-osv.json", "native-swaps.json"):
         assert "${{ runner.temp }}/build/" + artifact in upload.splitlines()
+
+
+@pytest.mark.parametrize(
+    "tag_commit", [None, "0123456789abcdef", TAG_COMMIT.upper(), "g" * 40, 42],
+    ids=["missing", "short", "uppercase", "non-hex", "non-string"],
+)
+def test_native_scan_rejects_an_invalid_tag_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], tag_commit: str | int | None,
+) -> None:
+    osv = {**LIBRARY["osv"]}
+    if tag_commit is None:
+        del osv["tag_commit"]
+    else:
+        osv["tag_commit"] = tag_commit
+    inventory = _inventory(tmp_path / "list.json", {**LIBRARY, "osv": osv})
+    output = tmp_path / "results.json"
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=FixtureOSV([])) == 1
+    assert "OpenSSL 4.1.1 (opencv-python): tag_commit" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("tag_has_findings", [False, True])
+def test_native_scan_reports_the_union_of_tag_and_commit_findings(
+    tmp_path: Path, tag_has_findings: bool,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    tag_records = [{"id": "OSV-EXAMPLE-2"}, {"id": "OSV-EXAMPLE-3"}] if tag_has_findings else []
+    expected = [("OSV-EXAMPLE-1", ["commit"]), ("OSV-EXAMPLE-2", ["commit"])]
+    if tag_has_findings:
+        expected[1] = ("OSV-EXAMPLE-2", ["tag", "commit"])
+        expected.append(("OSV-EXAMPLE-3", ["tag"]))
+    opener = FixtureOSV([
+        *_queries(
+            {"vulns": tag_records},
+            {"vulns": [{"id": "CVE-2022-0778"}]},
+            commit={"vulns": [{"id": "OSV-EXAMPLE-1"}, {"id": "OSV-EXAMPLE-2"}]},
+        ),
+        *((f"vulns/{vid}", None, {"id": vid}) for vid, _ in expected),
+    ])
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 0
+    opener.assert_complete()
+    package, = json.loads(output.read_text(encoding="utf-8"))["results"][0]["packages"]
+    assert [(record["id"], record["found_by"]) for record in package["vulnerabilities"]] == expected
+    assert [group["ids"] for group in package["groups"]] == [[vid] for vid, _ in expected]
 
 
 def test_native_scan_lists_libraries_without_an_osv_marker(
@@ -413,7 +467,7 @@ def test_native_scan_rejects_a_mismatched_detail_record(
     inventory = _inventory(tmp_path / "list.json", LIBRARY)
     output = tmp_path / "results.json"
     opener = FixtureOSV([
-        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}, commit={}),
         ("vulns/OSV-EXAMPLE-1", None, {"id": "OSV-EXAMPLE-2"}),
     ])
 
