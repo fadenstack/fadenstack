@@ -1,7 +1,7 @@
-"""Fetch the Mac runtime's mirrored wheels, verify them by sha256, and check the lock.
+"""Fetch the Mac runtime's mirrored wheels and archives, verify them by sha256, and check the lock.
 
 The build installs PyPI packages by exact version and every other wheel from
-one place only: the ``mac-runtime-deps-<n>`` prerelease on fadenstack/fadenstack
+one place only, along with the pinned Python and source archives: the ``mac-runtime-deps-<n>`` prerelease on fadenstack/fadenstack
 (``deps.json``). Nothing comes from a nightly index, a git remote or another
 project's release at build time, so a cold build in a year resolves the same.
 
@@ -103,22 +103,25 @@ def check_lock(lock_text: str, pins: dict, *, require_hashes: bool = True) -> li
     return problems
 
 
-def asset_url(pins: dict, wheel: dict) -> str:
-    return f"https://github.com/{pins['repository']}/releases/download/{pins['release_tag']}/{wheel['asset']}"
+def asset_url(pins: dict, entry: dict) -> str:
+    return f"https://github.com/{pins['repository']}/releases/download/{pins['release_tag']}/{entry['asset']}"
 
 
 def fetch(dest: Path, *, source: Path | None, pins: dict) -> None:
     dest.mkdir(parents=True, exist_ok=True)
-    for wheel in pins["wheels"]:
-        target = dest / wheel["file"]
-        want = wheel["sha256"]
+    entries = [*pins["wheels"], *pins.get("sources", {}).values()]
+    if "python" in pins:
+        entries.append(pins["python"])
+    for entry in entries:
+        target = dest / entry["file"]
+        want = entry["sha256"]
         if target.exists() and sha256(target) == want:
             continue
-        local = source / wheel["file"] if source else None
+        local = source / entry["file"] if source else None
         if local is not None and local.exists():
             shutil.copyfile(local, target)
         else:
-            url = asset_url(pins, wheel)
+            url = asset_url(pins, entry)
             partial = target.with_suffix(".part")
             with urllib.request.urlopen(url, timeout=600) as response, partial.open("wb") as out:  # noqa: S310 - pinned https origin
                 shutil.copyfileobj(response, out)
@@ -126,8 +129,8 @@ def fetch(dest: Path, *, source: Path | None, pins: dict) -> None:
         got = sha256(target)
         if got != want:
             target.unlink()
-            raise SystemExit(f"{wheel['file']}: sha256 {got}, pinned {want}; refusing it")
-        print(f"ok  {want}  {wheel['file']}")
+            raise SystemExit(f"{entry['file']}: sha256 {got}, pinned {want}; refusing it")
+        print(f"ok  {want}  {entry['file']}")
 
 
 def main() -> None:

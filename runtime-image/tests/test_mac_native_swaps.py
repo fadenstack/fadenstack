@@ -46,3 +46,39 @@ def test_archives_are_pinned_to_the_reviewed_upstream_releases():
         assert len(archive["sha256"]) == 64
     for source in (brotli, openssl):
         assert len(source["commit"]) == 40
+
+
+def test_fetch_checks_local_and_mirrored_archives(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    fetcher = load_module("fetch_deps")
+    names = ("python", "brotli", "openssl")
+    archives = {
+        name: {"file": f"{name}.tar.gz", "asset": f"mirror-{name}.tar.gz",
+               "sha256": hashlib.sha256(name.encode()).hexdigest()}
+        for name in names
+    }
+    pins = {"wheels": [], "repository": "example/runtime", "release_tag": "archives",
+            "python": archives["python"], "sources": {name: archives[name] for name in names[1:]}}
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "python.tar.gz").write_bytes(b"python")
+    (source / "openssl.tar.gz").write_bytes(b"openssl")
+    downloads = []
+
+    def download(url, *, timeout):
+        downloads.append(url)
+        return BytesIO(b"brotli")
+
+    monkeypatch.setattr(fetcher.urllib.request, "urlopen", download)
+    dest = tmp_path / "dest"
+    fetcher.fetch(dest, source=source, pins=pins)
+    assert downloads == ["https://github.com/example/runtime/releases/download/archives/mirror-brotli.tar.gz"]
+    assert {p.name: p.read_bytes() for p in dest.iterdir()} == {
+        "python.tar.gz": b"python", "brotli.tar.gz": b"brotli", "openssl.tar.gz": b"openssl",
+    }
+    (dest / "openssl.tar.gz").unlink()
+    (source / "openssl.tar.gz").write_bytes(b"changed")
+    with pytest.raises(SystemExit, match=r"openssl\.tar\.gz: sha256 .* refusing it"):
+        fetcher.fetch(dest, source=source, pins=pins)
+    assert not (dest / "openssl.tar.gz").exists()
