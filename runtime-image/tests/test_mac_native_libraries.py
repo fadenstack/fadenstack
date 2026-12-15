@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import pytest
@@ -332,6 +333,31 @@ def test_native_scan_rejects_unusable_osv_responses(
     def opener(request: Request, *, timeout: float) -> io.BytesIO:
         assert request.full_url == "https://api.osv.dev/v1/query"
         return io.BytesIO(json.dumps(response).encode())
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 1
+    assert f"OpenSSL 4.1.1 (opencv-python): {error}" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        URLError("unavailable"),
+        TimeoutError("request timed out"),
+        HTTPError("https://api.osv.dev/v1/query", 503, "Service Unavailable", {}, None),
+    ],
+    ids=["url-error", "timeout", "http-503"],
+)
+def test_native_scan_fails_when_osv_is_unavailable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: OSError,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    output.write_text('{"results": []}', encoding="utf-8")
+
+    def opener(request: Request, *, timeout: float) -> io.BytesIO:
+        assert request.full_url == "https://api.osv.dev/v1/query"
+        raise error
 
     assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 1
     assert f"OpenSSL 4.1.1 (opencv-python): {error}" in capsys.readouterr().err
