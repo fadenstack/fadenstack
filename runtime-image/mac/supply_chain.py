@@ -327,12 +327,19 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
     if not runtime.is_dir():
         print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
         return 1
-    listed = {
-        path
-        for library in _read_json(inventory)["libraries"]
-        for pattern in library["files"]
-        for path in runtime.glob(pattern)
-    }
+    listed = set()
+    stale = False
+    for library in _read_json(inventory)["libraries"]:
+        for pattern in library["files"]:
+            matches = {path for path in runtime.glob(pattern) if path.is_file()}
+            if not matches:
+                print(
+                    f"{library['name']} {library['version']} ({library['shipped_by']}): "
+                    f"no runtime file matches {pattern}",
+                    file=sys.stderr,
+                )
+                stale = True
+            listed.update(matches)
     missing = []
     for path in runtime.rglob("*"):
         relative = path.relative_to(runtime)
@@ -343,7 +350,7 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                 missing.append(relative.as_posix())
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
-    return int(bool(missing))
+    return int(stale or bool(missing))
 
 
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:

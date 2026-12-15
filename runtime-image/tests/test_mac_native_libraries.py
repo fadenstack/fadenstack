@@ -214,14 +214,40 @@ def test_native_cover_checks_only_native_candidates(
 
 def test_native_cover_uses_each_pattern_in_an_entry(tmp_path: Path) -> None:
     relative = LIBRARY["files"][0]
-    library = {**LIBRARY, "files": ["unused/lib*.dylib", relative]}
+    first = "venv/bin/python"
+    library = {**LIBRARY, "files": [first, relative]}
     inventory = _inventory(tmp_path / "list.json", library)
     runtime = tmp_path / "runtime"
     native = runtime / relative
     native.parent.mkdir(parents=True)
     native.write_bytes(b"\xcf\xfa\xed\xfe")
+    python = runtime / first
+    python.parent.mkdir(parents=True)
+    python.write_bytes(b"\xcf\xfa\xed\xfe")
+    python.chmod(0o755)
 
     assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+
+
+@pytest.mark.parametrize("directory_exists", [False, True])
+def test_native_cover_rejects_patterns_without_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], directory_exists: bool,
+) -> None:
+    relative = LIBRARY["files"][0]
+    stale = "old/path/lib*.dylib"
+    library = {**LIBRARY, "files": [relative, stale]}
+    inventory = _inventory(tmp_path / "list.json", library)
+    runtime = tmp_path / "runtime"
+    native = runtime / relative
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"\xcf\xfa\xed\xfe")
+    if directory_exists:
+        (runtime / "old/path/libunused.dylib").mkdir(parents=True)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"OpenSSL 4.1.1 (opencv-python): no runtime file matches {stale}",
+    ]
 
 
 def test_reviewed_inventory_names_the_native_libraries() -> None:
