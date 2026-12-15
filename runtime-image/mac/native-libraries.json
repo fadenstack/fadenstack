@@ -1,0 +1,844 @@
+{
+  "libraries": [
+    {
+      "name": "OpenSSL",
+      "version": "4.1.1",
+      "version_source": "Version string checked by the E4 OpenSSL swap",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libssl.4.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libcrypto.4.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-4.1.1",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.5.10",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      }
+    },
+    {
+      "name": "FFmpeg",
+      "version": "9.0.2",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavcodec.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavformat.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavutil.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavfilter.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavdevice.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libswscale.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libswresample.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://git.ffmpeg.org/ffmpeg.git",
+        "tag": null,
+        "marker_tag": "4.4",
+        "marker_id": "CVE-2021-30123",
+        "unconfirmed": "Confirm whether the shipped OSV tag is 9.0.2 or n9.0.2 using the marker's tag form."
+      }
+    },
+    {
+      "name": "libX11",
+      "version": "1.8.14",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libX11.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.freedesktop.org/xorg/lib/libx11",
+        "tag": "libX11-1.8.14",
+        "marker_tag": "libX11-1.6.9",
+        "marker_id": "CVE-2020-14344"
+      }
+    },
+    {
+      "name": "libXdmcp",
+      "version": "1.1.5",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libXdmcp.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.freedesktop.org/xorg/lib/libxdmcp",
+        "tag": "libXdmcp-1.1.5",
+        "marker_tag": "libXdmcp-1.1.1",
+        "marker_id": "CVE-2017-2625"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "5.8.4",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/liblzma.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": "v5.8.4",
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "5.8.5",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/liblzma.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": "v5.8.5",
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "not determined",
+      "version_source": "The inventory lists Pillow's file but gives versions only for OpenCV and CPython.",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/liblzma.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": null,
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094",
+        "unconfirmed": "Identify the version in the Pillow wheel before choosing its tag."
+      }
+    },
+    {
+      "name": "libvpx",
+      "version": "1.17.0",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libvpx.12.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://chromium.googlesource.com/webm/libvpx",
+        "tag": "v1.17.0",
+        "marker_tag": "v1.8.0",
+        "marker_id": "OSV-2020-1035"
+      }
+    },
+    {
+      "name": "dav1d",
+      "version": "1.5.4",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libdav1d.7.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://code.videolan.org/videolan/dav1d",
+        "tag": "1.5.4",
+        "marker_tag": "1.0.0",
+        "marker_id": "OSV-2022-674"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.58",
+      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
+      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libpng16.16.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.58",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.59",
+      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
+      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libpng16.16.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.59",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.2.0",
+      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
+      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libjpeg.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.2.0",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.1.3",
+      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
+      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libjpeg.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.1.3",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      }
+    },
+    {
+      "name": "libavif",
+      "version": "1.4.2",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libavif.16*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/aomediacodec/libavif",
+        "tag": "v1.4.2",
+        "marker_tag": "v1.2.0",
+        "marker_id": "CVE-2025-48174"
+      }
+    },
+    {
+      "name": "libavif",
+      "version": "1.4.2",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "torchcodec",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libavif.16*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/aomediacodec/libavif",
+        "tag": "v1.4.2",
+        "marker_tag": "v1.2.0",
+        "marker_id": "CVE-2025-48174"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libwebp*.dylib",
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libsharpyuv*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libwebp*.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libsharpyuv*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "torchcodec",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libwebp*.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libsharpyuv*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "Dylib file name",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libz.1.3.2.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "Dylib file name",
+      "shipped_by": "torchcodec",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libz.1.3.2.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      }
+    },
+    {
+      "name": "zlib-ng",
+      "version": "2.3.3",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libz.1.3.1.zlib-ng.dylib"
+      ],
+      "osv": {
+        "none": "zlib-ng is a separate project from zlib. The inventory records no queries for zlib-ng/zlib-ng; zlib records do not apply."
+      }
+    },
+    {
+      "name": "HarfBuzz",
+      "version": "14.5.0",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libharfbuzz.0.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/harfbuzz/harfbuzz",
+        "tag": "14.5.0",
+        "marker_tag": "6.0.0",
+        "marker_id": "CVE-2023-25193"
+      }
+    },
+    {
+      "name": "FreeType",
+      "version": "2.14.3",
+      "version_source": "Pillow features.version(\"freetype2\") in the 15 December E4 build",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libfreetype.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/freetype/freetype",
+        "tag": "VER-2-14-3",
+        "marker_tag": "VER-2-10-3",
+        "marker_id": "CVE-2020-15999"
+      }
+    },
+    {
+      "name": "libtiff",
+      "version": "4.7.2",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libtiff.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.com/libtiff/libtiff",
+        "tag": "v4.7.2",
+        "marker_tag": "v4.0.9",
+        "marker_id": null,
+        "unconfirmed": "Record the OSV ID for marker v4.0.9."
+      }
+    },
+    {
+      "name": "OpenJPEG",
+      "version": "2.5.4",
+      "version_source": "Dylib file name",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libopenjp2.2.5.4.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/uclouvain/openjpeg",
+        "tag": "v2.5.4",
+        "marker_tag": "v2.3.1",
+        "marker_id": null,
+        "unconfirmed": "Record the OSV ID for marker v2.3.1."
+      }
+    },
+    {
+      "name": "Brotli",
+      "version": "1.2.1",
+      "version_source": "Version string checked by the E4 Brotli swap",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libbrotli*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/google/brotli",
+        "tag": "v1.2.1",
+        "marker_tag": "v1.0.7",
+        "marker_id": "CVE-2020-8927"
+      }
+    },
+    {
+      "name": "Brotli",
+      "version": "1.2.1",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pyarrow",
+      "files": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/google/brotli",
+        "tag": "v1.2.1",
+        "marker_tag": "v1.0.7",
+        "marker_id": "CVE-2020-8927"
+      }
+    },
+    {
+      "name": "Little CMS",
+      "version": "not determined",
+      "version_source": "The build inventory gives only the dylib compatibility name.",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/liblcms2.2.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/mm2/little-cms",
+        "tag": null,
+        "marker_tag": "2.9",
+        "marker_id": "CVE-2018-16435",
+        "unconfirmed": "Identify the shipped version and tag."
+      }
+    },
+    {
+      "name": "libzmq",
+      "version": "4.3.5",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pyzmq",
+      "files": [
+        "venv/lib/python3.12/site-packages/zmq/.dylibs/libzmq.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/zeromq/libzmq",
+        "tag": "v4.3.5",
+        "marker_tag": "v4.3.1",
+        "marker_id": "CVE-2019-13132"
+      }
+    },
+    {
+      "name": "libsodium",
+      "version": "1.0.22",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pyzmq",
+      "files": [
+        "venv/lib/python3.12/site-packages/zmq/.dylibs/libsodium.26.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/jedisct1/libsodium",
+        "tag": "1.0.22-RELEASE",
+        "marker_tag": "1.0.17-RELEASE",
+        "marker_id": "CVE-2025-69277"
+      }
+    },
+    {
+      "name": "libsndfile",
+      "version": "1.2.2",
+      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libsndfile/libsndfile",
+        "tag": "1.2.2",
+        "marker_tag": "1.0.30",
+        "marker_id": "CVE-2021-3246"
+      }
+    },
+    {
+      "name": "FLAC",
+      "version": "1.4.3",
+      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/xiph/flac",
+        "tag": "1.4.3",
+        "marker_tag": "1.3.2",
+        "marker_id": "CVE-2017-6888"
+      }
+    },
+    {
+      "name": "libvorbis",
+      "version": "1.3.7",
+      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/xiph/vorbis",
+        "tag": "v1.3.7",
+        "marker_tag": "v1.3.6",
+        "marker_id": null,
+        "unconfirmed": "Record the OSV ID for marker v1.3.6."
+      }
+    },
+    {
+      "name": "expat",
+      "version": "2.11.0",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libexpat/libexpat",
+        "tag": "R_2_11_0",
+        "marker_tag": "R_2_4_4",
+        "marker_id": null,
+        "unconfirmed": "Record the OSV ID for marker R_2_4_4."
+      }
+    },
+    {
+      "name": "SQLite",
+      "version": "3.55.0",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/sqlite/sqlite",
+        "tag": "version-3.55.0",
+        "marker_tag": "version-3.27.2",
+        "marker_id": "CVE-2019-8457"
+      }
+    },
+    {
+      "name": "Tcl",
+      "version": "8.6.14",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl8.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tcltk/tcl",
+        "tag": "core-8-6-14",
+        "marker_tag": "8.6.11",
+        "marker_id": "CVE-2021-35331",
+        "unconfirmed": "Confirm the tag form core-8-6-14 using the proven marker."
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "3.21.12",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "torch",
+      "files": [
+        "venv/lib/python3.12/site-packages/torch/bin/protoc*"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v21.12",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      }
+    },
+    {
+      "name": "libxcb",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb-*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libXau",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libXau.*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libogg",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "Opus",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "PortAudio",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "wheel to confirm",
+      "files": [
+        "venv/lib/python3.12/site-packages/*/.dylibs/libportaudio*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "Tk",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtk8.6.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libc++",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "wheel to confirm",
+      "files": [
+        "venv/lib/python3.12/site-packages/*/.dylibs/libc++.*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libomp",
+      "version": "not determined",
+      "version_source": "Version not recorded in the 15 December native inventory.",
+      "shipped_by": "wheel to confirm",
+      "files": [
+        "venv/lib/python3.12/site-packages/*/.dylibs/libomp*.dylib",
+        "venv/lib/python3.12/site-packages/torch/lib/libomp*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "LAME",
+      "version": "3.100",
+      "version_source": "Mac runtime NOTICE, SoundFile wheel",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "mpg123",
+      "version": "1.32.3",
+      "version_source": "Mac runtime NOTICE, SoundFile wheel",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libbz2*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "mpdecimal",
+      "version": "4.0.0",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libmpdec*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.3",
+      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libffi*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libgfortran",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libgfortran*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libquadmath",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libquadmath*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libgcc_s",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libgcc_s*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "Ninja",
+      "version": "1.13.2",
+      "version_source": "Wheel pin in requirements-lock.txt",
+      "shipped_by": "ninja",
+      "files": [
+        "venv/lib/python3.12/site-packages/ninja/data/bin/ninja"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    }
+  ]
+}

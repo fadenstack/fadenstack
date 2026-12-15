@@ -161,3 +161,38 @@ def test_native_cover_checks_only_native_candidates(
         f"Unlisted Mach-O: {site}/other/libextra.dylib",
         f"Unlisted Mach-O: {site}/tool/bin/tool",
     ]
+
+
+def test_reviewed_inventory_names_the_native_libraries() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+    assert {
+        "OpenSSL", "FFmpeg", "libX11", "libXdmcp", "xz", "libvpx", "dav1d", "libpng",
+        "libjpeg-turbo", "libavif", "libwebp", "zlib", "zlib-ng", "HarfBuzz", "FreeType",
+        "libtiff", "OpenJPEG", "Brotli", "Little CMS", "libzmq", "libsodium", "libsndfile",
+        "FLAC", "libvorbis", "expat", "SQLite", "Tcl", "protobuf", "libxcb", "libXau",
+        "libogg", "Opus", "LAME", "mpg123", "PortAudio", "bzip2", "mpdecimal", "libffi",
+        "Tk", "libc++", "libomp", "libgfortran", "libquadmath", "libgcc_s", "Ninja",
+    } <= {library["name"] for library in inventory}
+    assert {(item["name"], item["version"]) for item in inventory} >= {
+        ("Brotli", "1.2.1"), ("OpenSSL", "4.1.1"), ("OpenSSL", "3.5.10"),
+        ("expat", "2.11.0"), ("SQLite", "3.55.0"), ("xz", "5.8.4"), ("xz", "5.8.5"),
+        ("bzip2", "1.0.8"), ("mpdecimal", "4.0.0"), ("libffi", "3.8.3"),
+    }
+    for library in inventory:
+        for field in ("name", "version", "version_source", "shipped_by"):
+            assert isinstance(library[field], str) and library[field].strip(), library
+        assert library["files"]
+        for path in library["files"]:
+            assert not Path(path).is_absolute() and ".." not in Path(path).parts
+        osv = library["osv"]
+        if "none" in osv:
+            assert isinstance(osv["none"], str) and osv["none"].strip()
+        else:
+            assert osv["ecosystem"] == "GIT"
+            assert osv["repo"].startswith("https://")
+            assert osv["marker_tag"]
+            assert (osv["marker_id"] and osv["tag"]) or osv["unconfirmed"]
+    assert all(
+        item["version_source"].startswith("assumed")
+        for item in inventory if item["name"] in {"libXdmcp", "libwebp"}
+    )
