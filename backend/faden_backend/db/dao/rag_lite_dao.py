@@ -724,6 +724,10 @@ _BM25_STATS = _Bm25Stats()
 # -----------------------------------------------------------------------
 
 
+#: The event a job gets each time it is started.
+INGEST_STARTED = "Ingest started"
+
+
 class RagLiteIngestJobDAO:
     """CRUD operations for RAG Lite ingest jobs."""
 
@@ -770,6 +774,22 @@ class RagLiteIngestJobDAO:
         if stats_json is not None:
             job.stats_json = stats_json
         return job
+
+    async def begin(self, job_id: uuid.UUID) -> int:
+        """Mark the job as running, at once visible to others. Returns how often it has been started.
+
+        Committed here: when the worker stops in the middle of the job, its message comes back, and the start
+        has to be known then.
+        """
+        await self.update_status(job_id, RagLiteJobStatus.RUNNING)
+        await self.add_event(job_id, RagLiteEventType.INFO, INGEST_STARTED)
+        await self.session.commit()
+        starts = await self.session.execute(
+            select(func.count())
+            .select_from(RagLiteIngestEvent)
+            .where(RagLiteIngestEvent.job_id == job_id, RagLiteIngestEvent.message == INGEST_STARTED),
+        )
+        return starts.scalar_one()
 
     async def list_by_document(
         self,

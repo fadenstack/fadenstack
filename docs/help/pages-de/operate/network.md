@@ -26,6 +26,58 @@ Eine Maschine hinter NAT kann keinem Cluster beitreten, dessen andere Maschinen 
 
 Wie jede dieser Verbindungen geschützt ist und was Sie dafür einschalten: [HTTPS und Vertrauen](https.md).
 
+## Wo der Server stehen sollte {#where-to-place-the-server}
+
+Stellen Sie den Server in ein privates Netzwerk, zum Beispiel in das Ihres Unternehmens. Wer an einem anderen Ort
+arbeitet, verbindet sich über ein VPN. Wer den Server erreicht, kann auf der Anmeldeseite Passwörter ausprobieren.
+Auch eine Sicherheitslücke ließe sich nutzen, bevor Sie die Korrektur installiert haben.
+
+| Von wo der Server erreichbar ist | Empfehlung |
+|---|---|
+| Aus Ihrem privaten Netzwerk, von außen über ein VPN | Empfohlen. Verwenden Sie ein VPN, das einen zweiten Faktor verlangt |
+| Aus dem Internet, aber nur von Adressen, die Sie erlauben | Möglich, zum Beispiel für ein zweites Büro mit fester Adresse. Siehe [unten](#if-the-server-is-reachable-from-the-internet) |
+| Aus dem ganzen Internet | Nicht empfohlen |
+
+Ein gemieteter Server im Rechenzentrum hat meist eine öffentliche Adresse. Schließen Sie seine Ports 80 und 443 in der
+Firewall des Anbieters, und verbinden Sie sich auch mit ihm über ein VPN.
+
+Stellen Sie auch die GPU-Maschinen in ein privates Netzwerk. Der Server verbindet sich mit ihnen
+(siehe [Die Maschinen und der Server](#the-machines-and-the-server)).
+
+### Was einen Zugang aus dem Internet braucht {#what-needs-a-way-in-from-the-internet}
+
+Seine Verbindungen ins Internet baut der Server selbst auf
+(siehe [Was ins Internet geht](#what-reaches-the-internet)). Nur zwei Funktionen brauchen eine Verbindung von außen:
+
+| Funktion | Ohne Zugang von außen |
+|---|---|
+| [Die öffentliche Prüfseite](../administer/content-marking.md#the-public-check-page) | Personen außerhalb Ihres Netzwerks können sie nicht verwenden |
+| [Provisionierung](../administer/sign-in-provisioning.md) aus einem Cloud-Dienst (Enterprise) | Verwenden Sie den Agenten Ihres Identitätsanbieters in Ihrem Netzwerk, wenn er einen hat |
+
+### Wenn der Server aus dem Internet erreichbar ist {#if-the-server-is-reachable-from-the-internet}
+
+1. Erlauben Sie Port 443 nur für die Adressen, die ihn brauchen. Stellen Sie das in der Firewall Ihres Netzwerks oder
+   des Anbieters ein. Eine Regel in `ufw` auf dem Server schützt diese Ports nicht, denn
+   [von Docker veröffentlichte Ports umgehen sie](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+2. Lassen Sie HTTPS eingeschaltet, mit einem Zertifikat, das Browser ohne Warnung annehmen
+   (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)).
+3. Installieren Sie Sicherheitsupdates, sobald sie erschienen sind. Die Konsole zeigt Administratoren neue Releases an
+   (siehe [Wie Sie von einem neuen Release erfahren](upgrading.md#how-you-hear-about-a-new-release)).
+4. Geben Sie jedem Superuser ein langes Passwort, das er nirgendwo sonst verwendet. Die eigene Anmeldung von Fadenstack
+   hat keinen zweiten Faktor. Mit Enterprise können sich Benutzer über
+   [Ihren Identitätsanbieter](../administer/sign-in.md) und dessen zweiten Faktor anmelden. Superuser behalten hier ihr
+   Passwort.
+5. [Entziehen Sie den Zugang](../administer/users.md#end-someones-access), wenn ihn jemand nicht mehr braucht, und
+   widerrufen Sie API-Tokens, die niemand verwendet.
+
+!!! warning "Ein Proxy mit eigener Anmeldeseite"
+    Ein solcher Proxy hält auch Programme auf, die seine Anmeldeseite nicht verwenden können. Das sind API-Clients, die
+    Agenten in Office, in Chrome und auf dem Desktop und die GPU-Maschinen. Lassen Sie diese über das private Netzwerk
+    oder ein VPN zu.
+
+    Fadenstack sieht dann für alle, die über den Proxy kommen, dessen Adresse. Die Grenzen für Anmeldeversuche zählen
+    diese Benutzer zusammen, und das Audit-Protokoll zeigt die Adresse des Proxys.
+
 ## Benutzer und der Server {#users-and-the-server}
 
 Nur der Eingang des Servers ist vom Netzwerk aus erreichbar: Port 443 für HTTPS und Port 80, der nur noch auf HTTPS

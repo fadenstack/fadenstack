@@ -15,6 +15,7 @@ Wie Benutzer einen Text, ein Bild oder eine Datei prüfen, steht unter [Inhalte 
 | Jede vollständige Textantwort, jedes Modells | Einen signierten Beleg (siehe [Textantworten](#text-answers)) |
 | Textantworten Ihrer eigenen Modelle | Zusätzlich ein unsichtbares Text-Wasserzeichen, auf einer Runtime, die es hat |
 | Was die Agenten in Dokumente, E-Mails, Webformulare und Dateien schreiben | Eine Kennzeichnung dort und einen signierten Nachweis jeder Einfügung (siehe [Was die Agenten schreiben](#what-the-agents-write)) |
+| Antworten und Tabellen, die Benutzer aus dem Chat kopieren | Ein Kennzeichen in der formatierten Kopie (siehe [Was Benutzer aus dem Chat kopieren](#what-people-copy-from-the-chat)) |
 
 !!! tip "Bitten Sie darum, die Kennzeichnung zu erhalten"
     Die Kennzeichnung nützt nur, solange sie erhalten bleibt. Sagen Sie den Benutzern, dass sie sie nicht
@@ -79,7 +80,9 @@ Jedes Bild, das ein Bildmodell über Fadenstack zurückgibt, wird gekennzeichnet
 **Der Beleg.** Jede vollständige Antwort bekommt einen signierten Beleg: einen Nachweis, dass ein Modell dieser
 Installation einen Text mit diesem Hash erzeugt hat. Der Kennzeichnungsdienst speichert den Text nie, nur einen mit einem
 Schlüssel gebildeten Hash davon. Eine spätere Prüfung findet den Beleg eines Textes auch dann, wenn Zeilenumbrüche und Abstände geändert
-wurden.
+wurden. Direkt nach einer Antwort findet eine Prüfung den Beleg unter Umständen noch nicht. Wiederholen Sie eine
+Prüfung ohne Ergebnis nach einigen Minuten: In unserem Test wurde jeder Beleg ein bis zwölf Minuten nach seiner
+Antwort gefunden.
 
 **Der Fingerabdruck.** Eine Antwort ab 25 Wörtern hinterlässt mit ihrem Beleg auch einen Fingerabdruck: mit einem
 Schlüssel gebildete Hashes einiger ihrer Fünf-Wort-Formulierungen, nie den Text. Er findet eine bearbeitete Kopie
@@ -111,6 +114,19 @@ Diese Antworten tragen kein Text-Wasserzeichen, und ihr Beleg hält fest, was da
   [Modelle, die ihre Antworten nicht kennzeichnen können](#models-that-cannot-mark-their-answers));
 - Antworten einer Bereitstellung, für die ein Superuser das Wasserzeichen ausgeschaltet hat.
 
+Während ein laufendes Modell umgestellt wird, kann der Beleg den falschen Fall nennen
+(siehe [Die Runtime entscheidet](#the-runtime-decides)).
+
+**Eine niedrige Temperatur schwächt das Wasserzeichen.** Bei niedriger Temperatur nimmt das Modell fast immer das
+wahrscheinlichste Wort, und für ein Muster bleibt wenig Raum. Wir haben ein Modell (Qwen3-14B) mit je fünf Antworten
+von etwa 500 bis 2.200 Tokens pro Einstellung getestet. Bei der eigenen Voreinstellung des Modells, 0,6, fand sich
+das Wasserzeichen in allen fünf. Bei 0,15 und bei 0,01 fand es sich in keiner. Die Werte dazwischen haben wir nicht
+getestet, und andere Modelle können sich anders verhalten. Eine niedrige Temperatur kann aus der Anfrage kommen, aus
+den Einstellungen der Route oder aus den Voreinstellungen des Modells. Mistral-Small-3.2-24B-Instruct-2506 hat zum
+Beispiel die Voreinstellung 0,15 (Stand: Dezember 2026). Im Beleg steht trotzdem `applied: model`, denn die Runtime
+hat das Wasserzeichen angewendet. Ob es sich finden lässt, sagt der Beleg nicht. **Inhalte prüfen** hat alle diese
+Antworten über ihren Beleg gefunden.
+
 !!! note "Dieselbe Frage, eine neue Antwort"
     Mit dem Text-Wasserzeichen ist die Wortwahl des Modells an den Schlüssel gebunden, sodass genau dieselbe
     Anfrage genau dieselbe Antwort bekäme. Fadenstack variiert deshalb jede Anfrage an ein Modell mit
@@ -135,6 +151,10 @@ doch dort ist es nicht gemessen. Die GB10-Runtime mit vLLM 0.29 und die x86_64-R
 - Ein Superuser kann das Wasserzeichen für eine einzelne Bereitstellung mit der Engine-Einstellung
   `watermark_config: false` ausschalten (siehe [Engine-Einstellungen](deployments.md#engine-settings)). Die Belege
   ihrer Antworten vermerken dann, dass sie keines tragen.
+- **Stoppen Sie ein Modell, bevor Sie seine Einstellung für das Wasserzeichen oder die Runtime seines Clusters
+  ändern**, und starten Sie es danach wieder. Läuft es weiter, kann ein Beleg die falsche Einstellung nennen, bis die
+  Änderung abgeschlossen ist. Er kann dann ein Wasserzeichen nennen, das die Antwort nicht trägt. Eine Prüfung kann
+  eine solche Antwort trotzdem über ihren Beleg oder ihren Fingerabdruck finden.
 
 ## Modelle, die ihre Antworten nicht kennzeichnen können {#models-that-cannot-mark-their-answers}
 
@@ -155,7 +175,7 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
   Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet, und keine Antwort
   sagt, ob sie gekennzeichnet ist.
 - **Antworten ohne Kennzeichnung erlauben**, mit einer Begründung. Seine Antworten gehen dann mit einem Hinweis
-  hinaus: Der Chat zeigt ihn unter der Antwort, die API sendet den Header
+  hinaus: Der Chat zeigt ihn, während die Antwort ankommt, behält ihn aber nicht im Verlauf. Die API sendet den Header
   `x-faden-unmarked: allowed-by-administrator` (und das Ereignis `faden.unmarked`). Im Browser-Agenten und in
   den Office-Add-ins sehen Menschen den Hinweis nur, wenn sie in den Einstellungen des Bereichs **Hinweis, wenn
   eine Antwort kein KI-Kennzeichen trägt** einschalten (siehe
@@ -186,6 +206,19 @@ Diese Kennzeichen sind ein zweites Signal neben dem Wasserzeichen im Text: Ein
 E-Mail-Programm oder ein Webformular kann ein HTML-Attribut beim Einfügen oder Speichern verwerfen, und wer den
 reinen Text kopiert, lässt es zurück.
 
+## Was Benutzer aus dem Chat kopieren {#what-people-copy-from-the-chat}
+
+**Kopieren** unter einer Antwort und **Tabelle kopieren** legen zwei Fassungen in die Zwischenablage, eine
+formatierte und einen reinen Text. Die formatierte ist in ihrem HTML gekennzeichnet: Das Attribut
+`data-ai-generated` enthält die ID des Belegs der Antwort, und ein `title` sagt in der Sprache des Benutzers
+**KI-generiert**. Die ID nennt weder den Benutzer noch den Chat. Auch eine Antwort ohne Beleg wird gekennzeichnet,
+dann ohne ID.
+
+Der reine Text trägt dieses Kennzeichen nicht, ebenso wenig ein Codeblock, der mit **Code kopieren** kopiert wurde.
+Auch Text, den jemand von Hand markiert und kopiert, trägt es nicht. Schreibt das Modell das Text-Wasserzeichen,
+tragen es auch die kopierten Wörter (siehe [Textantworten](#text-answers)). Wie bei den Agenten kann ein Editor das
+Attribut beim Einfügen oder Speichern verwerfen.
+
 ## Wer Inhalte prüfen kann {#who-can-check-content}
 
 Alle angemeldeten Benutzer können Inhalte prüfen, über das Avatar-Menü im Chat (**Inhalte prüfen**); Sie finden die Prüfung
@@ -195,15 +228,16 @@ ebenfalls prüfen sollen.
 
 ## Die öffentliche Prüfseite {#the-public-check-page}
 
-Auch Personen ohne Konto können Bilder und Dateien prüfen, auf der öffentlichen Prüfseite unter `/check` Ihrer
-Installation (z. B. `https://ai.example.internal/check`). Sie ist von Anfang an eingeschaltet: Bilder und Dateien
-können an die Öffentlichkeit gelangen, und für sie verlangt der Verhaltenskodex zum AI Act eine Prüfung, die
-jeder nutzen kann. Personen von außen erreichen sie nur, wo sie Ihre Installation erreichen.
+Auf der öffentlichen Prüfseite unter `/check` Ihrer Installation (z. B. `https://ai.example.internal/check`)
+können auch Personen ohne Konto Bilder und Dateien prüfen. Die Seite ist ausgeschaltet, bis ein Administrator sie
+einschaltet. Schalten Sie sie ein, wenn hier erstellte Bilder oder Dateien Personen außerhalb Ihrer Organisation
+erreichen. Für solche Bilder und Dateien sieht der Verhaltenskodex zur KI-Verordnung eine Prüfung vor, die jeder
+nutzen kann. Personen von außen erreichen die Seite nur, wo sie Ihre Installation erreichen.
 
 1. Öffnen Sie **Einstellungen → Module** und auf der Karte **Herkunftsnachweis** die **Moduleinstellungen**.
-2. Geben Sie den **Kontakt für Textprüfungen** ein, z. B. `alex@example.com`, und wählen Sie **Speichern**.
-3. Um die Seite vom Netz zu nehmen, schalten Sie unter **Öffentliche Prüfseite** die Option **Öffentliche
-   Prüfseite anbieten** aus.
+2. Schalten Sie unter **Öffentliche Prüfseite** die Option **Öffentliche Prüfseite anbieten** ein.
+3. Geben Sie den **Kontakt für Textprüfungen** ein, z. B. `alex@example.com`, und wählen Sie **Speichern**.
+4. Um die Seite wieder vom Netz zu nehmen, schalten Sie **Öffentliche Prüfseite anbieten** aus.
 
 Die Seite prüft Bilder und Dateien bis 20 MB, 10 Prüfungen pro Minute und Adresse, und speichert nichts. Texte
 lehnt sie ab und nennt stattdessen Ihren Kontakt: Texte werden nur für Personen mit einem Konto geprüft (der
@@ -230,7 +264,7 @@ fragt nach einer Bestätigung und hält fest, wer es wann ausgeschaltet hat; `fa
 ??? info "Was ausbleibt, solange es aus ist"
     Bilder gehen ungekennzeichnet hinaus, Antworten bekommen keinen Beleg, Modelle, die ab dann starten, starten
     ohne das Text-Wasserzeichen, und **Inhalte prüfen** verschwindet aus Chat und Konsole. Was vorher festgehalten
-    wurde, bleibt erhalten.
+    wurde, bleibt erhalten. Eine formatierte Kopie aus dem Chat sagt weiterhin, dass eine KI sie erzeugt hat.
 
 ## Nachweise {#records}
 

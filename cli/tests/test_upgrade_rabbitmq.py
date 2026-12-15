@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from env_keys import DATA_KEY_LINES
 
 from faden_cli.commands import upgrade as upgrade_module
 from faden_cli.core import bootstrap, clickhouse, compose
@@ -34,7 +35,7 @@ def test_the_upgrade_writes_rabbitmqs_users_from_env(tmp_path: Path, monkeypatch
     (shared / "docker-compose.yaml").write_text("services: {}\n", encoding="utf-8")
     (shared / ".env").write_text(
         "RABBITMQ_ADMIN_USER=admin\nRABBITMQ_ADMIN_PASS=adminpw\n"
-        "RABBITMQ_BACKEND_PASS=backendpw\nRABBITMQ_API_PASS=apipw\n",
+        "RABBITMQ_BACKEND_PASS=backendpw\nRABBITMQ_API_PASS=apipw\n" + DATA_KEY_LINES,
         encoding="utf-8",
     )
     stale = {"users": [{"name": "faden-gateway", "password_hash": "c3RhbGU=", "tags": ""}]}

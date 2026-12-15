@@ -134,8 +134,9 @@ the service refuses unsupported coverage instead of silently ignoring that categ
     (under **Settings → Modules → PII / Privacy → Module settings**, beside **If detection fails**): the person is
     then told why, and nothing is sent. To keep pictures from just one model at an outside provider, switch off
     **Send the chat's pictures to this model** on its provider (see [Remote providers](providers.md)): the web chat
-    then leaves them out and says so. Audio and other content that is not text still follows **If detection
-    fails**.
+    then leaves them out and says so. Sound and video are not taken in any request (see
+    [What a request may carry](models.md#what-a-request-may-carry)). Other content that is not text still follows
+    **If detection fails**.
 
 ??? info "More about the fields (the same in both places)"
     The fields are the same in both places:
@@ -228,6 +229,7 @@ marks a tool that reaches outside the organisation: below **Auto** a call to it 
 can allow it for that chat only, not always, since what it is given leaves the organisation. **Auto** runs it as its
 class says. A tool nobody classifies is unclassified. An agent's own
 tools take their class from its **Host tools**; an agent whose version lists none has every tool unclassified.
+A change to a class can take up to 30 seconds to apply.
 
 People pick a tool mode per chat, and the class decides what runs:
 
@@ -267,6 +269,11 @@ choose **At most** and select **Set limit**. Change a limit in its row, or remov
 to one chat (everyone's, the person's teams', the agent's, the person's own): the narrowest wins. People see
 that their chat is capped, and an agent's applications get its limit too. Changes apply at once and
 are recorded in the audit log.
+
+When the server cannot read a person's teams, their chats go no higher than **Ask** until it can. This happens with
+or without Enterprise, and people see the limit in their chat. A narrower limit for everyone, the agent or the
+person still applies. A narrower limit for a team does not apply in that time. No [grant](#running-grants) can be
+made or extended then. Bypass cannot be switched on, a running Bypass covers no calls, and a paused one stays paused.
 
 Without a valid Enterprise licence the limits cannot be applied, so tools in every chat are read-only until the
 licence is back; a notice for administrators says so. **Lift** on that notice gives every chat the mode each

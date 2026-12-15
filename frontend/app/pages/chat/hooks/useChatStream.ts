@@ -122,13 +122,33 @@ export interface PendingApproval {
 
 /** A file of the chat the gateway did not send to the model (``faden.attachment_left_out``). */
 export interface LeftOutFile {
-  /** Why: ``no_vision``, a picture for a model that does not take pictures. */
+  /** Why: a key of ``LEFT_OUT_TEXTS``, or one the page does not know yet. */
   reason: string;
   file: string;
   model: string;
   /** The gateway's own words, for a reason the page does not know. */
   message: string;
 }
+
+/** What the chat says for each reason the gateway gives (``faden_events.py``): the text's key, and its English. */
+const LEFT_OUT_TEXTS: Record<string, { key: string; text: string }> = {
+  no_vision: {
+    key: "picture_not_sent",
+    text: "{{file}} was not sent: {{model}} does not take pictures. Choose a model that does.",
+  },
+  unreadable: {
+    key: "picture_unreadable",
+    text: "{{file}} was not sent: its text could not be read.",
+  },
+  picture_limit: {
+    key: "picture_over_limit",
+    text: "{{file}} was not sent: the pictures together are over the limit for one request. The chat's newest pictures go first.",
+  },
+  picture_unreadable: {
+    key: "picture_file_unreadable",
+    text: "{{file}} was not sent: the picture could not be read. Save it as PNG or JPEG and attach it again.",
+  },
+};
 
 /** What a gateway event means for the page; ``null`` for the ones it does not show. */
 export function readFadenEvent(event: FadenEvent):
@@ -137,6 +157,7 @@ export function readFadenEvent(event: FadenEvent):
   | { kind: "left_out"; leftOut: LeftOutFile }
   | { kind: "pictures_unchecked"; count: number }
   | { kind: "unmarked" }
+  | { kind: "receipt"; id: string }
   | { kind: "context"; context: ContextUse }
   | null {
   const value = (event.value ?? {}) as Record<string, unknown>;
@@ -181,6 +202,11 @@ export function readFadenEvent(event: FadenEvent):
   }
   // The model answers without a mark that shows the answer as AI-generated: an administrator allowed it.
   if (event.name === "faden.unmarked") return { kind: "unmarked" };
+  // The answer's signed receipt, after its last token; an unsigned answer has none.
+  if (event.name === "faden.provenance") {
+    const id = (value.receipt as { id?: unknown } | null | undefined)?.id;
+    return typeof id === "string" && id ? { kind: "receipt", id } : null;
+  }
   if (event.name === "faden.tool_denied") {
     const name = text("toolCallName");
     return { kind: "denied", notice: name ? `${name}: ${text("message")}` : text("message") };
@@ -210,7 +236,7 @@ export interface UseChatStreamReturn {
   pendingApproval: PendingApproval | null;
   /** Approve or decline it; the answer goes on. */
   answerApproval: (approved: boolean) => Promise<void>;
-  /** Tools refused during the answer that streams (by the tool mode or a rule). */
+  /** What to say while the answer streams: a tool was refused (tool mode, a rule), the answer carries no AI mark. */
   toolNotices: string[];
   /** Files of the chat not sent with the answer that streams (a picture the model cannot see). */
   streamingNotes: string[];
@@ -281,21 +307,12 @@ export function useChatStream({
   const [streamingNotes, setStreamingNotes] = useState<string[]>([]);
   const [replyNotes, setReplyNotes] = useState<Record<string, string[]>>({});
   const noteOf = useCallback(
-    (left: LeftOutFile) =>
-      left.reason === "no_vision" && left.file
-        ? t("picture_not_sent", {
-            ns: "chat",
-            defaultValue: "{{file}} was not sent: {{model}} does not take pictures. Choose a model that does.",
-            file: left.file,
-            model: left.model,
-          })
-        : left.reason === "unreadable" && left.file
-          ? t("picture_unreadable", {
-              ns: "chat",
-              defaultValue: "{{file}} was not sent: its text could not be read.",
-              file: left.file,
-            })
-          : left.message,
+    (left: LeftOutFile) => {
+      const known = left.file ? LEFT_OUT_TEXTS[left.reason] : undefined;
+      return known
+        ? t(known.key, { ns: "chat", defaultValue: known.text, file: left.file, model: left.model })
+        : left.message;
+    },
     [t],
   );
   /** Chats that showed the note on unchecked pictures: a project's picture goes with every turn. */
@@ -327,7 +344,10 @@ export function useChatStream({
   const onFaden = useCallback((event: FadenEvent) => {
     const read = readFadenEvent(event);
     if (read?.kind === "approval") setPendingApproval(read.approval);
-    if (read?.kind === "denied") setToolNotices((prev) => [...prev, read.notice]);
+    if (read?.kind === "denied") {
+      const notRun = t("tool_refused", { ns: "chat", defaultValue: "Not run" });
+      setToolNotices((prev) => [...prev, `${notRun}: ${read.notice}`]);
+    }
     if (read?.kind === "unmarked") setToolNotices((prev) => [...prev, t("chat.unmarked_notice")]);
   }, [t]);
   const answerApproval = useCallback(
@@ -437,6 +457,7 @@ export function useChatStream({
       let traceId: string | null = null;
       let turnId: string | null = turn;
       let finish: string | null = null;
+      let receiptId: string | null = null;
       const localId = `tmp-${Date.now()}-a`;
       // Files of the chat the gateway did not send with this reply: shown on it.
       const notes: string[] = [...carryNotes];
@@ -472,6 +493,7 @@ export function useChatStream({
         reasoning_ms: thoughtMs,
         created_at: new Date().toISOString(),
         status,
+        receipt_id: receiptId,
       });
 
       setToolNotices([]);
@@ -505,6 +527,7 @@ export function useChatStream({
                 }
               }
             }
+            if (read?.kind === "receipt") receiptId = read.id;
             onFaden(delta.faden);
             continue;
           }
@@ -618,10 +641,11 @@ export function useChatStream({
       }
 
       if (resumed) {
-        // Read again from the gateway: shown as it stored it.
+        // Read again from the gateway: shown as it stored it (its receipt's id may be kept a moment later).
         settle();
         try {
-          setMessages(await chatApi.listMessages(sid));
+          const stored = await chatApi.listMessages(sid);
+          setMessages(stored.map((m) => (m.id === turnId && !m.receipt_id ? { ...m, receipt_id: receiptId } : m)));
         } catch {
           setMessages((prev) => [...prev, reply("complete")]);
         }

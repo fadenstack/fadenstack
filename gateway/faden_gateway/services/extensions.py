@@ -35,8 +35,8 @@ it.
   that raises is logged and does not refuse: an extension that wants to fail
   closed returns a ``Refusal`` itself.
 - ``usage_listeners``: told each request's usage (``UsageRecord``), in the
-  background after its request-log row is written (EE: budget counters). One
-  that raises is logged.
+  background after its request-log row is written, or could not be (EE:
+  budget counters). One that raises is logged.
 - ``grant_limits``: limits of their own on the grants a person makes
   (``services/gateway/grants.py``), each ``async (GrantContext) -> limit |
   None`` with ``longest_minutes`` and ``evidence_level``: the shortest longest

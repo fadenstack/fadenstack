@@ -7,13 +7,14 @@ made after the backup. pg_restore's error was shown as a warning cut to 200 char
 
 Now every database is restored beside the live one (``<db>__restore``), swapped in by name in one transaction,
 and the old one dropped once the services are healthy; a pg_restore error, an unhealthy start or too little room
-each leave the install as it was. These tests run Postgres in a container of their own (the install's image,
-``pgvector/pgvector:pg17``) and talk to it as the restore does, through ``docker exec``; nothing else is reached.
+each leave the install as it was. These tests run Postgres in a container of their own (the install's image) and
+talk to it as the restore does, through ``docker exec``; nothing else is reached.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import shutil
 import subprocess
@@ -30,7 +31,9 @@ from click.testing import CliRunner
 from faden_cli.commands import restore
 from faden_cli.core import backend_tool, backup, env_gen, maintenance, provenance_keys, restore_swap
 
-IMAGE = "pgvector/pgvector:pg17"
+COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+#: The database image of an install, as the compose file names it.
+IMAGE = re.search(r"image: (pgvector/\S+)", COMPOSE.read_text("utf-8"))[1]
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 
 
@@ -427,7 +430,9 @@ def _full_backup(db: SimpleNamespace, tmp_path: Path) -> Path:
     _gateway_060(db)
     folder = tmp_path / "backup"
     _backup(db, folder, ["faden_backend", "faden_gateway"])
-    (folder / ".env.bak").write_text("VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n", encoding="utf-8")
+    # With the keys that seal stored data, as every release writes them.
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (env_gen.CHAT_KEY, *env_gen.PUBLISHED_DATA_KEYS))
+    (folder / ".env.bak").write_text(f"VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n{keys}", encoding="utf-8")
     (folder / "tls-material" / "tls").mkdir(parents=True)
     (folder / "tls-material" / "tls" / "edge.crt").write_text("backup certificate", encoding="utf-8")
     (folder / "faden_audit.tar.gz").write_text("backup trail", encoding="utf-8")
@@ -528,3 +533,155 @@ def test_the_command_refuses_without_room_and_stops_nothing(
     assert "Not enough room" in _text(result) and "Nothing was changed" in _text(result)
     assert [what for what, _, _ in install.calls] == ["up"]
     assert _databases(db) == ["faden_backend", "faden_gateway"]
+
+
+# ── The release marker: after a restore, the install names the release its .env runs ──
+
+_UNPACKED = {"version": "0.7.0rc1", "unpacked_at": "2026-12-13T13:11:18+00:00"}
+
+
+def _mark(root: Path, marker: dict[str, str]) -> bytes:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    (root / bundle.MARKER).write_text(json.dumps(marker) + "\n", encoding="utf-8")
+    return (root / bundle.MARKER).read_bytes()
+
+
+def _set_release(folder: Path, release: str) -> None:
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    manifest["release"] = release
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+@pytest.fixture
+def pipx(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CLI as installed with pipx (from a checkout it would be "source")."""
+    from faden_cli.core import update_check  # noqa: PLC0415
+
+    monkeypatch.setattr(update_check, "installer", lambda: "pipx")
+
+
+def test_going_back_names_the_backups_release_and_what_is_still_to_do(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None
+) -> None:
+    """The newer faden restores the earlier release's backup: the marker names that earlier release.
+
+    Before, it named the release the upgrade unpacked, and the earlier release's faden refused the install.
+    """
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    _mark(install.root, _UNPACKED)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert bundle.installed_release(install.root) == "0.6.0"
+    marker = json.loads((install.root / bundle.MARKER).read_text(encoding="utf-8"))
+    assert set(marker) == {"version", "restored_at"}
+    assert not list(install.root.glob(bundle.MARKER + ".*")), "no partial file left"
+    assert ".env: restored (release 0.6.0)" in _text(result)
+    assert ("Still to do: install the faden of 0.6.0 (`pipx install --force fadenstack==0.6.0`), then run "
+            "`faden deploy`, which brings back that release's deployment files.") in _text(result)
+
+
+def test_a_backup_without_a_release_takes_it_from_the_restored_env(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None
+) -> None:
+    """Backups from before the manifest named the release: the restored .env's VERSION names it."""
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _set_release(folder, "")
+    _mark(install.root, _UNPACKED)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert bundle.installed_release(install.root) == "0.6.0"
+    assert "Still to do: install the faden of 0.6.0" in _text(result)
+
+
+def test_a_backup_of_this_release_leaves_the_marker_and_nothing_is_to_do(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None
+) -> None:
+    from faden_cli import __version__  # noqa: PLC0415
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _set_release(folder, __version__)
+    before = _mark(install.root, {**_UNPACKED, "version": __version__})
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert (install.root / bundle.MARKER).read_bytes() == before
+    assert f".env: restored (release {__version__})" in _text(result)
+    assert "Still to do" not in _text(result)
+
+
+@pytest.mark.parametrize("option", ["--db-only", "--skip-env"])
+def test_a_restore_that_keeps_this_env_keeps_the_marker(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None, option: str
+) -> None:
+    """The .env still names the release the marker names: the marker stays."""
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    before = _mark(install.root, _UNPACKED)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), option, "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert (install.root / bundle.MARKER).read_bytes() == before
+    assert "(release" not in _text(result) and "Still to do" not in _text(result)
+
+
+def test_a_restore_that_went_back_keeps_the_marker(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None
+) -> None:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    before = _mark(install.root, _UNPACKED)
+    install.healthy = False
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 1, result.output
+    assert "Everything the restore changed went back" in _text(result)
+    assert (install.root / bundle.MARKER).read_bytes() == before
+    assert "Still to do" not in _text(result)
+
+
+def test_a_source_checkout_gets_no_marker(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path
+) -> None:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert not (install.root / bundle.MARKER).exists()
+    assert "(release" not in _text(result) and "Still to do" not in _text(result)
+
+
+def test_a_release_that_is_no_version_leaves_the_marker(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, pipx: None
+) -> None:
+    from faden_cli.core import bundle  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _set_release(folder, "latest")
+    before = _mark(install.root, _UNPACKED)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert (install.root / bundle.MARKER).read_bytes() == before
+    assert "Still to do" not in _text(result)

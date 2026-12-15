@@ -67,6 +67,7 @@ from faden_gateway.services.gateway.mcp_tool_cache import MCP_TOOL_PREFIX
 from faden_gateway.services.gateway.pii_policy import VALID_EGRESS_MODES, mode_switch_allowed
 from faden_gateway.services.gateway.service import GatewayService
 from faden_gateway.services.gateway.skills_client import SkillsUnavailableError
+from faden_gateway.services.gateway.usage_group import policy_groups
 from faden_gateway.web.api.v1.views import (
     get_gateway_service,
     serve_chat_completions,
@@ -102,14 +103,23 @@ async def tool_mode_ceiling(
 
     With *strict*, a ceiling that cannot be read raises ``tool_classes.CeilingUnavailableError`` instead of
     counting as Read only.
+
+    Groups that cannot be read are not "in no group" (0.15c): the ceilings are told, and the answer is at
+    most Ask, so Bypass is not offered. With *strict* (a Bypass resuming) it raises instead: nothing resumes
+    on a guess (ASVS 5.0 V16.5.3).
     """
     groups: tuple[str, ...] = ()
-    resolver = getattr(request.app.state, "group_membership_resolver", None)
-    if registry.tool_mode_ceilings and resolver is not None:
-        groups = tuple(await resolver.resolve(auth.user_id) or ())
-    return await tool_classes.ceiling(registry.tool_mode_ceilings, tool_classes.CeilingContext(
+    unavailable = False
+    if registry.tool_mode_ceilings:
+        resolver = getattr(request.app.state, "group_membership_resolver", None)
+        groups, unavailable = await policy_groups(resolver, auth.user_id)
+    if unavailable and strict:
+        raise tool_classes.CeilingUnavailableError("the person's groups could not be read")
+    found = await tool_classes.ceiling(registry.tool_mode_ceilings, tool_classes.CeilingContext(
         tenant_id=auth.tenant_id, user_id=auth.user_id, agent_id=profile.id, groups=groups,
+        groups_unavailable=unavailable,
     ), strict=strict)
+    return tool_classes.narrowest(found, tool_classes.ToolMode.ASK) if unavailable else found
 
 
 async def grant_limits(
@@ -117,14 +127,16 @@ async def grant_limits(
 ) -> grants.Limits:
     """What the registered grant limits say for this person, agent and *kind* (``None``: the profile's, any).
 
-    Raises ``grants.LimitsUnavailableError`` when one fails: no grant is made then.
+    Raises ``grants.LimitsUnavailableError`` when one fails: no grant is made then. So do groups that
+    cannot be read (0.15c): a limit kept for a group must not be skipped on a failed read (ASVS 5.0 V16.5.3).
     """
     if not registry.grant_limits:
         return grants.Limits()
-    groups: tuple[str, ...] = ()
     resolver = getattr(request.app.state, "group_membership_resolver", None)
-    if resolver is not None:
-        groups = tuple(await resolver.resolve(auth.user_id) or ())
+    groups, unavailable = await policy_groups(resolver, auth.user_id)
+    if unavailable:
+        msg = "the person's groups could not be read"
+        raise grants.LimitsUnavailableError(msg)
     return await grants.extension_limits(registry.grant_limits, GrantContext(
         tenant_id=auth.tenant_id, user_id=auth.user_id, agent_id=profile.id, groups=groups, kind=kind,
     ))
@@ -267,6 +279,8 @@ async def _agent_request(
             error_type="permission_error",
             code="agent_mismatch",
         )
+    # Groups here only grant (``grant_groups``); the access rules take no groups and can only deny. A failed
+    # read is no group, so fewer grants: it fails closed, and no rule is skipped (0.15c).
     groups_resolver = getattr(request.app.state, "group_membership_resolver", None)
     groups = (await groups_resolver.resolve(auth.user_id) or ()) if groups_resolver is not None else ()
     decision = await decide(

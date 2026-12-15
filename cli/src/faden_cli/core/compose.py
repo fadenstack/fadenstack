@@ -162,7 +162,7 @@ class ComposeContext:
 # puts them in the local store so subsequent builds hit cache.
 _BASE_IMAGES = [
     "python:3.13-slim-bookworm",
-    "ghcr.io/astral-sh/uv:0.9.12",
+    "ghcr.io/astral-sh/uv:0.13.13",
 ]
 
 

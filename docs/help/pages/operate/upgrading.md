@@ -140,8 +140,11 @@ Or switch the check off: **Updates** still shows what each part of the install r
        stops if nothing could be backed up;
     3. replaces the deployment files with the new release's, and adds to `.env` only the settings the release
        introduces: every value you set is kept, except the sizing of the services, which is worked out again for
-       the host as `faden tune` does. A key that seals stored data and is missing gets the value the install ran
-       on, never a new one, and the upgrade says so (see [Secrets in .env](installing.md#secrets-in-env));
+       the host as `faden tune` does. When a key that seals stored data is missing, the upgrade stops before
+       step 1 and changes nothing (see [When it does not work](#when-it-does-not-work)). There are two exceptions.
+       With `FADEN_ALLOW_PUBLISHED_KEYS=true`, it writes the published value, except for the chat key. With MCP
+       switched off, a missing `FADEN_MCP_ENCRYPTION_KEY` gets a new random value. If you used MCP before, put the
+       old value back first;
     4. pulls the new release's images;
     5. behind the maintenance page, first copies the chat attachments that an install from before release 0.4.4 holds
        inside the gateway container into their volume, and compares every file by its SHA-256 hash. If a file
@@ -217,6 +220,26 @@ curl --cacert ~/fadenstack/tls/ca.crt https://ai.example.internal/api/health   #
 ```
 
 Then sign in to the console. The machines and clusters are as they were.
+
+### Servers installed since 8 December 2026
+
+This step is only for a server that was first installed on or after 8 December 2026, with release 0.7.2 or older. Its
+database was created with a newer build of the database image than the one that release 0.7.3 uses. Your data opens,
+but PostgreSQL writes `collation version mismatch` to its log at every connection, and it refuses to create further
+databases.
+
+Run this once after the upgrade, when few people work:
+
+```bash
+docker exec faden-postgres sh -c '
+for db in $(psql -U postgres -Atc "SELECT datname FROM pg_database WHERE datallowconn"); do
+  psql -q -U postgres -d "$db" -c "REINDEX DATABASE \"$db\"" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+done'
+```
+
+It rebuilds the indexes of every database and records the library version they are now sorted with. The same warning
+appears once more for each database while it runs. Saving to a table waits while its indexes are rebuilt. On any other
+server the command does no harm.
 
 ## Upgrade the PII module
 
@@ -313,8 +336,13 @@ and every model on the cluster loads again. Plan a window for it.
     whole server taken before the upgrade: a virtual machine snapshot or a disk image.
 
 Every upgrade leaves a backup in `~/fadenstack/backups/<time>/` and names it. To go back to the release before
-this one (0.7.1), restore that backup with that release's `faden`, in two steps. Everything done after the
-backup is lost: chats, usage, approvals given since.
+this one (0.7.2), restore that backup with the `faden` you have now. Then install that release's `faden` and run
+`faden deploy` with it: three steps in all. Everything done after the backup is lost: chats, usage, approvals
+given since.
+
+!!! warning "Earlier releases do not have the security fixes of 0.7.3"
+    Upgrade again as soon as you can. Keys and passwords that you replaced after the backup are the old ones
+    again. Replace them once more (see [Rotating the keys](rotating-keys.md)).
 
 !!! warning "Releases before 0.7.1 are withdrawn"
     Releases before 0.7.1 make pictures without the safeguards the EU AI Act (Article 5) requires from
@@ -323,27 +351,38 @@ backup is lost: chats, usage, approvals given since.
     of them can be restored only while that release's images are still on the server. The restore brings back the picture models
     as they ran: stop each one on its deployment page at once, and upgrade again as soon as you can.
 
-1. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
-   `.env` says which):
-
-    ```bash
-    pipx install --force fadenstack==0.7.1      # installed with pipx
-    uv tool install --force fadenstack==0.7.1   # installed with uv
-    faden --version
-    ```
-
-2. **Restore the upgrade's backup** with it:
+1. **Restore the upgrade's backup** with the `faden` you have now:
 
     ```bash
     faden restore ~/fadenstack/backups/<time>
     ```
 
-    It starts the earlier release: the backup's `.env` names it (`VERSION`), and its images must be on the server
-    or in the registry the `.env` names.
+    It starts the earlier release, which the backup's `.env` names (`VERSION`). Its images must be on the server
+    or in the registry the `.env` names. The restore also records that release as the one the install runs. The
+    earlier release's `faden` then accepts the install as its own. The summary at the end names the release
+    (**.env: restored (release 0.7.2)**) and what is still to do.
 
-| The earlier release's restore replaces | It keeps |
+2. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
+   `.env` says which). If the summary names another release, use that one in the command:
+
+    ```bash
+    pipx install --force fadenstack==0.7.2      # installed with pipx
+    uv tool install --force fadenstack==0.7.2   # installed with uv
+    faden --version
+    ```
+
+3. **Run `faden deploy` with it.** This brings back the earlier release's deployment files:
+
+    ```bash
+    faden deploy
+    ```
+
+    From then on the earlier `faden` looks after the install. To move forward again, install the newer `faden` and
+    run `faden upgrade`.
+
+| The restore replaces | It keeps |
 |---|---|
-| Each database the backup holds, made exactly the backup's: the tables this release added go | The deployment files as the upgrade wrote them; the earlier release starts with them |
+| Each database the backup holds, made exactly the backup's: the tables this release added go | The deployment files as the upgrade wrote them; the earlier release starts with them until `faden deploy` (step 3) writes its own |
 | `.env` and the certificate material | Databases and volumes the backup does not hold |
 | The volumes the backup holds (a backup with `--include-volumes`) | Models, runtime images, the machines |
 
@@ -358,7 +397,8 @@ A cluster created after the backup keeps running on its machines; take it over i
 | **`This CLI (<version>) is older than the install (<version>).`** | The tool is older than the release the install runs. Upgrade the tool first. |
 | **`<version> cannot upgrade straight to <version>: <version> has to come first.`** | A release in between cannot be skipped. Install the tool of the release named, run `faden upgrade`, then install the newer tool and run `faden upgrade` again. The message gives the commands. |
 | **Updates** says the release list could not be read | The server has no internet, or needs a proxy. See [A server without internet access](#a-server-without-internet-access). |
-| **`Backup failed — aborting upgrade.`** | Usually a full disk, or Postgres not running. Free space, check `faden status`, and run it again. Use `--no-backup` only if you have a current backup. |
+| **`Backup failed — aborting upgrade.`** | The lines above it name each database that could not be saved, with the reason. Usually it is a full disk, or Postgres not running. Free space, check `faden status`, and run it again. Use `--no-backup` only if you have a current backup. |
+| **`... has no value for FADEN_...`** or **`... for LANGFUSE_...`** | The `.env` lacks a key that seals stored data, or its line starts with `export`. Nothing was changed. With a new key the stored data would not open. Where the line starts with `export`, remove that word. Otherwise put the line back with the right value. Look first in `secrets/<KEY>` in the install folder: it holds the value the services last started with. If that file is empty or missing, take the line from the newest backup's `.env.bak`. A backup from before the last rotation holds an older key. The next command would copy it into `secrets/`, and the current key would be gone. For an encrypted backup, see [Reading .env from an encrypted backup](backups.md#env-from-an-encrypted-backup). The two `LANGFUSE_` keys have no file in `secrets/`, so take them from a backup. Then run the command again. For an install started by hand before release 0.4.2, see [Secrets in .env](installing.md#an-install-started-by-hand-before-release-042). |
 | **`Chat attachments could not be copied ...`** or **`... exist in the data volume with other content ...`** | An install from before release 0.4.4 keeps chat attachments inside the gateway container, and the upgrade must copy them into the volume before it replaces the container. It could not, or the volume already holds a file of the same name with other content. Nothing was replaced and no file was overwritten; the old services still run. Free disk space or fix the cause the message names (for a file that differs, move the one you do not want out of the volume), then run `faden upgrade` again. |
 | **`Backend did not become healthy within 120 s.`** | The services were restarted but the console API does not answer yet. Read `faden logs faden-backend`. The maintenance page is lifted anyway, so whatever runs can be reached. |
 | **`... this release names a build that is on no registry.`** | A runtime image for one kind of machine is not published. The upgrade is not affected and running clusters keep their images. A machine of that kind can still get the image from another machine of its cluster that holds it. |

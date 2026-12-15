@@ -31,6 +31,8 @@ import { Lexer } from "marked";
 import remend from "remend";
 import { useTranslation } from "react-i18next";
 
+import { CodeBlock, TableBlock } from "./copy";
+
 const REMARK_PLUGINS = [remarkGfm];
 const REHYPE_PLUGINS = [rehypeHighlight];
 const NO_REHYPE: [] = [];
@@ -107,7 +109,9 @@ function MarkdownImage({ node: _node, src, alt, ...rest }: ImageProps) {
   );
 }
 
-const COMPONENTS: Components = { img: MarkdownImage };
+/** A block still being written: no copy button, its code or table is not whole yet. */
+const WRITING: Components = { img: MarkdownImage };
+const COMPONENTS: Components = { ...WRITING, pre: CodeBlock, table: TableBlock };
 
 /** A reference definition (`[id]: url`) or footnote (`[^1]: ...`) links blocks to each other. */
 const CROSS_BLOCK = /^ {0,3}\[\^?[^\]\n]+\]:/m;
@@ -125,12 +129,12 @@ export function splitBlocks(text: string): string[] {
   }
 }
 
-const Block = memo(function Block({ text, highlight }: { text: string; highlight: boolean }) {
+const Block = memo(function Block({ text, highlight, writing }: { text: string; highlight: boolean; writing: boolean }) {
   return (
     <ReactMarkdown
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={highlight ? REHYPE_PLUGINS : NO_REHYPE}
-      components={COMPONENTS}
+      components={writing ? WRITING : COMPONENTS}
       urlTransform={urlTransform}
     >
       {text}
@@ -155,7 +159,7 @@ export default function Markdown({
       {blocks.map((block, index) => (
         // By position: a finished block keeps its index and its text, so it is not rendered again.
         // eslint-disable-next-line react/no-array-index-key
-        <Block key={index} text={block} highlight={highlight} />
+        <Block key={index} text={block} highlight={highlight} writing={streaming && index === blocks.length - 1} />
       ))}
     </>
   );

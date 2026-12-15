@@ -671,7 +671,6 @@ _FLAVORS: dict[str, dict[str, Any]] = {
                     "RAY_ROTATION_BACKUP_COUNT": "5",
                 },
                 start_args={
-                    "disable_usage_stats": True,
                     "metrics_export_port": 8089,
                 },
             ),
@@ -798,6 +797,25 @@ def started_runtimes(environment: Any) -> dict[str, str]:
 #: the mounts as they were sent to the agent. The container keeps them until
 #: the cluster restarts, whatever a newer release would send (``runtime_choice``).
 LAUNCH_KEY = "launch"
+
+
+#: What every Ray process of a cluster gets. Ray reports its usage to ``usage-stats.ray.io`` each hour unless this
+#: is 0 (``usage_lib.py`` in Ray). It goes into the runtime container and, through ``ray_start_env``, into
+#: ``ray start``.
+RAY_DEFAULT_ENV: dict[str, str] = {"RAY_USAGE_STATS_ENABLED": "0"}
+
+
+def ray_start_env(env: dict[str, str]) -> dict[str, str]:
+    """``env`` for ``ray start``, without Ray's usage reports unless ``env`` itself switches them on.
+
+    With the reports off, a head still sends one message each time it starts (``_report_disabled_usage_sync`` in
+    Ray 2.58): the time and the machine's address. So it also gets a report address that is none. Ray's HTTP client
+    refuses it before it looks up a name, and Ray goes on. Look at this again with a new Ray release.
+    """
+    merged = {**RAY_DEFAULT_ENV, **env}
+    if merged["RAY_USAGE_STATS_ENABLED"] == "0":
+        merged.setdefault("RAY_USAGE_STATS_REPORT_URL", "off")
+    return merged
 
 
 def launch_record(bundle_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1278,7 +1296,7 @@ class RuntimeBundleRegistry:
                 m.model_dump()
                 for m in RuntimeBundleRegistry.mounts_for_node(bundle, node)
             ],
-            "env": dict(env or {}),
+            "env": {**RAY_DEFAULT_ENV, **(env or {})},
         }
 
 

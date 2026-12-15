@@ -136,6 +136,20 @@ async def test_a_resumed_stream_brings_its_trace_id_and_no_buffer_is_empty() -> 
     assert (nothing.headers, await _read(nothing)) == ({}, b"")
 
 
+async def test_trying_again_asks_for_the_gateways_events_too() -> None:
+    """Without them nobody can be asked about a tool, and the gateway refuses it."""
+    seen: list[httpx.Request] = []
+
+    def gateway(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=SSE)
+
+    stream = await _client(httpx.MockTransport(gateway)).open_stream_retry("s1", "turn-1", {}, "jwt")
+
+    assert await _read(stream) == SSE
+    assert seen[0].headers["x-faden-events"] == "ag-ui"
+
+
 async def test_a_retried_reply_streams_with_its_new_turn_id(
     fastapi_app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

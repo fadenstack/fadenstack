@@ -311,6 +311,7 @@ export default function ChatWindow({
                 responseMs={
                   msg.role === "assistant" ? getResponseMs(msg.id) : null
                 }
+                receiptId={msg.receipt_id}
                 traceId={msg.trace_id}
                 canDebug={canDebug}
                 onDebugClick={setDebugTraceId}
@@ -322,6 +323,9 @@ export default function ChatWindow({
                 notes={msg.role === "assistant" ? getReplyNotes(msg.id) : undefined}
                 stopped={msg.status === "stopped"}
                 onRetry={msg.status === "stopped" ? onRetry : undefined}
+                onUseAgain={
+                  msg.role === "user" ? () => setDraft({ text: msg.content, nonce: Date.now() }) : undefined
+                }
                 pictures={msg.role === "user" ? picturesOf(msg.content_parts) : undefined}
               />
             );
@@ -367,12 +371,12 @@ export default function ChatWindow({
             />
           )}
 
-          {/* Tools refused while this answer streams (tool mode, a rule) */}
+          {/* While this answer streams: a tool was refused, or the answer carries no AI mark */}
           {isStreaming && toolNotices.length > 0 && (
             <Box sx={{ px: 1, mb: 1 }} data-testid="tool-notices">
               {toolNotices.map((notice, i) => (
                 <Typography key={i} variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                  {t("tool_refused", { ns: "chat", defaultValue: "Not run" })}: {notice}
+                  {notice}
                 </Typography>
               ))}
             </Box>

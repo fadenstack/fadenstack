@@ -75,7 +75,14 @@ MediaKey = tuple[str, str]
 
 
 def _is_media_part(part: dict[str, Any]) -> bool:
-    return part.get("type") in MEDIA_KEYS or any(key in part for key in MEDIA_KEYS)
+    return bool(part_kinds(part))
+
+
+def part_kinds(part: dict[str, Any]) -> set[str]:
+    """Every kind of media *part* names, by its ``type`` and by its keys; empty for a part without media."""
+    kinds = {_KINDS[key] for key in part if key in _KINDS}
+    named = _KINDS.get(str(part.get("type")))
+    return kinds | {named} if named is not None else kinds
 
 
 def part_kind(part: dict[str, Any]) -> str:
@@ -118,7 +125,7 @@ def _media_parts(messages: Any) -> Iterator[tuple[int, int, dict[str, Any]]]:
                 yield m, p, part
 
 
-def _sources(messages: Any) -> Iterator[tuple[str, str, str]]:
+def sources(messages: Any) -> Iterator[tuple[str, str, str]]:
     """``(where, url, kind)`` for each URL in the media parts of *messages*."""
     for m, p, part in _media_parts(messages):
         kind = part_kind(part)
@@ -130,14 +137,14 @@ def _sources(messages: Any) -> Iterator[tuple[str, str, str]]:
 
 def media_sources(messages: Any) -> Iterator[tuple[str, str]]:
     """``(where, url)`` for each URL in the media parts of *messages*; plain base64 data is not one."""
-    for where, url, _kind in _sources(messages):
+    for where, url, _kind in sources(messages):
         yield where, url
 
 
 def wanted(messages: Any) -> dict[MediaKey, str]:
     """The media URLs of *messages* that are not ``data:`` URLs, each with where it first is."""
     found: dict[MediaKey, str] = {}
-    for where, url, kind in _sources(messages):
+    for where, url, kind in sources(messages):
         if url[:5].lower() != "data:":
             found.setdefault((url, kind), where)
     return found

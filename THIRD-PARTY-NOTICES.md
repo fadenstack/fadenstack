@@ -84,14 +84,28 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
 ## What the images and binaries contain
 
 - **Every image** keeps the licence files of what it contains: Python packages (`*.dist-info`), npm packages
-  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes SPDX
-  SBOMs that list them. The source of the GNU GPL and LGPL operating-system packages is on
-  [snapshot.debian.org](https://snapshot.debian.org) for the versions the SBOMs name. We also provide it on
-  request, for three years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
+  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes SBOMs for most of its images. The GPU runtime images have none yet. Some Python
+  packages bring native libraries without a licence file of their own. For the runtime images, Help names them
+  (see below). The source of Debian packages under the GNU GPL or LGPL is on
+  [snapshot.debian.org](https://snapshot.debian.org). For the Ubuntu packages of the DGX Spark images, it is on
+  [Launchpad](https://launchpad.net/ubuntu). Both have the source for the versions installed in the images. We
+  also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
+  years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
 - **The console** bundles npm packages and the Inter and Sora fonts (SIL OFL 1.1) into minified files. Their
   licence texts are served by the console at `/third-party-licenses.md` (written by the build) and
   `/licenses/supplement.md` (what the build tools add).
 - **The console API and gateway images** contain lxml, which links GNU libiconv (LGPL-2.1).
+- **The PII images** (`ghcr.io/fadenstack/pii`) contain spaCy's language packages, unchanged, with their licence
+  files and the licences of the data they were trained on (`*.dist-info/LICENSE`, `LICENSES_SOURCES`). The standard
+  image has `en_core_web_lg` 3.8.0. The images with tags ending in `-cpu` and `-gpu` have `en_core_web_sm`,
+  `de_core_news_sm`, `fr_core_news_sm` and `es_core_news_sm` 3.8.0. The English and German packages are under the
+  MIT licence. The French one is under the LGPL-LR (Lesser General Public License for Linguistic Resources), and the
+  Spanish one is under the GNU GPL 3.0. The `-gpu` image also contains NVIDIA software under NVIDIA's terms: CUDA
+  libraries and developer tools, which PyTorch and Triton bring. So the `-cpu` and `-gpu` images are not Apache-2.0
+  as a whole. From 0.7.3 on, the French and the Spanish package files are attached to each release on GitHub. We also
+  provide them on request, as above. The detection models of the `-cpu` and `-gpu` images (GLiNER and GLiNER2,
+  Apache-2.0, built on DeBERTa V3 models under the MIT licence) are not in the images: `faden deploy` downloads
+  them from Hugging Face.
 - **The standalone `faden` and `faden-agent` binaries** bundle their Python dependencies, the Python they were
   built with, PyInstaller's bootloader and native libraries: OpenSSL, libffi, xz, zlib, bzip2, libmpdec, expat,
   libuuid and others, depending on the platform (the Windows binary also the Microsoft C runtime). Each release
@@ -102,6 +116,14 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
   (the CUDA EULA) and the CUTLASS DSL (its own EULA), so they are not Apache-2.0 as a whole. Whether NVIDIA's terms
   allow redistributing some of these is under review: see [Help, Third-party components](docs/help/pages/operate/third-party.md#nvidia-components)
   and [runtime-image/NOTICE](runtime-image/NOTICE).
+  The runtime images also contain libraries under the GNU GPL and LGPL. Python packages bring most of them along.
+  In the x86_64 images, PyAV's FFmpeg is linked with x264 and x265, which are under the GNU GPL 2.0 or later. The
+  DGX Spark images contain Ubuntu's FFmpeg packages with x264 and x265. All runtime images contain HAProxy, which
+  Ray brings along. This also applies to the runtime images of earlier releases. [Help, Third-party
+  components](docs/help/pages/operate/third-party.md#gpl-and-lgpl-parts) lists these libraries with their licences
+  and sources. The texts of the GNU licences are in each image under `/usr/share/common-licenses/`. The licence
+  texts of the libraries without a licence file in the images are in
+  [runtime-image/THIRD-PARTY-LIBRARIES.txt](runtime-image/THIRD-PARTY-LIBRARIES.txt).
 - **The Mac runtime image** for the vLLM 0.35 preview includes FFmpeg libraries, libsndfile, LAME, mpg123,
   libsoxr, soxr, libquadmath, pycountry and autocommand (LGPL), libgfortran and libgcc_s (GPL with the GCC Runtime
   Library Exception), and certifi, tqdm, parts of orjson and libzmq (MPL). Their licence files stay in their

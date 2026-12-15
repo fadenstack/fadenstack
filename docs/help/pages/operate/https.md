@@ -196,22 +196,24 @@ a network of its own.
 
 ## Hardening checklist
 
-1. Serve HTTPS (`faden tls generate` or `faden tls use`) before adding machines.
-2. Import `ca.crt` into the browsers the console is used from instead of accepting the warning.
-3. Once HTTPS stays and every browser the console is used from trusts its certificate, turn on HTTP Strict
+1. Keep the server in a private network, and let people outside in through a VPN
+   (see [Where to place the server](network.md#where-to-place-the-server)).
+2. Serve HTTPS (`faden tls generate` or `faden tls use`) before adding machines.
+3. Import `ca.crt` into the browsers the console is used from instead of accepting the warning.
+4. Once HTTPS stays and every browser the console is used from trusts its certificate, turn on HTTP Strict
    Transport Security: set `FADEN_HSTS_MAX_AGE=31536000` in `~/fadenstack/.env` and apply it with
    `faden up nginx`. It is 0 (off) by default: under HSTS a browser offers no way past a certificate warning, so with
    a self-signed certificate or your own authority every browser that does not trust it yet would be locked out, and
    HTTPS could not be switched off again.
-4. Leave Grafana and Langfuse on the server's loopback address (the default; do not set `GRAFANA_BIND` or
+5. Leave Grafana and Langfuse on the server's loopback address (the default; do not set `GRAFANA_BIND` or
    `LANGFUSE_BIND`). Grafana is in the console at `/grafana/`, for signed-in users allowed to see it. Reach Langfuse
    through an SSH tunnel: `ssh -L 3002:localhost:3002 ai.example.internal`.
-5. Keep the machines, and the network between them and the server, private. Switch **Traffic between machines**
+6. Keep the machines, and the network between them and the server, private. Switch **Traffic between machines**
    on for every cluster of more than one machine.
-6. Keep every machine's agent up to date (see [Upgrading](upgrading.md#update-the-machines-agents)).
-7. On each cluster's page, **Encrypt model traffic** where it says the traffic is not encrypted.
-8. Keep the nightly backup, and keep backups private: they hold the keys.
-9. Watch the dashboard's **Needs attention** list.
+7. Keep every machine's agent up to date (see [Upgrading](upgrading.md#update-the-machines-agents)).
+8. On each cluster's page, **Encrypt model traffic** where it says the traffic is not encrypted.
+9. Keep the nightly backup, and keep backups private: they hold the keys.
+10. Watch the dashboard's **Needs attention** list.
 
 ## Limits
 

@@ -12,7 +12,8 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncGenerator, Callable
-from typing import Any
+from dataclasses import replace
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -22,11 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from faden_backend.db.dao.rbac_dao import _DEFAULT_ROLES, RbacDAO
+from faden_backend.db.dao.system_settings_dao import SystemSettingsDAO
 from faden_backend.db.models.system_settings import SystemSettingValue
 from faden_backend.db.models.users import User, _signed_in_active_user
 from faden_backend.services.provenance import checks
 from faden_backend.services.provenance import client as provenance_client
-from faden_backend.services.system_settings.registry import registry_by_key
+from faden_backend.services.system_settings.crypto import SettingsCrypto
+from faden_backend.services.system_settings.registry import SETTINGS_REGISTRY, registry_by_key
+from faden_backend.services.system_settings.service import SystemSettingsService
 from faden_backend.settings import settings
 
 #: What a person submits; it must not reach any log.
@@ -456,13 +460,57 @@ async def test_nothing_submitted_is_logged(
 # ── The public page ────────────────────────────────────────────────────────────────
 
 
-def test_the_public_page_is_on_by_default() -> None:
+def test_the_public_page_is_off_until_an_administrator_switches_it_on() -> None:
     by_key = registry_by_key()
     enabled = by_key[checks.PUBLIC_CHECK_ENABLED_KEY]
-    assert enabled.type == "bool" and enabled.default is True
+    assert enabled.type == "bool" and enabled.default is False
     assert enabled.category == "modules" and enabled.group == "provenance"
     contact = by_key[checks.PUBLIC_CHECK_CONTACT_KEY]
     assert contact.type == "string" and contact.default == ""
+
+
+def _console(db: AsyncSession) -> SystemSettingsService:
+    """The service behind the console's Settings page (it reads values only here)."""
+    nothing = cast("Any", None)
+    return SystemSettingsService(
+        dao=SystemSettingsDAO(db), crypto=SettingsCrypto.from_settings(),
+        local_executor=nothing, agent_executor=nothing, agent_enabled=False,
+    )
+
+
+async def test_with_nothing_stored_the_page_is_closed_and_the_console_says_so(
+    visitor: Callable[[str], AsyncClient], dbsession: AsyncSession, engine: Engine,
+) -> None:
+    assert (await visitor("203.0.113.5").get(PUBLIC)).status_code == status.HTTP_404_NOT_FOUND
+    assert (await _console(dbsession).list_values())[checks.PUBLIC_CHECK_ENABLED_KEY]["value"] is False
+    assert engine.seen == []
+
+
+@pytest.mark.parametrize("stored", [True, False], ids=["switched-on", "switched-off"])
+async def test_a_stored_choice_is_kept_and_the_console_shows_it(
+    visitor: Callable[[str], AsyncClient], dbsession: AsyncSession, engine: Engine, stored: bool,
+) -> None:
+    dbsession.add(SystemSettingValue(key=checks.PUBLIC_CHECK_ENABLED_KEY, value_json={"value": stored}))
+    await dbsession.flush()
+
+    r = await visitor("203.0.113.5").get(PUBLIC)
+
+    assert r.status_code == (status.HTTP_200_OK if stored else status.HTTP_404_NOT_FOUND)
+    assert (await _console(dbsession).list_values())[checks.PUBLIC_CHECK_ENABLED_KEY]["value"] is stored
+
+
+async def test_only_a_stored_choice_opens_the_page(
+    visitor: Callable[[str], AsyncClient], engine: Engine,
+) -> None:
+    """A later default of "on" must not open the page on a server where no administrator chose it."""
+    index = next(i for i, d in enumerate(SETTINGS_REGISTRY) if d.key == checks.PUBLIC_CHECK_ENABLED_KEY)
+    original = SETTINGS_REGISTRY[index]
+    SETTINGS_REGISTRY[index] = replace(original, default=True)
+    try:
+        assert (await visitor("203.0.113.5").get(PUBLIC)).status_code == status.HTTP_404_NOT_FOUND
+        assert engine.seen == []
+    finally:
+        SETTINGS_REGISTRY[index] = original
 
 
 async def test_every_public_route_is_not_found_while_the_page_is_off(

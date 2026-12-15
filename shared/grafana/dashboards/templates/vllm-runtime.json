@@ -62,9 +62,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(last_over_time({__name__=~\"vllm:num_requests_running|ray_vllm_num_requests_running\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (last_over_time({__name__=~\"vllm:num_requests_running|ray_vllm_num_requests_running\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -124,9 +124,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(last_over_time({__name__=~\"vllm:num_requests_waiting|ray_vllm_num_requests_waiting\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (last_over_time({__name__=~\"vllm:num_requests_waiting|ray_vllm_num_requests_waiting\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -186,9 +186,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(100 * avg(last_over_time({__name__=~\"vllm:kv_cache_usage_perc|ray_vllm_kv_cache_usage_perc\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(100 * avg by (model_name) (last_over_time({__name__=~\"vllm:kv_cache_usage_perc|ray_vllm_kv_cache_usage_perc\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -256,9 +256,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:prefix_cache_hits_total|ray_vllm_prefix_cache_hits_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:prefix_cache_queries_total|ray_vllm_prefix_cache_queries_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:prefix_cache_hits_total|ray_vllm_prefix_cache_hits_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:prefix_cache_queries_total|ray_vllm_prefix_cache_queries_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -318,9 +318,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_draft_tokens_total|ray_vllm_spec_decode_num_draft_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_draft_tokens_total|ray_vllm_spec_decode_num_draft_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -381,9 +381,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[1m]))",
+          "expr": "sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[1m]))",
           "refId": "A",
-          "legendFormat": "",
+          "legendFormat": "{{model_name}}",
           "instant": false,
           "range": true
         }
@@ -426,6 +426,73 @@
       "id": 6
     },
     {
+      "type": "stat",
+      "title": "Replicas",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (deployment) (ray_serve_deployment_replica_healthy{runtime_name=\"__RUNTIME_NAME__\",deployment=~\"LLMServer:.*\"})",
+          "refId": "A",
+          "legendFormat": "{{deployment}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "orientation": "auto",
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      },
+      "description": "Healthy replicas of each model on this cluster, under Ray Serve's deployment name (Ray writes a dot in a model's name as an underscore). Every deployed model is listed, also one that has not served a request yet. The Model filter does not apply here.",
+      "id": 22
+    },
+    {
       "type": "timeseries",
       "title": "Token throughput",
       "datasource": {
@@ -434,7 +501,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 10,
         "w": 12,
         "h": 8
       },
@@ -444,27 +511,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[1m]))",
+          "expr": "sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[1m]))",
           "refId": "A",
-          "legendFormat": "generation tok/s"
+          "legendFormat": "{{model_name}} generation tok/s"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_compute\"}[1m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_compute\"}[1m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "B",
-          "legendFormat": "prefill compute tok/s"
+          "legendFormat": "{{model_name}} prefill compute tok/s"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_cache_hit\"}[1m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_cache_hit\"}[1m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "C",
-          "legendFormat": "cached prompt tok/s"
+          "legendFormat": "{{model_name}} cached prompt tok/s"
         }
       ],
       "fieldConfig": {
@@ -542,7 +609,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 6,
+        "y": 10,
         "w": 12,
         "h": 8
       },
@@ -638,7 +705,7 @@
           ]
         }
       },
-      "description": "OpenAI-compatible chat completion HTTP request rates.",
+      "description": "OpenAI-compatible chat completion HTTP request rates. Ray counts these for the whole cluster without a model name, so the Model filter does not apply here.",
       "id": 8
     },
     {
@@ -650,7 +717,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 18,
         "w": 12,
         "h": 8
       },
@@ -660,27 +727,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "A",
-          "legendFormat": "p50"
+          "legendFormat": "{{model_name}} p50"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "B",
-          "legendFormat": "p95"
+          "legendFormat": "{{model_name}} p95"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (model_name, le) (rate({__name__=~\"vllm:time_to_first_token_seconds_bucket|ray_vllm_time_to_first_token_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "C",
-          "legendFormat": "p99"
+          "legendFormat": "{{model_name}} p99"
         }
       ],
       "fieldConfig": {
@@ -758,7 +825,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 14,
+        "y": 18,
         "w": 12,
         "h": 8
       },
@@ -768,27 +835,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "A",
-          "legendFormat": "p50"
+          "legendFormat": "{{model_name}} p50"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "B",
-          "legendFormat": "p95"
+          "legendFormat": "{{model_name}} p95"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (model_name, le) (rate({__name__=~\"vllm:e2e_request_latency_seconds_bucket|ray_vllm_e2e_request_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "C",
-          "legendFormat": "p99"
+          "legendFormat": "{{model_name}} p99"
         }
       ],
       "fieldConfig": {
@@ -865,7 +932,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 26,
         "w": 12,
         "h": 8
       },
@@ -875,27 +942,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "A",
-          "legendFormat": "p50"
+          "legendFormat": "{{model_name}} p50"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "B",
-          "legendFormat": "p95"
+          "legendFormat": "{{model_name}} p95"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (model_name, le) (rate({__name__=~\"vllm:inter_token_latency_seconds_bucket|ray_vllm_inter_token_latency_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "C",
-          "legendFormat": "p99"
+          "legendFormat": "{{model_name}} p99"
         }
       ],
       "fieldConfig": {
@@ -973,7 +1040,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 22,
+        "y": 26,
         "w": 12,
         "h": 8
       },
@@ -983,18 +1050,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:request_queue_time_seconds_bucket|ray_vllm_request_queue_time_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:request_queue_time_seconds_bucket|ray_vllm_request_queue_time_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "A",
-          "legendFormat": "queue p95"
+          "legendFormat": "{{model_name}} queue p95"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:request_prefill_time_seconds_bucket|ray_vllm_request_prefill_time_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:request_prefill_time_seconds_bucket|ray_vllm_request_prefill_time_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])))",
           "refId": "B",
-          "legendFormat": "prefill p95"
+          "legendFormat": "{{model_name}} prefill p95"
         }
       ],
       "fieldConfig": {
@@ -1071,7 +1138,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -1081,18 +1148,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_draft_tokens_total|ray_vllm_spec_decode_num_draft_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_draft_tokens_total|ray_vllm_spec_decode_num_draft_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "A",
-          "legendFormat": "acceptance %"
+          "legendFormat": "{{model_name}} acceptance %"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_total|ray_vllm_spec_decode_num_accepted_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "B",
-          "legendFormat": "accepted tokens / draft"
+          "legendFormat": "{{model_name}} accepted tokens / draft"
         }
       ],
       "fieldConfig": {
@@ -1170,7 +1237,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 30,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -1180,27 +1247,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"0\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"0\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "A",
-          "legendFormat": "position 0"
+          "legendFormat": "{{model_name}} position 0"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"1\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"1\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "B",
-          "legendFormat": "position 1"
+          "legendFormat": "{{model_name}} position 1"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"2\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_accepted_tokens_per_pos_total|ray_vllm_spec_decode_num_accepted_tokens_per_pos_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",position=\"2\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:spec_decode_num_drafts_total|ray_vllm_spec_decode_num_drafts_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "C",
-          "legendFormat": "position 2"
+          "legendFormat": "{{model_name}} position 2"
         }
       ],
       "fieldConfig": {
@@ -1280,7 +1347,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 8
       },
@@ -1290,18 +1357,18 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(rate({__name__=~\"vllm:prefix_cache_hits_total|ray_vllm_prefix_cache_hits_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum(rate({__name__=~\"vllm:prefix_cache_queries_total|ray_vllm_prefix_cache_queries_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
+          "expr": "100 * sum by (model_name) (rate({__name__=~\"vllm:prefix_cache_hits_total|ray_vllm_prefix_cache_hits_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) / clamp_min(sum by (model_name) (rate({__name__=~\"vllm:prefix_cache_queries_total|ray_vllm_prefix_cache_queries_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])), 0.000001)",
           "refId": "A",
-          "legendFormat": "prefix hit %"
+          "legendFormat": "{{model_name}} prefix hit %"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(100 * avg(last_over_time({__name__=~\"vllm:kv_cache_usage_perc|ray_vllm_kv_cache_usage_perc\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(100 * avg by (model_name) (last_over_time({__name__=~\"vllm:kv_cache_usage_perc|ray_vllm_kv_cache_usage_perc\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "B",
-          "legendFormat": "KV usage %"
+          "legendFormat": "{{model_name}} KV usage %"
         }
       ],
       "fieldConfig": {
@@ -1380,7 +1447,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 38,
+        "y": 42,
         "w": 12,
         "h": 8
       },
@@ -1390,45 +1457,45 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"stop\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"stop\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "stop"
+          "legendFormat": "{{model_name}} stop"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"length\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"length\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "B",
-          "legendFormat": "length"
+          "legendFormat": "{{model_name}} length"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"abort\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"abort\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "C",
-          "legendFormat": "abort"
+          "legendFormat": "{{model_name}} abort"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"error\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"error\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "D",
-          "legendFormat": "error"
+          "legendFormat": "{{model_name}} error"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"repetition\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:request_success_total|ray_vllm_request_success_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",finished_reason=\"repetition\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "E",
-          "legendFormat": "repetition"
+          "legendFormat": "{{model_name}} repetition"
         }
       ],
       "fieldConfig": {
@@ -1506,7 +1573,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 50,
         "w": 12,
         "h": 8
       },
@@ -1516,27 +1583,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(last_over_time({__name__=~\"vllm:num_requests_running|ray_vllm_num_requests_running\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (last_over_time({__name__=~\"vllm:num_requests_running|ray_vllm_num_requests_running\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "running"
+          "legendFormat": "{{model_name}} running"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(last_over_time({__name__=~\"vllm:num_requests_waiting|ray_vllm_num_requests_waiting\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (last_over_time({__name__=~\"vllm:num_requests_waiting|ray_vllm_num_requests_waiting\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "B",
-          "legendFormat": "waiting"
+          "legendFormat": "{{model_name}} waiting"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:num_preemptions_total|ray_vllm_num_preemptions_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:num_preemptions_total|ray_vllm_num_preemptions_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "C",
-          "legendFormat": "preemptions/s"
+          "legendFormat": "{{model_name}} preemptions/s"
         }
       ],
       "fieldConfig": {
@@ -1614,7 +1681,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 46,
+        "y": 50,
         "w": 12,
         "h": 8
       },
@@ -1624,27 +1691,27 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_compute\"}[1m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_compute\"}[1m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "A",
-          "legendFormat": "local compute"
+          "legendFormat": "{{model_name}} local compute"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_cache_hit\"}[1m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"local_cache_hit\"}[1m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "B",
-          "legendFormat": "local cache hit"
+          "legendFormat": "{{model_name}} local cache hit"
         },
         {
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"external_kv_transfer\"}[1m])) or (0 * sum(rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
+          "expr": "(sum by (model_name) (rate({__name__=~\"vllm:prompt_tokens_by_source_total|ray_vllm_prompt_tokens_by_source_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\",source=\"external_kv_transfer\"}[1m])) or (0 * sum by (model_name) (rate({__name__=~\"vllm:generation_tokens_total|ray_vllm_generation_tokens_total\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[5m]))))",
           "refId": "C",
-          "legendFormat": "external KV"
+          "legendFormat": "{{model_name}} external KV"
         }
       ],
       "fieldConfig": {
@@ -1724,7 +1791,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 54
+        "y": 58
       },
       "targets": [
         {
@@ -1733,8 +1800,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:kv_block_lifetime_seconds_bucket|ray_vllm_kv_block_lifetime_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_lifetime_seconds_bucket|ray_vllm_kv_block_lifetime_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p50",
           "range": true,
           "refId": "A"
         },
@@ -1744,8 +1811,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:kv_block_lifetime_seconds_bucket|ray_vllm_kv_block_lifetime_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_lifetime_seconds_bucket|ray_vllm_kv_block_lifetime_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p95",
           "range": true,
           "refId": "B"
         }
@@ -1827,7 +1894,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 54
+        "y": 58
       },
       "targets": [
         {
@@ -1836,8 +1903,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:kv_block_reuse_gap_seconds_bucket|ray_vllm_kv_block_reuse_gap_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_reuse_gap_seconds_bucket|ray_vllm_kv_block_reuse_gap_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p50",
           "range": true,
           "refId": "A"
         },
@@ -1847,8 +1914,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:kv_block_reuse_gap_seconds_bucket|ray_vllm_kv_block_reuse_gap_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_reuse_gap_seconds_bucket|ray_vllm_kv_block_reuse_gap_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p95",
           "range": true,
           "refId": "B"
         }
@@ -1930,7 +1997,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 54
+        "y": 58
       },
       "targets": [
         {
@@ -1939,8 +2006,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate({__name__=~\"vllm:kv_block_idle_before_evict_seconds_bucket|ray_vllm_kv_block_idle_before_evict_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p50",
+          "expr": "histogram_quantile(0.5, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_idle_before_evict_seconds_bucket|ray_vllm_kv_block_idle_before_evict_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p50",
           "range": true,
           "refId": "A"
         },
@@ -1950,8 +2017,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate({__name__=~\"vllm:kv_block_idle_before_evict_seconds_bucket|ray_vllm_kv_block_idle_before_evict_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
-          "legendFormat": "p95",
+          "expr": "histogram_quantile(0.95, sum by (model_name, le) (rate({__name__=~\"vllm:kv_block_idle_before_evict_seconds_bucket|ray_vllm_kv_block_idle_before_evict_seconds_bucket\",model_name=~\"$model\",engine=~\"$engine\",runtime_name=\"__RUNTIME_NAME__\"}[$__rate_interval])))",
+          "legendFormat": "{{model_name}} p95",
           "range": true,
           "refId": "B"
         }

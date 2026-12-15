@@ -6,8 +6,9 @@ reference for licence and compliance reviews.
 Fadenstack's own code, configuration and deployment files are under the Apache License 2.0: the server's
 services, the `faden` command-line tool, the node agent and the runtime helper. That licence does not change the
 terms of the components below. Each release publishes SPDX software bills of materials (SBOMs) for its
-artifacts; they list the packages found in them. An SBOM is an inventory, not a grant of rights: the licence files
-and notices inside each image are what count.
+artifacts; they list the packages found in them. Those of the `faden` programs, the wheel and the source archive
+are incomplete (see SECURITY.md). The GPU runtime images have none yet. An SBOM is an inventory, not a grant of rights: the licence files and notices
+inside each image are what count.
 
 ## On the server
 
@@ -35,6 +36,12 @@ Inside Fadenstack's own images:
 | Console (frontend) | npm packages (React, React Router, MUI and others); the Inter and Sora fonts, served by the console itself | Each npm package keeps its own licence; Inter and Sora are under the SIL Open Font License 1.1. The console serves the licence texts of everything bundled into it at `/third-party-licenses.md`, and of what the build tools add at `/licenses/supplement.md` |
 | Help (served by the console at `/help`) | Zensical, its icons (Lucide, Material Design Icons), the IBM Plex Sans, IBM Plex Mono and Sora fonts | Zensical: MIT. Lucide: ISC. Material Design Icons: Pictogrammers Free License. The fonts: SIL Open Font License 1.1; "Plex" is a Reserved Font Name, so the IBM Plex files are IBM's own, unmodified. The texts are at `/help/assets/licenses/` and `/help/assets/fonts/` |
 | Console API, gateway, PII | Swagger UI and ReDoc, for the API documentation pages | Swagger UI: Apache License 2.0. ReDoc: MIT. Their licence and notice files ship next to them |
+| PII | spaCy's language packages, unchanged: English in the standard image; English, German, French and Spanish in the images with tags ending in `-cpu` and `-gpu`. The `-gpu` image also contains NVIDIA software, which PyTorch and Triton bring | English and German: MIT. French: LGPL-LR (Lesser General Public License for Linguistic Resources). Spanish: GNU GPL 3.0. Their licence files, and the licences of the data they were trained on, stay in the image. From 0.7.3 on, the French and the Spanish package files are attached to each release on GitHub. NVIDIA's software is under NVIDIA's terms: see [NVIDIA components](#nvidia-components) |
+
+`faden deploy` downloads the detection model of the `-cpu` and `-gpu` images from Hugging Face: GLiNER
+(`patronus-studio/gliner_small-v2.5-edge`) or GLiNER2 (`fastino/gliner2-privacy-filter-PII-multi`). It downloads a
+fixed revision and checks it against its checksum. Both models are under the Apache License 2.0. Both are built on
+DeBERTa V3 models from Microsoft, which are under the MIT licence.
 
 The `faden` tool carries the deployment files; pip installs its Python dependencies, which keep their own
 licences. The standalone `faden` and `faden-agent` binaries bundle their Python dependencies, the Python
@@ -46,8 +53,8 @@ and keep their own terms.
 
 | Artifact | Built on | Terms |
 |---|---|---|
-| Runtime image for NVIDIA DGX Spark | vLLM's own image (`vllm/vllm-openai`, its CUDA 13 build for arm64), with NVIDIA's CUDA and related packages, plus Ray and added Python packages | vLLM and Ray are Apache-2.0. NVIDIA's software in it (CUDA libraries, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image. |
-| Runtime image for x86_64 machines | A slim Python base image, operating-system packages, Ray and vLLM from PyPI, and the Python and CUDA packages they pull in | Each component keeps its own licence. NVIDIA's software in it (CUDA, cuDNN and related packages, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image; its SBOM is the inventory |
+| Runtime image for NVIDIA DGX Spark | vLLM's own image (`vllm/vllm-openai`, its CUDA 13 build for arm64), with NVIDIA's CUDA and related packages, plus Ray and added Python packages | vLLM and Ray are Apache-2.0. NVIDIA's software in it (CUDA libraries, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image. Ubuntu's FFmpeg packages and some Python packages in it bring libraries under the GNU GPL or LGPL: see [GNU GPL and LGPL parts](#gpl-and-lgpl-parts). |
+| Runtime image for x86_64 machines | A slim Python base image, operating-system packages, Ray and vLLM from PyPI, and the Python and CUDA packages they pull in | Each component keeps its own licence. NVIDIA's software in it (CUDA, cuDNN and related packages, developer tools, the CUTLASS DSL) is under NVIDIA's terms, which are not open source: see [NVIDIA components](#nvidia-components). Their licence files stay in the image. Some Python packages in it bring libraries under the GNU GPL or LGPL: see [GNU GPL and LGPL parts](#gpl-and-lgpl-parts). |
 | Model-TLS proxy | nginx | nginx's licence |
 | The models | Whatever you deploy from Hugging Face or import | Each model's own licence, which the administrator accepts on Hugging Face for gated models |
 
@@ -66,6 +73,9 @@ Python packages distribute it:
 | CUDA libraries (runtime, cuBLAS, cuDNN, NCCL and others) | NVIDIA's Python packages (`nvidia-*`); in the DGX Spark image also vLLM's base image | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) and each package's own licence |
 | Developer tools: `ptxas`, `nvcc`, `nvdisasm`, `cuobjdump` | vLLM's base image, PyTorch, Triton and NVIDIA's Python packages, which use them to compile GPU code while models run | [CUDA EULA](https://docs.nvidia.com/cuda/eula/index.html) |
 | CUTLASS DSL (`nvidia-cutlass-dsl`) | A dependency of vLLM | [NVIDIA CUTLASS DSL EULA](https://docs.nvidia.com/cutlass/4.6.0/media/docs/pythonDSL/license.html) |
+
+The PII image with the tag ending in `-gpu` contains NVIDIA's CUDA libraries and the tools `ptxas`, `nvdisasm` and
+`cuobjdump` too. It does not contain the CUTLASS DSL.
 
 ### Under review
 
@@ -86,6 +96,31 @@ can contact us through [emagin8.de/contact](https://emagin8.de/contact?subject=F
 
 Your use of NVIDIA software is subject to NVIDIA's terms. This page is provided for transparency; it is not legal
 advice and does not change the terms of any component.
+
+## GNU GPL and LGPL parts in the runtime images {#gpl-and-lgpl-parts}
+
+Some packages in the runtime images bring native libraries under the GNU GPL or LGPL. This also applies to the runtime
+images of earlier releases. The texts of these licences are in each image under `/usr/share/common-licenses/`.
+
+| Library | Brought by | Images | Licence | Source |
+|---|---|---|---|---|
+| FFmpeg 9.0.2, with LAME built in | PyAV 19.0.1 and 19.0.2 | x86_64 | FFmpeg: LGPL-3.0-or-later as built, and it links x264 and x265; LAME: LGPL-2.0-or-later | [PyAV's FFmpeg build 9.0.2-1](https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.0.2-1) names the source of each library and holds the patches |
+| x264 (core 165) and x265 4.3 | PyAV | x86_64 | GPL-2.0-or-later | As above |
+| GnuTLS 3.8.13 with its own copy of libtasn1, alsa-lib 1.2.14 | PyAV | x86_64 | LGPL-2.1-or-later | As above |
+| Nettle 4.0, GMP 6.3.0, libunistring 1.4.2 | PyAV | x86_64 | LGPL-3.0-or-later or GPL-2.0-or-later | As above |
+| libsndfile 1.2.2, with LAME 3.100 and mpg123 1.32.3 built in | soundfile 0.14.0 | x86_64 | LGPL-2.1-or-later; LAME: LGPL-2.0-or-later; mpg123: LGPL-2.1 | [libsndfile-binaries](https://github.com/bastibe/libsndfile-binaries/tree/a3e6f9769d0c7e91d2d036cf0fdbe5b4bbf18b87) |
+| libsoxr 0.1.3, a changed copy | soxr 1.1.0 | x86_64 | LGPL-2.1-or-later | The source archive of [soxr 1.1.0](https://pypi.org/project/soxr/1.1.0/#files) |
+| FFmpeg 8.1.1 | opencv-python-headless 5.0.0.93, PyNvVideoCodec 2.0.4 | All | LGPL-2.1-or-later | [ffmpeg.org](https://ffmpeg.org/releases/) |
+| libgfortran; libquadmath | numpy, scipy | All; libquadmath only x86_64 | GPL-3.0-or-later with the GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| HAProxy 2.8.25, with libxcrypt 4.5.2 | ray-haproxy 2.8.25, which Ray brings | All | HAProxy: GPL-2.0, with an exception for OpenSSL; libxcrypt: LGPL-2.1-or-later | [ray-haproxy](https://github.com/ray-project/ray-haproxy/tree/v2.8.25) |
+| FFmpeg 6.1.1, x264, x265 (Ubuntu packages) | vLLM's base image | DGX Spark | GPL-2.0-or-later as Ubuntu builds them | [Launchpad](https://launchpad.net/ubuntu/+source/ffmpeg) |
+
+PyAV and ray-haproxy also bring libraries under BSD, MIT and other permissive licences. These have no licence files of
+their own in the image. Their licence texts are in
+[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/v0.7.3/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+
+We also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
+years after each release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
 
 ## Sources
 

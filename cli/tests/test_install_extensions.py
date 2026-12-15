@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 # The release bundle and the stand-ins for Docker an upgrade runs with (tests/test_release_bundle.py).
+from env_keys import DATA_KEY_LINES
 from test_release_bundle import _configure, _no_docker, carried  # noqa: F401
 
 from faden_cli.core import bundle, registry
@@ -117,7 +118,7 @@ def test_an_upgrade_runs_the_steps_after_the_env_and_before_pulling(
     install = tmp_path / "fadenstack"
     bundle.unpack(install)
     (install / bundle.MARKER).write_text(json.dumps({"version": "0.0.1"}), encoding="utf-8")
-    (install / ".env").write_text("VERSION=0.0.1\nPOSTGRES_PASSWORD=pgpw\n", encoding="utf-8")
+    (install / ".env").write_text("VERSION=0.0.1\nPOSTGRES_PASSWORD=pgpw\n" + DATA_KEY_LINES, encoding="utf-8")
     _configure(tmp_path, monkeypatch, install)
     calls: list[str] = []
     _no_docker(monkeypatch, calls)

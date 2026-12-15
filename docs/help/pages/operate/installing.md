@@ -9,6 +9,8 @@ containers, HTTPS, the first administrator and a nightly backup; you then sign i
   Compose v2, Python 3.12 or later with `pipx` or `uv`.
 - Your user can run Docker without `sudo` (it is in the `docker` group).
 - Ports 80 and 443 are free, or you know which other ports to use.
+- The server stands in a private network. If it has a public address, read
+  [Where to place the server](network.md#where-to-place-the-server) first.
 - The server can reach the internet to pull its images.
 - Optional: a DNS name for the server, such as `ai.example.internal`, and a certificate for it if you want to use
   your own (see [HTTPS and trust](https.md)).
@@ -202,9 +204,9 @@ next upgrade.
 ## Secrets in .env
 
 `faden deploy` writes every password, key and token the services need into `~/fadenstack/.env`, each one random
-and this install's own; `faden upgrade` adds the ones a new release needs. The compose file has no fallback for
-any of them: started without one, `docker compose` stops and names it ("required variable ... is missing a
-value").
+and this install's own. `faden upgrade` adds missing passwords and tokens. If a key that seals stored data is
+missing, put its old value back first. The compose file has no fallback for any of them: started without one,
+`docker compose` stops and names it ("required variable ... is missing a value").
 
 Started by hand with `docker compose` instead, set them yourself, each to a long random value of its own
 (`openssl rand -base64 48`):
@@ -251,9 +253,13 @@ which is readable only with the value it was stored under: set them to the old v
 | `LANGFUSE_SALT` | `mysalt` |
 | `LANGFUSE_ENCRYPTION_KEY` | 64 zeros |
 
+The chats had no key before that release. If this install never had one, set `FADEN_GATEWAY_ENCRYPTION_KEY` to a new
+random value. If it had one and the line is gone, put the old value back from a backup: the stored chats open with
+no other key.
+
 With the old settings master key or MCP key, also set `FADEN_ALLOW_PUBLISHED_KEYS=true`. The backend, the gateway
-and MCP then start on it and warn at every start; without it they refuse. `faden upgrade` does the same by itself
-for an install whose `.env` lacks one of these keys.
+and MCP then start on it and warn at every start; without it they refuse. Set all of these before you run
+`faden upgrade`.
 
 To replace such a key, run `faden secrets rotate` (see [Rotating the keys](rotating-keys.md)): it encrypts what is
 stored under the old key again with a new one, so nothing has to be entered again, and the machines stay connected.
@@ -412,6 +418,6 @@ Keep the model directory selected by the installer: `--pii-model-dir` must point
 | **`The backend refused to create the administrator`** | The backend creates the first administrator only for whoever sends the install's bootstrap token, `FADEN_BACKEND_BOOTSTRAP_TOKEN` in `~/fadenstack/.env`. `faden deploy` writes one when `.env` has none. An install started some other way may lack it, and a backend started before it was set does not know it yet: run `faden up`, then `faden deploy` again. |
 | **`Some images failed to pull.`** | The server could not reach a registry. Check its internet access and proxy, then run `faden deploy` again. |
 | The browser refuses the certificate | The server's certificate authority is not trusted on that computer yet. Import `~/fadenstack/tls/ca.crt`, or use a certificate from your own issuer (see [HTTPS and trust](https.md)). |
-| **`required variable ... is missing a value`** from `docker compose` | `.env` lacks a password, key or token the compose file requires. `faden upgrade` adds them; for an install started by hand, see [Secrets in .env](#secrets-in-env). |
+| **`required variable ... is missing a value`** from `docker compose` | `.env` lacks a password, key or token the compose file requires. `faden upgrade` adds missing passwords and tokens. If it stops because a key that seals stored data is missing, see [Upgrading](upgrading.md#when-it-does-not-work). For an install started by hand, see [Secrets in .env](#secrets-in-env). |
 | A service stops at start with **`... is the development default published with Fadenstack's source code`** | The backend, the gateway, MCP or the skills service found a published development value. The message says what to set; [Secrets in .env](#secrets-in-env) has the details, also for an install that has stored data under it. |
 | The console says **"This server still uses the default settings master key"** | The install runs on the published development key, kept with `FADEN_ALLOW_PUBLISHED_KEYS=true` because its stored secrets are sealed with it. See [Secrets in .env](#an-install-started-by-hand-before-release-042) for what changing it means. |

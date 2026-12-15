@@ -74,7 +74,11 @@ def _clear_docker_folder(path: Path) -> None:
 
 
 def write(project_dir: Path, env_file: Path) -> list[str]:
-    """Write every key's file from *env_file* into ``<project_dir>/secrets/``; the required keys .env lacks."""
+    """Write every key's file from *env_file* into ``<project_dir>/secrets/``; the required keys .env lacks.
+
+    Those keep the file they have: it can be the last copy of a key whose line was lost, and an empty one would
+    stop the service that reads it.
+    """
     from faden_cli.core.registry import SECRET_FILE_KEYS  # noqa: PLC0415 -- an add-on's keys, added at start
 
     values = read_env_file(env_file) if env_file.is_file() else {}
@@ -88,6 +92,8 @@ def write(project_dir: Path, env_file: Path) -> list[str]:
             current = path.read_bytes() if path.is_file() else None
         except OSError:
             current = None
+        if name in REQUIRED and not data.strip() and current:
+            continue
         if current != data:
             write_private(path, data, mode=_READABLE)
     return sorted(name for name in REQUIRED if not values.get(name, "").strip())

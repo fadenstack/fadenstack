@@ -40,6 +40,8 @@ Hat die App aus einem anderen Netzwerk gefragt als Ihr Browser (etwa wenn Ihr Br
 genügt der Code aus dem Link nicht: Die Seite bittet Sie, den Code einzugeben, den Ihre App zeigt, und dann
 **Weiter** zu wählen. Ein Link, den Ihnen jemand anderes geschickt hat, enthält dessen Code, und einen Code, den keine
 Ihrer Apps zeigt, können Sie nicht eingeben.
+Die Seite kann nicht immer erkennen, dass eine Anfrage aus einem anderen Netzwerk kam, zum Beispiel hinter dem Proxy
+eines Unternehmens. Prüfen Sie deshalb jedes Mal, ob der Code der ist, den Ihre eigene App zeigt.
 
 ## Was Sie vor dem Genehmigen prüfen {#what-to-check-before-you-approve}
 

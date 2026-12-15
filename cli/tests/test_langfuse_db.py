@@ -10,6 +10,7 @@ reached.
 from __future__ import annotations
 
 import inspect
+import re
 import secrets
 import shutil
 import subprocess
@@ -25,7 +26,9 @@ from faden_cli.commands import upgrade
 from faden_cli.core import backup, env_gen, langfuse_db, restore_swap
 from faden_cli.core.env_gen import read_env_file, write_env_file
 
-IMAGE = "pgvector/pgvector:pg17"
+COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+#: The database image of an install, as the compose file names it.
+IMAGE = re.search(r"image: (pgvector/\S+)", COMPOSE.read_text("utf-8"))[1]
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 
 URL = "postgresql://postgres:s3cret@postgres:5432/{}"
@@ -65,7 +68,9 @@ def test_rewriting_env_keeps_the_database_langfuse_runs_on(tmp_path: Path, datab
 def test_a_missing_password_keeps_the_database_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     env = tmp_path / ".env"
     url = URL.format("postgres")
-    env.write_text(f"POSTGRES_USER=postgres\nLANGFUSE_DATABASE_URL={url}\n", encoding="utf-8")
+    # Without the keys that seal stored data it stops.
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (env_gen.CHAT_KEY, *env_gen.PUBLISHED_DATA_KEYS))
+    env.write_text(f"{keys}POSTGRES_USER=postgres\nLANGFUSE_DATABASE_URL={url}\n", encoding="utf-8")
     monkeypatch.setattr(env_gen, "REQUIRED_KEYS", ("POSTGRES_PASSWORD",))
     monkeypatch.setattr(env_gen, "_TOKEN_GROUPS", ())
     monkeypatch.setattr(env_gen, "DEPLOY_SETTINGS", {})

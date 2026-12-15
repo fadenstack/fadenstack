@@ -200,6 +200,11 @@ Ein Agent aus der Chrome-Vorlage bekommt die Wissenssuche und die Uhrzeit als **
 Websuche, fügen Sie in seiner **Definition** hinzu. Screenshots und Bilder gehen nur an ihn, wenn sein **Modell**
 Bilder sieht.
 
+Agenten für Chrome, die vor Version 0.7.3 erstellt wurden, behalten ihre Definition. Öffnen Sie den Agenten und
+sehen Sie auf dem Reiter **Definition** unter **Host-Tools** nach. Stellen Sie die **Freigabe** von `search_web` und
+`navigate_page` auf **Immer nachfragen**. Tun Sie dasselbe bei `open_page`, `click_element`, `press_key` und
+`use_page_tool`, wenn diese auch in Bypass nachfragen sollen. Wählen Sie dann **Speichern und veröffentlichen**.
+
 Chrome nutzt den Zertifikatspeicher des Betriebssystems: Die Computer müssen dem Zertifikat des Servers
 vertrauen (siehe [HTTPS und Vertrauen](../operate/https.md)).
 
@@ -227,6 +232,9 @@ Deutsch, Französisch, Spanisch und vereinfachtes Chinesisch mit: Verteilen Sie 
 `zh-Hans` neben dem Add-in, sonst bleiben die Bereiche auf Englisch.
 
 Eine Anmeldung gilt für alle Office-Add-ins auf einem Computer.
+
+Ein Agent aus einer Office-Vorlage bekommt wie der aus der Chrome-Vorlage die Wissenssuche und die Uhrzeit als
+**Server-Tools**; weitere fügen Sie in seiner **Definition** hinzu.
 
 ??? info "Mehr zu trustedCaCertificate"
     `trustedCaCertificate` nennt eine CA-Zertifikatsdatei, der für den Server vertraut werden soll – für eine

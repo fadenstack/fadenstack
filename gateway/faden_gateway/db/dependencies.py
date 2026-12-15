@@ -18,5 +18,8 @@ async def get_db_session(
     try:
         yield session
     finally:
-        await session.commit()
-        await session.close()
+        try:
+            await session.commit()
+        finally:
+            # Also when the commit fails: the connection goes back to the pool now, not once it is collected.
+            await session.close()

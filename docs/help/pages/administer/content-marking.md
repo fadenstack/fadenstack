@@ -15,6 +15,7 @@ How people check a text, a picture or a file is on [Checking content](../use/che
 | Every complete text answer, of every model | A signed receipt (see [Text answers](#text-answers)) |
 | Text answers of your own models | Also an invisible text watermark, on a runtime that has it |
 | What the agents write into documents, mails, web forms and files | A mark there, and a signed record of each placement (see [What the agents write](#what-the-agents-write)) |
+| Answers and tables that people copy from the chat | A mark in the formatted copy (see [What people copy from the chat](#what-people-copy-from-the-chat)) |
 
 !!! tip "Ask people to keep the marks"
     The marks are only useful while they stay in place. Tell the people who use generated content not to remove
@@ -71,7 +72,9 @@ Every picture that an image model returns through Fadenstack is marked before it
 
 **The receipt.** Every complete answer gets a signed receipt: a record that a model of this installation
 produced a text with this hash. The marking engine never stores the text, only a keyed hash of it. Checking a
-text later finds its receipt, even when line breaks and spacing were changed.
+text later finds its receipt, even when line breaks and spacing were changed. Right after an answer, a check may
+not find its receipt yet. If a check finds nothing, repeat it after a few minutes: in our test, every receipt was
+found one to twelve minutes after its answer.
 
 **The fingerprint.** An answer of 25 words or more also leaves a fingerprint with its receipt: keyed hashes of
 some of its five-word phrases, never the text. It finds an edited copy of the answer: words taken out, sentences
@@ -97,6 +100,18 @@ These answers carry no text watermark, and their receipt records which of these 
   answer says whether it was marked (see [Models that cannot mark their answers](#models-that-cannot-mark-their-answers));
 - answers of a deployment for which a superuser switched the watermark off.
 
+While a running model changes over, the receipt can name the wrong case
+(see [The runtime decides](#the-runtime-decides)).
+
+**A low temperature weakens the watermark.** At a low temperature the model almost always takes its most likely word,
+so there is little room for a pattern. We tested one model (Qwen3-14B) with five answers at each setting, of about
+500 to 2,200 tokens. At the model's own setting of 0.6, the watermark was found in all five. At 0.15 and at 0.01 it
+was found in none. We did not test the values in between, and other models can differ. A low temperature can come
+from the request, from the route's settings or from the model's own defaults. Mistral-Small-3.2-24B-Instruct-2506,
+for example, has 0.15 as its default (as of December 2026). The receipt still says `applied: model`, because the
+runtime did apply the watermark. It does not say whether the watermark can be found. **Check content** found all of
+these answers by their receipt.
+
 !!! note "The same question, a new answer"
     With the text watermark, the model's choice of words is keyed, so exactly the same request would get exactly
     the same answer. Fadenstack therefore varies each request to a watermarking model invisibly: trying again
@@ -120,6 +135,9 @@ vLLM 0.29 and the x86_64 one with vLLM 0.26 have none.
 - A superuser can switch the watermark off for one deployment with the engine setting `watermark_config: false`
   (see [Engine settings](deployments.md#engine-settings)). The receipts of its answers then say that they carry
   none.
+- **Stop a model before you change its watermark setting or its cluster's runtime**, and start it again afterwards.
+  If it keeps running, a receipt can name the wrong setting until the change is complete. It can then name a
+  watermark that the answer does not carry. A check can still find such an answer by its receipt or its fingerprint.
 
 ## Models that cannot mark their answers
 
@@ -138,8 +156,8 @@ Residency Map**, under **Content marking**:
   the models you use: Anthropic marks its newer models, OpenAI only when an account switches it on, and no
   answer says whether it was marked.
 - **Allow answers without a mark**, with a reason. Its answers then go out with a notice: the chat shows one
-  under the answer, and the API sends the header `x-faden-unmarked: allowed-by-administrator` (and the event
-  `faden.unmarked`). In the browser agent and the Office add-ins, people see the notice only if they switch on
+  while the answer arrives, but does not keep it with the chat. The API sends the header
+  `x-faden-unmarked: allowed-by-administrator` (and the event `faden.unmarked`). In the browser agent and the Office add-ins, people see the notice only if they switch on
   **Tell me when an answer carries no AI mark** in the panel's settings (see
   [Checking content](../use/checking-content.md#an-answer-without-a-mark)). The choice is recorded with your name and the time, and in the audit log.
 
@@ -165,6 +183,17 @@ record of each placement.
 These marks are a second signal beside the text's own watermark: a mail program or a web
 form can drop an HTML attribute on paste or save, and a reader copying the plain text leaves it behind.
 
+## What people copy from the chat
+
+**Copy** under an answer and **Copy table** put two versions on the clipboard, a formatted one and a plain text. The
+formatted one is marked in its HTML: the attribute `data-ai-generated` holds the ID of the answer's receipt, and a
+`title` says **AI-generated** in the person's language. The ID names neither the person nor the chat. An answer
+without a receipt is marked too, without an ID.
+
+The plain text has no such mark, and neither has a code block copied with **Copy code**. Text that a person selects
+and copies by hand has none either. If the model writes the text watermark, the copied words still carry it (see
+[Text answers](#text-answers)). As with the agents, an editor can drop the attribute on paste or save.
+
 ## Who can check content
 
 Everyone signed in can check content, from the chat's avatar menu (**Check content**); you also find it in the
@@ -173,14 +202,16 @@ role has. Give it to [roles of your own](users.md#roles-of-your-own) whose peopl
 
 ## The public check page
 
-People without an account can check pictures and files on the public check page, at `/check` of your
-installation (for example `https://ai.example.internal/check`). It is on from the start: pictures and files can
-reach the public, and for them the AI Act's code of practice asks for detection anyone can use. People outside
-can only use it where they can reach your installation.
+On the public check page at `/check` of your installation (for example `https://ai.example.internal/check`),
+people without an account can check pictures and files. The page is off until an administrator switches it on.
+Switch it on if pictures or files made here reach people outside your organisation. For such pictures and files,
+the AI Act's code of practice asks for detection anyone can use. People outside can only use the page where they
+can reach your installation.
 
 1. Open **Settings → Modules** and, on the **Provenance** card, open **Module settings**.
-2. Enter the **Contact for text checks**, for example `alex@example.com`, and select **Save**.
-3. To take the page offline, switch off **Offer a public check page** under **Public check page**.
+2. Under **Public check page**, switch on **Offer a public check page**.
+3. Enter the **Contact for text checks**, for example `alex@example.com`, and select **Save**.
+4. To take the page offline again, switch off **Offer a public check page**.
 
 The page checks pictures and files up to 20 MB, 10 checks a minute per address, and keeps nothing. Texts are
 refused there, and the page names your contact instead: texts are checked only for people with an account (the
@@ -205,6 +236,7 @@ confirm and records who switched it off and when; `faden up` then applies it, an
 ??? info "What stops while it is off"
     Pictures leave unmarked, answers get no receipt, models that start from then on start without the text
     watermark, and **Check content** disappears from the chat and the console. What was recorded before is kept.
+    A formatted copy from the chat still says that AI generated it.
 
 ## Records
 

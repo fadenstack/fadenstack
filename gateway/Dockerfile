@@ -12,8 +12,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --inexact --no-dev
 
 # LiteLLM uses the model price list it ships instead of fetching one from
-# GitHub on every start.
+# GitHub on every start, and the list of Anthropic beta headers it ships
+# instead of fetching one on the first request to a Claude model.
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
+ENV LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS=True
 
 # What the image is, as GHCR shows it (the same as .github/workflows/docker-publish.yml; cli/tests/test_image_labels.py).
 LABEL org.opencontainers.image.title="Fadenstack gateway" \

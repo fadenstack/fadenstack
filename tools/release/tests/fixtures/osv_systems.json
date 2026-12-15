@@ -1,0 +1,1871 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "systems.scan.cdx.json",
+        "type": "sbom"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "jinja2",
+            "version": "2.4.1",
+            "ecosystem": "PyPI",
+            "purl": "pkg:pypi/jinja2@2.4.1"
+          },
+          "groups": [
+            {
+              "ids": [
+                "PYSEC-2014-8",
+                "GHSA-8r7q-cvjq-x353"
+              ],
+              "aliases": [
+                "CVE-2014-1402",
+                "GHSA-8r7q-cvjq-x353",
+                "PYSEC-2014-8"
+              ],
+              "max_severity": "8.6"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "PYSEC-2014-8",
+              "aliases": [
+                "CVE-2014-1402",
+                "GHSA-8r7q-cvjq-x353"
+              ],
+              "summary": "The default configuration for bccache.FileSystemBytecodeCache in Jinja2 before 2",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "PyPI",
+                    "name": "jinja2"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "2.7.2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "GHSA-8r7q-cvjq-x353",
+              "aliases": [
+                "CVE-2014-1402",
+                "PYSEC-2014-8"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+                  "type": "CVSS_V4"
+                }
+              ],
+              "database_specific": {
+                "severity": "HIGH"
+              },
+              "summary": "Incorrect Privilege Assignment in Jinja2",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "PyPI",
+                    "name": "jinja2"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "2.7.2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "0",
+            "ecosystem": "Debian:12",
+            "purl": "pkg:deb/debian/openssl@0?distro=debian-12"
+          },
+          "groups": [
+            {
+              "ids": [
+                "DSA-6335-1"
+              ],
+              "aliases": [
+                "DSA-6335-1"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "DSA-6335-1",
+              "upstream": [
+                "CVE-2026-34180",
+                "CVE-2026-34182",
+                "CVE-2026-42766",
+                "CVE-2026-42770",
+                "CVE-2026-45445",
+                "CVE-2026-45446",
+                "CVE-2026-45447",
+                "CVE-2026-7383",
+                "CVE-2026-9076",
+                "DEBIAN-CVE-2026-34180",
+                "DEBIAN-CVE-2026-34182",
+                "DEBIAN-CVE-2026-42766",
+                "DEBIAN-CVE-2026-42770",
+                "DEBIAN-CVE-2026-45445",
+                "DEBIAN-CVE-2026-45446",
+                "DEBIAN-CVE-2026-45447",
+                "DEBIAN-CVE-2026-7383",
+                "DEBIAN-CVE-2026-9076"
+              ],
+              "summary": "openssl - security update",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.20-1~deb12u2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "0",
+            "ecosystem": "Ubuntu:24.04:LTS",
+            "purl": "pkg:deb/ubuntu/openssl@0?distro=ubuntu-24.04"
+          },
+          "groups": [
+            {
+              "ids": [
+                "USN-8414-1",
+                "UBUNTU-CVE-2026-34180",
+                "UBUNTU-CVE-2026-34182",
+                "UBUNTU-CVE-2026-42766",
+                "UBUNTU-CVE-2026-42767",
+                "UBUNTU-CVE-2026-42770",
+                "UBUNTU-CVE-2026-45445",
+                "UBUNTU-CVE-2026-45446",
+                "UBUNTU-CVE-2026-45447",
+                "UBUNTU-CVE-2026-7383",
+                "UBUNTU-CVE-2026-9076"
+              ],
+              "aliases": [
+                "UBUNTU-CVE-2026-34180",
+                "UBUNTU-CVE-2026-34181",
+                "UBUNTU-CVE-2026-34182",
+                "UBUNTU-CVE-2026-34183",
+                "UBUNTU-CVE-2026-42764",
+                "UBUNTU-CVE-2026-42766",
+                "UBUNTU-CVE-2026-42767",
+                "UBUNTU-CVE-2026-42768",
+                "UBUNTU-CVE-2026-42769",
+                "UBUNTU-CVE-2026-42770",
+                "UBUNTU-CVE-2026-45445",
+                "UBUNTU-CVE-2026-45446",
+                "UBUNTU-CVE-2026-45447",
+                "UBUNTU-CVE-2026-7383",
+                "UBUNTU-CVE-2026-9076",
+                "USN-8414-1"
+              ],
+              "max_severity": "9.1"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "USN-8414-1",
+              "upstream": [
+                "CVE-2026-34180",
+                "CVE-2026-34181",
+                "CVE-2026-34182",
+                "CVE-2026-34183",
+                "CVE-2026-42764",
+                "CVE-2026-42766",
+                "CVE-2026-42767",
+                "CVE-2026-42768",
+                "CVE-2026-42769",
+                "CVE-2026-42770",
+                "CVE-2026-45445",
+                "CVE-2026-45446",
+                "CVE-2026-45447",
+                "CVE-2026-7383",
+                "CVE-2026-9076",
+                "UBUNTU-CVE-2026-34180",
+                "UBUNTU-CVE-2026-34181",
+                "UBUNTU-CVE-2026-34182",
+                "UBUNTU-CVE-2026-34183",
+                "UBUNTU-CVE-2026-42764",
+                "UBUNTU-CVE-2026-42766",
+                "UBUNTU-CVE-2026-42767",
+                "UBUNTU-CVE-2026-42768",
+                "UBUNTU-CVE-2026-42769",
+                "UBUNTU-CVE-2026-42770",
+                "UBUNTU-CVE-2026-45445",
+                "UBUNTU-CVE-2026-45446",
+                "UBUNTU-CVE-2026-45447",
+                "UBUNTU-CVE-2026-7383",
+                "UBUNTU-CVE-2026-9076"
+              ],
+              "summary": "openssl vulnerabilities",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-34180",
+              "upstream": [
+                "CVE-2026-34180"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: Parsing a crafted DER-encoded ASN.1 structure with a primitive el",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-34182",
+              "upstream": [
+                "CVE-2026-34182"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "medium",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue Summary: Cryptographic Message Services (CMS) processing fails to perform ",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-42766",
+              "upstream": [
+                "CVE-2026-42766"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: A specially crafted password-encrypted CMS message can trigger a ",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-42767",
+              "upstream": [
+                "CVE-2026-42767"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: An attacker-controlled CMP (Certificate Management Protocol) serv",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-42770",
+              "upstream": [
+                "CVE-2026-42770"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: When EVP_PKEY_derive_set_peer() is called with a DHX (X9.42) peer",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-45445",
+              "upstream": [
+                "CVE-2026-45445"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "medium",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: When an application drives an AES-OCB context through the public ",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-45446",
+              "upstream": [
+                "CVE-2026-45446"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: The implementations of AES-SIV (RFC 5297) and AES-GCM-SIV (RFC 84",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-45447",
+              "upstream": [
+                "CVE-2026-45447"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "source": "CNA",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "high",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: A specially crafted PKCS#7 or S/MIME signed message could trigger",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-7383",
+              "upstream": [
+                "CVE-2026-7383"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: A signed integer overflow when sizing the destination buffer for ",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-9076",
+              "upstream": [
+                "CVE-2026-9076"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: When CMS password-based decryption (RFC 3211 / PWRI key unwrap) p",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.11"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "0-r0",
+            "ecosystem": "Alpine:v3.23",
+            "purl": "pkg:apk/alpine/openssl@0-r0?distro=alpine-3.23.0"
+          },
+          "groups": [
+            {
+              "ids": [
+                "ALPINE-CVE-2021-4044"
+              ],
+              "aliases": [
+                "ALPINE-CVE-2021-4044"
+              ],
+              "max_severity": "7.5"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "ALPINE-CVE-2021-4044",
+              "upstream": [
+                "CVE-2021-4044"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "Internally libssl in OpenSSL calls X509_verify_cert() on the client side to veri",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Alpine:v3.23",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.1-r0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "0-r0",
+            "ecosystem": "Wolfi",
+            "purl": "pkg:apk/wolfi/openssl@0-r0?distro=wolfi-20230201"
+          },
+          "groups": [
+            {
+              "ids": [
+                "CGA-22p8-hhxj-9pcc"
+              ],
+              "aliases": [
+                "CGA-22p8-hhxj-9pcc"
+              ],
+              "max_severity": "6.5"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "CGA-22p8-hhxj-9pcc",
+              "upstream": [
+                "CVE-2023-6129",
+                "GHSA-rj8q-prqp-jwfg"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Wolfi",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.2.1-r0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "3.0.13-0ubuntu3.5",
+            "ecosystem": "Ubuntu:24.04:LTS",
+            "purl": "pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.5?distro=ubuntu-24.04"
+          },
+          "groups": [
+            {
+              "ids": [
+                "USN-7980-1",
+                "UBUNTU-CVE-2025-15467",
+                "UBUNTU-CVE-2025-68160",
+                "UBUNTU-CVE-2025-69418",
+                "UBUNTU-CVE-2025-69419",
+                "UBUNTU-CVE-2025-69420",
+                "UBUNTU-CVE-2025-69421",
+                "UBUNTU-CVE-2026-22795",
+                "UBUNTU-CVE-2026-22796"
+              ],
+              "aliases": [
+                "UBUNTU-CVE-2025-11187",
+                "UBUNTU-CVE-2025-15467",
+                "UBUNTU-CVE-2025-15468",
+                "UBUNTU-CVE-2025-15469",
+                "UBUNTU-CVE-2025-66199",
+                "UBUNTU-CVE-2025-68160",
+                "UBUNTU-CVE-2025-69418",
+                "UBUNTU-CVE-2025-69419",
+                "UBUNTU-CVE-2025-69420",
+                "UBUNTU-CVE-2025-69421",
+                "UBUNTU-CVE-2026-22795",
+                "UBUNTU-CVE-2026-22796",
+                "USN-7980-1"
+              ],
+              "max_severity": "9.8"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "USN-7980-1",
+              "upstream": [
+                "CVE-2025-11187",
+                "CVE-2025-15467",
+                "CVE-2025-15468",
+                "CVE-2025-15469",
+                "CVE-2025-66199",
+                "CVE-2025-68160",
+                "CVE-2025-69418",
+                "CVE-2025-69419",
+                "CVE-2025-69420",
+                "CVE-2025-69421",
+                "CVE-2026-22795",
+                "CVE-2026-22796",
+                "UBUNTU-CVE-2025-11187",
+                "UBUNTU-CVE-2025-15467",
+                "UBUNTU-CVE-2025-15468",
+                "UBUNTU-CVE-2025-15469",
+                "UBUNTU-CVE-2025-66199",
+                "UBUNTU-CVE-2025-68160",
+                "UBUNTU-CVE-2025-69418",
+                "UBUNTU-CVE-2025-69419",
+                "UBUNTU-CVE-2025-69420",
+                "UBUNTU-CVE-2025-69421",
+                "UBUNTU-CVE-2026-22795",
+                "UBUNTU-CVE-2026-22796"
+              ],
+              "summary": "openssl vulnerabilities",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-15467",
+              "upstream": [
+                "CVE-2025-15467"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+                  "source": "CNA",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "medium",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: Parsing CMS AuthEnvelopedData or EnvelopedData message with malic",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-68160",
+              "upstream": [
+                "CVE-2025-68160"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: Writing large, newline-free data into a BIO chain using the line-",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-69418",
+              "upstream": [
+                "CVE-2025-69418"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: When using the low-level OCB API directly with AES-NI or<br>other",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-69419",
+              "upstream": [
+                "CVE-2025-69419"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: Calling PKCS12_get_friendlyname() function on a maliciously craft",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-69420",
+              "upstream": [
+                "CVE-2025-69420"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: A type confusion vulnerability exists in the TimeStamp Response v",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2025-69421",
+              "upstream": [
+                "CVE-2025-69421"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "source": "NVD",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: Processing a malformed PKCS#12 file can trigger a NULL pointer de",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-22795",
+              "upstream": [
+                "CVE-2026-22795"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: An invalid or NULL pointer dereference can happen in an applicati",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "UBUNTU-CVE-2026-22796",
+              "upstream": [
+                "CVE-2026-22796"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+                  "type": "CVSS_V3"
+                },
+                {
+                  "score": "low",
+                  "source": "SELF",
+                  "type": "Ubuntu"
+                }
+              ],
+              "summary": "Issue summary: A type confusion vulnerability exists in the signature verificati",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Ubuntu:24.04:LTS",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.13-0ubuntu3.7"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "3.0.17-1~deb12u2",
+            "ecosystem": "Debian:12",
+            "purl": "pkg:deb/debian/openssl@3.0.17-1~deb12u2?distro=debian-12"
+          },
+          "groups": [
+            {
+              "ids": [
+                "DSA-6113-1"
+              ],
+              "aliases": [
+                "DSA-6113-1"
+              ],
+              "max_severity": ""
+            },
+            {
+              "ids": [
+                "DEBIAN-CVE-2025-15467"
+              ],
+              "aliases": [
+                "DEBIAN-CVE-2025-15467"
+              ],
+              "max_severity": "8.8"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "DSA-6113-1",
+              "upstream": [
+                "CVE-2025-15467",
+                "CVE-2025-68160",
+                "CVE-2025-69418",
+                "CVE-2025-69419",
+                "CVE-2025-69420",
+                "CVE-2025-69421",
+                "CVE-2026-22795",
+                "CVE-2026-22796",
+                "DEBIAN-CVE-2025-15467",
+                "DEBIAN-CVE-2025-68160",
+                "DEBIAN-CVE-2025-69418",
+                "DEBIAN-CVE-2025-69419",
+                "DEBIAN-CVE-2025-69420",
+                "DEBIAN-CVE-2025-69421",
+                "DEBIAN-CVE-2026-22795",
+                "DEBIAN-CVE-2026-22796"
+              ],
+              "summary": "openssl - security update",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.18-1~deb12u2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "DEBIAN-CVE-2025-15467",
+              "upstream": [
+                "CVE-2025-15467"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "Issue summary: Parsing CMS AuthEnvelopedData or EnvelopedData message with malic",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.0.18-1~deb12u2"
+                        }
+                      ]
+                    }
+                  ],
+                  "ecosystem_specific": {
+                    "urgency": "not yet assigned"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl",
+            "version": "3.5.4-r0",
+            "ecosystem": "Alpine:v3.23",
+            "purl": "pkg:apk/alpine/openssl@3.5.4-r0?distro=alpine-3.23.0"
+          },
+          "groups": [
+            {
+              "ids": [
+                "ALPINE-CVE-2025-15467"
+              ],
+              "aliases": [
+                "ALPINE-CVE-2025-15467"
+              ],
+              "max_severity": "8.8"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "ALPINE-CVE-2025-15467",
+              "upstream": [
+                "CVE-2025-15467"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "Issue summary: Parsing CMS AuthEnvelopedData or EnvelopedData message with\nmalic",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Alpine:v3.23",
+                    "name": "openssl"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "3.5.0"
+                        },
+                        {
+                          "fixed": "3.5.5-r0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl-4.0",
+            "version": "4.0.0-r0",
+            "ecosystem": "Wolfi",
+            "purl": "pkg:apk/wolfi/openssl-4.0@4.0.0-r0?distro=wolfi-20230201"
+          },
+          "groups": [
+            {
+              "ids": [
+                "CGA-crm6-rwj2-m5fj"
+              ],
+              "aliases": [
+                "CGA-crm6-rwj2-m5fj"
+              ],
+              "max_severity": "7.7"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "CGA-crm6-rwj2-m5fj",
+              "upstream": [
+                "CVE-2026-107493",
+                "GHSA-jvvm-vvmf-jf3r"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Wolfi",
+                    "name": "openssl-4.0"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "4.0.4-r0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "openssl-4.0-libcrypto",
+            "version": "4.0.0-r0",
+            "ecosystem": "Wolfi",
+            "purl": "pkg:apk/wolfi/openssl-4.0-libcrypto@4.0.0-r0?distro=wolfi-20230201"
+          },
+          "groups": [
+            {
+              "ids": [
+                "CGA-pf5v-2rgj-9hxg"
+              ],
+              "aliases": [
+                "CGA-pf5v-2rgj-9hxg"
+              ],
+              "max_severity": "7.7"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "CGA-pf5v-2rgj-9hxg",
+              "upstream": [
+                "CVE-2026-107493",
+                "GHSA-jvvm-vvmf-jf3r"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Wolfi",
+                    "name": "openssl-4.0-libcrypto"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "4.0.4-r0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "pam",
+            "version": "1.5.2-6+deb12u1",
+            "ecosystem": "Debian:12",
+            "purl": "pkg:deb/debian/pam@1.5.2-6%2Bdeb12u1?distro=debian-12"
+          },
+          "groups": [
+            {
+              "ids": [
+                "DLA-4941-1"
+              ],
+              "aliases": [
+                "DLA-4941-1"
+              ],
+              "max_severity": ""
+            },
+            {
+              "ids": [
+                "DEBIAN-CVE-2025-6020"
+              ],
+              "aliases": [
+                "DEBIAN-CVE-2025-6020"
+              ],
+              "max_severity": "7.8"
+            },
+            {
+              "ids": [
+                "DEBIAN-CVE-2026-137898"
+              ],
+              "aliases": [
+                "DEBIAN-CVE-2026-137898"
+              ],
+              "experimental_analysis": {
+                "DEBIAN-CVE-2026-137898": {
+                  "called": true,
+                  "unimportant": true
+                }
+              },
+              "max_severity": "7.3"
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "DLA-4941-1",
+              "upstream": [
+                "CVE-2024-22365",
+                "CVE-2025-6020",
+                "DEBIAN-CVE-2024-22365",
+                "DEBIAN-CVE-2025-6020"
+              ],
+              "summary": "pam - security update",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "pam"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "1.5.2-6+deb12u3"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "DEBIAN-CVE-2025-6020",
+              "upstream": [
+                "CVE-2025-6020"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "A flaw was found in linux-pam. The module pam_namespace may use access user-cont",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "pam"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "1.5.2-6+deb12u3"
+                        }
+                      ]
+                    }
+                  ],
+                  "ecosystem_specific": {
+                    "urgency": "not yet assigned"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "DEBIAN-CVE-2026-137898",
+              "upstream": [
+                "CVE-2026-137898"
+              ],
+              "severity": [
+                {
+                  "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:H",
+                  "type": "CVSS_V3"
+                }
+              ],
+              "summary": "A flaw was found in pam. When built with libeconf and an unconfigured vendor dir",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Debian:12",
+                    "name": "pam"
+                  },
+                  "ranges": [
+                    {
+                      "type": "ECOSYSTEM",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        }
+                      ]
+                    }
+                  ],
+                  "ecosystem_specific": {
+                    "urgency": "unimportant"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "python",
+            "version": "3.10.0",
+            "ecosystem": "Bitnami",
+            "purl": "pkg:bitnami/python@3.10.0"
+          },
+          "groups": [
+            {
+              "ids": [
+                "BIT-python-2007-4559"
+              ],
+              "aliases": [
+                "BIT-python-2007-4559",
+                "BIT-python-min-2007-4559",
+                "CVE-2007-4559",
+                "PSF-2007-2"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "BIT-python-2007-4559",
+              "aliases": [
+                "BIT-python-min-2007-4559",
+                "CVE-2007-4559",
+                "PSF-2007-2"
+              ],
+              "database_specific": {
+                "severity": "Critical"
+              },
+              "summary": "Directory traversal vulnerability in the (1) extract and (2) extractall function",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Bitnami",
+                    "name": "python"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.6.16"
+                        },
+                        {
+                          "introduced": "3.7.0"
+                        },
+                        {
+                          "fixed": "3.8.17"
+                        },
+                        {
+                          "introduced": "3.9.0"
+                        },
+                        {
+                          "fixed": "3.9.17"
+                        },
+                        {
+                          "introduced": "3.10.0"
+                        },
+                        {
+                          "fixed": "3.10.12"
+                        },
+                        {
+                          "introduced": "3.11.0"
+                        },
+                        {
+                          "fixed": "3.11.4"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "python",
+            "version": "3.13.10",
+            "ecosystem": "Bitnami",
+            "purl": "pkg:bitnami/python@3.13.10"
+          },
+          "groups": [
+            {
+              "ids": [
+                "BIT-python-2024-3220"
+              ],
+              "aliases": [
+                "BIT-python-2024-3220",
+                "BIT-python-min-2024-3220",
+                "CVE-2024-3220",
+                "PSF-2025-2"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "BIT-python-2024-3220",
+              "aliases": [
+                "BIT-python-min-2024-3220",
+                "CVE-2024-3220",
+                "PSF-2025-2"
+              ],
+              "database_specific": {
+                "severity": "Unknown"
+              },
+              "summary": "There is a defect in the CPython standard library module \u201cmimetypes\u201d where on Wi",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Bitnami",
+                    "name": "python"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "3.14.0"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "stdlib",
+            "version": "1.21.0",
+            "ecosystem": "Go",
+            "purl": "pkg:golang/stdlib@1.21.0"
+          },
+          "groups": [
+            {
+              "ids": [
+                "GO-2023-2041"
+              ],
+              "aliases": [
+                "BIT-golang-2023-39318",
+                "CVE-2023-39318",
+                "GO-2023-2041"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "GO-2023-2041",
+              "aliases": [
+                "BIT-golang-2023-39318",
+                "CVE-2023-39318"
+              ],
+              "summary": "Improper handling of HTML-like comments in script contexts in html/template",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Go",
+                    "name": "stdlib"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "1.20.8"
+                        },
+                        {
+                          "introduced": "1.21.0-0"
+                        },
+                        {
+                          "fixed": "1.21.1"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "package": {
+            "name": "stdlib",
+            "version": "1.26.7",
+            "ecosystem": "Go",
+            "purl": "pkg:golang/stdlib@1.26.7"
+          },
+          "groups": [
+            {
+              "ids": [
+                "GO-2026-6599"
+              ],
+              "aliases": [
+                "BIT-golang-2026-94448",
+                "CVE-2026-94448",
+                "GO-2026-6599"
+              ],
+              "max_severity": ""
+            }
+          ],
+          "vulnerabilities": [
+            {
+              "id": "GO-2026-6599",
+              "aliases": [
+                "BIT-golang-2026-94448",
+                "CVE-2026-94448"
+              ],
+              "summary": "Reset context tracking on consecutive template expressions in html/template",
+              "affected": [
+                {
+                  "package": {
+                    "ecosystem": "Go",
+                    "name": "stdlib"
+                  },
+                  "ranges": [
+                    {
+                      "type": "SEMVER",
+                      "events": [
+                        {
+                          "introduced": "0"
+                        },
+                        {
+                          "fixed": "1.26.9"
+                        },
+                        {
+                          "introduced": "1.27.0-0"
+                        },
+                        {
+                          "fixed": "1.27.2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

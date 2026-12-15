@@ -249,8 +249,9 @@ class PublicCheck:
 
 
 async def public_check_settings(session: AsyncSession) -> PublicCheck:
-    """The public page's settings as stored now, the registry's defaults where none is stored.
+    """The public page's settings as stored now.
 
+    Where nothing is stored, the page is closed: only an administrator's choice opens it.
     Read from the database, not this process's copy of the settings: another worker may have changed them.
     """
     rows = await session.execute(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -50,6 +51,7 @@ from faden_gateway.services.gateway.skills_client import SkillsClient
 from faden_gateway.services.gateway.proxy import UpstreamProxy
 from faden_gateway.services.gateway.ratelimit import RateLimiter
 from faden_gateway.services.gateway.routing import RouterService
+from faden_gateway.services.gateway.usage_group import policy_groups
 from faden_gateway.services.gateway.schemas import (
     ChatCompletionRequest,
     EmbeddingsRequest,
@@ -364,17 +366,23 @@ async def get_available_tools(
 async def _effective_tool_mode(
     request: Request, auth: AuthContext, session_id: str | None, stored: str | None,
 ) -> tool_classes.EffectiveMode:
-    """A chat's tool mode as the user picked it (Ask until they do), and after any ceiling (EE)."""
+    """A chat's tool mode as the user picked it (Ask until they do), and after any ceiling (EE).
+
+    Groups that cannot be read cap it at Ask, as the gateway does for the chat's requests (0.15c), so the
+    console shows what applies.
+    """
     from faden_gateway.services.extensions import registry  # noqa: PLC0415
 
     groups: tuple[str, ...] = ()
-    resolver = getattr(request.app.state, "group_membership_resolver", None)
-    if registry.tool_mode_ceilings and resolver is not None:
-        groups = tuple(await resolver.resolve(auth.user_id) or ())
+    unavailable = False
+    if registry.tool_mode_ceilings:
+        resolver = getattr(request.app.state, "group_membership_resolver", None)
+        groups, unavailable = await policy_groups(resolver, auth.user_id)
     return await tool_classes.effective(
         tool_classes.parse_mode(stored), registry.tool_mode_ceilings,
         tool_classes.CeilingContext(
             tenant_id=auth.tenant_id, user_id=auth.user_id, session_id=session_id, groups=groups,
+            groups_unavailable=unavailable,
         ),
     )
 
@@ -656,6 +664,13 @@ async def create_embeddings(
         if routed.trace_id:
             response.headers["x-langfuse-trace-id"] = routed.trace_id
         return response
+    except ValidationError as exc:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            message=validation_message(exc),
+            error_type="invalid_request_error",
+            code="validation_error",
+        )
     except GatewayError as exc:
         return error_from(exc)
 
@@ -828,7 +843,7 @@ async def serve_chat_completions(
         request_id = _request_id(request)
 
         # Strip session_id from upstream payload but pass to service
-        session_id = payload.pop("session_id", None)
+        session_id = _session_id(payload.pop("session_id", None), request_id)
         # The skills the user picked for this message, by slug or id: the
         # model never sees the field, only the skills.
         skills = _requested_skills(payload.pop("skills", None))
@@ -922,14 +937,15 @@ async def _log_refusal(
     if agent is not None:
         fields = {"agent_id": agent.id, "device_id": agent.device_id,
                   "conversation_id": agent.conversation_id, "turn_id": agent.turn_id}
+    request_id = _request_id(request)
     try:
         await service.audit.log(
-            request_id=_request_id(request), trace_id=None, tenant_id=auth.tenant_id, user_id=auth.user_id,
+            request_id=request_id, trace_id=None, tenant_id=auth.tenant_id, user_id=auth.user_id,
             model_alias=str(payload.get("model") or "") or None, provider_instance_id=None,
             endpoint="/v1/chat/completions", status_code=status_code, latency_ms=0, ttft_ms=None,
             prompt_tokens=None, completion_tokens=None, total_tokens=None, error_code=code,
             stream=bool(payload.get("stream")), admitted=False,
-            session_id=str(payload["session_id"]) if payload.get("session_id") else None, **fields,
+            session_id=_session_id(payload.get("session_id"), request_id) or None, **fields,
         )
     except Exception:
         logger.warning("Could not log the refused request", exc_info=True)
@@ -966,7 +982,9 @@ async def retry_turn(
 
     The new reply replaces it and answers the same question. The body may
     name another model (``model``; the failed reply's by default) and the
-    skills to use (``skills``). It streams as a chat completion does.
+    skills to use (``skills``). It streams as a chat completion does, with the
+    gateway's events for a client that asks for them: without them nobody can
+    approve a tool call, and a tool that needs approval is refused.
     """
     try:
         dao = service.session_dao
@@ -1014,6 +1032,7 @@ async def retry_turn(
             request_id=request_id,
             session_id=str(session_id),
             skills=_requested_skills(body.get("skills")),
+            faden_events=faden_events.wanted(request.headers.get(faden_events.HEADER)),
             background=True,
             # Less of the chat, after the model said it was too long (``context_length_exceeded``): 0.5 to 1.
             context_factor=(
@@ -1185,6 +1204,30 @@ def _request_id(request: Request) -> str:
     """
     header_val = request.headers.get("x-request-id", "").strip()
     return header_val if _REQUEST_ID.fullmatch(header_val) else str(uuid.uuid4())
+
+
+#: What a client's ``session_id`` may be: the request log's column holds 128 characters. Any of them but
+#: control characters and half a character: clients label their sessions as they like.
+_SESSION_ID = re.compile(r"[^\x00-\x1f\x7f-\x9f\ud800-\udfff]{0,128}")
+
+
+def _session_id(value: Any, request_id: str) -> str | None:
+    """The body's ``session_id``, as it came when it is a ``_SESSION_ID``; else left out.
+
+    A chat's id is a UUID, and the chat's tools, PII mode and history come with it: a UUID is never left out,
+    whatever way it is written (``uuid.UUID`` reads several). Any other value is only the client's label in
+    the request log, so a request whose label does not fit goes on as one without it, as with
+    ``x-request-id`` (ASVS 5.0 V2.2.1). The server's log says so, without the value.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if _SESSION_ID.fullmatch(value):
+            return value
+        with contextlib.suppress(ValueError):
+            return str(uuid.UUID(value))
+    logger.warning("Request %s: its session_id does not fit the request log and is left out", request_id)
+    return None
 
 
 async def _get_json_payload(request: Request, *, max_bytes: int | None = None) -> dict[str, Any]:

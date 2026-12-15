@@ -25,6 +25,29 @@
 series: []
 
 releases:
+  - version: 0.7.3
+    channel: stable
+    date: "2026-12-15"
+    severity: security
+    summary: >-
+      0.7.3 fixes 14 security flaws, though some fixes have limits. Upgrade, then do the steps below that apply to
+      your server.
+    highlights:
+      - "If you first installed your server on or after 8 December 2026 with 0.7.2 or older, run one command after upgrading. Otherwise, PostgreSQL warns at every connection and refuses new databases. https://help.fadenstack.com/operate/upgrading/#servers-installed-since-8-december-2026"
+      - "If you use your own client: chat requests with sound or video now get error 400. So do requests over a new limit, and the error names the field. https://help.fadenstack.com/administer/models/#what-a-request-may-carry"
+      - "Clusters started with 0.7.3 send no usage statistics to the Ray project (usage-stats.ray.io). A cluster started earlier sends them once an hour until you stop and start it."
+      - "In the chat, you can copy an answer, a code block or a table, drop or paste files, and reuse your own message. Retry asks before it runs a tool that needs approval."
+      - "The notices and Help name the licences in PII and GPU runtime images, earlier runtime images included. They offer the source of the GPL and LGPL libraries. 0.7.3 attaches French and Spanish PII package files."
+      - "Fixed: A backup now fails and names the database if one cannot be saved. Before, it skipped that database with only a warning."
+      - "Fixed: A model server on the same machine now works at `host.docker.internal`. Before, Test connection passed, but the chat failed."
+      - "Known limit: At a low temperature, the text watermark of your own models is weak or missing. Some models have a low default, and the receipt still says it was applied. https://help.fadenstack.com/administer/content-marking/"
+    fixes:
+      - id: FS-2026-3
+        severity: high
+        summary: "14 flaws in 0.4.2 to 0.7.2; some fixes have limits. Outdated parts are replaced, such as uv (flaw: 8.1 out of 10). A changed package could run where `uvx` or `uv` starts MCP servers. A picture check could reach the server's own network, sometimes without an account. Any account could stop a model or service. After upgrading: Set two tools in existing Chrome agents to always ask. Run `faden secrets status`. Switch clusters from vLLM 0.26.0 to 0.31.0. If you sent error reports to Sentry, delete them there. Details: https://fadenstack.com/security/notices/fs-2026-3/"
+    upgrade_from: 0.4.0
+    components:
+      agent: 0.2.12
   - version: 0.7.2
     channel: stable
     date: ""

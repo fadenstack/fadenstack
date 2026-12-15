@@ -72,6 +72,10 @@ retrying and searching documents are refused with 409 `rag_lite_off` ("RAG Lite 
 module on first."), and agents are not offered the knowledge search. Its documents stay, and can be deleted
 while it is off.
 
+A document past the reading limits gets the status **error**. An Office file may be up to 400 MB once unpacked, and
+the server reads one document for up to 15 minutes. The status also marks a document whose import started three times
+and never finished. The log of `faden-backend-worker` names the reason. **Retry** starts the document again.
+
 
 **Provenance** is on from the start: it marks generated content as AI-generated, as the EU AI Act requires
 (Art. 50(2)). Switching it off explains what stops being marked, asks you to confirm, and is recorded in the

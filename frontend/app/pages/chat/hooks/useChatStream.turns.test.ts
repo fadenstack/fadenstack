@@ -251,6 +251,61 @@ function faden(name: string, value: Record<string, unknown>): StreamDelta {
   return { faden: { type: "CUSTOM", name, value } } as StreamDelta;
 }
 
+describe("the notices while a reply streams", () => {
+  it("say \"Not run\" of a refused tool, not of an answer without an AI mark", async () => {
+    api.streamChat.mockReturnValue(stream([
+      faden("faden.unmarked", { reason: "allowed-by-administrator" }),
+      faden("faden.tool_denied", { toolCallName: "delete_repo", message: "Not in this chat." }),
+      { turn_id: "turn-1", content: "Hello" },
+    ]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    const [unmarked, refused] = result.current.toolNotices;
+    expect(unmarked).not.toMatch(/Not run/);
+    expect(refused).toBe("Not run: delete_repo: Not in this chat.");
+  });
+});
+
+describe("the receipt of a reply", () => {
+  const RECEIPT = "6f1c2b9e-1111-4222-8333-000000000001";
+  const signed = faden("faden.provenance", { receipt: { id: RECEIPT }, signature: "x" });
+
+  it("stays with a reply that was just written: a copy names it", async () => {
+    api.streamChat.mockReturnValue(stream([{ turn_id: "turn-1", content: "Hello" }, signed]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", receipt_id: RECEIPT });
+    expect(result.current.toolNotices).toEqual([]);
+  });
+
+  it("is none when the answer was not signed", async () => {
+    const unsigned = faden("faden.provenance", { receipt: null, status: "unsigned", reason: "server-unavailable" });
+    api.streamChat.mockReturnValue(stream([{ turn_id: "turn-1", content: "Hello" }, unsigned]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", receipt_id: null });
+  });
+
+  it("stays with a reply the page came back to, also when its row does not name it yet", async () => {
+    const writing = message("turn-1", "assistant", "", { status: "running" });
+    api.listMessages
+      .mockResolvedValueOnce([message("u1", "user", "hi"), writing])
+      .mockResolvedValueOnce([message("u1", "user", "hi"), message("turn-1", "assistant", "Hello", { receipt_id: null })]);
+    api.resumeStream.mockReturnValue(stream([{ content: "Hello" }, signed]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.loadHistory());
+
+    expect(result.current.messages.map((m) => m.receipt_id)).toEqual([undefined, RECEIPT]);
+  });
+});
+
 describe("a file that could not be read", () => {
   it("is named, in the reader's words", async () => {
     api.streamChat.mockReturnValue(stream([
@@ -265,6 +320,30 @@ describe("a file that could not be read", () => {
     await act(() => result.current.send("Read it", "m"));
 
     expect(result.current.getReplyNotes("turn-1")).toEqual(["scan.pdf was not sent: its text could not be read."]);
+  });
+});
+
+describe("a picture of the chat that stayed behind", () => {
+  it.each([
+    [
+      "picture_limit",
+      "a.png was not sent: the pictures together are over the limit for one request. The chat's newest pictures go first.",
+    ],
+    ["picture_unreadable", "a.png was not sent: the picture could not be read. Save it as PNG or JPEG and attach it again."],
+    ["a reason of a later version", "(the gateway's words)"],
+  ])("is named with the reason %s", async (reason, note) => {
+    api.streamChat.mockReturnValue(stream([
+      { turn_id: "turn-1" },
+      faden("faden.attachment_left_out", {
+        attachmentId: "a1", filename: "a.png", model: "", reason, message: "(the gateway's words)",
+      }),
+      { content: "Done." },
+    ]));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("What is in them?", "m"));
+
+    expect(result.current.getReplyNotes("turn-1")).toEqual([note]);
   });
 });
 

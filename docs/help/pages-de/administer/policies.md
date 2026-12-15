@@ -161,8 +161,9 @@ ausdrücklich. Der Dienst lehnt nicht unterstützte Kategorien ab, statt sie sti
     neben **Wenn die Erkennung fehlschlägt**) ein: Die Person erfährt dann, warum, und es wird nichts gesendet. Um
     Bilder nur von einem Modell bei einem externen Provider fernzuhalten, schalten Sie bei seinem Provider **Bilder
     aus dem Chat an dieses Modell senden** aus (siehe [Externe Provider](providers.md)): Der Web-Chat lässt sie dann
-    weg und sagt es. Für Audio und andere Inhalte, die kein Text sind, gilt weiter **Wenn die Erkennung
-    fehlschlägt**.
+    weg und sagt es. Ton und Video nimmt der Server in keiner Anfrage an (siehe
+    [Was eine Anfrage enthalten darf](models.md#what-a-request-may-carry)). Für andere Inhalte, die kein Text sind,
+    gilt weiter **Wenn die Erkennung fehlschlägt**.
 
 ### Chats und Agenten {#chats-and-agents}
 
@@ -251,6 +252,7 @@ angibt). **Wirkt nach außen** kennzeichnet ein Tool, das über die Organisation
 erlauben, nicht immer, denn was das Tool bekommt, verlässt die Organisation. **Automatisch** führt es aus, wie seine
 Klasse sagt. Ein Tool, das niemand einstuft, ist nicht eingestuft. Die eigenen Tools eines Agenten bekommen ihre Klasse aus seinen **Host-Tools**;
 bei einem Agenten, dessen Version keine nennt, ist jedes Tool nicht eingestuft.
+Bis eine Änderung an einer Klasse wirkt, können bis zu 30 Sekunden vergehen.
 
 Benutzer wählen pro Chat einen Tool-Modus, und die Klasse entscheidet, was läuft:
 
@@ -291,6 +293,12 @@ wen, wählen Sie das Team, den Agenten oder die Person, dann **Höchstens**, und
 für alle, die der Teams der Person, die des Agenten, die eigene der Person): Die engste gilt. Benutzer sehen, dass
 ihr Chat begrenzt ist, und die Anwendungen eines Agenten erhalten seine Grenze ebenfalls. Änderungen wirken
 sofort und werden im Audit-Protokoll festgehalten.
+
+Kann der Server die Teams einer Person nicht lesen, gehen ihre Chats nicht über **Fragen** hinaus, bis er sie
+wieder lesen kann. Das gilt mit und ohne Enterprise, und Benutzer sehen die Grenze in ihrem Chat. Eine engere
+Grenze für alle, für den Agenten oder für die Person gilt weiter. Eine engere Grenze für ein Team gilt in dieser
+Zeit nicht. Dann lässt sich keine [Freigabe auf Zeit](#running-grants) erteilen oder verlängern. Bypass lässt sich
+nicht einschalten, ein laufendes Bypass deckt keine Aufrufe ab, und ein pausiertes bleibt pausiert.
 
 Ohne gültige Enterprise-Lizenz können die Grenzen nicht angewendet werden, daher sind Tools in jedem Chat nur
 lesend, bis die Lizenz zurück ist; ein Hinweis für Administratoren sagt das. **Aufheben** in diesem Hinweis gibt

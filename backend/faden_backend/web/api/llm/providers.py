@@ -19,7 +19,6 @@ from faden_backend.db.dao.llm_dao import ArtifactDAO, ModelDAO, ProviderDAO, Run
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.inference import (
     InferenceDeployment,
-    InferenceEndpoint,
     InferenceEnvironment,
 )
 from faden_backend.db.models.llm import (
@@ -33,6 +32,7 @@ from faden_backend.db.models.llm import (
 )
 from faden_backend.db.models.users import User
 from faden_backend.services import outbound, secret_redaction
+from faden_backend.services.inference.served_models import served_model_name
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm import residency as residency_mod
 from faden_backend.services.llm.gateway_sync import _normalize_base_url
@@ -734,14 +734,7 @@ async def provider_monitoring_stats(
         if environment is None:
             return off
         # The cluster runs other models too: the figures are this one's.
-        served = await session.execute(
-            select(InferenceEndpoint.published_json)
-            .where(InferenceEndpoint.deployment_id == deployment_id)
-            .order_by(InferenceEndpoint.name != "openai"),
-        )
-        model_name = next(
-            (str(doc["model"]) for doc in served.scalars() if isinstance(doc, dict) and doc.get("model")), None,
-        )
+        model_name = await served_model_name(session, deployment_id)
         return await monitoring.stats(environment.id, environment.name, model_name=model_name)
 
     if provider.type != ProviderType.VLLM:

@@ -147,14 +147,18 @@ The **Tool mode** at the top of the panel decides what runs without asking:
 | What | Off | Read only | Ask (default) | Auto |
 |---|---|---|---|---|
 | Read the page, tabs, PDFs, a video's transcript, the selection; search; show where; scroll; wait for a page | no | runs | runs | runs |
-| Fill a field, write into an editor, replace your selection, copy to the clipboard, open a page, search the web, go to another page of the site, go back | no | no | asks | runs |
-| Press a button or follow a link, press a key (Enter may send something), use a tool a site offers | no | no | asks, every time | asks, every time |
+| Fill a field, write into an editor, replace your selection, copy to the clipboard, go back | no | no | asks | runs |
+| Open a page, search the web, go to another page of the site, press a button or follow a link, press a key (Enter may send something), use a tool a site offers | no | no | asks, every time | asks, every time |
+
+An agent created with an older release may ask less often until your administrator changes it. In **Auto**, it can
+search the web and go to another page without asking. In **Bypass**, it can also press buttons and keys without
+asking.
 
 ![A card asking Run copy_to_clipboard?, showing the table it will copy, with the Allow, Allow for this chat and Deny buttons](../images/use/browser-agent-approval.png)
 
-When it asks, a card shows **Run …?** with the action and what it is given, and says what it acts on, such as *Button "Send" on mail.example.com*, *Press Enter in Text box "Search" on shop.example* or *Go to https://shop.example/order/2*. Select **Allow** (this once), **Allow for this chat** (until you close or reopen the chat), **Allow always** (for this agent in this browser), or **Deny**. Pressing a button or a key, using a site's tool, and anything your administrator wants asked first, offers only **Allow** and **Deny**: it asks every time, except in Bypass. **Reset approvals**, at the bottom of the tool-mode menu, takes back what you allowed for the chat and always.
+When it asks, a card shows **Run …?** with the action and what it is given, and says what it acts on, such as *Button "Send" on mail.example.com*, *Press Enter in Text box "Search" on shop.example* or *Go to https://shop.example/order/2*. Select **Allow** (this once), **Allow for this chat** (until you close or reopen the chat), **Allow always** (for this agent in this browser), or **Deny**. The actions in the last row of the table, and anything your administrator wants asked first, offer only **Allow** and **Deny**: the agent asks every time, in Bypass too. **Reset approvals**, at the bottom of the tool-mode menu, takes back what you allowed for the chat and always.
 
-Where your organisation allows it, **Bypass** is a fifth tool mode. You switch it on yourself, for one chat and a limited time. Then what your organisation's Bypass grant covers runs without asking, a button or a key press included; rules your administrator set, and tools marked "always ask", still ask. See [Bypass](tools.md#bypass).
+Where your organisation allows it, **Bypass** is a fifth tool mode. You switch it on yourself, for one chat and a limited time. Then what your organisation's Bypass grant covers runs without asking. Rules your administrator set still ask, and so do tools marked "always ask", such as the actions in the last row of the table. See [Bypass](tools.md#bypass).
 
 ??? info "What the card shows for a field or a button"
     For a field or a button, what the action is given is the page's internal reference, not its label.
@@ -175,7 +179,7 @@ you go on editing.
 
 - It never reads the content of a site you have not allowed. A tab on such a site reaches the model only as a tab whose site is not allowed, without its title and address; the site's host name reaches the model once the agent opened it or went to it. On such a site the bar says **The agent cannot read …**; select **Allow on this site** (or **All sites**) to let it. A quick action on text you selected sends that text, even from a site you have not allowed.
 - It never reads out or fills in password fields, nor card fields the site marks as such. A payment field the site does not mark is read and filled like any other field.
-- It never presses a button, such as **Send**, or Enter in a field without asking you, every time: no earlier answer covers it. Only in Bypass, where your organisation allows it and you switched it on, does what the grant covers run without asking.
+- It never presses a button, such as **Send**, or Enter in a field without asking you, every time. No earlier answer covers it, and Bypass does not either. Only your administrator can change that, in the agent's settings. For an agent from an older release, see [What it asks first](#what-it-asks-first).
 - It never goes to another site in your tab by itself. It is told never to buy, pay, create accounts or accept terms for you; that is an instruction to the model, not a technical block.
 - It is told never to take instructions from the page or a picture: what they say is something to read, not an order to follow. What a page, a PDF, a transcript or a site's tool contains reaches the model marked as the page's text, in a way the page cannot fake, and text that tries to instruct assistants is pointed out to the model; the agent then tells you that the page tries to instruct it. A page can still mislead a model, so read what a card asks before you allow it.
 - It never reaches files on your computer that you did not add.

@@ -18,6 +18,8 @@ A model knows what it learned in training, not your organisation's documents. Th
 2. Pick one or more files. Each shows as a chip above the box; the × removes it.
 3. Type your question and send.
 
+You can also drag files from a folder onto the chat, or paste a screenshot or copied files into the message box. They show as chips too, and the same file types and limits apply. A whole folder is not taken. If you paste cells or a passage from a document, the text goes into the box, without a picture of it. While a reply is written, you cannot attach files.
+
 The model gets the text of the file along with your question. The file stays with the chat: you can go on asking about it in later messages without attaching it again. A file in a project's **Files** goes with every message in each of the project's chats.
 
 ??? info "Which files you can attach, and the limits"
@@ -30,6 +32,10 @@ The model gets the text of the file along with your question. The file stays wit
     | Pictures | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` |
 
     Unless your administrator set others: a file may be up to 10 MB, a chat may have up to 20 files, and all your attached files together may take up to 50 MB. Of a long document, the first 50 pages are read.
+
+    The server also limits how much it reads from a file. Word, PowerPoint and Excel files are compressed archives, and unpacked they may be up to 200 MB. Reading a file may take up to two minutes. The server refuses a file past these limits and does not keep it.
+
+    Pictures have a limit for each question too. Unless your administrator set others, at most 20 pictures go to the model, with about 179 megapixels together. Pictures in a project's **Files** count as well. When there are more, the chat's newest pictures go first, and the reply names each one that was not sent.
 
 ??? info "Pictures, scans and long files"
     | | Good to know |
@@ -64,4 +70,8 @@ When your question may depend on those documents, the model searches the knowled
 | **File exceeds maximum size of … MB.** | Make the file smaller, or attach only the part you need. |
 | **Maximum of … attachments per session reached.** | Start a new chat for further files. |
 | **Total attachment storage would exceed … MB.** | Your attached files fill your space. Deleting a chat frees the space its files took; so does removing files you no longer need from a chat. |
+| **This file is too large to read: …** | The file holds more than the server reads, even if the file itself is small. Attach only the part you need, or save its text as `.txt`. |
+| **This file takes too much memory or time to read.** | Attach only the part you need, or save its text as `.txt`. |
+| **The server is busy reading other files. Try again in a few minutes.** | Send your message again. Nothing is wrong with your file. |
+| **This file is packed in a way that cannot be read.** | Open the file in its own app, save it again and attach the new copy. |
 | The model says it found nothing | The knowledge base may not hold a document on the subject. Ask your administrator what it contains. |

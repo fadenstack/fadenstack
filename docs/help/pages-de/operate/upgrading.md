@@ -152,8 +152,11 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
     3. ersetzt die Dateien der Installation durch die des neuen Release und ergänzt in der `.env` nur die
        Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
        Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
-       gespeicherte Daten versiegelt, bekommt er den Wert, mit dem die Installation lief, nie einen neuen, und das
-       Upgrade sagt es (siehe [Geheimnisse in der .env](installing.md#secrets-in-env));
+       gespeicherte Daten versiegelt, hält das Upgrade vor Schritt 1 an und ändert nichts (siehe
+       [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen. Mit
+       `FADEN_ALLOW_PUBLISHED_KEYS=true` trägt es den veröffentlichten Wert ein, außer beim Chat-Schlüssel. Ist MCP
+       ausgeschaltet, erhält ein fehlender `FADEN_MCP_ENCRYPTION_KEY` einen neuen Zufallswert. Haben Sie MCP früher
+       genutzt, tragen Sie vorher den alten Wert wieder ein;
     4. lädt die Images des neuen Release herunter;
     5. kopiert hinter der Wartungsseite zuerst die Chat-Anhänge, die eine Installation aus der Zeit vor Release
        0.4.4 im Gateway-Container hält, in ihr Volume und vergleicht jede Datei anhand ihres SHA-256-Hashs. Lässt
@@ -232,6 +235,26 @@ curl --cacert ~/fadenstack/tls/ca.crt https://ai.example.internal/api/health   #
 ```
 
 Melden Sie sich dann an der Konsole an. Maschinen und Cluster sind wie zuvor.
+
+### Server, die seit dem 8. Dezember 2026 installiert wurden {#servers-installed-since-8-december-2026}
+
+Dieser Schritt betrifft nur einen Server, der am 8. Dezember 2026 oder später zum ersten Mal installiert wurde, mit
+Release 0.7.2 oder älter. Seine Datenbank wurde mit einem neueren Build des Datenbank-Images erstellt, als Release
+0.7.3 verwendet. Ihre Daten lassen sich öffnen, aber PostgreSQL schreibt bei jeder Verbindung
+`collation version mismatch` in sein Log und legt keine weiteren Datenbanken an.
+
+Führen Sie das einmal nach dem Upgrade aus, wenn wenige Personen arbeiten:
+
+```bash
+docker exec faden-postgres sh -c '
+for db in $(psql -U postgres -Atc "SELECT datname FROM pg_database WHERE datallowconn"); do
+  psql -q -U postgres -d "$db" -c "REINDEX DATABASE \"$db\"" -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+done'
+```
+
+Der Befehl baut die Indizes jeder Datenbank neu auf und vermerkt die Version der Bibliothek, mit der sie jetzt sortiert
+sind. Währenddessen erscheint dieselbe Warnung für jede Datenbank noch einmal. Das Speichern in eine Tabelle wartet,
+solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server schadet der Befehl nicht.
 
 ## Das PII-Modul aktualisieren {#upgrade-the-pii-module}
 
@@ -340,8 +363,14 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.1) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` jenes Releases wieder her, in zwei
-Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
+diesem (0.7.2) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
+Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
+
+!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.3 nicht"
+    Führen Sie das Upgrade so bald wie möglich erneut aus. Schlüssel und Passwörter, die Sie nach der Sicherung
+    ersetzt haben, sind wieder die alten. Ersetzen Sie sie noch einmal (siehe
+    [Schlüssel erneuern](rotating-keys.md)).
 
 !!! warning "Releases vor 0.7.1 sind zurückgezogen"
     Releases vor 0.7.1 erzeugen Bilder ohne die Schutzmaßnahmen, die die EU-KI-Verordnung (Artikel 5) ab dem
@@ -352,27 +381,41 @@ Schritten. Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nu
     liegen. Die Wiederherstellung bringt die Bildmodelle zurück, wie sie liefen: Stoppen Sie jedes sofort auf
     seiner Bereitstellungsseite, und führen Sie das Upgrade so bald wie möglich erneut aus.
 
-1. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
-   (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie):
-
-    ```bash
-    pipx install --force fadenstack==0.7.1      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.1   # mit uv installiert
-    faden --version
-    ```
-
-2. **Stellen Sie damit die Sicherung des Upgrades wieder her:**
+1. **Stellen Sie die Sicherung des Upgrades** mit dem `faden` wieder her, das Sie jetzt haben:
 
     ```bash
     faden restore ~/fadenstack/backups/<time>
     ```
 
-    Sie startet das frühere Release: Die `.env` der Sicherung nennt es (`VERSION`), und seine Images müssen auf dem
-    Server liegen oder in der Registry, die die `.env` nennt.
+    Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
+    müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
+    dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.2)**) und was noch zu
+    tun ist.
 
-| Die Wiederherstellung des früheren Releases ersetzt | Sie behält |
+2. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
+   (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie). Nennt die Zusammenfassung ein anderes Release, verwenden Sie
+   dieses im Befehl:
+
+    ```bash
+    pipx install --force fadenstack==0.7.2      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.2   # mit uv installiert
+    faden --version
+    ```
+
+3. **Führen Sie damit `faden deploy` aus.** Das bringt die Dateien der Installation zurück, die zum früheren
+   Release gehören:
+
+    ```bash
+    faden deploy
+    ```
+
+    Von da an betreut das frühere `faden` die Installation. Um wieder vorwärtszugehen, installieren Sie das neuere
+    `faden` und führen Sie `faden upgrade` aus.
+
+| Die Wiederherstellung ersetzt | Sie behält |
 |---|---|
-| Jede Datenbank, die die Sicherung enthält, genau als die der Sicherung: Die Tabellen, die dieses Release angelegt hat, gehen | Die Dateien der Installation, wie das Upgrade sie geschrieben hat; das frühere Release startet mit ihnen |
+| Jede Datenbank, die die Sicherung enthält, genau als die der Sicherung: Die Tabellen, die dieses Release angelegt hat, gehen | Die Dateien der Installation, wie das Upgrade sie geschrieben hat; das frühere Release startet mit ihnen, bis `faden deploy` (Schritt 3) seine eigenen schreibt |
 | Die `.env` und das Zertifikatsmaterial | Datenbanken und Volumes, die die Sicherung nicht enthält |
 | Die Volumes, die die Sicherung enthält (eine Sicherung mit `--include-volumes`) | Modelle, Runtime-Images, die Maschinen |
 
@@ -387,7 +430,8 @@ ihn neu zu erstellen (siehe [Cluster übernehmen](taking-over.md)).
 | **`This CLI (<version>) is older than the install (<version>).`** | Das Werkzeug ist älter als das Release, mit dem die Installation läuft. Aktualisieren Sie zuerst das Werkzeug. |
 | **`<version> cannot upgrade straight to <version>: <version> has to come first.`** | Ein Release dazwischen lässt sich nicht überspringen. Installieren Sie das Werkzeug des genannten Releases, führen Sie `faden upgrade` aus, installieren Sie dann das neuere Werkzeug und führen Sie `faden upgrade` erneut aus. Die Meldung nennt die Befehle. |
 | **Updates** meldet, dass die Liste der Releases nicht gelesen werden konnte | Der Server hat kein Internet oder braucht einen Proxy. Siehe [Ein Server ohne Internetzugang](#a-server-without-internet-access). |
-| **`Backup failed — aborting upgrade.`** | Meist eine volle Festplatte oder ein Postgres, das nicht läuft. Schaffen Sie Platz, prüfen Sie `faden status` und führen Sie das Upgrade erneut aus. Verwenden Sie `--no-backup` nur, wenn Sie eine aktuelle Sicherung haben. |
+| **`Backup failed — aborting upgrade.`** | Die Zeilen darüber nennen jede Datenbank, die sich nicht sichern ließ, mit dem Grund. Meist ist es eine volle Festplatte oder ein Postgres, das nicht läuft. Schaffen Sie Platz, prüfen Sie `faden status` und führen Sie das Upgrade erneut aus. Verwenden Sie `--no-backup` nur, wenn Sie eine aktuelle Sicherung haben. |
+| **`... has no value for FADEN_...`** oder **`... for LANGFUSE_...`** | Der `.env` fehlt ein Schlüssel, der gespeicherte Daten versiegelt, oder seine Zeile beginnt mit `export`. Es wurde nichts geändert. Mit einem neuen Schlüssel ließen sich die gespeicherten Daten nicht öffnen. Beginnt die Zeile mit `export`, entfernen Sie dieses Wort. Sonst tragen Sie die Zeile mit dem richtigen Wert wieder ein. Sehen Sie zuerst in `secrets/<KEY>` im Installationsordner nach: Dort steht der Wert, mit dem die Dienste zuletzt gestartet sind. Ist die Datei leer oder fehlt sie, nehmen Sie die Zeile aus der `.env.bak` der neuesten Sicherung. Eine Sicherung von vor der letzten Erneuerung enthält einen älteren Schlüssel. Der nächste Befehl würde ihn nach `secrets/` kopieren, und der aktuelle Schlüssel wäre verloren. Bei einer verschlüsselten Sicherung siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup). Die beiden Schlüssel `LANGFUSE_` haben keine Datei in `secrets/`; nehmen Sie sie aus einer Sicherung. Führen Sie den Befehl danach erneut aus. Für eine Installation, die vor Release 0.4.2 von Hand gestartet wurde, siehe [Geheimnisse in der .env](installing.md#an-install-started-by-hand-before-release-042). |
 | **`Chat attachments could not be copied ...`** oder **`... exist in the data volume with other content ...`** | Eine Installation aus der Zeit vor Release 0.4.4 hält Chat-Anhänge im Gateway-Container, und das Upgrade muss sie in das Volume kopieren, bevor es den Container ersetzt. Das ging nicht, oder das Volume enthält schon eine Datei gleichen Namens mit anderem Inhalt. Es wurde nichts ersetzt und keine Datei überschrieben; die alten Dienste laufen weiter. Schaffen Sie Platz oder beheben Sie die Ursache, die die Meldung nennt (bei einer abweichenden Datei: verschieben Sie die unerwünschte aus dem Volume), und führen Sie `faden upgrade` erneut aus. |
 | **`Backend did not become healthy within 120 s.`** | Die Dienste wurden neu gestartet, aber die Konsolen-API antwortet noch nicht. Lesen Sie `faden logs faden-backend`. Die Wartungsseite wird trotzdem aufgehoben, damit erreichbar ist, was läuft. |
 | **`... this release names a build that is on no registry.`** | Ein Runtime-Image für eine Maschinenart ist nicht veröffentlicht. Das Upgrade ist davon nicht betroffen, und laufende Cluster behalten ihre Images. Eine Maschine dieser Art kann das Image weiterhin von einer anderen Maschine ihres Clusters bekommen, die es hat. |

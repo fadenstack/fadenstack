@@ -186,6 +186,11 @@ act on those sites, whatever a person allows.
 An agent made from the Chrome template gets the knowledge search and the time as its **Server tools**; add others,
 such as web search, in its **Definition**. Screenshots and pictures go to it only when its **Model** sees pictures.
 
+Agents for Chrome made before release 0.7.3 keep their definition. Open the agent, go to **Definition**, and look
+under **Host tools**. Set **Approval** to **Always ask** for `search_web` and `navigate_page`. Do the same for
+`open_page`, `click_element`, `press_key` and `use_page_tool` if they should ask in Bypass too. Then select
+**Save and publish**.
+
 Chrome uses the operating system's certificate store: the computers must trust the server's certificate (see
 [HTTPS and trust](../operate/https.md)).
 
@@ -213,6 +218,9 @@ Simplified Chinese: deploy the `de`, `fr`, `es` and `zh-Hans` folders beside the
 in English.
 
 One sign-in serves all the Office add-ins on a computer.
+
+An agent made from an Office template gets the knowledge search and the time as its **Server tools**, as the Chrome
+one does; add others in its **Definition**.
 
 ??? info "More about trustedCaCertificate"
     `trustedCaCertificate` names a CA certificate file to trust for the server, for an installation whose CA is

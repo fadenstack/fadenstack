@@ -32,6 +32,10 @@ from faden_backend.services.rag_lite.file_store import FileStore
 
 log = logging.getLogger(__name__)
 
+#: How often one job is started. A message comes back when its worker stops before the job is done, for an
+#: update as well as for a fault, so one start is not enough.
+MAX_STARTS = 3
+
 
 def _detect_doc_type(filename: str) -> str:
     """Infer document type from filename extension."""
@@ -123,13 +127,6 @@ class RagLiteService:
         """
         t0 = time.monotonic()
 
-        await job_dao.update_status(job_id, RagLiteJobStatus.RUNNING)
-        await document_dao.update_status(
-            document_id,
-            RagLiteDocumentStatus.PROCESSING,
-        )
-        await job_dao.add_event(job_id, RagLiteEventType.INFO, "Ingest started")
-
         doc = await document_dao.get(document_id)
         if doc is None:
             await job_dao.update_status(
@@ -138,6 +135,16 @@ class RagLiteService:
                 error_message="Document not found",
             )
             return
+        # The job's start alone is committed. The document keeps the state it had until the job ends, so it
+        # can be retried when no worker comes back to it.
+        if await job_dao.begin(job_id) > MAX_STARTS:
+            message = f"Started {MAX_STARTS} times and never finished. It is not started again by itself."
+            log.error("Ingest given up for document %s: %s", document_id, message)
+            await document_dao.update_status(document_id, RagLiteDocumentStatus.ERROR)
+            await job_dao.update_status(job_id, RagLiteJobStatus.FAILED, error_message=message)
+            await job_dao.add_event(job_id, RagLiteEventType.ERROR, message)
+            return
+        await document_dao.update_status(document_id, RagLiteDocumentStatus.PROCESSING)
 
         try:
             # 1. Fetch file from store

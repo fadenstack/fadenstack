@@ -76,7 +76,12 @@ services:
   # Database for RAG + Langfuse state
   # -----------------------------
   postgres:
-    image: pgvector/pgvector:pg17
+    # Fixed by digest (PostgreSQL 17.12, pgvector 0.8.7, Debian 12). The tag pg17
+    # moved to Debian 13 on 8 December 2026: another glibc, so PostgreSQL warns
+    # about its collations, and CREATE DATABASE fails until they are refreshed.
+    # Move it with a step in the upgrade for that, and take each minor release
+    # of PostgreSQL 17 for its security fixes.
+    image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
     container_name: faden-postgres
     logging: *faden-logging
     restart: unless-stopped
@@ -167,7 +172,10 @@ services:
       retries: 10
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    # Fixed by digest (MinIO of 10 December 2026, built on 12 December). The free registry has no tag but
+    # latest, which gets a new build every few days: two servers on one release ran different ones. Move it
+    # with every release, for the fixes of MinIO and of its base packages.
+    image: cgr.dev/chainguard/minio:latest@sha256:8f5871e8b468f4495c6c25abd7823e8b41dd8e74eb3c6befc0447a22bcb24ad5
     container_name: faden-minio
     logging: *faden-logging
     restart: unless-stopped
@@ -477,11 +485,16 @@ services:
       FADEN_GATEWAY_RAG_LITE_BACKEND_URL: ${FADEN_GATEWAY_RAG_LITE_BACKEND_URL:-http://faden-backend:8000}
       # Media URLs in chat requests are fetched by the gateway, from public addresses only, and reach the
       # model as data: URLs. Internal hosts, *.patterns or networks to fetch from too, comma-separated;
-      # the most a request's URLs may bring in (bytes) and the time one may take; false turns it all off.
+      # how many URLs a request may name, the most they may bring in (bytes) and the time one may take;
+      # false turns it all off.
       FADEN_GATEWAY_MEDIA_URL_CHECK: ${FADEN_GATEWAY_MEDIA_URL_CHECK:-true}
       FADEN_GATEWAY_MEDIA_URL_ALLOWED_HOSTS: ${FADEN_GATEWAY_MEDIA_URL_ALLOWED_HOSTS:-}
+      FADEN_GATEWAY_MEDIA_URL_MAX_COUNT: ${FADEN_GATEWAY_MEDIA_URL_MAX_COUNT:-20}
       FADEN_GATEWAY_MEDIA_URL_MAX_BYTES: ${FADEN_GATEWAY_MEDIA_URL_MAX_BYTES:-20971520}
       FADEN_GATEWAY_MEDIA_URL_TIMEOUT_SEC: ${FADEN_GATEWAY_MEDIA_URL_TIMEOUT_SEC:-20}
+      # The most pictures one chat request may carry, and the most pixels (width x height) they may have together.
+      FADEN_GATEWAY_MEDIA_MAX_PICTURES: ${FADEN_GATEWAY_MEDIA_MAX_PICTURES:-20}
+      FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS: ${FADEN_GATEWAY_MEDIA_MAX_PICTURE_PIXELS:-178956970}
       # Scalability tuning (set via faden tune)
       FADEN_GATEWAY_WORKERS_COUNT: ${FADEN_GATEWAY_WORKERS_COUNT:-4}
       # Chat replies one user may have written at once, across their chats.
@@ -497,6 +510,9 @@ services:
       # below. `faden upgrade` copies what the old container holds into it first. FADEN_DATA_DIR covers this
       # and the knowledge files only; never the database, the models or the observability data.
       - ${FADEN_DATA_DIR:-faden_chat_files}${FADEN_DATA_DIR:+/chat-files}:/data/faden/chat-files
+    # As the backend, whose "Test connection" an administrator trusts: a model server on this machine answers both.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3).read()"]
       interval: 5s
@@ -1161,7 +1177,7 @@ services:
     # The dashboards use only core panels, which 12 still ships. Grafana
     # migrates its database on the first start (tested from 11.5.2); going
     # back needs the backup the upgrade makes.
-    image: grafana/grafana:12.4.12@sha256:a3b504df900c24db125e5ec0646f3ac3428db38161302d69f05d0db70a330a90
+    image: grafana/grafana:12.4.17@sha256:dd99fc996790aa7d70afa503d81df867f5be799277f5b63386a3e94b6f17181b
     container_name: faden-grafana
     logging: *faden-logging
     restart: unless-stopped

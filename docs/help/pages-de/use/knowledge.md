@@ -18,6 +18,8 @@ Ein Modell weiß, was es im Training gelernt hat, nicht aber, was in den Dokumen
 2. Wählen Sie eine oder mehrere Dateien aus. Jede erscheint als Chip über dem Feld; das × entfernt sie.
 3. Geben Sie Ihre Frage ein und senden Sie sie.
 
+Sie können Dateien auch aus einem Ordner auf den Chat ziehen, oder einen Screenshot oder kopierte Dateien in das Nachrichtenfeld einfügen. Auch sie erscheinen als Chips, und es gelten dieselben Dateitypen und Grenzen. Einen ganzen Ordner nimmt der Chat nicht an. Fügen Sie Zellen oder eine Passage aus einem Dokument ein, kommt der Text in das Feld, ohne ein Bild davon. Solange eine Antwort geschrieben wird, können Sie keine Dateien anhängen.
+
 Das Modell erhält den Text der Datei zusammen mit Ihrer Frage. Die Datei bleibt beim Chat: Sie können in späteren Nachrichten weiter dazu fragen, ohne sie erneut anzuhängen. Eine Datei unter **Dateien** eines Projekts geht mit jeder Nachricht in jedem Chat des Projekts mit.
 
 ??? info "Welche Dateien Sie anhängen können, und die Grenzen"
@@ -30,6 +32,10 @@ Das Modell erhält den Text der Datei zusammen mit Ihrer Frage. Die Datei bleibt
     | Bilder | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` |
 
     Sofern Ihr Administrator keine anderen festgelegt hat: Eine Datei darf bis zu 10 MB groß sein, ein Chat darf bis zu 20 Dateien haben, und alle Ihre angehängten Dateien zusammen dürfen bis zu 50 MB belegen. Von einem langen Dokument werden die ersten 50 Seiten gelesen.
+
+    Der Server begrenzt auch, wie viel er aus einer Datei liest. Word-, PowerPoint- und Excel-Dateien sind komprimierte Archive und dürfen entpackt bis zu 200 MB groß sein. Das Lesen einer Datei darf bis zu zwei Minuten dauern. Eine Datei über diesen Grenzen lehnt der Server ab und bewahrt sie nicht auf.
+
+    Für Bilder gibt es außerdem eine Grenze je Frage. Sofern Ihr Administrator keine andere festgelegt hat, gehen höchstens 20 Bilder an das Modell, mit zusammen rund 179 Megapixeln. Bilder in den **Dateien** eines Projekts zählen mit. Sind es mehr, gehen die neuesten Bilder des Chats zuerst, und die Antwort nennt jedes Bild, das nicht gesendet wurde.
 
 ??? info "Bilder, Scans und lange Dateien"
     | | Gut zu wissen |
@@ -64,4 +70,8 @@ Wenn Ihre Frage von diesen Dokumenten abhängen kann, durchsucht das Modell die 
 | **File exceeds maximum size of … MB.** | Verkleinern Sie die Datei, oder hängen Sie nur den Teil an, den Sie brauchen. |
 | **Maximum of … attachments per session reached.** | Beginnen Sie für weitere Dateien einen neuen Chat. |
 | **Total attachment storage would exceed … MB.** | Ihre angehängten Dateien füllen den Ihnen zustehenden Speicherplatz. Das Löschen eines Chats gibt den Platz seiner Dateien frei, ebenso das Entfernen nicht mehr benötigter Dateien aus einem Chat. |
+| **This file is too large to read: …** | Die Datei enthält mehr, als der Server liest, auch wenn sie selbst klein ist. Hängen Sie nur den Teil an, den Sie brauchen, oder speichern Sie den Text als `.txt`. |
+| **This file takes too much memory or time to read.** | Hängen Sie nur den Teil an, den Sie brauchen, oder speichern Sie den Text als `.txt`. |
+| **The server is busy reading other files. Try again in a few minutes.** | Senden Sie Ihre Nachricht noch einmal. Mit Ihrer Datei ist alles in Ordnung. |
+| **This file is packed in a way that cannot be read.** | Öffnen Sie die Datei in ihrem eigenen Programm, speichern Sie sie neu und hängen Sie die neue Kopie an. |
 | Das Modell sagt, es habe nichts gefunden | Die Wissensdatenbank enthält möglicherweise kein Dokument zu dem Thema. Fragen Sie Ihren Administrator, was sie enthält. |

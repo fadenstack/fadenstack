@@ -112,7 +112,7 @@ def test_a_backup_takes_the_databases_the_server_has(monkeypatch: pytest.MonkeyP
     assert dumped == ["langfuse", "faden_gateway", "faden_backend", "rag"]
 
 
-def test_the_fixed_list_is_the_fallback(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_no_database_is_guessed_when_the_server_does_not_list_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from faden_cli.core import backup
 
     dumped: list[str] = []
@@ -125,5 +125,6 @@ def test_the_fixed_list_is_the_fallback(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     monkeypatch.setattr(backup.subprocess, "run", run)
     monkeypatch.setattr(backup, "_docker_bin", lambda: "docker")
-    backup.dump_databases(tmp_path)
-    assert "faden_backend" in dumped
+    with pytest.raises(backup.DatabaseListError, match="no server"):
+        backup.dump_databases(tmp_path)
+    assert dumped == []

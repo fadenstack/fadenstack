@@ -202,7 +202,7 @@ Release 0.4.0 renamed everything an install carries: the compose project and its
 
 Fadenstack-authored code and deployment files in this repository are licensed under the [Apache License 2.0](LICENSE), including the server, optional services, machine agent, runtime helper and CLI. The CLI's installed package includes deployment files from `shared/`.
 
-Container images also contain third-party software, including NVIDIA's runtime base image, Ray and vLLM. Those components retain their own licence terms. Release SBOMs identify the components present in each published artifact; see [Third-party components](docs/help/pages/operate/third-party.md).
+Container images also contain third-party software, including NVIDIA's runtime base image, Ray and vLLM. Those components retain their own licence terms. Each release publishes SBOMs that list the packages in the service images it builds. The image of the provenance engine comes from its own repository and has no SBOM file here; see [Checking a release](SECURITY.md#checking-a-release). For the standalone `faden` programs, the `.THIRD-PARTY-NOTICES.txt` file beside each one lists what it bundles. See [Third-party components](docs/help/pages/operate/third-party.md).
 
 Some files started from other projects, and the images contain third-party software: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) gives their notices and says where the licence texts are.
 

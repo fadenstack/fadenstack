@@ -24,7 +24,9 @@ OpenAI stream: an OpenAI SDK would not know what to do with a named event.
   the SDK to keep and send back as history. The gateway accepts it back.
 - ``CUSTOM`` ``faden.attachment_left_out``: a file of the chat that was not
   sent to the model, and why (``no_vision``: a picture, and the model does not
-  take pictures; ``unreadable``: a file whose text could not be read).
+  take pictures; ``unreadable``: a file whose text could not be read;
+  ``picture_limit``: a picture past what one request's pictures may take;
+  ``picture_unreadable``: a picture that could not be read).
 - ``CUSTOM`` ``faden.provenance``: the answer's signed receipt from the
   provenance engine, after its last token and before ``[DONE]``, or that it
   is unsigned (``text_receipts``).
@@ -64,13 +66,14 @@ def tool_kind(name: str) -> str:
     return "system"
 
 
-def tool_start(call: dict[str, Any], name: str) -> dict[str, Any]:
-    """A gateway tool is about to run."""
+def tool_start(call: dict[str, Any], name: str, *, index: int | None = None) -> dict[str, Any]:
+    """A gateway tool is about to run; *index* as in ``governance.tool_denied_event``."""
     return {
         "type": "TOOL_CALL_START",
         "toolCallId": call.get("id", ""),
         "toolCallName": name,
         "kind": tool_kind(name),
+        **({"toolCallIndex": index} if index is not None else {}),
     }
 
 
@@ -169,6 +172,34 @@ def file_unreadable(attachment_id: str, filename: str) -> dict[str, Any]:
         "model": "",
         "reason": "unreadable",
         "message": f"{filename} was not sent: its text could not be read.",
+    }}
+
+
+def picture_over_limit(attachment_id: str, filename: str) -> dict[str, Any]:
+    """A picture of the chat not sent: no room beside the request's others (``picture_check.Room``)."""
+    return {"type": "CUSTOM", "name": "faden.attachment_left_out", "value": {
+        "attachmentId": attachment_id,
+        "filename": filename,
+        "model": "",
+        "reason": "picture_limit",
+        "message": (
+            f"{filename} was not sent: the pictures together are over the limit for one request. "
+            "The chat's newest pictures go first."
+        ),
+    }}
+
+
+def picture_unreadable(attachment_id: str, filename: str) -> dict[str, Any]:
+    """A picture of the chat not sent: it could not be read."""
+    return {"type": "CUSTOM", "name": "faden.attachment_left_out", "value": {
+        "attachmentId": attachment_id,
+        "filename": filename,
+        "model": "",
+        "reason": "picture_unreadable",
+        "message": (
+            f"{filename} was not sent: the picture could not be read. "
+            "Save it as PNG or JPEG and attach it again."
+        ),
     }}
 
 

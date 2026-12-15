@@ -70,13 +70,16 @@ nicht beigetreten: Öffnen Sie sie und lesen Sie ihren Status.
 |---|---|
 | Oben | Sein Zustand, **Jetzt prüfen** (den Cluster sofort prüfen, statt auf die nächste Prüfung zu warten), **Stopp** oder **Start**, **Maschinen hinzufügen**, **Modell bereitstellen** und **Löschen**. |
 | Eine Übersicht | Aktive **Maschinen**, **Beschleuniger**, **Freie Beschleuniger**, **Bereitstellungen**. |
-| **So ist dieser Cluster verbunden** | Die Maschinen und wie sie miteinander verbunden sind. Wählen Sie eine Maschine, um zu sehen, was sie ausführt, und um **Leeren** oder **Aus Cluster entfernen** zu wählen. |
+| **So ist dieser Cluster verbunden** | Die Maschinen und wie sie miteinander verbunden sind. Wählen Sie eine Maschine, um zu sehen, was sie ausführt, und um **Leeren** oder **Aus Cluster entfernen** zu wählen. Wenn der Server die Metriken des Clusters sammelt, öffnet **Metrik-Dashboard öffnen** sein Grafana-Dashboard. |
 | **Modelle auf diesem Cluster** | Jede Bereitstellung mit ihrem Zustand und ihren Kopien. |
+| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen** und **Woher die Maschinen Modelle bekommen**. |
+| **Erweitert** | Die **Zustandsprüfungen**, die der Server ausgeführt hat, **Netzwerk ändern** und der Rohstatus. |
 
 Wenn eine Bereitstellung auf dem Cluster nicht starten kann, sagt das ein Hinweis oben auf der Seite, mit der Meldung
 der Engine. [Fehler und Logs](failures.md#what-the-deployment-messages-mean) erklärt, was solche Meldungen bedeuten.
-| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen** und **Woher die Maschinen Modelle bekommen**. |
-| **Erweitert** | Die **Zustandsprüfungen**, die der Server ausgeführt hat, **Netzwerk ändern** und der Rohstatus. |
+
+Im Grafana-Dashboard des Clusters hat jedes Modell eine eigene Linie. Oben unter **Model** wählen Sie die Modelle.
+**Replicas** zeigt jedes Modell auf dem Cluster, auch eines, das noch keine Anfrage beantwortet hat.
 
 ![Weiter unten auf der Seite eines Clusters: die Karten „Modellverkehr“, „Laufzeit“, „Verkehr zwischen den Maschinen“ und „Woher die Maschinen Modelle bekommen“, „Modelle, die hier ohne Deployment laufen“, und „Erweitert“ geöffnet bei den Zustandsprüfungen](../images/operate/cluster-advanced.png)
 

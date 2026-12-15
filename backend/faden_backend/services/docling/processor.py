@@ -27,12 +27,23 @@ from __future__ import annotations
 
 import logging
 import time
-from asyncio import to_thread
+from pathlib import Path
 from typing import Any
 
+from faden_backend.services.docling import fallback
+from faden_backend.services.docling.document_process import (
+    DocumentUnreadableError,
+    Limits,
+    check_document,
+    read_document,
+)
 from faden_backend.settings import settings
 
 logger = logging.getLogger(__name__)
+
+#: What reading one document of the knowledge base may take: its size unpacked, and the time. Below the
+#: 30 minutes after which RabbitMQ takes a message back from a worker that has not finished with it.
+DOCUMENT_LIMITS = Limits(unpacked_mb=400, part_mb=300, seconds=900)
 
 
 class DocumentProcessor:
@@ -55,8 +66,15 @@ class DocumentProcessor:
 
         Returns a dict with ``content``, ``metadata``, and ``chunks``
         keys — identical shape regardless of which backend was used.
+
+        Raises ``DocumentRefusedError`` for a document that goes past the
+        limits for reading one, whichever backend would read it.
         """
         if settings.docling_enabled:
+            try:
+                await check_document(file_bytes, filename, DOCUMENT_LIMITS)
+            except DocumentUnreadableError as exc:
+                return _nothing_read(filename, exc)
             try:
                 return await self._via_docling(
                     file_bytes,
@@ -99,12 +117,12 @@ class DocumentProcessor:
         file_bytes: bytes,
         filename: str,
     ) -> dict[str, Any]:
-        from faden_backend.services.docling.fallback import extract_text  # noqa: PLC0415
-
         t0 = time.perf_counter()
-        result = await to_thread(extract_text, file_bytes, filename)
+        try:
+            data = await read_document(Path(fallback.__file__), file_bytes, filename, DOCUMENT_LIMITS)
+        except DocumentUnreadableError as exc:
+            data = _nothing_read(filename, exc)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
-        data = result.to_dict()
         data["metadata"]["processing_time_ms"] = elapsed_ms
         data["metadata"]["backend"] = "fallback"
         return data
@@ -123,3 +141,10 @@ class DocumentProcessor:
             async with DoclingClient() as client:
                 info["docling_healthy"] = await client.healthy()
         return info
+
+
+def _nothing_read(filename: str, exc: DocumentUnreadableError) -> dict[str, Any]:
+    """The empty result for a file that the library cannot read."""
+    logger.error("Fallback extraction failed for %s: %s", filename, exc)
+    suffix = Path(filename).suffix.lower().lstrip(".")
+    return fallback.FallbackResult("", format_detected=suffix or "unknown").to_dict()

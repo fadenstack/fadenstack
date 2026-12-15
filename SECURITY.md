@@ -46,10 +46,10 @@ Security fixes go into the latest release. Keep your installation current with `
 
 | Version | Security fixes |
 | --- | --- |
-| Fadenstack 0.7.2 (latest) | Yes |
-| Fadenstack 0.7.1 and older | No: upgrade to 0.7.2 first |
-| The Fadenstack SDKs for .NET and TypeScript, 0.3.1 | Yes |
-| The SDKs before 0.3.1 | No: upgrade first |
+| Fadenstack 0.7.3 (latest) | Yes |
+| Fadenstack 0.7.2 and older | No: upgrade to 0.7.3 first |
+| The Fadenstack SDKs for .NET, TypeScript and Python: the latest release of each | Yes |
+| Older versions of the SDKs | No: update first |
 | The Fadenstack agents: the Chrome extension, the Office add-ins, the desktop agent and the Nextcloud app | The latest release of each, until at least 8 December 2027, which we may extend; report a problem in them as above |
 
 ## Checking a release
@@ -58,11 +58,16 @@ From 0.7.1, every file of a release (the `faden` command for Linux, macOS and Wi
 archive) and every image the release builds for the server's services (base, backend, frontend, gateway, MCP, PII
 and skills) comes with:
 
-- an SBOM in CycloneDX 1.6, made for BSI TR-03183-2 (`<file>.cdx.json` on the GitHub release; for an image,
-  `<image>-<digest>.cdx.json`);
+- an SBOM in CycloneDX 1.6, with data fields of BSI TR-03183-2 (`<file>.cdx.json` on the GitHub release; for an
+  image, `<image>-<digest>.cdx.json`);
 - the vulnerability scan's result as OpenVEX (`.openvex.json`), and a CSAF document for each finding that affects us;
 - a signature and SLSA provenance, made by our release workflow with Sigstore (the bundle `<file>.sigstore.json`) and
   as a GitHub attestation.
+
+The SBOMs of the images list the packages inside them. Those of the `faden` programs, the wheel and the source
+archive are incomplete: they leave out the Python packages the command needs. For the programs, they also leave out
+the bundled Python and its native libraries. The scan result of these files does not cover the missing parts. Beside
+each program, `<name>.THIRD-PARTY-NOTICES.txt` lists what it bundles.
 
 The image of the provenance engine (`ghcr.io/fadenstack/provenance`) is built by the engine's own repository and is
 not covered: it carries only the SBOM and build provenance that Docker BuildKit attaches, unsigned, and has no
@@ -70,8 +75,9 @@ CycloneDX file, OpenVEX or Sigstore signature.
 
 Two more parts are built by their own workflows and are not covered either:
 
-- the machine agent (`faden-agent`), released here as `node-agent-v<version>`: each file comes with an SPDX SBOM
-  and a SHA-256 checksum, unsigned;
+- the machine agent (`faden-agent`), released here as `node-agent-v<version>`: each file comes with a SHA-256
+  checksum and an SPDX SBOM, both unsigned. The SBOM names only the file itself;
+  `<file>.THIRD-PARTY-NOTICES.txt` lists what it bundles;
 - the runtime images (`ghcr.io/fadenstack/ray-runtime-*`): no SBOM file, OpenVEX, Sigstore signature or GitHub
   attestation.
 

@@ -14,6 +14,10 @@ Provides basic text extraction using small, dependency-light libraries:
 The quality is significantly lower than Docling (no OCR, no table
 structure, no heading hierarchy), but it works without a GPU and
 without an external service.
+
+Called through ``document_process``, which loads this file into a process of
+its own with limits for size, memory and time. So it imports the standard
+library and the libraries above only, nothing of the backend.
 """
 
 from __future__ import annotations
@@ -79,37 +83,30 @@ def _extract_pdf(data: bytes) -> FallbackResult:
             parts: list[str] = []
 
             # Extract tables first so we can include structured data
-            page_tables = page.extract_tables() or []
+            page_tables = page.find_tables()
             tables_found += len(page_tables)
-            table_regions: list[Any] = []
-            for tbl in page_tables:
+            for table in page_tables:
                 rows = [
                     " | ".join(str(c) if c else "" for c in row)
-                    for row in tbl
+                    for row in table.extract()
                     if any(row)
                 ]
                 if rows:
                     parts.append("\n".join(rows))
-                # Collect bounding boxes so we can exclude table text
-                # from the main text extraction (avoid duplication)
-                for t in page.find_tables():
-                    table_regions.append(t.bbox)
 
-            # Extract remaining (non-table) text
-            if table_regions:
-                # Crop out table areas to avoid duplicate text
-                cropped = page
-                for bbox in table_regions:
-                    cropped = cropped.outside_bbox(bbox)
-                text = (cropped.extract_text() or "").strip()
-            else:
-                text = (page.extract_text() or "").strip()
+            # The remaining text: table areas are cropped out, so their text
+            # is not read twice.
+            rest = page
+            for table in page_tables:
+                rest = rest.outside_bbox(table.bbox)
+            text = (rest.extract_text() or "").strip()
 
             if text:
                 parts.insert(0, text)
 
             if parts:
                 pages.append("\n\n".join(parts))
+            page.close()  # a read page keeps its objects, several MB each
 
     return FallbackResult(
         "\n\n".join(pages),
@@ -278,15 +275,9 @@ def extract_text(
 ) -> FallbackResult:
     """Extract text from ``file_bytes`` using lightweight libraries.
 
-    Falls back to plain-text decoding for unknown extensions.
+    Falls back to plain-text decoding for unknown extensions. A library's
+    error for a broken file propagates: the caller decides what it means.
     """
     ext = Path(filename).suffix.lower()
     handler = _EXT_MAP.get(ext, lambda d: _extract_plaintext(d, ext.lstrip(".")))
-    try:
-        return handler(file_bytes)
-    except Exception:
-        logger.exception("Fallback extraction failed for %s", filename)
-        return FallbackResult(
-            "",
-            format_detected=ext.lstrip(".") or "unknown",
-        )
+    return handler(file_bytes)

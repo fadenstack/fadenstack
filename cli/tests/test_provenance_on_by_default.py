@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 from click.testing import CliRunner
+from env_keys import DATA_KEY_LINES
 
 from faden_cli.commands import deploy
 from faden_cli.commands import module as module_cmd
@@ -161,7 +162,7 @@ def older_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (shared / "docker-compose.yaml").write_text("services: {}\n", encoding="utf-8")
     (shared / ".env").write_text(
         "RABBITMQ_ADMIN_USER=admin\nRABBITMQ_ADMIN_PASS=adminpw\nRABBITMQ_BACKEND_PASS=backendpw\n"
-        "RABBITMQ_API_PASS=apipw\n",
+        "RABBITMQ_API_PASS=apipw\n" + DATA_KEY_LINES,
         encoding="utf-8",
     )
     config = tmp_path / "faden.yaml"

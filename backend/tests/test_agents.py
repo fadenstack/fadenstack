@@ -173,6 +173,14 @@ async def test_the_apps_own_agents_are_ready_to_create(
     for template in found.values():  # each one is a body POST /api/agents takes
         r = await client.post("/api/agents", json=template["definition"])
         assert r.status_code == status.HTTP_201_CREATED, (template["id"], r.text)
+        # The new agent asks what the template asks: approvals, PII setting and server tools are kept.
+        created = (await client.get(f"/api/agents/{template['slug']}/versions/1")).json()
+        sent = template["definition"]["version"]
+        for field in ("approvals", "pii", "server_tools"):
+            assert created[field] == sent[field], (template["id"], field)
+        assert [
+            {k: v for k, v in tool.items() if v is not None} for tool in created["host_tool_contract"]
+        ] == sent["host_tool_contract"], template["id"]
     version = (await client.get("/api/agents/browser-assistant/versions/1")).json()
     assert "page:document" in version["instructions"]
     assert {t["name"] for t in version["host_tool_contract"]} >= {
