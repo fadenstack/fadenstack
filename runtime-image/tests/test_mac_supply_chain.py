@@ -461,3 +461,25 @@ def test_osv_scanner_accepts_findings_exit_status(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert json.loads(output.read_text(encoding="utf-8")) == {"results": []}
+
+
+@pytest.mark.parametrize("record_alias", [False, True])
+def test_osv_gate_matches_aliases_and_the_original_sbom_purl(tmp_path: Path, record_alias: bool) -> None:
+    finding = _finding("HIGH")
+    finding["package"]["purl"] = "pkg:bitnami/example@1.2"
+    finding["package"]["sbom_purls"] = [PURL]
+    alias = ["CVE-2026-1000"]
+    if record_alias:
+        finding["vulnerabilities"][0]["aliases"] = alias
+    else:
+        finding["groups"][0]["aliases"] = alias
+    statement = {
+        "vulnerability": {"name": "CVE-2026-1000"},
+        "products": [{"@id": MAC_PRODUCT, "subcomponents": [{"@id": PURL}]}],
+        "status": "fixed",
+    }
+
+    result = _gate(tmp_path, finding, statement)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx HIGH example 1.2 covered"]

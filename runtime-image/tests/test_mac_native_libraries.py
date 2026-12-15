@@ -131,7 +131,8 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
 def test_native_cover_checks_only_native_candidates(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    globbed = {**LIBRARY, "files": [LIBRARY["files"][0].replace(".4.", ".*.")]}
+    inventory = _inventory(tmp_path / "list.json", globbed)
     runtime = tmp_path / "runtime"
     site = "venv/lib/python3.12/site-packages"
 
@@ -236,3 +237,31 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     upload, = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
     for artifact in ("*.spdx.json", "*.cdx.json", "osv.json", "native-osv.json", "native-swaps.json"):
         assert "${{ runner.temp }}/build/" + artifact in upload.splitlines()
+
+
+def test_native_scan_lists_libraries_without_an_osv_marker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    reason = "No marker hit for https://example.com/library with tags v1.0 and v1.1"
+    library = {**LIBRARY, "name": "example", "osv": {"none": reason}}
+    inventory = _inventory(tmp_path / "list.json", library)
+    output = tmp_path / "result.json"
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=FixtureOSV([])) == 0
+    assert f"not scanned, {reason}" in capsys.readouterr().out
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["results"] == []
+    assert [(item["name"], item["reason"]) for item in report["unscanned"]] == [("example", reason)]
+
+
+def test_native_scan_refuses_an_unconfirmed_git_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    note = "Confirm which tag form OSV accepts."
+    library = {**LIBRARY, "osv": {**LIBRARY["osv"], "unconfirmed": note}}
+    inventory = _inventory(tmp_path / "list.json", library)
+    output = tmp_path / "result.json"
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=FixtureOSV([])) == 1
+    assert f"OpenSSL 4.1.1 (opencv-python): {note}" in capsys.readouterr().err
+    assert not output.exists()
