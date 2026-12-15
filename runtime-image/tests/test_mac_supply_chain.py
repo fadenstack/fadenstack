@@ -483,3 +483,19 @@ def test_osv_gate_matches_aliases_and_the_original_sbom_purl(tmp_path: Path, rec
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx HIGH example 1.2 covered"]
+
+
+@pytest.mark.parametrize(("exit_code", "writes_output"), [(2, True), (1, False), (0, False)])
+def test_osv_scanner_does_not_keep_failed_output(tmp_path: Path, exit_code: int, writes_output: bool) -> None:
+    executable = tmp_path / "osv-scanner"
+    script = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "osv-scanner version: 2.7.1"; exit 0; fi\n'
+    if writes_output:
+        script += 'printf "%s" "partial output" > "$8"\n'
+    executable.write_text(script + f"exit {exit_code}\n", encoding="utf-8")
+    executable.chmod(0o755)
+    output = _write_json(tmp_path / "result.json", {"results": []})
+
+    result = _run("osv-scan", tmp_path / "sbom.cdx.json", output, "--osv-scanner", executable)
+
+    assert result.returncode == (exit_code or 1)
+    assert not output.exists()

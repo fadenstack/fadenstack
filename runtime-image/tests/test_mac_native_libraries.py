@@ -265,3 +265,44 @@ def test_native_scan_refuses_an_unconfirmed_git_entry(
     assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=FixtureOSV([])) == 1
     assert f"OpenSSL 4.1.1 (opencv-python): {note}" in capsys.readouterr().err
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        ({"vulns": [], "next_page_token": "fixture-next-page"}, "OSV returned a partial result"),
+        ({"vulns": {}}, "expected an OSV vulnerability list"),
+        ([], "expected an OSV response object"),
+        ({"padding": "x" * (10 * 1024 * 1024)}, "OSV response exceeds the size limit"),
+    ],
+    ids=["partial", "vulns-object", "response-array", "oversize"],
+)
+def test_native_scan_rejects_unusable_osv_responses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], response: dict | list, error: str,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+
+    def opener(request: Request, *, timeout: float) -> io.BytesIO:
+        assert request.full_url == "https://api.osv.dev/v1/query"
+        return io.BytesIO(json.dumps(response).encode())
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 1
+    assert f"OpenSSL 4.1.1 (opencv-python): {error}" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_native_scan_rejects_a_mismatched_detail_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    opener = FixtureOSV([
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        ("vulns/OSV-EXAMPLE-1", None, {"id": "OSV-EXAMPLE-2"}),
+    ])
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 1
+    opener.assert_complete()
+    assert "OpenSSL 4.1.1 (opencv-python): OSV returned the wrong record for OSV-EXAMPLE-1" in capsys.readouterr().err
+    assert not output.exists()
