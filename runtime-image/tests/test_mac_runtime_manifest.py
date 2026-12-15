@@ -214,7 +214,7 @@ def test_an_inputs_record_that_is_not_a_list_fails_the_manifest(stack: Stack) ->
         stack.build(inputs_records=dict(stack.inputs[0]))
 
 
-@pytest.mark.parametrize("key", manifests.RECORD_KEYS)
+@pytest.mark.parametrize("key", ["name", "wheel", "wheel_sha256", "patch", "patch_sha256", "files", "capabilities"])
 @pytest.mark.parametrize("which", [0, 1])
 def test_an_incomplete_inputs_record_fails_the_manifest(stack: Stack, which: int, key: str) -> None:
     records = copy.deepcopy(stack.inputs)
