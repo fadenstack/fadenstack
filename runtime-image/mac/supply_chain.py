@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
 SYFT_VERSION = "1.57.2"
@@ -185,7 +187,79 @@ def _osv_scan(executable: str, sbom: str, output: Path) -> int:
     return 0
 
 
-def main() -> int:
+def _osv_request(opener, path: str, payload: dict | None = None) -> dict:
+    data = json.dumps(payload).encode() if payload is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    # ASVS 5.0 V12: use the fixed HTTPS endpoint with urllib's certificate verification.
+    request = Request(f"https://api.osv.dev/v1/{path}", data=data, headers=headers)
+    limit = 10 * 1024 * 1024
+    with opener(request, timeout=15) as response:
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("OSV response exceeds the size limit")
+    document = json.loads(raw)
+    if not isinstance(document, dict):
+        raise ValueError("expected an OSV response object")
+    return document
+
+
+def _query_ids(opener, repo: str, tag: str) -> set[str]:
+    document = _osv_request(opener, "query", {"package": {"name": repo, "ecosystem": "GIT"}, "version": tag})
+    if document.get("next_page_token"):
+        raise ValueError(f"OSV returned a partial result for {tag}")
+    vulnerabilities = document.get("vulns", [])
+    if not isinstance(vulnerabilities, list):
+        raise ValueError("expected an OSV vulnerability list")
+    return {entry["id"] for entry in vulnerabilities}
+
+
+def _native_scan(inventory: Path, output: Path, opener) -> int:
+    output.unlink(missing_ok=True)
+    results, assumptions, unscanned = [], [], []
+    for library in _read_json(inventory)["libraries"]:
+        name, version = library["name"], library["version"]
+        identity = {key: library[key] for key in ("name", "version", "shipped_by", "version_source")}
+        if library["version_source"].casefold().startswith("assumed"):
+            assumptions.append(identity)
+            print(f"{name} {version} ({library['shipped_by']}): {library['version_source']}")
+        osv = library["osv"]
+        if "none" in osv:
+            unscanned.append({**identity, "reason": osv["none"]})
+            print(f"{name} {version} ({library['shipped_by']}): not scanned, {osv['none']}")
+            continue
+        try:
+            if osv.get("unconfirmed"):
+                raise ValueError(osv["unconfirmed"])
+            repo = osv["repo"]
+            ids = _query_ids(opener, repo, osv["tag"])
+            marker_ids = _query_ids(opener, repo, osv["marker_tag"])
+            if osv["marker_id"] not in marker_ids:
+                raise ValueError(f"OSV marker {osv['marker_tag']} did not return {osv['marker_id']}")
+            vulnerabilities = []
+            for vid in sorted(ids):
+                record = _osv_request(opener, f"vulns/{quote(vid, safe='')}")
+                if record.get("id") != vid:
+                    raise ValueError(f"OSV returned the wrong record for {vid}")
+                vulnerabilities.append(record)
+            if vulnerabilities:
+                purl = f"pkg:generic/{quote(name, safe='')}@{quote(version, safe='')}?vcs_url={quote(repo, safe='')}"
+                results.append({
+                    "package": {"name": name, "version": version, "ecosystem": "GIT", "purl": purl},
+                    "vulnerabilities": vulnerabilities,
+                })
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            print(f"{name} {version} ({library['shipped_by']}): {exc}", file=sys.stderr)
+            return 1
+    document = {
+        "results": [{"source": {"path": inventory.name, "type": "native"}, "packages": results}] if results else [],
+        "assumed_versions": assumptions,
+        "unscanned": unscanned,
+    }
+    output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     gate = commands.add_parser("gate", help="check the OSV findings against OpenVEX")
@@ -202,13 +276,18 @@ def main() -> int:
     scan.add_argument("sbom")
     scan.add_argument("output", type=Path)
     scan.add_argument("--osv-scanner", default="osv-scanner")
-    args = parser.parse_args()
+    native_scan = commands.add_parser("native-scan", help="query OSV for the native libraries and their markers")
+    native_scan.add_argument("inventory", type=Path)
+    native_scan.add_argument("output", type=Path)
+    args = parser.parse_args(argv)
     if args.command == "check-sbom":
         return _check_sbom(args.sbom, args.lock)
     if args.command == "sbom":
         return _sbom(args.syft, args.runtime_dir, args.output)
     if args.command == "osv-scan":
         return _osv_scan(args.osv_scanner, args.sbom, args.output)
+    if args.command == "native-scan":
+        return _native_scan(args.inventory, args.output, opener)
     return _gate(args.reports, args.vex)
 
 
