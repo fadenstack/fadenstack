@@ -52,3 +52,188 @@ rule = "certification-claims"
 path = "docs/help/pages-de/operate/*.md"
 pattern = '\bzertifiziert\b'
 reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'getestet' in 0.7.3."
+
+# A TOML array of tables in a code block of the Help's developer README, not a placeholder.
+
+[[allow]]
+rule = "launch-placeholder"
+path = "docs/help/README.md"
+text = "[[source]]"
+reason = "TOML syntax for one entry of the docs hub's sources.toml (docs/help/README.md:64), in a code block."
+
+# The review prompts on lines changed since v0.7.2, each checked against the code (0.7.3). One entry per line:
+# it covers every prompt of its rule on that line.
+
+# Labels of the approval setting and of the browser agent's approval card.
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/agents.md"
+text = "Set **Approval** to **Always ask**"
+reason = "The label of the approval value 'always' (backend/i18n/en/common.json:4642, approval_always)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/agents.md"
+text = "auf **Immer nachfragen**. Tun Sie dasselbe"
+reason = "The label of the approval value 'always' (backend/i18n/de/common.json:4644, approval_always)."
+
+# The browser agent: the actions with approval 'always' ask in every mode, Bypass included.
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/browser-agent.md"
+text = "| asks, every time | asks, every time |"
+reason = "click_element, press_key and use_page_tool have approval 'always' (backend/faden_backend/services/agents/templates/browser-assistant.json:51-53, 65-67, 78-80); no grant and no Bypass covers such a tool (gateway/faden_gateway/services/gateway/grants.py:166-167)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/browser-agent.md"
+text = "| fragt, jedes Mal | fragt, jedes Mal |"
+reason = "The German of the English row: approval 'always' in browser-assistant.json:51-53, 65-67, 78-80; no grant and no Bypass covers it (grants.py:166-167)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/browser-agent.md"
+text = "**Allow always** (for this agent in this browser)"
+reason = "'Allow always' is the label of a choice on the browser agent's approval card, and 'the chat and always' refers to it. 'asks every time, in Bypass too': approval 'always' and an admin's Ask first rule are floors (grants.py:166-167; gateway/faden_gateway/services/gateway/service.py:1231, _floor)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/browser-agent.md"
+text = "**Immer zulassen** (für diesen Agenten in diesem Browser)"
+reason = "The German of the English line: 'Immer zulassen' is the card's label and 'für immer' refers to it; 'fragt jedes Mal, auch in Bypass': grants.py:166-167, service.py:1231 (_floor)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/browser-agent.md"
+text = 'and so do tools marked "always ask"'
+reason = "The approval value 'always' by its label; Bypass excludes such tools (grants.py:166-167) and an admin's rules still ask (service.py:1231, _floor)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/browser-agent.md"
+text = "ebenso Tools, die „immer nachfragen“"
+reason = "The German of the English line: the approval value 'always' by its label; grants.py:166-167, service.py:1231 (_floor)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/browser-agent.md"
+text = "It never presses a button, such as **Send**"
+reason = "click_element and press_key have approval 'always' (browser-assistant.json:51-53, 65-67): each call asks, no earlier answer and no Bypass covers it (grants.py:166-167). The line names the one exception: an administrator changes it."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/browser-agent.md"
+text = "Er drückt nie eine Schaltfläche wie **Senden**"
+reason = "The German of the English line: approval 'always' in browser-assistant.json:51-53, 65-67; grants.py:166-167."
+
+# Limits and states the code sets.
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/models.md"
+text = "Eine Datei zählt jedes Mal, wenn die Anfrage sie nennt"
+reason = "A file's size counts once for each place the request names it (gateway/faden_gateway/services/gateway/media_fetch.py:396-403, _check_total)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/index.md"
+text = "and never finished. The log of"
+reason = "The error status after the third start that did not finish (backend/faden_backend/services/rag_lite/service.py:37 MAX_STARTS = 3, :140-141)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/index.md"
+text = "Import dreimal begonnen hat und nie fertig wurde"
+reason = "The German of the English line: rag_lite/service.py:37 (MAX_STARTS = 3), :140-141."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/scripts/shots.mjs"
+text = "always go to the model whole"
+reason = "A comment in the screenshot script: the newest three messages are never summarised (gateway/faden_gateway/services/gateway/context_assembler.py:80-81, KEEP_NEWEST = 3)."
+
+# Qualified, negated or conditional words, and instructions to the reader.
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/content-marking.md"
+text = "the model almost always takes its most likely word"
+reason = "Qualified ('almost'): how a model samples at a low temperature; no claim about the product."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/content-marking.md"
+text = "nimmt das Modell fast immer das"
+reason = "Qualified ('fast'), the German of the English line: how a model samples at a low temperature."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/installing.md"
+text = "If this install never had one"
+reason = "A condition the reader checks (an install without a chat key), not a claim."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/installing.md"
+text = "Hatte diese Installation noch nie einen"
+reason = "A condition, the German of the English line."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/sign-in-an-app.md"
+text = "The page cannot always tell"
+reason = "A negation: the page says what it cannot detect."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/sign-in-an-app.md"
+text = "Die Seite kann nicht immer erkennen"
+reason = "A negation, the German of the English line."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/use/sign-in-an-app.md"
+text = "check every time that the code is the one your own app shows"
+reason = "An instruction to the reader, not a claim about the product."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/use/sign-in-an-app.md"
+text = "Prüfen Sie deshalb jedes Mal"
+reason = "An instruction to the reader, the German of the English line."
+
+# Free: the licence's own words, and a verb.
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/preview.md"
+text = "The provenance module is free proprietary software"
+reason = "Licence agreement for the Fadenstack modules 1.0 (fadenstack.com/legal/modules/1.0/): 1.2 calls the modules free proprietary software, 7.1 says the licence is free of charge."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages-de/operate/preview.md"
+text = "ist kostenlose proprietäre Software"
+reason = "Lizenzvertrag für die Fadenstack-Module 1.0: 1.2 'Die Module sind kostenlose proprietäre Software', 7.1 'Die Lizenz ist kostenlos'."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/upgrading.md"
+text = "Free space, check `faden status`"
+reason = "A verb (make disk space free), not a price."
+
+# A technical name.
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages/operate/third-party.md"
+text = "(`vllm/vllm-openai`, its CUDA 13 build"
+reason = "The name of vLLM's own image (vllm/vllm-openai), a technical reference in the components table."
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages-de/operate/third-party.md"
+text = "(`vllm/vllm-openai`, sein CUDA-13-Build"
+reason = "The name of vLLM's own image, the German of the English row."

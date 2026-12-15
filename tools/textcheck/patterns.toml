@@ -46,7 +46,7 @@ files = ["AGENTS.md", "**/AGENTS.md", "CLAUDE.md", "GEMINI.md", ".github/copilot
          "**/textcheck/**",
          "LICENSE*", "**/LICENSE*", "**/*.LICENSE*", "**/*-LICENSE*", "**/LICENCE*", "**/OFL*.txt", "**/OFL*.md",
          "COPYING*", "**/COPYING*", "NOTICE*", "**/NOTICE*", "THIRD-PARTY-NOTICES*",
-         "**/THIRD-PARTY-NOTICES*", "**/licenses/**", "**/third_party/**", "**/vendor/**", "**/node_modules/**",
+         "**/THIRD-PARTY-NOTICES*", "**/THIRD-PARTY-LIBRARIES*", "**/licenses/**", "**/third_party/**", "**/vendor/**", "**/node_modules/**",
          "**/dist/**", "**/bin/**", "**/obj/**", "**/tests/**", "**/test/**", "**/__tests__/**", "**/*.test.*",
          "**/*Tests/**", "**/fixtures/**", "**/testdata/**", "**/composer.lock", "**/package-lock.json",
          "**/yarn.lock", "**/pnpm-lock.yaml", "**/uv.lock", "**/poetry.lock", "**/packages.lock.json"]
