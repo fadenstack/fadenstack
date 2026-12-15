@@ -2,6 +2,8 @@
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -621,3 +623,61 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
             assert record["dependencies_before"] == record["dependencies_after"]
     with capsys.disabled():
         print(f"FIXTURE NATIVE SWAPS {report.read_text().strip()}")
+
+
+def test_built_runtime_loads_the_swapped_libraries():
+    runtime = os.environ.get("FADEN_MAC_RUNTIME_TREE")
+    if not runtime:
+        pytest.skip("set FADEN_MAC_RUNTIME_TREE to a built Mac runtime")
+    tree = Path(runtime).resolve()
+    python = tree / "venv/bin/python"
+    assert python.is_file(), f"missing runtime interpreter: {python}"
+
+    check_libraries = """
+import ctypes
+import sys
+import sysconfig
+from pathlib import Path
+
+tree = Path(sys.argv[1])
+assert Path(sys.prefix).resolve() == tree / "venv", sys.prefix
+site = Path(sysconfig.get_path("purelib")).resolve()
+assert site.is_relative_to(tree), site
+brotli = site / "PIL/.dylibs/libbrotlidec.1.2.0.dylib"
+openssl = site / "cv2/.dylibs/libcrypto.4.dylib"
+for library in (brotli, openssl):
+    assert library.is_file(), f"missing swapped library: {library}"
+try:
+    decoder = ctypes.CDLL(str(brotli))
+    crypto = ctypes.CDLL(str(openssl))
+except OSError as exc:
+    print(exc, file=sys.stderr)
+    sys.exit(77)
+
+decoder.BrotliDecoderVersion.argtypes = []
+decoder.BrotliDecoderVersion.restype = ctypes.c_uint32
+version = decoder.BrotliDecoderVersion()
+assert version == 0x01002001, f"expected Brotli 1.2.1, got {version:#x}"
+crypto.OpenSSL_version.argtypes = [ctypes.c_int]
+crypto.OpenSSL_version.restype = ctypes.c_char_p
+version = crypto.OpenSSL_version(0)
+assert version.split()[:2] == [b"OpenSSL", b"4.1.1"], version
+
+if sys.argv[2]:
+    from PIL import ImageFont
+
+    glyph = ImageFont.truetype(sys.argv[2], size=20).getmask("A")
+    assert glyph.getbbox(), "Pillow did not render a visible glyph from the WOFF2 font"
+"""
+    try:
+        run = subprocess.run(
+            [str(python), "-I", "-B", "-c", check_libraries, str(tree), os.environ.get("FADEN_WOFF2_FONT", "")],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as exc:
+        pytest.skip(f"cannot run the Mac runtime interpreter: {exc}")
+    if run.returncode == 77:
+        pytest.skip(f"the runtime interpreter cannot load the swapped dylibs: {run.stderr.strip()}")
+    assert run.returncode == 0, run.stderr
+    assert not list(tree.rglob("vllm-rs"))
+    load_module("native_swaps").check_tree(tree)
