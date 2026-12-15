@@ -19,7 +19,7 @@ The patched vllm-metal files carry change notes.
 | libquadmath (GCC 13.4.0) | LGPL-2.1-or-later | scipy 1.18.1 (scipy/.dylibs, LICENSE.txt) |
 | libgfortran and libgcc_s (GCC 13.4.0) | GPL-3.0-or-later with the GCC Runtime Library Exception | scipy 1.18.1 (scipy/.dylibs, LICENSE.txt) |
 | pycountry 26.2.16 | LGPL-2.1-only | pycountry 26.2.16 |
-| autocommand 2.2.2 | LGPL-3.0-or-later | setuptools 78.1.1 (setuptools/_vendor/) |
+| autocommand 2.2.2 | LGPL-3.0-or-later | setuptools 84.2.1 (setuptools/_vendor/) |
 | PyInstaller hook of lark (hook-lark.py) | GPL-2.0-or-later with the PyInstaller Bootloader Exception | lark 1.2.2 (lark/__pyinstaller/) |
 | Build scripts of libbacktrace, included as source | GPL-2.0-or-later or GPL-3.0-or-later, most with an exception named in the file | apache-tvm-ffi 0.1.16 (tvm_ffi/3rdparty/libbacktrace/) |
 | certifi 2026.11.20, tqdm 4.70.1 (with MIT), orjson 3.13.0 (in part), libzmq | MPL-2.0 | certifi 2026.11.20, tqdm 4.70.1, orjson 3.13.0, pyzmq 27.3.0 (libzmq) |
