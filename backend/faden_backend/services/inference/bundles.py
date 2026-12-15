@@ -547,6 +547,13 @@ def native_bundle_from_manifest(
     report_ref: str | None = None,
 ) -> RuntimeBundleManifest:
     """Build a native runtime's bundle entry from its minted manifest (``runtime-image/mac``)."""
+    extra = manifest.keys() - {
+        "schema_version", "runtime_id", "flavor", "release_tag", "native", "runtime_capabilities",
+        "unpacked_size_bytes", "lock_sha256", "target_hardware", "stack_components", "certification",
+        "supported_model_types", "supported_architectures",
+    }
+    if extra:
+        raise BundleValidationError(f"runtime manifest {bundle_id} has unknown top-level fields: {', '.join(sorted(extra))}")
     native = manifest.get("native")
     if not isinstance(native, dict):
         raise BundleValidationError(f"runtime manifest {bundle_id} has no native section")

@@ -100,3 +100,25 @@ def test_catalogue_loads_declared_capability_and_patch_record(tmp_path: Path, ma
     assert bundle.native is not None
     assert bundle.native.patches.records[PATCH_NAME].model_dump(mode="json") == PATCH_RECORD
     assert bundle.native.patches.mlx_lm_fd_cap_raise_only is True
+
+
+def test_catalogue_refuses_a_native_file_with_an_unknown_top_level_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mac_entry: dict,
+) -> None:
+    monkeypatch.setattr(bundles, "__file__", str(tmp_path / "backend/faden_backend/services/inference/bundles.py"))
+    runtime_image = tmp_path / "runtime-image"
+    runtime_image.mkdir()
+    write_entry(runtime_image / MAC_MANIFEST.name, mac_entry)
+    write_entry(runtime_image / "runtime-manifest-refused.json", {**mac_entry, "runtime_id": "refused", "other": True})
+
+    with pytest.raises(bundles.BundleValidationError, match=r"runtime-manifest-refused\.json: .*other"):
+        bundles.RuntimeBundleRegistry()
+
+
+@pytest.mark.parametrize("path", sorted(RUNTIME_IMAGE.glob("runtime-manifest*.json")), ids=lambda path: path.name)
+def test_each_shipped_manifest_loads_and_appears_in_the_catalogue(path: Path) -> None:
+    runtime_id = json.loads(path.read_text(encoding="utf-8"))["runtime_id"]
+    loaded = bundles.load_bundle_manifest(path)
+
+    assert loaded.bundle_id == runtime_id
+    assert bundles._catalogue()[runtime_id] == loaded  # noqa: SLF001
