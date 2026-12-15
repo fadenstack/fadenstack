@@ -210,8 +210,9 @@ def test_mac_without_a_reported_version_cannot_use_a_runtime_with_a_floor(
     assert registry.resolve_for_node(node, driver="standalone") is None
 
 
-def test_mac_floor_must_be_a_dotted_version(tmp_path: Path, mac_entry: dict) -> None:
-    entry = newer_mac_entry(mac_entry, "macOS 27")
+@pytest.mark.parametrize("floor", ["macOS 27", "27.0beta", "27.", "27 0"])
+def test_mac_floor_must_be_a_dotted_version(tmp_path: Path, mac_entry: dict, floor: str) -> None:
+    entry = newer_mac_entry(mac_entry, floor)
     path = write_entry(tmp_path / "newer-mac.json", entry)
 
     with pytest.raises(bundles.BundleValidationError, match=rf"{re.escape(MAC_035)}.*min_os_version"):
