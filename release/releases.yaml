@@ -37,7 +37,7 @@ releases:
       - "If you use your own client: chat requests with sound or video now get error 400. So do requests over a new limit, and the error names the field. https://help.fadenstack.com/administer/models/#what-a-request-may-carry"
       - "Clusters started with 0.7.3 send no usage statistics to the Ray project (usage-stats.ray.io). A cluster started earlier sends them once an hour until you stop and start it."
       - "In the chat, you can copy an answer, a code block or a table, drop or paste files, and reuse your own message. Retry asks before it runs a tool that needs approval."
-      - "The notices and Help name the licences in PII and GPU runtime images, earlier runtime images included, offering source only for GPL and LGPL libraries. Each release now has French and Spanish PII package files."
+      - "The notices and Help name the licences in PII and GPU runtime images, earlier runtime images included. They offer the source of the GPL and LGPL libraries. 0.7.3 attaches French and Spanish PII package files."
       - "Fixed: A backup now fails and names the database if one cannot be saved. Before, it skipped that database with only a warning."
       - "Fixed: A model server on the same machine now works at `host.docker.internal`. Before, Test connection passed, but the chat failed."
       - "Known limit: At a low temperature, the text watermark of your own models is weak or missing. Some models have a low default, and the receipt still says it was applied. https://help.fadenstack.com/administer/content-marking/"

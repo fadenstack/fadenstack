@@ -84,10 +84,13 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
 ## What the images and binaries contain
 
 - **Every image** keeps the licence files of what it contains: Python packages (`*.dist-info`), npm packages
-  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes SPDX
-  SBOMs that list them. The source of the GNU GPL and LGPL operating-system packages is on
-  [snapshot.debian.org](https://snapshot.debian.org) for the versions the SBOMs name. We also provide it on
-  request, for three years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
+  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes SBOMs for most of its images. The GPU runtime images have none yet. Some Python
+  packages bring native libraries without a licence file of their own. For the runtime images, Help names them
+  (see below). The source of Debian packages under the GNU GPL or LGPL is on
+  [snapshot.debian.org](https://snapshot.debian.org). For the Ubuntu packages of the DGX Spark images, it is on
+  [Launchpad](https://launchpad.net/ubuntu). Both have the source for the versions installed in the images. We
+  also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
+  years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
 - **The console** bundles npm packages and the Inter and Sora fonts (SIL OFL 1.1) into minified files. Their
   licence texts are served by the console at `/third-party-licenses.md` (written by the build) and
   `/licenses/supplement.md` (what the build tools add).
@@ -113,6 +116,14 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
   (the CUDA EULA) and the CUTLASS DSL (its own EULA), so they are not Apache-2.0 as a whole. Whether NVIDIA's terms
   allow redistributing some of these is under review: see [Help, Third-party components](docs/help/pages/operate/third-party.md#nvidia-components)
   and [runtime-image/NOTICE](runtime-image/NOTICE).
+  The runtime images also contain libraries under the GNU GPL and LGPL. Python packages bring most of them along.
+  In the x86_64 images, PyAV's FFmpeg is linked with x264 and x265, which are under the GNU GPL 2.0 or later. The
+  DGX Spark images contain Ubuntu's FFmpeg packages with x264 and x265. All runtime images contain HAProxy, which
+  Ray brings along. This also applies to the runtime images of earlier releases. [Help, Third-party
+  components](docs/help/pages/operate/third-party.md#gpl-and-lgpl-parts) lists these libraries with their licences
+  and sources. The texts of the GNU licences are in each image under `/usr/share/common-licenses/`. The licence
+  texts of the libraries without a licence file in the images are in
+  [runtime-image/THIRD-PARTY-LIBRARIES.txt](runtime-image/THIRD-PARTY-LIBRARIES.txt).
 
 Help's [Third-party components](docs/help/pages/operate/third-party.md) page describes all of this for people
 running Fadenstack.

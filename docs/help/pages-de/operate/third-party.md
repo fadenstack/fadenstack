@@ -8,7 +8,7 @@ Apache License 2.0: die Dienste des Servers, das Kommandozeilenwerkzeug `faden`,
 Runtime-Helfer. Diese Lizenz ändert nichts an den Bedingungen der unten aufgeführten Komponenten. Zu jedem
 Release werden SPDX-Softwarestücklisten (SBOMs) für seine Artefakte veröffentlicht; sie listen die darin
 gefundenen Pakete auf. Die der Programme `faden`, des Wheels und des Quellarchivs sind unvollständig (siehe
-SECURITY.md). Eine SBOM ist ein Verzeichnis, keine Einräumung von Rechten: Maßgeblich sind die
+SECURITY.md). Für die GPU-Runtime-Images gibt es noch keine. Eine SBOM ist ein Verzeichnis, keine Einräumung von Rechten: Maßgeblich sind die
 Lizenzdateien und -hinweise in jedem Image.
 
 ## Auf dem Server {#on-the-server}
@@ -55,8 +55,8 @@ Installation nennen, werden separat heruntergeladen und behalten ihre eigenen Be
 
 | Artefakt | Basiert auf | Bedingungen |
 |---|---|---|
-| Runtime-Image für NVIDIA DGX Spark | Das eigene Image von vLLM (`vllm/vllm-openai`, sein CUDA-13-Build für arm64), mit CUDA und verwandten Paketen von NVIDIA, dazu Ray und zusätzliche Python-Pakete | vLLM und Ray stehen unter Apache-2.0. Die Software von NVIDIA darin (CUDA-Bibliotheken, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. |
-| Runtime-Image für x86_64-Maschinen | Ein schlankes Python-Basis-Image, Betriebssystempakete, Ray und vLLM aus PyPI und die Python- und CUDA-Pakete, die diese nachziehen | Jede Komponente behält ihre eigene Lizenz. Die Software von NVIDIA darin (CUDA, cuDNN und verwandte Pakete, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. |
+| Runtime-Image für NVIDIA DGX Spark | Das eigene Image von vLLM (`vllm/vllm-openai`, sein CUDA-13-Build für arm64), mit CUDA und verwandten Paketen von NVIDIA, dazu Ray und zusätzliche Python-Pakete | vLLM und Ray stehen unter Apache-2.0. Die Software von NVIDIA darin (CUDA-Bibliotheken, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. Die FFmpeg-Pakete von Ubuntu und einige Python-Pakete darin bringen Bibliotheken unter der GNU GPL oder LGPL mit: siehe [Teile unter GNU GPL und LGPL](#gpl-and-lgpl-parts). |
+| Runtime-Image für x86_64-Maschinen | Ein schlankes Python-Basis-Image, Betriebssystempakete, Ray und vLLM aus PyPI und die Python- und CUDA-Pakete, die diese nachziehen | Jede Komponente behält ihre eigene Lizenz. Die Software von NVIDIA darin (CUDA, cuDNN und verwandte Pakete, Entwicklerwerkzeuge, die CUTLASS DSL) steht unter den Bedingungen von NVIDIA, die nicht Open Source sind: siehe [NVIDIA-Komponenten](#nvidia-components). Ihre Lizenzdateien bleiben im Image. Einige Python-Pakete darin bringen Bibliotheken unter der GNU GPL oder LGPL mit: siehe [Teile unter GNU GPL und LGPL](#gpl-and-lgpl-parts). |
 | Modell-TLS-Proxy | nginx | Die Lizenz von nginx |
 | Die Modelle | Was Sie von Hugging Face bereitstellen oder importieren | Die eigene Lizenz jedes Modells, die der Administrator bei zugangsbeschränkten Modellen auf Hugging Face akzeptiert |
 
@@ -100,6 +100,31 @@ antworten zeitnah.
 
 Die Nutzung von NVIDIA-Software unterliegt den Bedingungen von NVIDIA. Diese Seite dient der Transparenz; sie ist
 keine Rechtsberatung und ändert nicht die Bedingungen einer Komponente.
+
+## Teile unter GNU GPL und LGPL in den Runtime-Images {#gpl-and-lgpl-parts}
+
+Einige Pakete in den Runtime-Images bringen native Bibliotheken unter der GNU GPL oder LGPL mit. Das gilt auch für die
+Runtime-Images früherer Releases. Die Texte dieser Lizenzen liegen in jedem Image unter `/usr/share/common-licenses/`.
+
+| Bibliothek | Mitgebracht von | Images | Lizenz | Quellcode |
+|---|---|---|---|---|
+| FFmpeg 9.0.2, mit eingebautem LAME | PyAV 19.0.1 und 19.0.2 | x86_64 | FFmpeg: LGPL-3.0-or-later, so wie gebaut, und es bindet x264 und x265 ein; LAME: LGPL-2.0-or-later | [FFmpeg-Build von PyAV 9.0.2-1](https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.0.2-1) nennt die Quelle jeder Bibliothek und enthält die Patches |
+| x264 (core 165) und x265 4.3 | PyAV | x86_64 | GPL-2.0-or-later | Wie oben |
+| GnuTLS 3.8.13 mit eigener Kopie von libtasn1, alsa-lib 1.2.14 | PyAV | x86_64 | LGPL-2.1-or-later | Wie oben |
+| Nettle 4.0, GMP 6.3.0, libunistring 1.4.2 | PyAV | x86_64 | LGPL-3.0-or-later oder GPL-2.0-or-later | Wie oben |
+| libsndfile 1.2.2, mit eingebautem LAME 3.100 und mpg123 1.32.3 | soundfile 0.14.0 | x86_64 | LGPL-2.1-or-later; LAME: LGPL-2.0-or-later; mpg123: LGPL-2.1 | [libsndfile-binaries](https://github.com/bastibe/libsndfile-binaries/tree/a3e6f9769d0c7e91d2d036cf0fdbe5b4bbf18b87) |
+| libsoxr 0.1.3, eine geänderte Kopie | soxr 1.1.0 | x86_64 | LGPL-2.1-or-later | Das Quellarchiv von [soxr 1.1.0](https://pypi.org/project/soxr/1.1.0/#files) |
+| FFmpeg 8.1.1 | opencv-python-headless 5.0.0.93, PyNvVideoCodec 2.0.4 | Alle | LGPL-2.1-or-later | [ffmpeg.org](https://ffmpeg.org/releases/) |
+| libgfortran; libquadmath | numpy, scipy | Alle; libquadmath nur x86_64 | GPL-3.0-or-later mit der GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| HAProxy 2.8.25, mit libxcrypt 4.5.2 | ray-haproxy 2.8.25, das Ray mitbringt | Alle | HAProxy: GPL-2.0, mit einer Ausnahme für OpenSSL; libxcrypt: LGPL-2.1-or-later | [ray-haproxy](https://github.com/ray-project/ray-haproxy/tree/v2.8.25) |
+| FFmpeg 6.1.1, x264, x265 (Pakete von Ubuntu) | Das Basis-Image von vLLM | DGX Spark | GPL-2.0-or-later, so wie Ubuntu sie baut | [Launchpad](https://launchpad.net/ubuntu/+source/ffmpeg) |
+
+PyAV und ray-haproxy bringen auch Bibliotheken unter BSD-, MIT- und anderen freizügigen Lizenzen mit. Diese haben im
+Image keine eigenen Lizenzdateien. Ihre Lizenztexte stehen in
+[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/v0.7.3/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+
+Den Quellcode aller Teile unserer Images unter der GNU GPL oder LGPL stellen wir auch auf Anfrage bereit. Das Angebot gilt
+drei Jahre lang nach jedem Release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
 
 ## Quellen {#sources}
 
