@@ -1110,6 +1110,16 @@ def test_check_sbom_fails_when_the_removed_package_is_still_in_the_tree_as_folde
     assert result.stdout.splitlines() == [f"Removed but in the runtime tree: {leftover}"]
 
 
+@pytest.mark.parametrize("name", ["orjson", "torchcodec.so"])
+def test_check_sbom_fails_when_a_dangling_symlink_is_named_like_a_removed_package(tmp_path: Path, name: str) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    (_site(tmp_path) / name).symlink_to(tmp_path / "nowhere")
+    assert not (_site(tmp_path) / name).exists()
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [f"Removed but in the runtime tree: {name}"]
+
+
 def test_check_sbom_fails_when_the_tree_has_no_site_packages_folder(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path)
     result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "nowhere")
