@@ -382,3 +382,65 @@ def test_build_brotli_links_the_wheel_names_at_macos_11(tmp_path, monkeypatch):
          "-o", str(built / decoder_name), str(decoder), str(built / common_name)],
         ["install_name_tool", "-id", f"/DLC/PIL/.dylibs/{common_name}", str(built / common_name)],
     ]
+
+
+@pytest.mark.parametrize(("pin", "reported", "passes"), [
+    ("4.1.1", b"OpenSSL 4.1.1 15 Dec 2026", True),
+    ("4.1.1", b"OpenSSL 4.1.10 15 Dec 2026", False),
+    ("4.2.0", b"OpenSSL 4.2.0 15 Dec 2026", False),
+])
+def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, monkeypatch, pin, reported, passes):
+    import ctypes
+    import subprocess
+    from types import SimpleNamespace
+
+    swaps = load_module("native_swaps")
+    source = tmp_path / "source"
+    source.mkdir()
+    originals = tmp_path / "site" / "cv2" / ".dylibs"
+    originals.mkdir(parents=True)
+    commands = []
+
+    def build_command(command, *, check, cwd=None, env=None):
+        assert check
+        commands.append(command)
+        if command[0] in ("./Configure", "make"):
+            assert cwd == source
+            assert env["MACOSX_DEPLOYMENT_TARGET"] == "15.0"
+            assert env["CC"] == "clang"
+
+    def fake_otool(command, *, text):
+        flag, path = command[3:]
+        path = Path(path)
+        location = "/DLC/cv2/.dylibs" if path.parent == originals else "/var/empty/lib"
+        return otool_output(flag, path, minos="15.0", install_name=f"{location}/{path.name}",
+                            dependency="/var/empty/lib/libcrypto.4.dylib")
+
+    def get_version(selector):
+        assert selector == 0
+        assert get_version.restype is ctypes.c_char_p
+        return reported
+
+    def load_crypto(path):
+        assert Path(path) == source / "libcrypto.4.dylib"
+        return SimpleNamespace(OpenSSL_version=get_version)
+
+    monkeypatch.setattr(subprocess, "check_output", fake_otool)
+    monkeypatch.setattr(subprocess, "run", build_command)
+    monkeypatch.setattr(ctypes, "CDLL", load_crypto)
+    if not passes:
+        with pytest.raises(SystemExit, match=r"OpenSSL.*4\.1"):
+            swaps.build_openssl(source, originals, pin)
+        assert not any(command[0] == "install_name_tool" for command in commands)
+        return
+    swaps.build_openssl(source, originals, pin)
+    assert commands == [
+        ["./Configure", "darwin64-arm64-cc", "shared", "no-tests", "no-docs", "no-ssl3",
+         "no-ssl3-method", "no-zlib", "--prefix=/var/empty", "--openssldir=/var/empty",
+         "-Wl,-headerpad_max_install_names"],
+        ["make", f"-j{swaps.os.cpu_count() or 1}", "build_libs"],
+        ["install_name_tool", "-id", "/DLC/cv2/.dylibs/libcrypto.4.dylib", str(source / "libcrypto.4.dylib")],
+        ["install_name_tool", "-id", "/DLC/cv2/.dylibs/libssl.4.dylib",
+         "-change", "/var/empty/lib/libcrypto.4.dylib", "@loader_path/libcrypto.4.dylib",
+         str(source / "libssl.4.dylib")],
+    ]

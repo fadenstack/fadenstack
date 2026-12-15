@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import ctypes
 import hashlib
 import io
 import json
@@ -193,6 +194,8 @@ def install_swap(site: Path, built: Path, expected: dict[str, str], library: str
 
 BROTLI_COMMON = "libbrotlicommon.1.2.0.dylib"
 BROTLI_DECODER = "libbrotlidec.1.2.0.dylib"
+OPENSSL_CRYPTO = "libcrypto.4.dylib"
+OPENSSL_SSL = "libssl.4.dylib"
 
 
 def dylib_linker_identity(path: Path) -> list[str]:
@@ -222,6 +225,36 @@ def build_brotli(source: Path, built: Path, originals: Path) -> None:
         *clang, *decoder_identity, "-o", str(built / BROTLI_DECODER), *decoder_sources, str(common),
     ], env=env, check=True)
     subprocess.run(["install_name_tool", "-id", common_identity[1], str(common)], check=True)
+
+
+def build_openssl(source: Path, originals: Path, version: str) -> None:
+    if not re.fullmatch(r"4\.1\.\d+", version):
+        raise SystemExit(f"OpenSSL {version}: the swap requires the 4.1 line")
+    env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "15.0", "CC": "clang"}
+    subprocess.run([
+        "./Configure", "darwin64-arm64-cc", "shared", "no-tests", "no-docs", "no-ssl3",
+        "no-ssl3-method", "no-zlib", "--prefix=/var/empty", "--openssldir=/var/empty",
+        "-Wl,-headerpad_max_install_names",
+    ], cwd=source, env=env, check=True)
+    subprocess.run(["make", f"-j{os.cpu_count() or 1}", "build_libs"], cwd=source, env=env, check=True)
+    crypto = source / OPENSSL_CRYPTO
+    ssl = source / OPENSSL_SSL
+    get_version = ctypes.CDLL(str(crypto)).OpenSSL_version
+    get_version.restype = ctypes.c_char_p
+    reported = get_version(0).decode("ascii")
+    if reported.split()[:2] != ["OpenSSL", version]:
+        raise SystemExit(f"{crypto.name}: expected OpenSSL {version} in the 4.1 line; got {reported}")
+
+    crypto_id = dylib_linker_identity(originals / OPENSSL_CRYPTO)[1]
+    ssl_id = dylib_linker_identity(originals / OPENSSL_SSL)[1]
+    [(ssl_build_id, deps)] = dylib_loads(ssl)
+    crypto_deps = [dependency for dependency in deps if Path(dependency).name == OPENSSL_CRYPTO]
+    if ssl_build_id is None or len(crypto_deps) != 1:
+        raise SystemExit(f"{ssl.name}: expected one dependency on {OPENSSL_CRYPTO}")
+    new_reference = f"@loader_path/{OPENSSL_CRYPTO}"
+    change = ["-change", crypto_deps[0], new_reference] if crypto_deps[0] != new_reference else []
+    subprocess.run(["install_name_tool", "-id", crypto_id, str(crypto)], check=True)
+    subprocess.run(["install_name_tool", "-id", ssl_id, *change, str(ssl)], check=True)
 
 
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
