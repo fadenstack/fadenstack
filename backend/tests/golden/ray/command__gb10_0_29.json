@@ -41,7 +41,9 @@
     "proxy_location": "HeadOnly",
     "runtime_bundle": {
       "digest": "sha256:13b855731856af26a40677ab552721b0b1fb3631836e201b0ef648d5c59d2da6",
-      "env": {},
+      "env": {
+        "RAY_USAGE_STATS_ENABLED": "0"
+      },
       "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.29.0",
       "mounts": [
         {

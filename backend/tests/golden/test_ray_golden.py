@@ -1262,10 +1262,18 @@ async def test_reconcile_ray_pass(
             )
 
         async def provision_environment(
-            self, *, environment_id: uuid.UUID, environment_name: str
+            self,
+            *,
+            environment_id: uuid.UUID,
+            environment_name: str,
+            models: list[str] | None = None,
         ) -> None:
             provisioned.append(
-                {"environment_id": str(environment_id), "environment_name": environment_name}
+                {
+                    "environment_id": str(environment_id),
+                    "environment_name": environment_name,
+                    "models": models,
+                }
             )
 
         async def remove_ray_targets(self, environment_id: uuid.UUID) -> None:

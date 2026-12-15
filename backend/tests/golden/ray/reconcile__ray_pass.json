@@ -22,7 +22,8 @@
   "provisioned": [
     {
       "environment_id": "<id:2>",
-      "environment_name": "rec-ray-env"
+      "environment_name": "rec-ray-env",
+      "models": []
     }
   ],
   "result": {

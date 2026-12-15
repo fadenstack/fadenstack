@@ -1523,7 +1523,6 @@
           "RAY_memory_monitor_refresh_ms": "0"
         },
         "start_args": {
-          "disable_usage_stats": true,
           "metrics_export_port": 8089
         }
       }
@@ -3091,7 +3090,6 @@
           "RAY_memory_monitor_refresh_ms": "0"
         },
         "start_args": {
-          "disable_usage_stats": true,
           "metrics_export_port": 8089
         }
       }
