@@ -198,6 +198,18 @@ def test_native_cover_checks_only_native_candidates(
     ]
 
 
+def test_native_cover_uses_each_pattern_in_an_entry(tmp_path: Path) -> None:
+    relative = LIBRARY["files"][0]
+    library = {**LIBRARY, "files": ["unused/lib*.dylib", relative]}
+    inventory = _inventory(tmp_path / "list.json", library)
+    runtime = tmp_path / "runtime"
+    native = runtime / relative
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"\xcf\xfa\xed\xfe")
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+
+
 def test_reviewed_inventory_names_the_native_libraries() -> None:
     inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
     assert {
