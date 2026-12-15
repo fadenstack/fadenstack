@@ -628,6 +628,13 @@ OPENSSL_PURL = (
 )
 ZLIB_PURL = "pkg:generic/zlib-ng@2.3.3?file_name=venv%2Flib%2Fnumpy%2Fcore%2F_multiarray_umath.%2A.so"
 STAMPED_ID = "https://github.com/fadenstack/core/vex/mac-runtime-arm64/" + "ab" * 32
+def OTHER_IDENTITY(version: str, value: str) -> dict:
+    return {
+        "field": "version", "concludedValue": version, "confidence": 0.5,
+        "methods": [{"technique": "other", "confidence": 0.5, "value": value}],
+    }
+
+
 NATIVE_LIST = {"libraries": [
     {
         "name": "OpenSSL", "version": "4.1.1", "version_source": "string in the library", "shipped_by": "opencv-python",
@@ -691,11 +698,14 @@ def test_sbom_native_adds_one_component_per_list_entry_and_names_the_image(tmp_p
             "evidence": {"occurrences": [
                 {"location": "venv/lib/cv2/.dylibs/libssl.4.dylib"},
                 {"location": "venv/lib/cv2/.dylibs/libcrypto.4.dylib"},
-            ]},
+            ], "identity": [OTHER_IDENTITY("4.1.1", "string in the library")]},
         },
         {
             "type": "library", "name": "zlib-ng", "version": "2.3.3", "purl": ZLIB_PURL, "bom-ref": ZLIB_PURL,
-            "evidence": {"occurrences": [{"location": "venv/lib/numpy/core/_multiarray_umath.*.so"}]},
+            "evidence": {
+                "occurrences": [{"location": "venv/lib/numpy/core/_multiarray_umath.*.so"}],
+                "identity": [OTHER_IDENTITY("2.3.3", "string in the extension")],
+            },
         },
     ]
 
@@ -1415,3 +1425,61 @@ def test_gate_covers_a_known_issue_only_in_the_form_with_file_name(
     assert result.stdout.splitlines()[-1] == (
         "CVE-2026-2000 High OpenJPEG 2.5.4 " + ("covered" if exit_code == 0 else "not covered") + " (known)"
     )
+
+
+def _identity_of(tmp_path: Path, entry: dict) -> list[dict]:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", {"libraries": [entry]})
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    (component,) = json.loads(sbom.read_text(encoding="utf-8"))["components"]
+    return component["evidence"]["identity"]
+
+
+STATIC = {
+    "name": "zlib-ng", "version": "2.3.3", "version_source": "string in the extension", "shipped_by": "numpy",
+    "static_in": ["venv/lib/numpy/core/_multiarray_umath.*.so"], "osv": {"none": "no tag in OSV"},
+}
+
+
+def test_sbom_native_marks_a_version_read_from_the_bytes_as_binary_analysis(tmp_path: Path) -> None:
+    entry = {**STATIC, "version_check": {"file": "venv/lib/numpy/core/x.so", "pattern": "zlib-ng (\\d+)"}}
+
+    assert _identity_of(tmp_path, entry) == [{
+        "field": "version", "concludedValue": "2.3.3", "confidence": 1.0,
+        "methods": [{"technique": "binary-analysis", "confidence": 1.0, "value": "string in the extension"}],
+    }]
+
+
+def test_sbom_native_marks_a_pinned_version_as_source_code_analysis_below_full_confidence(tmp_path: Path) -> None:
+    entry = {**STATIC, "version_pin": {"checks": [], "source": "grpc tag v1.86.0, submodule 427ec40c"}}
+
+    identity = _identity_of(tmp_path, entry)
+
+    assert identity == [{
+        "field": "version", "concludedValue": "2.3.3", "confidence": 0.7,
+        "methods": [{"technique": "source-code-analysis", "confidence": 0.7, "value": "grpc tag v1.86.0, submodule 427ec40c"}],
+    }]
+    assert identity[0]["confidence"] < 1 and identity[0]["methods"][0]["confidence"] < 1
+
+
+def test_sbom_native_marks_every_pinned_entry_of_the_reviewed_inventory_below_full_confidence(tmp_path: Path) -> None:
+    inventory = MAC / "native-libraries.json"
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+
+    result = _run("sbom-native", "--list", inventory, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    pinned = {(i["name"], i["static_in"][0]) for i in json.loads(inventory.read_text(encoding="utf-8"))["libraries"] if "version_pin" in i}
+    seen = set()
+    for component in json.loads(sbom.read_text(encoding="utf-8"))["components"]:
+        (identity,) = component["evidence"]["identity"]
+        key = (component["name"], component["evidence"]["occurrences"][0]["location"])
+        if key in pinned:
+            seen.add(key)
+            assert identity["confidence"] < 1 and identity["methods"][0]["technique"] == "source-code-analysis"
+        else:
+            assert identity["methods"][0]["technique"] in {"binary-analysis", "other"}
+    assert seen == pinned and len(pinned) == 3

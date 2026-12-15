@@ -7,6 +7,7 @@ import json
 import mmap
 import re
 import stat
+import struct
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -152,7 +153,17 @@ def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> 
     return int(blocked)
 
 
+def _list_problem(library: dict) -> str | None:
+    for field in ("files", "static_in"):
+        if field in library and not isinstance(library[field], list):
+            return f"{_describe(library)}: {field} must be a list"
+    return None
+
+
 def _native_location(library: dict) -> str:
+    problem = _list_problem(library)
+    if problem:
+        raise ValueError(problem)
     locations = [*library.get("files", []), *library.get("static_in", [])]
     if not locations:
         raise ValueError(f"{_describe(library)}: lists no location in files or static_in")
@@ -195,12 +206,27 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
         occurrences.extend({"location": item} for item in locations if {"location": item} not in occurrences)
         native[purl] = {
             "type": "library", "name": library["name"], "version": library["version"], "purl": purl,
-            "bom-ref": purl, "evidence": {"occurrences": occurrences},
+            "bom-ref": purl, "evidence": {"occurrences": occurrences, "identity": [_version_identity(library)]},
         }
     components = [item for item in document.get("components", []) if item.get("purl") not in native]
     document["components"] = [*components, *native.values()]
     _write_json_file(sbom, document)
     return 0
+
+
+def _version_identity(library: dict) -> dict:
+    """How the version of a native copy was found: read from its bytes, tied to the shipping project's source, or
+    taken from a note."""
+    if "version_check" in library:
+        technique, confidence, value = "binary-analysis", 1.0, library["version_source"]
+    elif "version_pin" in library:
+        technique, confidence, value = "source-code-analysis", 0.7, library["version_pin"]["source"]
+    else:
+        technique, confidence, value = "other", 0.5, library["version_source"]
+    return {
+        "field": "version", "concludedValue": library["version"], "confidence": confidence,
+        "methods": [{"technique": technique, "confidence": confidence, "value": value}],
+    }
 
 
 def _sbom_purls(components: list[dict]) -> list[str]:
@@ -664,7 +690,7 @@ STATIC_VERSION_PATTERNS = {
             rb"| deflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Jean-loup Gailly"
             rb"|ZLib: +build \(ver \d+\.\d+",
     "OpenSSL": rb"OpenSSL \d+\.\d+\.\d+[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}",
-    "BoringSSL": rb"BoringSSL",
+    "BoringSSL": rb"compatible; BoringSSL|BORINGSSL_[A-Za-z0-9_]{3,}|boringssl-with-bazel",
     "protobuf": rb"of the Protocol Buffer runtime library|\[libprotobuf %s",
     "libwebp": rb"(?i:libwebp)" + _SEMVER + rb"|WEBP: +build \(ver decoder: 0x",
     "HarfBuzz": rb"(?i:harfbuzz)" + _SEMVER + rb"|HarfBuzz: +build \(\d+\.\d+\.\d+\)",
@@ -725,6 +751,168 @@ def _static_labels(path: Path) -> list[str]:
         return [label for label, pattern in _STATIC_VERSION_REGEXES.items() if pattern.search(data)]
 
 
+_DYLIB_COMMANDS = {0x0C, 0x80000018, 0x8000001F, 0x20}  # LOAD, LOAD_WEAK, REEXPORT, LAZY_LOAD
+MH_MAGIC_64 = 0xFEEDFACF
+
+
+def _thin_dylibs(data: bytes, start: int, end: int) -> list[str]:
+    if end - start < 32 or struct.unpack_from("<I", data, start)[0] != MH_MAGIC_64:
+        raise ValueError("not a 64-bit little-endian Mach-O")
+    count, size = struct.unpack_from("<II", data, start + 16)
+    position, limit = start + 32, min(start + 32 + size, end)
+    names = []
+    for _ in range(count):
+        if position + 8 > limit:
+            raise ValueError("load commands run past the end of the file")
+        command, command_size = struct.unpack_from("<II", data, position)
+        if command_size < 8 or position + command_size > limit:
+            raise ValueError("load command with a bad size")
+        if command in _DYLIB_COMMANDS:
+            offset = struct.unpack_from("<I", data, position + 8)[0]
+            if not 8 <= offset < command_size:
+                raise ValueError("dylib command with a bad name offset")
+            raw = data[position + offset:position + command_size]
+            names.append(raw.split(b"\0", 1)[0].decode("utf-8", "replace"))
+        position += command_size
+    return names
+
+
+def macho_linked_dylibs(data: bytes) -> list[str]:
+    """The dylib names that a thin 64-bit or a fat Mach-O links, read from its load commands."""
+    if len(data) >= 8 and struct.unpack_from(">I", data, 0)[0] in (0xCAFEBABE, 0xCAFEBABF):
+        wide = struct.unpack_from(">I", data, 0)[0] == 0xCAFEBABF
+        count = struct.unpack_from(">I", data, 4)[0]
+        names = []
+        for index in range(count):
+            at = 8 + index * (32 if wide else 20)
+            if at + (32 if wide else 20) > len(data):
+                raise ValueError("fat header runs past the end of the file")
+            if wide:
+                offset, size = struct.unpack_from(">QQ", data, at + 8)
+            else:
+                offset, size = struct.unpack_from(">II", data, at + 8)
+            if offset + size > len(data):
+                raise ValueError("fat slice runs past the end of the file")
+            names.extend(_thin_dylibs(data, offset, offset + size))
+        return names
+    return _thin_dylibs(data, 0, len(data))
+
+
+def _read_file(library: dict, runtime: Path, field: str, relative: object) -> tuple[Path | None, str | None]:
+    if not isinstance(relative, str) or not relative:
+        return None, f"{_identity(library)}: {field} needs a file"
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        return None, f"{_identity(library)}: {relative} must be relative to the runtime"
+    path = runtime / relative
+    if not path.is_file():
+        return None, f"{_identity(library)}: {field} file {relative} does not exist"
+    return path, None
+
+
+def _compile(library: dict, field: str, pattern: object, groups: int | None) -> tuple[re.Pattern | None, str | None]:
+    if not isinstance(pattern, str) or not pattern:
+        return None, f"{_identity(library)}: {field} needs a pattern"
+    try:
+        compiled = re.compile(pattern.encode())
+    except re.error as exc:
+        return None, f"{_identity(library)}: {field} pattern is invalid: {exc}"
+    if groups is not None and compiled.groups != groups:
+        return None, f"{_identity(library)}: {field} pattern needs exactly one group"
+    return compiled, None
+
+
+def _pin_problems(library: dict, runtime: Path) -> list[str]:
+    pin = library["version_pin"]
+    if not isinstance(pin, dict):
+        return [f"{_identity(library)}: version_pin must be an object"]
+    problems = []
+    if not isinstance(pin.get("source"), str) or not pin["source"].strip():
+        problems.append(f"{_identity(library)}: version_pin needs a source text")
+    checks = pin.get("checks")
+    if not isinstance(checks, list) or not checks or not all(isinstance(item, dict) for item in checks):
+        return [*problems, f"{_identity(library)}: version_pin needs a list of checks"]
+    for check in checks:
+        path, problem = _read_file(library, runtime, "version_pin", check.get("file"))
+        pattern, pattern_problem = _compile(library, "version_pin", check.get("pattern"), 1)
+        if problem or pattern_problem:
+            problems.append(problem or pattern_problem)
+            continue
+        if not isinstance(check.get("expected"), str) or not check["expected"]:
+            problems.append(f"{_identity(library)}: version_pin check of {check['file']} needs an expected value")
+            continue
+        values = sorted({match[1].decode("utf-8", "replace") for match in pattern.finditer(path.read_bytes())})
+        if not values:
+            problems.append(f"{_identity(library)}: version_pin pattern not found in {check['file']}")
+        elif values != [check["expected"]]:
+            problems.append(
+                f"{_identity(library)}: version_pin found {' and '.join(values)} in {check['file']}, "
+                f"expected {check['expected']}"
+            )
+    return problems
+
+
+def _presence_problems(library: dict, runtime: Path) -> list[str]:
+    check = library.get("presence_check")
+    if not isinstance(check, dict):
+        return [f"{_identity(library)}: a version_pin entry needs a presence_check"]
+    path, problem = _read_file(library, runtime, "presence_check", check.get("file"))
+    pattern, pattern_problem = _compile(library, "presence_check", check.get("pattern"), None)
+    if problem or pattern_problem:
+        return [problem or pattern_problem]
+    if pattern.search(path.read_bytes()) is None:
+        return [f"{_identity(library)}: presence_check pattern not found in {check['file']}"]
+    return []
+
+
+def _bundled_problems(library: dict, runtime: Path) -> list[str]:
+    check = library.get("bundled_check")
+    if not isinstance(check, dict):
+        return [f"{_identity(library)}: a version_pin entry needs a bundled_check"]
+    path, problem = _read_file(library, runtime, "bundled_check", check.get("file"))
+    if problem:
+        return [problem]
+    problems = []
+    data = path.read_bytes()
+    must_match = check.get("must_match", [])
+    if not isinstance(must_match, list):
+        return [f"{_identity(library)}: bundled_check must_match must be a list"]
+    for text in must_match:
+        pattern, pattern_problem = _compile(library, "bundled_check", text, None)
+        if pattern_problem:
+            problems.append(pattern_problem)
+        elif pattern.search(data) is None:
+            problems.append(f"{_identity(library)}: bundled_check must_match {text} not found in {check['file']}")
+    forbidden, pattern_problem = _compile(library, "bundled_check", check.get("must_not_link"), None)
+    if pattern_problem:
+        return [*problems, pattern_problem.replace("pattern", "must_not_link")]
+    try:
+        linked = macho_linked_dylibs(data)
+    except (ValueError, struct.error) as exc:
+        return [*problems, f"{_identity(library)}: bundled_check cannot read the load commands of {check['file']}: {exc}"]
+    problems.extend(
+        f"{_identity(library)}: bundled_check {check['file']} links {name}, which matches {check['must_not_link']}"
+        for name in linked if forbidden.search(name.encode())
+    )
+    return problems
+
+
+def _evidence_problems(library: dict, runtime: Path) -> list[str]:
+    problems = []
+    if "version_check" in library:
+        problem = _version_check_problem(library, runtime)
+        if problem:
+            problems.append(problem)
+    if "version_pin" in library:
+        problems.extend(_pin_problems(library, runtime))
+        problems.extend(_presence_problems(library, runtime))
+        problems.extend(_bundled_problems(library, runtime))
+    if library.get("static_in") and library["version"] != "not determined" and not (
+        "version_check" in library or "version_pin" in library
+    ):
+        problems.append(f"{_identity(library)}: has a version but neither a version_check nor a version_pin")
+    return problems
+
+
 def _native_cover(inventory: Path, runtime: Path) -> int:
     if not runtime.is_dir():
         print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
@@ -733,6 +921,11 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
     static_cleared: dict[Path, set[str]] = {}
     stale = False
     for library in _read_json(inventory)["libraries"]:
+        problem = _list_problem(library)
+        if problem:
+            print(problem, file=sys.stderr)
+            stale = True
+            continue
         for field in ("files", "static_in"):
             for pattern in library.get(field, []):
                 if field == "static_in" and (Path(pattern).is_absolute() or ".." in Path(pattern).parts):
@@ -749,11 +942,9 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                     labels = {label for label, names in STATIC_LABEL_NAMES.items() if library["name"] in names}
                     for match in matches:
                         static_cleared.setdefault(match, set()).update(labels)
-        if "version_check" in library:
-            problem = _version_check_problem(library, runtime)
-            if problem:
-                print(problem, file=sys.stderr)
-                stale = True
+        for problem in _evidence_problems(library, runtime):
+            print(problem, file=sys.stderr)
+            stale = True
     missing = []
     unreviewed = []
     for path in runtime.rglob("*"):

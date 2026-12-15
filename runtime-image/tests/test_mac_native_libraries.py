@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import re
+import struct
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -321,13 +322,14 @@ def test_native_cover_fails_a_static_in_pattern_without_a_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
     entry = {**ZLIB_NG, "static_in": ["venv/old/*.so"]}
+    entry["version"] = "not determined"
     del entry["version_check"]
     inventory = _inventory(tmp_path / "list.json", entry)
     runtime = tmp_path / "runtime"
     runtime.mkdir()
 
     assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
-    assert capsys.readouterr().err.splitlines() == ["zlib-ng 2.3.3 (numpy): no runtime file matches venv/old/*.so"]
+    assert capsys.readouterr().err.splitlines() == ["zlib-ng not determined (numpy): no runtime file matches venv/old/*.so"]
 
 
 @pytest.mark.parametrize("path", ["/etc/hosts", "../outside"])
@@ -335,6 +337,7 @@ def test_native_cover_rejects_static_paths_outside_the_runtime(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], path: str,
 ) -> None:
     entry = {**ZLIB_NG, "static_in": [path]}
+    entry["version"] = "not determined"
     del entry["version_check"]
     inventory = _inventory(tmp_path / "list.json", entry)
     runtime = tmp_path / "runtime"
@@ -342,7 +345,7 @@ def test_native_cover_rejects_static_paths_outside_the_runtime(
 
     assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
     assert capsys.readouterr().err.splitlines() == [
-        f"zlib-ng 2.3.3 (numpy): {path} must be relative to the runtime",
+        f"zlib-ng not determined (numpy): {path} must be relative to the runtime",
     ]
 
 
@@ -367,6 +370,7 @@ def test_native_cover_accepts_a_reviewed_static_copy(tmp_path: Path, clearing: s
     reviewed = {
         "name": "libpng", "version": "1.6.43", "version_source": "string in the extension", "shipped_by": "pillow",
         "static_in": ["venv/lib/python3.12/site-packages/PIL/*.so"],
+        "version_check": {"file": extension, "pattern": r"libpng version (\d+\.\d+\.\d+)"},
         "osv": {"none": "reviewed: not scanned"} if clearing == "none" else LIBRARY["osv"],
     }
     inventory = _inventory(tmp_path / "list.json", LIBRARY, reviewed)
@@ -402,7 +406,9 @@ def test_native_cover_scans_only_mach_o_files_over_5_mb(
         ("zlib", b" inflate 1.3.1 Copyright 1995-2024 Mark Adler "),
         ("zlib", b" deflate 1.3.1 Copyright 1995-2024 Jean-loup Gailly and Mark Adler "),
         ("OpenSSL", b"OpenSSL 3.5.10 1 Dec 2026"),
-        ("BoringSSL", b"BoringSSL"),
+        ("BoringSSL", b"compatible; BoringSSL"),
+        ("BoringSSL", b"BORINGSSL_keccak_st"),
+        ("BoringSSL", b"third_party/boringssl-with-bazel/crypto/fipsmodule/sha/sha1.cc"),
         ("protobuf", b"This program requires version 3.21.12 of the Protocol Buffer runtime library"),
         ("libwebp", b"libwebp 1.4.0"),
         ("HarfBuzz", b"HarfBuzz 9.0.0"),
@@ -490,7 +496,7 @@ def test_native_cover_finds_each_real_opencv_line_on_its_own(
     ]
 
 
-def _static_entry(name: str, version: str = "1.0") -> dict:
+def _static_entry(name: str, version: str = "not determined") -> dict:
     return {
         "name": name, "version": version, "version_source": "fixture", "shipped_by": "fixture",
         "static_in": [CV2], "osv": {"none": "reviewed"},
@@ -520,7 +526,7 @@ def test_a_static_in_entry_clears_only_its_own_library_in_the_file(
         ("OpenJPEG", b"openjpeg-2.5.2", ["OpenJPEG"]),
         ("zlib", b" inflate 1.3.1 Copyright 1995-2024 Mark Adler ", ["zlib", "zlib-ng"]),
         ("OpenSSL", b"OpenSSL 3.5.10 1 Dec 2026", ["OpenSSL"]),
-        ("BoringSSL", b"BoringSSL", ["BoringSSL"]),
+        ("BoringSSL", b"boringssl-with-bazel", ["BoringSSL"]),
         ("protobuf", b"of the Protocol Buffer runtime library", ["protobuf"]),
         ("libwebp", b"libwebp 1.4.0", ["libwebp"]),
         ("HarfBuzz", b"HarfBuzz 9.0.0", ["HarfBuzz"]),
@@ -610,7 +616,8 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
             assert (osv["marker_id"] and osv["tag"]) or osv["unconfirmed"]
     assert all(
         item["version_source"].startswith("assumed")
-        for item in inventory if item["name"] in {"libXdmcp", "libwebp"} and item["version"] != "not determined"
+        for item in inventory
+        if item["name"] in {"libXdmcp", "libwebp"} and "version_check" not in item and "version_pin" not in item
     )
 
 
@@ -874,17 +881,19 @@ def test_the_reviewed_inventory_lists_the_soundfile_copies_as_static_and_libsndf
 
     assert by_name["libsndfile"]["files"] == [inside] and "static_in" not in by_name["libsndfile"]
     for name in ("FLAC", "libvorbis", "libogg", "Opus", "LAME", "mpg123"):
-        assert by_name[name]["static_in"] == [inside] and by_name[name]["files"] == [], name
+        assert by_name[name]["static_in"] == [inside] and by_name[name].get("files", []) == [], name
 
 
 def test_every_static_copy_with_a_version_checks_it_in_the_file() -> None:
     inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
     static = [item for item in inventory if "static_in" in item]
 
-    assert len(static) >= 25
+    assert len(static) >= 24
     for library in static:
         if library["version"] != "not determined":
-            assert library["version_check"]["file"] in library["static_in"], library["name"]
+            assert "version_check" in library or "version_pin" in library, library["name"]
+            if "version_check" in library:
+                assert library["version_check"]["file"] in library["static_in"], library["name"]
         else:
             assert library["version_source"].startswith("Not determined"), library["name"]
 
@@ -900,3 +909,299 @@ def test_a_static_in_entry_named_in_another_case_does_not_clear_the_libpng_label
 
     assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
     assert capsys.readouterr().err.splitlines() == [f"Static copy not covered by any static_in: {CV2} (libpng)"]
+
+
+# -- version_pin, presence_check, bundled_check -----------------------------------------------
+
+def _macho(*dylibs: str, command: int = 0x0C) -> bytes:
+    """A thin 64-bit little-endian Mach-O header with one load command per dylib name."""
+    commands = b""
+    for name in dylibs:
+        raw = name.encode() + b"\0"
+        raw += b"\0" * (-(24 + len(raw)) % 8)
+        commands += struct.pack("<IIIIII", command, 24 + len(raw), 24, 0, 0, 0) + raw
+    header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 6, len(dylibs), len(commands), 0, 0)
+    return header + commands
+
+
+def _fat(*slices: bytes) -> bytes:
+    offset = 8 + 20 * len(slices)
+    table, body = b"", b""
+    for item in slices:
+        table += struct.pack(">IIIII", 0x0100000C, 0, offset + len(body), len(item), 14)
+        body += item
+    return struct.pack(">II", 0xCAFEBABE, len(slices)) + table + body
+
+
+PIN_FILE = "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+PIN_META = "venv/lib/python3.12/site-packages/opencv_python-5.1.0.95.dist-info/METADATA"
+PINNED = {
+    "name": "libwebp", "version": "1.6.0", "version_source": "from the source of OpenCV 5.1.0", "shipped_by": "opencv-python",
+    "static_in": [PIN_FILE],
+    "version_pin": {
+        "checks": [
+            {"file": PIN_FILE, "pattern": r"Version control: +(\S+)", "expected": "5.1.0"},
+            {"file": PIN_META, "pattern": r"(?m)^Version: (\S+)$", "expected": "5.1.0.95"},
+        ],
+        "source": "OpenCV tag 5.1.0, 3rdparty/libwebp/src/dec/vp8i_dec.h: 1/6/0",
+    },
+    "presence_check": {"file": PIN_FILE, "pattern": r"WEBP: +build \(ver decoder: 0x[0-9a-f]+"},
+    "bundled_check": {"file": PIN_FILE, "must_match": [r"3rdparty dependencies:[^\n]*\blibwebp\b"], "must_not_link": "webp"},
+    "osv": {"none": "fixture"},
+}
+PIN_BYTES = (
+    b"Version control: 5.1.0\n    3rdparty dependencies:       libpng libwebp zlib\n"
+    b"    WEBP:                        build (ver decoder: 0x0210, encoder: 0x0210)\n"
+)
+
+
+def _pinned_runtime(tmp_path: Path, *, binary: bytes = PIN_BYTES, links: tuple[str, ...] = ("/usr/lib/libSystem.B.dylib",),
+                    meta: bytes | None = b"Metadata-Version: 2.4\nVersion: 5.1.0.95\n") -> Path:
+    runtime = tmp_path / "runtime"
+    path = runtime / PIN_FILE
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_macho(*links) + binary)
+    if meta is not None:
+        (runtime / PIN_META).parent.mkdir(parents=True)
+        (runtime / PIN_META).write_bytes(meta)
+    return runtime
+
+
+def _cover(tmp_path: Path, runtime: Path, entry: dict, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    inventory = _inventory(tmp_path / "list.json", entry)
+    code = supply_chain.main(["native-cover", str(inventory), str(runtime)])
+    return code, capsys.readouterr().err.splitlines()
+
+
+def test_a_pinned_copy_with_all_proofs_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _cover(tmp_path, _pinned_runtime(tmp_path), PINNED, capsys) == (0, [])
+
+
+def _without(entry: dict, *path: str) -> dict:
+    copy = json.loads(json.dumps(entry))
+    target = copy
+    for key in path[:-1]:
+        target = target[key]
+    del target[path[-1]]
+    return copy
+
+
+def _changed(entry: dict, value: object, *path: object) -> dict:
+    copy = json.loads(json.dumps(entry))
+    target = copy
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    return copy
+
+
+ID = "libwebp 1.6.0 (opencv-python)"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "entry", "message"),
+    [
+        ({"binary": b"Version control: 5.0.0\n3rdparty dependencies: libwebp\nWEBP: build (ver decoder: 0x02"}, PINNED,
+         f"{ID}: version_pin found 5.0.0 in {PIN_FILE}, expected 5.1.0"),
+        ({"binary": b"3rdparty dependencies: libwebp\nWEBP: build (ver decoder: 0x02"}, PINNED,
+         f"{ID}: version_pin pattern not found in {PIN_FILE}"),
+        ({"meta": b"Version: 5.1.0.96\n"}, PINNED, f"{ID}: version_pin found 5.1.0.96 in {PIN_META}, expected 5.1.0.95"),
+        ({"meta": None}, PINNED, f"{ID}: version_pin file {PIN_META} does not exist"),
+        ({}, _changed(PINNED, r"Version control: +(\S+)(\S*)", "version_pin", "checks", 0, "pattern"),
+         f"{ID}: version_pin pattern needs exactly one group"),
+        ({}, _changed(PINNED, r"Version control: +\S+", "version_pin", "checks", 0, "pattern"),
+         f"{ID}: version_pin pattern needs exactly one group"),
+        ({}, _changed(PINNED, "Version control: +(", "version_pin", "checks", 0, "pattern"), None),
+        ({}, _without(PINNED, "version_pin", "source"), f"{ID}: version_pin needs a source text"),
+        ({}, _changed(PINNED, "  ", "version_pin", "source"), f"{ID}: version_pin needs a source text"),
+        ({}, _changed(PINNED, [], "version_pin", "checks"), f"{ID}: version_pin needs a list of checks"),
+        ({}, _changed(PINNED, "/etc/hosts", "version_pin", "checks", 0, "file"),
+         f"{ID}: /etc/hosts must be relative to the runtime"),
+    ],
+)
+def test_a_version_pin_fails_loudly_and_names_the_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kwargs: dict, entry: dict, message: str | None,
+) -> None:
+    code, lines = _cover(tmp_path, _pinned_runtime(tmp_path, **kwargs), entry, capsys)
+
+    assert code == 1
+    if message is None:
+        assert len(lines) == 1 and lines[0].startswith(f"{ID}: version_pin pattern is invalid")
+    else:
+        assert lines == [message]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "entry", "message"),
+    [
+        ({"binary": b"Version control: 5.1.0\n3rdparty dependencies: libwebp\n"}, PINNED,
+         f"{ID}: presence_check pattern not found in {PIN_FILE}"),
+        ({}, _without(PINNED, "presence_check"), f"{ID}: a version_pin entry needs a presence_check"),
+        ({}, _without(PINNED, "bundled_check"), f"{ID}: a version_pin entry needs a bundled_check"),
+        ({"binary": PIN_BYTES.replace(b"libwebp", b"libpng")}, PINNED,
+         f"{ID}: bundled_check must_match 3rdparty dependencies:[^\\n]*\\blibwebp\\b not found in {PIN_FILE}"),
+        ({"links": ("/usr/lib/libSystem.B.dylib", "@loader_path/.dylibs/libwebp.7.dylib")}, PINNED,
+         f"{ID}: bundled_check {PIN_FILE} links @loader_path/.dylibs/libwebp.7.dylib, which matches webp"),
+        ({"binary": PIN_BYTES + b"libwebp.7.dylib"}, PINNED, None),
+    ],
+)
+def test_a_pinned_copy_needs_its_presence_and_bundled_proofs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kwargs: dict, entry: dict, message: str | None,
+) -> None:
+    code, lines = _cover(tmp_path, _pinned_runtime(tmp_path, **kwargs), entry, capsys)
+
+    if message is None:
+        assert (code, lines) == (0, [])  # a dylib name in the bytes, not in the load commands, is not a link
+    else:
+        assert code == 1
+        assert lines == [message]
+
+
+@pytest.mark.parametrize("command", [0x0C, 0x80000018, 0x8000001F, 0x20])
+def test_must_not_link_reads_every_kind_of_dylib_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: int,
+) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_macho("libwebp.7.dylib", command=command) + PIN_BYTES)
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and lines == [f"{ID}: bundled_check {PIN_FILE} links libwebp.7.dylib, which matches webp"]
+
+
+def test_must_not_link_reads_every_slice_of_a_fat_binary(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_fat(_macho("/usr/lib/libSystem.B.dylib"), _macho("libwebp.7.dylib")) + PIN_BYTES)
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and lines == [f"{ID}: bundled_check {PIN_FILE} links libwebp.7.dylib, which matches webp"]
+
+
+def test_a_fat_binary_without_a_forbidden_link_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_fat(_macho("/usr/lib/libSystem.B.dylib"), _macho("/usr/lib/libc++.1.dylib")) + PIN_BYTES)
+
+    assert _cover(tmp_path, runtime, PINNED, capsys) == (0, [])
+
+
+def test_a_file_that_is_not_a_mach_o_cannot_prove_a_bundled_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(b"text only " + PIN_BYTES)
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and len(lines) == 1 and "cannot read the load commands" in lines[0]
+
+
+def test_a_cut_off_mach_o_cannot_prove_a_bundled_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_macho("libSystem.dylib")[:40])
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and any("cannot read the load commands" in line for line in lines)
+
+
+@pytest.mark.parametrize("field", ["files", "static_in"])
+@pytest.mark.parametrize("value", [None, "venv/lib/x.so", {"a": 1}])
+def test_a_location_field_that_is_not_a_list_is_a_clean_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, value: object,
+) -> None:
+    entry = {**LIBRARY, field: value}
+    inventory = _inventory(tmp_path / "list.json", entry)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    name = f"OpenSSL 4.1.1 (opencv-python): {field} must be a list"
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [name]
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text(json.dumps({"components": []}), encoding="utf-8")
+    capsys.readouterr()
+
+    code = supply_chain.main(["sbom-native", "--list", str(inventory), "--sbom", str(sbom), "--digests", str(digests)])
+
+    assert code != 0 and name in capsys.readouterr().err
+    assert json.loads(sbom.read_text(encoding="utf-8")) == {"components": []}
+
+
+def test_the_grpc_error_text_alone_is_not_a_boringssl_copy(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    text = b"grpc_tls_identity_pairs_add_pair_with_signer is only supported with BoringSSL."
+    _write_native(runtime, "venv/lib/ext.so", b"\x00" + text + b"\x00", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_every_pinned_entry_of_the_reviewed_inventory_has_all_three_proofs() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+    pinned = {(item["name"], item["version"]): item for item in inventory if "version_pin" in item}
+
+    assert set(pinned) == {("libwebp", "1.6.0"), ("protobuf", "3.21.12"), ("BoringSSL", "0.20260929.0")}
+    for item in pinned.values():
+        assert "version_check" not in item
+        assert item["presence_check"]["file"] == item["bundled_check"]["file"] in item["static_in"]
+        assert item["version_pin"]["source"].strip()
+        assert len(item["version_pin"]["checks"]) >= 2
+        assert all(check["expected"] and re.compile(check["pattern"]).groups == 1 for check in item["version_pin"]["checks"])
+    assert pinned[("protobuf", "3.21.12")]["version_pin"]["checks"][0] == {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "pattern": "(af1d942f8f63bd38a2970291979fcce6850c9cc5)", "expected": "af1d942f8f63bd38a2970291979fcce6850c9cc5",
+    }
+    assert pinned[("BoringSSL", "0.20260929.0")]["bundled_check"]["must_not_link"] == "libssl|libcrypto"
+    assert pinned[("BoringSSL", "0.20260929.0")]["osv"] == {"none": pinned[("BoringSSL", "0.20260929.0")]["osv"]["none"]}
+
+
+def test_a_static_copy_with_a_version_has_a_check_or_a_pin_in_the_reviewed_inventory() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+
+    for item in inventory:
+        if item.get("static_in") and item["version"] != "not determined":
+            assert "version_check" in item or "version_pin" in item, item["name"]
+
+
+def test_the_false_boringssl_copy_in_libarrow_flight_is_gone() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+
+    assert [item["static_in"] for item in inventory if item["name"] == "BoringSSL"] == [
+        ["venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"],
+    ]
+    assert any(
+        item["name"] == "OpenSSL" and item["version"] == "3.6.5" and item["static_in"] == [
+            "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"]
+        for item in inventory
+    )
+
+
+def test_a_pin_fails_when_the_file_holds_two_different_values(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path, binary=PIN_BYTES + b"Version control: 5.0.0\n")
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1
+    assert lines == [f"{ID}: version_pin found 5.0.0 and 5.1.0 in {PIN_FILE}, expected 5.1.0"]
+
+
+def test_a_pin_passes_when_every_match_gives_the_expected_value(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path, binary=PIN_BYTES + b"Version control: 5.1.0\n")
+
+    assert _cover(tmp_path, runtime, PINNED, capsys) == (0, [])
+
+
+def test_native_cover_fails_a_static_copy_with_a_version_and_no_check_or_pin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    entry = {key: value for key, value in PINNED.items() if key not in {"version_pin", "presence_check", "bundled_check"}}
+
+    code, lines = _cover(tmp_path, runtime, entry, capsys)
+
+    assert code == 1
+    assert lines == [f"{ID}: has a version but neither a version_check nor a version_pin"]
+    assert _cover(tmp_path, runtime, {**entry, "version": "not determined"}, capsys) == (0, [])

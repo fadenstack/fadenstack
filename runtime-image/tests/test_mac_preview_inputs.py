@@ -1475,7 +1475,7 @@ def test_the_build_checks_the_inputs_drift_before_the_install() -> None:
 
 def test_the_inventory_has_no_torchcodec_files_and_ffmpeg_reads_its_version_from_the_library() -> None:
     inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
-    assert not [i["name"] for i in inventory if any("torchcodec" in p for p in i["files"])]
+    assert not [i["name"] for i in inventory if any("torchcodec" in p for p in i.get("files", []))]
     assert not [i["name"] for i in inventory if "torchcodec" in json.dumps(i)]
     (ffmpeg,) = [i for i in inventory if i["name"] == "FFmpeg"]
     assert ffmpeg["version"] == "9.0.2"
