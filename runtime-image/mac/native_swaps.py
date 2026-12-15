@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import tarfile
@@ -39,13 +40,38 @@ def unpack_python(archives: Path, pin: dict, dest: Path) -> Path:
     return (dest / "bin" / "python3.12").resolve(strict=True)
 
 
+def remove_vllm_rs(site: Path) -> None:
+    relative = "vllm/vllm-rs"
+    try:
+        (site / relative).unlink()
+        print(f"removed {relative}")
+    except FileNotFoundError:
+        print(f"{relative} is already absent")
+    for record in sorted(site.glob("*.dist-info/RECORD")):
+        lines = record.read_bytes().splitlines(keepends=True)
+        rows = csv.reader(line.decode("utf-8") for line in lines)
+        kept = []
+        start = 0
+        for row in rows:
+            if not row or row[0] != relative:
+                kept.extend(lines[start:rows.line_num])
+            start = rows.line_num
+        if kept != lines:
+            record.write_bytes(b"".join(kept))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     unpack = commands.add_parser("unpack-python")
     unpack.add_argument("archives", type=Path)
     unpack.add_argument("dest", type=Path)
+    remove = commands.add_parser("remove-vllm-rs")
+    remove.add_argument("site", type=Path)
     args = parser.parse_args()
+    if args.command == "remove-vllm-rs":
+        remove_vllm_rs(args.site)
+        return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
     print(unpack_python(args.archives, pins["python"], args.dest))
 

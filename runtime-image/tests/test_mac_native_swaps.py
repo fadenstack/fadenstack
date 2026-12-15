@@ -110,3 +110,23 @@ def test_unpack_uses_the_checked_python_archive(tmp_path):
     assert 'cpython-$PYTHON_VERSION-macos-aarch64-none' in script
     assert 'native_swaps.py" unpack-python' in script
     assert 'case "$PY" in "$RT/python/"*)' in script
+
+
+@pytest.mark.parametrize("eol", [b"\r\n", b"\n"])
+def test_remove_vllm_rs_cleans_every_record_and_logs_missing(tmp_path, capsys, eol):
+    swaps = load_module("native_swaps")
+    exe = tmp_path / "vllm" / "vllm-rs"
+    exe.parent.mkdir()
+    exe.write_bytes(b"fixture")
+    records = []
+    for package in ("vllm-0.35.0+cpu", "another-package"):
+        record = tmp_path / f"{package}.dist-info" / "RECORD"
+        record.parent.mkdir()
+        record.write_bytes(eol.join([b'vllm/vllm-rs,sha256=fixture,7', b'"other,file",,', b"end,,"]))
+        records.append(record)
+
+    swaps.remove_vllm_rs(tmp_path)
+    assert not exe.exists()
+    assert all(record.read_bytes() == eol.join([b'"other,file",,', b"end,,"]) for record in records)
+    swaps.remove_vllm_rs(tmp_path)
+    assert "vllm/vllm-rs is already absent" in capsys.readouterr().out

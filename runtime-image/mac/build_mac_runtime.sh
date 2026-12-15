@@ -109,8 +109,11 @@ if ! diff -u <(sed -e 's#file://.*/#file:///#' -e 's/%2B/+/g' "$OUT/lock.sorted"
   echo "installed set differs from the lock:" >&2; cat "$OUT/lock.diff" >&2; exit 1
 fi
 
-echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+echo "== remove vllm-rs"
+"$PY" -I -B "$HERE/native_swaps.py" remove-vllm-rs "$SITE"
+
+echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 "$RT/venv/bin/python" -I "$HERE/patch_mlx_lm_rlimit.py" "$SITE"
 
 echo "== patch vllm-metal (text watermark; anchor check, no fuzz, result check)"
