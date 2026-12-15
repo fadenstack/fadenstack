@@ -56,7 +56,6 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
-      packages: write   # push only when inputs.push
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -119,9 +118,10 @@ jobs:
           mac=runtime-image/mac/supply_chain.py
           tool=tools/release/osv_scan.py
           inventory=runtime-image/mac/native-libraries.json
+          sbom="$build/mac-runtime-arm64-$TAG.cdx.json"
           prepared="$RUNNER_TEMP/mac-runtime.scan.cdx.json"
           index="$RUNNER_TEMP/mac-runtime.index.json"
-          python3 "$tool" prepare --input "$build/mac-runtime-arm64-$TAG.cdx.json" --output "$prepared" --index "$index"
+          python3 "$tool" prepare --input "$sbom" --output "$prepared" --index "$index"
           if grep -q '"purl"' "$prepared"; then
             raw="$RUNNER_TEMP/mac-runtime.osv-raw.json"
             python3 "$mac" osv-scan "$prepared" "$raw" --osv-scanner "$RUNNER_TEMP/osv-scanner"
@@ -133,22 +133,35 @@ jobs:
           native_status=0
           python3 "$mac" native-scan "$inventory" "$build/native-osv.json" || native_status=$?
           python3 "$mac" native-cover "$inventory" "$build/stage/runtime"
+          # The image digest goes into the SBOM and into every statement; see runtime-image/mac/README.md.
+          python3 "$mac" sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json"
+          stamp_sha="$(python3 "$mac" vex-stamp --digests "$build/digests.json" --sbom "$sbom" \
+            --vex .vex/openvex.json --out "$build/openvex.stamped.json")"
           test "$native_status" -eq 0
-          python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json
+          python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" \
+            --vex "$build/openvex.stamped.json" --digests "$build/digests.json" \
+            --known runtime-image/mac/known-issues.json
+          {
+            echo "Stamped OpenVEX statements, SHA-256: $stamp_sha"
+            echo "The Mac line has no artifact signature or provenance attestation; the SHA-256 identifies the file only."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Push to GHCR
+      # Only after the gate passed on the stamped document.
+      - name: Upload the stamped statements
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-runtime-vex-${{ inputs.tag }}
+          path: ${{ runner.temp }}/build/openvex.stamped.json
+
+      - name: Upload the image for the push
         if: ${{ inputs.push }}
-        env:
-          TAG: ${{ inputs.tag }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          go run "$CRANE" auth login ghcr.io -u "$ACTOR" --password-stdin <<< "$GH_TOKEN"
-          mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/build/mac-runtime.oci.tar" -C "$RUNNER_TEMP/oci"
-          go run "$CRANE" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"
-          pushed="$(go run "$CRANE" digest "$IMAGE:$TAG")"
-          want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_digest"])' "$RUNNER_TEMP/build/digests.json")"
-          test "$pushed" = "$want" || { echo "registry holds $pushed, built $want"; exit 1; }
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-runtime-image-${{ inputs.tag }}
+          path: |
+            ${{ runner.temp }}/build/mac-runtime.oci.tar
+            ${{ runner.temp }}/build/digests.json
+          retention-days: 1
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
@@ -165,3 +178,31 @@ jobs:
             ${{ runner.temp }}/build/osv.json
             ${{ runner.temp }}/build/native-osv.json
             ${{ runner.temp }}/build/native-swaps.json
+
+  # Runs only after the build job passed the gate. The only job that can write packages.
+  push:
+    needs: build
+    if: ${{ inputs.push }}
+    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-runtime-image-${{ inputs.tag }}
+          path: ${{ runner.temp }}/image
+
+      - name: Push to GHCR
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          go run "$CRANE" auth login ghcr.io -u "$ACTOR" --password-stdin <<< "$GH_TOKEN"
+          mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image/mac-runtime.oci.tar" -C "$RUNNER_TEMP/oci"
+          go run "$CRANE" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"
+          pushed="$(go run "$CRANE" digest "$IMAGE:$TAG")"
+          want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_digest"])' "$RUNNER_TEMP/image/digests.json")"
+          test "$pushed" = "$want" || { echo "registry holds $pushed, built $want"; exit 1; }

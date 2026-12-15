@@ -107,10 +107,60 @@ repository, release tag and an old tag with a verified OSV ID, or record the
 repositories and tags tried if none give a marker. Confirm entries marked
 `unconfirmed` before the release.
 
-Before a push, `supply_chain.py gate` checks both reports against the Mac
-product's OpenVEX statements. Findings above medium and findings of unknown
-severity block a push unless covered. The Mac line currently has no release
-artifact signature or provenance attestation.
+### Image digest, statements and known issues
+
+The image is one platform with one manifest. Its digest is `manifest_digest` in
+`digests.json`. The same digest goes into three places: the CycloneDX SBOM's
+`metadata.component` (purl and bom-ref), through `supply_chain.py sbom-native`;
+the product id `pkg:oci/mac-runtime-arm64@<digest>?repository_url=ghcr.io/fadenstack/mac-runtime-arm64`;
+and the OpenVEX document that `vex-stamp` writes. `sbom-native` also adds one
+component per entry of `native-libraries.json`, with the purl that `native-scan`
+reports, so the SBOM names every library a statement can name.
+
+The statements in `.vex/openvex.json` name the digest-less Mac product and
+always a subcomponent. `vex-stamp` takes those statements, requires each
+subcomponent purl (with its version) in this build's SBOM, and writes one
+document for the digest with its own id, `version` 1 and timestamp, then prints
+its SHA-256. A purl that this build does not have fails with the vulnerability
+id and the purl. Statements for other digests stay in the repository file and
+are not carried over. A rebuild has a new digest and goes through stamp and
+gate again.
+
+`supply_chain.py gate` needs `--digests` and covers a finding only by a
+statement for exactly that digest's product id. It also reads `--known`
+(`known-issues.json`: entries with `id`, `aliases`, `library`, `version`,
+`purl`, `severity`, `source`, `reason`) for issues the scan does not report,
+and treats each as one more finding. Findings above medium and findings of
+unknown severity block unless covered. Each report line ends with the source of
+the finding: `osv-scanner`, `native-scan` or `known`.
+
+The stamped document is uploaded only after the gate passed on it, and the
+push is a separate job that runs only after that. The Mac line has no
+artifact signature or provenance attestation; the SHA-256 in the workflow
+summary identifies the file only. After a push, `supply_chain.py vex-record
+--shipped <stamped.json> --vex .vex/openvex.json` appends the shipped
+statements unchanged to the repository file (it refuses different content for a
+digest that is already recorded); `--check` proves that the file holds exactly
+the shipped statements for that digest.
+
+### Static copies
+
+An entry in `native-libraries.json` may carry `static_in` (files or globs,
+relative to the runtime root) for a library compiled into an extension module
+or a bigger library, and `version_check` (`file` and a `pattern` with one
+group). `native-cover` checks that the pattern is found in the file's strings
+and that the group equals the entry's `version`. It also scans every Mach-O
+file over 5 MB for the version strings of libpng, libjpeg-turbo, LIBTIFF,
+OpenJPEG, zlib, OpenSSL, BoringSSL, protobuf, libwebp, HarfBuzz, Brotli, zstd,
+lz4 and snappy. A hit in a file that no entry's `static_in` names fails the
+check. An entry with `"osv": {"none": "<why>"}` clears a reviewed hit. Files up
+to 5 MB, and libraries that leave no version string, are not scanned.
+
+Not scanned as static copies: Rust crates built into wheels (for example
+`tokenizers`, `safetensors`, `pydantic-core`, `cryptography`, `orjson`,
+`tiktoken`, `hf-xet`, `jiter`, `rpds-py`, `fastar`, `outlines-core`,
+`llguidance`, `xgrammar`, `watchfiles`). Their crates are not in the SBOM and
+OSV does not see them through the wheel.
 
 ## The text-watermark patch on vllm-metal
 The runtime ships the official vllm-metal wheel and no native code of its own. vLLM's

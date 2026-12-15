@@ -477,7 +477,7 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
     )
 
 
-def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
+def test_release_workflow_pins_scanners_stamps_and_gates_before_a_separate_push_job() -> None:
     import yaml
 
     path = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
@@ -503,7 +503,7 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     commands = [
         'supply_chain.py sbom', 'supply_chain.py check-sbom', '"$SYFT" scan',
         '"$tool" prepare', '"$mac" osv-scan', '"$tool" finish',
-        '"$mac" native-scan', '"$mac" native-cover', '"$mac" gate', 'go run "$CRANE" push',
+        '"$mac" native-scan', '"$mac" native-cover', '"$mac" sbom-native', '"$mac" vex-stamp', '"$mac" gate',
     ]
     offsets = [scripts.index(command) for command in commands]
     assert offsets == sorted(offsets)
@@ -511,12 +511,42 @@ def test_release_workflow_pins_scanners_and_checks_before_pushing() -> None:
     scan_lines = scan.splitlines()
     assert scan_lines[0] == "set -euo pipefail"
     status_check = 'test "$native_status" -eq 0'
-    gate = 'python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" --vex .vex/openvex.json'
-    assert scan_lines.index(status_check) < scan_lines.index(gate)
+    gate_line = next(index for index, line in enumerate(scan_lines) if line.startswith('python3 "$mac" gate '))
+    assert scan_lines.index(status_check) < gate_line
     assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan
-    push, = [step for step in build_steps if step.get("name") == "Push to GHCR"]
-    assert push["if"] == "${{ inputs.push }}"
-    upload, = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
+    gate_command = " ".join(" ".join(scan_lines[gate_line:gate_line + 3]).replace("\\", " ").split())
+    assert gate_command == (
+        'python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" '
+        '--vex "$build/openvex.stamped.json" --digests "$build/digests.json" '
+        "--known runtime-image/mac/known-issues.json"
+    )
+    assert '--vex .vex/openvex.json --out "$build/openvex.stamped.json"' in " ".join(scan.split())
+    assert 'sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json"' in scan
+    assert "no artifact signature or provenance" in scan
+
+    names = [step.get("name") for step in build_steps]
+    assert names.index("Scan and gate the release") + 1 == names.index("Upload the stamped statements")
+    stamped_upload = build_steps[names.index("Upload the stamped statements")]
+    assert "if" not in stamped_upload
+    assert stamped_upload["with"]["path"] == "${{ runner.temp }}/build/openvex.stamped.json"
+
+    # The only job that can write packages comes after the build job and its gate.
+    jobs = workflow["jobs"]
+    assert {name for name, job in jobs.items() if "packages" in job.get("permissions", {})} == {"push"}
+    assert jobs["push"]["permissions"]["packages"] == "write"
+    assert jobs["build"]["permissions"] == {"contents": "read"}
+    assert jobs["push"]["needs"] == "build"
+    assert jobs["push"]["if"] == "${{ inputs.push }}"
+    push, = [step for step in jobs["push"]["steps"] if step.get("name") == "Push to GHCR"]
+    assert 'go run "$CRANE" push' in push["run"]
+    assert 'go run "$CRANE" push' not in scripts
+    pushed_image, = [
+        step["with"]["path"] for step in build_steps if step.get("name") == "Upload the image for the push"
+    ]
+    assert "${{ runner.temp }}/build/mac-runtime.oci.tar" in pushed_image.splitlines()
+    uploads = [step["with"]["path"] for step in build_steps if "upload-artifact@" in step.get("uses", "")]
+    upload = uploads[-1]
+    assert "openvex.stamped.json" not in upload
     for artifact in ("*.spdx.json", "*.cdx.json", "osv.json", "native-osv.json", "native-swaps.json"):
         assert "${{ runner.temp }}/build/" + artifact in upload.splitlines()
 
