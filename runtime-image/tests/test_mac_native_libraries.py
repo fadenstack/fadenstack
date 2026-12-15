@@ -184,12 +184,14 @@ def test_native_cover_checks_only_native_candidates(
     assert supply_chain.main(args) == 0
     assert capsys.readouterr().err == ""
 
+    write(f"{site}/cv2/other/.dylibs/libssl.4.dylib", b"\xcf\xfa\xed\xfe")
     write(f"{site}/other/.dylibs/private.so", b"\xca\xfe\xba\xbe")
     write(f"{site}/other/libextra.dylib", b"\xfe\xed\xfa\xcf")
     write(f"{site}/tool/bin/tool", b"\xcf\xfa\xed\xfe", 0o755)
 
     assert supply_chain.main(args) == 1
     assert capsys.readouterr().err.splitlines() == [
+        f"Unlisted Mach-O: {site}/cv2/other/.dylibs/libssl.4.dylib",
         f"Unlisted Mach-O: {site}/other/.dylibs/private.so",
         f"Unlisted Mach-O: {site}/other/libextra.dylib",
         f"Unlisted Mach-O: {site}/tool/bin/tool",
