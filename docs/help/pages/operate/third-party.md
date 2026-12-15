@@ -5,10 +5,11 @@ reference for licence and compliance reviews.
 
 Fadenstack's own code, configuration and deployment files are under the Apache License 2.0: the server's
 services, the `faden` command-line tool, the node agent and the runtime helper. That licence does not change the
-terms of the components below. Each release publishes SPDX software bills of materials (SBOMs) for its
-artifacts; they list the packages found in them. Those of the `faden` programs, the wheel and the source archive
-are incomplete (see SECURITY.md). The GPU runtime images have none yet. An SBOM is an inventory, not a grant of rights: the licence files and notices
-inside each image are what count.
+terms of the components below. Each release publishes CycloneDX 1.6 software bills of materials (SBOMs) for its
+artifacts; they list the packages found in them. The server images' SBOMs leave out native libraries that some Python
+packages bundle, for example Pillow and cryptography. The SBOMs of the `faden` programs, the wheel and the source
+archive are incomplete (see SECURITY.md). The GPU runtime images have none yet. An SBOM is an inventory, not a grant of
+rights: the licence files and notices inside each image are what count.
 
 ## On the server
 
@@ -32,7 +33,7 @@ Inside Fadenstack's own images:
 
 | Image | Third-party content | Terms |
 |---|---|---|
-| All service images | Python packages from the services' lock files, the Python base image, operating-system packages | Each keeps its own licence, and its licence files stay in the image; the image's SBOM lists them. The console API and gateway images contain lxml, which links GNU libiconv (LGPL-2.1). The source of the operating-system packages under the GPL or LGPL is on [snapshot.debian.org](https://snapshot.debian.org) for the versions the SBOM names |
+| All service images | Python packages from the services' lock files, the Python base image, operating-system packages | Each keeps its own licence, and its licence files stay in the image; the image's SBOM lists them. The console API and gateway images contain lxml 6.2.1, which links GNU libiconv 1.18 (LGPL-2.1-or-later) statically. The sources are [libiconv 1.18](https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.18.tar.gz) and [the source archive of lxml 6.2.1](https://files.pythonhosted.org/packages/7c/b6/bf9f4746ced527642368ca56a9afe7f8c640fbf672c0f3d64d90f3d4a11f/lxml-6.2.1.tar.gz). The provenance image and the PII images with tags ending in `-cpu` and `-gpu` also contain libgomp from GCC 8.5.0. It comes with torch (2.14.1+cpu in provenance, 2.10.0+cpu and 2.10.0+cu128 in PII) and is under GPL-3.0-or-later with the GCC Runtime Library Exception. Its source is at [GCC](https://gcc.gnu.org/). In the console API, gateway, base, MCP, skills, PII and provenance images, some libraries inside Python packages have no licence files of their own. Their texts are in [THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt](https://github.com/fadenstack/fadenstack/blob/f44952272f092f8ef1aa01fee38ac5efc60b8a42/THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt). The source of the operating-system packages under the GPL or LGPL is on [snapshot.debian.org](https://snapshot.debian.org) for the versions the SBOM names |
 | Console (frontend) | npm packages (React, React Router, MUI and others); the Inter and Sora fonts, served by the console itself | Each npm package keeps its own licence; Inter and Sora are under the SIL Open Font License 1.1. The console serves the licence texts of everything bundled into it at `/third-party-licenses.md`, and of what the build tools add at `/licenses/supplement.md` |
 | Help (served by the console at `/help`) | Zensical, its icons (Lucide, Material Design Icons), the IBM Plex Sans, IBM Plex Mono and Sora fonts | Zensical: MIT. Lucide: ISC. Material Design Icons: Pictogrammers Free License. The fonts: SIL Open Font License 1.1; "Plex" is a Reserved Font Name, so the IBM Plex files are IBM's own, unmodified. The texts are at `/help/assets/licenses/` and `/help/assets/fonts/` |
 | Console API, gateway, PII | Swagger UI and ReDoc, for the API documentation pages | Swagger UI: Apache License 2.0. ReDoc: MIT. Their licence and notice files ship next to them |
@@ -111,13 +112,18 @@ images of earlier releases. The texts of these licences are in each image under 
 | libsndfile 1.2.2, with LAME 3.100 and mpg123 1.32.3 built in | soundfile 0.14.0 | x86_64 | LGPL-2.1-or-later; LAME: LGPL-2.0-or-later; mpg123: LGPL-2.1 | [libsndfile-binaries](https://github.com/bastibe/libsndfile-binaries/tree/a3e6f9769d0c7e91d2d036cf0fdbe5b4bbf18b87) |
 | libsoxr 0.1.3, a changed copy | soxr 1.1.0 | x86_64 | LGPL-2.1-or-later | The source archive of [soxr 1.1.0](https://pypi.org/project/soxr/1.1.0/#files) |
 | FFmpeg 8.1.1 | opencv-python-headless 5.0.0.93, PyNvVideoCodec 2.0.4 | All | LGPL-2.1-or-later | [ffmpeg.org](https://ffmpeg.org/releases/) |
-| libgfortran; libquadmath | numpy, scipy | All; libquadmath only x86_64 | GPL-3.0-or-later with the GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| libgfortran; libquadmath | numpy, scipy, opencv-python-headless 5.0.0.93 | All; libquadmath only x86_64 | GPL-3.0-or-later with the GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| libgomp (GCC 8.5.0) | torch 2.11.0 and 2.13.0 | All | GPL-3.0-or-later with the GCC Runtime Library Exception | [GCC](https://gcc.gnu.org/) |
 | HAProxy 2.8.25, with libxcrypt 4.5.2 | ray-haproxy 2.8.25, which Ray brings | All | HAProxy: GPL-2.0, with an exception for OpenSSL; libxcrypt: LGPL-2.1-or-later | [ray-haproxy](https://github.com/ray-project/ray-haproxy/tree/v2.8.25) |
+| libnuma 2.0.16, libnl3 3.7.0, libaio 0.3.112 | NIXL 1.3.1, 1.3.2 and 1.4.1 (nixl-cu12, nixl-cu13) | x86_64 (tag `2.58.0` only), DGX Spark | libnuma, libnl3: LGPL-2.1-only; libaio: LGPL-2.0-or-later | AlmaLinux 8.10 source packages: [numactl](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/numactl-2.0.16-4.el8.src.rpm), [libnl3](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/libnl3-3.7.0-1.el8.src.rpm), [libaio](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/libaio-0.3.112-1.el8.src.rpm) |
 | FFmpeg 6.1.1, x264, x265 (Ubuntu packages) | vLLM's base image | DGX Spark | GPL-2.0-or-later as Ubuntu builds them | [Launchpad](https://launchpad.net/ubuntu/+source/ffmpeg) |
+| glibc's loader (`ld-linux-aarch64`) 2.28 | torchvision 0.28.0 | DGX Spark | LGPL-2.1-or-later | [glibc 2.28-251.el8_10.38 (AlmaLinux 8.10)](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/glibc-2.28-251.el8_10.38.src.rpm) |
 
 PyAV and ray-haproxy also bring libraries under BSD, MIT and other permissive licences. These have no licence files of
-their own in the image. Their licence texts are in
-[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/v0.7.3/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+their own in the image. In both runtime images, other packages also bring libraries without their licence texts or
+notices, for example torchvision, cryptography, hf_transfer and Pillow. The missing texts are in
+[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/f44952272f092f8ef1aa01fee38ac5efc60b8a42/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+The package pyzmq brings libzmq, which is under MPL-2.0. The file also says where to get its source.
 
 We also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
 years after each release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).

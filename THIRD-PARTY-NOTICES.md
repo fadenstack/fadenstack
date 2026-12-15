@@ -84,17 +84,26 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
 ## What the images and binaries contain
 
 - **Every image** keeps the licence files of what it contains: Python packages (`*.dist-info`), npm packages
-  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes SBOMs for most of its images. The GPU runtime images have none yet. Some Python
-  packages bring native libraries without a licence file of their own. For the runtime images, Help names them
-  (see below). The source of Debian packages under the GNU GPL or LGPL is on
-  [snapshot.debian.org](https://snapshot.debian.org). For the Ubuntu packages of the DGX Spark images, it is on
-  [Launchpad](https://launchpad.net/ubuntu). Both have the source for the versions installed in the images. We
-  also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
-  years after each release: <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
+  (`node_modules`) and operating-system packages (`/usr/share/doc/*/copyright`). Each release publishes CycloneDX 1.6
+  software bills of materials (SBOMs) for its artifacts; they list the packages found in them. The server images'
+  SBOMs leave out native libraries that some Python packages bundle, for example Pillow and cryptography. The SBOMs of
+  the `faden` programs, the wheel and the source archive are incomplete (see SECURITY.md). The GPU runtime images have
+  none yet. Some Python packages bring native libraries without a licence file of their own. For the runtime images,
+  their texts are in [runtime-image/THIRD-PARTY-LIBRARIES.txt](runtime-image/THIRD-PARTY-LIBRARIES.txt). For the
+  server images, they are in [THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt](THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt). The
+  source of Debian packages under the GNU GPL or LGPL is on [snapshot.debian.org](https://snapshot.debian.org). For
+  the Ubuntu packages of the DGX Spark images, it is on [Launchpad](https://launchpad.net/ubuntu). Both have the
+  source for the versions installed in the images. We also provide the source of every part of our images under the
+  GNU GPL or LGPL on request. This offer lasts three years after each release:
+  <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
 - **The console** bundles npm packages and the Inter and Sora fonts (SIL OFL 1.1) into minified files. Their
   licence texts are served by the console at `/third-party-licenses.md` (written by the build) and
   `/licenses/supplement.md` (what the build tools add).
-- **The console API and gateway images** contain lxml, which links GNU libiconv (LGPL-2.1).
+- **The console API and gateway images** contain lxml 6.2.1, which links GNU libiconv 1.18 (LGPL-2.1-or-later)
+  statically. The sources are [libiconv 1.18](https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.18.tar.gz) and
+  [the source archive of lxml 6.2.1](https://files.pythonhosted.org/packages/7c/b6/bf9f4746ced527642368ca56a9afe7f8c640fbf672c0f3d64d90f3d4a11f/lxml-6.2.1.tar.gz).
+- **The provenance image and the `-cpu` and `-gpu` PII images** contain libgomp from GCC 8.5.0, which torch brings. It
+  is under GPL-3.0-or-later with the GCC Runtime Library Exception; source: [GCC](https://gcc.gnu.org/).
 - **The PII images** (`ghcr.io/fadenstack/pii`) contain spaCy's language packages, unchanged, with their licence
   files and the licences of the data they were trained on (`*.dist-info/LICENSE`, `LICENSES_SOURCES`). The standard
   image has `en_core_web_lg` 3.8.0. The images with tags ending in `-cpu` and `-gpu` have `en_core_web_sm`,

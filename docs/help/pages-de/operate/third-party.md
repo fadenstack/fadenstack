@@ -5,11 +5,12 @@ gelten. Diese Seite ist ein Nachschlagewerk für Lizenz- und Compliance-Prüfung
 
 Der eigene Code von Fadenstack, seine Konfiguration und seine Dateien der Installation stehen unter der
 Apache License 2.0: die Dienste des Servers, das Kommandozeilenwerkzeug `faden`, der Node-Agent und der
-Runtime-Helfer. Diese Lizenz ändert nichts an den Bedingungen der unten aufgeführten Komponenten. Zu jedem
-Release werden SPDX-Softwarestücklisten (SBOMs) für seine Artefakte veröffentlicht; sie listen die darin
-gefundenen Pakete auf. Die der Programme `faden`, des Wheels und des Quellarchivs sind unvollständig (siehe
-SECURITY.md). Für die GPU-Runtime-Images gibt es noch keine. Eine SBOM ist ein Verzeichnis, keine Einräumung von Rechten: Maßgeblich sind die
-Lizenzdateien und -hinweise in jedem Image.
+Runtime-Helfer. Diese Lizenz ändert nichts an den Bedingungen der unten aufgeführten Komponenten. Zu jedem Release
+werden Softwarestücklisten (SBOMs) im Format CycloneDX 1.6 für seine Artefakte veröffentlicht; sie listen die darin
+gefundenen Pakete auf. In den SBOMs der Server-Images fehlen native Bibliotheken, die manche Python-Pakete mitbringen,
+zum Beispiel Pillow und cryptography. Die SBOMs der Programme `faden`, des Wheels und des Quellarchivs sind
+unvollständig (siehe SECURITY.md). Für die GPU-Runtime-Images gibt es noch keine. Eine SBOM ist ein Verzeichnis, keine
+Einräumung von Rechten: Maßgeblich sind die Lizenzdateien und -hinweise in jedem Image.
 
 ## Auf dem Server {#on-the-server}
 
@@ -34,7 +35,7 @@ In den eigenen Images von Fadenstack:
 
 | Image | Inhalte von Drittanbietern | Bedingungen |
 |---|---|---|
-| Alle Dienst-Images | Python-Pakete aus den Lock-Dateien der Dienste, das Python-Basis-Image, Betriebssystempakete | Jedes behält seine eigene Lizenz, und seine Lizenzdateien bleiben im Image; die SBOM des Images listet sie auf. Die Images der Konsolen-API und des Gateways enthalten lxml, das GNU libiconv (LGPL-2.1) einbindet. Den Quellcode der Betriebssystempakete unter GPL oder LGPL gibt es auf [snapshot.debian.org](https://snapshot.debian.org) für die Versionen, die die SBOM nennt |
+| Alle Dienst-Images | Python-Pakete aus den Lock-Dateien der Dienste, das Python-Basis-Image, Betriebssystempakete | Jedes behält seine eigene Lizenz, und seine Lizenzdateien bleiben im Image; die SBOM des Images listet sie auf. Die Images der Konsolen-API und des Gateways enthalten lxml 6.2.1, das GNU libiconv 1.18 (LGPL-2.1-or-later) statisch einbindet. Die Quellen sind [libiconv 1.18](https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.18.tar.gz) und das [Quellarchiv von lxml 6.2.1](https://files.pythonhosted.org/packages/7c/b6/bf9f4746ced527642368ca56a9afe7f8c640fbf672c0f3d64d90f3d4a11f/lxml-6.2.1.tar.gz). Das Image provenance und die PII-Images, deren Tag auf `-cpu` oder `-gpu` endet, enthalten außerdem libgomp aus GCC 8.5.0. Es kommt mit torch (2.14.1+cpu in provenance, 2.10.0+cpu und 2.10.0+cu128 in PII) und steht unter GPL-3.0-or-later mit der GCC Runtime Library Exception. Den Quellcode gibt es bei [GCC](https://gcc.gnu.org/). In den Images Konsolen-API, Gateway, base, MCP, skills, PII und provenance haben manche Bibliotheken in Python-Paketen keine eigenen Lizenzdateien. Ihre Texte stehen in [THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt](https://github.com/fadenstack/fadenstack/blob/f44952272f092f8ef1aa01fee38ac5efc60b8a42/THIRD-PARTY-LIBRARIES-SERVER-IMAGES.txt). Den Quellcode der Betriebssystempakete unter GPL oder LGPL gibt es auf [snapshot.debian.org](https://snapshot.debian.org) für die Versionen, die die SBOM nennt |
 | Konsole (Frontend) | npm-Pakete (React, React Router, MUI und andere); die Schriften Inter und Sora, ausgeliefert von der Konsole selbst | Jedes npm-Paket behält seine eigene Lizenz; Inter und Sora stehen unter der SIL Open Font License 1.1. Die Konsole liefert die Lizenztexte von allem, was in ihr gebündelt ist, unter `/third-party-licenses.md` aus, und die von dem, was die Build-Werkzeuge hinzufügen, unter `/licenses/supplement.md` |
 | Hilfe (von der Konsole unter `/help` ausgeliefert) | Zensical, seine Symbole (Lucide, Material Design Icons), die Schriften IBM Plex Sans, IBM Plex Mono und Sora | Zensical: MIT. Lucide: ISC. Material Design Icons: Pictogrammers Free License. Die Schriften: SIL Open Font License 1.1; „Plex“ ist ein reservierter Schriftname, deshalb sind die IBM-Plex-Dateien die von IBM, unverändert. Die Texte liegen unter `/help/assets/licenses/` und `/help/assets/fonts/` |
 | Konsolen-API, Gateway, PII | Swagger UI und ReDoc, für die Seiten der API-Dokumentation | Swagger UI: Apache License 2.0. ReDoc: MIT. Ihre Lizenz- und Hinweisdateien liegen daneben |
@@ -115,13 +116,19 @@ Runtime-Images früherer Releases. Die Texte dieser Lizenzen liegen in jedem Ima
 | libsndfile 1.2.2, mit eingebautem LAME 3.100 und mpg123 1.32.3 | soundfile 0.14.0 | x86_64 | LGPL-2.1-or-later; LAME: LGPL-2.0-or-later; mpg123: LGPL-2.1 | [libsndfile-binaries](https://github.com/bastibe/libsndfile-binaries/tree/a3e6f9769d0c7e91d2d036cf0fdbe5b4bbf18b87) |
 | libsoxr 0.1.3, eine geänderte Kopie | soxr 1.1.0 | x86_64 | LGPL-2.1-or-later | Das Quellarchiv von [soxr 1.1.0](https://pypi.org/project/soxr/1.1.0/#files) |
 | FFmpeg 8.1.1 | opencv-python-headless 5.0.0.93, PyNvVideoCodec 2.0.4 | Alle | LGPL-2.1-or-later | [ffmpeg.org](https://ffmpeg.org/releases/) |
-| libgfortran; libquadmath | numpy, scipy | Alle; libquadmath nur x86_64 | GPL-3.0-or-later mit der GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| libgfortran; libquadmath | numpy, scipy, opencv-python-headless 5.0.0.93 | Alle; libquadmath nur x86_64 | GPL-3.0-or-later mit der GCC Runtime Library Exception; LGPL-2.1-or-later | [GCC](https://gcc.gnu.org/) |
+| libgomp (GCC 8.5.0) | torch 2.11.0 und 2.13.0 | Alle | GPL-3.0-or-later mit der GCC Runtime Library Exception | [GCC](https://gcc.gnu.org/) |
 | HAProxy 2.8.25, mit libxcrypt 4.5.2 | ray-haproxy 2.8.25, das Ray mitbringt | Alle | HAProxy: GPL-2.0, mit einer Ausnahme für OpenSSL; libxcrypt: LGPL-2.1-or-later | [ray-haproxy](https://github.com/ray-project/ray-haproxy/tree/v2.8.25) |
+| libnuma 2.0.16, libnl3 3.7.0, libaio 0.3.112 | NIXL 1.3.1, 1.3.2 und 1.4.1 (nixl-cu12, nixl-cu13) | x86_64 (nur Tag `2.58.0`), DGX Spark | libnuma, libnl3: LGPL-2.1-only; libaio: LGPL-2.0-or-later | Quellpakete von AlmaLinux 8.10: [numactl](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/numactl-2.0.16-4.el8.src.rpm), [libnl3](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/libnl3-3.7.0-1.el8.src.rpm), [libaio](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/libaio-0.3.112-1.el8.src.rpm) |
 | FFmpeg 6.1.1, x264, x265 (Pakete von Ubuntu) | Das Basis-Image von vLLM | DGX Spark | GPL-2.0-or-later, so wie Ubuntu sie baut | [Launchpad](https://launchpad.net/ubuntu/+source/ffmpeg) |
+| Loader von glibc (`ld-linux-aarch64`) 2.28 | torchvision 0.28.0 | DGX Spark | LGPL-2.1-or-later | [glibc 2.28-251.el8_10.38 (AlmaLinux 8.10)](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/glibc-2.28-251.el8_10.38.src.rpm) |
 
 PyAV und ray-haproxy bringen auch Bibliotheken unter BSD-, MIT- und anderen freizügigen Lizenzen mit. Diese haben im
-Image keine eigenen Lizenzdateien. Ihre Lizenztexte stehen in
-[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/v0.7.3/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+Image keine eigenen Lizenzdateien. In beiden Runtime-Images bringen auch andere Pakete Bibliotheken ohne die zugehörigen
+Lizenztexte oder -hinweise mit, zum Beispiel torchvision, cryptography, hf_transfer und Pillow. Die fehlenden Texte
+stehen in
+[runtime-image/THIRD-PARTY-LIBRARIES.txt](https://github.com/fadenstack/fadenstack/blob/f44952272f092f8ef1aa01fee38ac5efc60b8a42/runtime-image/THIRD-PARTY-LIBRARIES.txt).
+Das Paket pyzmq bringt libzmq mit, das unter der MPL-2.0 steht. Die Datei nennt auch, wo es den Quellcode dazu gibt.
 
 Den Quellcode aller Teile unserer Images unter der GNU GPL oder LGPL stellen wir auch auf Anfrage bereit. Das Angebot gilt
 drei Jahre lang nach jedem Release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).

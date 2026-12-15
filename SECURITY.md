@@ -64,10 +64,11 @@ and skills) comes with:
 - a signature and SLSA provenance, made by our release workflow with Sigstore (the bundle `<file>.sigstore.json`) and
   as a GitHub attestation.
 
-The SBOMs of the images list the packages inside them. Those of the `faden` programs, the wheel and the source
-archive are incomplete: they leave out the Python packages the command needs. For the programs, they also leave out
-the bundled Python and its native libraries. The scan result of these files does not cover the missing parts. Beside
-each program, `<name>.THIRD-PARTY-NOTICES.txt` lists what it bundles.
+The SBOMs of the images list the packages inside them. They leave out native libraries that some Python packages bundle,
+for example Pillow and cryptography. The images' scan result does not cover these libraries. The SBOMs of the `faden`
+programs, the wheel and the source archive are incomplete: they leave out the Python packages the command needs. For the
+programs, they also leave out the bundled Python and its native libraries. The scan result of these files does not cover
+the missing parts. Beside each program, `<name>.THIRD-PARTY-NOTICES.txt` lists what it bundles.
 
 The image of the provenance engine (`ghcr.io/fadenstack/provenance`) is built by the engine's own repository and is
 not covered: it carries only the SBOM and build provenance that Docker BuildKit attaches, unsigned, and has no
