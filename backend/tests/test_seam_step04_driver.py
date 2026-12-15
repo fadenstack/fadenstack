@@ -1,6 +1,8 @@
+import json
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,12 +20,14 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandStatus, NodeCommandType
+from faden_backend.services.inference.bundles import RuntimeBundleRegistry, load_bundle_manifest
 from faden_backend.services.inference.drivers.vllm_metal import deployment as metal_deployment
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.nodes import payload_secrets
 from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.settings import settings
 from tests.golden.conftest import SealingFakeNodeControl
+from tests.test_native_bundle_fields import MAC_MANIFEST, write_entry
 from tests.test_native_bundles import MAC
 
 pytestmark = pytest.mark.anyio()
@@ -34,9 +38,6 @@ START = NodeCommandType.START_NATIVE_WORKER.value
 STATUS = NodeCommandType.NATIVE_WORKER_STATUS.value
 ROUTE = NodeCommandType.MODEL_TLS_ROUTE.value
 PUBLISHED_RECORD = {"algorithm": "gumbel", "context_width": 4, "key_version": 2, "tokenizer": TOKENIZER}
-REQUIRES_CAPABILITY = pytest.mark.xfail(
-    strict=True, reason="step 6: runtime_capabilities.text_watermark, after the 0.7.3 merge",
-)
 
 
 @pytest.fixture
@@ -76,6 +77,28 @@ async def deployment(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -
     dbsession.add(deployment)
     await dbsession.flush()
     return deployment
+
+
+@pytest.fixture
+async def mac_catalogue_runtime(
+    dbsession: AsyncSession, deployment: InferenceDeployment, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest,
+) -> str:
+    entry = json.loads(MAC_MANIFEST.read_text(encoding="utf-8"))
+    entry["runtime_id"] = f"{MAC_034}-fixture"
+    capability = getattr(request, "param", True)
+    if capability is not None:
+        entry["runtime_capabilities"] = {"text_watermark": capability}
+    path = write_entry(tmp_path / "runtime-manifest-watermark-fixture.json", entry)
+    bundle = load_bundle_manifest(path)
+    registry = RuntimeBundleRegistry()
+    registry.register_bundle(bundle)
+    monkeypatch.setattr(metal_deployment, "default_bundle_registry", registry)
+
+    environment = await dbsession.get(InferenceEnvironment, deployment.environment_id)
+    assert environment is not None
+    environment.config_json = {"runtime": bundle.bundle_id}
+    return bundle.bundle_id
 
 
 def agent_for(
@@ -141,7 +164,7 @@ async def test_mac_clears_an_old_record_when_a_new_start_does_not_confirm_it(
     assert endpoint.status_message == message
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 @pytest.mark.parametrize("keys", ["", "2:4242,3:9999"])
 async def test_mac_clears_a_confirmed_record_while_an_unconfirmed_replacement_loads(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch, keys: str,
@@ -165,7 +188,7 @@ async def test_mac_clears_a_confirmed_record_while_an_unconfirmed_replacement_lo
     assert endpoint.published_json["watermark"] is None
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 async def test_mac_keeps_a_confirmed_record_when_the_status_question_is_unanswered(
     dbsession: AsyncSession, deployment: InferenceDeployment,
 ) -> None:
@@ -183,7 +206,7 @@ async def test_mac_keeps_a_confirmed_record_when_the_status_question_is_unanswer
     assert endpoint.published_json["watermark"] == PUBLISHED_RECORD
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 async def test_mac_keeps_the_key_in_the_sealed_start_on_success_and_failure(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -219,7 +242,7 @@ async def test_mac_keeps_the_key_in_the_sealed_start_on_success_and_failure(
         deployment.generation += 1
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 @pytest.mark.parametrize(("echo", "expected"), [
     (2, PUBLISHED_RECORD),
     (None, None),
@@ -249,7 +272,7 @@ async def test_mac_publishes_record_only_for_the_matching_start_echo(
     }
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 @pytest.mark.parametrize(("echo_in", "expected"), [(START, PUBLISHED_RECORD), (STATUS, None)])
 async def test_mac_confirms_the_watermark_from_the_start_result(
     dbsession: AsyncSession, deployment: InferenceDeployment, echo_in: str, expected: dict[str, Any] | None,
@@ -265,7 +288,7 @@ async def test_mac_confirms_the_watermark_from_the_start_result(
     assert await published_watermark(dbsession, deployment) == expected
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 async def test_mac_publishes_the_repository_id_for_a_model_with_a_display_name(
     dbsession: AsyncSession, deployment: InferenceDeployment,
 ) -> None:
@@ -280,7 +303,7 @@ async def test_mac_publishes_the_repository_id_for_a_model_with_a_display_name(
     assert record["tokenizer"] == TOKENIZER
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 async def test_mac_keeps_the_start_key_version_until_the_next_generation(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -310,7 +333,7 @@ async def test_mac_keeps_the_start_key_version_until_the_next_generation(
     }
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 async def test_mac_restarts_with_the_generations_key_version_after_rotation(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -347,7 +370,7 @@ async def test_mac_restarts_with_the_generations_key_version_after_rotation(
     assert replacement.payload_json["watermark_config"]["key_version"] == 2
 
 
-@REQUIRES_CAPABILITY
+@pytest.mark.usefixtures("mac_catalogue_runtime")
 @pytest.mark.parametrize("reason", ["non-chat", "no-keys"])
 async def test_mac_omits_watermark_when_a_new_generation_is_ineligible(
     dbsession: AsyncSession, deployment: InferenceDeployment, monkeypatch: pytest.MonkeyPatch, reason: str,
@@ -369,4 +392,18 @@ async def test_mac_omits_watermark_when_a_new_generation_is_ineligible(
 
     [replacement] = new_agent.by_type(START)
     assert "watermark_config" not in replacement.payload_json
+    assert await published_watermark(dbsession, deployment) is None
+
+
+@pytest.mark.parametrize("mac_catalogue_runtime", [False, None], indirect=True, ids=["false", "undeclared"])
+async def test_mac_start_requires_an_explicit_true_capability(
+    dbsession: AsyncSession, deployment: InferenceDeployment, mac_catalogue_runtime: str,
+) -> None:
+    agent = agent_for(dbsession, echo=2)
+
+    await VllmMetalDeploymentManager().reconcile_deployment(dbsession, deployment, node_control=agent)
+
+    [start] = agent.by_type(START)
+    assert start.payload_json["bundle_id"] == mac_catalogue_runtime
+    assert "watermark_config" not in start.payload_json
     assert await published_watermark(dbsession, deployment) is None
