@@ -189,6 +189,7 @@ def install_swap(site: Path, built: Path, expected: dict[str, str], library: str
         "library": library, "version": pin["version"], "tag": pin["tag"], "commit": pin["commit"],
         "archive": {"url": pin["url"], "sha256": pin["sha256"]},
         "files": files, "records": update_records(site, replacements), "undo_when": undo_when,
+        "release_signature": "none",
     }
 
 
@@ -227,7 +228,7 @@ def build_brotli(source: Path, built: Path, originals: Path) -> None:
     subprocess.run(["install_name_tool", "-id", common_identity[1], str(common)], check=True)
 
 
-def build_openssl(source: Path, built: Path, originals: Path, version: str) -> None:
+def build_openssl(source: Path, built: Path, originals: Path, version: str) -> dict[str, str]:
     if not re.fullmatch(r"4\.1\.\d+", version):
         raise SystemExit(f"OpenSSL {version}: the swap requires the 4.1 line")
     env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "15.0", "CC": "clang"}
@@ -244,6 +245,16 @@ def build_openssl(source: Path, built: Path, originals: Path, version: str) -> N
     if reported.split()[:2] != ["OpenSSL", version]:
         raise SystemExit(f"{crypto.name}: expected OpenSSL {version} in the 4.1 line; got {reported}")
 
+    directories = {}
+    # OpenSSL_version selectors OPENSSL_DIR and OPENSSL_MODULES_DIR.
+    for selector, field in ((4, "OPENSSLDIR"), (8, "MODULESDIR")):
+        reported = get_version(selector).decode("ascii")
+        match = re.fullmatch(rf'{field}: "([^"]+)"', reported)
+        directory = Path(match[1]) if match else None
+        if directory is None or not directory.is_relative_to("/var/empty") or ".." in directory.parts:
+            raise SystemExit(f"{crypto.name}: {field} must be under /var/empty; got {reported}")
+        directories[field] = match[1]
+
     # Leave the dylib loaded by ctypes untouched while editing the staged copies.
     shutil.copyfile(crypto, built / OPENSSL_CRYPTO)
     shutil.copyfile(source / OPENSSL_SSL, built / OPENSSL_SSL)
@@ -259,6 +270,7 @@ def build_openssl(source: Path, built: Path, originals: Path, version: str) -> N
     change = ["-change", crypto_deps[0], new_reference] if crypto_deps[0] != new_reference else []
     subprocess.run(["install_name_tool", "-id", crypto_id, str(crypto)], check=True)
     subprocess.run(["install_name_tool", "-id", ssl_id, *change, str(ssl)], check=True)
+    return directories
 
 
 def apply_swaps(site: Path, archives: Path, pins: dict, report: Path) -> None:
@@ -275,11 +287,17 @@ def apply_swaps(site: Path, archives: Path, pins: dict, report: Path) -> None:
             built = Path(work) / f"built-{library}"
             built.mkdir()
             originals = (site / next(iter(pin["targets"]))).parent
+            details = {}
             if library == "brotli":
                 build_brotli(source, built, originals)
             else:
-                build_openssl(source, built, originals, pin["version"])
-            results.append(install_swap(site, built, pin["targets"], library, pin, pin["undo_when"]))
+                details = build_openssl(source, built, originals, pin["version"])
+                details["ca_store_note"] = (
+                    "no default CA store; nothing in the agent or the Mac driver uses OpenCV or FFmpeg for network "
+                    "access (vLLM fetches media with its own client)"
+                )
+            result = install_swap(site, built, pin["targets"], library, pin, pin["undo_when"])
+            results.append({**result, **details})
     report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 

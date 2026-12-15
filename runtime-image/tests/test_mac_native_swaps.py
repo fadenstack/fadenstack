@@ -270,6 +270,7 @@ def test_install_swap_signs_when_needed_and_records_the_final_bytes(tmp_path, mo
         }},
         "records": ["pillow-13.0.0.dist-info/RECORD", "pillow-copy-13.0.0.dist-info/RECORD"],
         "undo_when": "Pillow ships a wheel with Brotli >= 1.2.1",
+        "release_signature": "none",
     }
     commands.clear()
     built.write_bytes(b"hello")
@@ -384,12 +385,16 @@ def test_build_brotli_links_the_wheel_names_at_macos_11(tmp_path, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize(("pin", "reported", "passes"), [
-    ("4.1.1", b"OpenSSL 4.1.1 15 Dec 2026", True),
-    ("4.1.1", b"OpenSSL 4.1.10 15 Dec 2026", False),
-    ("4.2.0", b"OpenSSL 4.2.0 15 Dec 2026", False),
+@pytest.mark.parametrize(("pin", "version_override", "error"), [
+    ("4.1.1", {}, None),
+    ("4.1.1", {0: b"OpenSSL 4.1.10 15 Dec 2026"}, r"OpenSSL.*4\.1"),
+    ("4.2.0", {0: b"OpenSSL 4.2.0 15 Dec 2026"}, r"OpenSSL.*4\.1"),
+    ("4.1.1", {4: b'OPENSSLDIR: "/opt/homebrew/etc/openssl@4"'}, "OPENSSLDIR.* /var/empty"),
+    ("4.1.1", {8: b'MODULESDIR: "/var/empty-other/lib/ossl-modules"'}, "MODULESDIR.* /var/empty"),
 ])
-def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, monkeypatch, pin, reported, passes):
+def test_build_openssl_checks_version_and_restores_wheel_load_paths(
+    tmp_path, monkeypatch, pin, version_override, error,
+):
     import ctypes
     import subprocess
     from types import SimpleNamespace
@@ -422,9 +427,13 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, mo
                             dependency="/var/empty/lib/libcrypto.4.dylib")
 
     def get_version(selector):
-        assert selector == 0
         assert get_version.restype is ctypes.c_char_p
-        return reported
+        values = {
+            0: b"OpenSSL 4.1.1 15 Dec 2026",
+            4: b'OPENSSLDIR: "/var/empty"',
+            8: b'MODULESDIR: "/var/empty/lib/ossl-modules"',
+        }
+        return version_override.get(selector, values[selector])
 
     def load_crypto(path):
         assert Path(path) == source / "libcrypto.4.dylib"
@@ -433,10 +442,10 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, mo
     monkeypatch.setattr(subprocess, "check_output", fake_otool)
     monkeypatch.setattr(subprocess, "run", build_command)
     monkeypatch.setattr(ctypes, "CDLL", load_crypto)
-    if not passes:
-        with pytest.raises(SystemExit, match=r"OpenSSL.*4\.1"):
+    if error:
+        with pytest.raises(SystemExit, match=error):
             swaps.build_openssl(source, built, originals, pin)
-        assert not any(command[0] == "install_name_tool" for command in commands)
+        assert not list(built.iterdir())
         return
     swaps.build_openssl(source, built, originals, pin)
     assert commands == [
@@ -558,7 +567,15 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
 
     monkeypatch.setattr(subprocess, "run", build_command)
     monkeypatch.setattr(subprocess, "check_output", fake_otool)
-    monkeypatch.setattr(ctypes, "CDLL", lambda _: SimpleNamespace(OpenSSL_version=lambda _: b"OpenSSL 4.1.1"))
+
+    def get_version(selector):
+        return {
+            0: b"OpenSSL 4.1.1",
+            4: b'OPENSSLDIR: "/var/empty"',
+            8: b'MODULESDIR: "/var/empty/lib/ossl-modules"',
+        }[selector]
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda _: SimpleNamespace(OpenSSL_version=get_version))
     corrupted = {name: dict(pin) for name, pin in source_pins.items()}
     corrupted["openssl"]["sha256"] = "0" * 64
     with pytest.raises(SystemExit, match=r"openssl-4\.1\.1\.tar\.gz: sha256"):
@@ -572,7 +589,14 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
     assert data[0]["records"] == ["pillow-13.0.0.dist-info/RECORD"]
     assert data[1]["records"] == ["opencv_python-5.1.0.95.dist-info/RECORD",
                                   "opencv_python_headless-5.1.0.95.dist-info/RECORD"]
+    assert data[1]["OPENSSLDIR"] == "/var/empty"
+    assert data[1]["MODULESDIR"] == "/var/empty/lib/ossl-modules"
+    assert data[1]["ca_store_note"] == (
+        "no default CA store; nothing in the agent or the Mac driver uses OpenCV or FFmpeg for network access "
+        "(vLLM fetches media with its own client)"
+    )
     for entry in data:
+        assert entry["release_signature"] == "none"
         assert set(entry["files"]) == set(names[entry["library"]])
         for name, record in entry["files"].items():
             assert record["old_sha256"] == old
