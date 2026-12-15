@@ -236,6 +236,48 @@ def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
     return 0
 
 
+STAMPED_PRODUCT = re.compile(
+    r"pkg:oci/mac-runtime-arm64@(sha256:[0-9a-f]{64})\?repository_url=ghcr\.io/fadenstack/mac-runtime-arm64"
+)
+
+
+def _vex_record(shipped: Path, vex: Path, check: bool) -> int:
+    document = _read_json(shipped)
+    statements = document["statements"]
+    digests = {
+        match[1]
+        for statement in statements
+        for product in statement["products"]
+        if (match := STAMPED_PRODUCT.fullmatch(product["@id"]))
+    }
+    every_product = {product["@id"] for statement in statements for product in statement["products"]}
+    if len(digests) != 1 or len(every_product) != 1 or not statements:
+        print(f"{shipped.name}: expected statements for exactly one image digest", file=sys.stderr)
+        return 1
+    digest, = digests
+    if not str(document.get("@id", "")).endswith("/" + digest.removeprefix("sha256:")):
+        print(f"{shipped.name}: the document id does not end with {digest}", file=sys.stderr)
+        return 1
+    product_id = _product_id(digest)
+    repository = _read_json(vex)
+    recorded = [
+        statement for statement in repository["statements"]
+        if any(product["@id"] == product_id for product in statement["products"])
+    ]
+    if check:
+        if recorded != statements:
+            print(f"{vex.name} does not hold exactly the shipped statements for {digest}", file=sys.stderr)
+            return 1
+    elif recorded and recorded != statements:
+        print(f"{vex.name} already holds different statements for {digest}", file=sys.stderr)
+        return 1
+    elif not recorded:
+        repository["statements"] = [*repository["statements"], *statements]
+        _write_json_file(vex, repository)
+    print(hashlib.sha256(shipped.read_bytes()).hexdigest())
+    return 0
+
+
 def _package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -537,6 +579,10 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     stamp.add_argument("--sbom", type=Path, required=True)
     stamp.add_argument("--vex", type=Path, required=True)
     stamp.add_argument("--out", type=Path, required=True)
+    record = commands.add_parser("vex-record", help="record the shipped statements in the repository's OpenVEX file")
+    record.add_argument("--shipped", type=Path, required=True)
+    record.add_argument("--vex", type=Path, required=True)
+    record.add_argument("--check", action="store_true", help="only prove that the file holds the shipped statements")
     args = parser.parse_args(argv)
     if args.command == "check-sbom":
         return _check_sbom(args.sbom, args.lock)
@@ -548,10 +594,12 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
         return _native_scan(args.inventory, args.output, opener)
     if args.command == "native-cover":
         return _native_cover(args.inventory, args.runtime_dir)
-    if args.command in {"sbom-native", "vex-stamp"}:
+    if args.command in {"sbom-native", "vex-stamp", "vex-record"}:
         try:
             if args.command == "sbom-native":
                 return _sbom_native(args.inventory, args.sbom, args.digests)
+            if args.command == "vex-record":
+                return _vex_record(args.shipped, args.vex, args.check)
             return _vex_stamp(args.digests, args.sbom, args.vex, args.out)
         except ValueError as exc:
             print(exc, file=sys.stderr)

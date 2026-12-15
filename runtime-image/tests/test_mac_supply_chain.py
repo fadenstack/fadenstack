@@ -860,3 +860,135 @@ def test_native_components_flow_from_sbom_native_into_vex_stamp_and_gate(tmp_pat
         "CVE-2026-3000 High OpenSSL 4.1.1 covered (known)",
         "CVE-2026-3001 High zlib-ng 2.3.3 covered (known)",
     ]
+
+
+def _shipped(tmp_path: Path, *statements: dict, digest: str = DIGEST, doc_id: str | None = None) -> Path:
+    product = f"pkg:oci/mac-runtime-arm64@{digest}?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+    return _write_json(tmp_path / "shipped.json", {
+        "@context": "https://openvex.dev/ns/v0.2.0",
+        "@id": doc_id or "https://github.com/fadenstack/core/vex/mac-runtime-arm64/" + digest.removeprefix("sha256:"),
+        "author": "Emagin8 UG (haftungsbeschränkt)", "timestamp": "2026-12-15T12:00:00Z", "version": 1,
+        "statements": [{**item, "products": [{**item["products"][0], "@id": product}]} for item in statements],
+    })
+
+
+def _repository_vex(tmp_path: Path, *statements: dict) -> Path:
+    return _write_json(tmp_path / "openvex.json", {
+        "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://example.com/vex", "author": "Example",
+        "timestamp": "2026-01-01T00:00:00Z", "version": 8, "statements": list(statements),
+    })
+
+
+def test_vex_record_appends_the_shipped_statements_unchanged(tmp_path: Path) -> None:
+    import hashlib
+
+    first, second = _statement("CVE-2026-3000"), _statement("CVE-2026-3001", purls=(ZLIB_PURL,))
+    existing = _statement("CVE-2026-1", OTHER_PRODUCT, purls=("pkg:npm/tar@7.5.22",))
+    shipped = _shipped(tmp_path, first, second)
+    repository = _repository_vex(tmp_path, existing)
+
+    result = _run("vex-record", "--shipped", shipped, "--vex", repository)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == hashlib.sha256(shipped.read_bytes()).hexdigest()
+    document = json.loads(repository.read_text(encoding="utf-8"))
+    assert document["statements"] == [existing, *json.loads(shipped.read_text(encoding="utf-8"))["statements"]]
+    assert {key: value for key, value in document.items() if key != "statements"} == {
+        "@context": "https://openvex.dev/ns/v0.2.0", "@id": "https://example.com/vex", "author": "Example",
+        "timestamp": "2026-01-01T00:00:00Z", "version": 8,
+    }
+
+
+def test_vex_record_twice_with_the_same_statements_keeps_one_copy(tmp_path: Path) -> None:
+    shipped = _shipped(tmp_path, _statement("CVE-2026-3000"))
+    repository = _repository_vex(tmp_path)
+
+    assert _run("vex-record", "--shipped", shipped, "--vex", repository).returncode == 0
+    assert _run("vex-record", "--shipped", shipped, "--vex", repository).returncode == 0
+
+    assert len(json.loads(repository.read_text(encoding="utf-8"))["statements"]) == 1
+
+
+def test_vex_record_refuses_different_content_for_a_recorded_digest(tmp_path: Path) -> None:
+    repository = _repository_vex(tmp_path)
+    assert _run("vex-record", "--shipped", _shipped(tmp_path, _statement("CVE-2026-3000")), "--vex", repository
+                ).returncode == 0
+    before = repository.read_bytes()
+    changed = _shipped(tmp_path, {**_statement("CVE-2026-3000"), "status": "fixed"})
+
+    result = _run("vex-record", "--shipped", changed, "--vex", repository)
+
+    assert result.returncode == 1
+    assert DIGEST in result.stderr
+    assert repository.read_bytes() == before
+
+
+def test_vex_record_keeps_statements_of_other_digests(tmp_path: Path) -> None:
+    other = "sha256:" + "cd" * 32
+    repository = _repository_vex(tmp_path)
+    assert _run("vex-record", "--shipped", _shipped(tmp_path, _statement("CVE-2026-3000"), digest=other),
+                "--vex", repository).returncode == 0
+
+    result = _run("vex-record", "--shipped", _shipped(tmp_path, _statement("CVE-2026-3001")), "--vex", repository)
+
+    assert result.returncode == 0, result.stderr
+    names = [item["vulnerability"]["name"] for item in json.loads(repository.read_text(encoding="utf-8"))["statements"]]
+    assert names == ["CVE-2026-3000", "CVE-2026-3001"]
+
+
+@pytest.mark.parametrize("kind", ["two-digests", "digestless", "other-document-id", "no-statements"])
+def test_vex_record_refuses_a_shipped_document_for_no_single_digest(tmp_path: Path, kind: str) -> None:
+    repository = _repository_vex(tmp_path)
+    before = repository.read_bytes()
+    if kind == "two-digests":
+        shipped = _shipped(tmp_path, _statement("CVE-2026-3000"))
+        document = json.loads(shipped.read_text(encoding="utf-8"))
+        other = {**document["statements"][0], "products": [{"@id": OTHER_DIGEST_PRODUCT}]}
+        document["statements"].append(other)
+        _write_json(shipped, document)
+    elif kind == "digestless":
+        shipped = _write_json(tmp_path / "shipped.json", {"statements": [_statement("CVE-2026-3000")]})
+    elif kind == "other-document-id":
+        shipped = _shipped(tmp_path, _statement("CVE-2026-3000"), doc_id="https://example.com/other")
+    else:
+        shipped = _shipped(tmp_path)
+
+    result = _run("vex-record", "--shipped", shipped, "--vex", repository)
+
+    assert result.returncode == 1
+    assert repository.read_bytes() == before
+
+
+def test_vex_record_check_passes_on_equal_statements_and_fails_on_changed_ones(tmp_path: Path) -> None:
+    statement = _statement("CVE-2026-3000")
+    shipped = _shipped(tmp_path, statement)
+    repository = _repository_vex(tmp_path)
+
+    missing = _run("vex-record", "--shipped", shipped, "--vex", repository, "--check")
+    assert missing.returncode == 1
+
+    assert _run("vex-record", "--shipped", shipped, "--vex", repository).returncode == 0
+    before = repository.read_bytes()
+    equal = _run("vex-record", "--shipped", shipped, "--vex", repository, "--check")
+    assert equal.returncode == 0, equal.stderr
+    assert repository.read_bytes() == before
+
+    document = json.loads(repository.read_text(encoding="utf-8"))
+    document["statements"][0]["status"] = "fixed"
+    _write_json(repository, document)
+    changed = _run("vex-record", "--shipped", shipped, "--vex", repository, "--check")
+    assert changed.returncode == 1
+    assert DIGEST in changed.stderr
+
+
+def test_vex_record_check_fails_on_an_extra_statement_for_the_digest(tmp_path: Path) -> None:
+    shipped = _shipped(tmp_path, _statement("CVE-2026-3000"))
+    repository = _repository_vex(tmp_path)
+    assert _run("vex-record", "--shipped", shipped, "--vex", repository).returncode == 0
+    document = json.loads(repository.read_text(encoding="utf-8"))
+    document["statements"].append({**document["statements"][0], "vulnerability": {"name": "CVE-2026-3009"}})
+    _write_json(repository, document)
+
+    result = _run("vex-record", "--shipped", shipped, "--vex", repository, "--check")
+
+    assert result.returncode == 1
