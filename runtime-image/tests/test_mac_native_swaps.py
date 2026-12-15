@@ -105,11 +105,27 @@ def test_unpack_uses_the_checked_python_archive(tmp_path):
     assert (dest / "bin" / "python3.12").stat().st_mode & 0o100
 
     script = (MAC / "build_mac_runtime.sh").read_text()
-    assert 'PYTHON_VERSION="3.12.16"' in script
-    assert "uv python install" not in script
     assert 'cpython-$PYTHON_VERSION-macos-aarch64-none' in script
     assert 'native_swaps.py" unpack-python' in script
     assert 'case "$PY" in "$RT/python/"*)' in script
+
+
+def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smoke():
+    script = (MAC / "build_mac_runtime.sh").read_text()
+    commands = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+    assert 'PYTHON_VERSION="3.12.16"' in commands.splitlines()
+    assert "uv python install" not in commands
+    steps = [
+        'if ! diff -u ',
+        'native_swaps.py" remove-vllm-rs "$SITE"',
+        'native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"',
+        'native_swaps.py" check-tree "$RT"',
+        'patch_mlx_lm_rlimit.py" "$SITE"',
+        'vllm_metal_patch.py" apply "$SITE" "$OUT/vllm-metal-patch.json"',
+        """SMOKE="$("$RT/venv/bin/python" -I - <<'PY'""",
+    ]
+    positions = [commands.index(step) for step in steps]
+    assert positions == sorted(positions)
 
 
 @pytest.mark.parametrize("eol", [b"\r\n", b"\n"])
