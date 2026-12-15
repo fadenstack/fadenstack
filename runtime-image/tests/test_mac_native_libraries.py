@@ -135,6 +135,31 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
     assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered"]
 
 
+@pytest.mark.parametrize("high_first", [False, True])
+def test_native_scan_uses_the_highest_cvss3_score(tmp_path: Path, high_first: bool) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    vectors = [
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",  # 6.1 (CVE-2020-11023)
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",  # 7.5 (CVE-2022-0778)
+    ]
+    if high_first:
+        vectors.reverse()
+    detail = {
+        "id": "OSV-EXAMPLE-1",
+        "severity": [{"type": "CVSS_V3", "score": vector} for vector in vectors],
+    }
+    opener = FixtureOSV([
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        ("vulns/OSV-EXAMPLE-1", None, detail),
+    ])
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 0
+    opener.assert_complete()
+    entry, = json.loads(output.read_text(encoding="utf-8"))["results"][0]["packages"]
+    assert entry["groups"] == [{"ids": ["OSV-EXAMPLE-1"], "max_severity": 7.5}]
+
+
 def test_native_cover_checks_only_native_candidates(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
