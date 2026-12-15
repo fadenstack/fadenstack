@@ -296,12 +296,31 @@ def _lock_pin(line: str) -> tuple[str, str] | None:
 
 
 _OWN_METADATA = re.compile(r"([^/]+)-([^/-]+)\.dist-info/METADATA")
+_DIST_INFO_PATH = re.compile(r"([^/*]+)-\*\.dist-info")
+
+
+def _fixed_removals() -> tuple[set[str], dict[str, str]]:
+    """From ``native_swaps.REMOVALS`` (the list the build's remove step uses): the libraries it may remove, and for
+    each package it removes with its own dist-info (a ``<name>-*.dist-info`` path) the package's top-level name."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import native_swaps
+    finally:
+        sys.path.pop(0)
+    libraries = {_package_name(entry["library"]) for entry in native_swaps.REMOVALS}
+    packages = {}
+    for entry in native_swaps.REMOVALS:
+        for path in entry["paths"]:
+            if _DIST_INFO_PATH.fullmatch(path):
+                packages[_package_name(entry["library"])] = entry["paths"][0]
+    return libraries, packages
 
 
 def _removed_packages(record: Path) -> set[tuple[str, str]] | None:
     """The (name, version) of every package the build's removal record (native-swaps.json) removed with its own
-    dist-info, or None (after a message) when the record is missing or malformed. An entry without the package's
-    own METADATA (a binary inside another package) removes no pin."""
+    dist-info, or None (after a message) when the record is missing or malformed or names a library that is not
+    on the fixed removal list. An entry without the package's own METADATA (a binary inside another package)
+    removes no pin."""
     try:
         entries = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -310,28 +329,67 @@ def _removed_packages(record: Path) -> set[tuple[str, str]] | None:
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
         print(f"{record.name}: expected a list of removal entries")
         return None
+    libraries, packages = _fixed_removals()
     removed = set()
     for entry in entries:
         if entry.get("action") != "removed":
             continue
         files = entry.get("files")
-        if not isinstance(files, dict) or not isinstance(entry.get("library"), str):
+        library = entry.get("library")
+        if not isinstance(files, dict) or not isinstance(library, str):
             print(f"{record.name}: a removal entry has no library name or no file list")
+            return None
+        if _package_name(library) not in libraries:
+            print(f"{record.name}: {library} is not on the fixed removal list")
             return None
         for name in files:
             match = _OWN_METADATA.fullmatch(name)
             if match:
+                if _package_name(match[1]) != _package_name(library) or _package_name(library) not in packages:
+                    print(f"{record.name}: {library} lists the dist-info of {match[1]}, which the removal list does not remove")
+                    return None
                 removed.add((_package_name(match[1]), match[2]))
     return removed
 
 
-def _check_sbom(sbom: Path, lock: Path, removed_record: Path | None = None) -> int:
+def _still_in_tree(runtime: Path, names: set[str]) -> list[str] | None:
+    """What of the removed packages is still in the runtime tree: their dist-info and their top-level folder or module.
+    None (after a message) when the tree has no site-packages folder."""
+    sites = sorted(runtime.glob("venv/lib/python*/site-packages"))
+    if len(sites) != 1 or not sites[0].is_dir():
+        print(f"{runtime.name}: expected exactly one venv/lib/python*/site-packages folder")
+        return None
+    site = sites[0]
+    _, packages = _fixed_removals()
+    found = []
+    for name in sorted(names):
+        for info in site.glob("*.dist-info"):
+            if _package_name(info.name.removesuffix(".dist-info").rsplit("-", 1)[0]) == name:
+                found.append(f"{info.name}")
+        top = packages[name]
+        for path in [site / top, *site.glob(f"{top}.*")]:
+            if path.exists() or path.is_symlink():
+                found.append(path.name)
+    return found
+
+
+def _check_sbom(sbom: Path, lock: Path, removed_record: Path | None = None, runtime: Path | None = None) -> int:
     removed: set[tuple[str, str]] = set()
     if removed_record is not None:
+        if runtime is None:
+            print("--removed needs --runtime, the unpacked runtime tree")
+            return 1
         found = _removed_packages(removed_record)
         if found is None:
             return 1
         removed = found
+        left = _still_in_tree(runtime, {name for name, _ in removed})
+        if left is None:
+            return 1
+        for name in left:
+            print(f"Removed but in the runtime tree: {name}")
+        if left:
+            return 1
     document = _read_json(sbom)
     if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.6":
         print("Expected CycloneDX 1.6")
@@ -356,7 +414,8 @@ def _check_sbom(sbom: Path, lock: Path, removed_record: Path | None = None) -> i
     pinned = {(_package_name(name), version) for name, version in required}
     unknown = sorted(removed - pinned)
     for name, version in unknown:
-        print(f"Removal record names {name}=={version}, which {lock.name} does not pin")
+        pins = sorted(v for n, v in pinned if n == name)
+        print(f"Removal record names {name}=={version}, which {lock.name} does not pin" + (f" (it pins {pins[0]})" if pins else ""))
     present = sorted(removed & components)
     for name, version in present:
         print(f"Removed but in the SBOM: {name}=={version}")
@@ -699,6 +758,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     check_sbom.add_argument("sbom", type=Path)
     check_sbom.add_argument("lock", type=Path)
     check_sbom.add_argument("--removed", type=Path, default=None, help="the build's removal record (native-swaps.json): its removed packages need not be in the SBOM")
+    check_sbom.add_argument("--runtime", type=Path, default=None, help="the unpacked runtime tree; needed with --removed, which it checks")
     sbom = commands.add_parser("sbom", help="generate a CycloneDX 1.6 SBOM with Syft")
     sbom.add_argument("runtime_dir")
     sbom.add_argument("output", type=Path)
@@ -728,7 +788,9 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     record.add_argument("--check", action="store_true", help="only prove that the file holds the shipped statements")
     args = parser.parse_args(argv)
     if args.command == "check-sbom":
-        return _check_sbom(args.sbom, args.lock, args.removed)
+        if (args.removed is None) != (args.runtime is None):
+            parser.error("--removed and --runtime come together")
+        return _check_sbom(args.sbom, args.lock, args.removed, args.runtime)
     if args.command == "sbom":
         return _sbom(args.syft, args.runtime_dir, args.output)
     if args.command == "osv-scan":

@@ -164,7 +164,7 @@ jobs:
           build="$RUNNER_TEMP/build"
           sbom="$build/mac-runtime-arm64-$TAG.cdx.json"
           python3 runtime-image/mac/supply_chain.py sbom "$build/stage/runtime" "$sbom" --syft "$SYFT"
-          python3 runtime-image/mac/supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt --removed "$build/native-swaps.json"
+          python3 runtime-image/mac/supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt --removed "$build/native-swaps.json" --runtime "$build/stage/runtime"
           "$SYFT" scan "dir:$build/stage/runtime" -o "spdx-json=$build/mac-runtime-arm64-$TAG.spdx.json"
 
       - name: Scan and gate the release

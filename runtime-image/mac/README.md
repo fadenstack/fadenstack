@@ -276,7 +276,7 @@ scan unless
 - `digests.json` is the content the record holds, and the manifest digest recomputed from the unpacked OCI layout equals it;
 - the unpacked files hash to the record's file list and `RUNTIME-MANIFEST.json` is the file the record names.
 
-Nothing from the image is run. The job then runs the SBOM, the SBOM check (every lock pin must be in the SBOM except the packages `native-swaps.json` removed, which must not be), the OSV scan, `native-scan`, `native-cover`,
+Nothing from the image is run. The job then runs the SBOM, the SBOM check (every lock pin must be in the SBOM except the packages `native-swaps.json` removed. Only libraries on the fixed removal list of `native_swaps.py` count, their name and version must equal the lock pin, and their dist-info and top-level folder must be absent from the unpacked tree), the OSV scan, `native-scan`, `native-cover`,
 `sbom-native`, `vex-stamp` and the gate, with no build and no smoke test. The push is its own job with the environment
 `mac-runtime-release` (the owner sets the required reviewer in the repository settings); only that job has
 `packages: write`, and nothing needed for the push is on the Mac.

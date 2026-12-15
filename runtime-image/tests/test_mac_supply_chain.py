@@ -1053,6 +1053,9 @@ def _removal_case(tmp_path: Path, *, sbom_packages=("example==1.2",), lock_text=
     })
     swaps = tmp_path / "native-swaps.json"
     swaps.write_text(json.dumps(record) if not isinstance(record, str) else record, encoding="utf-8")
+    site = tmp_path / "runtime" / "venv" / "lib" / "python3.12" / "site-packages"
+    (site / "example-1.2.dist-info").mkdir(parents=True)
+    (site / "example").mkdir()
     return sbom, lock, swaps
 
 
@@ -1065,35 +1068,89 @@ def test_check_sbom_without_the_removal_record_still_requires_every_pin(tmp_path
 
 def test_check_sbom_leaves_out_exactly_the_packages_the_record_removed(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path)
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 0, result.stdout
+
+
+def _site(tmp_path: Path) -> Path:
+    return tmp_path / "runtime" / "venv" / "lib" / "python3.12" / "site-packages"
+
+
+def test_check_sbom_fails_when_the_record_names_a_library_that_is_not_on_the_fixed_list(tmp_path: Path) -> None:
+    extra = [*REMOVAL_RECORD, {"library": "example", "action": "removed", "files": {"example-1.2.dist-info/METADATA": "7" * 64}}]
+    sbom, lock, swaps = _removal_case(tmp_path, sbom_packages=(), record=extra)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["native-swaps.json: example is not on the fixed removal list"]
+
+
+def test_check_sbom_fails_when_an_entry_lists_the_dist_info_of_another_package(tmp_path: Path) -> None:
+    other = [{"library": "orjson", "action": "removed", "files": {"example-1.2.dist-info/METADATA": "7" * 64}}]
+    sbom, lock, swaps = _removal_case(tmp_path, record=other)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
+    assert result.returncode == 1
+    assert "lists the dist-info of example, which the removal list does not remove" in result.stdout
+
+
+def test_check_sbom_fails_when_the_removed_package_is_still_in_the_tree_as_dist_info(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    (_site(tmp_path) / "orjson-3.13.0.dist-info").mkdir()
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["Removed but in the runtime tree: orjson-3.13.0.dist-info"]
+
+
+@pytest.mark.parametrize("leftover", ["torchcodec", "torchcodec.py", "torchcodec.cpython-312-darwin.so"])
+def test_check_sbom_fails_when_the_removed_package_is_still_in_the_tree_as_folder_or_module(tmp_path: Path, leftover: str) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    path = _site(tmp_path) / leftover
+    path.mkdir() if leftover == "torchcodec" else path.write_text("")
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [f"Removed but in the runtime tree: {leftover}"]
+
+
+def test_check_sbom_fails_when_the_tree_has_no_site_packages_folder(tmp_path: Path) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "nowhere")
+    assert result.returncode == 1
+    assert "expected exactly one venv/lib/python*/site-packages folder" in result.stdout
+
+
+@pytest.mark.parametrize("given", ["removed", "runtime"])
+def test_check_sbom_takes_the_record_and_the_tree_together(tmp_path: Path, given: str) -> None:
+    sbom, lock, swaps = _removal_case(tmp_path)
+    extra = ["--removed", swaps] if given == "removed" else ["--runtime", tmp_path / "runtime"]
+    result = _run("check-sbom", sbom, lock, *extra)
+    assert result.returncode == 2
+    assert "--removed and --runtime come together" in result.stderr
 
 
 def test_check_sbom_still_lists_a_missing_pin_the_record_did_not_remove(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\norjson==3.13.0\ntorchcodec==1.0.0\nother==2.0\n")
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert result.stdout.splitlines() == ["Missing: other==2.0"]
 
 
 def test_check_sbom_does_not_leave_out_a_pin_whose_version_differs_from_the_removed_one(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\norjson==3.14.0\ntorchcodec==1.0.0\n")
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert "Missing: orjson==3.14.0" in result.stdout.splitlines()
-    assert "Removal record names orjson==3.13.0, which requirements-lock.txt does not pin" in result.stdout.splitlines()
+    assert "Removal record names orjson==3.13.0, which requirements-lock.txt does not pin (it pins 3.14.0)" in result.stdout.splitlines()
 
 
 def test_check_sbom_fails_when_a_removed_package_is_in_the_sbom_after_all(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path, sbom_packages=("example==1.2", "Orjson==3.13.0"))
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert result.stdout.splitlines() == ["Removed but in the SBOM: orjson==3.13.0"]
 
 
 def test_check_sbom_fails_when_the_record_names_a_package_the_lock_does_not_pin(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path, lock_text="example==1.2\ntorchcodec==1.0.0\n")
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert result.stdout.splitlines() == ["Removal record names orjson==3.13.0, which requirements-lock.txt does not pin"]
 
@@ -1111,7 +1168,7 @@ def test_check_sbom_fails_when_the_record_names_a_package_the_lock_does_not_pin(
 )
 def test_check_sbom_fails_on_a_malformed_removal_record(tmp_path: Path, record: str, message: str) -> None:
     sbom, lock, swaps = _removal_case(tmp_path, record=record)
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert message in result.stdout
 
@@ -1119,11 +1176,14 @@ def test_check_sbom_fails_on_a_malformed_removal_record(tmp_path: Path, record: 
 def test_check_sbom_fails_when_the_removal_record_is_missing(tmp_path: Path) -> None:
     sbom, lock, swaps = _removal_case(tmp_path)
     swaps.unlink()
-    result = _run("check-sbom", sbom, lock, "--removed", swaps)
+    result = _run("check-sbom", sbom, lock, "--removed", swaps, "--runtime", tmp_path / "runtime")
     assert result.returncode == 1
     assert "cannot be read as the removal record" in result.stdout
 
 
 def test_the_workflow_passes_the_removal_record_to_check_sbom() -> None:
     workflow = (MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml").read_text(encoding="utf-8")
-    assert ('supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt --removed "$build/native-swaps.json"') in workflow
+    assert (
+        'supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt '
+        '--removed "$build/native-swaps.json" --runtime "$build/stage/runtime"'
+    ) in workflow
