@@ -573,3 +573,102 @@ def test_the_texts_never_say_the_loading_switch_turns_on_audio_or_video() -> Non
         for line in texts[name].splitlines():
             if "VLLM_METAL_MULTIMODAL_MODE" in line:
                 assert "selects how a model is loaded" in texts[name]
+
+
+# -- the workflow ------------------------------------------------------------------------------------
+
+PREBUILT = "${{ inputs.prebuilt_url != '' }}"
+BUILDING = "${{ inputs.prebuilt_url == '' }}"
+
+
+@pytest.fixture(scope="module")
+def workflow() -> dict:
+    import yaml
+
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+
+
+def _steps(workflow: dict, job: str = "build") -> dict:
+    return {step.get("name") or step.get("uses", "").split("@")[0]: step for step in workflow["jobs"][job]["steps"]}
+
+
+def test_the_prebuilt_inputs_are_optional_strings_and_the_run_scripts_never_read_an_input_inline(workflow) -> None:
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]  # YAML reads the key "on" as True
+    for name in ("prebuilt_url", "prebuilt_sha256"):
+        assert inputs[name]["type"] == "string" and inputs[name]["required"] is False and inputs[name]["default"] == ""
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            assert "${{" not in step.get("run", "").replace("${{ runner.temp }}", ""), step.get("name")
+
+
+def test_the_prebuilt_path_has_no_build_or_smoke_step_and_every_build_step_is_off_when_a_prebuilt_image_is_given(workflow) -> None:
+    steps = workflow["jobs"]["build"]["steps"]
+    prebuilt = [s for s in steps if s.get("if") == PREBUILT]
+    assert [s["name"] for s in prebuilt] == ["Download the prebuilt image", "Check and unpack the prebuilt image"]
+    for step in prebuilt:
+        text = json.dumps(step)
+        for word in ("build_mac_runtime", "smoke", "setup-uv", "uv ", "engine_check"):
+            assert word not in text, (step["name"], word)
+    building = [s for s in steps if s.get("if") == BUILDING]
+    assert {s.get("name") or s["uses"].split("@")[0] for s in building} == {
+        "astral-sh/setup-uv", "Check the runner is the bundle's platform", "Build, patch, smoke-test and pack"}
+    for step in steps:
+        if "build_mac_runtime.sh" in json.dumps(step) or "setup-uv" in step.get("uses", ""):
+            assert step["if"] == BUILDING, step.get("name")
+
+
+def test_the_checks_come_before_the_unpack_and_both_before_the_first_scan_step(workflow) -> None:
+    names = [s.get("name") or s.get("uses", "") for s in workflow["jobs"]["build"]["steps"]]
+    download = names.index("Download the prebuilt image")
+    check = names.index("Check and unpack the prebuilt image")
+    first_scan = names.index("SBOM of the runtime tree")
+    assert download < check < first_scan < names.index("Scan and gate the release")
+    script = _steps(workflow)["Check and unpack the prebuilt image"]["run"]
+    assert script.index("check-prebuilt") < script.index("unpack")
+    flat = " ".join(script.replace("\\\n", " ").split())
+    assert ('check-prebuilt --tar "$build/mac-runtime.oci.tar" --sha256 "$TYPED_SHA256" --record "$build/release-record.json" '
+            '--digests "$build/digests.json" --image "$IMAGE:$TAG"') in flat
+    assert 'unpack --tar "$build/mac-runtime.oci.tar" --record "$build/release-record.json" --digests "$build/digests.json" --out "$build/stage"' in flat
+    assert script.startswith("set -euo pipefail")
+    env = _steps(workflow)["Check and unpack the prebuilt image"]["env"]
+    assert env["TYPED_SHA256"] == "${{ inputs.prebuilt_sha256 }}"
+
+
+def test_the_download_takes_an_https_address_and_fetches_the_three_files_beside_each_other(workflow) -> None:
+    step = _steps(workflow)["Download the prebuilt image"]
+    assert step["env"] == {"URL": "${{ inputs.prebuilt_url }}"}
+    script = step["run"]
+    assert "https://*)" in script and "exit 1" in script
+    for name in ("mac-runtime.oci.tar", "digests.json", "release-record.json"):
+        assert name in script
+    assert script.count("curl -fsSL --proto '=https'") == 3
+    assert "Authorization" not in script and "GITHUB_TOKEN" not in script
+
+
+def test_only_the_push_job_has_packages_write_and_the_environment_and_no_job_before_it_has_a_secret(workflow) -> None:
+    jobs = workflow["jobs"]
+    assert [name for name, job in jobs.items() if "packages" in job.get("permissions", {})] == ["push"]
+    assert jobs["push"]["permissions"] == {"contents": "read", "packages": "write"}
+    assert [name for name, job in jobs.items() if "environment" in job] == ["push"]
+    assert jobs["push"]["environment"] == "mac-runtime-release"
+    assert workflow["permissions"] == {"contents": "read"}
+    assert jobs["build"]["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(jobs["build"])
+    assert jobs["push"]["needs"] == "build" and jobs["push"]["if"] == "${{ inputs.push }}"
+
+
+def test_the_push_job_checks_the_typed_sha256_again_before_it_pushes(workflow) -> None:
+    names = [s.get("name") or s.get("uses", "") for s in workflow["jobs"]["push"]["steps"]]
+    assert names.index("Check the downloaded image is the typed one") < names.index("Push to GHCR")
+    step = _steps(workflow, "push")["Check the downloaded image is the typed one"]
+    assert step["if"] == PREBUILT
+    assert step["run"] == 'echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -'
+
+
+def test_the_workflow_says_built_on_a_workstation_and_no_build_provenance_and_nothing_stronger(workflow) -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    summary = _steps(workflow)["Check and unpack the prebuilt image"]["run"]
+    assert "built on a workstation, not on CI" in summary and "no build provenance" in summary.lower()
+    assert "built on a workstation, not on CI" in text.replace("\n# ", " ") and "no build provenance" in text.replace("\n# ", " ")
+    for claim in ("built by CI", "signed", "attest", "SLSA"):
+        assert claim.lower() not in text.lower().replace("no artifact signature or provenance attestation", ""), claim

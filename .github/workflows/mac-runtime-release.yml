@@ -17,8 +17,16 @@
 # runtime-image/mac/deps.json, fetched from the mac-runtime-deps-<n>
 # prerelease (published once with collect_deps.py + publish_deps.sh).
 #
-# Runner: Apple Silicon macOS at or above MIN_MACOS in build_mac_runtime.sh.
+# Runner of the build path: Apple Silicon macOS at or above MIN_MACOS in build_mac_runtime.sh.
 # Override with the repository variable MAC_RUNTIME_RUNNER.
+#
+# Prebuilt path (inputs prebuilt_url and prebuilt_sha256): GitHub's hosted runners stop at
+# macOS 26 and the runtime needs 27, so the image is built on a workstation with
+# `build_mac_runtime.sh --release` (built on a workstation, not on CI; no build provenance).
+# The job downloads the tar, digests.json and release-record.json from one folder, checks the
+# SHA-256s and the manifest digest, unpacks without running anything, then runs the same
+# SBOM, scan and gate steps. No build and no smoke test run on that path. The push is a
+# separate job with the environment mac-runtime-release.
 
 name: Release Mac Runtime
 
@@ -29,6 +37,16 @@ on:
         description: "Image tag (e.g. vllm0.35.0-metal0.35.0-1)"
         required: true
         default: vllm0.35.0-metal0.35.0-1
+        type: string
+      prebuilt_url:
+        description: "Prebuilt image: https address of mac-runtime.oci.tar (digests.json and release-record.json beside it); empty: build here"
+        required: false
+        default: ""
+        type: string
+      prebuilt_sha256:
+        description: "Prebuilt image: SHA-256 of that tar, typed here (64 lowercase hex characters)"
+        required: false
+        default: ""
         type: string
       push:
         description: "Push to GHCR (off: build and validate only)"
@@ -52,7 +70,8 @@ env:
 
 jobs:
   build:
-    runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
+    # The prebuilt path never runs the runtime, so a GitHub-hosted runner is enough there.
+    runs-on: ${{ inputs.prebuilt_url != '' && 'macos-latest' || vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -60,11 +79,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - if: ${{ inputs.prebuilt_url == '' }}
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: false
 
       - name: Check the runner is the bundle's platform
+        if: ${{ inputs.prebuilt_url == '' }}
         run: |
           test "$(uname -s)/$(uname -m)" = Darwin/arm64
           minimum="$(sed -n 's/^MIN_MACOS="\([0-9][0-9.]*\)"$/\1/p' runtime-image/mac/build_mac_runtime.sh)"
@@ -76,6 +97,7 @@ jobs:
           }
 
       - name: Build, patch, smoke-test and pack
+        if: ${{ inputs.prebuilt_url == '' }}
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -84,6 +106,40 @@ jobs:
           # (runtime-image/mac/deps.json); no nightly index or git remote is read.
           runtime-image/mac/build_mac_runtime.sh --out "$RUNNER_TEMP/build" --tag "$TAG"
           cat "$RUNNER_TEMP/build/digests.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download the prebuilt image
+        if: ${{ inputs.prebuilt_url != '' }}
+        env:
+          URL: ${{ inputs.prebuilt_url }}
+        run: |
+          set -euo pipefail
+          case "$URL" in https://*) ;; *) echo "prebuilt_url must be an https address"; exit 1 ;; esac
+          build="$RUNNER_TEMP/build"
+          mkdir -p "$build"
+          folder="${URL%/*}"
+          curl -fsSL --proto '=https' -o "$build/mac-runtime.oci.tar" "$URL"
+          curl -fsSL --proto '=https' -o "$build/digests.json" "$folder/digests.json"
+          curl -fsSL --proto '=https' -o "$build/release-record.json" "$folder/release-record.json"
+
+      # Before any scan: the typed and the recorded SHA-256, the manifest digest, the unpacked files.
+      - name: Check and unpack the prebuilt image
+        if: ${{ inputs.prebuilt_url != '' }}
+        env:
+          TYPED_SHA256: ${{ inputs.prebuilt_sha256 }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "python 3.12 or newer is required")'
+          build="$RUNNER_TEMP/build"
+          record_tool=runtime-image/mac/release_record.py
+          python3 -I -B "$record_tool" check-prebuilt --tar "$build/mac-runtime.oci.tar" --sha256 "$TYPED_SHA256" \
+            --record "$build/release-record.json" --digests "$build/digests.json" --image "$IMAGE:$TAG"
+          python3 -I -B "$record_tool" unpack --tar "$build/mac-runtime.oci.tar" \
+            --record "$build/release-record.json" --digests "$build/digests.json" --out "$build/stage"
+          {
+            echo "Mac runtime image: built on a workstation, not on CI. There is no build provenance."
+            echo "Tar SHA-256 (typed and recorded): $TYPED_SHA256"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         id: syft
@@ -169,6 +225,7 @@ jobs:
           name: mac-runtime-${{ inputs.tag }}
           path: |
             ${{ runner.temp }}/build/digests.json
+            ${{ runner.temp }}/build/release-record.json
             ${{ runner.temp }}/build/runtime-manifest-*.json
             ${{ runner.temp }}/build/RUNTIME-MANIFEST.json
             ${{ runner.temp }}/build/smoke.json
@@ -179,10 +236,12 @@ jobs:
             ${{ runner.temp }}/build/native-osv.json
             ${{ runner.temp }}/build/native-swaps.json
 
-  # Runs only after the build job passed the gate. The only job that can write packages.
+  # Runs only after the build job passed the gate. The only job that can write packages, and the
+  # only one with the environment (its required reviewer is set in the repository settings).
   push:
     needs: build
     if: ${{ inputs.push }}
+    environment: mac-runtime-release
     runs-on: ${{ vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
     timeout-minutes: 30
     permissions:
@@ -193,6 +252,12 @@ jobs:
         with:
           name: mac-runtime-image-${{ inputs.tag }}
           path: ${{ runner.temp }}/image
+
+      - name: Check the downloaded image is the typed one
+        if: ${{ inputs.prebuilt_url != '' }}
+        env:
+          TYPED_SHA256: ${{ inputs.prebuilt_sha256 }}
+        run: echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -
 
       - name: Push to GHCR
         env:
