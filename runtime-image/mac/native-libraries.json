@@ -13,6 +13,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/openssl/openssl",
         "tag": "openssl-4.1.1",
+        "tag_commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
         "marker_tag": "openssl-3.0.1",
         "marker_id": "CVE-2022-0778"
       }
@@ -29,6 +30,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/openssl/openssl",
         "tag": "openssl-3.5.10",
+        "tag_commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
         "marker_tag": "openssl-3.0.1",
         "marker_id": "CVE-2022-0778"
       }
@@ -51,6 +53,7 @@
         "ecosystem": "GIT",
         "repo": "https://git.ffmpeg.org/ffmpeg.git",
         "tag": "n9.0.2",
+        "tag_commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
         "marker_tag": "n4.4",
         "marker_id": "CVE-2021-30123"
       }
@@ -67,6 +70,7 @@
         "ecosystem": "GIT",
         "repo": "https://gitlab.freedesktop.org/xorg/lib/libx11",
         "tag": "libX11-1.8.14",
+        "tag_commit": "b8d5a7046a98a244ee8ca3c9c07fd617c800dde2",
         "marker_tag": "libX11-1.6.9",
         "marker_id": "CVE-2020-14344"
       }
@@ -83,6 +87,7 @@
         "ecosystem": "GIT",
         "repo": "https://gitlab.freedesktop.org/xorg/lib/libxdmcp",
         "tag": "libXdmcp-1.1.5",
+        "tag_commit": "1192d3bc407348ff316bd3bffc791b3ac73f591b",
         "marker_tag": "libXdmcp-1.1.1",
         "marker_id": "CVE-2017-2625"
       }
@@ -99,6 +104,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/tukaani-project/xz",
         "tag": "v5.8.4",
+        "tag_commit": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
         "marker_tag": "v5.6.0",
         "marker_id": "CVE-2024-3094"
       }
@@ -109,13 +115,13 @@
       "version_source": "String 5.8.5 in lib-dynload/_lzma.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/liblzma.5.dylib",
         "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_lzma.cpython-312-darwin.so"
       ],
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/tukaani-project/xz",
         "tag": "v5.8.5",
+        "tag_commit": "4ff438ec456af147cd881dc2e168c7d555ef5b51",
         "marker_tag": "v5.6.0",
         "marker_id": "CVE-2024-3094"
       }
@@ -132,6 +138,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/tukaani-project/xz",
         "tag": "v5.8.4",
+        "tag_commit": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
         "marker_tag": "v5.6.0",
         "marker_id": "CVE-2024-3094"
       }
@@ -148,6 +155,7 @@
         "ecosystem": "GIT",
         "repo": "https://chromium.googlesource.com/webm/libvpx",
         "tag": "v1.17.0",
+        "tag_commit": "6df3ec34557879fff673706f4a1d9fbd0f3a6f0e",
         "marker_tag": "v1.8.0",
         "marker_id": "OSV-2020-1035"
       }
@@ -164,6 +172,7 @@
         "ecosystem": "GIT",
         "repo": "https://code.videolan.org/videolan/dav1d",
         "tag": "1.5.4",
+        "tag_commit": "54706fc6bc0cdecab7e9593974a4039cc038fca7",
         "marker_tag": "1.0.0",
         "marker_id": "OSV-2022-674"
       }
@@ -180,6 +189,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/pnggroup/libpng",
         "tag": "v1.6.58",
+        "tag_commit": "3061454d980de7d53608f594194cfac722721d2a",
         "marker_tag": "v1.6.36",
         "marker_id": "CVE-2019-7317"
       }
@@ -196,6 +206,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/pnggroup/libpng",
         "tag": "v1.6.56",
+        "tag_commit": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
         "marker_tag": "v1.6.36",
         "marker_id": "CVE-2019-7317"
       }
@@ -212,6 +223,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/pnggroup/libpng",
         "tag": "v1.6.59",
+        "tag_commit": "cd952f49f95bb27154ae77dbb103032d95f6e580",
         "marker_tag": "v1.6.36",
         "marker_id": "CVE-2019-7317"
       }
@@ -228,6 +240,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
         "tag": "3.2.0",
+        "tag_commit": "c85e6b905bf237038faa936dab160ebfc5da0344",
         "marker_tag": "2.0.4",
         "marker_id": "CVE-2020-13790"
       }
@@ -245,6 +258,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
         "tag": "3.1.3",
+        "tag_commit": "af9c1c268520a29adf98cad5138dafe612b3d318",
         "marker_tag": "2.0.4",
         "marker_id": "CVE-2020-13790"
       }
@@ -261,6 +275,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/aomediacodec/libavif",
         "tag": "v1.4.2",
+        "tag_commit": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
         "marker_tag": "v1.2.0",
         "marker_id": "CVE-2025-48174"
       }
@@ -277,6 +292,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/aomediacodec/libavif",
         "tag": "v1.4.2",
+        "tag_commit": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
         "marker_tag": "v1.2.0",
         "marker_id": "CVE-2025-48174"
       }
@@ -294,6 +310,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/webmproject/libwebp",
         "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
         "marker_tag": "v1.3.2",
         "marker_id": "CVE-2023-4863"
       }
@@ -311,6 +328,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/webmproject/libwebp",
         "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
         "marker_tag": "v1.3.2",
         "marker_id": "CVE-2023-4863"
       }
@@ -328,6 +346,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/webmproject/libwebp",
         "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
         "marker_tag": "v1.3.2",
         "marker_id": "CVE-2023-4863"
       }
@@ -344,6 +363,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/madler/zlib",
         "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
         "marker_tag": "v1.2.11",
         "marker_id": "CVE-2018-25032"
       }
@@ -360,6 +380,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/madler/zlib",
         "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
         "marker_tag": "v1.2.11",
         "marker_id": "CVE-2018-25032"
       }
@@ -388,6 +409,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/harfbuzz/harfbuzz",
         "tag": "14.5.0",
+        "tag_commit": "863d3f7787c6df18d20e4535c5906bf3eb803bd5",
         "marker_tag": "6.0.0",
         "marker_id": "CVE-2023-25193"
       }
@@ -404,6 +426,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/freetype/freetype",
         "tag": "VER-2-14-3",
+        "tag_commit": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
         "marker_tag": "VER-2-10-3",
         "marker_id": "CVE-2020-15999"
       }
@@ -420,6 +443,7 @@
         "ecosystem": "GIT",
         "repo": "https://gitlab.com/libtiff/libtiff",
         "tag": "v4.7.2",
+        "tag_commit": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d",
         "marker_tag": "v4.0.9",
         "marker_id": "CVE-2017-17095"
       }
@@ -436,6 +460,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/uclouvain/openjpeg",
         "tag": "v2.5.4",
+        "tag_commit": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
         "marker_tag": "v2.3.1",
         "marker_id": "CVE-2019-12973"
       }
@@ -452,6 +477,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/google/brotli",
         "tag": "v1.2.1",
+        "tag_commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
         "marker_tag": "v1.0.7",
         "marker_id": "CVE-2020-8927"
       }
@@ -468,6 +494,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/google/brotli",
         "tag": "v1.2.1",
+        "tag_commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
         "marker_tag": "v1.0.7",
         "marker_id": "CVE-2020-8927"
       }
@@ -484,6 +511,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/mm2/little-cms",
         "tag": "lcms2.19.1",
+        "tag_commit": "21c582a594fe5279f90c0b93437c398f93bf62b0",
         "marker_tag": "lcms2.9",
         "marker_id": "CVE-2018-16435"
       }
@@ -500,6 +528,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/zeromq/libzmq",
         "tag": "v4.3.5",
+        "tag_commit": "622fc6dde99ee172ebaa9c8628d85a7a1995a21d",
         "marker_tag": "v4.3.1",
         "marker_id": "CVE-2019-13132"
       }
@@ -516,6 +545,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/jedisct1/libsodium",
         "tag": "1.0.22-RELEASE",
+        "tag_commit": "77e1ce5d6dee871c49ef211222ba18ef0c486bda",
         "marker_tag": "1.0.17-RELEASE",
         "marker_id": "CVE-2025-69277"
       }
@@ -532,6 +562,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/libsndfile/libsndfile",
         "tag": "1.2.2",
+        "tag_commit": "72f6af15e8f85157bd622ed45b979025828b7001",
         "marker_tag": "1.0.30",
         "marker_id": "CVE-2021-3246"
       }
@@ -548,6 +579,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/xiph/flac",
         "tag": "1.4.3",
+        "tag_commit": "28e4f0528c76b296c561e922ba67d43751990599",
         "marker_tag": "1.3.2",
         "marker_id": "CVE-2017-6888"
       }
@@ -564,6 +596,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/xiph/vorbis",
         "tag": "v1.3.7",
+        "tag_commit": "0657aee69dec8508a0011f47f3b69d7538e9d262",
         "marker_tag": "v1.3.6",
         "marker_id": "CVE-2026-137078"
       }
@@ -580,6 +613,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/libexpat/libexpat",
         "tag": "R_2_11_0",
+        "tag_commit": "bbdb35e85b68284cb20ad8876c56e9b80175babb",
         "marker_tag": "R_2_4_4",
         "marker_id": "CVE-2022-25315"
       }
@@ -596,6 +630,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/sqlite/sqlite",
         "tag": "version-3.55.0",
+        "tag_commit": "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473",
         "marker_tag": "version-3.27.2",
         "marker_id": "CVE-2019-8457"
       }
@@ -612,6 +647,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/tcltk/tcl",
         "tag": "core-9-0-5",
+        "tag_commit": "a7588d4ee47426fd2720fd76f3da38f91114b75f",
         "marker_tag": "core-8-6-11",
         "marker_id": "CVE-2021-35331"
       }
@@ -664,6 +700,7 @@
         "ecosystem": "GIT",
         "repo": "https://github.com/protocolbuffers/protobuf",
         "tag": "v21.12",
+        "tag_commit": "f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c",
         "marker_tag": "v21.0-rc2",
         "marker_id": "CVE-2022-1941"
       }
@@ -686,8 +723,7 @@
       "version_source": "Not determined: cv2/.dylibs/libxcb.1.1.0.dylib carries no version string (soname only) and differs from Pillow's copy; the OpenCV wheel has no SBOM",
       "shipped_by": "opencv-python and opencv-python-headless",
       "files": [
-        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb.*.dylib",
-        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb-*.dylib"
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb.*.dylib"
       ],
       "osv": {
         "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxcb queried at libxcb-1.1, libxcb-1.13, libxcb-1.15, libxcb-1.16, libxcb-1.17.0: 0 findings, no marker."
@@ -821,7 +857,6 @@
       "version_source": "String '1.0.8, 13-Jul-2019' in lib-dynload/_bz2.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libbz2*.dylib",
         "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_bz2.cpython-312-darwin.so"
       ],
       "osv": {
@@ -834,7 +869,6 @@
       "version_source": "String 4.0.0 and mpdecimal.c in lib-dynload/_decimal.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libmpdec*.dylib",
         "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_decimal.cpython-312-darwin.so"
       ],
       "osv": {
@@ -847,7 +881,6 @@
       "version_source": "String 3.8.3 in lib-dynload/_ctypes.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libffi*.dylib",
         "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_ctypes.cpython-312-darwin.so"
       ],
       "osv": {
@@ -896,7 +929,7 @@
       "version_source": "Wheel pin in requirements-lock.txt",
       "shipped_by": "ninja",
       "files": [
-        "venv/lib/python3.12/site-packages/ninja/data/bin/ninja"
+        "venv/bin/ninja"
       ],
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
