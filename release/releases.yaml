@@ -27,7 +27,7 @@ series: []
 releases:
   - version: 0.7.3
     channel: stable
-    date: ""
+    date: "2026-12-15"
     severity: security
     summary: >-
       0.7.3 fixes 14 security flaws, though some fixes have limits. Upgrade, then do the steps below that apply to
