@@ -130,3 +130,21 @@ def test_remove_vllm_rs_cleans_every_record_and_logs_missing(tmp_path, capsys, e
     assert all(record.read_bytes() == eol.join([b'"other,file",,', b"end,,"]) for record in records)
     swaps.remove_vllm_rs(tmp_path)
     assert "vllm/vllm-rs is already absent" in capsys.readouterr().out
+
+
+def test_original_dylib_must_match_the_reviewed_wheel(tmp_path):
+    swaps = load_module("native_swaps")
+    name = "PIL/.dylibs/libbrotlidec.1.2.0.dylib"
+    original = tmp_path / name
+    original.parent.mkdir(parents=True)
+    original.write_bytes(b"abc")
+    expected = {name: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+    assert swaps.check_originals(tmp_path, expected) == expected
+    original.write_bytes(b"changed")
+    for exists in (True, False):
+        if not exists:
+            original.unlink()
+        with pytest.raises(SystemExit) as exc:
+            swaps.check_originals(tmp_path, expected)
+        assert f"{name}: the wheel changed" in str(exc.value)
+        assert "check whether it already ships the fixed version, then drop or renew this swap" in str(exc.value)

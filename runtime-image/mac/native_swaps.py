@@ -40,6 +40,20 @@ def unpack_python(archives: Path, pin: dict, dest: Path) -> Path:
     return (dest / "bin" / "python3.12").resolve(strict=True)
 
 
+def check_originals(site: Path, expected: dict[str, str]) -> dict[str, str]:
+    actual = {}
+    for name, want in expected.items():
+        path = site / name
+        got = sha256(path) if path.is_file() else "missing"
+        if got != want:
+            raise SystemExit(
+                f"{name}: the wheel changed (sha256 {got}, expected {want}); "
+                "check whether it already ships the fixed version, then drop or renew this swap"
+            )
+        actual[name] = got
+    return actual
+
+
 def remove_vllm_rs(site: Path) -> None:
     relative = "vllm/vllm-rs"
     try:
