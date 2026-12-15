@@ -596,8 +596,8 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
     for library in inventory:
         for field in ("name", "version", "version_source", "shipped_by"):
             assert isinstance(library[field], str) and library[field].strip(), library
-        assert library["files"]
-        for path in library["files"]:
+        assert library.get("files") or library["static_in"]
+        for path in [*library.get("files", []), *library.get("static_in", [])]:
             assert not Path(path).is_absolute() and ".." not in Path(path).parts
         osv = library["osv"]
         if "none" in osv:
@@ -610,7 +610,7 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
             assert (osv["marker_id"] and osv["tag"]) or osv["unconfirmed"]
     assert all(
         item["version_source"].startswith("assumed")
-        for item in inventory if item["name"] in {"libXdmcp", "libwebp"}
+        for item in inventory if item["name"] in {"libXdmcp", "libwebp"} and item["version"] != "not determined"
     )
 
 
@@ -827,3 +827,76 @@ def test_native_scan_rejects_a_mismatched_detail_record(
     opener.assert_complete()
     assert "OpenSSL 4.1.1 (opencv-python): OSV returned the wrong record for OSV-EXAMPLE-1" in capsys.readouterr().err
     assert not output.exists()
+
+
+def _reviewed_sbom_purls(tmp_path: Path) -> list[tuple[str, str]]:
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text('{"components": []}', encoding="utf-8")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+
+    assert supply_chain.main(["sbom-native", "--list", str(MAC / "native-libraries.json"), "--sbom", str(sbom),
+                              "--digests", str(digests)]) == 0
+    return [(item["name"], item["purl"]) for item in json.loads(sbom.read_text(encoding="utf-8"))["components"]]
+
+
+def test_every_entry_of_the_reviewed_inventory_gives_its_own_purl(tmp_path: Path) -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+
+    purls = [purl for _, purl in _reviewed_sbom_purls(tmp_path)]
+
+    assert len(purls) == len(inventory)
+    assert len(set(purls)) == len(purls)
+    assert all("?file_name=" in purl for purl in purls)
+
+
+def test_the_reviewed_inventory_gives_each_copy_of_a_library_its_own_purl(tmp_path: Path) -> None:
+    purls = _reviewed_sbom_purls(tmp_path)
+    site = "venv%2Flib%2Fpython3.12%2Fsite-packages%2F"
+
+    assert [purl for name, purl in purls if name == "OpenJPEG"] == [
+        f"pkg:generic/OpenJPEG@2.5.4?file_name={site}PIL%2F.dylibs%2Flibopenjp2.2.5.4.dylib"
+        "&vcs_url=https%3A%2F%2Fgithub.com%2Fuclouvain%2Fopenjpeg",
+        f"pkg:generic/OpenJPEG@2.5.4?file_name={site}cv2%2Fcv2.abi3.so"
+        "&vcs_url=https%3A%2F%2Fgithub.com%2Fuclouvain%2Fopenjpeg",
+    ]
+    assert [purl for name, purl in purls if name == "FLAC"] == [
+        f"pkg:generic/FLAC@1.4.3?file_name={site}_soundfile_data%2Flibsndfile_arm64.dylib"
+        "&vcs_url=https%3A%2F%2Fgithub.com%2Fxiph%2Fflac",
+    ]
+
+
+def test_the_reviewed_inventory_lists_the_soundfile_copies_as_static_and_libsndfile_as_a_file() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+    inside = "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+
+    by_name = {item["name"]: item for item in inventory if item["shipped_by"] == "soundfile"}
+
+    assert by_name["libsndfile"]["files"] == [inside] and "static_in" not in by_name["libsndfile"]
+    for name in ("FLAC", "libvorbis", "libogg", "Opus", "LAME", "mpg123"):
+        assert by_name[name]["static_in"] == [inside] and by_name[name]["files"] == [], name
+
+
+def test_every_static_copy_with_a_version_checks_it_in_the_file() -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))["libraries"]
+    static = [item for item in inventory if "static_in" in item]
+
+    assert len(static) >= 25
+    for library in static:
+        if library["version"] != "not determined":
+            assert library["version_check"]["file"] in library["static_in"], library["name"]
+        else:
+            assert library["version_source"].startswith("Not determined"), library["name"]
+
+
+@pytest.mark.parametrize("name", ["Libpng", "LIBPNG", "libPNG"])
+def test_a_static_in_entry_named_in_another_case_does_not_clear_the_libpng_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY, _static_entry(name))
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, CV2, b"libpng version 1.6.43", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [f"Static copy not covered by any static_in: {CV2} (libpng)"]

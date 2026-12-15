@@ -26,6 +26,13 @@
       "files": [
         "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
       ],
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      },
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/openssl/openssl",
@@ -502,9 +509,14 @@
       "version": "1.4.3",
       "version_source": "String 'reference libFLAC 1.4.3 20230623' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "reference libFLAC (\\d+\\.\\d+\\.\\d+) "
+      },
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/xiph/flac",
@@ -519,9 +531,14 @@
       "version": "1.3.7",
       "version_source": "String 'Xiph.Org libVorbis 1.3.7' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "Xiph\\.Org libVorbis (\\d+\\.\\d+\\.\\d+)\\x00"
+      },
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/xiph/vorbis",
@@ -688,7 +705,8 @@
       "version": "not determined",
       "version_source": "Not determined: libsndfile_arm64.dylib contains only the message 'libogg reports a hole', no libogg version string",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
       "osv": {
@@ -700,9 +718,14 @@
       "version": "1.4",
       "version_source": "String 'libopus 1.4' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "libopus (\\d+\\.\\d+)\\x00"
+      },
       "osv": {
         "none": "github.com/xiph/opus: tag v1.4 exists and returns 0 findings; markers v1.0.3, v1.1, v1.2.1, v1.3, v1.3.1 also return 0, so no marker is proven."
       }
@@ -761,9 +784,14 @@
       "version": "3.100",
       "version_source": "Mac runtime NOTICE, SoundFile wheel",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "LAME(\\d+\\.\\d+) "
+      },
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
       }
@@ -773,9 +801,14 @@
       "version": "1.32.3",
       "version_source": "Mac runtime NOTICE, SoundFile wheel",
       "shipped_by": "soundfile",
-      "files": [
+      "files": [],
+      "static_in": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "\\x00(\\d+\\.\\d+\\.\\d+)\\x00\\[src/libmpg123/libmpg123\\.c:"
+      },
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
       }
@@ -953,6 +986,357 @@
       ],
       "osv": {
         "none": "github.com/llvm/llvm-project: tag llvmorg-20.1.8 exists and returns 0 findings, but llvmorg-3.9.0, 9.0.0, 11.1.0, 12.0.0, 13.0.0, 15.0.0, 16.0.0, 17.0.0, 19.1.7 also return 0, so no marker is proven."
+      }
+    },
+    {
+      "name": "HarfBuzz",
+      "version": "14.2.1",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    HarfBuzz:                    build (14.2.1)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/harfbuzz/harfbuzz",
+        "tag": "14.2.1",
+        "tag_commit": "56feae4035bdd48f62ba2b8d8c16232d4d89b3a4",
+        "marker_tag": "6.0.0",
+        "marker_id": "CVE-2023-25193"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "HarfBuzz: +build \\((\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libtiff",
+      "version": "4.7.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    TIFF:                        build (ver 42 - 4.7.2)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.com/libtiff/libtiff",
+        "tag": "v4.7.2",
+        "tag_commit": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d",
+        "marker_tag": "v4.0.9",
+        "marker_id": "CVE-2017-17095"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "TIFF: +build \\(ver \\d+ - (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "OpenJPEG",
+      "version": "2.5.4",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    JPEG 2000:                   build (ver 2.5.4)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/uclouvain/openjpeg",
+        "tag": "v2.5.4",
+        "tag_commit": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+        "marker_tag": "v2.3.1",
+        "marker_id": "CVE-2019-12973"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "JPEG 2000: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.1.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    JPEG:                        build-libjpeg-turbo (ver 3.1.2-70)'; 3.1.2 is the libjpeg-turbo release, 70 the libjpeg API version",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.1.2",
+        "tag_commit": "4e151a4ad91001b3aa8c2ece2205c15f487ce320",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "JPEG: +build-libjpeg-turbo \\(ver (\\d+\\.\\d+\\.\\d+)-\\d+\\)"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.57",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    PNG:                         build (ver 1.6.57)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.57",
+        "tag_commit": "95ab3fdca83ea294efd3b092e9a53c5a39886444",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "PNG: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "not determined",
+      "version_source": "Not determined: cv2/cv2.abi3.so records only the codec ABI numbers ('WEBP: build (ver decoder: 0x0210, encoder: 0x0210, demux: 0x0107)') and no libwebp release string; an ABI number does not name one release",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be queried. github.com/webmproject/libwebp was not queried in this step (network limited to tag lookups)."
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "3.19.1",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    Protobuf:                    build (3.19.1)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v3.19.1",
+        "tag_commit": "7c40b2df1fdf6f414c1c18c789715a9c948a0725",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "Protobuf: +build \\((\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    ZLib:                        build (ver 1.3.2)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "ZLib: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "BoringSSL",
+      "version": "not determined",
+      "version_source": "Not determined: grpc/_cython/cygrpc.cpython-312-darwin.so holds BoringSSL sources (paths 'third_party/boringssl-with-bazel/crypto/...') but no BoringSSL version string; BoringSSL has no release versions",
+      "shipped_by": "grpcio",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "BoringSSL has no release tags to query and the copy's commit is not in the file."
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "String ' inflate 1.3.2 Copyright 1995-2026 Mark Adler' in cygrpc.cpython-312-darwin.so (strings)",
+      "shipped_by": "grpcio",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": " inflate (\\d+\\.\\d+\\.\\d+) Copyright 1995-\\d{4} Mark Adler"
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.6.5",
+      "version_source": "String 'OpenSSL 3.6.5 29 Sep 2026' in pyarrow/libarrow.2600.dylib (strings)",
+      "shipped_by": "pyarrow",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.6.5",
+        "tag_commit": "c8bd5a57108599ac650bbae77fcabe3109dab2e8",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "String ' inflate 1.3.2 Copyright 1995-2026 Mark Adler' in pyarrow/libarrow.2600.dylib (strings)",
+      "shipped_by": "pyarrow",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": " inflate (\\d+\\.\\d+\\.\\d+) Copyright 1995-\\d{4} Mark Adler"
+      }
+    },
+    {
+      "name": "BoringSSL",
+      "version": "not determined",
+      "version_source": "Not determined: pyarrow/libarrow_flight.2600.dylib holds only the message 'grpc_tls_identity_pairs_add_pair_with_signer is only supported with BoringSSL.'; no BoringSSL source path or symbol was found (nm), so a BoringSSL copy is not shown",
+      "shipped_by": "pyarrow",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "none": "No BoringSSL copy is shown in the file, and BoringSSL has no release tags to query."
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.6.5",
+      "version_source": "String 'OpenSSL 3.6.5 29 Sep 2026' in pyarrow/libarrow_flight.2600.dylib (strings)",
+      "shipped_by": "pyarrow",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.6.5",
+        "tag_commit": "c8bd5a57108599ac650bbae77fcabe3109dab2e8",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "not determined",
+      "version_source": "Not determined: torch/lib/libtorch_cpu.dylib holds protobuf sources (path 'third_party/protobuf/src/google/protobuf/stubs/common.cc') but no protobuf version string",
+      "shipped_by": "torch",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be queried."
+      }
+    },
+    {
+      "name": "zstd",
+      "version": "not determined",
+      "version_source": "Not determined: openai_harmony/openai_harmony.abi3.so holds libzstd functions (nm: ZSTD_*) and the Rust crate paths zstd-0.14.3 and zstd-safe-8.2.0, but no libzstd version string or ZSTD_versionNumber symbol",
+      "shipped_by": "openai-harmony",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be queried."
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "version_source": "String 'OpenSSL 3.5.10 1 Dec 2026' in python/cpython-3.12.16-macos-aarch64-none/bin/python3.12 (strings)",
+      "shipped_by": "cpython",
+      "files": [],
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.5.10",
+        "tag_commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "4.1.1",
+      "version_source": "String 'OpenSSL 4.1.1 1 Dec 2026' in cryptography/hazmat/bindings/_rust.abi3.so (strings)",
+      "shipped_by": "cryptography",
+      "files": [],
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-4.1.1",
+        "tag_commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
       }
     }
   ]
