@@ -532,8 +532,9 @@ jobs:
           retention-days: 30
 
   programs-replace:
-    # programs_for only, and only when every program was built and started: they and their notices replace the
-    # release's in one upload. The old values are printed first, so a download from before can still be checked.
+    # programs_for only, and only when every program was built and started: they, their notices and the new
+    # SHA256SUMS replace the release's in one upload, SHA256SUMS last (a few seconds after the programs). The old
+    # values are printed first, so a download from before can still be checked.
     needs: [build, executables]
     if: ${{ !cancelled() && inputs.programs_for != '' && needs.executables.result == 'success' }}
     runs-on: ubuntu-latest
@@ -546,7 +547,7 @@ jobs:
           merge-multiple: true
           path: programs
 
-      - name: Replace the programs and their notices
+      - name: Replace the programs, their notices and SHA256SUMS
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -561,12 +562,25 @@ jobs:
           [ "$(find programs -type f | wc -l)" -eq "${#expected[@]}" ] || { echo "::error::unexpected files in programs/"; exit 1; }
           query='.assets[] | select(.name | test("^faden-[^.]+(\\.exe)?(\\.THIRD-PARTY-NOTICES\\.txt)?$")) | "\(.name) \(.digest) \(.updated_at)"'
           echo "Before:"; gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq "$query"
-          sha256sum "${expected[@]}"
-          gh release upload "$TAG" "${expected[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          # The new SHA256SUMS: the release's lines in their order, the replaced files with their new values.
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output SHA256SUMS.before
+          for f in "${expected[@]}"; do
+            grep -q "^[0-9a-f]\{64\}  ${f#programs/}\$" SHA256SUMS.before || { echo "::error::${f#programs/} is not in SHA256SUMS"; exit 1; }
+          done
+          while read -r sum name; do
+            if [ -f "programs/$name" ]; then sum=$(sha256sum "programs/$name" | cut -d' ' -f1); fi
+            printf '%s  %s\n' "$sum" "$name"
+          done < SHA256SUMS.before > SHA256SUMS
+          diff SHA256SUMS.before SHA256SUMS || true
+          diff <(grep -v '  faden-' SHA256SUMS.before) <(grep -v '  faden-' SHA256SUMS) \
+            || { echo "::error::a line other than the programs' changed"; exit 1; }
+          [ "$(wc -l < SHA256SUMS.before)" -eq "$(wc -l < SHA256SUMS)" ] || { echo "::error::other files"; exit 1; }
+          gh release upload "$TAG" "${expected[@]}" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           echo "After:"; gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq "$query"
 
   checksums:
     # One SHA256SUMS for the wheel, the sdist and the executables, so a download can be checked.
+    # programs_for: programs-replace wrote it; here every listed file is downloaded and checked against it.
     needs: [build, executables, programs-replace]
     if: ${{ !cancelled() && needs.executables.result == 'success' && (startsWith(github.ref, 'refs/tags/') || needs.programs-replace.result == 'success') }}
     runs-on: ubuntu-latest
@@ -583,23 +597,18 @@ jobs:
           set -euo pipefail
           mkdir assets && cd assets
           if [ -n "$PROGRAMS_FOR" ]; then
-            # The files the release's SHA256SUMS lists, no others: only the programs' lines may change.
-            gh release download "$TAG" --repo "${{ github.repository }}" --pattern SHA256SUMS --output ../SHA256SUMS.before
+            gh release download "$TAG" --repo "${{ github.repository }}" --pattern SHA256SUMS --output ../SHA256SUMS
             while read -r _ name; do
               gh release download "$TAG" --repo "${{ github.repository }}" --pattern "$name"
-            done < ../SHA256SUMS.before
-          else
-            gh release download "$TAG" --repo "${{ github.repository }}" \
-              --pattern 'fadenstack-*' --pattern 'faden-*'
+            done < ../SHA256SUMS
+            sha256sum --check --strict ../SHA256SUMS
+            [ "$(find . -type f | wc -l)" -eq "$(wc -l < ../SHA256SUMS)" ] || { echo "::error::file count"; exit 1; }
+            exit 0
           fi
+          gh release download "$TAG" --repo "${{ github.repository }}" \
+            --pattern 'fadenstack-*' --pattern 'faden-*'
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-          if [ -n "$PROGRAMS_FOR" ]; then
-            diff ../SHA256SUMS.before SHA256SUMS || true
-            diff <(grep -v '  faden-' ../SHA256SUMS.before) <(grep -v '  faden-' SHA256SUMS) \
-              || { echo "::error::a line other than the programs' changed"; exit 1; }
-            [ "$(wc -l < ../SHA256SUMS.before)" -eq "$(wc -l < SHA256SUMS)" ] || { echo "::error::other files"; exit 1; }
-          fi
           gh release upload "$TAG" SHA256SUMS --repo "${{ github.repository }}" --clobber
 
   feed:
