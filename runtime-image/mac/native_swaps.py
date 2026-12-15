@@ -15,6 +15,7 @@ import struct
 import subprocess
 import tarfile
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -124,7 +125,9 @@ def compare_shape(before: Path, after: Path) -> tuple[dict, dict]:
 
 
 
-def update_records(site: Path, replacements: dict[str, tuple[str, int]]) -> list[str]:
+def update_records(
+    site: Path, replacements: dict[str, tuple[str, int]], drop: Callable[[str], bool] = lambda name: name == "vllm/vllm-rs"
+) -> list[str]:
     changed = []
     for record in sorted(site.glob("*.dist-info/RECORD")):
         lines = record.read_bytes().splitlines(keepends=True)
@@ -141,7 +144,7 @@ def update_records(site: Path, replacements: dict[str, tuple[str, int]]) -> list
                 line = io.StringIO(newline="")
                 csv.writer(line).writerow([name, f"sha256={encoded}", size])
                 updated.append((line.getvalue().removesuffix("\r\n") + ending).encode("utf-8"))
-            elif name != "vllm/vllm-rs":
+            elif not (name is not None and drop(name)):
                 updated.extend(lines[start:rows.line_num])
             start = rows.line_num
         original = b"".join(lines)
@@ -160,6 +163,133 @@ def remove_vllm_rs(site: Path) -> None:
     except FileNotFoundError:
         print(f"{relative} is already absent")
     update_records(site, {})
+
+
+#: What the build takes out of the installed tree, in this order. Each entry names the
+#: files (a path or a ``*``-pattern, relative to the site), why they go and when to undo it.
+REMOVALS = (
+    {
+        "library": "vllm-rs",
+        "paths": ("vllm/vllm-rs",),
+        "reason": "the Rust front-end binary is not used by the Mac runtime",
+        "undo_when": "the Mac runtime serves through the vllm-rs front end",
+    },
+    {
+        "library": "torchcodec",
+        "paths": ("torchcodec", "torchcodec-*.dist-info"),
+        "reason": "the engine accepts text and images only; the audio and video decoders are not installed",
+        "undo_when": "a release serves audio or video and takes the upstream fixes first",
+    },
+    {
+        "library": "orjson",
+        "paths": ("orjson", "orjson-*.dist-info"),
+        "reason": "the four vLLM files that imported it use the standard json module (patch set vllm_text_and_images_only)",
+        "undo_when": "the vLLM patch no longer replaces orjson",
+    },
+    {
+        "library": "pillow-jpeg2000",
+        "paths": ("PIL/Jpeg2KImagePlugin.py", "PIL/__pycache__/Jpeg2KImagePlugin.*.pyc"),
+        "reason": "the engine accepts text and images only; JPEG 2000 images are not decoded",
+        "undo_when": "a release accepts JPEG 2000 and takes the upstream fixes first",
+    },
+)
+
+
+def _inside(site: Path, path: Path) -> bool:
+    return Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(site)))
+
+
+def _file_hashes(site: Path, target: Path) -> dict[str, str]:
+    """sha256 of every file under ``target``; a symbolic link counts as the bytes of its link text."""
+    members = [target] if target.is_symlink() or not target.is_dir() else sorted(target.rglob("*"))
+    hashes = {}
+    for member in members:
+        if member.is_symlink():
+            digest = hashlib.sha256(os.readlink(member).encode("utf-8")).hexdigest()
+        elif member.is_file():
+            digest = sha256(member)
+        else:
+            continue
+        hashes[member.relative_to(site).as_posix()] = digest
+    return hashes
+
+
+def remove_unwanted(site: Path) -> list[dict]:
+    """Remove the files of ``REMOVALS`` and their RECORD lines; return one record for each.
+
+    Every path is checked to lie inside the site (links resolved) before anything is deleted,
+    and a path that does not is refused. A path that is already absent is logged, not an error.
+    """
+    plan = []
+    for entry in REMOVALS:
+        targets = []
+        for pattern in entry["paths"]:
+            if pattern.startswith("/") or ".." in Path(pattern).parts:
+                raise SystemExit(f"{entry['library']}: {pattern} is not a path inside the site")
+            for target in sorted(site.glob(pattern)):
+                if not _inside(site, target):
+                    raise SystemExit(f"{entry['library']}: {target} resolves outside {site}; nothing was removed")
+                targets.append(target)
+            if not any(site.glob(pattern)):
+                print(f"{pattern} is already absent")
+        plan.append((entry, targets))
+    results = []
+    for entry, targets in plan:
+        files = {}
+        names = []
+        for target in targets:
+            files.update(_file_hashes(site, target))
+            names.append(target.relative_to(site).as_posix())
+        for target in targets:
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            print(f"removed {target.relative_to(site).as_posix()}")
+        gone = tuple(names)
+        records = []
+        for record in sorted(site.glob("*.dist-info/RECORD")):
+            records.extend(update_records_of(site, record, gone))
+        results.append(
+            {
+                "library": entry["library"],
+                "action": "removed",
+                "files": files,
+                "records_updated": sorted(set(records)),
+                "reason": entry["reason"],
+                "undo_when": entry["undo_when"],
+            }
+        )
+    return results
+
+
+def update_records_of(site: Path, record: Path, gone: tuple[str, ...]) -> list[str]:
+    """Drop the RECORD lines of removed paths (and of what lay under them) from one RECORD file."""
+    if not gone or not record.exists():
+        return []
+    rows_gone = lambda name: any(name == path or name.startswith(path + "/") for path in gone)  # noqa: E731
+    before = record.read_bytes()
+    lines = before.splitlines(keepends=True)
+    kept = []
+    start = 0
+    rows = csv.reader(line.decode("utf-8") for line in lines)
+    for row in rows:
+        name = row[0] if row else None
+        if not (name is not None and rows_gone(name)):
+            kept.extend(lines[start:rows.line_num])
+        start = rows.line_num
+    after = b"".join(kept)
+    if after == before:
+        return []
+    record.write_bytes(after)
+    return [record.relative_to(site).as_posix()]
+
+
+def remove_and_record(site: Path, report: Path) -> None:
+    """The build step: ``remove_unwanted`` and append the records to the swap report."""
+    results = remove_unwanted(site)
+    existing = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
+    report.write_text(json.dumps(existing + results, indent=2) + "\n", encoding="utf-8")
 
 
 def verify_signature(path: Path) -> None:
@@ -364,8 +494,9 @@ def main() -> None:
     unpack = commands.add_parser("unpack-python")
     unpack.add_argument("archives", type=Path)
     unpack.add_argument("dest", type=Path)
-    remove = commands.add_parser("remove-vllm-rs")
+    remove = commands.add_parser("remove")
     remove.add_argument("site", type=Path)
+    remove.add_argument("report", type=Path)
     tree = commands.add_parser("check-tree")
     tree.add_argument("runtime", type=Path)
     swap = commands.add_parser("apply")
@@ -376,8 +507,8 @@ def main() -> None:
     if args.command == "check-tree":
         check_tree(args.runtime)
         return
-    if args.command == "remove-vllm-rs":
-        remove_vllm_rs(args.site)
+    if args.command == "remove":
+        remove_and_record(args.site, args.report)
         return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
     if args.command == "apply":

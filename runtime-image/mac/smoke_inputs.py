@@ -1,0 +1,200 @@
+"""Smoke check of the "text and images only" build, run with the stage venv's Python (-I -B).
+
+  smoke_inputs.py --site <site-packages> --record <inputs-patch.json>
+
+It checks the built tree, not the patch files:
+
+* torchcodec and orjson cannot be imported;
+* every audio and video loader and decoder raises the fixed refusal text;
+* Pillow no longer opens a JPEG 2000 image (UnidentifiedImageError) and still opens a PNG;
+* the files named in the patch records have the sha256 the records give.
+
+Each failure is one line on stderr and the exit code is 1; success prints one "ok" line
+for each check.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import inspect
+import io
+import json
+import sys
+from pathlib import Path
+
+REFUSAL_TEXT = "This engine accepts text and images only."
+
+#: (module, qualified name) of every loader and decoder that must refuse. Each calls
+#: ``refuse_media()`` before it reads its arguments.
+REFUSING = (
+    ("vllm.multimodal.media.audio", "load_audio"),
+    ("vllm.multimodal.media.audio", "load_audio_pyav"),
+    ("vllm.multimodal.media.audio", "load_audio_soundfile"),
+    ("vllm.multimodal.media.audio", "load_audio_torchcodec"),
+    ("vllm.multimodal.media.audio", "AudioMediaIO.load_bytes"),
+    ("vllm.multimodal.media.audio", "AudioMediaIO.load_base64"),
+    ("vllm.multimodal.media.audio", "AudioMediaIO.load_file"),
+    ("vllm.multimodal.media.audio", "AudioEmbeddingMediaIO.load_bytes"),
+    ("vllm.multimodal.media.audio", "AudioEmbeddingMediaIO.load_base64"),
+    ("vllm.multimodal.media.audio", "AudioEmbeddingMediaIO.load_file"),
+    ("vllm.multimodal.media.video", "VideoMediaIO.load_bytes"),
+    ("vllm.multimodal.media.video", "VideoMediaIO.load_base64"),
+    ("vllm.multimodal.media.video", "VideoMediaIO.load_file"),
+    ("vllm.multimodal.media.video", "VideoEmbeddingMediaIO.load_bytes"),
+    ("vllm.multimodal.media.video", "VideoEmbeddingMediaIO.load_base64"),
+    ("vllm.multimodal.media.video", "VideoEmbeddingMediaIO.load_file"),
+    ("vllm.multimodal.media.image", "ImageEmbeddingMediaIO.load_bytes"),
+    ("vllm.multimodal.media.image", "ImageEmbeddingMediaIO.load_base64"),
+    ("vllm.multimodal.media.image", "ImageEmbeddingMediaIO.load_file"),
+    ("vllm.multimodal.video_decoders", "decode_video"),
+    ("vllm.multimodal.video_decoders.opencv", "decode_opencv"),
+    ("vllm.multimodal.video_decoders.opencv", "OpenCVVideoBackendMixin.open_video_capture"),
+    ("vllm.multimodal.video_decoders.opencv", "OpenCVVideoBackendMixin.demux_count_frames"),
+    ("vllm.multimodal.video_decoders.torchcodec", "decode_torchcodec"),
+    ("vllm.multimodal.video_decoders.pynvvideocodec", "decode_pynvvideocodec"),
+    ("vllm.multimodal.video_decoders.deepstream", "decode_deepstream"),
+)
+
+#: Packages that must be gone from the tree.
+REMOVED_PACKAGES = ("torchcodec", "orjson")
+
+# A 2x2 JP2 file (the JPEG 2000 file format); the bare codestream is the part from
+# its start marker FF4F FF51.
+JP2 = bytes.fromhex(
+    "0000000c6a5020200d0a870a00000014667479706a703220000000006a7032200000002d6a703268000000166968647200000002"
+    "000000020003070700000000000f636f6c7201000000000010000000986a703263ff4fff51002f000000000002000000020000000"
+    "000000000000000020000000200000000000000000003070101070101070101ff52000c00000001000104040001ff5c000740404"
+    "84850ff640025000143726561746564206279204f70656e4a5045472076657273696f6e20322e352e34ff90000a00000000001d00"
+    "01ff93cfb40400df800807df800807808080ffd9"
+)
+J2K = JP2[JP2.index(b"\xff\x4f\xff\x51") :]
+# A 1x1 PNG.
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100"
+    "c9fe92ef0000000049454e44ae426082"
+)
+
+
+def _resolve(module: object, qualified: str):
+    target = module
+    for part in qualified.split("."):
+        target = getattr(target, part)
+    return target
+
+
+def _placeholder_call(function):
+    """Call *function* with None for every argument it needs."""
+    parameters = inspect.signature(function).parameters.values()
+    args = [None for p in parameters if p.default is p.empty and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    kwargs = {p.name: None for p in parameters if p.default is p.empty and p.kind is p.KEYWORD_ONLY}
+    return function(*args, **kwargs)
+
+
+def removed_packages() -> list[str]:
+    problems = []
+    for name in REMOVED_PACKAGES:
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        problems.append(f"import {name} worked ({getattr(module, '__file__', '?')}); it must not be installed")
+    return problems
+
+
+def refusals() -> list[str]:
+    problems = []
+    for module_name, qualified in REFUSING:
+        label = f"{module_name}.{qualified}"
+        try:
+            function = _resolve(importlib.import_module(module_name), qualified)
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"{label}: cannot be loaded: {type(error).__name__}: {error}")
+            continue
+        try:
+            _placeholder_call(function)
+        except Exception as error:  # noqa: BLE001
+            if type(error).__name__ != "TextAndImagesOnlyError" or str(error) != REFUSAL_TEXT or not isinstance(error, ValueError):
+                problems.append(f"{label}: raised {type(error).__name__}: {error}, not the fixed refusal")
+        else:
+            problems.append(f"{label}: returned instead of refusing")
+    return problems
+
+
+def images(site: Path) -> list[str]:
+    problems = []
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError as error:
+        return [f"PIL cannot be imported: {error}"]
+    import PIL
+
+    if not Path(PIL.__file__).resolve().is_relative_to(site.resolve()):
+        problems.append(f"PIL comes from {PIL.__file__}, not from the built site")
+    for label, data in (("JPEG 2000 file", JP2), ("JPEG 2000 codestream", J2K)):
+        try:
+            Image.open(io.BytesIO(data))
+        except UnidentifiedImageError:
+            continue
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"PIL.Image.open on a {label} raised {type(error).__name__}, not UnidentifiedImageError")
+        else:
+            problems.append(f"PIL.Image.open opened a {label}")
+    try:
+        image = Image.open(io.BytesIO(PNG))
+        image.load()
+        if image.format != "PNG" or image.size != (1, 1):
+            problems.append(f"the PNG opened as {image.format} {image.size}")
+    except Exception as error:  # noqa: BLE001
+        problems.append(f"PIL.Image.open on a PNG raised {type(error).__name__}: {error}")
+    if (site / "PIL" / "Jpeg2KImagePlugin.py").exists():
+        problems.append("PIL/Jpeg2KImagePlugin.py is still in the tree")
+    return problems
+
+
+def records(site: Path, record: Path) -> list[str]:
+    from vllm_metal_patch import result_problems
+
+    try:
+        entries = json.loads(record.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return [f"{record}: cannot be read: {error}"]
+    if not isinstance(entries, list) or sorted(e.get("package", "") for e in entries) != ["vllm", "vllm-metal"]:
+        return [f"{record}: expected one record each for vllm and vllm-metal"]
+    problems = []
+    for entry in entries:
+        for line in result_problems(site, entry["files"]):
+            problems.append(f"{entry['name']}: {line}")
+        if entry.get("capabilities", {}).get("input_modalities") != "text-and-images-only":
+            problems.append(f"{entry['name']}: the record does not claim text-and-images-only")
+    return problems
+
+
+CHECKS = (
+    ("torchcodec and orjson are not installed", lambda site, record: removed_packages()),
+    ("every audio and video loader and decoder refuses", lambda site, record: refusals()),
+    ("Pillow refuses JPEG 2000 and opens a PNG", lambda site, record: images(site)),
+    ("the patch records match the tree", records),
+)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--site", type=Path, required=True)
+    parser.add_argument("--record", type=Path, required=True)
+    args = parser.parse_args(argv)
+    sys.path.insert(0, str(args.site))
+    sys.path.insert(1, str(Path(__file__).resolve().parent))
+    failed = False
+    for label, check in CHECKS:
+        problems = check(args.site, args.record)
+        if problems:
+            failed = True
+            for line in problems:
+                print(f"FAIL {label}: {line}", file=sys.stderr)
+        else:
+            print(f"ok  {label}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

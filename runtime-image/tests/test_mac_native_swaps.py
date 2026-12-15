@@ -186,11 +186,13 @@ def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smo
     assert ' --python "$PY" ' in create_venv
     steps = [
         'if ! diff -u ',
-        'native_swaps.py" remove-vllm-rs "$SITE"',
         'native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"',
+        'native_swaps.py" remove "$SITE" "$OUT/native-swaps.json"',
         'native_swaps.py" check-tree "$RT"',
         'patch_mlx_lm_rlimit.py" "$SITE"',
         'vllm_metal_patch.py" apply "$SITE" "$OUT/vllm-metal-patch.json"',
+        'vllm_metal_patch.py" apply-inputs "$SITE" "$OUT/inputs-patch.json"',
+        'smoke_inputs.py" --site "$SITE" --record "$OUT/inputs-patch.json"',
         """SMOKE="$("$RT/venv/bin/python" -I - <<'PY'""",
     ]
     positions = [commands.index(step) for step in steps]

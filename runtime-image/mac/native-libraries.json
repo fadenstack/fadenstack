@@ -38,7 +38,7 @@
     {
       "name": "FFmpeg",
       "version": "9.0.2",
-      "version_source": "assumed: the 15 December build inventory says 9.0.2 and the libraries carry no release string (only the soname libavcodec.63.1.102); not readable from the files",
+      "version_source": "av_version_info() in cv2/.dylibs/libavutil.*.dylib returns 9.0.2",
       "shipped_by": "opencv-python and opencv-python-headless",
       "files": [
         "venv/lib/python3.12/site-packages/cv2/.dylibs/libavcodec.*.dylib",
@@ -212,23 +212,6 @@
       }
     },
     {
-      "name": "libpng",
-      "version": "1.6.59",
-      "version_source": "String 'libpng version 1.6.59' in torchcodec/.dylibs/libpng16.16.dylib (strings)",
-      "shipped_by": "torchcodec",
-      "files": [
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libpng16.16.dylib"
-      ],
-      "osv": {
-        "ecosystem": "GIT",
-        "repo": "https://github.com/pnggroup/libpng",
-        "tag": "v1.6.59",
-        "tag_commit": "cd952f49f95bb27154ae77dbb103032d95f6e580",
-        "marker_tag": "v1.6.36",
-        "marker_id": "CVE-2019-7317"
-      }
-    },
-    {
       "name": "libjpeg-turbo",
       "version": "3.2.0",
       "version_source": "String 'libjpeg-turbo version 3.2.0 (build 20261016)' in PIL/.dylibs/libjpeg.62.4.0.dylib (strings)",
@@ -248,11 +231,10 @@
     {
       "name": "libjpeg-turbo",
       "version": "3.1.3",
-      "version_source": "String 'libjpeg-turbo version 3.1.3 (build 20260106)' in torchvision and torchcodec libjpeg.8.3.2.dylib (strings)",
-      "shipped_by": "torchvision and torchcodec",
+      "version_source": "String 'libjpeg-turbo version 3.1.3 (build 20260106)' in torchvision libjpeg.8.3.2.dylib (strings)",
+      "shipped_by": "torchvision",
       "files": [
-        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib",
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libjpeg.*.dylib"
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -270,23 +252,6 @@
       "shipped_by": "pillow",
       "files": [
         "venv/lib/python3.12/site-packages/PIL/.dylibs/libavif.16*.dylib"
-      ],
-      "osv": {
-        "ecosystem": "GIT",
-        "repo": "https://github.com/aomediacodec/libavif",
-        "tag": "v1.4.2",
-        "tag_commit": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
-        "marker_tag": "v1.2.0",
-        "marker_id": "CVE-2025-48174"
-      }
-    },
-    {
-      "name": "libavif",
-      "version": "1.4.2",
-      "version_source": "15 December build inventory; extraction method not recorded",
-      "shipped_by": "torchcodec",
-      "files": [
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libavif.16*.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -334,47 +299,12 @@
       }
     },
     {
-      "name": "libwebp",
-      "version": "1.6.0",
-      "version_source": "assumed in the 15 December build inventory",
-      "shipped_by": "torchcodec",
-      "files": [
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libwebp*.dylib",
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libsharpyuv*.dylib"
-      ],
-      "osv": {
-        "ecosystem": "GIT",
-        "repo": "https://github.com/webmproject/libwebp",
-        "tag": "v1.6.0",
-        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
-        "marker_tag": "v1.3.2",
-        "marker_id": "CVE-2023-4863"
-      }
-    },
-    {
       "name": "zlib",
       "version": "1.3.2",
       "version_source": "Dylib file name",
       "shipped_by": "torchvision",
       "files": [
         "venv/lib/python3.12/site-packages/torchvision/.dylibs/libz.1.3.2.dylib"
-      ],
-      "osv": {
-        "ecosystem": "GIT",
-        "repo": "https://github.com/madler/zlib",
-        "tag": "v1.3.2",
-        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
-        "marker_tag": "v1.2.11",
-        "marker_id": "CVE-2018-25032"
-      }
-    },
-    {
-      "name": "zlib",
-      "version": "1.3.2",
-      "version_source": "Dylib file name",
-      "shipped_by": "torchcodec",
-      "files": [
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libz.1.3.2.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -792,12 +722,11 @@
     {
       "name": "libc++",
       "version": "not determined",
-      "version_source": "Not determined: the three copies (torchvision, torchaudio, torchcodec .dylibs/libc++.1.0.dylib, all different files) carry no version string; compatibility version 1.0.0 only",
-      "shipped_by": "torchvision, torchaudio and torchcodec",
+      "version_source": "Not determined: the two copies (torchvision, torchaudio .dylibs/libc++.1.0.dylib, different files) carry no version string; compatibility version 1.0.0 only",
+      "shipped_by": "torchvision and torchaudio",
       "files": [
         "venv/lib/python3.12/site-packages/torchvision/.dylibs/libc++.1.0.dylib",
-        "venv/lib/python3.12/site-packages/torchaudio/.dylibs/libc++.1.0.dylib",
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libc++.1.0.dylib"
+        "venv/lib/python3.12/site-packages/torchaudio/.dylibs/libc++.1.0.dylib"
       ],
       "osv": {
         "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-8.0.0, 11.1.0, 16.0.0, 19.1.7: 0 findings, no marker."
@@ -974,18 +903,6 @@
       ],
       "osv": {
         "none": "the package's own code; the PyPI scan covers pyarrow 26.0.1"
-      }
-    },
-    {
-      "name": "torchcodec",
-      "version": "1.0.0",
-      "version_source": "torchcodec dist-info 1.0.0",
-      "shipped_by": "torchcodec",
-      "files": [
-        "venv/lib/python3.12/site-packages/torchcodec/libtorchcodec_*.dylib"
-      ],
-      "osv": {
-        "none": "the package's own code; the PyPI scan covers torchcodec 1.0.0"
       }
     },
     {

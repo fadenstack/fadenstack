@@ -1,0 +1,92 @@
+{
+  "name": "vllm_text_and_images_only",
+  "package": "vllm",
+  "version": "0.35.0+cpu",
+  "wheel": "vllm-0.35.0+cpu-cp38-abi3-macosx_11_0_arm64.whl",
+  "wheel_sha256": "31e7b8ca7809374be4040c48911f433a8e8a1a27909e7f96231585a0388653c7",
+  "patch": "vllm-0.35.0-text-and-images-only.patch",
+  "patch_sha256": "ff5f6deded810239e6f8d90cb7872d9a2b2ef56b50c569b72f372868659fd62a",
+  "requires": [],
+  "capabilities": {
+    "input_modalities": "text-and-images-only"
+  },
+  "note": "Refuses audio, video, JPEG 2000 and client-preprocessed media in the installed official vllm wheel: the chat parser (item_tracker.py, content_parser.py), the media loaders and video decoders, the engine's input layer (input_processor.py) and the scale-out token route; JPEG 2000 leaves the image allowlist; orjson is replaced by the standard json module. files: path below site-packages -> sha256 before (the official wheel's file; null: the patch adds it) and after the patch.",
+  "files": {
+    "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py": {
+      "before": "b68a62a4afe277b70fed4a3ce132cf6d5a1a8dd93cb6f43acdbc35277bd8060d",
+      "after": "b4717e73da74ebf2f077adb0901f66041fa04e8e5c899229244b56a9e35a8ecc"
+    },
+    "vllm/entrypoints/launchers/run_batch.py": {
+      "before": "e90b308bf1665ead0fe28ad50c3a570776f942c77108c6fad05685741de99860",
+      "after": "76ea3d10fa580e6d291ce8747e63a323bb2a9867b9f48b19ada8511ca89f2352"
+    },
+    "vllm/entrypoints/scale_out/token_in_token_out/logprobs_render.py": {
+      "before": "6f3362b1b917ecc1ef026c1932973046f8ced5ab8b0f786aee4e314fffedf603",
+      "after": "b64f0f221c92f6fd8076359e36101595c1c87dc8b820f7f764bed02081135271"
+    },
+    "vllm/entrypoints/scale_out/token_in_token_out/serving.py": {
+      "before": "5c3ce04755eeb2509193d6aef75c7a0dc26cb9a6cd864e5c1a48c71f53d5df65",
+      "after": "03d1938ce2aa9a2312cacffe327066bd104b69d313fecc4dc98516e86193946a"
+    },
+    "vllm/entrypoints/serve/utils/api_utils.py": {
+      "before": "b96374becef850ed3a3aee9a2900fdcf54c321ce5d831373a59979847fb11c06",
+      "after": "3a60ebb5e50cc43fe933eb9be74031d5f2f7a48c9ed3a609817d4a28fa3ce0c9"
+    },
+    "vllm/multimodal/image.py": {
+      "before": "030fcb5e141ebfac42f02e47dce757b4516e7d18be1177b1eb7a32e2d23ef05e",
+      "after": "8c57cec1dbc56b293d21eaa78f55ca47bf872e8dd1a3509948aa5a2d512bf4e4"
+    },
+    "vllm/multimodal/media/audio.py": {
+      "before": "59dd5e190ddec45da06bcd1e245dbf7e8332460317e6fb3fe8bc660cc2aee5f4",
+      "after": "0ce69c42a943a582948960af765ff296dd4f91032d89c085e19e402fea189c9a"
+    },
+    "vllm/multimodal/media/image.py": {
+      "before": "a5ec4dbdd38ad888ffce9a918a2fb108fe9f41ac5b0ef365336178b5c0f178bd",
+      "after": "74e39fe23bf5c52e949be0d268b954a1a0adc978fb49b96618d735a454e5998b"
+    },
+    "vllm/multimodal/media/video.py": {
+      "before": "853b549062615be8f1f150ee38a0059567d59aa05348a3bab2721dd06bd765bb",
+      "after": "765cbd09dbc63e68eeb3ca5b91251216c4747eb9c2adec627346a42aced76031"
+    },
+    "vllm/multimodal/text_and_images_only.py": {
+      "before": null,
+      "after": "3225593cfcdf34b4cbd62494ebdebd8d853c312f15c79898922bf248900cbc97"
+    },
+    "vllm/multimodal/video_decoders/__init__.py": {
+      "before": "a57af6f9aac83acdfbf92f6dfa30c9912ea5dc6e3623c5e7eade0f6492a3bbc9",
+      "after": "0a1cf55b29fcaed3255d84ae0cd86a2338481f1f269c6cf187469fb531f08fc9"
+    },
+    "vllm/multimodal/video_decoders/deepstream.py": {
+      "before": "c392fc8104858bea411e66434cc580dd5394c04a482581a602ba5311471c109e",
+      "after": "07cf6219ce742a0a487dbcd6dc903c6422d610443658f81ce8621423b4ceaf92"
+    },
+    "vllm/multimodal/video_decoders/opencv.py": {
+      "before": "49642d350750b4a8767de713106e819b6b27e89ad877644eebc7e83ffec01a3b",
+      "after": "60853f99448dc6a77a74faa61bdd50166417174f2efe763052a42330e98cf4bf"
+    },
+    "vllm/multimodal/video_decoders/pynvvideocodec.py": {
+      "before": "a9df287a3c91ddae36966a2d7902ca62b3970be47dad0a77e4bf7f987f5eb1ad",
+      "after": "7a80ad0a90e4dd5d3f3186cbc8979af7a2c3f56ad2b445f72e7610f6f12ecfa4"
+    },
+    "vllm/multimodal/video_decoders/torchcodec.py": {
+      "before": "291b0a42c4e0bea832711f4b9a28fa4e069ebff0dba3767155f6adaf02686c1e",
+      "after": "dbf998150e37d1573774c70e7d95751e11f239fed8a58d57285764d4cafbeb9d"
+    },
+    "vllm/renderers/chat_utils/content_parser.py": {
+      "before": "4abee84027a068a076e03ec7ab71860726ea1c472340b2fd1b2c97578edb07b5",
+      "after": "705398357ad2ed978e8b6aa69d1db6735e87d4b5be2a9a8a369380f629b26dcf"
+    },
+    "vllm/renderers/chat_utils/item_tracker.py": {
+      "before": "1bf072e54206cee30165baf579df615ca467720d238366a8dbf53163d89e370f",
+      "after": "21791843ba4cc7384547e9f71682dd437e944e1192781639e1d087b16fa16140"
+    },
+    "vllm/utils/compact_json.py": {
+      "before": null,
+      "after": "1e9498b67536e81b61d7e230360037215c5106bba725afa371fd6e2a7de59b73"
+    },
+    "vllm/v1/engine/input_processor.py": {
+      "before": "3bf754464ab63ee714071759bf9fcedda865e6a87c5a531063bfbea3e9383fa9",
+      "after": "13ed1f0238ad0d04a69542bf2765a424895ae5756e2bf217852479c204c487f6"
+    }
+  }
+}

@@ -1,0 +1,915 @@
+diff --git a/vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py b/vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py
+--- a/vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py
++++ b/vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py
+@@ -1,17 +1,19 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: JSON is read and written with the
++# standard json module and JSONResponse, not orjson.
+ """HF3FS Metadata Server with key-based organization."""
+ 
+ import argparse
++import json
+ import logging
+ import threading
+ from abc import ABC, abstractmethod
+ from dataclasses import dataclass
+ 
+-import orjson
+ import requests
+ from fastapi import FastAPI, HTTPException, Request, Response
+-from fastapi.responses import ORJSONResponse
++from fastapi.responses import JSONResponse
+ from requests.adapters import HTTPAdapter
+ from urllib3.util.retry import Retry
+ 
+@@ -238,13 +240,13 @@
+ 
+     def __init__(self, persistence_path: str | None = None, save_interval: int = 60):
+         self.state = GlobalMetadataState()
+-        self.app = FastAPI(default_response_class=ORJSONResponse)
++        self.app = FastAPI(default_response_class=JSONResponse)
+         self._setup_routes()
+ 
+     async def _read_json(self, request: Request) -> dict:
+-        """Parse request JSON using orjson."""
++        """Parse request JSON."""
+         body = await request.body()
+-        return orjson.loads(body)
++        return json.loads(body)
+ 
+     def _setup_routes(self):
+         """Setup FastAPI routes for new API design."""
+@@ -262,13 +264,13 @@
+         num_pages = data.get("num_pages", 0)
+ 
+         if role == "scheduler":
+-            return ORJSONResponse(
++            return JSONResponse(
+                 {"message": "Scheduler role does not require initialization"}
+             )
+ 
+         if role == "worker" and num_pages > 0:
+             self.state.initialize_rank(rank, num_pages)
+-            return ORJSONResponse(
++            return JSONResponse(
+                 {"message": f"Rank {rank} initialized with {num_pages} pages"}
+             )
+         else:
+@@ -294,7 +296,7 @@
+ 
+             # Convert results to response format
+             response = {"rank": rank, "results": list(results.items())}
+-            return ORJSONResponse(response)
++            return JSONResponse(response)
+         except Exception as e:
+             raise HTTPException(
+                 status_code=500, detail=f"Allocation failed: {str(e)}"
+@@ -335,7 +337,7 @@
+ 
+         try:
+             exists_results = self.state.batch_key_exists(keys)
+-            return ORJSONResponse({"exists": exists_results})
++            return JSONResponse({"exists": exists_results})
+         except Exception as e:
+             raise HTTPException(
+                 status_code=500, detail=f"Key existence check failed: {str(e)}"
+@@ -356,7 +358,7 @@
+         try:
+             # Get key locations
+             locations = self.state.get_key_locations(rank, keys)
+-            return ORJSONResponse({"locations": locations})
++            return JSONResponse({"locations": locations})
+         except Exception as e:
+             raise HTTPException(
+                 status_code=500, detail=f"Failed to get key locations: {str(e)}"
+@@ -433,13 +435,13 @@
+         try:
+             url = f"{self.base_url}/{endpoint}"
+             headers = {"Content-Type": "application/json"}
+-            payload = orjson.dumps(json_data)
++            payload = json.dumps(json_data, separators=(",", ":")).encode()
+             response = self._session.post(url, data=payload, headers=headers)
+             response.raise_for_status()
+ 
+             if response.status_code == 204 or not response.content:
+                 return {}
+-            return orjson.loads(response.content)
++            return json.loads(response.content)
+         except requests.exceptions.RequestException as e:
+             logger.error("Failed to POST to %s after retries: %s", endpoint, e)
+             raise RuntimeError(f"Failed to connect to metadata server: {e}") from e
+diff --git a/vllm/entrypoints/launchers/run_batch.py b/vllm/entrypoints/launchers/run_batch.py
+--- a/vllm/entrypoints/launchers/run_batch.py
++++ b/vllm/entrypoints/launchers/run_batch.py
+@@ -1,9 +1,12 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the JSON line is written with the
++# standard json module, not orjson.
+ 
+ import asyncio
+ import contextlib
+ import os
++import secrets
+ import shutil
+ import stat
+ import sys
+@@ -22,7 +25,6 @@
+ from urllib.parse import urlparse
+ 
+ import aiohttp
+-import orjson
+ import pybase64 as base64
+ import pydantic
+ import torch
+@@ -37,6 +39,7 @@
+ 
+ import vllm.envs as envs
+ from vllm.config import config
++from vllm.utils.compact_json import dumps_bytes
+ from vllm.connections import HTTPResponseSizeExceededError, global_http_connection
+ from vllm.engine.arg_utils import AsyncEngineArgs
+ from vllm.engine.protocol import EngineClient
+@@ -268,8 +271,10 @@
+         if self._raw_body is None:
+             return self.model_dump_json()
+         line = self.model_dump(mode="json")
+-        line["response"]["body"] = orjson.Fragment(self._raw_body)
+-        return orjson.dumps(line).decode()
++        # The handler's JSON body goes in as it is, in place of a marker no body can contain.
++        marker = secrets.token_hex(16)
++        line["response"]["body"] = marker
++        return dumps_bytes(line).decode().replace(f'"{marker}"', self._raw_body.decode(), 1)
+ 
+ 
+ @config
+diff --git a/vllm/entrypoints/scale_out/token_in_token_out/logprobs_render.py b/vllm/entrypoints/scale_out/token_in_token_out/logprobs_render.py
+--- a/vllm/entrypoints/scale_out/token_in_token_out/logprobs_render.py
++++ b/vllm/entrypoints/scale_out/token_in_token_out/logprobs_render.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the float values are written with the
++# standard json module, not orjson.
+ """Renders `/inference/v1/generate` sample logprobs from `FlatLogprobs`
+ engine rows without a Python object per entry: the same JSON values as
+ `ServingTokens._create_tokens_logprobs` + `JSONResponse` (orjson may write a
+@@ -13,7 +15,6 @@
+ from typing import Any
+ 
+ import numpy as np
+-import orjson
+ 
+ from vllm.logprobs import FlatLogprobs
+ 
+@@ -139,7 +140,7 @@
+             logprobs[start : start + rows], value_src, axis=1
+         ).astype(np.float64)
+         values = np.where(np.isnan(values), -9999.0, np.maximum(values, -9999.0))
+-        # orjson would write inf as null; the per-entry path rejects it.
++        # json would write inf as a bare token; the per-entry path rejects it.
+         if not np.isfinite(values).all():
+             return None
+         sampled_ranks = np.where(has_dup, dup_col, engine_ranks[start : start + rows])
+@@ -147,7 +148,7 @@
+         # Per row: lead, value and rank of the content entry, of the first
+         # top entry and of each further one, then the row end, in one object
+         # array (per-row lists would be GC-tracked).
+-        encoded = orjson.dumps(values.ravel(), option=orjson.OPT_SERIALIZE_NUMPY)
++        encoded = json.dumps(values.ravel().tolist(), separators=(",", ":")).encode()
+         floats = _object_array(encoded[1:-1].split(b",")).reshape(rows, num_slots)
+         sampled_rank_pieces = _object_array(_rank_pieces(sampled_ranks.tolist()))
+         out = np.empty((rows, 3 * (num_slots + 1) + 1), dtype=object)
+diff --git a/vllm/entrypoints/scale_out/token_in_token_out/serving.py b/vllm/entrypoints/scale_out/token_in_token_out/serving.py
+--- a/vllm/entrypoints/scale_out/token_in_token_out/serving.py
++++ b/vllm/entrypoints/scale_out/token_in_token_out/serving.py
+@@ -1,5 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: `features` (client-preprocessed
++# multimodal data) are refused with the error of text_and_images_only.py: this engine accepts text
++# and images only.
+ 
+ 
+ import asyncio
+@@ -57,6 +60,7 @@
+ )
+ from vllm.inputs import EngineInput, MultiModalInput, TokensPrompt, mm_input
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.logprobs import FlatLogprobs, Logprob
+ from vllm.multimodal.inputs import (
+     MultiModalKwargsItem,
+@@ -545,6 +549,10 @@
+     ) -> EngineInput:
+         engine_input: EngineInput
+         features = request.features
++        # Text and images only: client-preprocessed multimodal features are refused, whatever
++        # modality they declare, before any tensor is read.
++        if features is not None:
++            refuse_media()
+         reservations = mm_reservations if mm_reservations is not None else []
+ 
+         kv_only_items = (
+diff --git a/vllm/entrypoints/serve/utils/api_utils.py b/vllm/entrypoints/serve/utils/api_utils.py
+--- a/vllm/entrypoints/serve/utils/api_utils.py
++++ b/vllm/entrypoints/serve/utils/api_utils.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: JSON bytes come from the standard json
++# module (vllm/utils/compact_json.py), not orjson.
+ 
+ import asyncio
+ import functools
+@@ -7,7 +9,6 @@
+ from http import HTTPStatus
+ from typing import Any
+ 
+-import orjson
+ from fastapi import Request
+ from fastapi.exceptions import RequestValidationError
+ from fastapi.responses import JSONResponse, Response
+@@ -19,6 +20,7 @@
+ from vllm.entrypoints.serve.engine.protocol import ErrorResponse
+ from vllm.logger import init_logger
+ from vllm.platforms import current_platform
++from vllm.utils.compact_json import dumps_bytes
+ 
+ logger = init_logger(__name__)
+ 
+@@ -39,9 +41,7 @@
+     else:
+         content = [item.model_dump() for item in result]
+     try:
+-        body = orjson.dumps(
+-            content, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY
+-        )
++        body = dumps_bytes(content)
+     except TypeError:
+         # Preserve JSONResponse support for integers outside the 64-bit range.
+         return JSONResponse(content=content, status_code=status_code)
+diff --git a/vllm/multimodal/image.py b/vllm/multimodal/image.py
+--- a/vllm/multimodal/image.py
++++ b/vllm/multimodal/image.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: JPEG2000 is no longer an accepted image
++# format.
+ 
+ import contextlib
+ import struct
+@@ -48,7 +50,6 @@
+     "IMT",
+     "IPTC",
+     "JPEG",
+-    "JPEG2000",
+     "MCIDAS",
+     "MSP",
+     "PCD",
+diff --git a/vllm/multimodal/media/audio.py b/vllm/multimodal/media/audio.py
+--- a/vllm/multimodal/media/audio.py
++++ b/vllm/multimodal/media/audio.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: every audio loader refuses with the
++# error of text_and_images_only.py: this engine accepts text and images only.
+ import math
+ from collections.abc import Callable
+ from io import BytesIO
+@@ -13,6 +15,7 @@
+ import vllm.envs as envs
+ from vllm.exceptions import VLLMValidationError
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.multimodal.audio import resample_audio_pyav
+ from vllm.utils.import_utils import PlaceholderModule
+ from vllm.utils.math_utils import cdiv
+@@ -139,6 +142,7 @@
+         NumPy array and *sample_rate* is the native sample rate in Hz.
+ 
+     """
++    refuse_media()
+     max_duration_s, max_decode_bytes = _normalize_decode_limits(
+         max_duration_s, max_decode_bytes
+     )
+@@ -252,6 +256,7 @@
+     max_decode_bytes: int | None = None,
+ ) -> tuple[np.ndarray, int]:
+     """Load audio via soundfile."""
++    refuse_media()
+     max_duration_s, max_decode_bytes = _normalize_decode_limits(
+         max_duration_s, max_decode_bytes
+     )
+@@ -322,6 +327,7 @@
+         sample rate in Hz.
+ 
+     """
++    refuse_media()
+     max_duration_s, max_decode_bytes = _normalize_decode_limits(
+         max_duration_s, max_decode_bytes
+     )
+@@ -480,6 +486,7 @@
+             backend with no fallback.
+ 
+     """
++    refuse_media()
+     backend = backend or "auto"
+     if backend not in AUDIO_BACKENDS:
+         raise ValueError(
+@@ -611,6 +618,7 @@
+             )
+ 
+     def load_bytes(self, data: bytes) -> tuple[npt.NDArray, float]:
++        refuse_media()
+         self._validate_encoded_size(len(data))
+         return self._load_with_budget(BytesIO(data))
+ 
+@@ -676,6 +684,7 @@
+         media_type: str,
+         data: str,
+     ) -> tuple[npt.NDArray, float]:
++        refuse_media()
+         max_encoded_chars = 4 * ((self.get_max_bytes() + 2) // 3)
+         if len(data) > max_encoded_chars:
+             raise VLLMValidationError(
+@@ -686,6 +695,7 @@
+         return self.load_bytes(pybase64.b64decode(data, validate=True))
+ 
+     def load_file(self, filepath: Path) -> tuple[npt.NDArray, float]:
++        refuse_media()
+         self._validate_encoded_size(filepath.stat().st_size)
+         return self._load_with_budget(filepath)
+ 
+@@ -714,12 +724,15 @@
+         super().__init__()
+ 
+     def load_bytes(self, data: bytes) -> torch.Tensor:
++        refuse_media()
+         return load_torch_payload(data, parameter="audio_embeds")
+ 
+     def load_base64(self, media_type: str, data: str) -> torch.Tensor:
++        refuse_media()
+         return self.load_bytes(pybase64.b64decode(data, validate=True))
+ 
+     def load_file(self, filepath: Path) -> torch.Tensor:
++        refuse_media()
+         with check_sparse_tensor_invariants_threadsafe():
+             tensor = torch.load(filepath, weights_only=True)
+             return safe_to_dense(tensor, parameter="audio_embeds")
+diff --git a/vllm/multimodal/media/image.py b/vllm/multimodal/media/image.py
+--- a/vllm/multimodal/media/image.py
++++ b/vllm/multimodal/media/image.py
+@@ -1,5 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: images are decoded by Pillow only, JPEG
++# 2000 and client-preprocessed image embeddings are refused with the error of
++# text_and_images_only.py.
+ 
+ from io import BytesIO
+ from pathlib import Path
+@@ -12,6 +15,7 @@
+ 
+ import vllm.envs as envs
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_jpeg2000, refuse_media
+ from vllm.utils.import_utils import has_torchcodec_image_decoding
+ from vllm.utils.serial_utils import numpy2tensor, tensor2base64
+ from vllm.utils.sparse_utils import (
+@@ -66,10 +70,10 @@
+                 f"Unknown image_backend {backend!r}. "
+                 f"Available backends: {list(IMAGE_BACKENDS)}"
+             )
+-        if backend == "torchcodec" and not has_torchcodec_image_decoding():
++        if backend == "torchcodec":
+             logger.warning_once(
+-                "image_backend='torchcodec' requires torchcodec >= 0.16; "
+-                "falling back to Pillow."
++                "image_backend='torchcodec' is not available in this runtime; "
++                "using Pillow."
+             )
+             backend = "pil"
+         self.image_backend = backend
+@@ -120,6 +124,7 @@
+         }
+ 
+     def load_bytes(self, data: bytes) -> MediaWithBytes[Image.Image | torch.Tensor]:
++        refuse_jpeg2000(data)
+         try:
+             # Opening only parses the header, so the limits below are checked
+             # before any pixel data is decoded.
+@@ -203,15 +208,18 @@
+             return numpy2tensor(np.load(buffer))
+ 
+     def load_bytes(self, data: bytes) -> torch.Tensor:
++        refuse_media()
+         if data[:6] == MAGIC_NUMPY_PREFIX:
+             return self._load_numpy(data)
+ 
+         return self._load_pickled_torch(data)
+ 
+     def load_base64(self, media_type: str, data: str) -> torch.Tensor:
++        refuse_media()
+         return self.load_bytes(pybase64.b64decode(data, validate=True))
+ 
+     def load_file(self, filepath: Path) -> torch.Tensor:
++        refuse_media()
+         if filepath.suffix == ".npy":
+             return numpy2tensor(np.load(filepath))
+ 
+diff --git a/vllm/multimodal/media/video.py b/vllm/multimodal/media/video.py
+--- a/vllm/multimodal/media/video.py
++++ b/vllm/multimodal/media/video.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: every video loader refuses with the
++# error of text_and_images_only.py: this engine accepts text and images only.
+ from functools import partial
+ from io import BytesIO
+ from pathlib import Path
+@@ -13,6 +15,7 @@
+ 
+ from vllm import envs
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.utils.serial_utils import numpy2tensor, tensor2base64
+ from vllm.utils.sparse_utils import (
+     check_sparse_tensor_invariants_threadsafe,
+@@ -133,6 +136,7 @@
+     def load_bytes(
+         self, data: bytes
+     ) -> MediaWithBytes[tuple[DecodedFrames, dict[str, Any]]]:
++        refuse_media()
+         budget = getattr(self.image_io, "decoded_budget", None)
+         # Decoders charge the sampled frames before decoding them, so an
+         # oversized sample is rejected before its frames are allocated.
+@@ -157,6 +161,7 @@
+     def load_base64(
+         self, media_type: str, data: str
+     ) -> MediaWithBytes[tuple[DecodedFrames, dict[str, Any]]]:
++        refuse_media()
+         if media_type.lower() == "video/jpeg":
+             load_frame = partial(
+                 self.image_io.load_base64,
+@@ -225,6 +230,7 @@
+     def load_file(
+         self, filepath: Path
+     ) -> MediaWithBytes[tuple[DecodedFrames, dict[str, Any]]]:
++        refuse_media()
+         with filepath.open("rb") as f:
+             data = f.read()
+ 
+@@ -269,15 +275,18 @@
+             return numpy2tensor(np.load(buffer))
+ 
+     def load_bytes(self, data: bytes) -> torch.Tensor:
++        refuse_media()
+         if data[:6] == MAGIC_NUMPY_PREFIX:
+             return self._load_numpy(data)
+ 
+         return self._load_pickled_torch(data)
+ 
+     def load_base64(self, media_type: str, data: str) -> torch.Tensor:
++        refuse_media()
+         return self.load_bytes(pybase64.b64decode(data, validate=True))
+ 
+     def load_file(self, filepath: Path) -> torch.Tensor:
++        refuse_media()
+         if filepath.suffix == ".npy":
+             return numpy2tensor(np.load(filepath))
+ 
+diff --git a/vllm/multimodal/text_and_images_only.py b/vllm/multimodal/text_and_images_only.py
+new file mode 100644
+--- /dev/null
++++ b/vllm/multimodal/text_and_images_only.py
+@@ -0,0 +1,50 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Added by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the one refusal of audio, video, JPEG 2000 and
++# client-preprocessed media, shared by the chat parser, the media loaders, the video decoders, the
++# scale-out token route and the engine's input layer.
++"""This engine accepts text and images only.
++
++Every refusal raises the same error with the same text. Nothing here reads an
++environment variable, a flag or a request field to decide whether to refuse.
++"""
++
++from collections.abc import Iterable
++from typing import NoReturn
++
++from vllm.exceptions import VLLMValidationError
++
++REFUSAL_TEXT = "This engine accepts text and images only."
++
++# The signature of a JP2 file and the start of a bare JPEG 2000 codestream.
++_JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \r\n\x87\n"
++_J2K_CODESTREAM = b"\xff\x4f\xff\x51"
++
++
++class TextAndImagesOnlyError(VLLMValidationError, ValueError):
++    """A 400 with `REFUSAL_TEXT`. Also a `ValueError`, so that callers which
++    re-raise or wrap `ValueError` keep the text."""
++
++    def __init__(self) -> None:
++        super().__init__(REFUSAL_TEXT)
++
++
++def refuse_media() -> NoReturn:
++    """Refuse audio, video or client-preprocessed media."""
++    raise TextAndImagesOnlyError()
++
++
++def refuse_jpeg2000(data: bytes) -> None:
++    """Refuse image bytes that are JPEG 2000 (a JP2 file or a bare codestream)."""
++    head = bytes(data[:12])
++    if head == _JP2_SIGNATURE or head[:4] == _J2K_CODESTREAM:
++        raise TextAndImagesOnlyError()
++
++
++def refuse_modalities_but_image(*modalities_of: Iterable[str]) -> None:
++    """Refuse multimodal items of any modality but "image": audio, video, the
++    unified vision_chunk and every other name."""
++    for modalities in modalities_of:
++        for modality in modalities:
++            if modality != "image":
++                raise TextAndImagesOnlyError()
+diff --git a/vllm/multimodal/video_decoders/__init__.py b/vllm/multimodal/video_decoders/__init__.py
+--- a/vllm/multimodal/video_decoders/__init__.py
++++ b/vllm/multimodal/video_decoders/__init__.py
+@@ -1,8 +1,12 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: every video decoder refuses with the
++# error of text_and_images_only.py: this engine accepts text and images only.
+ 
+ from importlib import import_module
+ from typing import Any, Literal
++
++from vllm.multimodal.text_and_images_only import refuse_media
+ 
+ from .base import (
+     PYNVVIDEOCODEC_DEFAULT_HW_DECODERS,
+@@ -93,6 +97,7 @@
+     frame_recovery: bool,
+ ):
+     """Decode a sampled video, importing only the selected backend."""
++    refuse_media()
+     _get_backend_option_defaults(backend)
+     if frame_recovery and backend != "opencv":
+         error = (
+diff --git a/vllm/multimodal/video_decoders/deepstream.py b/vllm/multimodal/video_decoders/deepstream.py
+--- a/vllm/multimodal/video_decoders/deepstream.py
++++ b/vllm/multimodal/video_decoders/deepstream.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the deepstream video decoder refuses
++# with the error of text_and_images_only.py: this engine accepts text and images only.
+ 
+ import threading
+ from typing import Any, ClassVar
+@@ -7,6 +9,7 @@
+ import numpy.typing as npt
+ 
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ 
+ from .base import (
+     VideoSourceMetadata,
+@@ -27,6 +30,7 @@
+     pool_size: int | None = None,
+     timeout_sec: float = 120.0,
+ ) -> tuple[npt.NDArray, VideoSourceMetadata, list[int], list[int]]:
++    refuse_media()
+     from nvidia.deepstream_videodecode import probe_metadata
+ 
+     total_frames, original_fps, duration, _width, _height, codec = probe_metadata(data)
+diff --git a/vllm/multimodal/video_decoders/opencv.py b/vllm/multimodal/video_decoders/opencv.py
+--- a/vllm/multimodal/video_decoders/opencv.py
++++ b/vllm/multimodal/video_decoders/opencv.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the OpenCV video decoder refuses with
++# the error of text_and_images_only.py: this engine accepts text and images only.
+ 
+ from io import BytesIO
+ 
+@@ -7,6 +9,7 @@
+ import numpy.typing as npt
+ 
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.utils.import_utils import PlaceholderModule
+ 
+ from .base import (
+@@ -34,6 +37,7 @@
+     *,
+     frame_recovery: bool = False,
+ ) -> tuple[npt.NDArray, VideoSourceMetadata, list[int], list[int]]:
++    refuse_media()
+     cap = OpenCVVideoBackendMixin.open_video_capture(data)
+     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+@@ -72,6 +76,7 @@
+ 
+     @classmethod
+     def open_video_capture(cls, data: bytes) -> "cv2.VideoCapture":
++        refuse_media()
+         backend = cls.get_cv2_video_api()
+         cap = cv2.VideoCapture(BytesIO(data), backend, [])
+         if not cap.isOpened():
+@@ -81,6 +86,7 @@
+     @classmethod
+     def demux_count_frames(cls, data: bytes) -> int:
+         """Count frames with OpenCV's demuxer-only mode."""
++        refuse_media()
+         # NOTE: buf must stay referenced until after release().
+         # OpenCV's Python stream binding does not safely own the stream object
+         buf = BytesIO(data)
+diff --git a/vllm/multimodal/video_decoders/pynvvideocodec.py b/vllm/multimodal/video_decoders/pynvvideocodec.py
+--- a/vllm/multimodal/video_decoders/pynvvideocodec.py
++++ b/vllm/multimodal/video_decoders/pynvvideocodec.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the pynvvideocodec video decoder
++# refuses with the error of text_and_images_only.py: this engine accepts text and images only.
+ 
+ import os
+ import tempfile
+@@ -12,6 +14,7 @@
+ import numpy.typing as npt
+ 
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.utils.mem_constants import MiB_bytes
+ 
+ from .base import (
+@@ -36,6 +39,7 @@
+     max_height: int | None = None,
+     keyframe_sampling: str | None = None,
+ ) -> tuple[npt.NDArray, VideoSourceMetadata, list[int], list[int]]:
++    refuse_media()
+     max_width, max_height = validate_pynvvideocodec_max_dimensions(
+         max_width, max_height
+     )
+diff --git a/vllm/multimodal/video_decoders/torchcodec.py b/vllm/multimodal/video_decoders/torchcodec.py
+--- a/vllm/multimodal/video_decoders/torchcodec.py
++++ b/vllm/multimodal/video_decoders/torchcodec.py
+@@ -1,5 +1,7 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the torchcodec video decoder refuses
++# with the error of text_and_images_only.py: this engine accepts text and images only.
+ 
+ from typing import Literal
+ 
+@@ -8,6 +10,7 @@
+ import torch
+ 
+ from vllm.logger import init_logger
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.platforms import current_platform
+ from vllm.utils.import_utils import PlaceholderModule, check_torchcodec_available
+ 
+@@ -38,6 +41,7 @@
+     seek_mode: Literal["exact", "approximate"] = "exact",
+     device: str = "cpu",
+ ) -> tuple[npt.NDArray | torch.Tensor, VideoSourceMetadata, list[int], list[int]]:
++    refuse_media()
+     check_torchcodec_available()
+     decoder = TorchCodecVideoBackendMixin.make_torchcodec_decoder(
+         data,
+diff --git a/vllm/renderers/chat_utils/content_parser.py b/vllm/renderers/chat_utils/content_parser.py
+--- a/vllm/renderers/chat_utils/content_parser.py
++++ b/vllm/renderers/chat_utils/content_parser.py
+@@ -1,5 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: `image_embeds`, `audio_embeds` and
++# `video_embeds` parts are refused with the error of text_and_images_only.py: this engine accepts
++# text and images only.
+ import asyncio
+ from abc import ABC, abstractmethod
+ from collections import defaultdict
+@@ -16,6 +19,7 @@
+ from vllm.connections import MediaFetchDeadlineExceededError
+ from vllm.exceptions import VLLMUnprocessableEntityError, VLLMValidationError
+ from vllm.multimodal.media import MEDIA_CONNECTOR_REGISTRY, MediaConnector
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.multimodal.utils import get_load_audio_from_video
+ from vllm.renderers.embed_utils import (
+     safe_load_prompt_embeds,
+@@ -204,6 +208,7 @@
+         image_embeds: MultiModalEmbedsPayload | None,
+         uuid: str | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+@@ -232,6 +237,7 @@
+         audio_embeds: MultiModalEmbedsPayload | None,
+         uuid: str | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+@@ -328,6 +334,7 @@
+         uuid: str | None = None,
+         audio_embeds: MultiModalEmbedsPayload | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+@@ -424,6 +431,7 @@
+         image_embeds: MultiModalEmbedsPayload | None,
+         uuid: str | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+@@ -457,6 +465,7 @@
+         audio_embeds: MultiModalEmbedsPayload | None,
+         uuid: str | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+@@ -560,6 +569,7 @@
+         uuid: str | None = None,
+         audio_embeds: MultiModalEmbedsPayload | None = None,
+     ) -> None:
++        refuse_media()
+         mm_config = self.model_config.get_multimodal_config()
+         if not mm_config.enable_mm_embeds:
+             raise VLLMValidationError(
+diff --git a/vllm/renderers/chat_utils/item_tracker.py b/vllm/renderers/chat_utils/item_tracker.py
+--- a/vllm/renderers/chat_utils/item_tracker.py
++++ b/vllm/renderers/chat_utils/item_tracker.py
+@@ -1,5 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: audio, video and `*_embeds` items are
++# refused on their original modality with the error of text_and_images_only.py: this engine
++# accepts text and images only.
+ import asyncio
+ from abc import ABC, abstractmethod
+ from collections import defaultdict
+@@ -35,6 +38,7 @@
+ )
+ from vllm.multimodal.media.base import MediaDecodedBudget
+ from vllm.multimodal.processing import BaseMultiModalProcessor
++from vllm.multimodal.text_and_images_only import refuse_media
+ from vllm.transformers_utils.processor import get_video_processor_cls_name
+ from vllm.utils import random_uuid
+ from vllm.utils.collection_utils import is_list_of, is_list_of_numbers
+@@ -332,6 +336,11 @@
+         """Validate that one more item of the modality can be tracked."""
+         if modality == "prompt_embeds":
+             return None
++
++        # Text and images only: audio, video and every `*_embeds` form are refused on the
++        # original modality, before anything is fetched.
++        if modality != "image":
++            refuse_media()
+ 
+         input_modality = modality.replace("_embeds", "")
+         original_modality = modality
+diff --git a/vllm/utils/compact_json.py b/vllm/utils/compact_json.py
+new file mode 100644
+--- /dev/null
++++ b/vllm/utils/compact_json.py
+@@ -0,0 +1,88 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Added by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: writes compact JSON bytes with the standard json
++# module where vLLM called orjson.
++"""Compact JSON bytes from the standard `json` module.
++
++`dumps_bytes` writes what `orjson.dumps(content, option=OPT_NON_STR_KEYS |
++OPT_SERIALIZE_NUMPY)` wrote: no spaces, UTF-8 text unescaped, NaN and infinity
++as `null`, NumPy arrays and numbers as lists and numbers (a float32 as its
++shortest text), enums by value, UUIDs and datetimes as text, dataclasses as
++objects.
++"""
++
++import dataclasses
++import json
++import math
++import struct
++from datetime import date, datetime, time
++from enum import Enum
++from typing import Any
++from uuid import UUID
++
++# `struct` format of the float types narrower than a double, by byte size.
++_NARROW_FLOAT = {2: "e", 4: "f"}
++
++
++def _shortest(value: float, size: int) -> float:
++    """The shortest decimal that reads back as the same float of *size* bytes."""
++    pack = _NARROW_FLOAT[size]
++    for digits in range(1, 10):
++        candidate = float(f"{value:.{digits - 1}e}")
++        try:
++            if struct.unpack(pack, struct.pack(pack, candidate))[0] == value:
++                return candidate
++        except OverflowError:
++            break
++    return value
++
++
++def _key(key: Any) -> Any:
++    if isinstance(key, Enum):
++        return key.value
++    if isinstance(key, UUID):
++        return str(key)
++    if isinstance(key, (datetime, date, time)):
++        return key.isoformat()
++    if hasattr(key, "item") and not isinstance(key, (str, bytes)):
++        return key.item()  # a NumPy number
++    return key
++
++
++def _plain(value: Any) -> Any:
++    """*value* with what orjson wrote natively turned into plain Python."""
++    if isinstance(value, float):
++        return value if math.isfinite(value) else None
++    if value is None or isinstance(value, (str, int)):
++        return value
++    if isinstance(value, dict):
++        return {_key(k): _plain(v) for k, v in value.items()}
++    if isinstance(value, (list, tuple)):
++        return [_plain(v) for v in value]
++    if isinstance(value, Enum):
++        return _plain(value.value)
++    if isinstance(value, UUID):
++        return str(value)
++    if isinstance(value, (datetime, date, time)):
++        return value.isoformat()
++    if dataclasses.is_dataclass(value) and not isinstance(value, type):
++        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
++    dtype = getattr(value, "dtype", None)
++    if dtype is not None and hasattr(value, "tolist") and hasattr(dtype, "kind"):
++        # A NumPy array or number.
++        data = value.tolist()
++        if dtype.kind == "f" and dtype.itemsize in _NARROW_FLOAT:
++            return _narrow(data, dtype.itemsize)
++        return _plain(data)
++    return value
++
++
++def _narrow(data: Any, size: int) -> Any:
++    if isinstance(data, list):
++        return [_narrow(item, size) for item in data]
++    return _shortest(data, size) if math.isfinite(data) else None
++
++
++def dumps_bytes(content: Any) -> bytes:
++    """Compact JSON bytes of *content*; `TypeError` for what JSON cannot hold."""
++    return json.dumps(_plain(content), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+diff --git a/vllm/v1/engine/input_processor.py b/vllm/v1/engine/input_processor.py
+--- a/vllm/v1/engine/input_processor.py
++++ b/vllm/v1/engine/input_processor.py
+@@ -1,5 +1,8 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: multimodal items of any modality but
++# image are refused before the request is queued, with the error of text_and_images_only.py: this
++# engine accepts text and images only.
+ 
+ import time
+ from collections.abc import Callable, Mapping
+@@ -20,6 +23,7 @@
+ from vllm.multimodal import MULTIMODAL_REGISTRY, MultiModalRegistry
+ from vllm.multimodal.encoder_budget import MultiModalBudget
+ from vllm.multimodal.inputs import MultiModalFeatureSpec
++from vllm.multimodal.text_and_images_only import refuse_modalities_but_image
+ from vllm.multimodal.utils import argsort_mm_positions
+ from vllm.platforms import current_platform
+ from vllm.pooling_params import PoolingParams
+@@ -682,6 +686,13 @@
+                 )
+ 
+         if prompt_input["type"] == "multimodal":
++            # Text and images only, for every route: any item whose modality is not
++            # "image" (audio, video, vision_chunk) is refused before the request is queued.
++            refuse_modalities_but_image(
++                prompt_input["mm_placeholders"],
++                prompt_input["mm_hashes"],
++                prompt_input["mm_kwargs"],
++            )
+             decoder_mm_positions = prompt_input["mm_placeholders"]
+             mm_hashes = prompt_input["mm_hashes"]
+             num_embeds_by_hash: dict[str, int] = {}

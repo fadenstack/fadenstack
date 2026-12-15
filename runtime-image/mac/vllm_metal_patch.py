@@ -23,12 +23,20 @@ Only then is a record written. ``runtime_manifest.py`` writes the set's
 capability (``text_watermark``) into ``RUNTIME-MANIFEST.json`` from that record
 alone, after hashing the files once more.
 
+The same four steps apply to the "text and images only" sets in ``patches/inputs/``,
+one for the official vllm wheel and one for the vllm-metal wheel (``apply-inputs``).
+The vllm-metal set is made for the files as the watermark set leaves them (its set
+names that set under ``requires``), so it is applied after it.
+
 Usage:
-  python vllm_metal_patch.py check [--wheel WHEEL]
-      drift check for deps.json's pin; with --wheel, also the anchors against that
-      wheel's own files and a full apply in a temporary folder (run on every bump)
+  python vllm_metal_patch.py check [--wheel WHEEL] [--vllm-wheel WHEEL]
+      drift check for deps.json's pins (the watermark set and both inputs sets); with
+      --wheel / --vllm-wheel, also the anchors against that wheel's own files and a full
+      apply in a temporary folder (run on every bump)
   python vllm_metal_patch.py apply <site-packages> <record.json>
       the build step: steps 1-4 on the installed tree, then the record
+  python vllm_metal_patch.py apply-inputs <site-packages> <records.json>
+      the same for the two inputs sets, after ``apply``; the file holds one record per set
 """
 
 from __future__ import annotations
@@ -46,7 +54,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PINS = HERE / "deps.json"
 PATCHES = HERE / "patches"
+INPUTS = PATCHES / "inputs"
 PACKAGE = "vllm-metal"
+#: The wheels the "text and images only" sets are made for, in the order they are applied.
+INPUT_PACKAGES = ("vllm", "vllm-metal")
 #: ``patch`` arguments: strip ``a/``/``b/``, no fuzz, never reverse or ask, no ``.orig`` files.
 PATCH_ARGS = ["-p1", "-F0", "-N", "-t", "--no-backup-if-mismatch"]
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -86,10 +97,10 @@ def touched_files(patch_text: str) -> dict[str, bool]:
     return files
 
 
-def pinned_wheel(pins: dict) -> dict:
-    found = [w for w in pins["wheels"] if w["name"] == PACKAGE]
+def pinned_wheel(pins: dict, package: str = PACKAGE) -> dict:
+    found = [w for w in pins["wheels"] if w["name"] == package]
     if len(found) != 1:
-        raise SystemExit(f"deps.json must pin {PACKAGE} exactly once (found {len(found)})")
+        raise SystemExit(f"deps.json must pin {package} exactly once (found {len(found)})")
     return found[0]
 
 
@@ -105,6 +116,9 @@ def set_problems(patch_set: dict, patches: Path = PATCHES) -> list[str]:
     capabilities = patch_set.get("capabilities")
     if not isinstance(capabilities, dict) or not all(isinstance(v, str) and v for v in capabilities.values()):
         problems.append("capabilities must map names to values")
+    requires = patch_set.get("requires", [])
+    if not isinstance(requires, list) or not all(isinstance(r, str) and r for r in requires):
+        problems.append("requires must list set names")
     if problems:
         return problems
     patch = patches / patch_set["patch"]
@@ -129,22 +143,19 @@ def set_problems(patch_set: dict, patches: Path = PATCHES) -> list[str]:
     return problems
 
 
-def select(pins: dict, patches: Path = PATCHES) -> dict:
-    """The drift check: the one complete patch set made for ``deps.json``'s vllm-metal pin."""
-    wheel = pinned_wheel(pins)
+def _select(pins: dict, patches: Path, package: str, rebase: str) -> dict:
+    wheel = pinned_wheel(pins, package)
     sets = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(patches.glob("*.json"))]
-    sets = [s for s in sets if s.get("package") == PACKAGE]
+    sets = [s for s in sets if s.get("package") == package]
     matches = [s for s in sets if s.get("version") == wheel["version"] and s.get("wheel_sha256") == wheel["sha256"]]
     if not matches:
         made_for = ", ".join(f"{s.get('version')} ({str(s.get('wheel_sha256'))[:12]}...)" for s in sets) or "none"
         raise SystemExit(
-            f"drift: deps.json pins {PACKAGE} {wheel['version']} with sha256 {wheel['sha256']}, but no patch set in "
-            f"{patches.name}/ was made for that wheel (sets for: {made_for}). Rebase the watermark patch onto it, "
-            "regenerate watermark_kernel.py with gen_watermark_kernel.py and record a new set with its anchors "
-            "before the pin changes."
+            f"drift: deps.json pins {package} {wheel['version']} with sha256 {wheel['sha256']}, but no patch set in "
+            f"{patches.name}/ was made for that wheel (sets for: {made_for}). {rebase} before the pin changes."
         )
     if len(matches) > 1:
-        raise SystemExit(f"drift: {len(matches)} patch sets claim {PACKAGE} {wheel['version']}; keep one")
+        raise SystemExit(f"drift: {len(matches)} patch sets claim {package} {wheel['version']}; keep one")
     patch_set = matches[0]
     if patch_set["wheel"] != wheel["file"]:
         raise SystemExit(f"drift: the patch set names {patch_set['wheel']}, deps.json {wheel['file']}")
@@ -152,6 +163,47 @@ def select(pins: dict, patches: Path = PATCHES) -> dict:
     if problems:
         raise SystemExit(f"drift: patch set {patch_set.get('name')} is incomplete:\n  " + "\n  ".join(problems))
     return patch_set
+
+
+def select(pins: dict, patches: Path = PATCHES) -> dict:
+    """The drift check: the one complete patch set made for ``deps.json``'s vllm-metal pin."""
+    return _select(
+        pins, patches, PACKAGE,
+        "Rebase the watermark patch onto it, regenerate watermark_kernel.py with gen_watermark_kernel.py and "
+        "record a new set with its anchors",
+    )
+
+
+def select_inputs(pins: dict, patches: Path = INPUTS, watermark_patches: Path = PATCHES) -> list[dict]:
+    """The drift check of the "text and images only" sets: one complete set for each pinned wheel
+    in ``INPUT_PACKAGES``, in the order they are applied.
+
+    A set names the sets whose result it is made for under ``requires`` (the watermark set, or an
+    inputs set chosen before it). For each file it shares with one of them, its ``before`` must be
+    that set's ``after``, not the official wheel's file.
+    """
+    earlier = {}
+    watermark = select(pins, watermark_patches)
+    earlier[watermark["name"]] = watermark
+    chosen: list[dict] = []
+    for package in INPUT_PACKAGES:
+        patch_set = _select(
+            pins, patches, package,
+            "Rebase the text-and-images-only patch onto it and record a new set with its anchors",
+        )
+        for name in patch_set.get("requires", []):
+            if name not in earlier:
+                raise SystemExit(f"drift: patch set {patch_set['name']} requires {name}, which is not applied before it")
+            for path, want in earlier[name]["files"].items():
+                mine = patch_set["files"].get(path)
+                if mine is not None and mine["before"] != want["after"]:
+                    raise SystemExit(
+                        f"drift: patch set {patch_set['name']} is made for {path} as the official wheel has it, but "
+                        f"{name} changes that file first (its result is {want['after']})"
+                    )
+        earlier[patch_set["name"]] = patch_set
+        chosen.append(patch_set)
+    return chosen
 
 
 def anchor_problems(site: Path, patch_set: dict) -> list[str]:
@@ -193,10 +245,11 @@ def _patch(site: Path, patch: Path, *extra: str) -> None:
 
 def apply(site: Path, patch_set: dict, patches: Path = PATCHES) -> dict:
     """Anchor check, ``patch -p1 -F0``, result check; return the record of what was applied."""
+    package = patch_set.get("package", PACKAGE)
     problems = anchor_problems(site, patch_set)
     if problems:
         raise SystemExit(
-            f"refusing to patch {PACKAGE}: the installed files are not those of the official {patch_set['version']} "
+            f"refusing to patch {package}: the installed files are not those of the official {patch_set['version']} "
             f"wheel (sha256 {patch_set['wheel_sha256']}) that {patch_set['patch']} was made for:\n  "
             + "\n  ".join(problems)
         )
@@ -210,7 +263,7 @@ def apply(site: Path, patch_set: dict, patches: Path = PATCHES) -> dict:
     leftovers = [p for name in after for p in (site / f"{name}.orig", site / f"{name}.rej") if p.exists()]
     if problems or leftovers:
         raise SystemExit(
-            f"{PACKAGE} was patched, but not into the expected files:\n  "
+            f"{package} was patched, but not into the expected files:\n  "
             + "\n  ".join(problems + [f"{p.relative_to(site)} left behind" for p in leftovers])
         )
     for name in after:
@@ -219,7 +272,7 @@ def apply(site: Path, patch_set: dict, patches: Path = PATCHES) -> dict:
             pyc.unlink()
     return {
         "name": patch_set["name"],
-        "package": PACKAGE,
+        "package": package,
         "version": patch_set["version"],
         "wheel": patch_set["wheel"],
         "wheel_sha256": patch_set["wheel_sha256"],
@@ -230,21 +283,33 @@ def apply(site: Path, patch_set: dict, patches: Path = PATCHES) -> dict:
     }
 
 
-def check_wheel(wheel: Path, patch_set: dict, patches: Path = PATCHES) -> dict:
-    """The anchor check against a wheel itself: its touched files, patched in a temporary folder."""
+def check_wheel(wheel: Path, patch_set: dict, patches: Path = PATCHES, before: tuple = ()) -> dict:
+    """The anchor check against a wheel itself: its touched files, patched in a temporary folder.
+
+    ``before`` lists ``(patch_set, patches_folder)`` pairs applied first, for a set made for
+    the files as another set leaves them.
+    """
     if sha256(wheel) != patch_set["wheel_sha256"]:
         raise SystemExit(f"{wheel.name}: sha256 {sha256(wheel)}, the patch set was made for {patch_set['wheel_sha256']}")
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(wheel) as archive:
         site = Path(tmp)
         names = set(archive.namelist())
-        for name, want in patch_set["files"].items():
-            if want["before"] is not None and name in names:
+        for name in sorted({n for s in (*[b[0] for b in before], patch_set) for n in s["files"]}):
+            if name in names:
                 target = site / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.read(name))
-            elif want["before"] is None and name in names:
+        for earlier, earlier_patches in before:
+            apply(site, earlier, earlier_patches)
+        for name, want in patch_set["files"].items():
+            if want["before"] is None and name in names:
                 raise SystemExit(f"{wheel.name} already contains {name}, which the patch adds")
         return apply(site, patch_set, patches)
+
+
+def apply_inputs(site: Path, sets: list[dict], patches: Path = INPUTS) -> list[dict]:
+    """Apply the inputs sets in order; one record for each."""
+    return [apply(site, patch_set, patches) for patch_set in sets]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -252,16 +317,36 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="drift check (and, with --wheel, the anchors against that wheel)")
     check.add_argument("--wheel", type=Path, default=None)
+    check.add_argument("--vllm-wheel", type=Path, default=None)
     run = sub.add_parser("apply", help="patch an installed tree and write the record")
     run.add_argument("site", type=Path)
     run.add_argument("record", type=Path)
+    inputs = sub.add_parser("apply-inputs", help="apply the text-and-images-only sets and write one record for each")
+    inputs.add_argument("site", type=Path)
+    inputs.add_argument("records", type=Path)
     args = parser.parse_args(argv)
-    patch_set = select(json.loads(PINS.read_text(encoding="utf-8")))
+    pins = json.loads(PINS.read_text(encoding="utf-8"))
+    patch_set = select(pins)
+    input_sets = select_inputs(pins)
     if args.command == "check":
         if args.wheel is not None:
             check_wheel(args.wheel, patch_set)
             print(f"ok  {args.wheel.name}: anchors match, {patch_set['patch']} applies without fuzz, results match")
+            metal = input_sets[1]
+            check_wheel(args.wheel, metal, INPUTS, before=((patch_set, PATCHES),))
+            print(f"ok  {args.wheel.name}: anchors match, {metal['patch']} applies without fuzz, results match")
+        if args.vllm_wheel is not None:
+            check_wheel(args.vllm_wheel, input_sets[0], INPUTS)
+            print(f"ok  {args.vllm_wheel.name}: anchors match, {input_sets[0]['patch']} applies without fuzz, results match")
         print(f"ok  {PACKAGE} {patch_set['version']} ({patch_set['wheel_sha256'][:12]}...) -> {patch_set['patch']}")
+        for s in input_sets:
+            print(f"ok  {s['package']} {s['version']} ({s['wheel_sha256'][:12]}...) -> {s['patch']}")
+        return
+    if args.command == "apply-inputs":
+        records = apply_inputs(args.site, input_sets)
+        args.records.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        for record in records:
+            print(f"patched {record['package']} {record['version']}: wheel {record['wheel_sha256']}, patch {record['patch_sha256']}")
         return
     record = apply(args.site, patch_set)
     args.record.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")

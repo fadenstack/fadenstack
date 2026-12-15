@@ -21,6 +21,11 @@
 # wheel and patch sha256 under ``patches`` and, only then, the ``text_watermark``
 # capability.
 #
+# The same tool applies the text-and-images-only sets (patches/inputs/) to vllm and
+# vllm-metal after the watermark patch; the build first removes torchcodec, orjson and
+# Pillow's JPEG 2000 plugin (native_swaps.py remove) and smoke_inputs.py checks the tree.
+# Its record is $OUT/inputs-patch.json.
+#
 # Never pushes. The release workflow pushes the OCI tar it produces.
 #
 # Layout of the image layer (what the agent extracts):
@@ -62,7 +67,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
-rm -f "$OUT/vllm-metal-patch.json" "$OUT/native-swaps.json"   # records come from this build
+rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/native-swaps.json"   # records come from this build
 mkdir -p "$RT"
 # The unpacker resolves the interpreter before the stage guard.
 RT="$(cd "$RT" && pwd -P)"
@@ -110,11 +115,11 @@ if ! diff -u <(sed -e 's#file://.*/#file:///#' -e 's/%2B/+/g' "$OUT/lock.sorted"
 fi
 
 SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
-echo "== remove vllm-rs"
-"$PY" -I -B "$HERE/native_swaps.py" remove-vllm-rs "$SITE"
-
 echo "== replace native libraries"
 "$PY" -I -B "$HERE/native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"
+
+echo "== remove vllm-rs, torchcodec, orjson and the Pillow JPEG 2000 plugin"
+"$PY" -I -B "$HERE/native_swaps.py" remove "$SITE" "$OUT/native-swaps.json"
 
 echo "== Mach-O dependencies"
 "$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"
@@ -124,6 +129,12 @@ echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 
 echo "== patch vllm-metal (text watermark; anchor check, no fuzz, result check)"
 "$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply "$SITE" "$OUT/vllm-metal-patch.json"
+
+echo "== patch vllm and vllm-metal (text and images only; anchor check, no fuzz, result check)"
+"$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply-inputs "$SITE" "$OUT/inputs-patch.json"
+
+echo "== smoke: inputs (text and images only)"
+"$RT/venv/bin/python" -I -B "$HERE/smoke_inputs.py" --site "$SITE" --record "$OUT/inputs-patch.json"
 
 echo "== smoke"
 SMOKE="$("$RT/venv/bin/python" -I - <<'PY'

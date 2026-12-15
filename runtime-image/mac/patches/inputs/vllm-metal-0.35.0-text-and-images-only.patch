@@ -1,0 +1,46 @@
+diff --git a/vllm_metal/platform.py b/vllm_metal/platform.py
+--- a/vllm_metal/platform.py
++++ b/vllm_metal/platform.py
+@@ -2,6 +2,8 @@
+ # Changed by Emagin8 UG (haftungsbeschränkt), 9 Dec 2026: admits vLLM's text watermark (watermark_config)
+ # for the gumbel algorithm with the Philox PRF on the MLX backend, and refuses it for other
+ # backends, algorithms and PRFs, speculative decoding, speech-to-text and diffusion models.
++# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: refuses speech-to-text models at start-up and sets the audio and video
++# limits of every model to 0, so that this engine accepts text and images only.
+ """Metal Platform implementation for vLLM."""
+ 
+ import logging
+@@ -1058,6 +1060,12 @@
+         serves_stt_model = resolved_model is not None and is_stt_model(
+             resolved_model, revision=model_config.revision, hub=hub
+         )
++        # Text and images only: a speech-to-text checkpoint takes audio, so it is not served.
++        if serves_stt_model:
++            raise NotImplementedError(
++                "This engine accepts text and images only; "
++                "speech-to-text models are not served."
++            )
+ 
+         # Let the adapter apply any model-specific normalisations (e.g. clearing
+         # ``multimodal_config`` for model types served on the text-only
+@@ -1110,6 +1118,20 @@
+                     "Metal does not support data parallelism for multimodal models "
+                     "(the multimodal tensor-IPC path is DP=1 only)."
+                 )
++
++        # Text and images only: whatever --limit-mm-per-prompt, VLLM_METAL_MULTIMODAL_MODE or any
++        # other setting says, the audio and video limits are 0 and precomputed multimodal
++        # embeddings are off.
++        if model_config is not None and model_config.multimodal_config is not None:
++            from vllm.config.multimodal import AudioDummyOptions, VideoDummyOptions
++
++            model_config.multimodal_config.limit_per_prompt.update(
++                video=VideoDummyOptions(count=0), audio=AudioDummyOptions(count=0)
++            )
++            model_config.multimodal_config.enable_mm_embeds = False
++            logger.info(
++                "This engine accepts text and images only: audio and video limits are 0."
++            )
+ 
+         if serves_stt_model:
+             if vllm_config.watermark_config is not None:
