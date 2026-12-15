@@ -145,7 +145,7 @@ def test_native_cover_checks_only_native_candidates(
     write(f"{site}/cv2/extension.so", b"\xcf\xfa\xed\xfe", 0o755)
     write(f"{site}/cv2/.dylibs/metadata", b"text")
     write("venv/bin/python", b"\xcf\xfa\xed\xfe", 0o755)
-    write("python/cpython-3.12.16-macos-aarch64-none/python/bin/python3.12", b"\xcf\xfa\xed\xfe", 0o755)
+    write("python/cpython-3.12.16-macos-aarch64-none/bin/python3.12", b"\xcf\xfa\xed\xfe", 0o755)
     args = ["native-cover", str(inventory), str(runtime)]
 
     assert supply_chain.main(args) == 0

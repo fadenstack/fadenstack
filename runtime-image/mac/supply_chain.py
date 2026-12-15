@@ -317,8 +317,8 @@ def _native_candidate(path: Path, relative: Path) -> bool:
     if ".dylibs" in relative.parts[:-1] or relative.match("lib*.dylib"):
         return True
     in_python_bin = relative.parts[:2] == ("venv", "bin") or (
-        len(relative.parts) > 4 and relative.parts[0] == "python"
-        and relative.parts[1].startswith("cpython-") and relative.parts[2:4] == ("python", "bin")
+        len(relative.parts) > 3 and relative.parts[0] == "python"
+        and relative.parts[1].startswith("cpython-") and relative.parts[2] == "bin"
     )
     return not in_python_bin and relative.suffix != ".so" and bool(path.stat().st_mode & 0o111)
 
