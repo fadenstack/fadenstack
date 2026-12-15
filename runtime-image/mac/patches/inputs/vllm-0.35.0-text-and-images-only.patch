@@ -257,11 +257,31 @@ diff --git a/vllm/multimodal/image.py b/vllm/multimodal/image.py
  # SPDX-License-Identifier: Apache-2.0
  # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 +# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: JPEG2000 is no longer an accepted image
-+# format.
++# format; the image path is Pillow only, so torchcodec is not probed at import.
  
  import contextlib
  import struct
-@@ -48,7 +50,6 @@
+@@ -9,14 +11,12 @@
+ from PIL import Image, ImageOps
+ 
+ from vllm.logger import init_logger
+-from vllm.utils.import_utils import PlaceholderModule, has_torchcodec_image_decoding
++from vllm.utils.import_utils import PlaceholderModule
+ 
+-if has_torchcodec_image_decoding():
+-    from torchcodec.decoders import decode_image as torchcodec_decode_image
+-else:
+-    torchcodec_decode_image = PlaceholderModule("torchcodec").placeholder_attr(  # type: ignore[assignment]
+-        "decoders.decode_image"
+-    )
++# No torchcodec probe: images are decoded with Pillow only, so this is always the placeholder.
++torchcodec_decode_image = PlaceholderModule("torchcodec").placeholder_attr(  # type: ignore[assignment]
++    "decoders.decode_image"
++)
+ 
+ logger = init_logger(__name__)
+ 
+@@ -48,7 +48,6 @@
      "IMT",
      "IPTC",
      "JPEG",
@@ -487,16 +507,19 @@ diff --git a/vllm/multimodal/text_and_images_only.py b/vllm/multimodal/text_and_
 new file mode 100644
 --- /dev/null
 +++ b/vllm/multimodal/text_and_images_only.py
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,66 @@
 +# SPDX-License-Identifier: Apache-2.0
 +# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 +# Added by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: the one refusal of audio, video, JPEG 2000 and
 +# client-preprocessed media, shared by the chat parser, the media loaders, the video decoders, the
-+# scale-out token route and the engine's input layer.
++# scale-out token route and the engine's input layer. A second fixed text is for models that take
++# images and video as one combined input (`vision_chunk`).
 +"""This engine accepts text and images only.
 +
-+Every refusal raises the same error with the same text. Nothing here reads an
-+environment variable, a flag or a request field to decide whether to refuse.
++Every refusal raises the same error with one of two fixed texts: `REFUSAL_TEXT`, and
++`VISION_CHUNK_REFUSAL_TEXT` for a model that takes images and video as one combined
++input (the `vision_chunk` modality). Nothing here reads an environment variable, a
++flag or a request field to decide whether to refuse.
 +"""
 +
 +from collections.abc import Iterable
@@ -505,6 +528,12 @@ new file mode 100644
 +from vllm.exceptions import VLLMValidationError
 +
 +REFUSAL_TEXT = "This engine accepts text and images only."
++# For a model that maps image and video to one `vision_chunk` modality. It must not say or
++# imply that images are accepted for that model.
++VISION_CHUNK_REFUSAL_TEXT = (
++    "This model takes images and video as one combined input, which this engine does not "
++    "accept. Send text only."
++)
 +
 +# The signature of a JP2 file and the start of a bare JPEG 2000 codestream.
 +_JP2_SIGNATURE = b"\x00\x00\x00\x0cjP  \r\n\x87\n"
@@ -512,16 +541,21 @@ new file mode 100644
 +
 +
 +class TextAndImagesOnlyError(VLLMValidationError, ValueError):
-+    """A 400 with `REFUSAL_TEXT`. Also a `ValueError`, so that callers which
-+    re-raise or wrap `ValueError` keep the text."""
++    """A 400 with `REFUSAL_TEXT`, or with the text given (`VISION_CHUNK_REFUSAL_TEXT`).
++    Also a `ValueError`, so that callers which re-raise or wrap `ValueError` keep the text."""
 +
-+    def __init__(self) -> None:
-+        super().__init__(REFUSAL_TEXT)
++    def __init__(self, text: str = REFUSAL_TEXT) -> None:
++        super().__init__(text)
 +
 +
 +def refuse_media() -> NoReturn:
 +    """Refuse audio, video or client-preprocessed media."""
 +    raise TextAndImagesOnlyError()
++
++
++def refuse_vision_chunk() -> NoReturn:
++    """Refuse an image part for a model that takes images and video as one input."""
++    raise TextAndImagesOnlyError(VISION_CHUNK_REFUSAL_TEXT)
 +
 +
 +def refuse_jpeg2000(data: bytes) -> None:
@@ -533,15 +567,17 @@ new file mode 100644
 +
 +def refuse_modalities_but_image(*modalities_of: Iterable[str]) -> None:
 +    """Refuse multimodal items of any modality but "image": audio, video, the
-+    unified vision_chunk and every other name."""
++    unified vision_chunk (with its own text) and every other name."""
 +    for modalities in modalities_of:
 +        for modality in modalities:
++            if modality == "vision_chunk":
++                refuse_vision_chunk()
 +            if modality != "image":
 +                raise TextAndImagesOnlyError()
 diff --git a/vllm/multimodal/video_decoders/__init__.py b/vllm/multimodal/video_decoders/__init__.py
 --- a/vllm/multimodal/video_decoders/__init__.py
 +++ b/vllm/multimodal/video_decoders/__init__.py
-@@ -1,8 +1,12 @@
+@@ -1,9 +1,13 @@
  # SPDX-License-Identifier: Apache-2.0
  # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 +# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: every video decoder refuses with the
@@ -549,11 +585,12 @@ diff --git a/vllm/multimodal/video_decoders/__init__.py b/vllm/multimodal/video_
  
  from importlib import import_module
  from typing import Any, Literal
-+
-+from vllm.multimodal.text_and_images_only import refuse_media
  
++from vllm.multimodal.text_and_images_only import refuse_media
++
  from .base import (
      PYNVVIDEOCODEC_DEFAULT_HW_DECODERS,
+     PYNVVIDEOCODEC_VIDEO_BACKEND,
 @@ -93,6 +97,7 @@
      frame_recovery: bool,
  ):
@@ -757,35 +794,46 @@ diff --git a/vllm/renderers/chat_utils/content_parser.py b/vllm/renderers/chat_u
 diff --git a/vllm/renderers/chat_utils/item_tracker.py b/vllm/renderers/chat_utils/item_tracker.py
 --- a/vllm/renderers/chat_utils/item_tracker.py
 +++ b/vllm/renderers/chat_utils/item_tracker.py
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,9 @@
  # SPDX-License-Identifier: Apache-2.0
  # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 +# Changed by Emagin8 UG (haftungsbeschränkt), 15 Dec 2026: audio, video and `*_embeds` items are
 +# refused on their original modality with the error of text_and_images_only.py: this engine
-+# accepts text and images only.
++# accepts text and images only. An image part for a model that takes images and video as one
++# combined input (`use_unified_vision_chunk`) is refused with the second text.
  import asyncio
  from abc import ABC, abstractmethod
  from collections import defaultdict
-@@ -35,6 +38,7 @@
+@@ -35,6 +39,7 @@
  )
  from vllm.multimodal.media.base import MediaDecodedBudget
  from vllm.multimodal.processing import BaseMultiModalProcessor
-+from vllm.multimodal.text_and_images_only import refuse_media
++from vllm.multimodal.text_and_images_only import refuse_media, refuse_vision_chunk
  from vllm.transformers_utils.processor import get_video_processor_cls_name
  from vllm.utils import random_uuid
  from vllm.utils.collection_utils import is_list_of, is_list_of_numbers
-@@ -332,6 +336,11 @@
-         """Validate that one more item of the modality can be tracked."""
+@@ -333,6 +338,11 @@
          if modality == "prompt_embeds":
              return None
-+
+ 
 +        # Text and images only: audio, video and every `*_embeds` form are refused on the
 +        # original modality, before anything is fetched.
 +        if modality != "image":
 +            refuse_media()
- 
++
          input_modality = modality.replace("_embeds", "")
          original_modality = modality
+         use_vision_chunk = (
+@@ -343,6 +353,9 @@
+         # If use_unified_vision_chunk_modality is enabled,
+         # map image/video to vision_chunk
+         if use_vision_chunk:
++            # A model with one combined image-and-video input takes no image part either:
++            # refused here, before anything is fetched, with the second text.
++            refuse_vision_chunk()
+             # To avoid validation fail
+             # because models with use_unified_vision_chunk_modality=True
+             # will only accept vision_chunk modality.
 diff --git a/vllm/utils/compact_json.py b/vllm/utils/compact_json.py
 new file mode 100644
 --- /dev/null

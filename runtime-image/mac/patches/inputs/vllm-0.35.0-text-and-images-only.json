@@ -5,12 +5,12 @@
   "wheel": "vllm-0.35.0+cpu-cp38-abi3-macosx_11_0_arm64.whl",
   "wheel_sha256": "31e7b8ca7809374be4040c48911f433a8e8a1a27909e7f96231585a0388653c7",
   "patch": "vllm-0.35.0-text-and-images-only.patch",
-  "patch_sha256": "ff5f6deded810239e6f8d90cb7872d9a2b2ef56b50c569b72f372868659fd62a",
+  "patch_sha256": "3d20f272c18c70682276f3915b98e79b9dda06128359f0ff2ec06025a8313bef",
   "requires": [],
   "capabilities": {
     "input_modalities": "text-and-images-only"
   },
-  "note": "Refuses audio, video, JPEG 2000 and client-preprocessed media in the installed official vllm wheel: the chat parser (item_tracker.py, content_parser.py), the media loaders and video decoders, the engine's input layer (input_processor.py) and the scale-out token route; JPEG 2000 leaves the image allowlist; orjson is replaced by the standard json module. files: path below site-packages -> sha256 before (the official wheel's file; null: the patch adds it) and after the patch.",
+  "note": "Refuses audio, video, JPEG 2000 and client-preprocessed media in the installed official vllm wheel: the chat parser (item_tracker.py, content_parser.py), the media loaders and video decoders, the engine's input layer (input_processor.py) and the scale-out token route; JPEG 2000 leaves the image allowlist; orjson is replaced by the standard json module; a model that takes images and video as one combined input (vision_chunk) is refused with its own text; the image module does not probe torchcodec. files: path below site-packages -> sha256 before (the official wheel's file; null: the patch adds it) and after the patch.",
   "files": {
     "vllm/distributed/kv_transfer/kv_connector/v1/hf3fs/hf3fs_metadata_server.py": {
       "before": "b68a62a4afe277b70fed4a3ce132cf6d5a1a8dd93cb6f43acdbc35277bd8060d",
@@ -34,7 +34,7 @@
     },
     "vllm/multimodal/image.py": {
       "before": "030fcb5e141ebfac42f02e47dce757b4516e7d18be1177b1eb7a32e2d23ef05e",
-      "after": "8c57cec1dbc56b293d21eaa78f55ca47bf872e8dd1a3509948aa5a2d512bf4e4"
+      "after": "c23577229f555ade1a3fdd1e1e001ce94a52bb6079874ec9ce70e21ad3190e21"
     },
     "vllm/multimodal/media/audio.py": {
       "before": "59dd5e190ddec45da06bcd1e245dbf7e8332460317e6fb3fe8bc660cc2aee5f4",
@@ -50,7 +50,7 @@
     },
     "vllm/multimodal/text_and_images_only.py": {
       "before": null,
-      "after": "3225593cfcdf34b4cbd62494ebdebd8d853c312f15c79898922bf248900cbc97"
+      "after": "ebc085da67d58cb07bc7f4d8a3c1f11d4f73528463ec4cce011af8f4ca49255f"
     },
     "vllm/multimodal/video_decoders/__init__.py": {
       "before": "a57af6f9aac83acdfbf92f6dfa30c9912ea5dc6e3623c5e7eade0f6492a3bbc9",
@@ -78,7 +78,7 @@
     },
     "vllm/renderers/chat_utils/item_tracker.py": {
       "before": "1bf072e54206cee30165baf579df615ca467720d238366a8dbf53163d89e370f",
-      "after": "21791843ba4cc7384547e9f71682dd437e944e1192781639e1d087b16fa16140"
+      "after": "accc2ee698c1c6d42d3dc41ffd01a2d0d587ef0e7ea42cee2ed7fa9f347fa5b2"
     },
     "vllm/utils/compact_json.py": {
       "before": null,
