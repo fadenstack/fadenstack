@@ -307,7 +307,8 @@ def test_install_swap_signs_when_needed_and_records_the_final_bytes(tmp_path, mo
     "/System/Library/../../opt/x.dylib",
     "@loader_path/../../../../opt/x.dylib",
 ])
-def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeypatch, forbidden):
+@pytest.mark.parametrize("fat64", [False, True], ids=["fat32", "fat64"])
+def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeypatch, forbidden, fat64):
     import struct
     import subprocess
 
@@ -319,8 +320,13 @@ def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeyp
     thin = tmp_path / "python3.12"
     thin.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 28)
     fat = package / "extension"
-    fat.write_bytes(struct.pack(">7I", 0xCAFEBABE, 1, 0x0100000C, 0, 32, 32, 5)
-                    + b"\x00" * 4 + thin.read_bytes())
+    header = struct.pack(">2I", 0xCAFEBABF if fat64 else 0xCAFEBABE, 2)
+    for cpu, subtype, offset in ((0x01000007, 3, 64), (0x0100000C, 0, 96)):
+        if fat64:
+            header += struct.pack(">IIQQII", cpu, subtype, offset + 32, 32, 5, 0)
+        else:
+            header += struct.pack(">5I", cpu, subtype, offset, 32, 5)
+    fat.write_bytes(header.ljust(96 if fat64 else 64, b"\x00") + thin.read_bytes() * 2)
     checked = []
 
     def fake_otool(command, *, text):
