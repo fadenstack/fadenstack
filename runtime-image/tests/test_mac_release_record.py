@@ -584,7 +584,7 @@ def test_the_readme_has_a_release_section_with_the_two_exact_phrases() -> None:
     assert "no build provenance" in section
     assert "checked and published by our workflow" in section
     assert '"built by CI" is not used' in section
-    for word in ("--release", "release-record.json", "prebuilt_url", "prebuilt_sha256", "mac-runtime-release", "reproduced"):
+    for word in ("--release", "release-record.json", "prebuilt_tag", "prebuilt_sha256", "mac-runtime-release", "reproduced"):
         assert word in section, word
     for forbidden in ("signed", "attest", "SLSA", "always", "never", "reproducible"):
         assert forbidden not in section, forbidden
@@ -622,10 +622,13 @@ def test_the_texts_never_say_the_loading_switch_turns_on_audio_or_video() -> Non
                 assert "selects how a model is loaded" in texts[name]
 
 
-# -- the workflow ------------------------------------------------------------------------------------
+# -- the workflow ---------------------------------------------------------------------------------------
 
-PREBUILT = "${{ inputs.prebuilt_url != '' }}"
-BUILDING = "${{ inputs.prebuilt_url == '' }}"
+PREBUILT = "${{ inputs.prebuilt_tag != '' }}"
+BUILDING = "${{ inputs.prebuilt_tag == '' }}"
+TAG_PATTERN = "^mac-runtime-v[0-9][0-9A-Za-z.-]*$"
+SHA_PATTERN = "^[0-9a-f]{64}$"
+ASSETS = ["mac-runtime.oci.tar", "digests.json", "release-record.json", "native-swaps.json"]
 
 
 @pytest.fixture(scope="module")
@@ -641,7 +644,8 @@ def _steps(workflow: dict, job: str = "build") -> dict:
 
 def test_the_prebuilt_inputs_are_optional_strings_and_the_run_scripts_never_read_an_input_inline(workflow) -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]  # YAML reads the key "on" as True
-    for name in ("prebuilt_url", "prebuilt_sha256"):
+    assert "prebuilt_url" not in inputs
+    for name in ("prebuilt_tag", "prebuilt_sha256"):
         assert inputs[name]["type"] == "string" and inputs[name]["required"] is False and inputs[name]["default"] == ""
     for job in workflow["jobs"].values():
         for step in job["steps"]:
@@ -651,10 +655,10 @@ def test_the_prebuilt_inputs_are_optional_strings_and_the_run_scripts_never_read
 def test_the_prebuilt_path_has_no_build_or_smoke_step_and_every_build_step_is_off_when_a_prebuilt_image_is_given(workflow) -> None:
     steps = workflow["jobs"]["build"]["steps"]
     prebuilt = [s for s in steps if s.get("if") == PREBUILT]
-    assert [s["name"] for s in prebuilt] == ["Download the prebuilt image", "Check and unpack the prebuilt image"]
+    assert [s["name"] for s in prebuilt] == ["Get the prebuilt image from the fetch job", "Check and unpack the prebuilt image"]
     for step in prebuilt:
         text = json.dumps(step)
-        for word in ("build_mac_runtime", "smoke", "setup-uv", "uv ", "engine_check"):
+        for word in ("build_mac_runtime", "smoke", "setup-uv", "uv ", "engine_check", "curl"):
             assert word not in text, (step["name"], word)
     building = [s for s in steps if s.get("if") == BUILDING]
     assert {s.get("name") or s["uses"].split("@")[0] for s in building} == {
@@ -666,12 +670,16 @@ def test_the_prebuilt_path_has_no_build_or_smoke_step_and_every_build_step_is_of
 
 def test_the_checks_come_before_the_unpack_and_both_before_the_first_scan_step(workflow) -> None:
     names = [s.get("name") or s.get("uses", "") for s in workflow["jobs"]["build"]["steps"]]
-    download = names.index("Download the prebuilt image")
+    get = names.index("Get the prebuilt image from the fetch job")
     check = names.index("Check and unpack the prebuilt image")
     first_scan = names.index("SBOM of the runtime tree")
-    assert download < check < first_scan < names.index("Scan and gate the release")
+    assert get < check < first_scan < names.index("Scan and gate the release")
+    download = _steps(workflow)["Get the prebuilt image from the fetch job"]
+    assert download["uses"].startswith("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093")
+    assert download["with"] == {"name": "mac-runtime-prebuilt", "path": "${{ runner.temp }}/build"}
     script = _steps(workflow)["Check and unpack the prebuilt image"]["run"]
     assert script.index("check-prebuilt") < script.index("unpack")
+    assert script.index(SHA_PATTERN) < script.index("check-prebuilt")
     flat = " ".join(script.replace("\\\n", " ").split())
     assert ('check-prebuilt --tar "$build/mac-runtime.oci.tar" --sha256 "$TYPED_SHA256" --record "$build/release-record.json" '
             '--digests "$build/digests.json" --image "$IMAGE:$TAG" --native-swaps "$build/native-swaps.json"') in flat
@@ -681,35 +689,91 @@ def test_the_checks_come_before_the_unpack_and_both_before_the_first_scan_step(w
     assert env["TYPED_SHA256"] == "${{ inputs.prebuilt_sha256 }}"
 
 
-def test_the_download_takes_an_https_address_and_fetches_the_three_files_beside_each_other(workflow) -> None:
-    step = _steps(workflow)["Download the prebuilt image"]
-    assert step["env"] == {"URL": "${{ inputs.prebuilt_url }}"}
-    script = step["run"]
-    assert "https://*)" in script and "exit 1" in script
-    for name in ("mac-runtime.oci.tar", "digests.json", "release-record.json", "native-swaps.json"):
-        assert name in script
-    assert script.count("curl -fsSL --proto '=https'") == 4
-    assert "Authorization" not in script and "GITHUB_TOKEN" not in script
+def test_every_curl_in_the_workflow_limits_the_protocol_of_the_first_request_and_of_redirects() -> None:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    calls = [line for line in text.splitlines() if "curl " in line and not line.lstrip().startswith("#")]
+    assert calls
+    for line in calls:
+        assert "--proto '=https' --proto-redir '=https'" in line, line
 
 
-def test_only_the_push_job_has_packages_write_and_the_environment_and_no_job_before_it_has_a_secret(workflow) -> None:
+def test_the_fetch_job_is_the_only_one_that_reads_the_draft_release_and_holds_no_more_than_that(workflow) -> None:
+    job = workflow["jobs"]["fetch"]
+    assert job["if"] == PREBUILT
+    assert job["permissions"] == {"contents": "write"}
+    assert job["environment"] == "mac-runtime-release"
+    assert job["runs-on"] == "ubuntu-latest"
+    uses = [step["uses"] for step in job["steps"] if "uses" in step]
+    assert uses == ["actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"]  # no checkout, no other action
+    text = json.dumps(job["steps"])
+    for word in ("checkout", "curl", "unpack", "tar -x", "python", "bash "):
+        assert word not in text, word
+    names = [step["name"] for step in job["steps"] if "name" in step]
+    assert names == ["Check the inputs", "Check the draft release holds the four files and no other", "Download the four files",
+                     "Check the typed SHA-256 of the tar"]
+    assert "gh release download" not in json.dumps(job["steps"][0])  # the inputs are checked before any download
+    for step in job["steps"]:
+        assert "${{" not in step.get("run", ""), step.get("name")
+    inputs = job["steps"][0]
+    assert inputs["env"] == {"PREBUILT_TAG": "${{ inputs.prebuilt_tag }}", "PREBUILT_SHA256": "${{ inputs.prebuilt_sha256 }}"}
+    assert TAG_PATTERN in inputs["run"] and SHA_PATTERN in inputs["run"] and "*..*" in inputs["run"]
+    download = job["steps"][2]["run"]
+    assert 'gh release download "$PREBUILT_TAG" --repo "$GITHUB_REPOSITORY"' in download
+    for name in ASSETS:
+        assert f"--pattern {name}" in " ".join(download.split())
+    assert download.count("--pattern") == 4 and "*" not in download
+    view = job["steps"][1]["run"]
+    assert 'gh release view "$PREBUILT_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets' in " ".join(view.replace("\\\n", " ").split())
+    assert "[true,[\"digests.json\",\"mac-runtime.oci.tar\",\"native-swaps.json\",\"release-record.json\"]]" in view
+    upload = job["steps"][-1]
+    assert upload["with"]["name"] == "mac-runtime-prebuilt" and upload["with"]["if-no-files-found"] == "error"
+    assert [line.strip().rsplit("/", 1)[1] for line in upload["with"]["path"].splitlines()] == ASSETS
+    top = WORKFLOW.read_text(encoding="utf-8")
+    assert "draft releases" in top and "push access" in top and "ASVS" in top
+
+
+def test_build_runs_after_a_successful_fetch_or_when_fetch_was_skipped_for_want_of_a_tag_and_never_after_a_failed_or_cancelled_fetch(workflow) -> None:
+    job = workflow["jobs"]["build"]
+    assert job["needs"] == "fetch"
+    condition = job["if"]
+    assert condition == ("${{ !cancelled() && (needs.fetch.result == 'success' || "
+                         "(needs.fetch.result == 'skipped' && inputs.prebuilt_tag == '')) }}")
+    # Evaluate it for every result of fetch and both kinds of input.
+    def runs(result: str, tag: str, cancelled: bool = False) -> bool:
+        return (not cancelled) and (result == "success" or (result == "skipped" and tag == ""))
+    assert runs("skipped", "") is True          # no tag: the build path as before
+    assert runs("success", "mac-runtime-v1") is True
+    assert runs("failure", "mac-runtime-v1") is False
+    assert runs("cancelled", "mac-runtime-v1") is False
+    assert runs("skipped", "mac-runtime-v1") is False  # a tag was given but fetch did not run
+    assert runs("success", "mac-runtime-v1", cancelled=True) is False
+
+
+def test_only_fetch_and_push_have_the_environment_or_any_write_permission_and_only_push_can_write_packages(workflow) -> None:
     jobs = workflow["jobs"]
     assert [name for name, job in jobs.items() if "packages" in job.get("permissions", {})] == ["push"]
     assert jobs["push"]["permissions"] == {"contents": "read", "packages": "write"}
-    assert [name for name, job in jobs.items() if "environment" in job] == ["push"]
-    assert jobs["push"]["environment"] == "mac-runtime-release"
+    assert sorted(name for name, job in jobs.items() if "environment" in job) == ["fetch", "push"]
+    assert all(jobs[name]["environment"] == "mac-runtime-release" for name in ("fetch", "push"))
+    writers = [name for name, job in jobs.items() if "write" in job.get("permissions", {}).values()]
+    assert sorted(writers) == ["fetch", "push"]
     assert workflow["permissions"] == {"contents": "read"}
     assert jobs["build"]["permissions"] == {"contents": "read"}
-    assert "secrets." not in json.dumps(jobs["build"])
+    assert "secrets." not in json.dumps(jobs["build"]) and "secrets." not in json.dumps(jobs["fetch"])
     assert jobs["push"]["needs"] == "build" and jobs["push"]["if"] == "${{ inputs.push }}"
 
 
-def test_the_push_job_checks_the_typed_sha256_again_before_it_pushes(workflow) -> None:
+def test_the_push_job_runs_on_a_hosted_runner_on_the_prebuilt_path_and_checks_the_typed_sha256_again(workflow) -> None:
+    runs_on = workflow["jobs"]["push"]["runs-on"]
+    assert runs_on == "${{ inputs.prebuilt_tag != '' && 'macos-latest' || vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}"
+    assert runs_on.index("prebuilt_tag") < runs_on.index("vars.MAC_RUNTIME_RUNNER")
     names = [s.get("name") or s.get("uses", "") for s in workflow["jobs"]["push"]["steps"]]
     assert names.index("Check the downloaded image is the typed one") < names.index("Push to GHCR")
     step = _steps(workflow, "push")["Check the downloaded image is the typed one"]
     assert step["if"] == PREBUILT
-    assert step["run"] == 'echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -'
+    assert SHA_PATTERN in step["run"]
+    assert step["run"].index(SHA_PATTERN) < step["run"].index("shasum")
+    assert 'echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -' in step["run"]
 
 
 def test_the_workflow_says_built_on_a_workstation_and_no_build_provenance_and_nothing_stronger(workflow) -> None:
@@ -719,3 +783,129 @@ def test_the_workflow_says_built_on_a_workstation_and_no_build_provenance_and_no
     assert "built on a workstation, not on CI" in text.replace("\n# ", " ") and "no build provenance" in text.replace("\n# ", " ")
     for claim in ("built by CI", "signed", "attest", "SLSA"):
         assert claim.lower() not in text.lower().replace("no artifact signature or provenance attestation", ""), claim
+
+
+# -- the shell checks of the fetch job, run for real with a stand-in for gh ---------------------------------
+
+def _fetch_script(index: int) -> str:
+    import yaml
+
+    return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["fetch"]["steps"][index]["run"]
+
+
+def _bash(script: str, env: dict, tmp_path: Path, gh: str | None = None):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    if gh is not None:
+        (bin_dir / "gh").write_text("#!/bin/bash\n" + gh)
+        (bin_dir / "gh").chmod(0o755)
+    base = {"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_REPOSITORY": "example/example", "RUNNER_TEMP": str(tmp_path)}
+    return subprocess.run(["bash", "-c", script], env={**base, **env}, capture_output=True, text=True)
+
+
+GOOD_SHA = "ab" * 32
+
+
+@pytest.mark.parametrize("tag", ["mac-runtime-v1", "mac-runtime-v0.35.0-1", "mac-runtime-v1a.B-c"])
+def test_the_input_check_accepts_a_tag_and_a_sha256_of_the_right_shape(tmp_path, tag) -> None:
+    assert _bash(_fetch_script(0), {"PREBUILT_TAG": tag, "PREBUILT_SHA256": GOOD_SHA}, tmp_path).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["", "mac-runtime-v1 2", "mac-runtime-v1;ls", "mac-runtime-v1..2", "v1.0", "vmac-runtime-v1", "mac-runtime-1", "mac-runtime-v",
+     "mac-runtime-vx", "xmac-runtime-v1", "mac-runtime-v1\nx", "mac-runtime-v1$(id)", "../mac-runtime-v1", "mac-runtime-v1/x"],
+)
+def test_the_input_check_refuses_a_tag_of_another_shape(tmp_path, tag) -> None:
+    result = _bash(_fetch_script(0), {"PREBUILT_TAG": tag, "PREBUILT_SHA256": GOOD_SHA}, tmp_path)
+    assert result.returncode == 1 and "prebuilt_tag must look like" in result.stdout
+
+
+@pytest.mark.parametrize("sha", ["", GOOD_SHA.upper(), "ab" * 31, "ab" * 33, "g" * 64, GOOD_SHA + "\n", " " + GOOD_SHA, "AB" + GOOD_SHA[2:]])
+def test_the_input_check_refuses_a_sha256_in_capitals_or_of_the_wrong_length(tmp_path, sha) -> None:
+    result = _bash(_fetch_script(0), {"PREBUILT_TAG": "mac-runtime-v1", "PREBUILT_SHA256": sha}, tmp_path)
+    assert result.returncode == 1 and "prebuilt_sha256 must be 64 lowercase hex characters" in result.stdout
+
+
+def _gh_view(shape: str) -> str:
+    return f'[ "$1 $2" = "release view" ] && echo \'{shape}\' && exit 0\nexit 9\n'
+
+
+FOUR = '["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json"]'
+
+
+def _view(tmp_path, shape: str):
+    return _bash(_fetch_script(1), {"GH_TOKEN": "t", "PREBUILT_TAG": "mac-runtime-v1"}, tmp_path, _gh_view(shape))
+
+
+def test_a_draft_release_with_exactly_the_four_assets_passes_the_shape_check(tmp_path) -> None:
+    assert _view(tmp_path, f"[true,{FOUR}]").returncode == 0
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        f"[false,{FOUR}]",
+        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json","extra.txt"]]',
+        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json"]]',
+        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.json","release-record.json"]]',
+        '[true,["digests.json","mac-runtime.oci.tar","native-swaps.json","release-record.jsonx"]]',
+        "[true,[]]",
+        "",
+    ],
+)
+def test_a_published_release_an_extra_or_missing_or_renamed_asset_fails_the_shape_check(tmp_path, shape) -> None:
+    result = _view(tmp_path, shape)
+    assert result.returncode == 1 and "must be a draft with exactly the assets" in result.stdout
+
+
+def test_the_download_asks_for_the_four_names_one_by_one_and_for_this_repository_only(tmp_path) -> None:
+    log = tmp_path / "gh.log"
+    gh = f'echo "$@" >> {log}\n'
+    result = _bash(_fetch_script(2), {"GH_TOKEN": "t", "PREBUILT_TAG": "mac-runtime-v1"}, tmp_path, gh)
+    assert result.returncode == 0
+    assert log.read_text().split() == [
+        "release", "download", "mac-runtime-v1", "--repo", "example/example", "--dir", f"{tmp_path}/prebuilt",
+        "--pattern", "mac-runtime.oci.tar", "--pattern", "digests.json", "--pattern", "release-record.json", "--pattern", "native-swaps.json",
+    ]
+
+
+def test_the_typed_sha256_is_checked_against_the_downloaded_tar_at_once(tmp_path) -> None:
+    (tmp_path / "prebuilt").mkdir()
+    (tmp_path / "prebuilt" / "mac-runtime.oci.tar").write_bytes(b"abc")
+    script = _fetch_script(3)
+    ok = _bash(script.replace("sha256sum", "shasum -a 256"), {"PREBUILT_SHA256": SHA_ABC}, tmp_path)
+    assert ok.returncode == 0, ok.stderr
+    bad = _bash(script.replace("sha256sum", "shasum -a 256"), {"PREBUILT_SHA256": "0" * 64}, tmp_path)
+    assert bad.returncode != 0
+
+
+# -- the staging draft stays a draft, and the push target is fixed -------------------------------------------
+
+def test_the_workflow_only_views_and_downloads_a_release_and_never_creates_edits_publishes_uploads_to_or_deletes_one(workflow) -> None:
+    import re
+
+    commands = "\n".join(step.get("run", "") for job in workflow["jobs"].values() for step in job["steps"])
+    uses = [step["uses"] for job in workflow["jobs"].values() for step in job["steps"] if "uses" in step]
+    assert not [u for u in uses if "action-gh-release" in u or "release" in u.split("@")[0]]
+    releases = re.findall(r"gh\s+release\s+(\S+)", commands)
+    assert sorted(releases) == ["download", "view"]
+    for word in ("gh api", "repos/", "gh release create", "gh release edit", "gh release upload", "gh release delete"):
+        assert word not in commands, word
+    assert "action-gh-release" not in WORKFLOW.read_text(encoding="utf-8")
+
+
+def test_the_push_target_is_the_fixed_image_and_only_the_tag_comes_from_an_input(workflow) -> None:
+    assert workflow["env"]["IMAGE"] == "ghcr.io/fadenstack/mac-runtime-arm64"
+    push = _steps(workflow, "push")["Push to GHCR"]
+    assert push["env"]["TAG"] == "${{ inputs.tag }}"
+    assert 'go run "$CRANE" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"' in push["run"]
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert text.count("ghcr.io/") == text.count("ghcr.io/fadenstack/mac-runtime-arm64")
+    assert "vars.IMAGE" not in text and "inputs.image" not in text and "inputs.repo" not in text
+
+
+def test_the_readme_says_the_draft_is_only_a_staging_place() -> None:
+    section = " ".join((MAC / "README.md").read_text().split("## A release built on a workstation")[1].split())
+    assert "only a staging place for the four files" in section
+    assert "is not published" in section and "deletes it after the push" in section

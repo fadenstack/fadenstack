@@ -267,18 +267,26 @@ It then builds as usual and also writes, in the output folder:
   `digests` (the content of `digests.json`), `file_list_sha256`, `runtime_manifest_sha256` and `reproduced`
   (`not done`; a second build at the same commit may later set `same` or `different`).
 
-**Check and push** (`mac-runtime-release.yml`, inputs `prebuilt_url` and `prebuilt_sha256`). Upload `mac-runtime.oci.tar`,
-`digests.json`, `release-record.json` and `native-swaps.json` to one folder at an https address, then start the workflow with the tar's
-URL and the SHA-256 you type. The job on a GitHub-hosted runner downloads the four files, then stops before any
-scan unless
+**Check and push** (`mac-runtime-release.yml`, inputs `prebuilt_tag` and `prebuilt_sha256`). With the owner's own go, upload
+`mac-runtime.oci.tar`, `digests.json`, `release-record.json` and `native-swaps.json` to a **draft** release of this
+repository whose tag looks like `mac-runtime-v<digit>...`, then start the workflow with that tag and the tar's SHA-256
+(64 lowercase hex characters). Draft releases and their assets are visible only to a token with push access, so a
+separate `fetch` job (the protected environment `mac-runtime-release`, `contents: write`, no checkout, nothing
+executed or unpacked) first checks both inputs, checks that the release is a draft holding exactly those four files,
+downloads them by name and checks the typed SHA-256 of the tar. The `build` job on a GitHub-hosted runner gets them as
+an artifact and stops before any scan unless
 - the tar's SHA-256 equals the typed value and the record's value, and `native-swaps.json` (the record of what the build
   removed: orjson and torchcodec) is the file whose SHA-256 the release record names;
+- the record is that of a release build: `clean` is true, the engine input check ran and passed, and `build_host` passes
+  the release checks;
 - `digests.json` is the content the record holds, and the manifest digest recomputed from the unpacked OCI layout equals it;
 - the unpacked files hash to the record's file list and `RUNTIME-MANIFEST.json` is the file the record names.
 
+The draft release is only a staging place for the four files; it is not published, and the owner deletes it after the push.
+
 Nothing from the image is run. The job then runs the SBOM, the SBOM check (every lock pin must be in the SBOM except the packages `native-swaps.json` removed. Only libraries on the fixed removal list of `native_swaps.py` count, their name and version must equal the lock pin, and their dist-info and top-level folder must be absent from the unpacked tree), the OSV scan, `native-scan`, `native-cover`,
-`sbom-native`, `vex-stamp` and the gate, with no build and no smoke test. The push is its own job with the environment
-`mac-runtime-release` (the owner sets the required reviewer in the repository settings); only that job has
+`sbom-native`, `vex-stamp` and the gate, with no build and no smoke test. The push is its own job with the same environment
+(the owner sets the required reviewer in the repository settings); only that job has
 `packages: write`, and nothing needed for the push is on the Mac.
 
 **Engine input check in a release build.** `--release` also needs `--inputs-model <folder>`, a local model snapshot
