@@ -5,13 +5,13 @@
 #   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load]
 #
 #   --out     work and output directory (default: ./build)
-#   --deps    a directory of the mirrored wheels to use before downloading
+#   --deps    a directory of the mirrored wheels and archives to use before downloading
 #             (e.g. collect_deps.py output); each is still checked by sha256
 #   --tag     image tag (default: vllm0.35.0-metal0.35.0-1)
 #   --repo    image repository (default: ghcr.io/fadenstack/mac-runtime-arm64)
 #   --load    also `docker load` the OCI tar into the local Docker (never pushes)
 #
-# Sources: PyPI by exact version, and the wheels in deps.json only from the
+# Sources: PyPI by exact version, and the wheels and archives in deps.json only from the
 # mac-runtime-deps-<n> prerelease on fadenstack/fadenstack, verified by sha256
 # (fetch_deps.py). No nightly index, git remote or other release is read.
 #
@@ -24,7 +24,7 @@
 # Never pushes. The release workflow pushes the OCI tar it produces.
 #
 # Layout of the image layer (what the agent extracts):
-#   runtime/python/            uv-managed CPython 3.12.12 (python-build-standalone)
+#   runtime/python/            sha256-pinned CPython 3.12.16 (python-build-standalone)
 #   runtime/venv/              relocatable venv, installed from requirements-lock.txt
 #   runtime/RUNTIME-MANIFEST.json
 set -euo pipefail
@@ -35,7 +35,7 @@ DEPS=""
 TAG="vllm0.35.0-metal0.35.0-1"
 REPO="ghcr.io/fadenstack/mac-runtime-arm64"
 LOAD=0
-PYTHON_VERSION="3.12.12"
+PYTHON_VERSION="3.12.16"
 # The oldest macOS the runtime supports (RUNTIME-MANIFEST min_os_version). Wheels are
 # chosen for it, not for the build host: on a newer host uv would otherwise pick wheels
 # (mlx, mlx-metal) that do not load on this macOS. 27.0: the macOS the runtime is tested on.
@@ -64,23 +64,21 @@ RT="$STAGE/runtime"
 rm -rf "$STAGE"
 rm -f "$OUT/vllm-metal-patch.json"   # a record only ever comes from this build's patch step
 mkdir -p "$RT"
+# The unpacker resolves the interpreter before the stage guard.
+RT="$(cd "$RT" && pwd -P)"
 
 # Keep the build off the user's caches and home: what goes into the image is
 # only what the lock names.
-export UV_PYTHON_INSTALL_DIR="$RT/python"
-export UV_PYTHON_BIN_DIR="$OUT/python-shims"   # not ~/.local/bin
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$OUT/uv-cache}"   # locally: the cache Gate 0d resolved from
 export UV_NO_CONFIG=1
-export UV_PYTHON_PREFERENCE=only-managed
+
+echo "== mirrored wheels and archives (sha256-pinned)"
+WHEELS="$OUT/wheels"
+python3 -I "$HERE/fetch_deps.py" "$WHEELS" ${DEPS:+--from "$DEPS"}
 
 echo "== python $PYTHON_VERSION"
-uv python install "$PYTHON_VERSION"
-PY="$(uv python find "$PYTHON_VERSION")"
+PY="$(python3 -I "$HERE/native_swaps.py" unpack-python "$WHEELS" "$RT/python/cpython-$PYTHON_VERSION-macos-aarch64-none")"
 case "$PY" in "$RT/python/"*) ;; *) echo "python resolved outside the stage: $PY" >&2; exit 1 ;; esac
-
-echo "== mirrored wheels (sha256-pinned)"
-WHEELS="$OUT/wheels"
-"$PY" -I "$HERE/fetch_deps.py" "$WHEELS" ${DEPS:+--from "$DEPS"}
 # Drift check before the long install: the pinned vllm-metal needs its patch set.
 "$PY" -I -B "$HERE/vllm_metal_patch.py" check
 

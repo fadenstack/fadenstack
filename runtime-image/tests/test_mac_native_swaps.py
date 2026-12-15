@@ -82,3 +82,31 @@ def test_fetch_checks_local_and_mirrored_archives(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match=r"openssl\.tar\.gz: sha256 .* refusing it"):
         fetcher.fetch(dest, source=source, pins=pins)
     assert not (dest / "openssl.tar.gz").exists()
+
+
+def test_unpack_uses_the_checked_python_archive(tmp_path):
+    import tarfile
+
+    swaps = load_module("native_swaps")
+    interpreter = tmp_path / "source" / "bin" / "python3.12"
+    interpreter.parent.mkdir(parents=True)
+    interpreter.write_bytes(b"interpreter fixture")
+    interpreter.chmod(0o755)
+    archive = tmp_path / "python.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(interpreter.parent.parent, arcname="python")
+    pin = {"file": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+    dest = tmp_path / "runtime" / "python" / "cpython-3.12.16-macos-aarch64-none"
+    with pytest.raises(SystemExit, match=r"python\.tar\.gz: sha256"):
+        swaps.unpack_python(tmp_path, {**pin, "sha256": "0" * 64}, dest)
+    assert not dest.exists()
+    assert swaps.unpack_python(tmp_path, pin, dest) == dest / "bin" / "python3.12"
+    assert (dest / "bin" / "python3.12").read_bytes() == b"interpreter fixture"
+    assert (dest / "bin" / "python3.12").stat().st_mode & 0o100
+
+    script = (MAC / "build_mac_runtime.sh").read_text()
+    assert 'PYTHON_VERSION="3.12.16"' in script
+    assert "uv python install" not in script
+    assert 'cpython-$PYTHON_VERSION-macos-aarch64-none' in script
+    assert 'native_swaps.py" unpack-python' in script
+    assert 'case "$PY" in "$RT/python/"*)' in script
