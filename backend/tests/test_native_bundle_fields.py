@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference import bundles
+from tests.golden.conftest import assert_golden
 from tests.test_native_bundles import MAC
 
 RUNTIME_IMAGE = Path(__file__).resolve().parents[2] / "runtime-image"
@@ -274,3 +275,14 @@ def test_minted_mac_entry_loads_with_the_build_evidence(
         assert bundle.native.patches.records[PATCH_NAME].model_dump(mode="json") == PATCH_RECORD
     else:
         assert entry["native"]["patches"] == {"mlx_lm_fd_cap_raise_only": True}
+
+
+def test_ray_catalogue_matches_its_recorded_bundles_without_runtime_capabilities() -> None:
+    ray_bundles = bundles.RuntimeBundleRegistry().bundles_for_driver("ray")
+    assert ray_bundles
+    assert_golden("ray", "catalogue", "ray_bundles", {
+        bundle.bundle_id: bundle.model_dump(mode="json", exclude={"runtime_capabilities"})
+        for bundle in ray_bundles
+    })
+    for bundle in ray_bundles:
+        assert bundle.runtime_capabilities.model_dump(mode="json") == {"text_watermark": None}
