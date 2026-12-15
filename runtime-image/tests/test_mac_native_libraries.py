@@ -126,3 +126,38 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
     capsys.readouterr()
     assert supply_chain.main(["gate", str(output), "--vex", str(vex)]) == (0 if severity == "Medium" else 1)
     assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered"]
+
+
+def test_native_cover_checks_only_native_candidates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    site = "venv/lib/python3.12/site-packages"
+
+    def write(relative_path: str, magic: bytes, mode: int = 0o644) -> None:
+        path = runtime / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(magic)
+        path.chmod(mode)
+
+    write(LIBRARY["files"][0], b"\xcf\xfa\xed\xfe")
+    write(f"{site}/cv2/extension.so", b"\xcf\xfa\xed\xfe", 0o755)
+    write(f"{site}/cv2/.dylibs/metadata", b"text")
+    write("venv/bin/python", b"\xcf\xfa\xed\xfe", 0o755)
+    write("python/cpython-3.12.16-macos-aarch64-none/python/bin/python3.12", b"\xcf\xfa\xed\xfe", 0o755)
+    args = ["native-cover", str(inventory), str(runtime)]
+
+    assert supply_chain.main(args) == 0
+    assert capsys.readouterr().err == ""
+
+    write(f"{site}/other/.dylibs/private.so", b"\xca\xfe\xba\xbe")
+    write(f"{site}/other/libextra.dylib", b"\xfe\xed\xfa\xcf")
+    write(f"{site}/tool/bin/tool", b"\xcf\xfa\xed\xfe", 0o755)
+
+    assert supply_chain.main(args) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Unlisted Mach-O: {site}/other/.dylibs/private.so",
+        f"Unlisted Mach-O: {site}/other/libextra.dylib",
+        f"Unlisted Mach-O: {site}/tool/bin/tool",
+    ]

@@ -4,6 +4,7 @@
 import argparse
 import json
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -305,6 +306,46 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
     return 0
 
 
+MACH_O_MAGIC = {
+    bytes.fromhex(magic) for magic in (
+        "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
+    )
+}
+
+
+def _native_candidate(path: Path, relative: Path) -> bool:
+    if ".dylibs" in relative.parts[:-1] or relative.match("lib*.dylib"):
+        return True
+    in_python_bin = relative.parts[:2] == ("venv", "bin") or (
+        len(relative.parts) > 4 and relative.parts[0] == "python"
+        and relative.parts[1].startswith("cpython-") and relative.parts[2:4] == ("python", "bin")
+    )
+    return not in_python_bin and relative.suffix != ".so" and bool(path.stat().st_mode & 0o111)
+
+
+def _native_cover(inventory: Path, runtime: Path) -> int:
+    if not runtime.is_dir():
+        print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
+        return 1
+    listed = {
+        path
+        for library in _read_json(inventory)["libraries"]
+        for pattern in library["files"]
+        for path in runtime.glob(pattern)
+    }
+    missing = []
+    for path in runtime.rglob("*"):
+        relative = path.relative_to(runtime)
+        if path in listed or not stat.S_ISREG(path.lstat().st_mode) or not _native_candidate(path, relative):
+            continue
+        with path.open("rb") as handle:
+            if handle.read(4) in MACH_O_MAGIC:
+                missing.append(relative.as_posix())
+    for name in sorted(missing):
+        print(f"Unlisted Mach-O: {name}", file=sys.stderr)
+    return int(bool(missing))
+
+
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -325,6 +366,9 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     native_scan = commands.add_parser("native-scan", help="query OSV for the native libraries and their markers")
     native_scan.add_argument("inventory", type=Path)
     native_scan.add_argument("output", type=Path)
+    native_cover = commands.add_parser("native-cover", help="check the runtime against the native library inventory")
+    native_cover.add_argument("inventory", type=Path)
+    native_cover.add_argument("runtime_dir", type=Path)
     args = parser.parse_args(argv)
     if args.command == "check-sbom":
         return _check_sbom(args.sbom, args.lock)
@@ -334,6 +378,8 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
         return _osv_scan(args.osv_scanner, args.sbom, args.output)
     if args.command == "native-scan":
         return _native_scan(args.inventory, args.output, opener)
+    if args.command == "native-cover":
+        return _native_cover(args.inventory, args.runtime_dir)
     return _gate(args.reports, args.vex)
 
 
