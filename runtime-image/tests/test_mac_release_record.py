@@ -299,7 +299,7 @@ def test_the_release_record_holds_every_field_from_the_builds_own_output(built) 
     record = built["record"]
     assert sorted(record) == [
         "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "native_swaps_sha256", "pin_files",
-        "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256",
+        "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
     ]
     assert record["commit"] == COMMIT and record["clean"] is True
     assert record["build_script_sha256"] == "1" * 64
@@ -922,3 +922,47 @@ def test_the_readme_says_the_draft_is_only_a_staging_place() -> None:
     section = " ".join((MAC / "README.md").read_text().split("## A release built on a workstation")[1].split())
     assert "only a staging place for the four files" in section
     assert "is not published" in section and "deletes it after the push" in section
+
+
+def _unscanned(inventory: dict, tmp_path: Path, built) -> list[dict]:
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps(inventory), encoding="utf-8")
+    assert records.main(["record", str(built["out"]), "--inventory", str(path)]) == 0
+    return json.loads((built["out"] / "release-record.json").read_text())["unscanned_native"]
+
+
+def test_the_record_lists_every_native_copy_without_osv_data_sorted(built, tmp_path: Path) -> None:
+    inventory = {"libraries": [
+        {"name": "zstd", "version": "not determined", "files": [], "static_in": ["venv/z.so"], "osv": {"none": "no version"}},
+        {"name": "OpenSSL", "version": "4.1.1", "files": ["venv/ssl.dylib"], "osv": {"ecosystem": "GIT", "repo": "https://x"}},
+        {"name": "BoringSSL", "version": "0.1", "static_in": ["venv/g.so"], "osv": {"none": "OSV has no records"}},
+        {"name": "BoringSSL", "version": "0.1", "files": ["venv/a.so", "venv/b.so"], "osv": {"none": "other copy"}},
+        {"name": "lame", "version": "1", "files": ["venv/f.so"], "static_in": ["venv/s.so"], "osv": {"none": "both lists"}},
+    ]}
+
+    assert _unscanned(inventory, tmp_path, built) == [
+        {"name": "BoringSSL", "version": "0.1", "file": "venv/a.so", "reason": "other copy"},
+        {"name": "BoringSSL", "version": "0.1", "file": "venv/g.so", "reason": "OSV has no records"},
+        {"name": "lame", "version": "1", "file": "venv/f.so", "reason": "both lists"},
+        {"name": "zstd", "version": "not determined", "file": "venv/z.so", "reason": "no version"},
+    ]
+
+
+def test_the_record_of_the_reviewed_inventory_names_boringssl_and_zstd_as_unscanned(built) -> None:
+    inventory = json.loads((MAC / "native-libraries.json").read_text())["libraries"]
+
+    unscanned = built["record"]["unscanned_native"]
+
+    assert {(i["name"], i["version"]) for i in unscanned} >= {("BoringSSL", "0.20260929.0"), ("zstd", "not determined")}
+    assert len(unscanned) == len([i for i in inventory if "none" in i["osv"]])
+    assert all(item["reason"].strip() and item["file"] for item in unscanned)
+
+
+def test_the_record_refuses_an_unscanned_entry_without_a_location(built, tmp_path: Path) -> None:
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps({"libraries": [{"name": "a", "version": "1", "osv": {"none": "x"}}]}), encoding="utf-8")
+
+    (built["out"] / "release-record.json").unlink()
+
+    assert records.main(["record", str(built["out"]), "--inventory", str(path)]) != 0
+    assert not (built["out"] / "release-record.json").exists()

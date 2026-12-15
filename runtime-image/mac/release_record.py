@@ -11,9 +11,11 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
   release_record.py file-list  RUNTIME_DIR LIST_FILE
       every file of the runtime tree with its SHA-256, sorted, one line each (RUNTIME-MANIFEST.json
       is left out: it carries the list's SHA-256). Prints the list's SHA-256.
-  release_record.py record     OUT_DIR
+  release_record.py record     OUT_DIR [--inventory FILE]
       writes <out>/release-record.json from the build's own output, including the result of
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
+      The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
+      next to this tool).
   release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF --native-swaps FILE
       the tar's SHA-256 equals the typed one and the record's, native-swaps.json is the file the record names, the record holds the digests.json content,
       and the manifest digest recomputed from the OCI layout equals digests.json.
@@ -37,6 +39,7 @@ from pathlib import Path
 from typing import Callable
 
 #: The files that pin every download of the build (by SHA-256), relative to ``runtime-image/mac``.
+DEFAULT_INVENTORY = Path(__file__).resolve().parent / "native-libraries.json"
 PIN_FILES = ("deps.json", "requirements-lock.txt", "native-libraries.json")
 #: The manifest carries the list's SHA-256, so it cannot be in the list; the record holds its own SHA-256.
 MANIFEST_NAME = "RUNTIME-MANIFEST.json"
@@ -171,8 +174,23 @@ def file_list(runtime: Path) -> str:
 
 # -- the record ---------------------------------------------------------------------------------
 
-def build_record(out: Path) -> dict:
-    """The release record, from the files the build left in *out*."""
+def unscanned_native(inventory: Path) -> list[dict]:
+    """Every native copy the OSV scan cannot cover (its inventory entry carries ``osv.none``), so that the record
+    shows what was not scanned. Sorted by name, version and file."""
+    entries = []
+    for library in json.loads(inventory.read_text(encoding="utf-8"))["libraries"]:
+        osv = library["osv"]
+        if "none" not in osv:
+            continue
+        locations = [*(library.get("files") or []), *(library.get("static_in") or [])]
+        if not locations:
+            raise SystemExit(f"{library['name']} {library['version']}: lists no location; no record")
+        entries.append({"name": library["name"], "version": library["version"], "file": locations[0], "reason": osv["none"]})
+    return sorted(entries, key=lambda item: (item["name"], item["version"], item["file"]))
+
+
+def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
+    """The release record, from the files the build left in *out* and the native inventory."""
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
     digests = json.loads((out / "digests.json").read_text(encoding="utf-8"))
@@ -203,6 +221,7 @@ def build_record(out: Path) -> dict:
         "engine_check": {k: engine[k] for k in ("ran", "ok", "started", "switches", "probes", "log_limits_line")},
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
         "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
+        "unscanned_native": unscanned_native(inventory),
         "reproduced": "not done",
     }
 
@@ -321,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     lst.add_argument("list_file", type=Path)
     rec = sub.add_parser("record")
     rec.add_argument("out", type=Path)
+    rec.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
     chk = sub.add_parser("check-prebuilt")
     chk.add_argument("--tar", type=Path, required=True)
     chk.add_argument("--sha256", required=True)
@@ -342,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             args.list_file.write_text(listing, encoding="utf-8")
             print(hashlib.sha256(listing.encode("utf-8")).hexdigest())
         elif args.command == "record":
-            record = build_record(args.out)
+            record = build_record(args.out, args.inventory)
             (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         elif args.command == "check-prebuilt":
             check_prebuilt(args.tar, args.sha256, json.loads(args.record.read_text(encoding="utf-8")),
