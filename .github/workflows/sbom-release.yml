@@ -14,6 +14,12 @@ on:
       release_tag:
         required: true
         type: string
+      assets:
+        # Only these release assets (space-separated names) and no image: for programs built again
+        # (cli-release.yml, programs_for).
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       kind:
@@ -78,10 +84,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
+          ASSETS: ${{ inputs.assets }}
         run: |
           set -euo pipefail
           mkdir -p downloads
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads
+          if [ -n "$ASSETS" ]; then
+            for name in $ASSETS; do
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads --pattern "$name"
+            done
+          else
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads
+          fi
+          ls downloads
 
       - name: Scan published images and files
         shell: bash
@@ -89,10 +103,11 @@ jobs:
           KIND: ${{ inputs.kind }}
           VERSION: ${{ inputs.version }}
           SYFT: ${{ steps.syft.outputs.cmd }}
+          ASSETS: ${{ inputs.assets }}
         run: |
           set -euo pipefail
           mkdir -p sbom
-          if [ "$KIND" = cli ]; then
+          if [ "$KIND" = cli ] && [ -z "$ASSETS" ]; then
             for svc in base gateway backend frontend pii mcp skills; do
               "$SYFT" "registry:ghcr.io/fadenstack/$svc:$VERSION" \
                 -o "spdx-json=sbom/fadenstack-$svc-$VERSION.spdx.json"
