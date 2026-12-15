@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 7,
-  "last_updated": "2026-12-15T08:33:00Z",
+  "version": 8,
+  "last_updated": "2026-12-15T08:46:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -10589,6 +10589,1007 @@
       ],
       "status": "under_investigation",
       "status_notes": "The flaw is in a lookup that asks for IPv6 addresses only, on a host with the resolver option no-aaaa. Only an MCP server that an administrator adds could make such a lookup, on a host with the resolver option no-aaaa and with a compromised DNS server. The worst known result is a crash of that MCP server. The MCP service itself keeps running. We cannot check the code of such servers."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118773",
+        "aliases": [
+          "GHSA-3g3m-2fjr-6pw4"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/glob@13.0.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "npm does not use the affected option. glob 13.0.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137196",
+        "aliases": [
+          "GHSA-qxr8-q827-836c"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/glob@13.0.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "glob 13.0.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-144291",
+        "aliases": [
+          "GHSA-c6wh-w8c3-cv3g"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/glob@13.0.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "glob 13.0.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-118764",
+        "aliases": [
+          "GHSA-g3hv-75wg-m249"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/minimatch@10.2.5"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "minimatch 10.2.5 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-140006",
+        "aliases": [
+          "GHSA-c859-jr93-m5j4"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/minimatch@10.2.5"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "minimatch 10.2.5 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2023-49092",
+        "aliases": [
+          "GHSA-c38w-74pg-36hr",
+          "RUSTSEC-2023-0071"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "uv uses this library only to sign requests to Google or Azure storage with a private key. Fadenstack does not configure such storage."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2023-49092",
+        "aliases": [
+          "GHSA-c38w-74pg-36hr",
+          "RUSTSEC-2023-0071"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/rsa@0.9.10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "uv uses this library only to sign requests to Google or Azure storage with a private key. Fadenstack does not configure such storage. Only an administrator could set it for an MCP server."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15366",
+        "aliases": [
+          "BIT-libpython-2025-15366",
+          "BIT-python-2025-15366",
+          "BIT-python-min-2025-15366",
+          "PSF-2026-3"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services that we build on this image do not use imaplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15366",
+        "aliases": [
+          "BIT-libpython-2025-15366",
+          "BIT-python-2025-15366",
+          "BIT-python-min-2025-15366",
+          "PSF-2026-3"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use imaplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15366",
+        "aliases": [
+          "BIT-libpython-2025-15366",
+          "BIT-python-2025-15366",
+          "BIT-python-min-2025-15366",
+          "PSF-2026-3"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use imaplib. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115559",
+        "aliases": [
+          "BIT-libpython-2026-115559",
+          "BIT-python-2026-115559",
+          "BIT-python-min-2026-115559"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services that we build on this image do not use imaplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115559",
+        "aliases": [
+          "BIT-libpython-2026-115559",
+          "BIT-python-2026-115559",
+          "BIT-python-min-2026-115559"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use imaplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115559",
+        "aliases": [
+          "BIT-libpython-2026-115559",
+          "BIT-python-2026-115559",
+          "BIT-python-min-2026-115559"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use imaplib. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15367",
+        "aliases": [
+          "BIT-libpython-2025-15367",
+          "BIT-python-2025-15367",
+          "BIT-python-min-2025-15367",
+          "PSF-2026-4"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services that we build on this image do not use poplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15367",
+        "aliases": [
+          "BIT-libpython-2025-15367",
+          "BIT-python-2025-15367",
+          "BIT-python-min-2025-15367",
+          "PSF-2026-4"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use poplib."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-15367",
+        "aliases": [
+          "BIT-libpython-2025-15367",
+          "BIT-python-2025-15367",
+          "BIT-python-min-2025-15367",
+          "PSF-2026-4"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not use poplib. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-107784"
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw exists only on Windows. This image runs on Linux."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-107784"
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw exists only on Windows. This image runs on Linux. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115791",
+        "aliases": [
+          "BIT-libpython-2026-115791",
+          "BIT-python-2026-115791",
+          "BIT-python-min-2026-115791"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services that we build on this image do not start tarfile or zipfile as a command."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115791",
+        "aliases": [
+          "BIT-libpython-2026-115791",
+          "BIT-python-2026-115791",
+          "BIT-python-min-2026-115791"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not start tarfile or zipfile as a command."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-115791",
+        "aliases": [
+          "BIT-libpython-2026-115791",
+          "BIT-python-2026-115791",
+          "BIT-python-min-2026-115791"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the services do not start tarfile or zipfile as a command. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-16052",
+        "aliases": [
+          "BIT-libpython-2026-16052",
+          "BIT-python-2026-16052",
+          "BIT-python-min-2026-16052"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Path and SameSite of the server's cookies are fixed in its code, and it sets no Domain."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-16052",
+        "aliases": [
+          "BIT-libpython-2026-16052",
+          "BIT-python-2026-16052",
+          "BIT-python-min-2026-16052"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Path and SameSite of the server's cookies are fixed in its code, and it sets no Domain. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-116566",
+        "aliases": [
+          "BIT-libpython-2026-116566",
+          "BIT-python-2026-116566",
+          "BIT-python-min-2026-116566",
+          "PSF-2026-48"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "The gateway refuses addresses of pictures, audio and video that hold a control character, before it looks them up. Addresses of providers and MCP servers are entered by administrators or people they allow. They come from a database that stores no null character, or are refused by the HTTP client."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-116566",
+        "aliases": [
+          "BIT-libpython-2026-116566",
+          "BIT-python-2026-116566",
+          "BIT-python-min-2026-116566",
+          "PSF-2026-48"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "The gateway refuses addresses of pictures, audio and video that hold a control character, before it looks them up. Addresses of providers and MCP servers are entered by administrators or people they allow. They come from a database that stores no null character, or are refused by the HTTP client. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-12781",
+        "aliases": [
+          "BIT-libpython-2025-12781",
+          "BIT-python-2025-12781",
+          "BIT-python-min-2025-12781",
+          "PSF-2026-7"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "This image has no service of its own. Those of our services built on it that read sign-in tokens use a library that refuses the characters + and / itself, before it decodes a token."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-12781",
+        "aliases": [
+          "BIT-libpython-2025-12781",
+          "BIT-python-2025-12781",
+          "BIT-python-min-2025-12781",
+          "PSF-2026-7"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "The library that reads sign-in tokens refuses the characters + and / itself, before it decodes a token. The server ends sign-ins by the number inside the token, not by its text."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-12781",
+        "aliases": [
+          "BIT-libpython-2025-12781",
+          "BIT-python-2025-12781",
+          "BIT-python-min-2025-12781",
+          "PSF-2026-7"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "The library that reads sign-in tokens refuses the characters + and / itself, before it decodes a token. The server ends sign-ins by the number inside the token, not by its text. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-12781",
+        "aliases": [
+          "BIT-libpython-2025-12781",
+          "BIT-python-2025-12781",
+          "BIT-python-min-2025-12781",
+          "PSF-2026-7"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "By our check, the service decodes no such text from a request."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Python can misread a malformed answer from an HTTP server. The backend uses this code for Prometheus and the Docker service of its own installation. We are still checking the libraries."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2026-12-15T08:46:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "under_investigation",
+      "status_notes": "Python can misread a malformed answer from an HTTP server. The backend uses this code for Prometheus and the Docker service of its own installation. We are still checking the libraries. An MCP server that an administrator adds runs its own code and is not covered by this statement."
     }
   ]
 }
