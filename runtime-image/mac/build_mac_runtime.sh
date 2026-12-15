@@ -62,7 +62,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
-rm -f "$OUT/vllm-metal-patch.json"   # a record only ever comes from this build's patch step
+rm -f "$OUT/vllm-metal-patch.json" "$OUT/native-swaps.json"   # records come from this build
 mkdir -p "$RT"
 # The unpacker resolves the interpreter before the stage guard.
 RT="$(cd "$RT" && pwd -P)"
@@ -112,6 +112,9 @@ fi
 SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 echo "== remove vllm-rs"
 "$PY" -I -B "$HERE/native_swaps.py" remove-vllm-rs "$SITE"
+
+echo "== replace native libraries"
+"$PY" -I -B "$HERE/native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"
 
 echo "== Mach-O dependencies"
 "$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"

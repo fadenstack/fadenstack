@@ -227,7 +227,7 @@ def build_brotli(source: Path, built: Path, originals: Path) -> None:
     subprocess.run(["install_name_tool", "-id", common_identity[1], str(common)], check=True)
 
 
-def build_openssl(source: Path, originals: Path, version: str) -> None:
+def build_openssl(source: Path, built: Path, originals: Path, version: str) -> None:
     if not re.fullmatch(r"4\.1\.\d+", version):
         raise SystemExit(f"OpenSSL {version}: the swap requires the 4.1 line")
     env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "15.0", "CC": "clang"}
@@ -238,13 +238,17 @@ def build_openssl(source: Path, originals: Path, version: str) -> None:
     ], cwd=source, env=env, check=True)
     subprocess.run(["make", f"-j{os.cpu_count() or 1}", "build_libs"], cwd=source, env=env, check=True)
     crypto = source / OPENSSL_CRYPTO
-    ssl = source / OPENSSL_SSL
     get_version = ctypes.CDLL(str(crypto)).OpenSSL_version
     get_version.restype = ctypes.c_char_p
     reported = get_version(0).decode("ascii")
     if reported.split()[:2] != ["OpenSSL", version]:
         raise SystemExit(f"{crypto.name}: expected OpenSSL {version} in the 4.1 line; got {reported}")
 
+    # Leave the dylib loaded by ctypes untouched while editing the staged copies.
+    shutil.copyfile(crypto, built / OPENSSL_CRYPTO)
+    shutil.copyfile(source / OPENSSL_SSL, built / OPENSSL_SSL)
+    crypto = built / OPENSSL_CRYPTO
+    ssl = built / OPENSSL_SSL
     crypto_id = dylib_linker_identity(originals / OPENSSL_CRYPTO)[1]
     ssl_id = dylib_linker_identity(originals / OPENSSL_SSL)[1]
     [(ssl_build_id, deps)] = dylib_loads(ssl)
@@ -255,6 +259,28 @@ def build_openssl(source: Path, originals: Path, version: str) -> None:
     change = ["-change", crypto_deps[0], new_reference] if crypto_deps[0] != new_reference else []
     subprocess.run(["install_name_tool", "-id", crypto_id, str(crypto)], check=True)
     subprocess.run(["install_name_tool", "-id", ssl_id, *change, str(ssl)], check=True)
+
+
+def apply_swaps(site: Path, archives: Path, pins: dict, report: Path) -> None:
+    libraries = ("brotli", "openssl")
+    checked = {library: checked_archive(archives, pins[library]) for library in libraries}
+    for library in libraries:
+        check_originals(site, pins[library]["targets"])
+    results = []
+    with tempfile.TemporaryDirectory(dir=report.resolve().parent) as work:
+        for library in libraries:
+            pin = pins[library]
+            extract_archive(checked[library], Path(work))
+            source = Path(work) / f"{library}-{pin['version']}"
+            built = Path(work) / f"built-{library}"
+            built.mkdir()
+            originals = (site / next(iter(pin["targets"]))).parent
+            if library == "brotli":
+                build_brotli(source, built, originals)
+            else:
+                build_openssl(source, built, originals, pin["version"])
+            results.append(install_swap(site, built, pin["targets"], library, pin, pin["undo_when"]))
+    report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
@@ -307,6 +333,10 @@ def main() -> None:
     remove.add_argument("site", type=Path)
     tree = commands.add_parser("check-tree")
     tree.add_argument("runtime", type=Path)
+    swap = commands.add_parser("apply")
+    swap.add_argument("site", type=Path)
+    swap.add_argument("archives", type=Path)
+    swap.add_argument("report", type=Path)
     args = parser.parse_args()
     if args.command == "check-tree":
         check_tree(args.runtime)
@@ -315,7 +345,10 @@ def main() -> None:
         remove_vllm_rs(args.site)
         return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
-    print(unpack_python(args.archives, pins["python"], args.dest))
+    if args.command == "apply":
+        apply_swaps(args.site, args.archives, pins["sources"], args.report)
+    else:
+        print(unpack_python(args.archives, pins["python"], args.dest))
 
 
 if __name__ == "__main__":

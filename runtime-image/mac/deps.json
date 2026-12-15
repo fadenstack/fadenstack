@@ -16,7 +16,12 @@
       "sha256": "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f",
       "version": "1.2.1",
       "tag": "v1.2.1",
-      "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+      "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+      "targets": {
+        "PIL/.dylibs/libbrotlicommon.1.2.0.dylib": "3f4843c17f3cccc986279a4c9ac8a11dc3077c412fd856d1bad8231bf027a25f",
+        "PIL/.dylibs/libbrotlidec.1.2.0.dylib": "351fa4a2f4faed4147dfead81a8b0f5500ada31db64f74c8368bc1ab894f0dd1"
+      },
+      "undo_when": "Pillow ships a wheel with Brotli >= 1.2.1"
     },
     "openssl": {
       "file": "openssl-4.1.1.tar.gz",
@@ -25,7 +30,12 @@
       "sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
       "version": "4.1.1",
       "tag": "openssl-4.1.1",
-      "commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39"
+      "commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
+      "targets": {
+        "cv2/.dylibs/libcrypto.4.dylib": "9c34ed55866f01900c8db318ed5715d3e65fdb238b833002410d23b246843bc3",
+        "cv2/.dylibs/libssl.4.dylib": "bc8269e672d1700bf1238d0323166b8d9c39c952e7f4f5e3b0f2448e54dc6761"
+      },
+      "undo_when": "opencv ships a wheel with OpenSSL >= 4.1.1"
     }
   },
   "wheels": [

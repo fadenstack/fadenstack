@@ -397,6 +397,8 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, mo
     swaps = load_module("native_swaps")
     source = tmp_path / "source"
     source.mkdir()
+    built = tmp_path / "built"
+    built.mkdir()
     originals = tmp_path / "site" / "cv2" / ".dylibs"
     originals.mkdir(parents=True)
     commands = []
@@ -408,6 +410,9 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, mo
             assert cwd == source
             assert env["MACOSX_DEPLOYMENT_TARGET"] == "15.0"
             assert env["CC"] == "clang"
+        if command[0] == "make":
+            for name in ("libssl.4.dylib", "libcrypto.4.dylib"):
+                (cwd / name).write_bytes(b"dylib")
 
     def fake_otool(command, *, text):
         flag, path = command[3:]
@@ -430,17 +435,149 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(tmp_path, mo
     monkeypatch.setattr(ctypes, "CDLL", load_crypto)
     if not passes:
         with pytest.raises(SystemExit, match=r"OpenSSL.*4\.1"):
-            swaps.build_openssl(source, originals, pin)
+            swaps.build_openssl(source, built, originals, pin)
         assert not any(command[0] == "install_name_tool" for command in commands)
         return
-    swaps.build_openssl(source, originals, pin)
+    swaps.build_openssl(source, built, originals, pin)
     assert commands == [
         ["./Configure", "darwin64-arm64-cc", "shared", "no-tests", "no-docs", "no-ssl3",
          "no-ssl3-method", "no-zlib", "--prefix=/var/empty", "--openssldir=/var/empty",
          "-Wl,-headerpad_max_install_names"],
         ["make", f"-j{swaps.os.cpu_count() or 1}", "build_libs"],
-        ["install_name_tool", "-id", "/DLC/cv2/.dylibs/libcrypto.4.dylib", str(source / "libcrypto.4.dylib")],
+        ["install_name_tool", "-id", "/DLC/cv2/.dylibs/libcrypto.4.dylib", str(built / "libcrypto.4.dylib")],
         ["install_name_tool", "-id", "/DLC/cv2/.dylibs/libssl.4.dylib",
          "-change", "/var/empty/lib/libcrypto.4.dylib", "@loader_path/libcrypto.4.dylib",
-         str(source / "libssl.4.dylib")],
+         str(built / "libssl.4.dylib")],
     ]
+
+
+def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeypatch, capsys):
+    import ctypes
+    import subprocess
+    import tarfile
+    from types import SimpleNamespace
+
+    swaps = load_module("native_swaps")
+    pins = json.loads((MAC / "deps.json").read_text())["sources"]
+    names = {
+        "brotli": (
+            "PIL/.dylibs/libbrotlicommon.1.2.0.dylib",
+            "PIL/.dylibs/libbrotlidec.1.2.0.dylib",
+        ),
+        "openssl": ("cv2/.dylibs/libcrypto.4.dylib", "cv2/.dylibs/libssl.4.dylib"),
+    }
+    installed_hashes = {
+        "PIL/.dylibs/libbrotlicommon.1.2.0.dylib": "3f4843c17f3cccc986279a4c9ac8a11dc3077c412fd856d1bad8231bf027a25f",
+        "PIL/.dylibs/libbrotlidec.1.2.0.dylib": "351fa4a2f4faed4147dfead81a8b0f5500ada31db64f74c8368bc1ab894f0dd1",
+        "cv2/.dylibs/libcrypto.4.dylib": "9c34ed55866f01900c8db318ed5715d3e65fdb238b833002410d23b246843bc3",
+        "cv2/.dylibs/libssl.4.dylib": "bc8269e672d1700bf1238d0323166b8d9c39c952e7f4f5e3b0f2448e54dc6761",
+    }
+    archives = tmp_path / "archives"
+    archives.mkdir()
+    site = tmp_path / "site"
+    report = tmp_path / "native-swaps.json"
+    old = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    new = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    source_pins = {}
+    files = {}
+    for library, pin in pins.items():
+        assert pin["targets"] == {name: installed_hashes[name] for name in names[library]}
+        top = tmp_path / f"{library}-{pin['version']}"
+        top.mkdir()
+        for relative in ("c/common/constants.c", "c/dec/decode.c") if library == "brotli" else ("Configure",):
+            path = top / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        archive = archives / pin["file"]
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(top, arcname=top.name)
+        source_pins[library] = {**pin, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                "targets": dict.fromkeys(names[library], old)}
+        for name in names[library]:
+            path = site / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"abc")
+            files[path.name] = name
+    for package, library in (("pillow-13.0.0", "brotli"), ("opencv_python-5.1.0.95", "openssl"),
+                             ("opencv_python_headless-5.1.0.95", "openssl")):
+        record = site / f"{package}.dist-info" / "RECORD"
+        record.parent.mkdir()
+        record.write_text("".join(f"{name},sha256=old,3\n" for name in names[library]))
+
+    # Track the install names emitted by the compiler and edited by install_name_tool.
+    linker_ids = {}
+    ssl_dependency = "/var/empty/lib/libcrypto.4.dylib"
+    decoder_dependency = None
+    compilation = []
+
+    def build_command(command, *, check, cwd=None, **kwargs):
+        nonlocal decoder_dependency, ssl_dependency
+        assert check or command[:2] == ["codesign", "--verify"]
+        if command[0] == "clang":
+            path = Path(command[command.index("-o") + 1])
+            assert path.parent.is_dir()
+            assert any(Path(arg).is_file() and arg.endswith(".c") for arg in command)
+            linker_ids[path] = command[command.index("-install_name") + 1]
+            if path.name.startswith("libbrotlidec"):
+                decoder_dependency = linker_ids[Path(command[-1])]
+            path.write_bytes(b"hello")
+            compilation.append(path.name)
+        elif command[0] == "make":
+            for name in ("libssl.4.dylib", "libcrypto.4.dylib"):
+                (cwd / name).write_bytes(b"hello")
+            compilation.append("openssl")
+        elif command[0] == "install_name_tool":
+            path = Path(command[-1])
+            linker_ids[path] = command[2]
+            if "-change" in command:
+                assert command[command.index("-change") + 1] == ssl_dependency
+                ssl_dependency = command[command.index("-change") + 2]
+        return subprocess.CompletedProcess(command, 0)
+
+    def fake_otool(command, *, text):
+        flag, path = command[3:]
+        path = Path(path)
+        relative = files[path.name]
+        package = relative.split("/")[0]
+        id_default = f"/DLC/{relative}"
+        if path.read_bytes() != b"abc" and path not in linker_ids:
+            id_default = f"/var/empty/lib/{path.name}"
+        dep = {
+            "libbrotlidec.1.2.0.dylib": "@loader_path/libbrotlicommon.1.2.0.dylib",
+            "libssl.4.dylib": "@loader_path/libcrypto.4.dylib",
+        }.get(path.name)
+        if path.read_bytes() != b"abc":
+            if path.name.startswith("libbrotlidec"):
+                dep = decoder_dependency
+            if path.name.startswith("libssl"):
+                dep = ssl_dependency
+        output = otool_output(flag, path, minos="11.0" if package == "PIL" else "15.0",
+                              install_name=linker_ids.get(path, id_default), dependency=dep)
+        return output if dep is not None else "".join(line for line in output.splitlines(keepends=True)
+                                                       if not line.startswith("\tNone "))
+
+    monkeypatch.setattr(subprocess, "run", build_command)
+    monkeypatch.setattr(subprocess, "check_output", fake_otool)
+    monkeypatch.setattr(ctypes, "CDLL", lambda _: SimpleNamespace(OpenSSL_version=lambda _: b"OpenSSL 4.1.1"))
+    corrupted = {name: dict(pin) for name, pin in source_pins.items()}
+    corrupted["openssl"]["sha256"] = "0" * 64
+    with pytest.raises(SystemExit, match=r"openssl-4\.1\.1\.tar\.gz: sha256"):
+        swaps.apply_swaps(site, archives, corrupted, report)
+    assert compilation == []
+    assert not report.exists()
+    swaps.apply_swaps(site, archives, source_pins, report)
+    assert compilation == ["libbrotlicommon.1.2.0.dylib", "libbrotlidec.1.2.0.dylib", "openssl"]
+    data = json.loads(report.read_bytes())
+    assert [entry["library"] for entry in data] == ["brotli", "openssl"]
+    assert data[0]["records"] == ["pillow-13.0.0.dist-info/RECORD"]
+    assert data[1]["records"] == ["opencv_python-5.1.0.95.dist-info/RECORD",
+                                  "opencv_python_headless-5.1.0.95.dist-info/RECORD"]
+    for entry in data:
+        assert set(entry["files"]) == set(names[entry["library"]])
+        for name, record in entry["files"].items():
+            assert record["old_sha256"] == old
+            assert record["new_sha256"] == new
+            assert record["install_name"] == f"/DLC/{name}"
+            assert record["dependencies_before"] == record["dependencies_after"]
+    with capsys.disabled():
+        print(f"FIXTURE NATIVE SWAPS {report.read_text().strip()}")
