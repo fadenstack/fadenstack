@@ -25,6 +25,8 @@ vi.mock("~/api/observability", async (importOriginal) => {
       timeseries: vi.fn(),
       performance: vi.fn(),
       requests: vi.fn(),
+      requestDetail: vi.fn(),
+      toolCalls: vi.fn(),
     },
   };
 });
@@ -114,6 +116,8 @@ beforeEach(() => {
     error_rate: 0.025,
   });
   obs.requests.mockReset();
+  obs.requestDetail.mockReset();
+  obs.toolCalls.mockReset();
 });
 
 describe("Observability overview", () => {
@@ -148,5 +152,42 @@ describe("Observability requests", () => {
       limit: 50,
       model_alias: undefined,
     });
+  });
+
+  it("names each row's expand button and says whether the row is open", async () => {
+    // WCAG 2.2 SC 4.1.2: a screen reader heard an unnamed button in every row.
+    obs.requests.mockResolvedValue({ items: [request()], total: 1, page: 1, limit: 50 });
+    view();
+    await userEvent.click(await screen.findByRole("tab", { name: "Requests" }));
+
+    const button = await screen.findByRole("button", { name: "Request details" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("draws the steps the gateway recorded, from the row's detail", async () => {
+    obs.requests.mockResolvedValue({ items: [request()], total: 1, page: 1, limit: 50 });
+    obs.requestDetail.mockResolvedValue(
+      request({
+        steps: [
+          { id: "request", kind: "request", status: "ok", started_ms: 0, duration_ms: 120 },
+          { id: "s1", kind: "pii.scan", status: "ok", parent_id: "request", started_ms: 2, duration_ms: 30, attrs: { entities: 2 } },
+          { id: "s2", kind: "model.call", status: "ok", parent_id: "request", started_ms: 40, duration_ms: 70 },
+          { id: "s3", kind: "response", status: "ok", parent_id: "request", attrs: { status_code: 200 } },
+        ],
+      }),
+    );
+    obs.toolCalls.mockResolvedValue([]);
+    view();
+    await userEvent.click(await screen.findByRole("tab", { name: "Requests" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Request details" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Pipeline" }));
+
+    const steps = await screen.findByRole("list", { name: "Steps of this request" });
+    expect(within(steps).getByText("PII check")).toBeInTheDocument();
+    expect(within(steps).getByText(/2 personal details found/)).toBeInTheDocument();
+    expect(within(steps).queryByText("Model lookup")).toBeNull(); // the adapter's guess is not used
+    expect(obs.requestDetail).toHaveBeenCalledWith("req-1");
   });
 });

@@ -101,6 +101,7 @@ export default function ChatWindow({
     streamingContent,
     streamingReasoning,
     streamingUsage,
+    streamingTraceId,
     isStreaming,
     isLoading,
     error,
@@ -368,6 +369,9 @@ export default function ChatWindow({
               streaming
               reasoning={streamingReasoning || null}
               notes={streamingNotes}
+              traceId={streamingTraceId}
+              canDebug={canDebug}
+              onDebugClick={setDebugTraceId}
             />
           )}
 

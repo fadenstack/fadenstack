@@ -143,7 +143,7 @@ Open **Observability → Cost Dashboard** (the page is titled **Cost Observabili
 | Tab | What it shows |
 |---|---|
 | **Overview** | **Estimated Spend**, **Total Requests**, **Total Tokens**, **Avg Latency** and **Error Rate**, with **Cost Over Time**, **Request Throughput**, **Latency Percentiles** and **Spend by Model**. |
-| **Requests** | Every request, newest first. Filter by **Model**, and open one for its details: tokens, cost, timing, the tools and skills it used, and the steps it went through. |
+| **Requests** | Every request, newest first. Filter by **Model**, and open one for its details: tokens, cost, timing, the tools and skills it used, and the steps it went through. The **Pipeline** tab lists the request's steps in the order they ran. Where the gateway recorded how long a step took, a bar shows it. The gateway records each step as it runs. These include the usage limit, the input check, the PII check, each model and tool call, and the answer check. For each step it keeps the time, the result and counts, such as how many tools were available. Some steps also keep names: the model asked for, the skills used and the last eight characters of the provider's ID. Tool calls keep the tool's name and its MCP server. Fadenstack already stores these names with the request and its tool calls. The gateway does not keep the prompt, the answer, a tool's arguments or what a tool returned. Requests from before this release show the steps their stored details prove, mostly without times. A request with more than 200 steps shows how many it left out. **Show skipped steps** adds the steps that did not run, such as skills when none was used. The console remembers this choice for you. |
 | **Pricing** | The prices the estimates use (see [Set prices](#set-prices)). |
 
 **Export CSV** downloads the requests of the range (up to 5,000 rows) for a spreadsheet.
@@ -151,6 +151,27 @@ Open **Observability → Cost Dashboard** (the page is titled **Cost Observabili
 The requests never show who sent them: not in the list, the details or the export, and not on **LLM Calls**
 either. One person's usage is shown only in the person-level view on **Usage** (see
 [Usage and privacy](usage-privacy.md#looking-at-one-persons-figures)).
+
+### Watch a request while it runs
+
+While a reply streams in the chat, you can watch its steps. This needs the permission `chat.debug:read`, which the
+built-in `admin` role has. The button under the streaming reply opens **Request Debug** with the request's steps. Each
+step shows when the gateway records it, and the bar of a running step grows. When the request ends, the panel shows
+what the gateway stored.
+
+You see your own requests this way, and anyone's with `observability:read`. The console checks your sign-in and the
+permission again every minute. The view stops within about a minute when your sign-in ends or you lose the permission.
+It also stops when the check fails for another reason, or cannot reach the database twice in a row. While the database
+is down, someone who lost access can keep watching for up to about two minutes. A stopped view does not reconnect by
+itself. You can open it again with the button under the reply, as long as the reply still streams. The view pauses while
+its browser tab is hidden.
+
+Each person can have up to 3 live views open at once, and each process of the console's API up to 50. Beyond that, the
+panel says that too many live views are open. Close one, then try again.
+
+The gateway sends a request's steps only while someone watches them. They pass through Redis with the tenant and user
+IDs, which the console checks and does not show. Redis does not keep them. Without Redis, the panel says the live view
+is not available.
 
 ## Limits for the whole instance
 

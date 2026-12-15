@@ -407,6 +407,7 @@ class ObservabilityService:
                 session_id, finish_reason, retry_count,
                 skills_used, rag_context,
                 mcp_tool_call_count, mcp_tool_loop_iterations,
+                steps,
                 created_at
             FROM llm_gateway_request_log
             WHERE request_id = :request_id
@@ -437,6 +438,7 @@ class ObservabilityService:
                 session_id, finish_reason, retry_count,
                 skills_used, rag_context,
                 mcp_tool_call_count, mcp_tool_loop_iterations,
+                steps,
                 created_at
             FROM llm_gateway_request_log
             WHERE trace_id = :trace_id

@@ -180,3 +180,47 @@ async def test_open_stream_is_closed_when_the_permission_goes(
     assert ws.closed[0] == 4403
     assert upstream.closed
 
+
+@pytest.mark.anyio
+async def test_two_rechecks_in_a_row_that_cannot_reach_the_database_close_the_stream(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outcomes: list[Exception | None] = [ConnectionError("down"), None, ConnectionError("down"), ConnectionError("down")]
+
+    async def verify(_websocket: object, _token: str | None) -> None:
+        outcome = outcomes.pop(0)
+        if outcome is not None:
+            raise outcome
+
+    monkeypatch.setattr(logs_views, "_ws_verify", verify)
+    monkeypatch.setattr(logs_views, "RECHECK_SEC", 0.0)
+    ws = _Socket(dbsession, None)
+    upstream = _Upstream()
+
+    await asyncio.wait_for(logs_views._ws_recheck(ws, "token", upstream), timeout=2)  # type: ignore[arg-type]
+
+    assert not outcomes, "one unchecked round is skipped, and a passed round starts the count again"
+    assert ws.closed is not None
+    assert ws.closed[0] == 1011
+    assert upstream.closed
+
+
+@pytest.mark.anyio
+async def test_any_other_error_in_the_recheck_closes_the_stream(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def buggy() -> _Session:
+        raise AttributeError("a bug, not an outage")
+
+    user = await _user(dbsession, "admin")
+    ws = _Socket(dbsession, _token(user))
+    ws.app.state.db_session_factory = buggy
+    upstream = _Upstream()
+    monkeypatch.setattr(logs_views, "RECHECK_SEC", 0.0)
+
+    await asyncio.wait_for(logs_views._ws_recheck(ws, _token(user), upstream), timeout=2)  # type: ignore[arg-type]
+
+    assert ws.closed is not None
+    assert ws.closed[0] == 1011
+    assert upstream.closed
+

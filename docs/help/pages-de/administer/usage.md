@@ -152,7 +152,7 @@ Zeitraum.
 | Reiter | Was er zeigt |
 |---|---|
 | **Übersicht** | **Geschätzte Ausgaben**, **Anfragen gesamt**, **Tokens gesamt**, **Durchschn. Latenz** und **Fehlerrate**, dazu **Kosten im Zeitverlauf**, **Anfrage-Durchsatz**, **Latenz-Perzentile** und **Ausgaben nach Modell**. |
-| **Anfragen** | Jede Anfrage, die neueste zuerst. Filtern Sie nach **Modell** und öffnen Sie eine Anfrage, um ihre Details zu sehen: Tokens, Kosten, Zeiten, die Tools und Skills, die sie genutzt hat, und die Schritte, die sie durchlaufen hat. |
+| **Anfragen** | Jede Anfrage, die neueste zuerst. Filtern Sie nach **Modell** und öffnen Sie eine Anfrage, um ihre Details zu sehen: Tokens, Kosten, Zeiten, die Tools und Skills, die sie genutzt hat, und die Schritte, die sie durchlaufen hat. Der Reiter **Pipeline** listet die Schritte der Anfrage in der Reihenfolge, in der sie liefen. Hat das Gateway erfasst, wie lange ein Schritt dauerte, zeigt ein Balken die Dauer. Das Gateway erfasst jeden Schritt, während er läuft. Dazu gehören die Nutzungsgrenze, die Eingabeprüfung, die PII-Prüfung, jeder Modell- und Tool-Aufruf und die Antwortprüfung. Zu jedem Schritt speichert es Dauer, Ergebnis und Zahlen, etwa wie viele Tools verfügbar waren. Manche Schritte speichern auch Namen: das angefragte Modell, die genutzten Skills und die letzten acht Zeichen der ID des Providers. Tool-Aufrufe speichern den Namen des Tools und seinen MCP-Server. Fadenstack speichert diese Namen bereits mit der Anfrage und ihren Tool-Aufrufen. Den Prompt, die Antwort, die Argumente eines Tools und sein Ergebnis speichert das Gateway nicht. Anfragen von vor diesem Release zeigen die Schritte, die ihre gespeicherten Details belegen, meist ohne Dauer. Hat eine Anfrage mehr als 200 Schritte, zeigt sie, wie viele fehlen. **Übersprungene Schritte zeigen** fügt die Schritte hinzu, die nicht liefen, etwa Skills, wenn keiner genutzt wurde. Die Konsole merkt sich diese Wahl für Sie. |
 | **Preise** | Die Preise, mit denen die Schätzungen rechnen (siehe [Preise festlegen](#set-prices)). |
 
 **CSV exportieren** lädt die Anfragen des Zeitraums (bis zu 5.000 Zeilen) für eine Tabellenkalkulation herunter.
@@ -160,6 +160,28 @@ Zeitraum.
 Die Anfragen zeigen nie, wer sie gesendet hat: weder in der Liste noch in den Details oder im Export, und auch
 nicht unter **LLM-Aufrufe**. Die Nutzung einer einzelnen Person zeigt nur die personenbezogene Auswertung unter
 **Nutzung** (siehe [Nutzung und Datenschutz](usage-privacy.md#looking-at-one-persons-figures)).
+
+### Eine laufende Anfrage verfolgen {#watch-a-request-while-it-runs}
+
+Während eine Antwort im Chat gestreamt wird, können Sie ihre Schritte verfolgen. Dazu ist die Berechtigung
+`chat.debug:read` nötig, die die integrierte Rolle `admin` hat. Die Schaltfläche unter der gestreamten Antwort öffnet
+**Anfrage-Debug** mit den Schritten der Anfrage. Jeder Schritt erscheint, sobald das Gateway ihn erfasst, und der
+Balken eines laufenden Schritts wächst. Wenn die Anfrage endet, zeigt der Bereich, was das Gateway gespeichert hat.
+
+Sie sehen so Ihre eigenen Anfragen, mit `observability:read` die aller Personen. Die Konsole prüft Ihre Anmeldung und
+die Berechtigung jede Minute erneut. Die Ansicht endet innerhalb von etwa einer Minute, wenn Ihre Anmeldung endet oder
+Sie die Berechtigung verlieren. Sie endet auch, wenn die Prüfung aus einem anderen Grund fehlschlägt oder die Datenbank
+zweimal hintereinander nicht erreicht. Ist die Datenbank nicht erreichbar, kann jemand, dem der Zugriff entzogen wurde,
+noch bis zu etwa zwei Minuten zusehen. Eine beendete Ansicht verbindet sich nicht von selbst neu. Sie können sie mit der
+Schaltfläche unter der Antwort erneut öffnen, solange die Antwort noch gestreamt wird. Während ihr Browser-Tab verborgen
+ist, pausiert die Ansicht.
+
+Jede Person kann bis zu 3 Live-Ansichten gleichzeitig offen haben, jeder Prozess der Konsolen-API bis zu 50. Darüber
+hinaus meldet der Bereich, dass zu viele Live-Ansichten offen sind. Schließen Sie eine und versuchen Sie es erneut.
+
+Das Gateway sendet die Schritte einer Anfrage nur, solange jemand sie verfolgt. Sie laufen mit den IDs von Mandant und
+Benutzer über Redis; die Konsole prüft diese IDs und zeigt sie nicht an. Redis speichert die Schritte nicht. Ohne
+Redis meldet der Bereich, dass die Live-Ansicht nicht verfügbar ist.
 
 ## Limits für die ganze Instanz {#limits-for-the-whole-instance}
 

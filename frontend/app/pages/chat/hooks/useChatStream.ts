@@ -227,6 +227,8 @@ export interface UseChatStreamReturn {
   /** What a reasoning model has thought so far in the reply that streams. */
   streamingReasoning: string;
   streamingUsage: TokenUsage | null;
+  /** The streaming reply's trace id, once the gateway named it; null between replies. */
+  streamingTraceId: string | null;
   isStreaming: boolean;
   isLoading: boolean;
   error: string | null;
@@ -290,6 +292,8 @@ export function useChatStream({
   const [streamingReasoning, setStreamingReasoning] = useState("");
   const reasoningThrottle = useStreamThrottle(setStreamingReasoning);
   const [streamingUsage, setStreamingUsage] = useState<TokenUsage | null>(null);
+  // The streaming reply's trace, so its steps can be watched while it runs (MessageDebugPanel).
+  const [streamingTraceId, setStreamingTraceId] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ChatErrorDetail | null>(null);
@@ -445,6 +449,7 @@ export function useChatStream({
       reasoningThrottle.reset();
       setStreamingReasoning("");
       setStreamingUsage(null);
+      setStreamingTraceId(null);
       abortRef.current = handle.abort;
       turnRef.current = turn;
 
@@ -469,6 +474,7 @@ export function useChatStream({
         reasoningThrottle.reset();
         setStreamingReasoning("");
         setStreamingUsage(null);
+        setStreamingTraceId(null);
         setIsStreaming(false);
         abortRef.current = null;
         setStreamingNotes([]);
@@ -533,7 +539,10 @@ export function useChatStream({
           }
           if (delta.turn_id) turnId = turnRef.current = delta.turn_id;
           if (delta.finish_reason) finish = delta.finish_reason;
-          if (delta.trace_id) traceId = delta.trace_id;
+          if (delta.trace_id) {
+            traceId = delta.trace_id;
+            setStreamingTraceId(delta.trace_id);
+          }
           if (delta.reasoning) {
             thoughtFrom ??= performance.now();
             thought += delta.reasoning;
@@ -873,6 +882,7 @@ export function useChatStream({
     streamingContent,
     streamingReasoning,
     streamingUsage,
+    streamingTraceId,
     isStreaming,
     isLoading,
     error,

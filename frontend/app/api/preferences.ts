@@ -59,6 +59,8 @@ export interface UserPreferences {
   language?: string | null;
   /** The chat's thinking level the person kept, per model alias (a level name; null removes it). */
   chat_thinking?: Record<string, "auto" | "off" | "low" | "medium" | "high" | null> | null;
+  /** Request traces: whether skipped steps show (off unless set). */
+  trace?: { show_skipped?: boolean | null } | null;
 }
 
 export interface UserPreferencesResponse {

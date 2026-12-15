@@ -34,7 +34,7 @@ import Typography from "@mui/material/Typography";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 
-import PipelineGraph from "~/components/PipelineGraph";
+import RequestTrace from "~/components/trace/RequestTrace";
 
 function statusColor(code: number) {
   if (code >= 200 && code < 300) return "success" as const;
@@ -198,8 +198,10 @@ function RequestRow({
   const [detailTab, setDetailTab] = useState(0);
   const [toolCalls, setToolCalls] = useState<ToolCallLog[] | null>(null);
   const [toolCallsLoading, setToolCallsLoading] = useState(false);
+  // The row's detail, which carries the steps the gateway recorded (the list leaves them out).
+  const [detail, setDetail] = useState<RequestLog | null>(null);
 
-  // Fetch tool calls when the pipeline tab is first opened
+  // When the pipeline tab is first opened: the recorded steps, and the tool calls for older rows.
   useEffect(() => {
     if (
       expanded &&
@@ -208,19 +210,28 @@ function RequestRow({
       !toolCallsLoading
     ) {
       setToolCallsLoading(true);
-      observability
-        .toolCalls(row.request_id)
-        .then(setToolCalls)
-        .catch(() => setToolCalls([]))
+      Promise.all([
+        observability.requestDetail(row.request_id).catch(() => null),
+        observability.toolCalls(row.request_id).catch(() => []),
+      ])
+        .then(([found, calls]) => {
+          // Request ids can repeat: only this row's detail counts.
+          setDetail(found && found.id === row.id ? found : null);
+          setToolCalls(calls);
+        })
         .finally(() => setToolCallsLoading(false));
     }
-  }, [expanded, detailTab, toolCalls, toolCallsLoading, row.request_id]);
+  }, [expanded, detailTab, toolCalls, toolCallsLoading, row.request_id, row.id]);
 
   return (
     <>
       <TableRow hover sx={{ cursor: "pointer" }} onClick={onToggle}>
         <TableCell sx={{ width: 32, p: 0.5 }}>
-          <IconButton size="small">
+          <IconButton
+            size="small"
+            aria-label={t("observability.request_details")}
+            aria-expanded={expanded}
+          >
             {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
           </IconButton>
         </TableCell>
@@ -382,10 +393,7 @@ function RequestRow({
                       <CircularProgress size={24} />
                     </Box>
                   ) : (
-                    <PipelineGraph
-                      request={row}
-                      toolCalls={toolCalls ?? undefined}
-                    />
+                    <RequestTrace request={detail ?? row} toolCalls={toolCalls} />
                   )}
                 </Box>
               )}
