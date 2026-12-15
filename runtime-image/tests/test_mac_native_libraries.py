@@ -457,6 +457,36 @@ def test_native_cover_finds_the_static_libraries_in_the_real_opencv_strings(
     ]
 
 
+@pytest.mark.parametrize(
+    ("line", "label"),
+    [
+        (b"    ZLib:                        build (ver 1.3.2)", "zlib"),
+        (b"    JPEG:                        build-libjpeg-turbo (ver 3.1.2-70)", "libjpeg-turbo"),
+        (b"Copyright (C) 1991-2025 The libjpeg-turbo Project and many others", "libjpeg-turbo"),
+        (b"    WEBP:                        build (ver decoder: 0x0210, encoder: 0x0210, demux: 0x0107)", "libwebp"),
+        (b"    PNG:                         build (ver 1.6.57)", "libpng"),
+        (b"    TIFF:                        build (ver 42 - 4.7.2)", "LIBTIFF"),
+        (b'%s: Ignored %stag "%s" (not supported by libtiff)', "LIBTIFF"),
+        (b"    JPEG 2000:                   build (ver 2.5.4)", "OpenJPEG"),
+        (b"Created by OpenJPEG version ", "OpenJPEG"),
+        (b"    HarfBuzz:                    build (14.2.1)", "HarfBuzz"),
+        (b"[libprotobuf %s %s:%d] %s", "protobuf"),
+    ],
+)
+def test_native_cover_finds_each_real_opencv_line_on_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], line: bytes, label: str,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, CV2, b"\x00" + line + b"\x00", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Static copy not covered by any static_in: {CV2} ({label})",
+    ]
+
+
 def _static_entry(name: str, version: str = "1.0") -> dict:
     return {
         "name": name, "version": version, "version_source": "fixture", "shipped_by": "fixture",
