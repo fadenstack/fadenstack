@@ -622,8 +622,11 @@ def test_gate_reads_the_empty_known_issues_file_of_the_repository(tmp_path: Path
     assert result.stdout == ""
 
 
-OPENSSL_PURL = "pkg:generic/OpenSSL@4.1.1?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
-ZLIB_PURL = "pkg:generic/zlib-ng@2.3.3"
+OPENSSL_PURL = (
+    "pkg:generic/OpenSSL@4.1.1?file_name=venv%2Flib%2Fcv2%2F.dylibs%2Flibssl.4.dylib"
+    "&vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
+)
+ZLIB_PURL = "pkg:generic/zlib-ng@2.3.3?file_name=venv%2Flib%2Fnumpy%2Fcore%2F_multiarray_umath.%2A.so"
 STAMPED_ID = "https://github.com/fadenstack/core/vex/mac-runtime-arm64/" + "ab" * 32
 NATIVE_LIST = {"libraries": [
     {
@@ -782,7 +785,7 @@ def test_vex_stamp_refuses_a_malformed_digest(tmp_path: Path, digest: str) -> No
     assert not (tmp_path / "stamped.json").exists()
 
 
-@pytest.mark.parametrize("in_sbom", [None, "pkg:generic/OpenSSL@4.1.0?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"])
+@pytest.mark.parametrize("in_sbom", [None, "pkg:generic/OpenSSL@4.1.0?file_name=venv%2Flib%2Fcv2%2F.dylibs%2Flibssl.4.dylib&vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"])
 def test_vex_stamp_fails_for_a_purl_that_this_build_does_not_have(tmp_path: Path, in_sbom: str | None) -> None:
     sbom = _sbom_with(tmp_path, *([in_sbom] if in_sbom else []))
 
@@ -1197,3 +1200,218 @@ def test_the_workflow_passes_the_removal_record_to_check_sbom() -> None:
         'supply_chain.py check-sbom "$sbom" runtime-image/mac/requirements-lock.txt '
         '--removed "$build/native-swaps.json" --runtime "$build/stage/runtime"'
     ) in workflow
+
+
+def _inventory_file(tmp_path: Path, *entries: dict) -> Path:
+    return _write_json(tmp_path / "native.json", {"libraries": list(entries)})
+
+
+def _entry(name: str, version: str, *, files: list[str] | None = None, static_in: list[str] | None = None,
+           repo: str | None = None, shipped_by: str = "fixture") -> dict:
+    entry: dict = {"name": name, "version": version, "version_source": "fixture", "shipped_by": shipped_by}
+    if files is not None:
+        entry["files"] = files
+    if static_in is not None:
+        entry["static_in"] = static_in
+    entry["osv"] = {"ecosystem": "GIT", "repo": repo, "tag": version, "tag_commit": "0" * 40,
+                    "marker_tag": "1", "marker_id": "CVE-1"} if repo else {"none": "fixture"}
+    return entry
+
+
+def _native_components(tmp_path: Path, *entries: dict) -> list[dict]:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    result = _run("sbom-native", "--list", _inventory_file(tmp_path, *entries), "--sbom", sbom,
+                  "--digests", _digests(tmp_path))
+    assert result.returncode == 0, result.stderr
+    return json.loads(sbom.read_text(encoding="utf-8"))["components"]
+
+
+def test_a_native_purl_names_the_first_location_before_the_repository(tmp_path: Path) -> None:
+    repo = "https://github.com/madler/zlib"
+    components = _native_components(
+        tmp_path,
+        _entry("zlib", "1.3.2", files=["lib/libz.1.3.2.dylib", "lib/other.dylib"], repo=repo),
+        _entry("Brotli", "1.2.1", files=["lib/libbrotli*.dylib"]),
+    )
+
+    assert [item["purl"] for item in components] == [
+        "pkg:generic/zlib@1.3.2?file_name=lib%2Flibz.1.3.2.dylib&vcs_url=https%3A%2F%2Fgithub.com%2Fmadler%2Fzlib",
+        "pkg:generic/Brotli@1.2.1?file_name=lib%2Flibbrotli%2A.dylib",
+    ]
+
+
+def test_a_native_purl_encodes_the_location_and_takes_a_static_in_only_entry(tmp_path: Path) -> None:
+    components = _native_components(
+        tmp_path, _entry("zstd", "1.5.7", static_in=["pkg/a b+c/\u00e4.so", "pkg/second.so"]),
+    )
+
+    assert [item["purl"] for item in components] == ["pkg:generic/zstd@1.5.7?file_name=pkg%2Fa%20b%2Bc%2F%C3%A4.so"]
+
+
+def test_a_native_purl_takes_the_first_of_files_before_static_in(tmp_path: Path) -> None:
+    components = _native_components(
+        tmp_path, _entry("libsndfile", "1.2.2", files=["a/lib.dylib"], static_in=["b/other.dylib"]),
+    )
+
+    assert components[0]["purl"] == "pkg:generic/libsndfile@1.2.2?file_name=a%2Flib.dylib"
+
+
+@pytest.mark.parametrize("locations", [{}, {"files": []}, {"static_in": []}, {"files": [], "static_in": []}])
+def test_sbom_native_fails_for_an_entry_without_a_location(tmp_path: Path, locations: dict) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    before = sbom.read_bytes()
+    listing = _inventory_file(tmp_path, _entry("zstd", "1.5.7", **locations))
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 1
+    assert "zstd 1.5.7" in result.stderr and "location" in result.stderr
+    assert sbom.read_bytes() == before
+
+
+def test_sbom_native_gives_two_copies_of_one_version_two_components(tmp_path: Path) -> None:
+    components = _native_components(
+        tmp_path,
+        _entry("OpenJPEG", "2.5.4", files=["PIL/.dylibs/libopenjp2.2.5.4.dylib"]),
+        _entry("OpenJPEG", "2.5.4", static_in=["cv2/cv2.abi3.so"]),
+    )
+
+    assert [(item["purl"], item["evidence"]["occurrences"]) for item in components] == [
+        ("pkg:generic/OpenJPEG@2.5.4?file_name=PIL%2F.dylibs%2Flibopenjp2.2.5.4.dylib",
+         [{"location": "PIL/.dylibs/libopenjp2.2.5.4.dylib"}]),
+        ("pkg:generic/OpenJPEG@2.5.4?file_name=cv2%2Fcv2.abi3.so", [{"location": "cv2/cv2.abi3.so"}]),
+    ]
+
+
+def test_sbom_native_fails_for_two_entries_with_one_first_location_and_names_both(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    before = sbom.read_bytes()
+    listing = _inventory_file(
+        tmp_path,
+        _entry("OpenJPEG", "2.5.4", files=["a/lib.dylib", "a/one.dylib"], shipped_by="pillow"),
+        _entry("OpenJPEG", "2.5.4", files=["a/lib.dylib", "a/two.dylib"], shipped_by="opencv-python"),
+    )
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 1
+    assert "OpenJPEG 2.5.4 (pillow)" in result.stderr and "OpenJPEG 2.5.4 (opencv-python)" in result.stderr
+    assert "pkg:generic/OpenJPEG@2.5.4?file_name=a%2Flib.dylib" in result.stderr
+    assert sbom.read_bytes() == before
+
+
+def test_sbom_native_keeps_two_versions_in_one_file_apart(tmp_path: Path) -> None:
+    components = _native_components(
+        tmp_path,
+        _entry("FLAC", "1.4.3", static_in=["snd/libsndfile.dylib"]),
+        _entry("libvorbis", "1.3.7", static_in=["snd/libsndfile.dylib"]),
+    )
+
+    assert [item["purl"] for item in components] == [
+        "pkg:generic/FLAC@1.4.3?file_name=snd%2Flibsndfile.dylib",
+        "pkg:generic/libvorbis@1.3.7?file_name=snd%2Flibsndfile.dylib",
+    ]
+
+
+COPY_A = "pkg:generic/OpenJPEG@2.5.4?file_name=PIL%2F.dylibs%2Flibopenjp2.2.5.4.dylib"
+COPY_B = "pkg:generic/OpenJPEG@2.5.4?file_name=cv2%2Fcv2.abi3.so"
+BARE_BASE = "pkg:generic/OpenJPEG@2.5.4"
+
+
+def test_vex_stamp_passes_one_statement_per_copy(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, COPY_A, COPY_B)
+
+    result = _stamp(
+        tmp_path, sbom, _statement("CVE-2026-3000", purls=(COPY_A,)), _statement("CVE-2026-3000", purls=(COPY_B,)),
+    )
+
+    assert result.returncode == 0, result.stderr
+    stamped = json.loads((tmp_path / "stamped.json").read_text(encoding="utf-8"))["statements"]
+    assert [item["products"][0]["subcomponents"] for item in stamped] == [[{"@id": COPY_A}], [{"@id": COPY_B}]]
+
+
+def test_vex_stamp_fails_for_a_purl_that_matches_no_component_when_copies_exist(tmp_path: Path) -> None:
+    other = "pkg:generic/OpenJPEG@2.5.4?file_name=elsewhere.so"
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, COPY_A, COPY_B), _statement("CVE-2026-3000", purls=(other,)))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {other} is not in the SBOM" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_fails_for_a_purl_that_matches_more_than_one_component(tmp_path: Path) -> None:
+    result = _stamp(tmp_path, _sbom_with(tmp_path, COPY_A, COPY_A), _statement("CVE-2026-3000", purls=(COPY_A,)))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {COPY_A} matches more than one component" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_counts_nested_components(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, COPY_A)
+    document = json.loads(sbom.read_text(encoding="utf-8"))
+    document["components"][0]["components"] = [{"type": "library", "name": "n", "version": "1", "purl": COPY_A}]
+    _write_json(sbom, document)
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000", purls=(COPY_A,)))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {COPY_A} matches more than one component" in result.stderr
+
+
+def test_vex_stamp_fails_for_a_purl_without_file_name_when_copies_share_its_base(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, COPY_A, COPY_B, BARE_BASE)
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000", purls=(BARE_BASE,)))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {BARE_BASE} has no file_name, and several components share OpenJPEG 2.5.4" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_accepts_a_purl_without_file_name_when_one_component_has_its_base(tmp_path: Path) -> None:
+    result = _stamp(tmp_path, _sbom_with(tmp_path, BARE_BASE, "pkg:generic/OpenJPEG@2.5.3"),
+                    _statement("CVE-2026-3000", purls=(BARE_BASE,)))
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_statement_for_one_copy_does_not_cover_the_finding_of_the_other(tmp_path: Path) -> None:
+    def finding(purl: str) -> dict:
+        return {
+            "package": {"name": "OpenJPEG", "version": "2.5.4", "purl": purl},
+            "vulnerabilities": [{"id": "CVE-2026-3000", "database_specific": {"severity": "High"}}],
+            "groups": [{"ids": ["CVE-2026-3000"]}],
+        }
+
+    vex = tmp_path / "vex"
+    vex.mkdir()
+    statement = {**_statement("CVE-2026-3000", PRODUCT, purls=(COPY_A,)), "status": "not_affected"}
+    _write_json(vex / "openvex.json", {"statements": [statement]})
+    report = _write_json(tmp_path / "scan.json", {"results": [
+        {"source": {"type": "native"}, "packages": [finding(COPY_A), finding(COPY_B)]},
+    ]})
+
+    result = _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "CVE-2026-3000 High OpenJPEG 2.5.4 covered (native-scan)",
+        "CVE-2026-3000 High OpenJPEG 2.5.4 not covered (native-scan)",
+    ]
+
+
+@pytest.mark.parametrize(("known_purl", "exit_code"), [(BARE_BASE, 1), (COPY_B, 0)])
+def test_gate_covers_a_known_issue_only_in_the_form_with_file_name(
+    tmp_path: Path, known_purl: str, exit_code: int,
+) -> None:
+    statement = _statement("CVE-2026-2000", PRODUCT, purls=(COPY_B,))
+    known = {**KNOWN, "purl": known_purl, "library": "OpenJPEG", "version": "2.5.4"}
+
+    result = _gate(tmp_path, _finding("Low"), statement, known=[known])
+
+    assert result.returncode == exit_code
+    assert result.stdout.splitlines()[-1] == (
+        "CVE-2026-2000 High OpenJPEG 2.5.4 " + ("covered" if exit_code == 0 else "not covered") + " (known)"
+    )

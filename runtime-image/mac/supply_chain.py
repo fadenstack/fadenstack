@@ -152,10 +152,24 @@ def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> 
     return int(blocked)
 
 
+def _native_location(library: dict) -> str:
+    locations = [*library.get("files", []), *library.get("static_in", [])]
+    if not locations:
+        raise ValueError(f"{_describe(library)}: lists no location in files or static_in")
+    return locations[0]
+
+
+def _describe(library: dict) -> str:
+    return f"{library['name']} {library['version']} ({library.get('shipped_by', 'unknown')})"
+
+
 def _native_purl(library: dict) -> str:
     purl = f"pkg:generic/{quote(library['name'], safe='')}@{quote(library['version'], safe='')}"
+    qualifiers = [f"file_name={quote(_native_location(library), safe='')}"]
     repo = library["osv"].get("repo")
-    return f"{purl}?vcs_url={quote(repo, safe='')}" if repo else purl
+    if repo:
+        qualifiers.append(f"vcs_url={quote(repo, safe='')}")
+    return f"{purl}?{'&'.join(qualifiers)}"
 
 
 def _write_json_file(path: Path, document: dict) -> None:
@@ -170,28 +184,41 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
         "type": "container", "name": "mac-runtime-arm64", "version": digest, "purl": product_id, "bom-ref": product_id,
     }
     native: dict[str, dict] = {}
+    described: dict[str, str] = {}
     for library in _read_json(inventory)["libraries"]:
         purl = _native_purl(library)
+        if purl in native:
+            raise ValueError(f"{described[purl]} and {_describe(library)} give the same purl {purl}")
+        described[purl] = _describe(library)
         locations = [*library.get("files", []), *library.get("static_in", [])]
-        component = native.setdefault(purl, {
-            "type": "library", "name": library["name"], "version": library["version"], "purl": purl,
-            "bom-ref": purl, "evidence": {"occurrences": []},
-        })
-        occurrences = component["evidence"]["occurrences"]
+        occurrences = []
         occurrences.extend({"location": item} for item in locations if {"location": item} not in occurrences)
+        native[purl] = {
+            "type": "library", "name": library["name"], "version": library["version"], "purl": purl,
+            "bom-ref": purl, "evidence": {"occurrences": occurrences},
+        }
     components = [item for item in document.get("components", []) if item.get("purl") not in native]
     document["components"] = [*components, *native.values()]
     _write_json_file(sbom, document)
     return 0
 
 
-def _sbom_purls(components: list[dict]) -> set[str]:
-    purls = set()
+def _sbom_purls(components: list[dict]) -> list[str]:
+    purls = []
     for component in components:
         if component.get("purl"):
-            purls.add(component["purl"])
-        purls |= _sbom_purls(component.get("components") or [])
+            purls.append(component["purl"])
+        purls.extend(_sbom_purls(component.get("components") or []))
     return purls
+
+
+def _purl_base(purl: str) -> str:
+    return purl.split("?", 1)[0]
+
+
+def _has_file_name(purl: str) -> bool:
+    query = purl.split("?", 1)[1] if "?" in purl else ""
+    return any(item.split("=", 1)[0] == "file_name" for item in query.split("&"))
 
 
 def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
@@ -219,8 +246,13 @@ def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
                 purl = subcomponent["@id"]
                 if "@" not in purl.split("?", 1)[0]:
                     problems.append(f"{name}: {purl} has no version")
-                elif purl not in purls:
+                elif purls.count(purl) == 0:
                     problems.append(f"{name}: {purl} is not in the SBOM")
+                elif purls.count(purl) > 1:
+                    problems.append(f"{name}: {purl} matches more than one component")
+                elif not _has_file_name(purl) and sum(_purl_base(item) == _purl_base(purl) for item in purls) > 1:
+                    base = _purl_base(purl).removeprefix("pkg:").split("/", 1)[-1].replace("@", " ")
+                    problems.append(f"{name}: {purl} has no file_name, and several components share {base}")
         stamped.append({**statement, "products": [{**item, "@id": product_id} for item in products]})
     if problems:
         print("\n".join(problems), file=sys.stderr)

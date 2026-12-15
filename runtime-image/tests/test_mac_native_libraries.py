@@ -145,7 +145,10 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
     assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 0
     opener.assert_complete()
     entry, = json.loads(output.read_text(encoding="utf-8"))["results"][0]["packages"]
-    assert entry["package"]["purl"] == "pkg:generic/OpenSSL@4.1.1?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
+    assert entry["package"]["purl"] == (
+        "pkg:generic/OpenSSL@4.1.1?file_name=venv%2Flib%2Fpython3.12%2Fsite-packages%2Fcv2%2F.dylibs%2Flibssl.4.dylib"
+        "&vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
+    )
     assert entry["groups"] == [{"ids": ["OSV-EXAMPLE-1"], "max_severity": score}]
     assert [record["id"] for record in entry["vulnerabilities"]] == ["OSV-EXAMPLE-1"]
 
