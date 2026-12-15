@@ -29,7 +29,9 @@ wenn der Filter nicht laufen kann.
 
 Bei eingeschaltetem Modul gilt diese Standardrichtlinie:
 
-- Sie schützt Anfragen an **Cloud-Provider**; Anfragen an die Modelle Ihrer eigenen Maschinen werden nicht geprüft.
+- Sie prüft Anfragen an Cloud-Provider, also alles, was als **Remote-Endpunkt** angelegt ist, auch in Ihrem eigenen
+  Netz. Lokale Modelle prüft sie nicht, wo immer sie laufen: **Lokaler Docker**, **Deployments** und
+  **vLLM auf dieser Maschine**.
 - Sie **schwärzt**: Personenbezogene Daten werden ersetzt, und das Modell sieht sie nie.
 - Sie **blockiert** eine Anfrage an einen Cloud-Provider, wenn der Filter nicht laufen kann.
 - Sie liest englischen Text und nennt keine eigenen Typen: Sie sucht nach den Standardtypen, die die installierte

@@ -27,7 +27,8 @@ policy says: you choose which data, for which models, and what happens when the 
 
 With the module on, the default policy:
 
-- protects requests to **cloud providers**; requests to your own machines' models are not scanned;
+- scans requests to cloud providers, which is everything added as **Remote Endpoint**, even on your own network. It does
+  not scan local models, wherever they run: **Local Docker**, **Deployments** and **vLLM on this machine**;
 - **redacts**: personal data is replaced, and the model never sees it;
 - **blocks** a request to a cloud provider when the filter cannot run;
 - reads English text and names no types of its own: it looks for the standard types the installed detector finds,
