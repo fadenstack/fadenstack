@@ -24,6 +24,7 @@ disk figures above add the runtime images that `faden deploy` pulls (see [Disk](
 |---|---|
 | **Docker Engine 24 or later with Compose v2** | The user who runs `faden` must be able to use Docker (be in the `docker` group). |
 | **Python 3.12 or later** | With `pipx` or `uv`, to install the `faden` command-line tool. |
+| **For the single-file `faden` on Linux** | An x86-64 processor with AVX2 and glibc 2.38 or later. It starts on Ubuntu 24.04 and Debian 13; on Debian 12 and Ubuntu 22.04 it stops with `GLIBC_2.38 not found`. Virtual machines: see [below](#the-cpu-and-the-pii-check). Otherwise use `pipx` or `uv`. |
 | **Ports 80 and 443 free** | On the server. Other ports can be chosen; see [Network and ports](network.md). |
 | **Internet access while installing and upgrading** | To pull the service images and the runtime images. See [What needs the internet](#what-needs-the-internet). |
 

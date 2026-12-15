@@ -26,6 +26,7 @@ die `faden deploy` herunterlädt (siehe [Speicherplatz](#disk)).
 |---|---|
 | **Docker Engine 24 oder neuer mit Compose v2** | Der Benutzer, der `faden` ausführt, muss Docker verwenden dürfen (also in der Gruppe `docker` sein). |
 | **Python 3.12 oder neuer** | Mit `pipx` oder `uv`, um das Kommandozeilenwerkzeug `faden` zu installieren. |
+| **Für die einzelne Datei `faden` unter Linux** | Einen x86-64-Prozessor mit AVX2 und glibc 2.38 oder neuer. Sie startet auf Ubuntu 24.04 und Debian 13; auf Debian 12 und Ubuntu 22.04 bricht sie mit `GLIBC_2.38 not found` ab. Virtuelle Maschinen: siehe [unten](#the-cpu-and-the-pii-check). Sonst nutzen Sie `pipx` oder `uv`. |
 | **Ports 80 und 443 frei** | Auf dem Server. Andere Ports lassen sich wählen; siehe [Netzwerk und Ports](network.md). |
 | **Internetzugang während Installation und Upgrade** | Um die Images der Dienste und die Runtime-Images herunterzuladen. Siehe [Was einen Internetzugang braucht](#what-needs-the-internet). |
 

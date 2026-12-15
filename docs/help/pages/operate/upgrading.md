@@ -218,14 +218,17 @@ curl --cacert ~/fadenstack/tls/ca.crt https://ai.example.internal/api/health   #
 
 Then sign in to the console. The machines and clusters are as they were.
 
-### Servers installed since 8 December 2026
+### Database image downloaded since 8 December 2026 {#servers-installed-since-8-december-2026}
 
-This step is only for a server that was first installed on or after 8 December 2026, with release 0.7.2 or older. Its
-database was created with a newer build of the database image than the one that release 0.7.3 uses. Your data opens,
-but PostgreSQL writes `collation version mismatch` to its log at every connection, and it refuses to create further
-databases.
+This step is for a server that downloaded the database image on or after 8 December 2026, 10:10 UTC, with release 0.7.2
+or older. That build is newer than the one in 0.7.3. In 0.7.2, `faden deploy`, `faden upgrade` and `faden up --pull`
+download it.
 
-Run this once after the upgrade, when few people work:
+- If the server was first installed in that time, your data opens, but PostgreSQL writes `collation version mismatch` to
+  its log at every connection. It also refuses to create further databases.
+- If it was installed earlier, text indexes may hold entries in the newer build's sort order. No warning appears.
+
+Run this once after the upgrade in both cases, when few people work:
 
 ```bash
 docker exec faden-postgres sh -c '
@@ -234,9 +237,12 @@ for db in $(psql -U postgres -Atc "SELECT datname FROM pg_database WHERE datallo
 done'
 ```
 
-It rebuilds the indexes of every database and records the library version they are now sorted with. The same warning
-appears once more for each database while it runs. Saving to a table waits while its indexes are rebuilt. On any other
-server the command does no harm.
+It rebuilds the indexes of every database and records the library version they are now sorted with. In the first case,
+the same warning appears once more for each database while it runs. Saving to a table waits while its indexes are
+rebuilt. On any other server the command does no harm.
+
+Do not run `ALTER EXTENSION vector UPDATE` after the upgrade. It fails with `no update path from version 1.0.0 to 0.8.7`.
+Data and vector search work without it.
 
 ## Upgrade the PII module
 

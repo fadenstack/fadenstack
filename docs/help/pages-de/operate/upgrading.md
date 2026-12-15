@@ -233,14 +233,18 @@ curl --cacert ~/fadenstack/tls/ca.crt https://ai.example.internal/api/health   #
 
 Melden Sie sich dann an der Konsole an. Maschinen und Cluster sind wie zuvor.
 
-### Server, die seit dem 8. Dezember 2026 installiert wurden {#servers-installed-since-8-december-2026}
+### Datenbank-Image seit dem 8. Dezember 2026 heruntergeladen {#servers-installed-since-8-december-2026}
 
-Dieser Schritt betrifft nur einen Server, der am 8. Dezember 2026 oder später zum ersten Mal installiert wurde, mit
-Release 0.7.2 oder älter. Seine Datenbank wurde mit einem neueren Build des Datenbank-Images erstellt, als Release
-0.7.3 verwendet. Ihre Daten lassen sich öffnen, aber PostgreSQL schreibt bei jeder Verbindung
-`collation version mismatch` in sein Log und legt keine weiteren Datenbanken an.
+Dieser Schritt betrifft einen Server, der das Datenbank-Image am 8. Dezember 2026 um 10:10 UTC oder später
+heruntergeladen hat, mit 0.7.2 oder älter. Dieser Build ist neuer als der in 0.7.3. In 0.7.2 laden
+`faden deploy`, `faden upgrade` und `faden up --pull` es herunter.
 
-Führen Sie das einmal nach dem Upgrade aus, wenn wenige Personen arbeiten:
+- Wurde der Server in dieser Zeit zum ersten Mal installiert, lassen sich Ihre Daten öffnen. PostgreSQL schreibt aber
+  bei jeder Verbindung `collation version mismatch` in sein Log und legt keine weiteren Datenbanken an.
+- Wurde er früher installiert, können Textindizes Einträge in der Sortierung des neueren Builds enthalten. Eine Warnung
+  erscheint nicht.
+
+Führen Sie das in beiden Fällen einmal nach dem Upgrade aus, wenn wenige Personen arbeiten:
 
 ```bash
 docker exec faden-postgres sh -c '
@@ -250,8 +254,11 @@ done'
 ```
 
 Der Befehl baut die Indizes jeder Datenbank neu auf und vermerkt die Version der Bibliothek, mit der sie jetzt sortiert
-sind. Währenddessen erscheint dieselbe Warnung für jede Datenbank noch einmal. Das Speichern in eine Tabelle wartet,
-solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server schadet der Befehl nicht.
+sind. Im ersten Fall erscheint dabei dieselbe Warnung für jede Datenbank noch einmal. Das Speichern in eine Tabelle
+wartet, solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server schadet der Befehl nicht.
+
+Führen Sie nach dem Upgrade nicht `ALTER EXTENSION vector UPDATE` aus. Er scheitert mit
+`no update path from version 1.0.0 to 0.8.7`. Daten und Vektorsuche funktionieren ohne ihn.
 
 ## Das PII-Modul aktualisieren {#upgrade-the-pii-module}
 
