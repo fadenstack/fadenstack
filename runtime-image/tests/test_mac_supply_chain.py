@@ -24,20 +24,21 @@ def _run(*args: object) -> subprocess.CompletedProcess:
     )
 
 
-def _run_with_pin(tool: str, *args: object) -> subprocess.CompletedProcess:
-    run_with_pin = """
+def _run_without_pin(tool: str, *args: object) -> subprocess.CompletedProcess:
+    run_without_pin = """
 import importlib.util
 import sys
 
 spec = importlib.util.spec_from_file_location("supply_chain", sys.argv.pop(1))
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-setattr(module, sys.argv.pop(1), "1.2.3")
+setattr(module, sys.argv.pop(1), "")
 raise SystemExit(module.main())
 """
+    constant = tool.upper().replace("-", "_") + "_VERSION"
     return subprocess.run(
-        [sys.executable, "-I", "-B", "-c", run_with_pin, str(MAC / "supply_chain.py"),
-         f"{tool.upper()}_VERSION", *map(str, args)],
+        [sys.executable, "-I", "-B", "-c", run_without_pin, str(MAC / "supply_chain.py"),
+         constant, *map(str, args)],
         capture_output=True,
         text=True,
         check=False,
@@ -341,55 +342,63 @@ def test_check_sbom_requires_cyclonedx_1_6(tmp_path: Path, format_name: str, ver
     assert "Expected CycloneDX 1.6" in result.stdout
 
 
-@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("scan", "grype")])
-def test_release_tool_refuses_empty_pin(tmp_path: Path, command: str, tool: str) -> None:
+@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("osv-scan", "osv-scanner")])
+def test_syft_and_osv_scanner_refuse_empty_pin(tmp_path: Path, command: str, tool: str) -> None:
     executable = tmp_path / tool
     executable.write_text('#!/bin/sh\n: > "$0.called"\n', encoding="utf-8")
     executable.chmod(0o755)
     output = _write_json(tmp_path / "result.json", {})
 
-    result = _run(command, tmp_path / "input", output, f"--{tool}", executable)
+    result = _run_without_pin(tool, command, tmp_path / "input", output, f"--{tool}", executable)
 
     assert result.returncode == 1
-    assert f"{tool.upper()}_VERSION is empty" in result.stderr
+    assert tool.upper().replace("-", "_") + "_VERSION is empty" in result.stderr
     assert not executable.with_suffix(".called").exists()
     assert not output.exists()
 
 
-def test_scan_removes_previous_output_when_tool_is_missing(tmp_path: Path) -> None:
-    output = _write_json(tmp_path / "report.json", {"matches": []})
-    executable = tmp_path / "missing-grype"
+def test_osv_scan_removes_previous_output_when_tool_is_missing(tmp_path: Path) -> None:
+    output = _write_json(tmp_path / "report.json", {"results": []})
+    executable = tmp_path / "missing-osv-scanner"
 
-    result = _run_with_pin("grype", "scan", tmp_path / "sbom.json", output, "--grype", executable)
+    result = _run("osv-scan", tmp_path / "sbom.cdx.json", output, "--osv-scanner", executable)
 
     assert result.returncode != 0
     assert not output.exists()
 
 
-@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("scan", "grype")])
-@pytest.mark.parametrize("version", ["1.2.3", "2.0.0"])
-def test_release_tool_checks_version_before_collecting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, tool: str, version: str,
+@pytest.mark.parametrize(("command", "tool"), [("sbom", "syft"), ("osv-scan", "osv-scanner")])
+@pytest.mark.parametrize("correct_version", [True, False])
+def test_syft_and_osv_scanner_check_version_before_collecting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, tool: str, correct_version: bool,
 ) -> None:
     source = tmp_path / "input path"
     output = _write_json(tmp_path / "result.json", {})
-    if command == "sbom":
+    if tool == "syft":
         source.mkdir()
         expected_args = f"scan dir:{source} -o cyclonedx-json@1.6"
         document = {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}
+        pin = "1.57.2"
+        version_args = "version -o json"
+        version_output = json.dumps({"version": pin if correct_version else "2.0.0"})
+        output_redirect = ""
     else:
         _write_json(source, {"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []})
-        expected_args = f"sbom:{source} -o json"
-        document = {"matches": []}
+        expected_args = f"scan source -L {source} --format json --output-file {output}"
+        document = {"results": []}
+        pin = "2.7.1"
+        version_args = "--version"
+        version_output = f"osv-scanner version: {pin if correct_version else '2.0.0'}"
+        output_redirect = ' > "$8"'
 
     executable = tmp_path / tool
     executable.write_text(
         "#!/bin/sh\n"
         'case "$*" in\n'
-        f"  'version -o json') printf '%s\\n' {shlex.quote(json.dumps({'version': version}))} ;;\n"
+        f"  {shlex.quote(version_args)}) printf '%s\\n' {shlex.quote(version_output)} ;;\n"
         f"  {shlex.quote(expected_args)})\n"
         '    : > "$0.called"\n'
-        f"    printf '%s\\n' {shlex.quote(json.dumps(document))} ;;\n"
+        f"    printf '%s\\n' {shlex.quote(json.dumps(document))}{output_redirect} ;;\n"
         "  *) exit 2 ;;\n"
         "esac\n",
         encoding="utf-8",
@@ -397,17 +406,17 @@ def test_release_tool_checks_version_before_collecting(
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
     args = [command, str(source), str(output)]
-    if version != "1.2.3":
+    if not correct_version:
         args += [f"--{tool}", str(executable)]
-    result = _run_with_pin(tool, *args)
+    result = _run(*args)
 
-    if version == "1.2.3":
+    if correct_version:
         assert result.returncode == 0, result.stderr
         assert executable.with_suffix(".called").exists()
         assert json.loads(output.read_text(encoding="utf-8")) == document
     else:
         assert result.returncode == 1
-        assert f"Expected {tool} 1.2.3, found 2.0.0" in result.stderr
+        assert f"Expected {tool} {pin}, found 2.0.0" in result.stderr
         assert not executable.with_suffix(".called").exists()
         assert not output.exists()
 
@@ -430,3 +439,25 @@ def test_gate_reads_all_reports_and_uses_cvss_thresholds(tmp_path: Path) -> None
         "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered",
         "GHSA-xxxx-xxxx-xxxx High example 1.3 not covered",
     ]
+
+
+def test_osv_scanner_accepts_findings_exit_status(tmp_path: Path) -> None:
+    executable = tmp_path / "osv-scanner"
+    executable.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then\n'
+        '    printf "%s\\n" "osv-scanner version: 2.7.1" "osv-scalibr version: 0.4.0"\n'
+        '    exit 0\n'
+        'fi\n'
+        'test "$1 $2 $3 $5 $6 $7" = "scan source -L --format json --output-file" || exit 2\n'
+        'printf "%s\\n" \'{"results": []}\' > "$8"\n'
+        'exit 1\n',
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    output = tmp_path / "raw.json"
+
+    result = _run("osv-scan", tmp_path / "input.cdx.json", output, "--osv-scanner", executable)
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(output.read_text(encoding="utf-8")) == {"results": []}

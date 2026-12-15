@@ -9,8 +9,8 @@ import sys
 from pathlib import Path
 
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
-SYFT_VERSION = ""
-GRYPE_VERSION = ""
+SYFT_VERSION = "1.57.2"
+OSV_SCANNER_VERSION = "2.7.1"
 PACKAGE_NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
 PACKAGE_VERSION = r"[A-Za-z0-9][A-Za-z0-9.!+_-]*"
 WHEEL_VERSION = r"[A-Za-z0-9][A-Za-z0-9.!+_]*"
@@ -132,18 +132,33 @@ def _check_sbom(sbom: Path, lock: Path) -> int:
     return int(bool(missing))
 
 
-def _run_tool(name: str, executable: str, pin: str, arguments: list[str], output: Path) -> int:
-    output.unlink(missing_ok=True)
+def _check_version(name: str, executable: str, pin: str) -> int:
     if not pin:
-        print(f"{name.upper()}_VERSION is empty", file=sys.stderr)
+        constant = name.upper().replace("-", "_") + "_VERSION"
+        print(f"{constant} is empty", file=sys.stderr)
         return 1
-    version = subprocess.run([executable, "version", "-o", "json"], stdout=subprocess.PIPE, check=False)
+    version_args = ["version", "-o", "json"] if name == "syft" else ["--version"]
+    version = subprocess.run([executable, *version_args], capture_output=True, text=True, check=False)
     if version.returncode:
+        print(version.stderr, end="", file=sys.stderr)
         return version.returncode
-    reported = json.loads(version.stdout)["version"]
+    if name == "syft":
+        reported = json.loads(version.stdout)["version"]
+    else:
+        match = re.search(r"^osv-scanner version: v?(\S+)\s*$", version.stdout, re.MULTILINE)
+        reported = match[1] if match else "unrecognised version"
     if reported != pin:
         print(f"Expected {name} {pin}, found {reported}", file=sys.stderr)
         return 1
+    return 0
+
+
+def _sbom(executable: str, runtime_dir: str, output: Path) -> int:
+    output.unlink(missing_ok=True)
+    status = _check_version("syft", executable, SYFT_VERSION)
+    if status:
+        return status
+    arguments = ["scan", f"dir:{runtime_dir}", "-o", "cyclonedx-json@1.6"]
     result = subprocess.run([executable, *arguments], stdout=subprocess.PIPE, check=False)
     if result.returncode == 0:
         try:
@@ -152,6 +167,22 @@ def _run_tool(name: str, executable: str, pin: str, arguments: list[str], output
             output.unlink(missing_ok=True)
             raise
     return result.returncode
+
+
+def _osv_scan(executable: str, sbom: str, output: Path) -> int:
+    output.unlink(missing_ok=True)
+    status = _check_version("osv-scanner", executable, OSV_SCANNER_VERSION)
+    if status:
+        return status
+    result = subprocess.run(
+        [executable, "scan", "source", "-L", sbom, "--format", "json", "--output-file", str(output)],
+        check=False,
+    )
+    # osv-scanner exits 1 when it reports findings. finish checks the marker results.
+    if result.returncode not in {0, 1} or not output.is_file():
+        output.unlink(missing_ok=True)
+        return result.returncode or 1
+    return 0
 
 
 def main() -> int:
@@ -167,19 +198,17 @@ def main() -> int:
     sbom.add_argument("runtime_dir")
     sbom.add_argument("output", type=Path)
     sbom.add_argument("--syft", default="syft")
-    scan = commands.add_parser("scan", help="scan the SBOM with Grype")
+    scan = commands.add_parser("osv-scan", help="scan the prepared SBOM with osv-scanner")
     scan.add_argument("sbom")
     scan.add_argument("output", type=Path)
-    scan.add_argument("--grype", default="grype")
+    scan.add_argument("--osv-scanner", default="osv-scanner")
     args = parser.parse_args()
     if args.command == "check-sbom":
         return _check_sbom(args.sbom, args.lock)
     if args.command == "sbom":
-        return _run_tool("syft", args.syft, SYFT_VERSION,
-                         ["scan", f"dir:{args.runtime_dir}", "-o", "cyclonedx-json@1.6"], args.output)
-    if args.command == "scan":
-        return _run_tool("grype", args.grype, GRYPE_VERSION,
-                         [f"sbom:{args.sbom}", "-o", "json"], args.output)
+        return _sbom(args.syft, args.runtime_dir, args.output)
+    if args.command == "osv-scan":
+        return _osv_scan(args.osv_scanner, args.sbom, args.output)
     return _gate(args.reports, args.vex)
 
 
