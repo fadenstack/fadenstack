@@ -227,6 +227,23 @@ def _blob(digest: str) -> str:
     return f"blobs/sha256/{digest[7:]}"
 
 
+def release_record_problems(record: dict) -> list[str]:
+    """A record of a release-mode build holds a clean source, a passed engine input check and a build host that
+    passes the release checks. The typed SHA-256 proves the bytes, not that they came from a release build."""
+    problems = []
+    if record.get("clean") is not True:
+        problems.append("clean is not true")
+    engine = record.get("engine_check")
+    if not isinstance(engine, dict) or engine.get("ran") is not True or engine.get("ok") is not True:
+        problems.append("the engine input check did not run or did not pass")
+    host = record.get("build_host")
+    if not isinstance(host, dict) or not host:
+        problems.append("there is no build_host")
+    elif host_problems(host):
+        problems.append("the build host does not pass the release checks")
+    return problems
+
+
 def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: str, native_swaps: Path) -> None:
     """The first failure ends the check, before anything is unpacked or scanned."""
     if not SHA256.fullmatch(typed):
@@ -234,6 +251,9 @@ def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: st
     actual = sha256_file(tar)
     if actual != typed:
         raise SystemExit(f"the tar's SHA-256 is {actual}, not the typed {typed}")
+    problems = release_record_problems(record)
+    if problems:
+        raise SystemExit("the release record is not that of a release build: " + "; ".join(problems))
     if record.get("tar_sha256") != actual:
         raise SystemExit(f"the tar's SHA-256 is {actual}, but the release record says {record.get('tar_sha256')}")
     if not native_swaps.is_file() or sha256_file(native_swaps) != record.get("native_swaps_sha256"):

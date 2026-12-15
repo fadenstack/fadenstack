@@ -370,6 +370,34 @@ def test_a_typed_value_that_is_not_64_lowercase_hex_is_refused(built, typed) -> 
         _check(built, typed=typed)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"clean": False}, "clean is not true"),
+        ({"clean": "yes"}, "clean is not true"),
+        ({"clean": None}, "clean is not true"),
+        ({"engine_check": None}, "engine input check did not run"),
+        ({"engine_check": {**ENGINE_CHECK, "ran": False}}, "engine input check did not run"),
+        ({"engine_check": {**ENGINE_CHECK, "ok": False}}, "engine input check did not run"),
+        ({"engine_check": {k: v for k, v in ENGINE_CHECK.items() if k != "ok"}}, "engine input check did not run"),
+        ({"build_host": None}, "there is no build_host"),
+        ({"build_host": {}}, "there is no build_host"),
+        ({"build_host": {**HOST, "filevault": "FileVault is Off."}}, "build host does not pass"),
+    ],
+)
+def test_a_record_that_is_not_that_of_a_release_build_is_refused_even_when_the_hashes_fit(built, tmp_path, change, message) -> None:
+    record = {**built["record"], **change}
+    with pytest.raises(SystemExit, match="not that of a release build.*" + message):
+        _check(built, record=record)
+
+
+def test_a_record_without_the_clean_flag_or_the_engine_check_or_the_host_is_refused(built) -> None:
+    for key in ("clean", "engine_check", "build_host"):
+        record = {k: v for k, v in built["record"].items() if k != key}
+        with pytest.raises(SystemExit, match="not that of a release build"):
+            _check(built, record=record)
+
+
 def test_the_tar_is_refused_when_the_record_names_another_sha256(built) -> None:
     with pytest.raises(SystemExit, match="release record says " + "9" * 64):
         _check(built, record={**built["record"], "tar_sha256": "9" * 64})
