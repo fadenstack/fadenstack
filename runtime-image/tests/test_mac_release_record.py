@@ -1,0 +1,575 @@
+"""The release record of a Mac runtime built on a workstation, and the checks of a prebuilt image.
+
+Fixtures only: fake outputs of ``sw_vers``, ``xcrun clang``, ``fdesetup`` and ``softwareupdate`` (the commands
+are never run), a temporary git checkout, and a small runtime tree packed with the real ``oci_pack.py``.
+
+    python -m pytest runtime-image/tests/test_mac_release_record.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+
+MAC = Path(__file__).resolve().parents[1] / "mac"
+WORKFLOW = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
+sys.path.insert(0, str(MAC))
+
+
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(name, MAC / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+records = _load("release_record")
+oci_pack = _load("oci_pack")
+manifests = _load("runtime_manifest")
+
+# Command outputs as the macOS tools print them, with made-up versions.
+SW_VERS = "ProductName:\t\tmacOS\nProductVersion:\t\t27.2\nBuildVersion:\t\t27C5033\n"
+CLANG = (
+    "Apple clang version 21.0.0 (clang-2100.0.40.1)\nTarget: arm64-apple-darwin27.2.0\nThread model: posix\n"
+    "InstalledDir: /Library/Developer/CommandLineTools/usr/bin\n"
+)
+VAULT_ON = "FileVault is On.\n"
+VAULT_OFF = "FileVault is Off.\n"
+UPDATES_NONE = "Software Update Tool\n\nFinding available software\nNo new software available.\n"
+UPDATES_PENDING = (
+    "Software Update Tool\n\nFinding available software\nSoftware Update found the following new or updated software:\n"
+    "* Label: macOS 27.3-27D100\n\tTitle: macOS 27.3, Version: 27.3, Size: 3000000KiB, Recommended: YES, Action: restart,\n"
+)
+HOST = {
+    "macos_version": "27.2",
+    "macos_build": "27C5033",
+    "command_line_tools": "Apple clang version 21.0.0 (clang-2100.0.40.1)",
+    "filevault": "FileVault is On.",
+    "software_update": "No new software available.",
+}
+
+
+def fake_commands(sw_vers=SW_VERS, clang=CLANG, vault=VAULT_ON, updates=UPDATES_NONE):
+    """A runner: git is the real git (a temporary checkout), the four macOS commands answer with the given output."""
+    answers = {"sw_vers": sw_vers, "xcrun": clang, "fdesetup": vault, "softwareupdate": updates}
+
+    def run(argv):
+        if argv[0] == "git":
+            return records.run_command(argv)
+        return 0, answers[argv[0]]
+
+    return run
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def checkout(tmp_path) -> dict:
+    """A git checkout with the script and the pin files committed."""
+    repo = tmp_path / "src"
+    mac = repo / "runtime-image" / "mac"
+    mac.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (mac / "build_mac_runtime.sh").write_text("#!/bin/bash\necho build\n")
+    (mac / "deps.json").write_text('{"pins": 1}\n')
+    (mac / "requirements-lock.txt").write_text("a==1 --hash=sha256:00\n")
+    (mac / "native-libraries.json").write_text('{"libraries": []}\n')
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "fixture")
+    commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    return {"repo": repo, "mac": mac, "script": mac / "build_mac_runtime.sh", "out": tmp_path / "out", "commit": commit}
+
+
+def _preflight(checkout: dict, run) -> None:
+    records.preflight(checkout["repo"], checkout["out"], checkout["script"], checkout["mac"], run)
+
+
+# -- the build host ------------------------------------------------------------------------------
+
+def test_the_build_host_is_read_from_the_command_output_and_holds_no_path_or_name() -> None:
+    host = records.collect_build_host(fake_commands())
+    assert host == HOST
+    assert "InstalledDir" not in json.dumps(host)
+
+
+def test_a_host_that_passes_gives_no_problem_and_pending_updates_are_recorded() -> None:
+    assert records.host_problems(HOST) == []
+    pending = records.collect_build_host(fake_commands(updates=UPDATES_PENDING))
+    assert pending["software_update"] == "Software Update found the following new or updated software:"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"vault": VAULT_OFF}, "FileVault is not on ('FileVault is Off.')"),
+        ({"vault": ""}, "FileVault is not on ('unknown')"),
+        ({"updates": UPDATES_PENDING}, "system updates are pending or unreadable ('Software Update found the following new or updated software:')"),
+        ({"updates": ""}, "system updates are pending or unreadable ('unknown')"),
+        ({"sw_vers": ""}, "macos_version could not be read"),
+        ({"clang": ""}, "command_line_tools could not be read"),
+    ],
+)
+def test_a_release_build_stops_when_filevault_is_off_updates_are_pending_or_a_value_cannot_be_read(checkout, kwargs, message) -> None:
+    with pytest.raises(SystemExit, match=message.replace("(", r"\(").replace(")", r"\)")):
+        _preflight(checkout, fake_commands(**kwargs))
+    assert not checkout["out"].exists()
+
+
+# -- source and output folder ----------------------------------------------------------------------
+
+def test_preflight_on_a_clean_checkout_records_the_commit_the_script_and_the_pins(checkout) -> None:
+    _preflight(checkout, fake_commands())
+    source = json.loads((checkout["out"] / "release-source.json").read_text())
+    assert source == {
+        "commit": checkout["commit"],
+        "clean": True,
+        # The SHA-256 of each fixture file's text, from hashlib on the literal.
+        "build_script_sha256": hashlib.sha256(b"#!/bin/bash\necho build\n").hexdigest(),
+        "pin_files": {
+            "deps.json": hashlib.sha256(b'{"pins": 1}\n').hexdigest(),
+            "requirements-lock.txt": hashlib.sha256(b"a==1 --hash=sha256:00\n").hexdigest(),
+            "native-libraries.json": hashlib.sha256(b'{"libraries": []}\n').hexdigest(),
+        },
+    }
+    assert json.loads((checkout["out"] / "build-host.json").read_text()) == HOST
+
+
+@pytest.mark.parametrize("change", ["untracked", "modified", "staged"])
+def test_a_tree_with_any_change_is_refused_and_nothing_is_created(checkout, change) -> None:
+    if change == "untracked":
+        (checkout["mac"] / "new.txt").write_text("x")
+    elif change == "modified":
+        (checkout["mac"] / "deps.json").write_text("{}\n")
+    else:
+        (checkout["mac"] / "deps.json").write_text("{}\n")
+        _git(checkout["repo"], "add", "runtime-image/mac/deps.json")
+    with pytest.raises(SystemExit, match="not clean"):
+        _preflight(checkout, fake_commands())
+    assert not checkout["out"].exists()
+
+
+def test_a_folder_that_is_not_a_git_checkout_is_refused(tmp_path, checkout) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(SystemExit, match="not a git checkout"):
+        records.preflight(plain, checkout["out"], checkout["script"], checkout["mac"], fake_commands())
+
+
+@pytest.mark.parametrize("kind", ["folder", "file", "link"])
+def test_an_output_folder_that_exists_is_refused_and_left_as_it_was(checkout, kind) -> None:
+    out = checkout["out"]
+    if kind == "folder":
+        out.mkdir()
+        (out / "leftover").write_text("x")
+    elif kind == "file":
+        out.write_text("x")
+    else:
+        out.symlink_to(checkout["repo"])
+    with pytest.raises(SystemExit, match="exists; a release build starts in a fresh folder"):
+        _preflight(checkout, fake_commands())
+    assert not (out / "release-source.json").exists()
+
+
+def test_the_preflight_command_ends_with_exit_2_and_one_line(checkout, capsys) -> None:
+    checkout["out"].mkdir()
+    code = records.main(["preflight", "--repo", str(checkout["repo"]), "--out", str(checkout["out"]),
+                         "--script", str(checkout["script"]), "--mac-dir", str(checkout["mac"])])
+    assert code == 2
+    assert capsys.readouterr().err.startswith("release_record preflight: the output folder out exists")
+
+
+# -- the file list ---------------------------------------------------------------------------------
+
+SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+SHA_EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+LIST_TEXT = f"{SHA_ABC}  a.txt\n{SHA_EMPTY}  b/c.txt\nlink  l -> a.txt\n"
+
+
+def _runtime(root: Path) -> Path:
+    (root / "b").mkdir(parents=True)
+    (root / "a.txt").write_text("abc")
+    (root / "b" / "c.txt").write_text("")
+    (root / "l").symlink_to("a.txt")
+    return root
+
+
+def test_the_file_list_has_one_sorted_line_per_file_and_leaves_out_the_manifest(tmp_path) -> None:
+    runtime = _runtime(tmp_path / "runtime")
+    (runtime / "RUNTIME-MANIFEST.json").write_text("{}")
+    assert records.file_list(runtime) == LIST_TEXT
+
+
+def test_the_file_list_command_writes_the_list_and_prints_its_sha256(tmp_path, capsys) -> None:
+    runtime = _runtime(tmp_path / "runtime")
+    assert records.main(["file-list", str(runtime), str(tmp_path / "list")]) == 0
+    assert (tmp_path / "list").read_text() == LIST_TEXT
+    assert capsys.readouterr().out.strip() == hashlib.sha256(LIST_TEXT.encode()).hexdigest()
+
+
+def test_a_changed_file_gives_another_list() -> None:
+    changed = LIST_TEXT.replace(SHA_ABC, SHA_EMPTY)
+    assert hashlib.sha256(changed.encode()).hexdigest() != hashlib.sha256(LIST_TEXT.encode()).hexdigest()
+
+
+# -- the manifest ----------------------------------------------------------------------------------
+
+SMOKE = {
+    "python": "3.12.12", "vllm": "0.35.0+cpu", "vllm_metal": "0.35.0", "mlx": "0.32.5",
+    "mlx_lm": "0.32.3", "torch": "2.16.0", "transformers": "5.25.1",
+}
+
+
+def test_the_manifest_carries_the_build_host_and_the_file_list_sha256_only_for_a_release_build() -> None:
+    plain = manifests.build(SMOKE, "a==1\n", "python/bin/python3", "27.0")
+    assert "build_host" not in plain and "file_list_sha256" not in plain
+    release = manifests.build(SMOKE, "a==1\n", "python/bin/python3", "27.0", build_host=HOST, file_list_sha256="f" * 64)
+    assert release["build_host"] == HOST
+    assert release["file_list_sha256"] == "f" * 64
+
+
+@pytest.mark.parametrize("given", [{"build_host": HOST}, {"file_list_sha256": "f" * 64}])
+def test_the_build_host_and_the_file_list_sha256_come_together(given) -> None:
+    with pytest.raises(SystemExit, match="come together"):
+        manifests.build(SMOKE, "a==1\n", "python/bin/python3", "27.0", **given)
+
+
+# -- a built folder, the record, the checks of a prebuilt image ------------------------------------
+
+IMAGE = "ghcr.io/example/mac-runtime-arm64:tag-1"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+SOURCE = {
+    "commit": COMMIT, "clean": True, "build_script_sha256": "1" * 64,
+    "pin_files": {"deps.json": "2" * 64, "requirements-lock.txt": "3" * 64, "native-libraries.json": "4" * 64},
+}
+
+
+ENGINE_CHECK = {
+    "ran": True, "ok": True, "started": True, "problems": [],
+    "switches": {"enable_scale_out": True, "limit_mm_per_prompt": {"video": 1, "audio": 1, "image": 1}, "VLLM_METAL_MULTIMODAL_MODE": "multimodal-native"},
+    "probes": [{"route": "/v1/chat/completions", "case": "video_url", "status": 400, "message": "This engine accepts text and images only.", "exact_text": True}],
+    "log_limits_line": ["INFO audio and video limits are 0"],
+}
+
+
+@pytest.fixture
+def built(tmp_path) -> dict:
+    """What ``build_mac_runtime.sh --release`` leaves in the output folder, made with the real packer."""
+    out = tmp_path / "build"
+    runtime = _runtime(out / "stage" / "runtime")
+    listing = records.file_list(runtime)
+    (out / "runtime-files.sha256").write_text(listing)
+    list_sha = hashlib.sha256(listing.encode()).hexdigest()
+    manifest = manifests.build(SMOKE, "a==1\n", "python/bin/python3", "27.0", build_host=HOST, file_list_sha256=list_sha)
+    (runtime / "RUNTIME-MANIFEST.json").write_text(json.dumps(manifest, indent=2, sort_keys=True))
+    digests = oci_pack.pack(out / "stage", out / "mac-runtime.oci.tar", IMAGE)
+    (out / "digests.json").write_text(json.dumps(digests, indent=2) + "\n")
+    (out / "RUNTIME-MANIFEST.json").write_text((runtime / "RUNTIME-MANIFEST.json").read_text())
+    (out / "release-source.json").write_text(json.dumps(SOURCE))
+    (out / "build-host.json").write_text(json.dumps(HOST))
+    (out / "engine-check.json").write_text(json.dumps(ENGINE_CHECK))
+    assert records.main(["record", str(out)]) == 0
+    return {
+        "out": out, "tar": out / "mac-runtime.oci.tar", "digests": digests,
+        "record": json.loads((out / "release-record.json").read_text()), "list_sha": list_sha,
+        "tar_sha": hashlib.sha256((out / "mac-runtime.oci.tar").read_bytes()).hexdigest(),
+    }
+
+
+def test_the_release_record_holds_every_field_from_the_builds_own_output(built) -> None:
+    record = built["record"]
+    assert sorted(record) == [
+        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "pin_files",
+        "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256",
+    ]
+    assert record["commit"] == COMMIT and record["clean"] is True
+    assert record["build_script_sha256"] == "1" * 64
+    assert record["pin_files"] == SOURCE["pin_files"]
+    assert record["build_host"] == HOST
+    assert record["tar_sha256"] == built["tar_sha"]
+    assert record["digests"] == built["digests"]
+    assert record["file_list_sha256"] == built["list_sha"] == hashlib.sha256(LIST_TEXT.encode()).hexdigest()
+    assert record["runtime_manifest_sha256"] == hashlib.sha256((built["out"] / "RUNTIME-MANIFEST.json").read_bytes()).hexdigest()
+    assert record["reproduced"] == "not done"
+    assert record["engine_check"] == {k: v for k, v in ENGINE_CHECK.items() if k != "problems"}
+
+
+@pytest.mark.parametrize(
+    ("engine", "message"),
+    [
+        (None, "did not run"),
+        ({**ENGINE_CHECK, "ran": False}, "did not pass"),
+        ({**ENGINE_CHECK, "ok": False, "problems": ["a probe answered 200"]}, "a probe answered 200"),
+        ({**ENGINE_CHECK, "problems": ["x"]}, "did not pass"),
+        ({k: v for k, v in ENGINE_CHECK.items() if k != "ok"}, "did not pass"),
+    ],
+)
+def test_no_record_is_written_when_the_engine_input_check_did_not_run_or_did_not_pass(built, engine, message, capsys) -> None:
+    out = built["out"]
+    (out / "release-record.json").unlink()
+    if engine is None:
+        (out / "engine-check.json").unlink()
+    else:
+        (out / "engine-check.json").write_text(json.dumps(engine))
+    assert records.main(["record", str(out)]) == 1
+    assert message in capsys.readouterr().err
+    assert not (out / "release-record.json").exists()
+
+
+@pytest.mark.parametrize("what", ["file_list_sha256", "build_host"])
+def test_no_record_is_written_when_the_manifest_disagrees_with_the_files_of_the_build(built, what) -> None:
+    out = built["out"]
+    manifest = json.loads((out / "RUNTIME-MANIFEST.json").read_text())
+    manifest[what] = "0" * 64 if what == "file_list_sha256" else {**HOST, "filevault": "FileVault is Off."}
+    (out / "RUNTIME-MANIFEST.json").write_text(json.dumps(manifest))
+    (out / "release-record.json").unlink()
+    assert records.main(["record", str(out)]) == 1
+    assert not (out / "release-record.json").exists()
+
+
+def _check(built, **override) -> None:
+    arguments = {
+        "tar": built["tar"], "typed": built["tar_sha"], "record": built["record"], "digests": built["digests"], "image": IMAGE,
+    }
+    records.check_prebuilt(**{**arguments, **override})
+
+
+def test_a_prebuilt_image_that_matches_the_input_the_record_and_the_digests_passes(built) -> None:
+    _check(built)
+
+
+def test_the_tar_is_refused_when_its_sha256_is_not_the_typed_one(built) -> None:
+    with pytest.raises(SystemExit, match="not the typed " + "0" * 64):
+        _check(built, typed="0" * 64)
+
+
+@pytest.mark.parametrize("typed", ["", "ABC", "A" * 64, "z" * 64, "0" * 63])
+def test_a_typed_value_that_is_not_64_lowercase_hex_is_refused(built, typed) -> None:
+    with pytest.raises(SystemExit, match="64 lowercase hex"):
+        _check(built, typed=typed)
+
+
+def test_the_tar_is_refused_when_the_record_names_another_sha256(built) -> None:
+    with pytest.raises(SystemExit, match="release record says " + "9" * 64):
+        _check(built, record={**built["record"], "tar_sha256": "9" * 64})
+
+
+def test_the_digests_file_is_refused_when_it_is_not_the_content_the_record_holds(built) -> None:
+    other = {**built["digests"], "size_bytes": 1}
+    with pytest.raises(SystemExit, match="not the content the release record holds"):
+        _check(built, digests=other)
+
+
+def test_the_image_name_must_be_the_one_the_workflow_pushes(built) -> None:
+    with pytest.raises(SystemExit, match="names 'ghcr.io/example/mac-runtime-arm64:tag-1', not 'ghcr.io/example/other:tag-1'"):
+        _check(built, image="ghcr.io/example/other:tag-1")
+
+
+def _retarget(built, tmp_path: Path, change) -> tuple[Path, dict, dict]:
+    """A copy of the tar whose OCI layout *change* altered (a dict of name -> bytes), with the typed SHA-256 and the record made to fit it,
+    so that only the digest check can notice."""
+    tar = tmp_path / "other.tar"
+    with tarfile.open(built["tar"]) as source, tarfile.open(tar, "w") as target:
+        for member in source.getmembers():
+            data = source.extractfile(member).read()
+            data = change.get(member.name, data)
+            member.size = len(data)
+            target.addfile(member, io.BytesIO(data))
+    sha = hashlib.sha256(tar.read_bytes()).hexdigest()
+    return tar, sha, {**built["record"], "tar_sha256": sha}
+
+
+def test_the_manifest_digest_recomputed_from_the_layout_must_equal_digests_json(built, tmp_path) -> None:
+    other = {**built["digests"], "manifest_digest": "sha256:" + "5" * 64}
+    tar, sha, record = _retarget(built, tmp_path, {})
+    with pytest.raises(SystemExit, match="digests.json says sha256:" + "5" * 64):
+        records.check_prebuilt(tar, sha, {**record, "digests": other}, other, IMAGE)
+
+
+def test_a_manifest_blob_that_does_not_hash_to_the_digest_in_the_index_is_refused(built, tmp_path) -> None:
+    name = "blobs/sha256/" + built["digests"]["manifest_digest"][7:]
+    with tarfile.open(built["tar"]) as source:
+        blob = source.extractfile(name).read()
+    tar, sha, record = _retarget(built, tmp_path, {name: blob.replace(b"schemaVersion", b"schemaVersiom")})
+    with pytest.raises(SystemExit, match="the manifest blob hashes to"):
+        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE)
+
+
+def test_an_oci_layout_without_one_manifest_is_refused(built, tmp_path) -> None:
+    tar, sha, record = _retarget(built, tmp_path, {"index.json": b'{"manifests": []}'})
+    with pytest.raises(SystemExit, match="exactly one manifest"):
+        records.check_prebuilt(tar, sha, record, built["digests"], IMAGE)
+
+
+def test_the_check_command_exits_1_with_one_line_on_a_mismatch(built, tmp_path, capsys) -> None:
+    (tmp_path / "r.json").write_text(json.dumps(built["record"]))
+    (tmp_path / "d.json").write_text(json.dumps(built["digests"]))
+    arguments = ["check-prebuilt", "--tar", str(built["tar"]), "--record", str(tmp_path / "r.json"),
+                 "--digests", str(tmp_path / "d.json"), "--image", IMAGE]
+    assert records.main([*arguments, "--sha256", built["tar_sha"]]) == 0
+    assert records.main([*arguments, "--sha256", "0" * 64]) == 1
+    assert capsys.readouterr().err.startswith("release_record check-prebuilt: the tar's SHA-256 is " + built["tar_sha"])
+
+
+def test_the_unpacked_runtime_has_the_files_of_the_list_and_the_manifest_of_the_record(built, tmp_path) -> None:
+    out = tmp_path / "unpacked"
+    records.unpack(built["tar"], built["record"], built["digests"], out)
+    assert (out / "runtime" / "a.txt").read_text() == "abc"
+    assert (out / "runtime" / "l").readlink().as_posix() == "a.txt"
+    assert records.file_list(out / "runtime") == LIST_TEXT
+    assert not list(tmp_path.glob("*.layer.tar.gz"))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"file_list_sha256": "8" * 64}, "the unpacked files hash to a list of SHA-256"),
+        ({"runtime_manifest_sha256": "8" * 64}, "is not the file the release record names"),
+    ],
+)
+def test_an_unpacked_runtime_that_differs_from_the_record_is_refused(built, tmp_path, change, message) -> None:
+    with pytest.raises(SystemExit, match=message):
+        records.unpack(built["tar"], {**built["record"], **change}, built["digests"], tmp_path / "unpacked")
+
+
+def test_a_layer_that_is_not_the_one_digests_json_names_is_refused(built, tmp_path) -> None:
+    other = {**built["digests"], "compressed_layer_digest": "sha256:" + "6" * 64}
+    with pytest.raises(SystemExit, match="does not hold the one layer digests.json names"):
+        records.unpack(built["tar"], built["record"], other, tmp_path / "unpacked")
+
+
+def test_a_layer_member_that_would_leave_the_folder_is_not_unpacked(built, tmp_path) -> None:
+    """A layer with a link to a file outside the folder: the unpacker refuses it (tarfile's data filter)."""
+    name = "blobs/sha256/" + built["digests"]["manifest_digest"][7:]
+    with tarfile.open(built["tar"]) as source:
+        manifest = json.loads(source.extractfile(name).read())
+    layer_digest = manifest["layers"][0]["digest"]
+    evil = io.BytesIO()
+    with tarfile.open(fileobj=evil, mode="w:gz") as layer:
+        link = tarfile.TarInfo("runtime/escape")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "../../outside"
+        layer.addfile(link)
+    data = evil.getvalue()
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    manifest["layers"][0]["digest"] = digest
+    new_manifest = json.dumps(manifest).encode()
+    manifest_digest = "sha256:" + hashlib.sha256(new_manifest).hexdigest()
+    tar = tmp_path / "evil.tar"
+    with tarfile.open(built["tar"]) as source, tarfile.open(tar, "w") as target:
+        for member in source.getmembers():
+            if member.name.endswith(layer_digest[7:]) or member.name == name:
+                continue
+            member.size = len(source.extractfile(member).read()) if member.isfile() else 0
+            target.addfile(member, source.extractfile(member) if member.isfile() else None)
+        for blob_name, blob in ((f"blobs/sha256/{digest[7:]}", data), (f"blobs/sha256/{manifest_digest[7:]}", new_manifest)):
+            info = tarfile.TarInfo(blob_name)
+            info.size = len(blob)
+            target.addfile(info, io.BytesIO(blob))
+    digests = {**built["digests"], "manifest_digest": manifest_digest, "compressed_layer_digest": digest}
+    with pytest.raises(tarfile.FilterError):
+        records.unpack(tar, built["record"], digests, tmp_path / "unpacked")
+    assert not (tmp_path / "outside").exists()
+
+
+# -- the build script and the texts ----------------------------------------------------------------
+
+def _commands() -> str:
+    script = (MAC / "build_mac_runtime.sh").read_text()
+    return "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+
+
+def test_the_release_flag_runs_the_preflight_before_anything_is_created_and_stops_with_exit_2() -> None:
+    commands = _commands()
+    assert "    --release) RELEASE=1; shift ;;" in commands
+    preflight = commands.index('release_record.py" preflight')
+    for later in ('mkdir -p "$RT"', 'rm -rf "$STAGE"', "fetch_deps.py", "uv venv"):
+        assert preflight < commands.index(later), later
+    block = commands[commands.index('if [ "$RELEASE" = 1 ]; then'):]
+    block = block[: block.index("\nfi\n")]
+    assert block.count("release_record.py") == 1
+    assert '--repo "$HERE/../.." --out "$OUT"' in " ".join(block.split())
+    assert '--script "$HERE/build_mac_runtime.sh" --mac-dir "$HERE" || exit 2' in " ".join(block.split())
+
+
+def test_the_release_build_writes_the_file_list_before_the_manifest_and_the_record_after_the_pack() -> None:
+    commands = _commands()
+    steps = [
+        'FILE_LIST_SHA="$("$PY" -I -B "$HERE/release_record.py" file-list "$RT" "$OUT/runtime-files.sha256")"',
+        'runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json"',
+        "oci_pack.py",
+        'mint_manifest.py" "$OUT" "$OUT"',
+        'release_record.py" record "$OUT"',
+    ]
+    positions = [commands.index(step) for step in steps]
+    assert positions == sorted(positions)
+    manifest_call = commands[positions[1]:positions[2]]
+    assert '${FILE_LIST_SHA:+--build-host "$OUT/build-host.json" --file-list-sha256 "$FILE_LIST_SHA"}' in manifest_call
+    for step in (steps[0], steps[4]):
+        before = commands[: commands.index(step)]
+        guarded = before[before.rindex('if [ "$RELEASE" = 1 ]; then'):]
+        assert "\nfi\n" not in guarded, step
+
+
+def test_a_build_without_the_release_flag_runs_no_release_command() -> None:
+    commands = _commands()
+    guarded = commands.count('if [ "$RELEASE" = 1 ]; then')
+    assert guarded == 4
+    assert commands.count("release_record.py") == 3
+
+
+def test_the_readme_has_a_release_section_with_the_two_exact_phrases() -> None:
+    text = (MAC / "README.md").read_text()
+    section = text[text.index("## A release built on a workstation"):]
+    section = " ".join(section.split("\n## ", 1)[0].split())  # line breaks are not part of the wording
+    assert "built on a workstation, not on CI" in section
+    assert "no build provenance" in section
+    assert "checked and published by our workflow" in section
+    assert '"built by CI" is not used' in section
+    for word in ("--release", "release-record.json", "prebuilt_url", "prebuilt_sha256", "mac-runtime-release", "reproduced"):
+        assert word in section, word
+    for forbidden in ("signed", "attest", "SLSA", "always", "never", "reproducible"):
+        assert forbidden not in section, forbidden
+
+
+def test_the_release_build_needs_a_local_model_and_runs_the_engine_check_after_the_smoke_and_before_the_manifest() -> None:
+    commands = _commands()
+    assert "    --inputs-model) INPUTS_MODEL=\"$2\"; shift 2 ;;" in commands
+    need = commands.index('[ -d "$INPUTS_MODEL" ] || {')
+    assert 'exit 2' in commands[need:].splitlines()[0]
+    assert need < commands.index('release_record.py" preflight') < commands.index('rm -rf "$STAGE"')
+    check = ('engine_check_inputs.py" --runtime-python "$RT/venv/bin/python" --inputs-model "$INPUTS_MODEL" '
+             '--out "$OUT/engine-check.json"')
+    positions = [commands.index(step) for step in (
+        "smoke_inputs.py", 'SMOKE="$(', check, 'echo "== relocation check"', 'runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json"', 'release_record.py" record "$OUT"')]
+    assert positions == sorted(positions)
+    before = commands[: commands.index(check)]
+    assert "\nfi\n" not in before[before.rindex('if [ "$RELEASE" = 1 ]; then'):]
+
+
+def test_the_texts_never_say_the_loading_switch_turns_on_audio_or_video() -> None:
+    import re
+
+    texts = {name: (MAC / name).read_text() for name in ("README.md", "build_mac_runtime.sh", "engine_check_inputs.py", "smoke_inputs.py", "release_record.py")}
+    texts["README.md"] = texts["README.md"][texts["README.md"].index("## A release built on a workstation"):]
+    for name, text in texts.items():
+        assert not re.search(r"(enable|turn|switch|open|activat)\w*\s+(on\s+)?(audio|video)", text, re.I), name
+    readme = texts["README.md"]
+    assert "VLLM_METAL_MULTIMODAL_MODE" in readme
+    sentence = next(line for line in readme.splitlines() if "selects how a model is loaded" in line)
+    assert "audio and video limits stay 0" in sentence
+    for name in ("engine_check_inputs.py", "smoke_inputs.py"):
+        for line in texts[name].splitlines():
+            if "VLLM_METAL_MULTIMODAL_MODE" in line:
+                assert "selects how a model is loaded" in texts[name]

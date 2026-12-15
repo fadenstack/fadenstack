@@ -244,3 +244,47 @@ There are two paths, and both install exactly the pinned files.
 
 Either way the install is `--require-hashes --no-build`: wheels only, never an
 sdist built at install time.
+
+## A release built on a workstation
+The release image is built on a Mac with the reviewed script, not by a hosted runner: GitHub's hosted macOS runners
+stop at macOS 26, the runtime needs 27, and there is no self-hosted runner. This image is **built on a workstation, not on CI**,
+and there is **no build provenance**. A GitHub-hosted job then checks the exact bytes, scans them,
+gates them and pushes them. If a later change signs the checked artifact, the wording becomes "checked and published
+by our workflow"; "built by CI" is not used for an image built on a workstation.
+
+**Build** (`build_mac_runtime.sh --release --out <new folder>`). The script stops before it creates anything unless
+- the source is a git checkout and `git status --porcelain` is empty (the commit id is recorded);
+- the output folder does not exist yet;
+- FileVault is on (`fdesetup status`) and `softwareupdate --list` reports no pending update.
+
+It then builds as usual and also writes, in the output folder:
+- `runtime-files.sha256`: every file of the runtime tree with its SHA-256, sorted, one line each (symbolic links as
+  `link  <path> -> <target>`). `RUNTIME-MANIFEST.json` is left out of the list because it carries the list's SHA-256
+  (`file_list_sha256`) and the `build_host` record: macOS version and build (`sw_vers`), the first line of
+  `xcrun clang --version`, the FileVault line and the update line. No user name, host name or path.
+- `release-record.json`: `commit`, `clean`, `build_script_sha256`, `pin_files` (SHA-256 of `deps.json`,
+  `requirements-lock.txt` and `native-libraries.json`, the files that pin every download), `build_host`, `tar_sha256`,
+  `digests` (the content of `digests.json`), `file_list_sha256`, `runtime_manifest_sha256` and `reproduced`
+  (`not done`; a second build at the same commit may later set `same` or `different`).
+
+**Check and push** (`mac-runtime-release.yml`, inputs `prebuilt_url` and `prebuilt_sha256`). Upload `mac-runtime.oci.tar`,
+`digests.json` and `release-record.json` to one folder at an https address, then start the workflow with the tar's
+URL and the SHA-256 you type. The job on a GitHub-hosted runner downloads the three files, then stops before any
+scan unless
+- the tar's SHA-256 equals the typed value and the record's value;
+- `digests.json` is the content the record holds, and the manifest digest recomputed from the unpacked OCI layout equals it;
+- the unpacked files hash to the record's file list and `RUNTIME-MANIFEST.json` is the file the record names.
+
+Nothing from the image is run. The job then runs the SBOM, the SBOM check, the OSV scan, `native-scan`, `native-cover`,
+`sbom-native`, `vex-stamp` and the gate, with no build and no smoke test. The push is its own job with the environment
+`mac-runtime-release` (the owner sets the required reviewer in the repository settings); only that job has
+`packages: write`, and nothing needed for the push is on the Mac.
+
+**Engine input check in a release build.** `--release` also needs `--inputs-model <folder>`, a local model snapshot
+(nothing is downloaded). After the smoke tests, `engine_check_inputs.py` starts the built engine with
+`--enable-scale-out`, `--limit-mm-per-prompt` video, audio and image 1 and `VLLM_METAL_MULTIMODAL_MODE=multimodal-native`
+(this variable selects how a model is loaded; the audio and video limits stay 0). It sends refusal probes only: chat
+`video_url` and `audio_url`, the same two in the chat batch route, and token-in `features` declaring video, audio and
+image. Each must answer 400 with exactly "This engine accepts text and images only.", and the start log must hold the
+"audio and video limits are 0" line. The result goes into `release-record.json` as `engine_check`; the build stops when
+the check fails or did not run, and no record is written then.

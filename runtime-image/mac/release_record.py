@@ -1,0 +1,325 @@
+"""Release record of a Mac runtime image built on a workstation, and the checks of a prebuilt image.
+
+The image is built on a Mac with ``build_mac_runtime.sh --release`` (built on a workstation, not on CI:
+there is no build provenance). This tool writes what the build knows about itself and checks the exact
+bytes again in the GitHub-hosted job before anything is scanned or pushed.
+
+  release_record.py preflight  --repo DIR --out DIR --script FILE --mac-dir DIR
+      release mode, before anything is built: the source is a git checkout with a clean tree, the output
+      folder does not exist, the build host is recorded and passes (FileVault on, no pending system
+      updates). Writes <out>/release-source.json and <out>/build-host.json.
+  release_record.py file-list  RUNTIME_DIR LIST_FILE
+      every file of the runtime tree with its SHA-256, sorted, one line each (RUNTIME-MANIFEST.json
+      is left out: it carries the list's SHA-256). Prints the list's SHA-256.
+  release_record.py record     OUT_DIR
+      writes <out>/release-record.json from the build's own output, including the result of
+      engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
+  release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF
+      the tar's SHA-256 equals the typed one and the record's, the record holds the digests.json content,
+      and the manifest digest recomputed from the OCI layout equals digests.json.
+  release_record.py unpack     --tar FILE --record FILE --digests FILE --out DIR
+      unpacks the layer without running anything and checks the file list and the manifest against
+      the record.
+
+Every check that fails prints one line on stderr and exits 1 (preflight: 2).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+from typing import Callable
+
+#: The files that pin every download of the build (by SHA-256), relative to ``runtime-image/mac``.
+PIN_FILES = ("deps.json", "requirements-lock.txt", "native-libraries.json")
+#: The manifest carries the list's SHA-256, so it cannot be in the list; the record holds its own SHA-256.
+MANIFEST_NAME = "RUNTIME-MANIFEST.json"
+RECORD_VERSION = "1.0.0"
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+#: (argv) -> (exit code, stdout and stderr). The one place commands are started; tests pass a fake.
+Runner = Callable[[list[str]], tuple[int, str]]
+
+
+def run_command(argv: list[str]) -> tuple[int, str]:
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=600)
+    except (OSError, subprocess.SubprocessError) as error:
+        return 127, f"{argv[0]}: {error}"
+    return done.returncode, done.stdout + done.stderr
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+# -- build host ---------------------------------------------------------------------------------
+
+def _field(text: str, name: str) -> str | None:
+    match = re.search(rf"^{name}:\s*(\S.*?)\s*$", text, re.M)
+    return match.group(1) if match else None
+
+
+def collect_build_host(run: Runner = run_command) -> dict:
+    """macOS version and build, command-line tools, FileVault and pending updates, from command output.
+    No user name, host name or path. A value that cannot be read is ``unknown``."""
+    _, versions = run(["sw_vers"])
+    _, clang = run(["xcrun", "clang", "--version"])
+    _, vault = run(["fdesetup", "status"])
+    _, updates = run(["softwareupdate", "--list"])
+    clang_line = next((line.strip() for line in clang.splitlines() if line.strip()), "unknown")
+    vault_line = next((line.strip() for line in vault.splitlines() if line.strip()), "unknown")
+    if "No new software available." in updates:
+        update_line = "No new software available."
+    else:
+        update_line = next((line.strip() for line in updates.splitlines() if line.startswith("Software Update found")), "unknown")
+    return {
+        "macos_version": _field(versions, "ProductVersion") or "unknown",
+        "macos_build": _field(versions, "BuildVersion") or "unknown",
+        "command_line_tools": clang_line,
+        "filevault": vault_line,
+        "software_update": update_line,
+    }
+
+
+def host_problems(host: dict) -> list[str]:
+    """What stops a release build: FileVault not on, a system update pending, or a state that cannot be read."""
+    problems = []
+    if host.get("filevault") != "FileVault is On.":
+        problems.append(f"FileVault is not on ({host.get('filevault')!r}); a release build needs FileVault on")
+    if host.get("software_update") != "No new software available.":
+        problems.append(f"system updates are pending or unreadable ({host.get('software_update')!r}); install them first")
+    for key in ("macos_version", "macos_build", "command_line_tools"):
+        if host.get(key) in (None, "", "unknown"):
+            problems.append(f"{key} could not be read")
+    return problems
+
+
+# -- source and preflight -----------------------------------------------------------------------
+
+def source_record(repo: Path, script: Path, mac_dir: Path, run: Runner = run_command) -> dict:
+    """The commit, the clean flag, the build script's SHA-256 and the pin files' SHA-256; raises SystemExit
+    for anything but a git checkout with an empty ``git status --porcelain``."""
+    code, top = run(["git", "-C", str(repo), "rev-parse", "--show-toplevel"])
+    if code != 0:
+        raise SystemExit(f"{repo} is not a git checkout; a release build needs one")
+    code, status = run(["git", "-C", str(repo), "status", "--porcelain"])
+    if code != 0:
+        raise SystemExit(f"git status failed in {repo}")
+    if status.strip():
+        raise SystemExit("the source tree is not clean (git status --porcelain lists changes); commit or remove them")
+    code, commit = run(["git", "-C", str(repo), "rev-parse", "HEAD"])
+    commit = commit.strip()
+    if code != 0 or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise SystemExit("cannot read the commit id of the source")
+    return {
+        "commit": commit,
+        "clean": True,
+        "build_script_sha256": sha256_file(script),
+        "pin_files": {name: sha256_file(mac_dir / name) for name in PIN_FILES},
+    }
+
+
+def preflight(repo: Path, out: Path, script: Path, mac_dir: Path, run: Runner = run_command) -> None:
+    source = source_record(repo, script, mac_dir, run)
+    if out.exists() or out.is_symlink():
+        raise SystemExit(f"the output folder {out.name} exists; a release build starts in a fresh folder")
+    host = collect_build_host(run)
+    problems = host_problems(host)
+    if problems:
+        raise SystemExit("; ".join(problems))
+    out.mkdir(parents=True)
+    (out / "release-source.json").write_text(json.dumps(source, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (out / "build-host.json").write_text(json.dumps(host, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+# -- file list ----------------------------------------------------------------------------------
+
+def file_list(runtime: Path) -> str:
+    """One line for each file below *runtime*, sorted by path: ``<sha256>  <path>``; a symbolic link is
+    ``link  <path> -> <target>``. RUNTIME-MANIFEST.json at the top is left out."""
+    lines: list[tuple[str, str]] = []
+    for path in runtime.rglob("*"):
+        relative = path.relative_to(runtime).as_posix()
+        if relative == MANIFEST_NAME:
+            continue
+        if path.is_symlink():
+            lines.append((relative, f"link  {relative} -> {path.readlink().as_posix()}"))
+        elif path.is_file():
+            lines.append((relative, f"{sha256_file(path)}  {relative}"))
+    return "".join(line + "\n" for _, line in sorted(lines))
+
+
+# -- the record ---------------------------------------------------------------------------------
+
+def build_record(out: Path) -> dict:
+    """The release record, from the files the build left in *out*."""
+    source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
+    host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
+    digests = json.loads((out / "digests.json").read_text(encoding="utf-8"))
+    engine_file = out / "engine-check.json"
+    if not engine_file.is_file():
+        raise SystemExit("the engine input check did not run (no engine-check.json); no record")
+    engine = json.loads(engine_file.read_text(encoding="utf-8"))
+    if engine.get("ran") is not True or engine.get("ok") is not True or engine.get("problems"):
+        raise SystemExit(f"the engine input check did not pass ({'; '.join(engine.get('problems') or ['it did not run'])}); no record")
+    list_sha = sha256_file(out / "runtime-files.sha256")
+    manifest = json.loads((out / MANIFEST_NAME).read_text(encoding="utf-8"))
+    if manifest.get("file_list_sha256") != list_sha:
+        raise SystemExit("RUNTIME-MANIFEST.json does not carry the SHA-256 of the file list; no record")
+    if manifest.get("build_host") != host:
+        raise SystemExit("RUNTIME-MANIFEST.json does not carry the build host record; no record")
+    return {
+        "schema_version": RECORD_VERSION,
+        "commit": source["commit"],
+        "clean": source["clean"],
+        "build_script_sha256": source["build_script_sha256"],
+        "pin_files": source["pin_files"],
+        "build_host": host,
+        "tar_sha256": sha256_file(out / "mac-runtime.oci.tar"),
+        "digests": digests,
+        "file_list_sha256": list_sha,
+        "engine_check": {k: engine[k] for k in ("ran", "ok", "started", "switches", "probes", "log_limits_line")},
+        "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
+        "reproduced": "not done",
+    }
+
+
+# -- checks of a prebuilt image -----------------------------------------------------------------
+
+def _read_member(archive: tarfile.TarFile, name: str) -> bytes:
+    try:
+        member = archive.getmember(name)
+    except KeyError:
+        raise SystemExit(f"the OCI layout has no {name}") from None
+    if not member.isfile():
+        raise SystemExit(f"{name} in the OCI layout is not a plain file")
+    handle = archive.extractfile(member)
+    assert handle is not None
+    return handle.read()
+
+
+def _blob(digest: str) -> str:
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(digest)):
+        raise SystemExit(f"{digest!r} is not a sha256 digest")
+    return f"blobs/sha256/{digest[7:]}"
+
+
+def check_prebuilt(tar: Path, typed: str, record: dict, digests: dict, image: str) -> None:
+    """The first failure ends the check, before anything is unpacked or scanned."""
+    if not SHA256.fullmatch(typed):
+        raise SystemExit("the typed SHA-256 is not 64 lowercase hex characters")
+    actual = sha256_file(tar)
+    if actual != typed:
+        raise SystemExit(f"the tar's SHA-256 is {actual}, not the typed {typed}")
+    if record.get("tar_sha256") != actual:
+        raise SystemExit(f"the tar's SHA-256 is {actual}, but the release record says {record.get('tar_sha256')}")
+    if record.get("digests") != digests:
+        raise SystemExit("digests.json is not the content the release record holds")
+    if digests.get("image") != image:
+        raise SystemExit(f"digests.json names {digests.get('image')!r}, not {image!r}")
+    with tarfile.open(tar) as archive:
+        index = json.loads(_read_member(archive, "index.json"))
+        manifests = index.get("manifests", [])
+        if len(manifests) != 1:
+            raise SystemExit("the OCI index does not hold exactly one manifest")
+        wanted = manifests[0].get("digest")
+        recomputed = "sha256:" + hashlib.sha256(_read_member(archive, _blob(wanted))).hexdigest()
+    if recomputed != wanted:
+        raise SystemExit(f"the manifest blob hashes to {recomputed}, the index names {wanted}")
+    if recomputed != digests.get("manifest_digest"):
+        raise SystemExit(f"the manifest digest of the OCI layout is {recomputed}, digests.json says {digests.get('manifest_digest')}")
+
+
+def unpack(tar: Path, record: dict, digests: dict, out: Path) -> None:
+    """Unpack the one layer below *out* (no member is run; links and paths must stay inside), then check the
+    runtime's file list and manifest against the record."""
+    with tarfile.open(tar) as archive:
+        manifest = json.loads(_read_member(archive, _blob(digests["manifest_digest"])))
+        layers = manifest.get("layers", [])
+        if len(layers) != 1 or layers[0].get("digest") != digests.get("compressed_layer_digest"):
+            raise SystemExit("the manifest does not hold the one layer digests.json names")
+        layer = _read_member(archive, _blob(layers[0]["digest"]))
+    if "sha256:" + hashlib.sha256(layer).hexdigest() != layers[0]["digest"]:
+        raise SystemExit("the layer does not hash to its digest")
+    out.mkdir(parents=True)
+    layer_file = out.parent / (out.name + ".layer.tar.gz")
+    layer_file.write_bytes(layer)
+    try:
+        with tarfile.open(layer_file, "r:gz") as inner:
+            inner.extractall(out, filter="data")
+    finally:
+        layer_file.unlink()
+    runtime = out / "runtime"
+    if not runtime.is_dir():
+        raise SystemExit("the layer has no runtime/ folder")
+    listing = file_list(runtime)
+    got = hashlib.sha256(listing.encode("utf-8")).hexdigest()
+    if got != record.get("file_list_sha256"):
+        raise SystemExit(f"the unpacked files hash to a list of SHA-256 {got}, the release record says {record.get('file_list_sha256')}")
+    manifest_file = runtime / MANIFEST_NAME
+    if not manifest_file.is_file() or sha256_file(manifest_file) != record.get("runtime_manifest_sha256"):
+        raise SystemExit("RUNTIME-MANIFEST.json is not the file the release record names")
+    if json.loads(manifest_file.read_text(encoding="utf-8")).get("file_list_sha256") != got:
+        raise SystemExit("RUNTIME-MANIFEST.json does not carry the file list's SHA-256")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    pre = sub.add_parser("preflight")
+    pre.add_argument("--repo", type=Path, required=True)
+    pre.add_argument("--out", type=Path, required=True)
+    pre.add_argument("--script", type=Path, required=True)
+    pre.add_argument("--mac-dir", type=Path, required=True)
+    lst = sub.add_parser("file-list")
+    lst.add_argument("runtime", type=Path)
+    lst.add_argument("list_file", type=Path)
+    rec = sub.add_parser("record")
+    rec.add_argument("out", type=Path)
+    chk = sub.add_parser("check-prebuilt")
+    chk.add_argument("--tar", type=Path, required=True)
+    chk.add_argument("--sha256", required=True)
+    chk.add_argument("--record", type=Path, required=True)
+    chk.add_argument("--digests", type=Path, required=True)
+    chk.add_argument("--image", required=True)
+    unp = sub.add_parser("unpack")
+    unp.add_argument("--tar", type=Path, required=True)
+    unp.add_argument("--record", type=Path, required=True)
+    unp.add_argument("--digests", type=Path, required=True)
+    unp.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "preflight":
+            preflight(args.repo, args.out, args.script, args.mac_dir)
+        elif args.command == "file-list":
+            listing = file_list(args.runtime)
+            args.list_file.write_text(listing, encoding="utf-8")
+            print(hashlib.sha256(listing.encode("utf-8")).hexdigest())
+        elif args.command == "record":
+            record = build_record(args.out)
+            (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        elif args.command == "check-prebuilt":
+            check_prebuilt(args.tar, args.sha256, json.loads(args.record.read_text(encoding="utf-8")),
+                           json.loads(args.digests.read_text(encoding="utf-8")), args.image)
+        else:
+            unpack(args.tar, json.loads(args.record.read_text(encoding="utf-8")),
+                   json.loads(args.digests.read_text(encoding="utf-8")), args.out)
+    except SystemExit as error:
+        print(f"release_record {args.command}: {error}", file=sys.stderr)
+        return 2 if args.command == "preflight" else 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

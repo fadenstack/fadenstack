@@ -15,6 +15,7 @@ was made for the earlier one (``check_records``).
 
 Usage: python runtime_manifest.py <out.json> <smoke.json> <freeze.txt> <interpreter path> <min macOS>
                                   --site SITE --vllm-metal-patch RECORD --inputs-patch RECORDS
+                                  [--build-host build-host.json --file-list-sha256 HEX]
 """
 
 from __future__ import annotations
@@ -122,6 +123,8 @@ def build(
     patch_record: dict | None = None,
     inputs_records: list | None = None,
     inputs_patches: Path = INPUTS,
+    build_host: dict | None = None,
+    file_list_sha256: str | None = None,
 ) -> dict:
     """The manifest for a built tree. With no record at all it names no patch and no capability
     (a plain runtime); with any of them, every record is required and checked against the files
@@ -156,6 +159,13 @@ def build(
         manifest["capabilities"] = capabilities
     if input_modalities is not None:
         manifest["input_modalities"] = input_modalities
+    # A release build (``build_mac_runtime.sh --release``): where it was built and the SHA-256 of the list
+    # of every file of the tree (release_record.py file-list; this manifest is not in that list).
+    if build_host is not None or file_list_sha256 is not None:
+        if build_host is None or file_list_sha256 is None:
+            raise SystemExit("the build host record and the file list's SHA-256 come together; no manifest")
+        manifest["build_host"] = build_host
+        manifest["file_list_sha256"] = file_list_sha256
     return manifest
 
 
@@ -169,6 +179,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--vllm-metal-patch", dest="record", type=Path, required=True)
     parser.add_argument("--inputs-patch", dest="inputs", type=Path, required=True)
+    parser.add_argument("--build-host", type=Path, default=None, help="build-host.json of a release build")
+    parser.add_argument("--file-list-sha256", default=None, help="SHA-256 of the runtime file list of a release build")
     args = parser.parse_args(argv)
     manifest = build(
         json.loads(args.smoke.read_text(encoding="utf-8")),
@@ -178,6 +190,8 @@ def main(argv: list[str] | None = None) -> None:
         site=args.site,
         patch_record=json.loads(args.record.read_text(encoding="utf-8")),
         inputs_records=json.loads(args.inputs.read_text(encoding="utf-8")),
+        build_host=json.loads(args.build_host.read_text(encoding="utf-8")) if args.build_host else None,
+        file_list_sha256=args.file_list_sha256,
     )
     args.out.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
 

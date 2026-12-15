@@ -2,7 +2,7 @@
 # Build the Fadenstack Mac runtime (vLLM-Metal) as a relocatable tree and pack it
 # into an OCI carrier image. Runs on an Apple Silicon Mac, locally or in CI.
 #
-#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load]
+#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load] [--release [--inputs-model DIR]]
 #
 #   --out     work and output directory (default: ./build)
 #   --deps    a directory of the mirrored wheels and archives to use before downloading
@@ -10,6 +10,13 @@
 #   --tag     image tag (default: vllm0.35.0-metal0.35.0-1)
 #   --repo    image repository (default: ghcr.io/fadenstack/mac-runtime-arm64)
 #   --load    also `docker load` the OCI tar into the local Docker (never pushes)
+#   --release a release build on a workstation (built on a workstation, not on CI; no build
+#             provenance). Refuses to start unless the source is a git checkout with a clean tree,
+#             the output folder does not exist yet, FileVault is on and no system update is pending.
+#             Writes the build host and the file list into RUNTIME-MANIFEST.json and
+#             $OUT/release-record.json (release_record.py). Also runs engine_check_inputs.py on the built
+#             engine and stops when it fails or was not run.
+#   --inputs-model  a local model snapshot folder for that engine check (--release needs it; nothing is downloaded)
 #
 # Sources: PyPI by exact version, and the wheels and archives in deps.json only from the
 # mac-runtime-deps-<n> prerelease on fadenstack/fadenstack, verified by sha256
@@ -40,6 +47,8 @@ DEPS=""
 TAG="vllm0.35.0-metal0.35.0-1"
 REPO="ghcr.io/fadenstack/mac-runtime-arm64"
 LOAD=0
+RELEASE=0
+INPUTS_MODEL=""
 PYTHON_VERSION="3.12.16"
 # The oldest macOS the runtime supports (RUNTIME-MANIFEST min_os_version). Wheels are
 # chosen for it, not for the build host: on a newer host uv would otherwise pick wheels
@@ -53,9 +62,19 @@ while [ $# -gt 0 ]; do
     --tag) TAG="$2"; shift 2 ;;
     --repo) REPO="$2"; shift 2 ;;
     --load) LOAD=1; shift ;;
+    --release) RELEASE=1; shift ;;
+    --inputs-model) INPUTS_MODEL="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [ "$RELEASE" = 1 ]; then
+  # Before anything is created: a clean git checkout, a fresh output folder, the host record.
+  [ -d "$INPUTS_MODEL" ] || { echo "--release needs --inputs-model <local model snapshot folder> for the engine input check" >&2; exit 2; }
+  command -v git >/dev/null || { echo "git is required for --release" >&2; exit 2; }
+  python3 -I -B "$HERE/release_record.py" preflight --repo "$HERE/../.." --out "$OUT" \
+    --script "$HERE/build_mac_runtime.sh" --mac-dir "$HERE" || exit 2
+fi
 
 [ "$(uname -s)/$(uname -m)" = "Darwin/arm64" ] || { echo "needs an Apple Silicon Mac" >&2; exit 2; }
 command -v uv >/dev/null || { echo "uv is required" >&2; exit 2; }
@@ -170,6 +189,11 @@ PY
 )"
 echo "$SMOKE"
 
+if [ "$RELEASE" = 1 ]; then
+  echo "== engine input check (built engine, every media switch on, refusal probes only)"
+  "$PY" -I -B "$HERE/engine_check_inputs.py" --runtime-python "$RT/venv/bin/python" --inputs-model "$INPUTS_MODEL" --out "$OUT/engine-check.json"
+fi
+
 echo "== relocation check"
 rm -rf "$OUT/reloc" && mkdir -p "$OUT/reloc" && cp -R "$RT" "$OUT/reloc/runtime"
 "$OUT/reloc/runtime/venv/bin/python" -I -c 'import vllm_metal, sys; assert sys.prefix.endswith("reloc/runtime/venv"), sys.prefix'
@@ -183,11 +207,16 @@ echo "== manifest"
 # run after this one is -B, so none comes back (the check before the pack enforces it).
 find "$RT" -name '__pycache__' -type d -prune -exec rm -rf {} +
 echo "$SMOKE" > "$OUT/smoke.json"
+if [ "$RELEASE" = 1 ]; then
+  # Every file of the tree and its SHA-256, before the manifest (which carries the list's SHA-256).
+  FILE_LIST_SHA="$("$PY" -I -B "$HERE/release_record.py" file-list "$RT" "$OUT/runtime-files.sha256")"
+fi
 PY_REL="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])))' "$PY" "$RT")"
 # The capabilities only from the patch steps' records (watermark, then inputs), re-checked against the tree.
 "$RT/venv/bin/python" -I -B "$HERE/runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json" "$OUT/smoke.json" "$OUT/freeze.txt" \
   "$PY_REL" "$MIN_MACOS" --site "$SITE" --vllm-metal-patch "$OUT/vllm-metal-patch.json" \
-  --inputs-patch "$OUT/inputs-patch.json"
+  --inputs-patch "$OUT/inputs-patch.json" \
+  ${FILE_LIST_SHA:+--build-host "$OUT/build-host.json" --file-list-sha256 "$FILE_LIST_SHA"}
 
 echo "== pack"
 # -B: the packer runs the runtime's own Python, which would otherwise write .pyc files into
@@ -199,6 +228,11 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 cp "$RT/RUNTIME-MANIFEST.json" "$OUT/RUNTIME-MANIFEST.json"
 # The backend catalogue entry, from the artifact (commit it to runtime-image/ once pushed).
 "$RT/venv/bin/python" -I -B "$HERE/mint_manifest.py" "$OUT" "$OUT"
+
+if [ "$RELEASE" = 1 ]; then
+  echo "== release record"
+  python3 -I -B "$HERE/release_record.py" record "$OUT"
+fi
 
 if [ "$LOAD" = 1 ]; then
   echo "== docker load (local only, no push)"
