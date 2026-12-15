@@ -1,0 +1,48 @@
+"""Offline checks for the dependency pins and native Mac runtime build."""
+import hashlib
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+MAC = Path(__file__).resolve().parents[1] / "mac"
+
+
+def load_module(name):
+    spec = importlib.util.spec_from_file_location(name, MAC / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_archives_are_pinned_to_the_reviewed_upstream_releases():
+    deps = json.loads((MAC / "deps.json").read_text())
+    assert deps["release_tag"] == "mac-runtime-deps-3"
+    python = deps["python"]
+    assert python["url"] == (
+        "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/"
+        "cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz"
+    )
+    assert python["sha256"] == "3bd0bed8be496ce15ab7cd4e6d0426a43d72c238c3e101a618f078b8204ce937"
+    assert python["asset"] == "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz"
+    assert set(deps["sources"]) == {"brotli", "openssl"}
+    brotli, openssl = (deps["sources"][name] for name in ("brotli", "openssl"))
+    assert brotli["url"] == "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz"
+    assert brotli["sha256"] == "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f"
+    assert brotli["asset"] == "brotli-1.2.1.tar.gz"
+    assert brotli["tag"] == "v1.2.1"
+    assert brotli["commit"] == "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+    assert openssl["url"] == (
+        "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz"
+    )
+    assert openssl["sha256"] == "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"
+    assert openssl["asset"] == "openssl-4.1.1.tar.gz"
+    assert openssl["tag"] == "openssl-4.1.1"
+    assert openssl["commit"] == "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39"
+    for archive in (python, brotli, openssl):
+        assert len(archive["sha256"]) == 64
+    for source in (brotli, openssl):
+        assert len(source["commit"]) == 40

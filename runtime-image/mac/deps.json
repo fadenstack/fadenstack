@@ -1,7 +1,33 @@
 {
-  "release_tag": "mac-runtime-deps-2",
+  "release_tag": "mac-runtime-deps-3",
   "repository": "fadenstack/fadenstack",
-  "note": "Off-PyPI wheels of the Mac runtime lock, mirrored as release assets. The build fetches only these, by sha256. Regenerate with collect_deps.py --pin; publish with publish_deps.sh. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
+  "note": "Off-PyPI wheels of the Mac runtime lock, the python-build-standalone archive, and Brotli and OpenSSL source archives, mirrored as release assets and fetched by sha256. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
+  "python": {
+    "file": "cpython-3.12.16+20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "asset": "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "3bd0bed8be496ce15ab7cd4e6d0426a43d72c238c3e101a618f078b8204ce937"
+  },
+  "sources": {
+    "brotli": {
+      "file": "brotli-1.2.1.tar.gz",
+      "asset": "brotli-1.2.1.tar.gz",
+      "url": "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz",
+      "sha256": "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f",
+      "version": "1.2.1",
+      "tag": "v1.2.1",
+      "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d"
+    },
+    "openssl": {
+      "file": "openssl-4.1.1.tar.gz",
+      "asset": "openssl-4.1.1.tar.gz",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz",
+      "sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
+      "version": "4.1.1",
+      "tag": "openssl-4.1.1",
+      "commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39"
+    }
+  },
   "wheels": [
     {
       "name": "torch",
