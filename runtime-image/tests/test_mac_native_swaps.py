@@ -328,3 +328,12 @@ def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeyp
     else:
         swaps.check_tree(tmp_path)
         assert sorted(checked) == ["extension", "python3.12"]
+
+
+def test_setuptools_is_locked_to_the_reviewed_wheel():
+    lock = (MAC / "requirements-lock.txt").read_text()
+    fetcher = load_module("fetch_deps")
+    assert [(requirement, hashes) for _, requirement, hashes in fetcher.parse_lock(lock)
+            if requirement.startswith("setuptools==")] == [
+        ("setuptools==84.2.1", ["ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"]),
+    ]
