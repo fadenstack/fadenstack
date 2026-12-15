@@ -620,3 +620,243 @@ def test_gate_reads_the_empty_known_issues_file_of_the_repository(tmp_path: Path
 
     assert result.returncode == 0
     assert result.stdout == ""
+
+
+OPENSSL_PURL = "pkg:generic/OpenSSL@4.1.1?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
+ZLIB_PURL = "pkg:generic/zlib-ng@2.3.3"
+STAMPED_ID = "https://github.com/fadenstack/core/vex/mac-runtime-arm64/" + "ab" * 32
+NATIVE_LIST = {"libraries": [
+    {
+        "name": "OpenSSL", "version": "4.1.1", "version_source": "string in the library", "shipped_by": "opencv-python",
+        "files": ["venv/lib/cv2/.dylibs/libssl.4.dylib", "venv/lib/cv2/.dylibs/libcrypto.4.dylib"],
+        "osv": {
+            "ecosystem": "GIT", "repo": "https://github.com/openssl/openssl", "tag": "openssl-4.1.1",
+            "tag_commit": "0123456789abcdef0123456789abcdef01234567",
+            "marker_tag": "openssl-3.0.1", "marker_id": "CVE-2022-0778",
+        },
+    },
+    {
+        "name": "zlib-ng", "version": "2.3.3", "version_source": "string in the extension", "shipped_by": "numpy",
+        "static_in": ["venv/lib/numpy/core/_multiarray_umath.*.so"], "osv": {"none": "no tag in OSV"},
+    },
+]}
+
+
+def _sbom_with(tmp_path: Path, *purls: str, metadata_purl: str | None = PRODUCT) -> Path:
+    document = {
+        "bomFormat": "CycloneDX", "specVersion": "1.6",
+        "components": [{"type": "library", "name": "c", "version": "1", "purl": purl} for purl in purls],
+    }
+    if metadata_purl is not None:
+        document["metadata"] = {"component": {
+            "type": "container", "name": "mac-runtime-arm64", "purl": metadata_purl, "bom-ref": metadata_purl,
+        }}
+    return _write_json(tmp_path / "sbom.cdx.json", document)
+
+
+def _statement(vuln: str, product: str = MAC_PRODUCT, purls: tuple[str, ...] | None = (OPENSSL_PURL,)) -> dict:
+    target: dict = {"@id": product}
+    if purls is not None:
+        target["subcomponents"] = [{"@id": purl} for purl in purls]
+    return {
+        "vulnerability": {"name": vuln}, "timestamp": "2026-12-15T10:00:00Z", "products": [target],
+        "status": "not_affected", "justification": "vulnerable_code_not_present",
+    }
+
+
+def _stamp(tmp_path: Path, sbom: Path, *statements: dict, digest: str = DIGEST) -> subprocess.CompletedProcess:
+    vex = _write_json(tmp_path / "source.json", {"statements": list(statements)})
+    return _run("vex-stamp", "--digests", _digests(tmp_path, digest), "--sbom", sbom, "--vex", vex,
+                "--out", tmp_path / "stamped.json")
+
+
+def test_sbom_native_adds_one_component_per_list_entry_and_names_the_image(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, PURL, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", NATIVE_LIST)
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    document = json.loads(sbom.read_text(encoding="utf-8"))
+    assert document["metadata"]["component"] == {
+        "type": "container", "name": "mac-runtime-arm64", "version": DIGEST, "purl": PRODUCT, "bom-ref": PRODUCT,
+    }
+    assert document["components"] == [
+        {"type": "library", "name": "c", "version": "1", "purl": PURL},
+        {
+            "type": "library", "name": "OpenSSL", "version": "4.1.1", "purl": OPENSSL_PURL, "bom-ref": OPENSSL_PURL,
+            "evidence": {"occurrences": [
+                {"location": "venv/lib/cv2/.dylibs/libssl.4.dylib"},
+                {"location": "venv/lib/cv2/.dylibs/libcrypto.4.dylib"},
+            ]},
+        },
+        {
+            "type": "library", "name": "zlib-ng", "version": "2.3.3", "purl": ZLIB_PURL, "bom-ref": ZLIB_PURL,
+            "evidence": {"occurrences": [{"location": "venv/lib/numpy/core/_multiarray_umath.*.so"}]},
+        },
+    ]
+
+
+def test_sbom_native_run_twice_keeps_one_component_per_purl(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, PURL, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", NATIVE_LIST)
+    args = ["sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path)]
+
+    assert _run(*args).returncode == 0
+    assert _run(*args).returncode == 0
+
+    purls = [item["purl"] for item in json.loads(sbom.read_text(encoding="utf-8"))["components"]]
+    assert purls == [PURL, OPENSSL_PURL, ZLIB_PURL]
+
+
+def test_sbom_native_refuses_a_malformed_digest(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    before = sbom.read_bytes()
+    listing = _write_json(tmp_path / "native.json", NATIVE_LIST)
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path, "sha256:xyz"))
+
+    assert result.returncode == 1
+    assert sbom.read_bytes() == before
+
+
+def test_vex_stamp_writes_one_document_for_the_digest(tmp_path: Path) -> None:
+    import hashlib
+    import re
+
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+    statement = _statement("CVE-2026-3000")
+
+    result = _stamp(tmp_path, sbom, statement)
+
+    assert result.returncode == 0, result.stderr
+    out = tmp_path / "stamped.json"
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert document["@context"] == "https://openvex.dev/ns/v0.2.0"
+    assert document["@id"] == STAMPED_ID
+    assert document["version"] == 1
+    assert document["author"] == "Emagin8 UG (haftungsbeschränkt)"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", document["timestamp"])
+    assert document["statements"] == [{
+        **statement, "products": [{"@id": PRODUCT, "subcomponents": [{"@id": OPENSSL_PURL}]}],
+    }]
+    assert result.stdout.strip() == hashlib.sha256(out.read_bytes()).hexdigest()
+
+
+def test_vex_stamp_ignores_statements_of_other_digests_and_products(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+
+    result = _stamp(
+        tmp_path, sbom,
+        _statement("CVE-2026-3000"),
+        _statement("CVE-2026-3001", OTHER_DIGEST_PRODUCT),
+        _statement("CVE-2026-3002", OTHER_PRODUCT),
+    )
+
+    assert result.returncode == 0, result.stderr
+    stamped = json.loads((tmp_path / "stamped.json").read_text(encoding="utf-8"))["statements"]
+    assert [item["vulnerability"]["name"] for item in stamped] == ["CVE-2026-3000"]
+
+
+def test_vex_stamp_reads_every_file_of_a_directory(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+    source = tmp_path / "source"
+    source.mkdir()
+    _write_json(source / "a.json", {"statements": [_statement("CVE-2026-3000")]})
+    _write_json(source / "b.json", {"statements": [_statement("CVE-2026-3001")]})
+
+    result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", sbom, "--vex", source,
+                  "--out", tmp_path / "stamped.json")
+
+    assert result.returncode == 0, result.stderr
+    stamped = json.loads((tmp_path / "stamped.json").read_text(encoding="utf-8"))["statements"]
+    assert [item["vulnerability"]["name"] for item in stamped] == ["CVE-2026-3000", "CVE-2026-3001"]
+
+
+@pytest.mark.parametrize("digest", ["sha256:abc", "ab" * 32, "sha256:" + "AB" * 32])
+def test_vex_stamp_refuses_a_malformed_digest(tmp_path: Path, digest: str) -> None:
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), _statement("CVE-2026-3000"), digest=digest)
+
+    assert result.returncode == 1
+    assert "manifest_digest" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+@pytest.mark.parametrize("in_sbom", [None, "pkg:generic/OpenSSL@4.1.0?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"])
+def test_vex_stamp_fails_for_a_purl_that_this_build_does_not_have(tmp_path: Path, in_sbom: str | None) -> None:
+    sbom = _sbom_with(tmp_path, *([in_sbom] if in_sbom else []))
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000"))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {OPENSSL_PURL} is not in the SBOM" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_fails_when_one_of_several_purls_is_missing(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000", purls=(OPENSSL_PURL, ZLIB_PURL)))
+
+    assert result.returncode == 1
+    assert f"CVE-2026-3000: {ZLIB_PURL} is not in the SBOM" in result.stderr
+
+
+@pytest.mark.parametrize("purls", [None, ()])
+def test_vex_stamp_refuses_a_statement_without_subcomponents(tmp_path: Path, purls: tuple | None) -> None:
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), _statement("CVE-2026-3000", purls=purls))
+
+    assert result.returncode == 1
+    assert "CVE-2026-3000: names no subcomponent" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_refuses_a_purl_without_version(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, "pkg:generic/OpenSSL")
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000", purls=("pkg:generic/OpenSSL",)))
+
+    assert result.returncode == 1
+    assert "CVE-2026-3000: pkg:generic/OpenSSL has no version" in result.stderr
+
+
+def test_vex_stamp_refuses_an_sbom_that_names_another_image(tmp_path: Path) -> None:
+    other = "pkg:oci/mac-runtime-arm64@sha256:" + "cd" * 32 + "?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL, metadata_purl=other)
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000"))
+
+    assert result.returncode == 1
+    assert "SBOM" in result.stderr and PRODUCT in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_removes_an_older_output_when_it_fails(tmp_path: Path) -> None:
+    _write_json(tmp_path / "stamped.json", {"old": True})
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path), _statement("CVE-2026-3000"))
+
+    assert result.returncode == 1
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_native_components_flow_from_sbom_native_into_vex_stamp_and_gate(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, PURL, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", NATIVE_LIST)
+    assert _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path)).returncode == 0
+    stamped = _stamp(tmp_path, sbom, _statement("CVE-2026-3000"), _statement("CVE-2026-3001", purls=(ZLIB_PURL,)))
+    assert stamped.returncode == 0, stamped.stderr
+    known = [
+        {**KNOWN, "id": "CVE-2026-3000", "aliases": [], "purl": OPENSSL_PURL, "library": "OpenSSL", "version": "4.1.1"},
+        {**KNOWN, "id": "CVE-2026-3001", "aliases": [], "purl": ZLIB_PURL, "library": "zlib-ng", "version": "2.3.3"},
+    ]
+    report = _write_json(tmp_path / "scan.json", {"results": []})
+
+    gate = _run("gate", report, "--vex", tmp_path / "stamped.json", "--digests", _digests(tmp_path),
+                "--known", _write_json(tmp_path / "known.json", known))
+
+    assert gate.returncode == 0, gate.stdout
+    assert gate.stdout.splitlines() == [
+        "CVE-2026-3000 High OpenSSL 4.1.1 covered (known)",
+        "CVE-2026-3001 High zlib-ng 2.3.3 covered (known)",
+    ]

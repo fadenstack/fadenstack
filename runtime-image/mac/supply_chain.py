@@ -2,11 +2,13 @@
 """Check release artifacts for the Mac runtime."""
 
 import argparse
+import hashlib
 import json
 import re
 import stat
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -147,6 +149,91 @@ def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> 
         if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
             blocked = True
     return int(blocked)
+
+
+def _native_purl(library: dict) -> str:
+    purl = f"pkg:generic/{quote(library['name'], safe='')}@{quote(library['version'], safe='')}"
+    repo = library["osv"].get("repo")
+    return f"{purl}?vcs_url={quote(repo, safe='')}" if repo else purl
+
+
+def _write_json_file(path: Path, document: dict) -> None:
+    path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
+    digest = _read_digest(digests)
+    document = _read_json(sbom)
+    product_id = _product_id(digest)
+    document.setdefault("metadata", {})["component"] = {
+        "type": "container", "name": "mac-runtime-arm64", "version": digest, "purl": product_id, "bom-ref": product_id,
+    }
+    native: dict[str, dict] = {}
+    for library in _read_json(inventory)["libraries"]:
+        purl = _native_purl(library)
+        locations = [*library.get("files", []), *library.get("static_in", [])]
+        component = native.setdefault(purl, {
+            "type": "library", "name": library["name"], "version": library["version"], "purl": purl,
+            "bom-ref": purl, "evidence": {"occurrences": []},
+        })
+        occurrences = component["evidence"]["occurrences"]
+        occurrences.extend({"location": item} for item in locations if {"location": item} not in occurrences)
+    components = [item for item in document.get("components", []) if item.get("purl") not in native]
+    document["components"] = [*components, *native.values()]
+    _write_json_file(sbom, document)
+    return 0
+
+
+def _sbom_purls(components: list[dict]) -> set[str]:
+    purls = set()
+    for component in components:
+        if component.get("purl"):
+            purls.add(component["purl"])
+        purls |= _sbom_purls(component.get("components") or [])
+    return purls
+
+
+def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
+    out.unlink(missing_ok=True)
+    digest = _read_digest(digests)
+    product_id = _product_id(digest)
+    document = _read_json(sbom)
+    named = ((document.get("metadata") or {}).get("component") or {}).get("purl")
+    if named is not None and named != product_id:
+        print(f"The SBOM names {named}, expected {product_id}", file=sys.stderr)
+        return 1
+    purls = _sbom_purls(document.get("components") or [])
+    paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
+    stamped, problems = [], []
+    for statement in (item for path in paths for item in _read_json(path)["statements"]):
+        products = [item for item in statement["products"] if item["@id"] == MAC_PRODUCT]
+        if not products:
+            continue
+        name = statement["vulnerability"]["name"]
+        for product in products:
+            subcomponents = product.get("subcomponents") or []
+            if not subcomponents:
+                problems.append(f"{name}: names no subcomponent")
+            for subcomponent in subcomponents:
+                purl = subcomponent["@id"]
+                if "@" not in purl.split("?", 1)[0]:
+                    problems.append(f"{name}: {purl} has no version")
+                elif purl not in purls:
+                    problems.append(f"{name}: {purl} is not in the SBOM")
+        stamped.append({**statement, "products": [{**item, "@id": product_id} for item in products]})
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+    _write_json_file(out, {
+        "@context": "https://openvex.dev/ns/v0.2.0",
+        "@id": f"https://github.com/fadenstack/core/vex/mac-runtime-arm64/{digest.removeprefix('sha256:')}",
+        "author": "Emagin8 UG (haftungsbeschränkt)",
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "version": 1,
+        "statements": stamped,
+    })
+    print(hashlib.sha256(out.read_bytes()).hexdigest())
+    return 0
 
 
 def _package_name(name: str) -> str:
@@ -348,7 +435,7 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
                 found_by = [query for query, ids in ids_by_query.items() if vid in ids]
                 vulnerabilities.append({**record, "found_by": found_by})
             if vulnerabilities:
-                purl = f"pkg:generic/{quote(name, safe='')}@{quote(version, safe='')}?vcs_url={quote(repo, safe='')}"
+                purl = _native_purl(library)
                 results.append({
                     "package": {"name": name, "version": version, "ecosystem": "GIT", "purl": purl},
                     "vulnerabilities": vulnerabilities,
@@ -441,6 +528,15 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     native_cover = commands.add_parser("native-cover", help="check the runtime against the native library inventory")
     native_cover.add_argument("inventory", type=Path)
     native_cover.add_argument("runtime_dir", type=Path)
+    sbom_native = commands.add_parser("sbom-native", help="add the native libraries and the image digest to the SBOM")
+    sbom_native.add_argument("--list", type=Path, required=True, dest="inventory")
+    sbom_native.add_argument("--sbom", type=Path, required=True)
+    sbom_native.add_argument("--digests", type=Path, required=True)
+    stamp = commands.add_parser("vex-stamp", help="write the OpenVEX statements for this image's digest")
+    stamp.add_argument("--digests", type=Path, required=True)
+    stamp.add_argument("--sbom", type=Path, required=True)
+    stamp.add_argument("--vex", type=Path, required=True)
+    stamp.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.command == "check-sbom":
         return _check_sbom(args.sbom, args.lock)
@@ -452,6 +548,14 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
         return _native_scan(args.inventory, args.output, opener)
     if args.command == "native-cover":
         return _native_cover(args.inventory, args.runtime_dir)
+    if args.command in {"sbom-native", "vex-stamp"}:
+        try:
+            if args.command == "sbom-native":
+                return _sbom_native(args.inventory, args.sbom, args.digests)
+            return _vex_stamp(args.digests, args.sbom, args.vex, args.out)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     try:
         return _gate(args.reports, args.vex, args.digests, args.known)
     except ValueError as exc:
