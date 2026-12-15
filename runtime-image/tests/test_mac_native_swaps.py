@@ -136,6 +136,8 @@ def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smo
     commands = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
     assert 'PYTHON_VERSION="3.12.16"' in commands.splitlines()
     assert "uv python install" not in commands
+    [create_venv] = [line for line in commands.splitlines() if line.startswith("uv venv ")]
+    assert ' --python "$PY" ' in create_venv
     steps = [
         'if ! diff -u ',
         'native_swaps.py" remove-vllm-rs "$SITE"',
