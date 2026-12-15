@@ -361,22 +361,24 @@ def test_build_brotli_links_the_wheel_names_at_macos_11(tmp_path, monkeypatch):
 
     commands = []
 
-    def clang(command, *, env, check):
-        assert env["MACOSX_DEPLOYMENT_TARGET"] == "11.0"
+    def build_command(command, *, check, env=None):
         assert check
         commands.append(command)
-        Path(command[command.index("-o") + 1]).write_bytes(b"dylib")
+        if command[0] == "clang":
+            assert env["MACOSX_DEPLOYMENT_TARGET"] == "11.0"
+            Path(command[command.index("-o") + 1]).write_bytes(b"dylib")
 
     monkeypatch.setattr(subprocess, "check_output", fake_otool)
-    monkeypatch.setattr(subprocess, "run", clang)
+    monkeypatch.setattr(subprocess, "run", build_command)
     swaps.build_brotli(source, built, originals)
     common_name = "libbrotlicommon.1.2.0.dylib"
     decoder_name = "libbrotlidec.1.2.0.dylib"
     flags = ["clang", "-arch", "arm64", "-O2", "-fPIC", "-dynamiclib", "-I", str(source / "c/include")]
     version = ["-compatibility_version", "1.0.0", "-current_version", "1.2.0"]
     assert commands == [
-        [*flags, "-install_name", f"/DLC/PIL/.dylibs/{common_name}", *version,
+        [*flags, "-install_name", f"@loader_path/{common_name}", *version, "-Wl,-headerpad_max_install_names",
          "-o", str(built / common_name), str(common)],
         [*flags, "-install_name", f"/DLC/PIL/.dylibs/{decoder_name}", *version,
          "-o", str(built / decoder_name), str(decoder), str(built / common_name)],
+        ["install_name_tool", "-id", f"/DLC/PIL/.dylibs/{common_name}", str(built / common_name)],
     ]

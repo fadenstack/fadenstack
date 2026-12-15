@@ -214,10 +214,14 @@ def build_brotli(source: Path, built: Path, originals: Path) -> None:
     decoder_identity = dylib_linker_identity(originals / BROTLI_DECODER)
     common_sources = sorted(str(path) for path in (source / "c/common").glob("*.c"))
     decoder_sources = sorted(str(path) for path in (source / "c/dec").glob("*.c"))
-    subprocess.run([*clang, *common_identity, "-o", str(common), *common_sources], env=env, check=True)
+    subprocess.run([
+        *clang, "-install_name", f"@loader_path/{BROTLI_COMMON}", *common_identity[2:],
+        "-Wl,-headerpad_max_install_names", "-o", str(common), *common_sources,
+    ], env=env, check=True)
     subprocess.run([
         *clang, *decoder_identity, "-o", str(built / BROTLI_DECODER), *decoder_sources, str(common),
     ], env=env, check=True)
+    subprocess.run(["install_name_tool", "-id", common_identity[1], str(common)], check=True)
 
 
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
