@@ -12,6 +12,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+DIGEST_FORM = re.compile(r"sha256:[0-9a-f]{64}")
 SYFT_VERSION = "1.57.2"
 OSV_SCANNER_VERSION = "2.7.1"
 PACKAGE_NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
@@ -32,7 +33,18 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _covers(statement: dict, finding_ids: set[str], purls: set[str]) -> bool:
+def _product_id(digest: str) -> str:
+    return f"pkg:oci/mac-runtime-arm64@{digest}?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+
+
+def _read_digest(digests: Path) -> str:
+    digest = _read_json(digests).get("manifest_digest")
+    if not isinstance(digest, str) or not DIGEST_FORM.fullmatch(digest):
+        raise ValueError(f"{digests.name}: manifest_digest must be sha256: and 64 lowercase hexadecimal characters")
+    return digest
+
+
+def _covers(statement: dict, finding_ids: set[str], purls: set[str], product_id: str) -> bool:
     if statement["status"] not in {"not_affected", "fixed"}:
         return False
     vulnerability = statement["vulnerability"]
@@ -40,7 +52,7 @@ def _covers(statement: dict, finding_ids: set[str], purls: set[str]) -> bool:
     if statement_ids.isdisjoint(finding_ids):
         return False
     for product in statement["products"]:
-        if product["@id"] != MAC_PRODUCT:
+        if product["@id"] != product_id:
             continue
         if "subcomponents" not in product or any(
             subcomponent["@id"] in purls for subcomponent in product["subcomponents"]
@@ -68,12 +80,34 @@ def _severity(group: dict, records: list[dict]) -> str:
 
 
 
-def _gate(reports: list[Path], vex: Path) -> int:
-    paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
-    statements = [statement for path in paths for statement in _read_json(path)["statements"]]
-    blocked = False
+def _known_findings(known: Path) -> list[dict]:
+    entries = _read_json(known)
+    if not isinstance(entries, list):
+        raise ValueError(f"{known.name}: expected a list of known issues")
+    fields = ("id", "library", "version", "purl", "severity", "source", "reason")
+    for entry in entries:
+        missing = [field for field in fields if not isinstance(entry.get(field), str) or not entry[field].strip()]
+        if missing or not isinstance(entry.get("aliases"), list):
+            raise ValueError(f"{known.name}: entry {entry.get('id')} needs {', '.join(missing or ['aliases'])}")
+    return [
+        {
+            "source": "known",
+            "name": entry["library"],
+            "version": entry["version"],
+            "purls": {entry["purl"]},
+            "ids": [entry["id"]],
+            "finding_ids": {entry["id"], *entry["aliases"]},
+            "severity": entry["severity"],
+        }
+        for entry in entries
+    ]
+
+
+def _scan_findings(reports: list[Path]) -> list[dict]:
+    findings = []
     for report in reports:
         for result in _read_json(report)["results"]:
+            source = "native-scan" if (result.get("source") or {}).get("type") == "native" else "osv-scanner"
             for entry in result["packages"]:
                 package = entry["package"]
                 purls = {package.get("purl", ""), *package.get("sbom_purls", [])} - {""}
@@ -85,12 +119,33 @@ def _gate(reports: list[Path], vex: Path) -> int:
                     members = [records[vid] for vid in ids if vid in records]
                     finding_ids = set(ids) | set(group.get("aliases") or [])
                     finding_ids.update(alias for record in members for alias in record.get("aliases") or [])
-                    severity = _severity(group, members)
-                    covered = any(_covers(statement, finding_ids, purls) for statement in statements)
-                    coverage = "covered" if covered else "not covered"
-                    print(f"{ids[0]} {severity} {package['name']} {package['version']} {coverage}")
-                    if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
-                        blocked = True
+                    findings.append({
+                        "source": source,
+                        "name": package["name"],
+                        "version": package["version"],
+                        "purls": purls,
+                        "ids": ids,
+                        "finding_ids": finding_ids,
+                        "severity": _severity(group, members),
+                    })
+    return findings
+
+
+def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> int:
+    product_id = _product_id(_read_digest(digests))
+    paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
+    statements = [statement for path in paths for statement in _read_json(path)["statements"]]
+    findings = _scan_findings(reports) + (_known_findings(known) if known is not None else [])
+    blocked = False
+    for finding in findings:
+        covered = any(
+            _covers(statement, finding["finding_ids"], finding["purls"], product_id) for statement in statements
+        )
+        coverage = "covered" if covered else "not covered"
+        severity = finding["severity"]
+        print(f"{finding['ids'][0]} {severity} {finding['name']} {finding['version']} {coverage} ({finding['source']})")
+        if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
+            blocked = True
     return int(blocked)
 
 
@@ -367,6 +422,8 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     gate = commands.add_parser("gate", help="check the OSV findings against OpenVEX")
     gate.add_argument("reports", type=Path, nargs="+")
     gate.add_argument("--vex", type=Path, required=True)
+    gate.add_argument("--digests", type=Path, required=True, help="digests.json with the image's manifest_digest")
+    gate.add_argument("--known", type=Path, help="known issues that the scan does not report")
     check_sbom = commands.add_parser("check-sbom", help="check the SBOM against the runtime lock")
     check_sbom.add_argument("sbom", type=Path)
     check_sbom.add_argument("lock", type=Path)
@@ -395,7 +452,11 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
         return _native_scan(args.inventory, args.output, opener)
     if args.command == "native-cover":
         return _native_cover(args.inventory, args.runtime_dir)
-    return _gate(args.reports, args.vex)
+    try:
+        return _gate(args.reports, args.vex, args.digests, args.known)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

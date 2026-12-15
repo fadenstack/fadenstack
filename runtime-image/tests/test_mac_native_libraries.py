@@ -152,8 +152,11 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
     vex = tmp_path / "vex.json"
     vex.write_text('{"statements": []}', encoding="utf-8")
     capsys.readouterr()
-    assert supply_chain.main(["gate", str(output), "--vex", str(vex)]) == (0 if severity in {"Low", "Medium"} else 1)
-    assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered"]
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+    gate = ["gate", str(output), "--vex", str(vex), "--digests", str(digests)]
+    assert supply_chain.main(gate) == (0 if severity in {"Low", "Medium"} else 1)
+    assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered (native-scan)"]
 
 
 @pytest.mark.parametrize("high_first", [False, True])

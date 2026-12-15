@@ -12,6 +12,9 @@ import pytest
 MAC = Path(__file__).resolve().parents[1] / "mac"
 PURL = "pkg:pypi/example@1.2"
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+DIGEST = "sha256:" + "ab" * 32
+PRODUCT = f"pkg:oci/mac-runtime-arm64@{DIGEST}?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+OTHER_DIGEST_PRODUCT = "pkg:oci/mac-runtime-arm64@sha256:" + "cd" * 32 + "?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
 OTHER_PRODUCT = "pkg:oci/frontend?repository_url=ghcr.io/fadenstack/frontend"
 
 
@@ -60,7 +63,13 @@ def _finding(severity: str) -> dict:
     }
 
 
-def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subprocess.CompletedProcess:
+def _digests(tmp_path: Path, digest: str = DIGEST) -> Path:
+    return _write_json(tmp_path / "digests.json", {"manifest_digest": digest})
+
+
+def _gate(
+    tmp_path: Path, finding: dict, statement: dict | None = None, *, known: list[dict] | None = None,
+) -> subprocess.CompletedProcess:
     vex = tmp_path / "vex"
     vex.mkdir()
     if statement is not None:
@@ -73,7 +82,10 @@ def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subpr
             "statements": [statement],
         })
     report = _write_json(tmp_path / "scan.json", {"results": [{"packages": [finding]}]})
-    return _run("gate", report, "--vex", vex)
+    extra = []
+    if known is not None:
+        extra = ["--known", _write_json(tmp_path / "known.json", known)]
+    return _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path), *extra)
 
 
 @pytest.mark.parametrize(
@@ -88,7 +100,7 @@ def test_osv_uncovered_finding_is_listed(tmp_path: Path, severity: str, exit_cod
     result = _gate(tmp_path, _finding(severity))
 
     assert result.returncode == exit_code
-    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx {severity} example 1.2 not covered"]
+    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx {severity} example 1.2 not covered (osv-scanner)"]
 
 
 def test_osv_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> None:
@@ -98,7 +110,7 @@ def test_osv_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> Non
     result = _gate(tmp_path, finding)
 
     assert result.returncode == 1
-    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx Unknown example 1.2 not covered"]
+    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx Unknown example 1.2 not covered (osv-scanner)"]
 
 
 @pytest.mark.parametrize(
@@ -113,7 +125,7 @@ def test_osv_gate_checks_records_outside_groups(tmp_path: Path, severity: str, c
     finding["vulnerabilities"].append(ungrouped)
     statement = {
         "vulnerability": {"name": "CVE-2026-1000"},
-        "products": [{"@id": MAC_PRODUCT, "subcomponents": [{"@id": PURL}]}],
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": PURL}]}],
         "status": "fixed",
     }
 
@@ -122,20 +134,22 @@ def test_osv_gate_checks_records_outside_groups(tmp_path: Path, severity: str, c
     assert result.returncode == (0 if covered else 1)
     coverage = "covered" if covered else "not covered"
     assert result.stdout.splitlines() == [
-        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered",
-        f"OSV-EXAMPLE-1 {severity} example 1.2 {coverage}",
+        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)",
+        f"OSV-EXAMPLE-1 {severity} example 1.2 {coverage} (osv-scanner)",
     ]
 
 
 @pytest.mark.parametrize(
     ("product", "status", "subcomponent", "exit_code", "coverage"),
     [
-        (MAC_PRODUCT, "not_affected", PURL, 0, "covered"),
-        (MAC_PRODUCT, "fixed", None, 0, "covered"),
+        (PRODUCT, "not_affected", PURL, 0, "covered"),
+        (PRODUCT, "fixed", None, 0, "covered"),
         (OTHER_PRODUCT, "not_affected", PURL, 1, "not covered"),
-        (MAC_PRODUCT, "affected", PURL, 1, "not covered"),
-        (MAC_PRODUCT, "under_investigation", PURL, 1, "not covered"),
-        (MAC_PRODUCT, "not_affected", "pkg:pypi/other@1.2", 1, "not covered"),
+        (PRODUCT, "affected", PURL, 1, "not covered"),
+        (PRODUCT, "under_investigation", PURL, 1, "not covered"),
+        (PRODUCT, "not_affected", "pkg:pypi/other@1.2", 1, "not covered"),
+        (MAC_PRODUCT, "not_affected", PURL, 1, "not covered"),
+        (OTHER_DIGEST_PRODUCT, "not_affected", PURL, 1, "not covered"),
     ],
 )
 def test_osv_vex_covers_only_applicable_findings(
@@ -157,7 +171,7 @@ def test_osv_vex_covers_only_applicable_findings(
     result = _gate(tmp_path, _finding("High"), statement)
 
     assert result.returncode == exit_code
-    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx High example 1.2 {coverage}"]
+    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx High example 1.2 {coverage} (osv-scanner)"]
 
 
 @pytest.mark.parametrize(
@@ -177,14 +191,14 @@ def test_osv_vex_matches_related_ids_and_aliases(
     finding["groups"][0]["ids"].append("CVE-2026-1000")
     statement = {
         "vulnerability": {"name": name, "aliases": aliases},
-        "products": [{"@id": MAC_PRODUCT}],
+        "products": [{"@id": PRODUCT}],
         "status": "fixed",
     }
 
     result = _gate(tmp_path, finding, statement)
 
     assert result.returncode == exit_code
-    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx Critical example 1.2 {coverage}"]
+    assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx Critical example 1.2 {coverage} (osv-scanner)"]
 
 
 def test_check_sbom_lists_missing_lock_package(tmp_path: Path) -> None:
@@ -458,12 +472,12 @@ def test_gate_reads_all_reports_and_uses_cvss_thresholds(tmp_path: Path) -> None
         }]}]})
         results.append(result)
 
-    result = _run("gate", *results, "--vex", vex)
+    result = _run("gate", *results, "--vex", vex, "--digests", _digests(tmp_path))
 
     assert result.returncode == 1
     assert result.stdout.splitlines() == [
-        "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered",
-        "GHSA-xxxx-xxxx-xxxx High example 1.3 not covered",
+        "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered (osv-scanner)",
+        "GHSA-xxxx-xxxx-xxxx High example 1.3 not covered (osv-scanner)",
     ]
 
 
@@ -501,14 +515,14 @@ def test_osv_gate_matches_aliases_and_the_original_sbom_purl(tmp_path: Path, rec
         finding["groups"][0]["aliases"] = alias
     statement = {
         "vulnerability": {"name": "CVE-2026-1000"},
-        "products": [{"@id": MAC_PRODUCT, "subcomponents": [{"@id": PURL}]}],
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": PURL}]}],
         "status": "fixed",
     }
 
     result = _gate(tmp_path, finding, statement)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx HIGH example 1.2 covered"]
+    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx HIGH example 1.2 covered (osv-scanner)"]
 
 
 @pytest.mark.parametrize(("exit_code", "writes_output"), [(2, True), (1, False), (0, False)])
@@ -525,3 +539,84 @@ def test_osv_scanner_does_not_keep_failed_output(tmp_path: Path, exit_code: int,
 
     assert result.returncode == (exit_code or 1)
     assert not output.exists()
+
+
+def test_gate_refuses_to_run_without_digests(tmp_path: Path) -> None:
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    report = _write_json(tmp_path / "scan.json", {"results": []})
+
+    result = _run("gate", report, "--vex", vex)
+
+    assert result.returncode != 0
+    assert "--digests" in result.stderr
+
+
+@pytest.mark.parametrize("digest", ["sha256:abc", "sha256:" + "AB" * 32, "sha512:" + "ab" * 32, "ab" * 32, ""])
+def test_gate_refuses_a_malformed_digest(tmp_path: Path, digest: str) -> None:
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    report = _write_json(tmp_path / "scan.json", {"results": []})
+
+    result = _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path, digest))
+
+    assert result.returncode == 1
+    assert "manifest_digest" in result.stderr
+
+
+KNOWN = {
+    "id": "CVE-2026-2000", "aliases": ["GHSA-known-2000"], "library": "libfoo", "version": "1.0",
+    "purl": "pkg:generic/libfoo@1.0", "severity": "High", "source": "upstream advisory",
+    "reason": "The OSV range ends at the previous release.",
+}
+
+
+@pytest.mark.parametrize(
+    ("severity", "exit_code"), [("High", 1), ("Critical", 1), ("Unknown", 1), ("Medium", 0), ("Low", 0)],
+)
+def test_gate_treats_a_known_issue_as_a_finding(tmp_path: Path, severity: str, exit_code: int) -> None:
+    result = _gate(tmp_path, _finding("Low"), known=[{**KNOWN, "severity": severity}])
+
+    assert result.returncode == exit_code
+    assert result.stdout.splitlines() == [
+        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)",
+        f"CVE-2026-2000 {severity} libfoo 1.0 not covered (known)",
+    ]
+
+
+@pytest.mark.parametrize("name", ["CVE-2026-2000", "GHSA-known-2000"])
+def test_gate_covers_a_known_issue_by_id_or_alias_for_its_purl(tmp_path: Path, name: str) -> None:
+    statement = {
+        "vulnerability": {"name": name},
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": "pkg:generic/libfoo@1.0"}]}],
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_present",
+    }
+
+    result = _gate(tmp_path, _finding("Low"), statement, known=[KNOWN])
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines()[-1] == "CVE-2026-2000 High libfoo 1.0 covered (known)"
+
+
+def test_gate_does_not_cover_a_known_issue_for_another_purl(tmp_path: Path) -> None:
+    statement = {
+        "vulnerability": {"name": "CVE-2026-2000"},
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": "pkg:generic/libfoo@2.0"}]}],
+        "status": "fixed",
+    }
+
+    result = _gate(tmp_path, _finding("Low"), statement, known=[KNOWN])
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[-1] == "CVE-2026-2000 High libfoo 1.0 not covered (known)"
+
+
+def test_gate_reads_the_empty_known_issues_file_of_the_repository(tmp_path: Path) -> None:
+    known = MAC / "known-issues.json"
+    assert json.loads(known.read_text(encoding="utf-8")) == []
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    report = _write_json(tmp_path / "scan.json", {"results": []})
+
+    result = _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path), "--known", known)
+
+    assert result.returncode == 0
+    assert result.stdout == ""
