@@ -63,6 +63,10 @@ The build applies it right after the install, in `vllm_metal_patch.py`:
 gumbel/philox4x32-10-v1`. `runtime_manifest.py` takes both only from the record of a
 checked patch and hashes the files once more; a runtime without it names no capability.
 
+`mint_manifest.py` copies checked patch records to `native.patches.records` and the build's dotted macOS floor to
+`target_hardware.min_os_version`, and sets `runtime_capabilities.text_watermark` to the smoke check result when the
+build declares the capability and carries the watermark patch record.
+
 **On a vllm-metal bump** (the drift check fails until this is done):
 1. Rebase the watermark series onto the new release (one branch of the vllm-metal fork).
 2. Regenerate the kernel module from the series' patched `sampling.metal`:
