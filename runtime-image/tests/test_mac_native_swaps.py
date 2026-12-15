@@ -88,6 +88,50 @@ def test_fetch_checks_local_and_mirrored_archives(tmp_path, monkeypatch):
     assert not (dest / "openssl.tar.gz").exists()
 
 
+def test_publisher_stages_all_mirrored_dependencies_by_asset_name(tmp_path):
+    fetcher = load_module("fetch_deps")
+    source = tmp_path / "source"
+    source.mkdir()
+
+    def pin(name, file):
+        data = name.encode()
+        (source / file).write_bytes(data)
+        return {"file": file, "asset": f"mirror-{file}", "sha256": hashlib.sha256(data).hexdigest()}
+
+    wheel = pin("wheel", "package.whl")
+    python = pin("python", "python.tar.gz")
+    brotli = pin("brotli", "brotli.tar.gz")
+    openssl = pin("openssl", "openssl.tar.gz")
+    pins = {"wheels": [wheel], "python": python, "sources": {"brotli": brotli, "openssl": openssl}}
+    pins_path = tmp_path / "deps.json"
+    pins_path.write_text(json.dumps(pins))
+    fetched = tmp_path / "fetched"
+    fetcher.fetch(fetched, source=source, pins=pins)
+
+    # Run the publisher's asset preparation without any release operations.
+    script = (MAC / "publish_deps.sh").read_text()
+    _, staging = script.split("<<'PY'\n", 1)
+    staging, _ = staging.split("\nPY\n", 1)
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    command = [sys.executable, "-I", "-B", "-", str(pins_path), str(fetched), str(stage)]
+    subprocess.run(command, input=staging, text=True, check=True)
+    assert {path.name: path.read_bytes() for path in stage.iterdir() if path.name != "SHA256SUMS"} == {
+        "mirror-package.whl": b"wheel",
+        "mirror-python.tar.gz": b"python",
+        "mirror-brotli.tar.gz": b"brotli",
+        "mirror-openssl.tar.gz": b"openssl",
+    }
+    assert set((stage / "SHA256SUMS").read_text().splitlines()) == {
+        f"{entry['sha256']}  {entry['asset']}" for entry in (wheel, python, brotli, openssl)
+    }
+
+    (fetched / "python.tar.gz").write_bytes(b"changed")
+    failed = subprocess.run(command, input=staging, capture_output=True, text=True, check=False)
+    assert failed.returncode != 0
+    assert "python.tar.gz: sha256" in failed.stderr
+
+
 def test_unpack_uses_the_checked_python_archive(tmp_path):
     import tarfile
 

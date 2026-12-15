@@ -1,19 +1,19 @@
 #!/bin/bash
-# Publish the Mac runtime's mirrored wheels as assets of a prerelease.
+# Publish the Mac runtime's mirrored dependencies as assets of a prerelease.
 # Run at release time by a maintainer (or CI with contents: write), never by the build.
 #
-#   publish_deps.sh <dir-from-collect_deps.py>
+#   publish_deps.sh <dir-with-wheels-and-archives>
 #
-# 1. Verifies every wheel in the directory against deps.json (sha256).
+# 1. Verifies every pinned wheel and archive in the directory against deps.json (sha256).
 # 2. Creates the prerelease named in deps.json (release_tag) on the repository
 #    named there, if it does not exist. An existing release's assets are never
-#    replaced: a new set of wheels gets a new tag (mac-runtime-deps-2, ...).
-# 3. Uploads each wheel under its asset name and a SHA256SUMS file.
+#    replaced: a new set of dependencies gets a new tag (mac-runtime-deps-3, ...).
+# 3. Uploads each dependency under its asset name and a SHA256SUMS file.
 # 4. Downloads every asset back and checks its sha256.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SRC="${1:?usage: publish_deps.sh <dir-from-collect_deps.py>}"
+SRC="${1:?usage: publish_deps.sh <dir-with-wheels-and-archives>}"
 command -v gh >/dev/null || { echo "gh is required" >&2; exit 2; }
 
 read -r REPO TAG < <(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["repository"], d["release_tag"])' "$HERE/deps.json")
@@ -25,13 +25,16 @@ import hashlib, json, shutil, sys
 from pathlib import Path
 pins, src, stage = json.load(open(sys.argv[1])), Path(sys.argv[2]), Path(sys.argv[3])
 sums = []
-for w in pins["wheels"]:
-    f = src / w["file"]
+entries = [*pins["wheels"], *pins.get("sources", {}).values()]
+if "python" in pins:
+    entries.append(pins["python"])
+for entry in entries:
+    f = src / entry["file"]
     got = hashlib.sha256(f.read_bytes()).hexdigest()
-    if got != w["sha256"]:
-        sys.exit(f"{f.name}: sha256 {got}, pinned {w['sha256']}")
-    shutil.copyfile(f, stage / w["asset"])
-    sums.append(f"{got}  {w['asset']}")
+    if got != entry["sha256"]:
+        sys.exit(f"{f.name}: sha256 {got}, pinned {entry['sha256']}")
+    shutil.copyfile(f, stage / entry["asset"])
+    sums.append(f"{got}  {entry['asset']}")
 (stage / "SHA256SUMS").write_text("\n".join(sums) + "\n")
 PY
 
@@ -44,7 +47,7 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
 else
   gh release create "$TAG" --repo "$REPO" --prerelease \
     --title "Mac runtime dependencies ($TAG)" \
-    --notes "Off-PyPI wheels the Mac runtime (runtime-image/mac) installs, pinned by sha256 in runtime-image/mac/deps.json. Not a Fadenstack release."
+    --notes "Wheels, the Python archive and native source archives used to build the Mac runtime, pinned by sha256 in runtime-image/mac/deps.json. Not a Fadenstack release."
 fi
 gh release upload "$TAG" --repo "$REPO" "$STAGE"/*
 
