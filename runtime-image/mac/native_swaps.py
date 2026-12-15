@@ -32,8 +32,13 @@ def checked_archive(archives: Path, pin: dict) -> Path:
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
+    def filter_member(member: tarfile.TarInfo, directory: str) -> tarfile.TarInfo | None:
+        if member.name.startswith("/"):
+            raise tarfile.AbsolutePathError(member)
+        return tarfile.data_filter(member, directory)
+
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest, filter="data")
+        tar.extractall(dest, filter=filter_member)
 
 
 def unpack_python(archives: Path, pin: dict, dest: Path) -> Path:

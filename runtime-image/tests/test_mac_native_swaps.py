@@ -130,6 +130,50 @@ def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smo
     assert positions == sorted(positions)
 
 
+@pytest.mark.parametrize("absolute", [False, True], ids=["parent", "absolute"])
+@pytest.mark.parametrize("operation", ["unpack-python", "apply"])
+def test_archives_reject_members_outside_the_extraction_directory(tmp_path, monkeypatch, operation, absolute):
+    import tarfile
+    from io import BytesIO
+
+    swaps = load_module("native_swaps")
+    outside = tmp_path / "outside"
+    member = str(outside) if absolute else "../outside"
+    archive = tmp_path / "fixture.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name in (member, "python/bin/python3.12"):
+            info = tarfile.TarInfo(name)
+            info.size = 7
+            tar.addfile(info, BytesIO(b"fixture"))
+    pin = {"file": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+    dest = tmp_path / "python"
+    report = tmp_path / "native-swaps.json"
+
+    def unexpected_build(*args, **kwargs):
+        pytest.fail("the archive was passed to a native library build")
+
+    monkeypatch.setattr(subprocess, "run", unexpected_build)
+    if operation == "unpack-python":
+        with pytest.raises(tarfile.FilterError):
+            swaps.unpack_python(tmp_path, pin, dest)
+    else:
+        site = tmp_path / "site"
+        site.mkdir()
+        original = site / "original.dylib"
+        original.write_bytes(b"abc")
+        targets = {original.name: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+        sources = {
+            "brotli": {**pin, "version": "1.2.1", "targets": targets},
+            "openssl": {**pin, "version": "4.1.1", "targets": targets},
+        }
+        with pytest.raises(tarfile.FilterError):
+            swaps.apply_swaps(site, tmp_path, sources, report)
+        assert original.read_bytes() == b"abc"
+    assert not outside.exists()
+    assert not dest.exists()
+    assert not report.exists()
+
+
 @pytest.mark.parametrize("eol", [b"\r\n", b"\n"])
 def test_remove_vllm_rs_cleans_every_record_and_logs_missing(tmp_path, capsys, eol):
     swaps = load_module("native_swaps")
