@@ -520,21 +520,41 @@ LARGE_MACHO_BYTES = 5 * 1024 * 1024
 _SEMVER = rb"[ /_-]v?\d+\.\d+\.\d+"
 # Version strings that libraries leave in the files that contain them.
 STATIC_VERSION_PATTERNS = {
-    "libpng": rb"libpng version \d+\.\d+\.\d+",
-    "libjpeg-turbo": rb"libjpeg-turbo version \d|D\. R\. Commander",
-    "LIBTIFF": rb"LIBTIFF, Version \d+\.\d+\.\d+",
-    "OpenJPEG": rb"(?i:openjpeg|openjp2)" + _SEMVER,
+    "libpng": rb"libpng version \d+\.\d+\.\d+|PNG: +build \(ver \d+\.\d+\.\d+\)",
+    "libjpeg-turbo": rb"libjpeg-turbo version \d|D\. R\. Commander|The libjpeg-turbo Project"
+                     rb"|JPEG: +build-libjpeg-turbo \(ver \d",
+    "LIBTIFF": rb"LIBTIFF, Version \d+\.\d+\.\d+|TIFF: +build \(ver \d+ - \d+\.\d+\.\d+\)"
+               rb"|not supported by libtiff",
+    "OpenJPEG": rb"(?i:openjpeg|openjp2)" + _SEMVER + rb"|Created by OpenJPEG version|JPEG 2000: +build \(ver \d",
     "zlib": rb" inflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Mark Adler"
-            rb"| deflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Jean-loup Gailly",
+            rb"| deflate \d+\.\d+(?:\.\d+)* Copyright 1995-\d{4} Jean-loup Gailly"
+            rb"|ZLib: +build \(ver \d+\.\d+",
     "OpenSSL": rb"OpenSSL \d+\.\d+\.\d+[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}",
     "BoringSSL": rb"BoringSSL",
-    "protobuf": rb"of the Protocol Buffer runtime library",
-    "libwebp": rb"(?i:libwebp)" + _SEMVER,
-    "HarfBuzz": rb"(?i:harfbuzz)" + _SEMVER,
+    "protobuf": rb"of the Protocol Buffer runtime library|\[libprotobuf %s",
+    "libwebp": rb"(?i:libwebp)" + _SEMVER + rb"|WEBP: +build \(ver decoder: 0x",
+    "HarfBuzz": rb"(?i:harfbuzz)" + _SEMVER + rb"|HarfBuzz: +build \(\d+\.\d+\.\d+\)",
     "Brotli": rb"(?i:brotli)" + _SEMVER,
     "zstd": rb"(?i:zstd)" + _SEMVER,
     "lz4": rb"(?i:lz4)" + _SEMVER,
     "snappy": rb"(?i:snappy)" + _SEMVER,
+}
+# Which inventory names clear which label. Exact names, case-sensitive; an entry named otherwise clears nothing.
+STATIC_LABEL_NAMES = {
+    "libpng": {"libpng"},
+    "libjpeg-turbo": {"libjpeg-turbo"},
+    "LIBTIFF": {"libtiff", "LIBTIFF"},
+    "OpenJPEG": {"OpenJPEG"},
+    "zlib": {"zlib", "zlib-ng"},
+    "OpenSSL": {"OpenSSL"},
+    "BoringSSL": {"BoringSSL"},
+    "protobuf": {"protobuf"},
+    "libwebp": {"libwebp"},
+    "HarfBuzz": {"HarfBuzz"},
+    "Brotli": {"Brotli"},
+    "zstd": {"zstd"},
+    "lz4": {"lz4"},
+    "snappy": {"snappy"},
 }
 _STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
 
@@ -576,7 +596,7 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
         return 1
     listed = set()
-    static_named = set()
+    static_cleared: dict[Path, set[str]] = {}
     stale = False
     for library in _read_json(inventory)["libraries"]:
         for field in ("files", "static_in"):
@@ -589,7 +609,12 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                 if not matches:
                     print(f"{_identity(library)}: no runtime file matches {pattern}", file=sys.stderr)
                     stale = True
-                (listed if field == "files" else static_named).update(matches)
+                if field == "files":
+                    listed.update(matches)
+                else:
+                    labels = {label for label, names in STATIC_LABEL_NAMES.items() if library["name"] in names}
+                    for match in matches:
+                        static_cleared.setdefault(match, set()).update(labels)
         if "version_check" in library:
             problem = _version_check_problem(library, runtime)
             if problem:
@@ -607,8 +632,11 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
             continue
         if path not in listed and _native_candidate(path, relative):
             missing.append(relative.as_posix())
-        if path.stat().st_size > LARGE_MACHO_BYTES and path not in static_named:
-            unreviewed.extend((relative.as_posix(), label) for label in _static_labels(path))
+        if path.stat().st_size > LARGE_MACHO_BYTES:
+            cleared = static_cleared.get(path, set())
+            unreviewed.extend(
+                (relative.as_posix(), label) for label in _static_labels(path) if label not in cleared
+            )
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
     for name, label in sorted(unreviewed):

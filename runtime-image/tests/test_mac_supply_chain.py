@@ -997,3 +997,33 @@ def test_vex_record_check_fails_on_an_extra_statement_for_the_digest(tmp_path: P
     result = _run("vex-record", "--shipped", shipped, "--vex", repository, "--check")
 
     assert result.returncode == 1
+
+
+def test_vex_stamp_finds_a_purl_in_a_nested_component(tmp_path: Path) -> None:
+    sbom = _write_json(tmp_path / "sbom.cdx.json", {
+        "bomFormat": "CycloneDX", "specVersion": "1.6",
+        "components": [{
+            "type": "application", "name": "outer", "version": "1",
+            "components": [{
+                "type": "library", "name": "mid", "version": "1",
+                "components": [{"type": "library", "name": "OpenSSL", "version": "4.1.1", "purl": OPENSSL_PURL}],
+            }],
+        }],
+    })
+
+    result = _stamp(tmp_path, sbom, _statement("CVE-2026-3000"))
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("aliases", ["CVE-2026-2001", None, {"id": "CVE-2026-2001"}])
+def test_gate_refuses_a_known_issue_whose_aliases_are_not_a_list(tmp_path: Path, aliases: object) -> None:
+    entry = {**KNOWN, "aliases": aliases}
+    if aliases is None:
+        del entry["aliases"]
+
+    result = _gate(tmp_path, _finding("Low"), known=[entry])
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "CVE-2026-2000 needs aliases" in result.stderr

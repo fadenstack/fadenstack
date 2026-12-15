@@ -423,6 +423,110 @@ def test_native_cover_knows_the_version_strings_of_static_libraries(
     ]
 
 
+# Lines copied from `strings -a` of the real cv2.abi3.so of the E4c runtime tree.
+OPENCV_STRINGS = b"\n".join([
+    b"    3rdparty dependencies:       ittnotify libprotobuf libjpeg-turbo libwebp libpng libtiff libopenjp2 zlib "
+    b"libharfbuzz tegra_hal kleidicv_hal kleidicv kleidicv_thread",
+    b"    ZLib:                        build (ver 1.3.2)",
+    b"    JPEG:                        build-libjpeg-turbo (ver 3.1.2-70)",
+    b"    WEBP:                        build (ver decoder: 0x0210, encoder: 0x0210, demux: 0x0107)",
+    b"    PNG:                         build (ver 1.6.57)",
+    b"    TIFF:                        build (ver 42 - 4.7.2)",
+    b"    JPEG 2000:                   build (ver 2.5.4)",
+    b"    HarfBuzz:                    build (14.2.1)",
+    b"Copyright (C) 1991-2025 The libjpeg-turbo Project and many others",
+    b'%s: Ignored %stag "%s" (not supported by libtiff)',
+    b"Created by OpenJPEG version ",
+    b"[libprotobuf %s %s:%d] %s",
+])
+CV2 = "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+
+
+def test_native_cover_finds_the_static_libraries_in_the_real_opencv_strings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, CV2, b"\x00" + OPENCV_STRINGS + b"\x00", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Static copy not covered by any static_in: {CV2} ({label})"
+        for label in ("HarfBuzz", "LIBTIFF", "OpenJPEG", "libjpeg-turbo", "libpng", "libwebp", "protobuf", "zlib")
+    ]
+
+
+def _static_entry(name: str, version: str = "1.0") -> dict:
+    return {
+        "name": name, "version": version, "version_source": "fixture", "shipped_by": "fixture",
+        "static_in": [CV2], "osv": {"none": "reviewed"},
+    }
+
+
+def test_a_static_in_entry_clears_only_its_own_library_in_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY, _static_entry("libpng"))
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, CV2, b"libpng version 1.6.43\x00LIBTIFF, Version 4.6.0", size=LARGE + 1)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"Static copy not covered by any static_in: {CV2} (LIBTIFF)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("label", "text", "names"),
+    [
+        ("libpng", b"libpng version 1.6.43", ["libpng"]),
+        ("libjpeg-turbo", b"libjpeg-turbo version 3.0.4", ["libjpeg-turbo"]),
+        ("LIBTIFF", b"LIBTIFF, Version 4.6.0", ["libtiff", "LIBTIFF"]),
+        ("OpenJPEG", b"openjpeg-2.5.2", ["OpenJPEG"]),
+        ("zlib", b" inflate 1.3.1 Copyright 1995-2024 Mark Adler ", ["zlib", "zlib-ng"]),
+        ("OpenSSL", b"OpenSSL 3.5.10 1 Dec 2026", ["OpenSSL"]),
+        ("BoringSSL", b"BoringSSL", ["BoringSSL"]),
+        ("protobuf", b"of the Protocol Buffer runtime library", ["protobuf"]),
+        ("libwebp", b"libwebp 1.4.0", ["libwebp"]),
+        ("HarfBuzz", b"HarfBuzz 9.0.0", ["HarfBuzz"]),
+        ("Brotli", b"brotli 1.1.0", ["Brotli"]),
+        ("zstd", b"zstd 1.5.6", ["zstd"]),
+        ("lz4", b"lz4 1.9.4", ["lz4"]),
+        ("snappy", b"snappy 1.2.1", ["snappy"]),
+    ],
+)
+def test_an_entry_clears_a_label_only_under_the_inventory_names_of_that_library(
+    tmp_path: Path, label: str, text: bytes, names: list[str],
+) -> None:
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, CV2, b"\x00" + text + b"\x00", size=LARGE + 1)
+    for name in names:
+        inventory = _inventory(tmp_path / "list.json", LIBRARY, _static_entry(name))
+        assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0, name
+    for name in ("unrelated", label.upper() + "-x", "libpng" if label != "libpng" else "zstd"):
+        inventory = _inventory(tmp_path / "list.json", LIBRARY, _static_entry(name))
+        assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1, name
+
+
+@pytest.mark.parametrize("path", ["/etc/hosts", "../outside"])
+def test_native_cover_rejects_a_version_check_file_outside_the_runtime(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], path: str,
+) -> None:
+    entry = {**ZLIB_NG, "static_in": [], "version_check": {**ZLIB_NG["version_check"], "file": path}}
+    inventory = _inventory(tmp_path / "list.json", entry)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (tmp_path / "outside").write_bytes(b"zlib-ng 2.3.3")
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"zlib-ng 2.3.3 (numpy): {path} must be relative to the runtime",
+    ]
+
+
 def test_native_cover_leaves_a_large_file_without_version_strings_alone(tmp_path: Path) -> None:
     inventory = _inventory(tmp_path / "list.json", LIBRARY)
     runtime = tmp_path / "runtime"
