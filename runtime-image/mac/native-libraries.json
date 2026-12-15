@@ -20,7 +20,7 @@
     {
       "name": "OpenSSL",
       "version": "3.5.10",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String 'OpenSSL 3.5.10 1 Dec 2026' in libpython3.12.dylib (strings)",
       "shipped_by": "cpython",
       "files": [
         "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
@@ -36,7 +36,7 @@
     {
       "name": "FFmpeg",
       "version": "9.0.2",
-      "version_source": "15 December build inventory; extraction method not recorded",
+      "version_source": "assumed: the 15 December build inventory says 9.0.2 and the libraries carry no release string (only the soname libavcodec.63.1.102); not readable from the files",
       "shipped_by": "opencv-python and opencv-python-headless",
       "files": [
         "venv/lib/python3.12/site-packages/cv2/.dylibs/libavcodec.*.dylib",
@@ -50,10 +50,9 @@
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://git.ffmpeg.org/ffmpeg.git",
-        "tag": null,
-        "marker_tag": "4.4",
-        "marker_id": "CVE-2021-30123",
-        "unconfirmed": "Confirm whether the shipped OSV tag is 9.0.2 or n9.0.2 using the marker's tag form."
+        "tag": "n9.0.2",
+        "marker_tag": "n4.4",
+        "marker_id": "CVE-2021-30123"
       }
     },
     {
@@ -107,11 +106,11 @@
     {
       "name": "xz",
       "version": "5.8.5",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String 5.8.5 in lib-dynload/_lzma.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
-        "python/cpython-3.12.16-macos-aarch64-none/lib/liblzma.5.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/liblzma.5.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_lzma.cpython-312-darwin.so"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -123,8 +122,8 @@
     },
     {
       "name": "xz",
-      "version": "not determined",
-      "version_source": "The inventory lists Pillow's file but gives versions only for OpenCV and CPython.",
+      "version": "5.8.4",
+      "version_source": "String 5.8.4 in PIL/.dylibs/liblzma.5.dylib (strings)",
       "shipped_by": "pillow",
       "files": [
         "venv/lib/python3.12/site-packages/PIL/.dylibs/liblzma.5.dylib"
@@ -132,10 +131,9 @@
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/tukaani-project/xz",
-        "tag": null,
+        "tag": "v5.8.4",
         "marker_tag": "v5.6.0",
-        "marker_id": "CVE-2024-3094",
-        "unconfirmed": "Identify the version in the Pillow wheel before choosing its tag."
+        "marker_id": "CVE-2024-3094"
       }
     },
     {
@@ -173,12 +171,10 @@
     {
       "name": "libpng",
       "version": "1.6.58",
-      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
-      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "version_source": "String 'libpng version 1.6.58' in PIL/.dylibs/libpng16.16.dylib (strings)",
+      "shipped_by": "PIL",
       "files": [
-        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib",
-        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib",
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libpng16.16.dylib"
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -190,12 +186,26 @@
     },
     {
       "name": "libpng",
-      "version": "1.6.59",
-      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
-      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "version": "1.6.56",
+      "version_source": "String 'libpng version 1.6.56' in torchvision/.dylibs/libpng16.16.dylib (strings)",
+      "shipped_by": "torchvision",
       "files": [
-        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib",
-        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.56",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.59",
+      "version_source": "String 'libpng version 1.6.59' in torchcodec/.dylibs/libpng16.16.dylib (strings)",
+      "shipped_by": "torchcodec",
+      "files": [
         "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libpng16.16.dylib"
       ],
       "osv": {
@@ -209,12 +219,10 @@
     {
       "name": "libjpeg-turbo",
       "version": "3.2.0",
-      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
-      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "version_source": "String 'libjpeg-turbo version 3.2.0 (build 20261016)' in PIL/.dylibs/libjpeg.62.4.0.dylib (strings)",
+      "shipped_by": "pillow",
       "files": [
-        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib",
-        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib",
-        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libjpeg.*.dylib"
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -227,10 +235,9 @@
     {
       "name": "libjpeg-turbo",
       "version": "3.1.3",
-      "version_source": "15 December build inventory gives both shipped versions but does not map them to individual wheels.",
-      "shipped_by": "pillow, torchvision or torchcodec (exact wheel to confirm)",
+      "version_source": "String 'libjpeg-turbo version 3.1.3 (build 20260106)' in torchvision and torchcodec libjpeg.8.3.2.dylib (strings)",
+      "shipped_by": "torchvision and torchcodec",
       "files": [
-        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib",
         "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib",
         "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libjpeg.*.dylib"
       ],
@@ -404,7 +411,7 @@
     {
       "name": "libtiff",
       "version": "4.7.2",
-      "version_source": "15 December build inventory; extraction method not recorded",
+      "version_source": "String 'LIBTIFF, Version 4.7.2' in PIL/.dylibs/libtiff.6.dylib (strings); Pillow's CycloneDX SBOM also lists libtiff 4.7.2",
       "shipped_by": "pillow",
       "files": [
         "venv/lib/python3.12/site-packages/PIL/.dylibs/libtiff.6.dylib"
@@ -414,8 +421,7 @@
         "repo": "https://gitlab.com/libtiff/libtiff",
         "tag": "v4.7.2",
         "marker_tag": "v4.0.9",
-        "marker_id": null,
-        "unconfirmed": "Record the OSV ID for marker v4.0.9."
+        "marker_id": "CVE-2017-17095"
       }
     },
     {
@@ -431,8 +437,7 @@
         "repo": "https://github.com/uclouvain/openjpeg",
         "tag": "v2.5.4",
         "marker_tag": "v2.3.1",
-        "marker_id": null,
-        "unconfirmed": "Record the OSV ID for marker v2.3.1."
+        "marker_id": "CVE-2019-12973"
       }
     },
     {
@@ -469,8 +474,8 @@
     },
     {
       "name": "Little CMS",
-      "version": "not determined",
-      "version_source": "The build inventory gives only the dylib compatibility name.",
+      "version": "2.19.1",
+      "version_source": "Pillow's CycloneDX SBOM (pillow-13.0.0.dist-info/sboms) lists Little CMS 2 2.19.1; liblcms2's _cmsGetEncodedCMMversion returns 0x88e = 2190, consistent with 2.19",
       "shipped_by": "pillow",
       "files": [
         "venv/lib/python3.12/site-packages/PIL/.dylibs/liblcms2.2.dylib"
@@ -478,10 +483,9 @@
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/mm2/little-cms",
-        "tag": null,
-        "marker_tag": "2.9",
-        "marker_id": "CVE-2018-16435",
-        "unconfirmed": "Identify the shipped version and tag."
+        "tag": "lcms2.19.1",
+        "marker_tag": "lcms2.9",
+        "marker_id": "CVE-2018-16435"
       }
     },
     {
@@ -519,7 +523,7 @@
     {
       "name": "libsndfile",
       "version": "1.2.2",
-      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "version_source": "Strings 'libsndfile-1.2.2' in _soundfile_data/libsndfile_arm64.dylib",
       "shipped_by": "soundfile",
       "files": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
@@ -535,7 +539,7 @@
     {
       "name": "FLAC",
       "version": "1.4.3",
-      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "version_source": "String 'reference libFLAC 1.4.3 20230623' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
       "files": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
@@ -551,7 +555,7 @@
     {
       "name": "libvorbis",
       "version": "1.3.7",
-      "version_source": "15 December build inventory for the SoundFile wheel's libsndfile",
+      "version_source": "String 'Xiph.Org libVorbis 1.3.7' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
       "files": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
@@ -561,34 +565,32 @@
         "repo": "https://github.com/xiph/vorbis",
         "tag": "v1.3.7",
         "marker_tag": "v1.3.6",
-        "marker_id": null,
-        "unconfirmed": "Record the OSV ID for marker v1.3.6."
+        "marker_id": "CVE-2026-137078"
       }
     },
     {
       "name": "expat",
       "version": "2.11.0",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String expat_2.11.0 in lib-dynload/pyexpat.cpython-312-darwin.so (strings); libpython3.12.dylib does not contain expat",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/pyexpat.cpython-312-darwin.so"
       ],
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/libexpat/libexpat",
         "tag": "R_2_11_0",
         "marker_tag": "R_2_4_4",
-        "marker_id": null,
-        "unconfirmed": "Record the OSV ID for marker R_2_4_4."
+        "marker_id": "CVE-2022-25315"
       }
     },
     {
       "name": "SQLite",
       "version": "3.55.0",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String 3.55.0 in lib-dynload/_sqlite3.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sqlite3.cpython-312-darwin.so"
       ],
       "osv": {
         "ecosystem": "GIT",
@@ -600,25 +602,60 @@
     },
     {
       "name": "Tcl",
-      "version": "8.6.14",
-      "version_source": "15 December build inventory; extraction method not recorded",
+      "version": "9.0.5",
+      "version_source": "String 9.0.5 and 'Tcl 9.0.5' in lib/libtcl9.0.dylib (strings); the 15 December inventory's 8.6.14 is gone from this image",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl8.6.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
       ],
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/tcltk/tcl",
-        "tag": "core-8-6-14",
-        "marker_tag": "8.6.11",
-        "marker_id": "CVE-2021-35331",
-        "unconfirmed": "Confirm the tag form core-8-6-14 using the proven marker."
+        "tag": "core-9-0-5",
+        "marker_tag": "core-8-6-11",
+        "marker_id": "CVE-2021-35331"
+      }
+    },
+    {
+      "name": "Tk",
+      "version": "9.0.5",
+      "version_source": "String 'Tk AQUA 9.0.5' in lib/libtcl9tk9.0.dylib (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9tk9.0.dylib"
+      ],
+      "osv": {
+        "none": "tcltk/tk was queried at core-9-0-5 (the tag exists, 0 findings) and at core-8-6-0, core-8-6-9, core-8-6-10, core-8-6-13, core-8-5-19: no tag returned any finding, so no marker is proven and a clean answer would not prove anything."
+      }
+    },
+    {
+      "name": "itcl",
+      "version": "4.3.9",
+      "version_source": "Directory name itcl4.3.9, 'package ifneeded itcl 4.3.9' in pkgIndex.tcl and string 4.3.9 in both dylibs",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/itcl4.3.9/*.dylib"
+      ],
+      "osv": {
+        "none": "No OSV GIT repository with this version's tag found: tcltk/itcl (itcl-4-3-9) and core.tcl-lang.org/thread-style tags returned nothing and no marker exists."
+      }
+    },
+    {
+      "name": "thread",
+      "version": "3.0.7",
+      "version_source": "Directory name thread3.0.7, 'package ifneeded thread 3.0.7' in pkgIndex.tcl and string 3.0.7 in both dylibs",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/thread3.0.7/*.dylib"
+      ],
+      "osv": {
+        "none": "Queried github.com/tcltk/thread (thread-3-0-7) and core.tcl-lang.org/thread (thread-3-0-7): 0 findings, no marker available, so nothing is proven."
       }
     },
     {
       "name": "protobuf",
       "version": "3.21.12",
-      "version_source": "15 December build inventory; extraction method not recorded",
+      "version_source": "Directory name torch/bin/protoc-3.21.12.0 (the 15 December inventory agrees); libtorch_cpu.dylib also embeds protobuf sources, its library version is not read from the file",
       "shipped_by": "torch",
       "files": [
         "venv/lib/python3.12/site-packages/torch/bin/protoc*"
@@ -633,100 +670,125 @@
     },
     {
       "name": "libxcb",
+      "version": "1.17.0",
+      "version_source": "Pillow's CycloneDX SBOM (pillow-13.0.0.dist-info/sboms) lists libxcb 1.17.0; not in the file itself",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libxcb.*.dylib"
+      ],
+      "osv": {
+        "none": "gitlab.freedesktop.org/xorg/lib/libxcb: tag libxcb-1.17.0 exists and returns 0 findings, but libxcb-1.1, libxcb-1.13, libxcb-1.15, libxcb-1.16 also return 0, so no marker is proven."
+      }
+    },
+    {
+      "name": "libxcb",
       "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
+      "version_source": "Not determined: cv2/.dylibs/libxcb.1.1.0.dylib carries no version string (soname only) and differs from Pillow's copy; the OpenCV wheel has no SBOM",
       "shipped_by": "opencv-python and opencv-python-headless",
       "files": [
         "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb.*.dylib",
         "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb-*.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxcb queried at libxcb-1.1, libxcb-1.13, libxcb-1.15, libxcb-1.16, libxcb-1.17.0: 0 findings, no marker."
       }
     },
     {
       "name": "libXau",
       "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
+      "version_source": "Not determined: PIL/.dylibs/libXau.6.dylib carries no version string (soname 7.0.0 only); Pillow's SBOM does not list libXau",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libXau.*.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxau queried at libXau-1.0.8 and libXau-1.0.12: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libXau",
+      "version": "not determined",
+      "version_source": "Not determined: cv2/.dylibs/libXau.6.dylib carries no version string (soname 7.0.0 only)",
       "shipped_by": "opencv-python and opencv-python-headless",
       "files": [
         "venv/lib/python3.12/site-packages/cv2/.dylibs/libXau.*.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxau queried at libXau-1.0.8 and libXau-1.0.12: 0 findings, no marker."
       }
     },
     {
       "name": "libogg",
       "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
+      "version_source": "Not determined: libsndfile_arm64.dylib contains only the message 'libogg reports a hole', no libogg version string",
       "shipped_by": "soundfile",
       "files": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "Version unknown. github.com/xiph/ogg queried at v1.3.0, v1.3.2, v1.3.4, v1.3.5: 0 findings, no marker."
       }
     },
     {
       "name": "Opus",
-      "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
+      "version": "1.4",
+      "version_source": "String 'libopus 1.4' in _soundfile_data/libsndfile_arm64.dylib (strings)",
       "shipped_by": "soundfile",
       "files": [
         "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "github.com/xiph/opus: tag v1.4 exists and returns 0 findings; markers v1.0.3, v1.1, v1.2.1, v1.3, v1.3.1 also return 0, so no marker is proven."
       }
     },
     {
       "name": "PortAudio",
-      "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
-      "shipped_by": "wheel to confirm",
+      "version": "19.7.0-devel",
+      "version_source": "String 'PortAudio V19.7.0-devel, revision unknown' in libportaudio.dylib (strings); a development build with no revision, so it maps to no tag",
+      "shipped_by": "sounddevice",
       "files": [
-        "venv/lib/python3.12/site-packages/*/.dylibs/libportaudio*.dylib"
+        "venv/lib/python3.12/site-packages/_sounddevice_data/portaudio-binaries/libportaudio.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
-      }
-    },
-    {
-      "name": "Tk",
-      "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
-      "shipped_by": "cpython",
-      "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libtk8.6.dylib"
-      ],
-      "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "github.com/PortAudio/portaudio queried at v19.7.0 (tag exists), 19.7.0, v19.6.0: 0 findings, no marker; the build is 19.7.0-devel with unknown revision, so no tag applies."
       }
     },
     {
       "name": "libc++",
       "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
-      "shipped_by": "wheel to confirm",
+      "version_source": "Not determined: the three copies (torchvision, torchaudio, torchcodec .dylibs/libc++.1.0.dylib, all different files) carry no version string; compatibility version 1.0.0 only",
+      "shipped_by": "torchvision, torchaudio and torchcodec",
       "files": [
-        "venv/lib/python3.12/site-packages/*/.dylibs/libc++.*.dylib"
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libc++.1.0.dylib",
+        "venv/lib/python3.12/site-packages/torchaudio/.dylibs/libc++.1.0.dylib",
+        "venv/lib/python3.12/site-packages/torchcodec/.dylibs/libc++.1.0.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-8.0.0, 11.1.0, 16.0.0, 19.1.7: 0 findings, no marker."
       }
     },
     {
       "name": "libomp",
       "version": "not determined",
-      "version_source": "Version not recorded in the 15 December native inventory.",
-      "shipped_by": "wheel to confirm",
+      "version_source": "Not determined: torch/lib/libomp.dylib says 'LLVM OMP build compiler: Clang 19.1', OpenMP API 5.0; that is the compiler, not the libomp release",
+      "shipped_by": "torch",
       "files": [
-        "venv/lib/python3.12/site-packages/*/.dylibs/libomp*.dylib",
-        "venv/lib/python3.12/site-packages/torch/lib/libomp*.dylib"
+        "venv/lib/python3.12/site-packages/torch/lib/libomp.dylib"
       ],
       "osv": {
-        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-3.9.0, 9.0.0, 12.0.0, 13.0.0, 15.0.0, 17.0.0, 19.1.7: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libomp",
+      "version": "not determined",
+      "version_source": "Not determined: sklearn/.dylibs/libomp.dylib says 'LLVM OMP build compiler: Clang 11.1', OpenMP API 5.0; that is the compiler, not the libomp release",
+      "shipped_by": "scikit-learn",
+      "files": [
+        "venv/lib/python3.12/site-packages/sklearn/.dylibs/libomp.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-3.9.0, 9.0.0, 11.1.0, 12.0.0, 13.0.0: 0 findings, no marker."
       }
     },
     {
@@ -756,11 +818,11 @@
     {
       "name": "bzip2",
       "version": "1.0.8",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String '1.0.8, 13-Jul-2019' in lib-dynload/_bz2.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libbz2*.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libbz2*.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_bz2.cpython-312-darwin.so"
       ],
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
@@ -769,11 +831,11 @@
     {
       "name": "mpdecimal",
       "version": "4.0.0",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String 4.0.0 and mpdecimal.c in lib-dynload/_decimal.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libmpdec*.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libmpdec*.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_decimal.cpython-312-darwin.so"
       ],
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
@@ -782,11 +844,11 @@
     {
       "name": "libffi",
       "version": "3.8.3",
-      "version_source": "15 December inventory of the pinned CPython 3.12.16 build",
+      "version_source": "String 3.8.3 in lib-dynload/_ctypes.cpython-312-darwin.so (strings)",
       "shipped_by": "cpython",
       "files": [
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
-        "python/cpython-3.12.16-macos-aarch64-none/lib/libffi*.dylib"
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libffi*.dylib",
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_ctypes.cpython-312-darwin.so"
       ],
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
@@ -838,6 +900,109 @@
       ],
       "osv": {
         "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "torch",
+      "version": "2.16.0.dev20261130",
+      "version_source": "torch dist-info 2.16.0.dev20261130; libtorch_cpu.dylib statically carries protobuf (build path third_party/protobuf), see the protobuf entry",
+      "shipped_by": "torch",
+      "files": [
+        "venv/lib/python3.12/site-packages/torch/lib/libc10*.dylib",
+        "venv/lib/python3.12/site-packages/torch/lib/libshm*.dylib",
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch*.dylib",
+        "venv/lib/python3.12/site-packages/torch/bin/torch_shm_manager"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers torch 2.16.0.dev20261130"
+      }
+    },
+    {
+      "name": "mlx-metal",
+      "version": "0.32.5",
+      "version_source": "mlx-metal dist-info 0.32.5: the RECORD of mlx_metal-0.32.5 (not mlx) owns these two files",
+      "shipped_by": "mlx-metal",
+      "files": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers mlx-metal 0.32.5"
+      }
+    },
+    {
+      "name": "pyarrow",
+      "version": "26.0.1",
+      "version_source": "pyarrow dist-info 26.0.1; also statically carries snappy, zstd and mimalloc (names seen in strings, versions not read) and Brotli, see the Brotli entry",
+      "shipped_by": "pyarrow",
+      "files": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow*.dylib",
+        "venv/lib/python3.12/site-packages/pyarrow/libparquet*.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers pyarrow 26.0.1"
+      }
+    },
+    {
+      "name": "torchcodec",
+      "version": "1.0.0",
+      "version_source": "torchcodec dist-info 1.0.0",
+      "shipped_by": "torchcodec",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchcodec/libtorchcodec_*.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers torchcodec 1.0.0"
+      }
+    },
+    {
+      "name": "apache-tvm-ffi",
+      "version": "0.1.16",
+      "version_source": "apache-tvm-ffi dist-info 0.1.16; the dSYM debug files belong to the libraries they sit next to",
+      "shipped_by": "apache-tvm-ffi",
+      "files": [
+        "venv/lib/python3.12/site-packages/tvm_ffi/lib/*.dylib",
+        "venv/lib/python3.12/site-packages/tvm_ffi/lib/*.dylib.dSYM/Contents/Resources/DWARF/*"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers apache-tvm-ffi 0.1.16"
+      }
+    },
+    {
+      "name": "xgrammar",
+      "version": "0.2.9",
+      "version_source": "xgrammar dist-info 0.2.9; the dSYM debug file belongs to libxgrammar_bindings.dylib",
+      "shipped_by": "xgrammar",
+      "files": [
+        "venv/lib/python3.12/site-packages/xgrammar/libxgrammar_bindings.dylib",
+        "venv/lib/python3.12/site-packages/xgrammar/libxgrammar_bindings.dylib.dSYM/Contents/Resources/DWARF/*"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers xgrammar 0.2.9"
+      }
+    },
+    {
+      "name": "llvmlite",
+      "version": "0.47.0",
+      "version_source": "llvmlite dist-info 0.47.0; statically carries LLVM, see the LLVM entry",
+      "shipped_by": "llvmlite",
+      "files": [
+        "venv/lib/python3.12/site-packages/llvmlite/binding/libllvmlite.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers llvmlite 0.47.0"
+      }
+    },
+    {
+      "name": "LLVM",
+      "version": "20.1.8",
+      "version_source": "Strings 'LLVM version 20.1.8' and 'llvm-mc (based on LLVM 20.1.8)' in llvmlite/binding/libllvmlite.dylib",
+      "shipped_by": "llvmlite",
+      "files": [
+        "venv/lib/python3.12/site-packages/llvmlite/binding/libllvmlite.dylib"
+      ],
+      "osv": {
+        "none": "github.com/llvm/llvm-project: tag llvmorg-20.1.8 exists and returns 0 findings, but llvmorg-3.9.0, 9.0.0, 11.1.0, 12.0.0, 13.0.0, 15.0.0, 16.0.0, 17.0.0, 19.1.7 also return 0, so no marker is proven."
       }
     }
   ]
