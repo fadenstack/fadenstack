@@ -86,3 +86,43 @@ def test_native_scan_requires_the_known_marker(
         assert not output.exists()
         assert "OpenSSL" in captured.err
         assert "CVE-2022-0778" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("vector", "score", "severity"),
+    [
+        # NVD CVSS vectors for CVE-2021-44228, CVE-2022-0778 and CVE-2020-11023.
+        ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H", 10.0, "Critical"),
+        ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", 7.5, "High"),
+        ("CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", 6.1, "Medium"),
+        ("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N", None, "Unknown"),
+    ],
+)
+def test_native_scan_scores_shipped_findings_and_gate_reads_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], vector: str, score: float | None, severity: str,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    output = tmp_path / "results.json"
+    detail = {
+        "id": "OSV-EXAMPLE-1",
+        "aliases": ["CVE-2026-1000"],
+        "database_specific": {"severity": "LOW"},
+        "severity": [{"type": "CVSS_V4" if vector.startswith("CVSS:4.0/") else "CVSS_V3", "score": vector}],
+    }
+    opener = FixtureOSV([
+        *_queries({"vulns": [{"id": "OSV-EXAMPLE-1"}]}, {"vulns": [{"id": "CVE-2022-0778"}]}),
+        ("vulns/OSV-EXAMPLE-1", None, detail),
+    ])
+
+    assert supply_chain.main(["native-scan", str(inventory), str(output)], opener=opener) == 0
+    opener.assert_complete()
+    entry, = json.loads(output.read_text(encoding="utf-8"))["results"][0]["packages"]
+    assert entry["package"]["purl"] == "pkg:generic/OpenSSL@4.1.1?vcs_url=https%3A%2F%2Fgithub.com%2Fopenssl%2Fopenssl"
+    assert entry["groups"] == [{"ids": ["OSV-EXAMPLE-1"], "max_severity": score}]
+    assert [record["id"] for record in entry["vulnerabilities"]] == ["OSV-EXAMPLE-1"]
+
+    vex = tmp_path / "vex.json"
+    vex.write_text('{"statements": []}', encoding="utf-8")
+    capsys.readouterr()
+    assert supply_chain.main(["gate", str(output), "--vex", str(vex)]) == (0 if severity == "Medium" else 1)
+    assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered"]

@@ -55,13 +55,16 @@ def _severity(group: dict, records: list[dict]) -> str:
         if "severity" in (record.get("database_specific") or {})
     ]
     limits = {"negligible": 0.0, "low": 0.1, "medium": 4.0, "high": 7.0, "critical": 9.0}
-    try:
-        score = float(group["max_severity"])
-    except (KeyError, TypeError, ValueError):
-        score = None
-    if score is not None and 0 <= score <= 10:
-        labels.append(next(label.title() for label in reversed(limits) if score >= limits[label]))
+    if "max_severity" in group:
+        try:
+            score = float(group["max_severity"])
+        except (TypeError, ValueError):
+            return "Unknown"
+        if 0 <= score <= 10:
+            return next(label.title() for label in reversed(limits) if score >= limits[label])
+        return "Unknown"
     return max(labels, key=lambda label: limits.get(label.casefold(), 11), default="Unknown")
+
 
 
 def _gate(reports: list[Path], vex: Path) -> int:
@@ -213,6 +216,45 @@ def _query_ids(opener, repo: str, tag: str) -> set[str]:
     return {entry["id"] for entry in vulnerabilities}
 
 
+def _cvss3_base_score(vector: str) -> float | None:
+    version, *parts = vector.split("/")
+    if version not in {"CVSS:3.0", "CVSS:3.1"}:
+        return None
+    try:
+        metrics = dict(part.split(":", 1) for part in parts)
+        scope = {"U": False, "C": True}[metrics["S"]]
+        av = {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2}[metrics["AV"]]
+        ac = {"L": 0.77, "H": 0.44}[metrics["AC"]]
+        pr = {"N": 0.85, "L": 0.68 if scope else 0.62, "H": 0.5 if scope else 0.27}[metrics["PR"]]
+        ui = {"N": 0.85, "R": 0.62}[metrics["UI"]]
+        weights = {"H": 0.56, "L": 0.22, "N": 0.0}
+        confidentiality, integrity, availability = (weights[metrics[key]] for key in ("C", "I", "A"))
+    except (ValueError, KeyError):
+        return None
+    if len(metrics) != len(parts):
+        return None
+    impact_base = 1 - (1 - confidentiality) * (1 - integrity) * (1 - availability)
+    if scope:
+        impact = 7.52 * (impact_base - 0.029) - 3.25 * (impact_base - 0.02) ** 15
+    else:
+        impact = 6.42 * impact_base
+    if impact <= 0:
+        return 0.0
+    exploitability = 8.22 * av * ac * pr * ui
+    base = min((1.08 if scope else 1) * (impact + exploitability), 10)
+    # FIRST CVSS 3.1 Roundup uses five decimal places before rounding up to a tenth.
+    return ((round(base * 100_000) + 9_999) // 10_000) / 10
+
+
+def _native_score(record: dict) -> float | None:
+    scores = (
+        _cvss3_base_score(vector["score"])
+        for vector in record.get("severity", [])
+        if vector.get("type") == "CVSS_V3" and isinstance(vector.get("score"), str)
+    )
+    return max((score for score in scores if score is not None), default=None)
+
+
 def _native_scan(inventory: Path, output: Path, opener) -> int:
     output.unlink(missing_ok=True)
     results, assumptions, unscanned = [], [], []
@@ -246,6 +288,10 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
                 results.append({
                     "package": {"name": name, "version": version, "ecosystem": "GIT", "purl": purl},
                     "vulnerabilities": vulnerabilities,
+                    "groups": [
+                        {"ids": [record["id"]], "max_severity": _native_score(record)}
+                        for record in vulnerabilities
+                    ],
                 })
         except (OSError, ValueError, TypeError, KeyError) as exc:
             print(f"{name} {version} ({library['shipped_by']}): {exc}", file=sys.stderr)
