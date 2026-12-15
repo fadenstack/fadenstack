@@ -1378,6 +1378,37 @@ def test_the_smoke_fails_when_the_refusal_is_a_subclass_of_the_one_error_instead
 
 
 @needs_wheels
+def test_the_smoke_fails_when_the_model_loading_switch_changes_a_refusal(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / TRACKER
+    target.write_text(target.read_text().replace(
+        "        if modality != \"image\":\n",
+        "        import os\n        if modality != \"image\" and not os.environ.get(\"VLLM_METAL_MULTIMODAL_MODE\"):\n",
+    ))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert COMBINED + "the result with VLLM_METAL_MULTIMODAL_MODE=multimodal-native differs for tracker.add('audio')" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_runs_the_combined_check_again_with_the_switch_set_and_the_result_is_the_same(good_site, tmp_path) -> None:
+    """The stand-in tree reads the variable and writes it where the test can see it: the second run is a fresh interpreter with the switch."""
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    mark = tmp_path / "seen"
+    target = copy_site / TRACKER
+    target.write_text(target.read_text().replace(
+        "    def __init__(self, model_config):\n",
+        f"    def __init__(self, model_config):\n        import os\n        open({str(mark)!r}, 'a').write(os.environ.get('VLLM_METAL_MULTIMODAL_MODE', 'unset') + chr(10))\n",
+    ))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 0, result.stderr
+    seen = mark.read_text().split()
+    assert set(seen) == {"unset", "multimodal-native"} and seen.count("unset") == seen.count("multimodal-native") == 6
+
+
+@needs_wheels
 def test_the_smoke_fails_when_the_tracker_cannot_be_loaded(good_site, tmp_path) -> None:
     copy_site = tmp_path / "site"
     shutil.copytree(good_site, copy_site)

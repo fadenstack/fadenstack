@@ -15,7 +15,9 @@ It checks the built tree, not the patch files:
 * a model that takes images and video as one input is refused as the engine's own code does it: the real
   ``MultiModalItemTracker.add`` (with ``hf_config.use_unified_vision_chunk`` True and False) and the real
   ``InputProcessor._validate_model_input`` run with the model config and the engine object as the only
-  stand-ins; nothing that refuses is replaced;
+  stand-ins; nothing that refuses is replaced. The same calls run a second time in a fresh interpreter with
+  ``VLLM_METAL_MULTIMODAL_MODE=multimodal-native`` set (it selects how a model is loaded; the audio and video
+  limits stay 0) and the results must be identical;
 * the manifest check (``runtime_manifest.check_records``, the function the build's manifest step
   calls) passes on the tree against the watermark record and the inputs records.
 
@@ -32,6 +34,7 @@ import importlib
 import inspect
 import io
 import json
+import os
 import subprocess
 import sys
 import types
@@ -208,7 +211,7 @@ def second_text() -> list[str]:
     return problems
 
 
-def combined_input() -> list[str]:
+def combined_outcomes() -> tuple[dict[str, str], list[str]]:
     """The refusals of audio, video and the combined image-and-video input, from the real code.
 
     ``MultiModalItemTracker.add`` (the chat parser's tracker) and ``InputProcessor._validate_model_input``
@@ -216,16 +219,19 @@ def combined_input() -> list[str]:
     ``use_unified_vision_chunk``) and the engine object (``_validate_prompt_len`` that accepts everything)
     are stand-ins. A refusal counts only as the exact ``TextAndImagesOnlyError`` with the exact text; any
     other exception is a later, ordinary check of the stand-in and counts as "not refused".
+
+    Returns what each call did (its label and the refusal text, or "not refused") and the problems.
     """
     try:
         from vllm.multimodal import text_and_images_only as refusals_module
         from vllm.renderers.chat_utils.item_tracker import MultiModalItemTracker
         from vllm.v1.engine.input_processor import InputProcessor
     except Exception as error:  # noqa: BLE001
-        return [f"the tracker or the input layer cannot be loaded: {type(error).__name__}: {error}"]
+        return {}, [f"the tracker or the input layer cannot be loaded: {type(error).__name__}: {error}"]
     first = getattr(refusals_module, "REFUSAL_TEXT", None)
     second = getattr(refusals_module, "VISION_CHUNK_REFUSAL_TEXT", None)
     error_class = refusals_module.TextAndImagesOnlyError
+    outcomes: dict[str, str] = {}
     problems = []
 
     def check(label: str, call, want: str | None) -> None:
@@ -236,6 +242,7 @@ def combined_input() -> list[str]:
             got = str(error) if refused else None
         else:
             refused, got = False, None
+        outcomes[label] = repr(got) if refused else "not refused"
         if want is None and refused:
             problems.append(f"{label}: refused with {got!r}, must pass")
         elif want is not None and got != want:
@@ -254,6 +261,32 @@ def combined_input() -> list[str]:
             "mm_placeholders": {modality: []}, "mm_hashes": {modality: []}, "mm_kwargs": {modality: []},
         }
         check(f"_validate_model_input({modality!r})", lambda p=prompt: InputProcessor._validate_model_input(engine, p, "decoder"), want)
+    return outcomes, problems
+
+
+#: The one environment switch of the vLLM-Metal platform that selects how a model is loaded. It does not
+#: change a refusal: the check runs again with it set and must give the same result.
+LOAD_MODE_VARIABLE = "VLLM_METAL_MULTIMODAL_MODE"
+LOAD_MODE_VALUE = "multimodal-native"
+
+
+def combined_input(site: Path) -> list[str]:
+    """``combined_outcomes`` in this process, and again in a fresh interpreter with the model-loading switch set."""
+    outcomes, problems = combined_outcomes()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    env[LOAD_MODE_VARIABLE] = LOAD_MODE_VALUE
+    run = subprocess.run(
+        [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--site", str(site), "--outcomes"],
+        capture_output=True, text=True, env=env, check=False,
+    )
+    try:
+        again = json.loads(run.stdout)["outcomes"]
+    except (ValueError, KeyError, TypeError):
+        tail = (run.stderr.strip().splitlines() or ["no output"])[-1]
+        return problems + [f"the second run with {LOAD_MODE_VARIABLE}={LOAD_MODE_VALUE} failed ({run.returncode}): {tail}"]
+    if again != outcomes:
+        differing = sorted(label for label in set(again) | set(outcomes) if again.get(label) != outcomes.get(label))
+        problems.append(f"the result with {LOAD_MODE_VARIABLE}={LOAD_MODE_VALUE} differs for {differing[0]}: {outcomes.get(differing[0])} / {again.get(differing[0])}")
     return problems
 
 
@@ -299,7 +332,7 @@ CHECKS = (
     ("the patch records match the tree", lambda args: records(args.site, args.record)),
     ("importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning", lambda args: torchcodec_quiet(args.site)),
     ("the second refusal text exists and differs from the first", lambda args: second_text()),
-    ("the combined image-and-video input and audio and video are refused by the tracker and the input layer", lambda args: combined_input()),
+    ("the combined image-and-video input and audio and video are refused by the tracker and the input layer", lambda args: combined_input(args.site)),
     ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches)),
 )
 
@@ -307,12 +340,19 @@ CHECKS = (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--site", type=Path, required=True)
-    parser.add_argument("--record", type=Path, required=True)
+    parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--vllm-metal-patch", type=Path, default=None)
     parser.add_argument("--inputs-patches", type=Path, default=None)
+    parser.add_argument("--outcomes", action="store_true", help="print the outcomes of the combined-input calls as JSON (used by the check itself)")
     args = parser.parse_args(argv)
     sys.path.insert(0, str(args.site))
     sys.path.insert(1, str(Path(__file__).resolve().parent))
+    if args.record is None and not args.outcomes:
+        parser.error("--record is required")
+    if args.outcomes:
+        outcomes, _ = combined_outcomes()
+        print(json.dumps({"outcomes": outcomes}))
+        return 0
     failed = False
     for label, check in CHECKS:
         problems = check(args)
