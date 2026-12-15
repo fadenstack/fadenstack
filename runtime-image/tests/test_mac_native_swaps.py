@@ -112,6 +112,25 @@ def test_unpack_uses_the_checked_python_archive(tmp_path):
     assert 'case "$PY" in "$RT/python/"*)' in script
 
 
+def test_unpack_requires_the_python312_interpreter(tmp_path):
+    import tarfile
+    from io import BytesIO
+
+    swaps = load_module("native_swaps")
+    archive = tmp_path / "python.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        info = tarfile.TarInfo("python/bin/python3.13")
+        info.size = 7
+        info.mode = 0o755
+        tar.addfile(info, BytesIO(b"fixture"))
+    pin = {"file": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
+    dest = tmp_path / "runtime" / "python" / "cpython-3.12.16-macos-aarch64-none"
+
+    with pytest.raises(SystemExit, match=r"python\.tar\.gz: expected python/bin/python3\.12"):
+        swaps.unpack_python(tmp_path, pin, dest)
+    assert not dest.exists()
+
+
 def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smoke():
     script = (MAC / "build_mac_runtime.sh").read_text()
     commands = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
