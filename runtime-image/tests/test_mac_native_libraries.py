@@ -95,6 +95,13 @@ def test_native_scan_requires_the_known_marker(
         ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H", 10.0, "Critical"),
         ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H", 7.5, "High"),
         ("CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N", 6.1, "Medium"),
+        # NVD CVE-2017-5638 and the FIRST CVSS 3.1 calculator.
+        # Append each vector after # to https://www.first.org/cvss/calculator/3.1
+        ("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", 9.8, "Critical"),
+        ("CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:L/I:N/A:N", 4.1, "Medium"),
+        ("CVSS:3.1/AV:L/AC:H/PR:H/UI:N/S:C/C:N/I:L/A:N", 2.5, "Low"),
+        ("CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:L", 1.6, "Low"),
+        ("CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:U/C:N/I:L/A:L", 4.6, "Medium"),
         ("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N", None, "Unknown"),
     ],
 )
@@ -124,7 +131,7 @@ def test_native_scan_scores_shipped_findings_and_gate_reads_them(
     vex = tmp_path / "vex.json"
     vex.write_text('{"statements": []}', encoding="utf-8")
     capsys.readouterr()
-    assert supply_chain.main(["gate", str(output), "--vex", str(vex)]) == (0 if severity == "Medium" else 1)
+    assert supply_chain.main(["gate", str(output), "--vex", str(vex)]) == (0 if severity in {"Low", "Medium"} else 1)
     assert capsys.readouterr().out.splitlines() == [f"OSV-EXAMPLE-1 {severity} OpenSSL 4.1.1 not covered"]
 
 
