@@ -29,7 +29,7 @@ def _read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _covers(statement: dict, finding_ids: set[str], purl: str | None) -> bool:
+def _covers(statement: dict, finding_ids: set[str], purls: set[str]) -> bool:
     if statement["status"] not in {"not_affected", "fixed"}:
         return False
     vulnerability = statement["vulnerability"]
@@ -40,30 +40,51 @@ def _covers(statement: dict, finding_ids: set[str], purl: str | None) -> bool:
         if product["@id"] != MAC_PRODUCT:
             continue
         if "subcomponents" not in product or any(
-            subcomponent["@id"] == purl for subcomponent in product["subcomponents"]
+            subcomponent["@id"] in purls for subcomponent in product["subcomponents"]
         ):
             return True
     return False
 
 
-def _gate(report: Path, vex_dir: Path) -> int:
-    statements = [
-        statement
-        for path in sorted(vex_dir.glob("*.json"))
-        for statement in _read_json(path)["statements"]
+def _severity(group: dict, records: list[dict]) -> str:
+    labels = [
+        str(record["database_specific"]["severity"])
+        for record in records
+        if "severity" in (record.get("database_specific") or {})
     ]
+    limits = {"negligible": 0.0, "low": 0.1, "medium": 4.0, "high": 7.0, "critical": 9.0}
+    try:
+        score = float(group["max_severity"])
+    except (KeyError, TypeError, ValueError):
+        score = None
+    if score is not None and 0 <= score <= 10:
+        labels.append(next(label.title() for label in reversed(limits) if score >= limits[label]))
+    return max(labels, key=lambda label: limits.get(label.casefold(), 11), default="Unknown")
+
+
+def _gate(reports: list[Path], vex: Path) -> int:
+    paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
+    statements = [statement for path in paths for statement in _read_json(path)["statements"]]
     blocked = False
-    for match in _read_json(report)["matches"]:
-        vulnerability = match["vulnerability"]
-        artifact = match["artifact"]
-        severity = str(vulnerability.get("severity", "Unknown"))
-        finding_ids = {vulnerability["id"]}
-        finding_ids.update(related["id"] for related in match.get("relatedVulnerabilities", []))
-        covered = any(_covers(statement, finding_ids, artifact.get("purl")) for statement in statements)
-        coverage = "covered" if covered else "not covered"
-        print(f"{vulnerability['id']} {severity} {artifact['name']} {artifact['version']} {coverage}")
-        if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
-            blocked = True
+    for report in reports:
+        for result in _read_json(report)["results"]:
+            for entry in result["packages"]:
+                package = entry["package"]
+                purls = {package.get("purl", ""), *package.get("sbom_purls", [])} - {""}
+                records = {record["id"]: record for record in entry.get("vulnerabilities") or []}
+                groups = entry.get("groups") or []
+                grouped_ids = {vid for group in groups for vid in group["ids"]}
+                for group in [*groups, *({"ids": [vid]} for vid in records if vid not in grouped_ids)]:
+                    ids = group["ids"]
+                    members = [records[vid] for vid in ids if vid in records]
+                    finding_ids = set(ids) | set(group.get("aliases") or [])
+                    finding_ids.update(alias for record in members for alias in record.get("aliases") or [])
+                    severity = _severity(group, members)
+                    covered = any(_covers(statement, finding_ids, purls) for statement in statements)
+                    coverage = "covered" if covered else "not covered"
+                    print(f"{ids[0]} {severity} {package['name']} {package['version']} {coverage}")
+                    if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
+                        blocked = True
     return int(blocked)
 
 
@@ -136,9 +157,9 @@ def _run_tool(name: str, executable: str, pin: str, arguments: list[str], output
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    gate = commands.add_parser("gate", help="check the Grype findings against OpenVEX")
-    gate.add_argument("report", type=Path)
-    gate.add_argument("vex_dir", type=Path)
+    gate = commands.add_parser("gate", help="check the OSV findings against OpenVEX")
+    gate.add_argument("reports", type=Path, nargs="+")
+    gate.add_argument("--vex", type=Path, required=True)
     check_sbom = commands.add_parser("check-sbom", help="check the SBOM against the runtime lock")
     check_sbom.add_argument("sbom", type=Path)
     check_sbom.add_argument("lock", type=Path)
@@ -159,7 +180,7 @@ def main() -> int:
     if args.command == "scan":
         return _run_tool("grype", args.grype, GRYPE_VERSION,
                          [f"sbom:{args.sbom}", "-o", "json"], args.output)
-    return _gate(args.report, args.vex_dir)
+    return _gate(args.reports, args.vex)
 
 
 if __name__ == "__main__":

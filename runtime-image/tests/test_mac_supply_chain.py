@@ -51,9 +51,11 @@ def _write_json(path: Path, data: dict) -> Path:
 
 def _finding(severity: str) -> dict:
     return {
-        "vulnerability": {"id": "GHSA-xxxx-xxxx-xxxx", "severity": severity},
-        "relatedVulnerabilities": [],
-        "artifact": {"name": "example", "version": "1.2", "purl": PURL},
+        "package": {"name": "example", "version": "1.2", "purl": PURL},
+        "vulnerabilities": [{
+            "id": "GHSA-xxxx-xxxx-xxxx", "database_specific": {"severity": severity},
+        }],
+        "groups": [{"ids": ["GHSA-xxxx-xxxx-xxxx"]}],
     }
 
 
@@ -69,8 +71,8 @@ def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subpr
             "version": 1,
             "statements": [statement],
         })
-    report = _write_json(tmp_path / "scan.json", {"matches": [finding]})
-    return _run("gate", report, vex)
+    report = _write_json(tmp_path / "scan.json", {"results": [{"packages": [finding]}]})
+    return _run("gate", report, "--vex", vex)
 
 
 @pytest.mark.parametrize(
@@ -81,16 +83,16 @@ def _gate(tmp_path: Path, finding: dict, statement: dict | None = None) -> subpr
         ("Negligible", 0), ("LOW", 0), ("Medium", 0),
     ],
 )
-def test_uncovered_finding_is_listed(tmp_path: Path, severity: str, exit_code: int) -> None:
+def test_osv_uncovered_finding_is_listed(tmp_path: Path, severity: str, exit_code: int) -> None:
     result = _gate(tmp_path, _finding(severity))
 
     assert result.returncode == exit_code
     assert result.stdout.splitlines() == [f"GHSA-xxxx-xxxx-xxxx {severity} example 1.2 not covered"]
 
 
-def test_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> None:
+def test_osv_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> None:
     finding = _finding("Unknown")
-    del finding["vulnerability"]["severity"]
+    del finding["vulnerabilities"][0]["database_specific"]
 
     result = _gate(tmp_path, finding)
 
@@ -109,7 +111,7 @@ def test_uncovered_finding_without_severity_is_listed(tmp_path: Path) -> None:
         (MAC_PRODUCT, "not_affected", "pkg:pypi/other@1.2", 1, "not covered"),
     ],
 )
-def test_vex_covers_only_applicable_findings(
+def test_osv_vex_covers_only_applicable_findings(
     tmp_path: Path, product: str, status: str, subcomponent: str | None, exit_code: int, coverage: str,
 ) -> None:
     target = {"@id": product}
@@ -140,11 +142,12 @@ def test_vex_covers_only_applicable_findings(
         ("CVE-2026-1001", ["CVE-2026-1002"], 1, "not covered"),
     ],
 )
-def test_vex_matches_related_ids_and_aliases(
+def test_osv_vex_matches_related_ids_and_aliases(
     tmp_path: Path, name: str, aliases: list[str], exit_code: int, coverage: str,
 ) -> None:
     finding = _finding("Critical")
-    finding["relatedVulnerabilities"] = [{"id": "CVE-2026-1000"}]
+    finding["vulnerabilities"].append({"id": "CVE-2026-1000"})
+    finding["groups"][0]["ids"].append("CVE-2026-1000")
     statement = {
         "vulnerability": {"name": name, "aliases": aliases},
         "products": [{"@id": MAC_PRODUCT}],
@@ -407,3 +410,23 @@ def test_release_tool_checks_version_before_collecting(
         assert f"Expected {tool} 1.2.3, found 2.0.0" in result.stderr
         assert not executable.with_suffix(".called").exists()
         assert not output.exists()
+
+
+def test_gate_reads_all_reports_and_uses_cvss_thresholds(tmp_path: Path) -> None:
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    results = []
+    for version, score in (("1.2", 6.9), ("1.3", 7.0)):
+        result = _write_json(tmp_path / f"report-{version}.json", {"results": [{"packages": [{
+            "package": {"name": "example", "version": version, "purl": f"pkg:pypi/example@{version}"},
+            "vulnerabilities": [{"id": "GHSA-xxxx-xxxx-xxxx"}],
+            "groups": [{"ids": ["GHSA-xxxx-xxxx-xxxx"], "max_severity": score}],
+        }]}]})
+        results.append(result)
+
+    result = _run("gate", *results, "--vex", vex)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered",
+        "GHSA-xxxx-xxxx-xxxx High example 1.3 not covered",
+    ]
