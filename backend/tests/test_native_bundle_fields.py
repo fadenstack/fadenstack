@@ -123,6 +123,21 @@ def test_catalogue_refuses_a_native_file_with_an_unknown_top_level_key(
         bundles.RuntimeBundleRegistry()
 
 
+def test_catalogue_names_the_second_file_when_a_runtime_is_minted_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mac_entry: dict,
+) -> None:
+    monkeypatch.setattr(bundles, "__file__", str(tmp_path / "backend/faden_backend/services/inference/bundles.py"))
+    runtime_image = tmp_path / "runtime-image"
+    runtime_image.mkdir()
+    write_entry(runtime_image / "runtime-manifest-first.json", mac_entry)
+    write_entry(runtime_image / "runtime-manifest-second.json", mac_entry)
+
+    with pytest.raises(bundles.BundleValidationError) as exc:
+        bundles.RuntimeBundleRegistry()
+
+    assert str(exc.value) == f"runtime-manifest-second.json: runtime {MAC_034} is minted twice"
+
+
 @pytest.mark.parametrize("path", sorted(RUNTIME_IMAGE.glob("runtime-manifest*.json")), ids=lambda path: path.name)
 def test_each_shipped_manifest_loads_and_appears_in_the_catalogue(path: Path) -> None:
     runtime_id = json.loads(path.read_text(encoding="utf-8"))["runtime_id"]
