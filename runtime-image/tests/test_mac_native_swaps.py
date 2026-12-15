@@ -732,12 +732,8 @@ brotli = site / "PIL/.dylibs/libbrotlidec.1.2.0.dylib"
 openssl = site / "cv2/.dylibs/libcrypto.4.dylib"
 for library in (brotli, openssl):
     assert library.is_file(), f"missing swapped library: {library}"
-try:
-    decoder = ctypes.CDLL(str(brotli))
-    crypto = ctypes.CDLL(str(openssl))
-except OSError as exc:
-    print(exc, file=sys.stderr)
-    sys.exit(77)
+decoder = ctypes.CDLL(str(brotli))
+crypto = ctypes.CDLL(str(openssl))
 
 decoder.BrotliDecoderVersion.argtypes = []
 decoder.BrotliDecoderVersion.restype = ctypes.c_uint32
@@ -761,8 +757,24 @@ if sys.argv[2]:
         )
     except OSError as exc:
         pytest.skip(f"cannot run the Mac runtime interpreter: {exc}")
-    if run.returncode == 77:
-        pytest.skip(f"the runtime interpreter cannot load the swapped dylibs: {run.stderr.strip()}")
     assert run.returncode == 0, run.stderr
     assert not list(tree.rglob("vllm-rs"))
     load_module("native_swaps").check_tree(tree)
+
+
+def test_built_runtime_reports_a_dylib_load_error_as_failure(tmp_path, monkeypatch):
+    python = tmp_path / "venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setenv("FADEN_MAC_RUNTIME_TREE", str(tmp_path))
+
+    def failed_load(command, **kwargs):
+        assert command[0] == str(python)
+        return subprocess.CompletedProcess(command, 77, "", "fixture dylib could not load")
+
+    monkeypatch.setattr(subprocess, "run", failed_load)
+    try:
+        with pytest.raises(AssertionError, match="fixture dylib could not load"):
+            test_built_runtime_loads_the_swapped_libraries()
+    except pytest.skip.Exception as exc:
+        pytest.fail(f"the library load error was skipped: {exc}")
