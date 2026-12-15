@@ -13,14 +13,6 @@ const LABEL = "AI-generated";
 /** What the browser's clipboard was given, one entry per copy. */
 let copies: Record<string, string>[] = [];
 
-function readBlob(blob: Blob): Promise<string> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.readAsText(blob);
-  });
-}
-
 class FakeClipboardItem {
   constructor(readonly parts: Record<string, Blob>) {}
 }
@@ -32,7 +24,8 @@ function withClipboard(clipboard: { write?: unknown; writeText?: unknown } | und
 
 const write = vi.fn(async (items: FakeClipboardItem[]) => {
   const entry: Record<string, string> = {};
-  for (const [type, blob] of Object.entries(items[0].parts)) entry[type] = await readBlob(blob);
+  // Blob.text() settles at once. A FileReader's load event could come after press() stopped waiting.
+  for (const [type, blob] of Object.entries(items[0].parts)) entry[type] = await blob.text();
   copies.push(entry);
 });
 const writeText = vi.fn(async (text: string) => {
