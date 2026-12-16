@@ -613,6 +613,12 @@ def test_reviewed_inventory_names_the_native_libraries() -> None:
         osv = library["osv"]
         if "none" in osv:
             assert isinstance(osv["none"], str) and osv["none"].strip()
+        elif osv["ecosystem"] == "crates.io":
+            assert all(isinstance(osv[key], str) and osv[key] for key in ("name", "version", "marker_version", "marker_id")), library
+        elif "commit" in osv:
+            assert osv["ecosystem"] == "GIT" and osv["repo"].startswith("https://")
+            assert re.fullmatch(r"[0-9a-f]{40}", osv["commit"]) and "tag" not in osv and "tag_commit" not in osv, library
+            assert osv["marker_tag"] and osv["marker_id"]
         else:
             assert osv["ecosystem"] == "GIT"
             assert osv["repo"].startswith("https://")
@@ -1707,7 +1713,7 @@ STATIC_COPIES = [
     ("sentencepiece/_sentencepiece.cpython-312-darwin.so", "abseil", "20260817.0"),
     ("sentencepiece/_sentencepiece.cpython-312-darwin.so", "protobuf", "7.36.2"),
     # found by the sweep outside the pyarrow, grpcio and sentencepiece lists
-    ("fastar/fastar.cpython-312-darwin.so", "zstd", "not determined"),
+    ("fastar/fastar.cpython-312-darwin.so", "zstd", "1.5.7"),
     ("mlx/lib/libmlx.dylib", "nlohmann-json", "3.11.3"),
     ("mlx/lib/libjaccl.dylib", "nlohmann-json", "3.11.3"),
     ("torch/lib/libtorch_cpu.dylib", "nlohmann-json", "3.12.0"),
@@ -1809,6 +1815,7 @@ def test_every_pin_that_reads_an_installed_projects_version_equals_the_pin_of_th
     assert seen == {
         "pyarrow": "26.0.1", "grpcio": "1.86.0", "opencv-python": "5.1.0.95", "torch": "2.16.0.dev20261130",
         "sentencepiece": "0.2.3", "mlx-metal": "0.32.5",
+        "fastar": "0.12.0", "tokenizers": "0.23.3", "outlines-core": "0.2.14", "hf-xet": "1.8.2", "kernels": "0.19.1",
     }
 
 
@@ -1825,7 +1832,7 @@ def test_the_entries_for_upb_and_fastar_say_what_is_not_determined() -> None:
 
     assert "protobuf's C runtime" in by_name[("upb", "grpcio")]["version_source"] and "third_party/upb/upb" in by_name[("upb", "grpcio")]["version_source"]
     assert by_name[("upb", "grpcio")]["osv"]["none"].strip()
-    assert "zstd-safe 7.2.4" in by_name[("zstd", "fastar")]["version_source"]
+    assert "zstd-safe 8.2.0" in by_name[("zstd", "openai-harmony")]["version_source"]
 
 
 def test_the_libxml2_entry_pins_the_version_number_that_arrow_prints_for_its_entity_depth() -> None:
@@ -1985,6 +1992,7 @@ SYMBOL_PRESENCE = {
     ("aws-checksums", "libarrow_s3.2600.dylib"), ("Apache Thrift", "libparquet.2600.dylib"), ("simdjson", "libparquet.2600.dylib"),
     ("nlohmann-json", "libmlx.dylib"), ("nlohmann-json", "libjaccl.dylib"), ("nlohmann-json", "libtorch_cpu.dylib"),
     ("nlohmann-json", "libtorch_python.dylib"),
+    ("zstd", "fastar.cpython-312-darwin.so"), ("Oniguruma", "tokenizers.abi3.so"), ("AWS-LC", "_rust.abi3.so"),
 }
 
 
@@ -2583,3 +2591,152 @@ def test_the_new_symbol_labels_find_a_defined_symbol_and_not_an_imported_or_othe
     runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_SECT_EXT)))
     cleared = _inventory(tmp_path / "cleared.json", LIBRARY, {**_static_entry(label), "static_in": [SYMBOL_FILE]})
     assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
+
+
+# -- the reviewed inventory: libraries that Rust crates compile in, and the rustc table ------------
+
+RUST_TOOLCHAINS = {
+    "ded5c06cf21d2b93bffd5d884aa6e96934ee4234": "1.92.0",
+    "59807616e1fa2540724bfbac14d7976d7e4a3860": "1.95.0",
+    "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96": "1.96.0",
+    "8bab26f4f68e0e26f0bb7960be334d5b520ea452": "1.97.1",
+    "48a229ceaefd4985c50990b14116b6d856af0985": "1.98.1",
+    "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4": "1.99.0",
+    "58cf8f9c35b355199727627d07ae34a4e2846d67": "1.99.1",
+    "0ef1bc386059596dada8fb65b50425aab2ea637a": "1.100.0",
+    "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf": "1.100.1",
+}
+ONIG_COMMIT_TIP = "94877ac5901c30cc7022f4f464da393b04cd3375"
+
+
+def _entry_of(name: str, module: str) -> dict:
+    (entry,) = [i for i in _reviewed() if i["name"] == name and module in i["static_in"][0]]
+    return entry
+
+
+def test_the_toolchain_table_maps_the_nine_rustc_commits_of_the_tree_to_their_release_tags() -> None:
+    document = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))
+
+    assert document["rust_toolchains"] == RUST_TOOLCHAINS
+
+
+def test_the_fastar_zstd_entry_is_version_1_5_7_with_the_osv_tag_of_the_pyarrow_copy() -> None:
+    entry = _entry_of("zstd", "fastar/")
+
+    assert [i["version"] for i in _reviewed() if i["name"] == "zstd" and i["shipped_by"] == "fastar"] == ["1.5.7"]
+    assert entry["osv"] == {
+        "ecosystem": "GIT", "repo": "https://github.com/facebook/zstd", "tag": "v1.5.7",
+        "tag_commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99", "marker_tag": "v1.4.8", "marker_id": "OSV-2022-15",
+    }
+    checks = {(c["file"].removeprefix(SITE), c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"]}
+    assert checks == {
+        ("fastar-0.12.0.dist-info/METADATA", "(?m)^Version: (\\S+)$", "0.12.0"),
+        ("fastar/fastar.cpython-312-darwin.so", "registry/src/[^/]+/zstd-safe-(7\\.2\\.4)/", "7.2.4"),
+    }
+    assert entry["presence_check"] == {"file": entry["static_in"][0], "defined_symbol": "^_ZSTD_"}
+    assert entry["bundled_check"]["must_not_link"] == "libzstd"
+    for text in ("v0.12.0", "c11fea7bda54d51b32d28be54b5799e53c770ab3", "zstd-sys 2.0.16+zstd.1.5.7", "zstd-safe 7.2.4", "zstd 0.13.3"):
+        assert text in entry["version_pin"]["source"], text
+
+
+def test_the_harmony_zstd_entry_stays_not_determined() -> None:
+    entry = _entry_of("zstd", "openai_harmony/")
+
+    assert entry["version"] == "not determined" and entry["osv"] == {"none": "Version unknown, so no tag can be queried."}
+    assert "zstd-safe 8.2.0" in entry["version_source"]
+
+
+ONIG_OSV = {
+    "ecosystem": "GIT", "repo": "https://github.com/kkos/oniguruma", "commit": ONIG_COMMIT_TIP,
+    "marker_tag": "v6.9.2", "marker_id": "CVE-2019-13224",
+}
+
+
+@pytest.mark.parametrize(("module", "crate_check", "presence", "dist"), [
+    ("tokenizers/", ("registry/src/[^/]+/onig-(6\\.5\\.3)/", "6.5.3"), {"defined_symbol": "^_onig_"}, ("tokenizers-0.23.3", "0.23.3")),
+    ("outlines_core/", ("registry/src/[^/]+/onig-(6\\.5\\.1)/", "6.5.1"), {"pattern": "too big number for repeat range"},
+     ("outlines_core-0.2.14", "0.2.14")),
+])
+def test_the_oniguruma_entries_are_named_by_their_commit_and_proved_by_crate_path_dist_info_and_code(
+    module: str, crate_check: tuple[str, str], presence: dict, dist: tuple[str, str],
+) -> None:
+    entry = _entry_of("Oniguruma", module)
+
+    assert entry["version"] == ONIG_COMMIT_TIP and entry["osv"] == ONIG_OSV
+    checks = {(c["file"].removeprefix(SITE), c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"]}
+    file = entry["static_in"][0]
+    assert checks == {
+        (f"{dist[0]}.dist-info/METADATA", "(?m)^Version: (\\S+)$", dist[1]),
+        (file.removeprefix(SITE), crate_check[0], crate_check[1]),
+    }
+    assert entry["presence_check"] == {"file": file, **presence}
+    assert entry["bundled_check"]["must_not_link"] == "libonig"
+    assert "onig_sys" in entry["version_pin"]["source"] and "94877ac5" in entry["version_pin"]["source"]
+
+
+def test_oniguruma_is_called_by_its_commit_and_the_header_version_is_only_in_the_note() -> None:
+    entries = [i for i in _reviewed() if i["name"] == "Oniguruma"]
+    note = "header says 6.9.10; 5 commits before tag v6.9.10"
+
+    assert len(entries) == 2
+    for entry in entries:
+        assert note in entry["version_source"]
+        assert "6.9.10" not in json.dumps({key: value for key, value in entry.items() if key != "version_source"})
+        assert entry["version"] == ONIG_COMMIT_TIP
+        assert supply_chain._native_purl(entry).startswith(f"pkg:generic/Oniguruma@{ONIG_COMMIT_TIP}?file_name=")
+
+
+def test_oniguruma_leaves_no_6_9_10_in_the_sbom_components(tmp_path: Path) -> None:
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text(json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}), encoding="utf-8")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+
+    assert supply_chain.main(["sbom-native", "--list", str(MAC / "native-libraries.json"), "--sbom", str(sbom), "--digests", str(digests)]) == 0
+
+    components = [c for c in json.loads(sbom.read_text(encoding="utf-8"))["components"] if c["name"] == "Oniguruma"]
+    assert len(components) == 2 and "6.9.10" not in json.dumps(components)
+    assert all(c["version"] == ONIG_COMMIT_TIP and c["purl"].startswith(f"pkg:generic/Oniguruma@{ONIG_COMMIT_TIP}?") for c in components)
+
+
+@pytest.mark.parametrize(("module", "presence"), [
+    ("hf_xet/", {"pattern": "aws_lc_0_45_0_OPENSSL_free"}),
+    ("kernels/", {"defined_symbol": "^_aws_lc_0_45_0_"}),
+])
+def test_the_aws_lc_entries_are_version_5_7_0_by_the_symbol_prefix_and_scanned_as_a_crate(module: str, presence: dict) -> None:
+    entry = _entry_of("AWS-LC", module)
+    file = entry["static_in"][0]
+    dist = {"hf_xet/": ("hf_xet-1.8.2", "1.8.2"), "kernels/": ("kernels-0.19.1", "0.19.1")}[module]
+
+    assert entry["version"] == "5.7.0"
+    assert entry["osv"] == {
+        "ecosystem": "crates.io", "name": "aws-lc-sys", "version": "0.45.0",
+        "marker_version": "0.20.0", "marker_id": "RUSTSEC-2026-0045",
+    }
+    checks = {(c["file"].removeprefix(SITE), c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"]}
+    assert checks == {
+        (f"{dist[0]}.dist-info/METADATA", "(?m)^Version: (\\S+)$", dist[1]),
+        (file.removeprefix(SITE), "aws_lc_(\\d+_\\d+_\\d+)_OPENSSL_free", "0_45_0"),
+    }
+    assert entry["presence_check"] == {"file": file, **presence}
+    assert entry["bundled_check"]["must_not_link"] == "libcrypto|libssl"
+    assert "aws-lc-sys 0.45.0" in entry["version_pin"]["source"] and "v5.7.0" in entry["version_pin"]["source"]
+    assert "7943223c99d909bc399bdf1b856821bb04f1f3c5" in entry["version_pin"]["source"]
+    assert "02561621ffa4cf17c0c4f70bc11a82df36b42ae9" in entry["version_pin"]["source"]
+
+
+def test_the_hf_xet_aws_lc_entry_says_that_osv_has_no_git_records_for_aws_lc() -> None:
+    entry = _entry_of("AWS-LC", "hf_xet/")
+
+    assert "no GIT records" in entry["version_source"] and "v5.7.0" in entry["version_source"]
+
+
+def test_the_esaxx_entry_is_not_determined_and_names_the_crate_that_is_scanned_instead() -> None:
+    entry = _entry_of("esaxx", "tokenizers/")
+
+    assert entry["version"] == "not determined" and entry["version_source"].startswith("Not determined")
+    assert entry["osv"] == {
+        "none": "the upstream esaxx (github.com/hillbig/esaxx) has no releases and OSV holds no records for it; "
+                "the crate esaxx-rs 0.1.10 is scanned on crates.io",
+    }
+    assert "esaxx-rs 0.1.10" in entry["version_source"]

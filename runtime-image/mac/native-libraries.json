@@ -3005,14 +3005,42 @@
     },
     {
       "name": "zstd",
-      "version": "not determined",
-      "version_source": "Not determined: fastar's Rust code compiles in zstd (270 defined ZSTD_* symbols) through the crate zstd-safe 7.2.4 (path .../zstd-safe-7.2.4 in the file); the file holds no zstd version text",
+      "version": "1.5.7",
+      "version_source": "Pinned from the source of fastar 0.12.0: its Cargo.lock names zstd-sys 2.0.16+zstd.1.5.7 (the C library zstd 1.5.7); the file holds the Rust crate path zstd-safe-7.2.4 and 270 defined ZSTD_* symbols but no libzstd version text; the OSV marker is the one of the pyarrow copy of the same library",
       "shipped_by": "fastar",
       "static_in": [
         "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so"
       ],
       "osv": {
-        "none": "Version unknown, so no tag can be queried; the Rust crates zstd-safe 7.2.4 and zstd-sys are named in the file but the C library version is not."
+        "ecosystem": "GIT",
+        "repo": "https://github.com/facebook/zstd",
+        "tag": "v1.5.7",
+        "tag_commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+        "marker_tag": "v1.4.8",
+        "marker_id": "OSV-2022-15"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/fastar-0.12.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.12.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so",
+            "pattern": "registry/src/[^/]+/zstd-safe-(7\\.2\\.4)/",
+            "expected": "7.2.4"
+          }
+        ],
+        "source": "fastar 0.12.0 (dist-info Version 0.12.0) is tag v0.12.0 (commit c11fea7bda54d51b32d28be54b5799e53c770ab3); its Cargo.lock pins zstd-sys 2.0.16+zstd.1.5.7 (the C library zstd 1.5.7), zstd-safe 7.2.4 and zstd 0.13.3; the cargo registry path zstd-safe-7.2.4 is in the file, and all 7 crate pairs in the file are in that lock"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so",
+        "defined_symbol": "^_ZSTD_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so",
+        "must_not_link": "libzstd"
       }
     },
     {
@@ -3164,6 +3192,188 @@
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
         "must_not_link": "nlohmann"
       }
+    },
+    {
+      "name": "Oniguruma",
+      "version": "94877ac5901c30cc7022f4f464da393b04cd3375",
+      "version_source": "Named by the commit of the onig_sys/oniguruma submodule of rust-onig v6.5.3, because that commit is a pre-release and has no tag of its own (header says 6.9.10; 5 commits before tag v6.9.10). OSV: the commit query returned no record on 16 Dec 2026; the marker tag v6.9.2 returns CVE-2019-13224 (confirmed). The file holds 65 defined _onig_ symbols and the Oniguruma text 'too big number for repeat range'",
+      "shipped_by": "tokenizers",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/kkos/oniguruma",
+        "commit": "94877ac5901c30cc7022f4f464da393b04cd3375",
+        "marker_tag": "v6.9.2",
+        "marker_id": "CVE-2019-13224"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/tokenizers-0.23.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.23.3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+            "pattern": "registry/src/[^/]+/onig-(6\\.5\\.3)/",
+            "expected": "6.5.3"
+          }
+        ],
+        "source": "tokenizers 0.23.3 (dist-info Version 0.23.3) is tag v0.23.3 (commit 301277072263fb3830eb66eec7e47adadf76f1dc); its bindings/python/Cargo.lock pins onig 6.5.3 and onig_sys 69.9.3; rust-onig tag v6.5.3 (commit 3572dd210e9bbfbf056c12f3a65bfcc9fede7866) holds the submodule onig_sys/oniguruma at 94877ac5901c30cc7022f4f464da393b04cd3375; the cargo registry path onig-6.5.3 is in the file, and all 42 crate pairs in the file are in that lock"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+        "defined_symbol": "^_onig_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+        "must_not_link": "libonig",
+        "must_match": [
+          "too big number for repeat range"
+        ]
+      }
+    },
+    {
+      "name": "Oniguruma",
+      "version": "94877ac5901c30cc7022f4f464da393b04cd3375",
+      "version_source": "Named by the commit of the onig_sys/oniguruma submodule that every onig_sys release allowed by onig 6.5.1 carries (header says 6.9.10; 5 commits before tag v6.9.10). OSV: the commit query returned no record on 16 Dec 2026; the marker tag v6.9.2 returns CVE-2019-13224 (confirmed). The symbol table of the file is stripped (207 entries), so presence is the Oniguruma text 'too big number for repeat range'",
+      "shipped_by": "outlines-core",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/kkos/oniguruma",
+        "commit": "94877ac5901c30cc7022f4f464da393b04cd3375",
+        "marker_tag": "v6.9.2",
+        "marker_id": "CVE-2019-13224"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/outlines_core-0.2.14.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.14"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+            "pattern": "registry/src/[^/]+/onig-(6\\.5\\.1)/",
+            "expected": "6.5.1"
+          }
+        ],
+        "source": "outlines-core 0.2.14 (dist-info Version 0.2.14) commits no Cargo.lock; the file's cargo registry path names onig 6.5.1, which requires onig_sys ^69.9.1 (crates.io index); the published onig_sys releases 69.9.1, 69.9.2 and 69.9.3 (none later on 16 Dec 2026) all carry the submodule onig_sys/oniguruma at 94877ac5901c30cc7022f4f464da393b04cd3375; rust-onig tags V6.5.1 (commit ed05d7ac1a1a138c6d9c46b451b9d9bea0fbe0b1, onig_sys 69.9.1) and v6.5.3 both point at it; the submodule last changed on 2025-02-25 (rust-onig 25a950f004), before onig_sys 69.9.1"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+        "pattern": "too big number for repeat range"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+        "must_not_link": "libonig"
+      }
+    },
+    {
+      "name": "AWS-LC",
+      "version": "5.7.0",
+      "version_source": "Pinned from the symbol prefix aws_lc_0_45_0_ (aws-lc-sys 0.45.0) in the file and the source of hf-xet 1.8.2. OSV holds no GIT records for aws/aws-lc (the tags v1.0.0 and v5.7.0 return none, 16 Dec 2026), so the scan asks crates.io for aws-lc-sys 0.45.0 (marker aws-lc-sys 0.20.0, RUSTSEC-2026-0045, confirmed). The symbol table of the file is stripped (339 entries), so presence is the AWS-LC assertion text aws_lc_0_45_0_OPENSSL_free",
+      "shipped_by": "hf-xet",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "crates.io",
+        "name": "aws-lc-sys",
+        "version": "0.45.0",
+        "marker_version": "0.20.0",
+        "marker_id": "RUSTSEC-2026-0045"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/hf_xet-1.8.2.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.8.2"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+            "pattern": "aws_lc_(\\d+_\\d+_\\d+)_OPENSSL_free",
+            "expected": "0_45_0"
+          }
+        ],
+        "source": "hf-xet 1.8.2 (dist-info Version 1.8.2) is xet-core tag v1.8.2 (commit 3ff166d55c89838e4600715e9c304f4d0f42cacf); its hf_xet/Cargo.lock pins aws-lc-rs 1.18.1 and aws-lc-sys 0.45.0 (the lock also lists openssl-src and ring; neither is in the macOS bytes); aws-lc-sys prefixes every symbol with its own version and the file holds aws_lc_0_45_0_; the aws-lc-rs tag aws-lc-sys/v0.45.0 (commit 7943223c99d909bc399bdf1b856821bb04f1f3c5) holds the submodule aws-lc-sys/aws-lc at 02561621ffa4cf17c0c4f70bc11a82df36b42ae9, which is aws/aws-lc tag v5.7.0; all 76 crate pairs in the file are in that lock"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+        "pattern": "aws_lc_0_45_0_OPENSSL_free"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+        "must_not_link": "libcrypto|libssl"
+      }
+    },
+    {
+      "name": "AWS-LC",
+      "version": "5.7.0",
+      "version_source": "Pinned from the symbol prefix aws_lc_0_45_0_ (aws-lc-sys 0.45.0) on 174 defined symbols of the file. OSV holds no GIT records for aws/aws-lc (the tags v1.0.0 and v5.7.0 return none, 16 Dec 2026), so the scan asks crates.io for aws-lc-sys 0.45.0 (marker aws-lc-sys 0.20.0, RUSTSEC-2026-0045, confirmed)",
+      "shipped_by": "kernels",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "crates.io",
+        "name": "aws-lc-sys",
+        "version": "0.45.0",
+        "marker_version": "0.20.0",
+        "marker_id": "RUSTSEC-2026-0045"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/kernels-0.19.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.19.1"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+            "pattern": "aws_lc_(\\d+_\\d+_\\d+)_OPENSSL_free",
+            "expected": "0_45_0"
+          }
+        ],
+        "source": "kernels 0.19.1 (dist-info Version 0.19.1); no aws-lc-rs registry path is in the file, but the prefix aws_lc_0_45_0_ on 174 defined symbols alone shows aws-lc-sys 0.45.0; the aws-lc-rs tag aws-lc-sys/v0.45.0 (commit 7943223c99d909bc399bdf1b856821bb04f1f3c5) holds the submodule aws-lc-sys/aws-lc at 02561621ffa4cf17c0c4f70bc11a82df36b42ae9, which is aws/aws-lc tag v5.7.0"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+        "defined_symbol": "^_aws_lc_0_45_0_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+        "must_not_link": "libcrypto|libssl"
+      }
+    },
+    {
+      "name": "esaxx",
+      "version": "not determined",
+      "version_source": "Not determined: the C++ code of esaxx (suffix array construction) is vendored in the Rust crate esaxx-rs 0.1.10, whose cargo registry path is in the file; 11 defined symbols contain esaxx (among them _esaxx_int32 and the C++ namespace esaxx_private); the upstream code carries no version text",
+      "shipped_by": "tokenizers",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
+      ],
+      "osv": {
+        "none": "the upstream esaxx (github.com/hillbig/esaxx) has no releases and OSV holds no records for it; the crate esaxx-rs 0.1.10 is scanned on crates.io"
+      }
     }
-  ]
+  ],
+  "rust_toolchains": {
+    "ded5c06cf21d2b93bffd5d884aa6e96934ee4234": "1.92.0",
+    "59807616e1fa2540724bfbac14d7976d7e4a3860": "1.95.0",
+    "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96": "1.96.0",
+    "8bab26f4f68e0e26f0bb7960be334d5b520ea452": "1.97.1",
+    "48a229ceaefd4985c50990b14116b6d856af0985": "1.98.1",
+    "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4": "1.99.0",
+    "58cf8f9c35b355199727627d07ae34a4e2846d67": "1.99.1",
+    "0ef1bc386059596dada8fb65b50425aab2ea637a": "1.100.0",
+    "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf": "1.100.1"
+  }
 }
