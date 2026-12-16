@@ -1220,3 +1220,22 @@ def test_an_unreadable_second_slice_of_a_fat_binary_fails_closed(
     code, lines = _cover(tmp_path, runtime, PINNED, capsys)
 
     assert code == 1 and len(lines) == 1 and "cannot read the load commands" in lines[0]
+
+
+@pytest.mark.parametrize("field", ["presence_check", "bundled_check"])
+def test_a_proof_must_read_a_file_that_static_in_matches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str,
+) -> None:
+    runtime = _pinned_runtime(tmp_path, meta=b"Version: 5.1.0.95\n3rdparty dependencies: libwebp\nWEBP: build (ver decoder: 0x0210\n")
+    entry = _changed(PINNED, PIN_META, field, "file")
+
+    code, lines = _cover(tmp_path, runtime, entry, capsys)
+
+    assert code == 1
+    assert len(lines) == 1 and lines[0] == f"{ID}: {field} file {PIN_META} is not one of the files that static_in matches"
+
+
+def test_a_proof_file_may_be_found_through_a_glob_in_static_in(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    entry = {**PINNED, "static_in": [PIN_FILE.replace("cv2.abi3.so", "cv2.*.so")]}
+
+    assert _cover(tmp_path, _pinned_runtime(tmp_path), entry, capsys) == (0, [])

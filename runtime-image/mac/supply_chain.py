@@ -798,7 +798,18 @@ def macho_linked_dylibs(data: bytes) -> list[str]:
     return _thin_dylibs(data, 0, len(data))
 
 
-def _read_file(library: dict, runtime: Path, field: str, relative: object) -> tuple[Path | None, str | None]:
+def _static_files(library: dict, runtime: Path) -> set[Path]:
+    """The files that the entry's static_in patterns match in the runtime."""
+    found: set[Path] = set()
+    for pattern in library.get("static_in") or []:
+        if isinstance(pattern, str) and not Path(pattern).is_absolute() and ".." not in Path(pattern).parts:
+            found.update(path for path in runtime.glob(pattern) if path.is_file())
+    return found
+
+
+def _read_file(
+    library: dict, runtime: Path, field: str, relative: object, *, in_static: bool = False,
+) -> tuple[Path | None, str | None]:
     if not isinstance(relative, str) or not relative:
         return None, f"{_identity(library)}: {field} needs a file"
     if Path(relative).is_absolute() or ".." in Path(relative).parts:
@@ -806,6 +817,8 @@ def _read_file(library: dict, runtime: Path, field: str, relative: object) -> tu
     path = runtime / relative
     if not path.is_file():
         return None, f"{_identity(library)}: {field} file {relative} does not exist"
+    if in_static and path not in _static_files(library, runtime):
+        return None, f"{_identity(library)}: {field} file {relative} is not one of the files that static_in matches"
     return path, None
 
 
@@ -855,7 +868,7 @@ def _presence_problems(library: dict, runtime: Path) -> list[str]:
     check = library.get("presence_check")
     if not isinstance(check, dict):
         return [f"{_identity(library)}: a version_pin entry needs a presence_check"]
-    path, problem = _read_file(library, runtime, "presence_check", check.get("file"))
+    path, problem = _read_file(library, runtime, "presence_check", check.get("file"), in_static=True)
     pattern, pattern_problem = _compile(library, "presence_check", check.get("pattern"), None)
     if problem or pattern_problem:
         return [problem or pattern_problem]
@@ -868,7 +881,7 @@ def _bundled_problems(library: dict, runtime: Path) -> list[str]:
     check = library.get("bundled_check")
     if not isinstance(check, dict):
         return [f"{_identity(library)}: a version_pin entry needs a bundled_check"]
-    path, problem = _read_file(library, runtime, "bundled_check", check.get("file"))
+    path, problem = _read_file(library, runtime, "bundled_check", check.get("file"), in_static=True)
     if problem:
         return [problem]
     problems = []
