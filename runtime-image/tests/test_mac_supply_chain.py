@@ -1482,7 +1482,7 @@ def test_sbom_native_marks_every_pinned_entry_of_the_reviewed_inventory_below_fu
             assert identity["confidence"] < 1 and identity["methods"][0]["technique"] == "source-code-analysis"
         else:
             assert identity["methods"][0]["technique"] in {"binary-analysis", "other"}
-    assert seen == pinned and len(pinned) == 3
+    assert seen == pinned and len(pinned) == 32
 
 
 def test_sbom_native_prefers_the_binary_check_when_an_entry_has_both(tmp_path: Path) -> None:
@@ -1496,3 +1496,26 @@ def test_sbom_native_prefers_the_binary_check_when_an_entry_has_both(tmp_path: P
         "field": "version", "concludedValue": "2.3.3", "confidence": 1.0,
         "methods": [{"technique": "binary-analysis", "confidence": 1.0, "value": "string in the extension"}],
     }]
+
+
+def test_sbom_native_lists_the_vendored_code_of_an_entry_as_properties(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    entry = {**STATIC, "vendored": ["xxhash", "date"]}
+    listing = _write_json(tmp_path / "native.json", {"libraries": [entry, {**STATIC, "name": "other", "static_in": ["venv/x.so"]}]})
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    first, second = json.loads(sbom.read_text(encoding="utf-8"))["components"]
+    assert first["properties"] == [{"name": "vendored", "value": "xxhash"}, {"name": "vendored", "value": "date"}]
+    assert "properties" not in second
+
+
+@pytest.mark.parametrize("vendored", ["xxhash", [""], [3], []])
+def test_sbom_native_refuses_a_vendored_list_that_is_not_a_list_of_names(tmp_path: Path, vendored: object) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", {"libraries": [{**STATIC, "vendored": vendored}]})
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
+
+    assert result.returncode != 0 and "vendored must be a list of names" in result.stderr

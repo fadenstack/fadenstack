@@ -922,11 +922,25 @@
     {
       "name": "pyarrow",
       "version": "26.0.1",
-      "version_source": "pyarrow dist-info 26.0.1; also statically carries snappy, zstd and mimalloc (names seen in strings, versions not read) and Brotli, see the Brotli entry",
+      "version_source": "pyarrow dist-info 26.0.1; its libraries carry compiled-in copies of other projects (protobuf, abseil, gRPC, re2, curl, zstd, the Azure and AWS SDKs and more), each listed as its own entry with the file it is in, and Brotli, see the Brotli entry; Arrow's own vendored code (cpp/src/arrow/vendored/ at commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90) ships inside pyarrow 26.0.1 and is named in vendored",
       "shipped_by": "pyarrow",
       "files": [
         "venv/lib/python3.12/site-packages/pyarrow/libarrow*.dylib",
         "venv/lib/python3.12/site-packages/pyarrow/libparquet*.dylib"
+      ],
+      "vendored": [
+        "base64.cpp",
+        "date",
+        "double-conversion",
+        "fast_float",
+        "musl",
+        "pcg",
+        "portable-snippets",
+        "ProducerConsumerQueue.h",
+        "safeint",
+        "utfcpp",
+        "whereami",
+        "xxhash"
       ],
       "osv": {
         "none": "the package's own code; the PyPI scan covers pyarrow 26.0.1"
@@ -1389,6 +1403,1766 @@
       "version_check": {
         "file": "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
         "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "version_source": "from the build paths in libarrow.2600.dylib (vcpkg/buildtrees/protobuf/src/v36.2-e8871f8b83.clean = protobuf tag v36.2, C++ runtime 7.36.2 by its version.json) and the vcpkg port 7.36.2 of the pyarrow 26.0.1 source chain",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v36.2",
+        "tag_commit": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "vcpkg_port": "protobuf",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "buildtrees/protobuf/src/v(\\d+\\.\\d+)-",
+            "expected": "36.2"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/protobuf/vcpkg.json at that commit: version 7.36.2, REF v36.2 (Arrow patches this port: ci/vcpkg/ports.patch); the file's build paths read buildtrees/protobuf/src/v36.2-e8871f8b83.clean (protobuf tag v36.2, C++ version 7.36.2 in its version.json)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "buildtrees/protobuf/src/v\\d+\\.\\d+-"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260107.1",
+      "version_source": "String 'buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean' (21 build paths) in pyarrow/libarrow.2600.dylib (strings); the lts_20260107 namespace agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260107.1 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "abseil",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "buildtrees/abseil/src/(\\d{8}\\.\\d+)-"
+      }
+    },
+    {
+      "name": "google-cloud-cpp",
+      "version": "2.37.0",
+      "version_source": "String 'buildtrees/google-cloud-cpp/src/v2.37.0-dcffbfa290.clean' (57 build paths) in pyarrow/libarrow.2600.dylib (strings)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for googleapis/google-cloud-cpp at the shipped tag v2.37.0 or at the older tags v1.20.0, v1.30.0, v1.40.0, v2.0.0, v2.5.0, v2.10.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "google-cloud-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "buildtrees/google-cloud-cpp/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "opentelemetry-cpp",
+      "version": "1.29.0",
+      "version_source": "String 'buildtrees/opentelemetry-cpp/src/v1.29.0-a7cfeb0d25.clean' (13 build paths) in pyarrow/libarrow.2600.dylib (strings)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/open-telemetry/opentelemetry-cpp",
+        "tag": "v1.29.0",
+        "tag_commit": "eb92442e9cacc3ecd20b481cb256471f03b70cf6",
+        "marker_tag": "v1.8.0",
+        "marker_id": "CVE-2026-44967"
+      },
+      "vcpkg_port": "opentelemetry-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "buildtrees/opentelemetry-cpp/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "curl",
+      "version": "8.23.0",
+      "version_source": "String 'libcurl/8.23.0' (the libcurl version string) in pyarrow/libarrow.2600.dylib (strings); the build path buildtrees/curl/src/url-8_23_0-7ec8cad9a3.clean agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/curl/curl",
+        "tag": "curl-8_23_0",
+        "tag_commit": "3163ec065643ba20709f190111f42c3e1fe95273",
+        "marker_tag": "curl-7_88_0",
+        "marker_id": "CURL-CVE-2023-27533"
+      },
+      "vcpkg_port": "curl",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "libcurl/(\\d+\\.\\d+\\.\\d+)"
+      }
+    },
+    {
+      "name": "nanoarrow",
+      "version": "0.9.0",
+      "version_source": "String '0.9.0' before 'Expected nanoarrow runtime version' (the nanoarrow runtime version, ArrowNanoarrowVersion) in pyarrow/libarrow.2600.dylib (strings); the build path buildtrees/nanoarrow/src/anoarrow-0-f0b9ca3a24.clean names the project but not its version",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for apache/arrow-nanoarrow at the shipped tag apache-arrow-nanoarrow-0.9.0 or at the older tags apache-arrow-nanoarrow-0.2.0, apache-arrow-nanoarrow-0.5.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "nanoarrow",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "(\\d+\\.\\d+\\.\\d+)\\x00Expected nanoarrow runtime version"
+      }
+    },
+    {
+      "name": "zstd",
+      "version": "1.5.7",
+      "version_source": "String '1.5.7' after the zstd error text 'External sequences are not valid' (ZSTD_versionString) in pyarrow/libarrow.2600.dylib (strings); vcpkg port zstd 1.5.7 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/facebook/zstd",
+        "tag": "v1.5.7",
+        "tag_commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+        "marker_tag": "v1.4.8",
+        "marker_id": "OSV-2022-15"
+      },
+      "vcpkg_port": "zstd",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "External sequences are not valid\\x00(\\d+\\.\\d+\\.\\d+)\\x00"
+      }
+    },
+    {
+      "name": "lz4",
+      "version": "1.10.0",
+      "version_source": "String '1.10.0' after the LZ4F error names and before 'Unspecified error code' (LZ4_versionString) in pyarrow/libarrow.2600.dylib (strings); vcpkg port lz4 1.10.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/lz4/lz4",
+        "tag": "v1.10.0",
+        "tag_commit": "ebb370ca83af193212df4dcbadcc5d87bc0de2f0",
+        "marker_tag": "v1.9.3",
+        "marker_id": "CVE-2021-3520"
+      },
+      "vcpkg_port": "lz4",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "CONFIG_ERROR\\x00(\\d+\\.\\d+\\.\\d+)\\x00Unspecified error code"
+      }
+    },
+    {
+      "name": "snappy",
+      "version": "1.2.2",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port snappy, version 1.2.2, port-version 2 (the source is google/snappy at REF ${VERSION})); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/google/snappy",
+        "tag": "1.2.2",
+        "tag_commit": "6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+        "marker_tag": "1.1.4",
+        "marker_id": "CVE-2018-7577"
+      },
+      "vcpkg_port": "snappy",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/snappy/vcpkg.json at that commit: version 1.2.2, port-version 2 (the source is google/snappy at REF ${VERSION})"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "N6snappy"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "snappy"
+      }
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "version_source": "String '1.0.8, 13-Jul-2019' (BZ2_bzlibVersion) in pyarrow/libarrow.2600.dylib (strings); vcpkg port bzip2 1.0.8 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "sourceware.org/git/bzip2.git was queried at bzip2-1.0.8: 0 findings, and the OSV GIT index holds no marker for it (queried 16 Dec 2026), so nothing is proven."
+      },
+      "vcpkg_port": "bzip2",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "(\\d+\\.\\d+\\.\\d+), 13-Jul-2019"
+      }
+    },
+    {
+      "name": "libxml2",
+      "version": "2.15.4",
+      "version_source": "String '21504' (xmlParserVersion, libxml2 version 2.15.4 as a number) before 'Maximum entity nesting depth exceeded' in pyarrow/libarrow.2600.dylib (strings); vcpkg port libxml2 2.15.4 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for GNOME/libxml2 at the shipped tag v2.15.4 or at the older tags v2.9.1, v2.9.4, v2.9.10, v2.10.3, v2.11.0, v2.12.0, v2.13.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "libxml2",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00(21504)\\x00Maximum entity nesting depth exceeded",
+            "expected": "21504"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/libxml2/vcpkg.json at that commit: version 2.15.4 (xmlParserVersion holds the number 21504, which is 2.15.4)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "_xmlParserVersion"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "libxml2"
+      }
+    },
+    {
+      "name": "uriparser",
+      "version": "1.0.2",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port uriparser, version 1.0.2 (Arrow's versions.txt ARROW_URIPARSER_BUILD_VERSION=1.0.2 is the same)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/uriparser/uriparser",
+        "tag": "uriparser-1.0.2",
+        "tag_commit": "9b2bed92f5deecf740819f9bf27724bee2fe9c12",
+        "marker_tag": "uriparser-0.9.2",
+        "marker_id": "CVE-2021-46141"
+      },
+      "vcpkg_port": "uriparser",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/uriparser/vcpkg.json at that commit: version 1.0.2 (Arrow's versions.txt ARROW_URIPARSER_BUILD_VERSION=1.0.2 is the same)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "_uriParseUriA"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "uriparser"
+      }
+    },
+    {
+      "name": "Apache ORC",
+      "version": "2.2.2",
+      "version_source": "String '2.2.2' between 'Unknown Orc type kind: ' and 'ORC error' (the ORC C++ library version) in pyarrow/libarrow.2600.dylib (strings); vcpkg port orc 2.2.2 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/apache/orc",
+        "tag": "rel/release-2.2.2",
+        "tag_commit": "5422e2abf92ac9fb00eb377bab0be92d1a607754",
+        "marker_tag": "rel/release-1.8.0",
+        "marker_id": "CVE-2025-47436"
+      },
+      "vcpkg_port": "orc",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "Unknown Orc type kind: \\x00(\\d+\\.\\d+\\.\\d+)\\x00ORC error"
+      }
+    },
+    {
+      "name": "simdjson",
+      "version": "5.0.5",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port simdjson, version 5.0.5 (REF v${VERSION}); Arrow's cpp/thirdparty/versions.txt names v4.6.4, but that is only for Arrow's own bundled build and the wheel uses vcpkg); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/simdjson/simdjson",
+        "tag": "v5.0.5",
+        "tag_commit": "9c003534b1be3bc4f1322bfa7a770a7ffbf247d9",
+        "marker_tag": "v1.0.0",
+        "marker_id": "CVE-2026-8295"
+      },
+      "vcpkg_port": "simdjson",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/simdjson/vcpkg.json at that commit: version 5.0.5 (REF v${VERSION}); Arrow's cpp/thirdparty/versions.txt names v4.6.4, but that is only for Arrow's own bundled build and the wheel uses vcpkg"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "N8simdjson"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "simdjson"
+      }
+    },
+    {
+      "name": "RapidJSON",
+      "version": "2025-02-26",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port rapidjson, version 2025-02-26, REF 24b5e7a8b27f42fa16b96fc70aade9106cf7102f (Tencent/rapidjson); the header code is compiled into Arrow's arrow::rapidjson namespace); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "Tencent/rapidjson has no release tag for this version: the vcpkg port pins commit 24b5e7a8b27f42fa16b96fc70aade9106cf7102f, and the nearest tag v1.1.0 returns 0 findings and no marker (queried 16 Dec 2026)."
+      },
+      "vcpkg_port": "rapidjson",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/rapidjson/vcpkg.json at that commit: version 2025-02-26, REF 24b5e7a8b27f42fa16b96fc70aade9106cf7102f (Tencent/rapidjson); the header code is compiled into Arrow's arrow::rapidjson namespace"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "N5arrow9rapidjson"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "rapidjson"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "version_source": "ABI tag 'json_abi_v3_12_0' of the nlohmann::json namespace in the symbol names of pyarrow/libarrow.2600.dylib (3_12_0 is version 3.12.0 by NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH); vcpkg port nlohmann-json 3.12.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.12.0 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "nlohmann-json",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_12_0)\\d",
+            "expected": "3_12_0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/nlohmann-json/vcpkg.json at that commit: version 3.12.0 (the ABI tag json_abi_v3_12_0 in the file's own symbols is that version)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "N8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "crc32c",
+      "version": "1.1.2",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port crc32c, version 1.1.2, port-version 2 (a dependency of google-cloud-cpp storage)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for google/crc32c at the shipped tag 1.1.2 or at the older tags 1.0.5, 1.0.7 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "crc32c",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/crc32c/vcpkg.json at that commit: version 1.1.2, port-version 2 (a dependency of google-cloud-cpp storage)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "crc32c_extend|N6crc32c"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "crc32c"
+      }
+    },
+    {
+      "name": "mimalloc",
+      "version": "3.4.1",
+      "version_source": "from the source of pyarrow 26.0.1: cpp/thirdparty/versions.txt ARROW_MIMALLOC_BUILD_VERSION=v3.4.1 (tag commit 477c1d71c75a92255b3bdffb6f9dcae0c31d21c8); the file defines mi_malloc and carries mimalloc's own message texts",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for microsoft/mimalloc at the shipped tag v3.4.1 or at the older tags v1.6.0, v1.7.0, v1.7.2, v2.0.7, v2.1.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; Arrow's cpp/thirdparty/versions.txt at that commit: ARROW_MIMALLOC_BUILD_VERSION=v3.4.1 (microsoft/mimalloc tag v3.4.1 = commit 477c1d71c75a92255b3bdffb6f9dcae0c31d21c8); mimalloc is not a vcpkg port, Arrow builds it itself"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "mimalloc: warning: "
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "mimalloc"
+      }
+    },
+    {
+      "name": "azure-identity-cpp",
+      "version": "1.13.3",
+      "version_source": "String '1.13.3' between 'Cannot parse the string' ... 'as JSON.' and 'Token JSON object' (azure-identity-cpp's package version, used by Azure::Identity::_detail::TokenCredentialImpl) in pyarrow/libarrow.2600.dylib (strings); vcpkg port azure-identity-cpp 1.13.3 (port-version 1) agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for Azure/azure-sdk-for-cpp at the shipped tag azure-identity_1.13.3 or at the older tags azure-identity_1.5.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "azure-identity-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "as JSON\\.\\x00(\\d+\\.\\d+\\.\\d+)\\x00Token JSON object"
+      }
+    },
+    {
+      "name": "azure-storage-blobs-cpp",
+      "version": "12.19.1",
+      "version_source": "String '12.19.1' after 'storage-blobs' and before 'batch_' (azure-storage-blobs-cpp's package version) in pyarrow/libarrow.2600.dylib (strings); vcpkg port azure-storage-blobs-cpp 12.19.1 agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for Azure/azure-sdk-for-cpp at the shipped tag azure-storage-blobs_12.19.1 or at the older tags azure-storage-blobs_12.0.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "azure-storage-blobs-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "storage-blobs\\x00(\\d+\\.\\d+\\.\\d+)\\x00batch_"
+      }
+    },
+    {
+      "name": "azure-core-cpp",
+      "version": "1.16.4",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port azure-core-cpp, version 1.16.4 (the file carries Azure::Core's user-agent texts 'azsdk-cpp-' and 'Cpp/' and defines about 430 Azure::Core symbols)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for Azure/azure-sdk-for-cpp at the shipped tag azure-core_1.16.4 or at the older tags azure-core_1.5.0, azure-core_1.10.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "azure-core-cpp",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/azure-core-cpp/vcpkg.json at that commit: version 1.16.4 (the file carries Azure::Core's user-agent texts 'azsdk-cpp-' and 'Cpp/' and defines about 430 Azure::Core symbols)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "azsdk-cpp-\\x00Cpp/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "azure"
+      }
+    },
+    {
+      "name": "azure-storage-common-cpp",
+      "version": "12.15.0",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port azure-storage-common-cpp, version 12.15.0 (the file defines the Azure::Storage::_internal symbols of this package; the bytes hold no version string for it)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for Azure/azure-sdk-for-cpp at the shipped tag azure-storage-common_12.15.0 or at the older tags azure-storage-common_12.3.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "azure-storage-common-cpp",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/azure-storage-common-cpp/vcpkg.json at that commit: version 12.15.0 (the file defines the Azure::Storage::_internal symbols of this package; the bytes hold no version string for it)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "N5Azure7Storage9_internal"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "azure"
+      }
+    },
+    {
+      "name": "azure-storage-files-datalake-cpp",
+      "version": "12.17.0",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port azure-storage-files-datalake-cpp, version 12.17.0 (the file holds the text '12.17.0' among the texts of the Data Lake code, after 'storage-files-datalake', 'ContainerAlreadyExists', 'deleted' and '?deletionid=')); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for Azure/azure-sdk-for-cpp at the shipped tag azure-storage-files-datalake_12.17.0 (queried 16 Dec 2026), and the other tags tried for this repository (azure-core_1.5.0, azure-core_1.10.0, azure-identity_1.5.0, azure-storage-common_12.3.0, azure-storage-blobs_12.0.0) return none either, so no marker can be proven."
+      },
+      "vcpkg_port": "azure-storage-files-datalake-cpp",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\?deletionid=\\x00(\\d+\\.\\d+\\.\\d+)\\x00",
+            "expected": "12.17.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/azure-storage-files-datalake-cpp/vcpkg.json at that commit: version 12.17.0 (the file holds the text '12.17.0' among the texts of the Data Lake code, after 'storage-files-datalake', 'ContainerAlreadyExists', 'deleted' and '?deletionid=')"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "pattern": "storage-files-datalake"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+        "must_not_link": "azure"
+      }
+    },
+    {
+      "name": "re2",
+      "version": "2025-11-05",
+      "version_source": "from the build path buildtrees/re2/src/86bb745f55-648e6b982e.clean in pyarrow/libarrow_compute.2600.dylib (86bb745f55 is the end of the commit 927f5d53caf8111721e734cf24724686bb745f55, the tag 2025-11-05 of google/re2) and the vcpkg port re2 2025-11-05 of the pyarrow 26.0.1 source chain",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for google/re2 at the shipped tag 2025-11-05 or at the older tags 2019-06-01, 2020-11-01, 2021-11-01, 2022-04-01, 2023-03-01 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "re2",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib",
+            "pattern": "buildtrees/re2/src/([0-9a-f]{10})-",
+            "expected": "86bb745f55"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/re2/vcpkg.json at that commit: version 2025-11-05 (REF re2 2025-11-05 (the tag is commit 927f5d53caf8111721e734cf24724686bb745f55); vcpkg names the build tree by the last ten characters of that commit, 86bb745f55)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib",
+        "pattern": "buildtrees/re2/src/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib",
+        "must_not_link": "re2"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260107.1",
+      "version_source": "String 'buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean' in pyarrow/libarrow_compute.2600.dylib (strings); the lts_20260107 namespace agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260107.1 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "abseil",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib",
+        "pattern": "buildtrees/abseil/src/(\\d{8}\\.\\d+)-"
+      }
+    },
+    {
+      "name": "utf8proc",
+      "version": "2.12.0",
+      "version_source": "String '2.12.0' (utf8proc_version) before the utf8proc error texts 'Memory for processing UTF-8 data could not be allocated.' in pyarrow/libarrow_compute.2600.dylib (strings); vcpkg port utf8proc 2.12.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for JuliaStrings/utf8proc at the shipped tag v2.12.0 or at the older tags v2.1.0, v2.1.1, v2.2.0, v2.4.0, v2.5.0, v2.6.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "utf8proc",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_compute.2600.dylib",
+        "pattern": "(\\d+\\.\\d+\\.\\d+)\\x00\\d+\\.\\d+\\.\\d+\\x00Memory for processing UTF-8 data could not be allocated\\."
+      }
+    },
+    {
+      "name": "gRPC",
+      "version": "1.81.1",
+      "version_source": "String 'buildtrees/grpc/src/v1.81.1-f067b41624.clean' (725 build paths) in pyarrow/libarrow_flight.2600.dylib (strings); vcpkg port grpc 1.81.1 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/grpc/grpc",
+        "tag": "v1.81.1",
+        "tag_commit": "e84a8a2f04095f2772ba42a4abccde4f9243e75b",
+        "marker_tag": "v1.50.0",
+        "marker_id": "CVE-2023-32732"
+      },
+      "vcpkg_port": "grpc",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "buildtrees/grpc/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "version_source": "from the build paths in libarrow_flight.2600.dylib (vcpkg/buildtrees/protobuf/src/v36.2-e8871f8b83.clean = protobuf tag v36.2, C++ runtime 7.36.2 by its version.json) and the vcpkg port protobuf 7.36.2 of the pyarrow 26.0.1 source chain",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v36.2",
+        "tag_commit": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "vcpkg_port": "protobuf",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+            "pattern": "buildtrees/protobuf/src/v(\\d+\\.\\d+)-",
+            "expected": "36.2"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/protobuf/vcpkg.json at that commit: version 7.36.2, REF v36.2 (Arrow patches this port); the file's build paths read buildtrees/protobuf/src/v36.2-e8871f8b83.clean"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "buildtrees/protobuf/src/v\\d+\\.\\d+-"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "re2",
+      "version": "2025-11-05",
+      "version_source": "from the build path buildtrees/re2/src/86bb745f55-648e6b982e.clean in pyarrow/libarrow_flight.2600.dylib (86bb745f55 is the end of the commit 927f5d53caf8111721e734cf24724686bb745f55, the tag 2025-11-05 of google/re2) and the vcpkg port re2 2025-11-05 of the pyarrow 26.0.1 source chain",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for google/re2 at the shipped tag 2025-11-05 or at the older tags 2019-06-01, 2020-11-01, 2021-11-01, 2022-04-01, 2023-03-01 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "re2",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+            "pattern": "buildtrees/re2/src/([0-9a-f]{10})-",
+            "expected": "86bb745f55"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/re2/vcpkg.json at that commit: version 2025-11-05 (REF re2 2025-11-05 (the tag is commit 927f5d53caf8111721e734cf24724686bb745f55); vcpkg names the build tree by the last ten characters of that commit, 86bb745f55)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "buildtrees/re2/src/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "must_not_link": "re2"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260107.1",
+      "version_source": "String 'buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean' in pyarrow/libarrow_flight.2600.dylib (strings); the lts_20260107 namespace agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260107.1 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "abseil",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "buildtrees/abseil/src/(\\d{8}\\.\\d+)-"
+      }
+    },
+    {
+      "name": "c-ares",
+      "version": "1.34.9",
+      "version_source": "from the vcpkg port c-ares 1.34.9 of the pyarrow 26.0.1 source chain (a dependency of the grpc port); libarrow_flight.2600.dylib defines the ares_* functions (nm -m: 642 defined) and links no libcares, so no version string is read from the file",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/c-ares/c-ares",
+        "tag": "v1.34.9",
+        "tag_commit": "bc91829cce983a35ec01f5dbc05465858a3df469",
+        "marker_tag": "v1.18.1",
+        "marker_id": "CVE-2023-31130"
+      },
+      "vcpkg_port": "c-ares",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/c-ares/vcpkg.json at that commit: version 1.34.9 (a dependency of grpc 1.81.1); libarrow_flight.2600.dylib links no libcares and defines about 640 ares symbols, so c-ares is compiled in"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "pattern": "_ares_init_options"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
+        "must_not_link": "cares"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "version_source": "from the build paths in libarrow_substrait.2600.dylib (vcpkg/buildtrees/protobuf/src/v36.2-e8871f8b83.clean = protobuf tag v36.2, C++ runtime 7.36.2 by its version.json) and the vcpkg port protobuf 7.36.2 of the pyarrow 26.0.1 source chain",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v36.2",
+        "tag_commit": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "vcpkg_port": "protobuf",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib",
+            "pattern": "buildtrees/protobuf/src/v(\\d+\\.\\d+)-",
+            "expected": "36.2"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/protobuf/vcpkg.json at that commit: version 7.36.2, REF v36.2 (Arrow patches this port); the file's build paths read buildtrees/protobuf/src/v36.2-e8871f8b83.clean"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib",
+        "pattern": "buildtrees/protobuf/src/v\\d+\\.\\d+-"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260107.1",
+      "version_source": "String 'buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean' in pyarrow/libarrow_substrait.2600.dylib (strings); the lts_20260107 namespace agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260107.1 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "abseil",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_substrait.2600.dylib",
+        "pattern": "buildtrees/abseil/src/(\\d{8}\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-sdk-cpp",
+      "version": "1.11.900",
+      "version_source": "String 'buildtrees/aws-sdk-cpp/src/1.11.900-794a388e51.clean' and the version text '1.11.900' in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-sdk-cpp 1.11.900 agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/aws/aws-sdk-cpp",
+        "tag": "1.11.900",
+        "tag_commit": "51167b10e1e8818efb5fd57be6f8ce09e4bcd79d",
+        "marker_tag": "1.8.0",
+        "marker_id": "CVE-2026-19642"
+      },
+      "vcpkg_port": "aws-sdk-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-sdk-cpp/src/(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-crt-cpp",
+      "version": "0.44.1",
+      "version_source": "String 'buildtrees/aws-crt-cpp/src/v0.44.1-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-crt-cpp 0.44.1 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-crt-cpp at the shipped tag v0.44.1 or at the older tags v0.17.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-crt-cpp",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-crt-cpp/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-common",
+      "version": "1.0.3",
+      "version_source": "String 'buildtrees/aws-c-common/src/v1.0.3-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-common 1.0.3 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-common at the shipped tag v1.0.3 or at the older tags v0.4.0, v0.6.0, v0.8.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-common",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-common/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-io",
+      "version": "1.1.0",
+      "version_source": "String 'buildtrees/aws-c-io/src/v1.1.0-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-io 1.1.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/awslabs/aws-c-io",
+        "tag": "v1.1.0",
+        "tag_commit": "1831a1943e4c4a034d42f954e8f154cf6b9b492f",
+        "marker_tag": "v0.10.0",
+        "marker_id": "CVE-2021-40830"
+      },
+      "vcpkg_port": "aws-c-io",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-io/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-http",
+      "version": "1.1.1",
+      "version_source": "String 'buildtrees/aws-c-http/src/v1.1.1-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-http 1.1.1 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/awslabs/aws-c-http",
+        "tag": "v1.1.1",
+        "tag_commit": "d19eabf4c5dc78ee1e07033a5015e9d50d04ec31",
+        "marker_tag": "v0.6.0",
+        "marker_id": "CVE-2026-12043"
+      },
+      "vcpkg_port": "aws-c-http",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-http/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-auth",
+      "version": "1.0.1",
+      "version_source": "String 'buildtrees/aws-c-auth/src/v1.0.1-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-auth 1.0.1 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-auth at the shipped tag v1.0.1 or at the older tags v0.6.0, v0.7.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-auth",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-auth/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-cal",
+      "version": "1.0.0",
+      "version_source": "String 'buildtrees/aws-c-cal/src/v1.0.0-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-cal 1.0.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-cal at the shipped tag v1.0.0 or at the older tags v0.5.0, v0.5.20, v0.6.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-cal",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-cal/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-event-stream",
+      "version": "1.0.0",
+      "version_source": "String 'buildtrees/aws-c-event-stream/src/v1.0.0-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-event-stream 1.0.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/awslabs/aws-c-event-stream",
+        "tag": "v1.0.0",
+        "tag_commit": "d32600bfecc6616cab0c478f96ea5a779f03e05e",
+        "marker_tag": "v0.4.0",
+        "marker_id": "CVE-2026-5190"
+      },
+      "vcpkg_port": "aws-c-event-stream",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-event-stream/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-mqtt",
+      "version": "1.1.2",
+      "version_source": "String 'buildtrees/aws-c-mqtt/src/v1.1.2-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-mqtt 1.1.2 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-mqtt at the shipped tag v1.1.2 or at the older tags v0.7.0, v0.8.0, v0.9.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-mqtt",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-mqtt/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-s3",
+      "version": "1.3.1",
+      "version_source": "String 'buildtrees/aws-c-s3/src/v1.3.1-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-s3 1.3.1 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-s3 at the shipped tag v1.3.1 or at the older tags v0.1.0, v0.2.0, v0.5.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-s3",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-s3/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-sdkutils",
+      "version": "1.0.0",
+      "version_source": "String 'buildtrees/aws-c-sdkutils/src/v1.0.0-...' (build path) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port aws-c-sdkutils 1.0.0 of the pyarrow 26.0.1 source chain agrees",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-sdkutils at the shipped tag v1.0.0 or at the older tags v0.1.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-sdkutils",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/aws-c-sdkutils/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "aws-c-compression",
+      "version": "1.0.0",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port aws-c-compression, version 1.0.0 (a dependency of aws-c-http; the file defines aws_huffman_* and aws_compression_* functions and has no build path or version text for it)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-c-compression at the shipped tag v1.0.0 or at the older tags v0.2.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-c-compression",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/aws-c-compression/vcpkg.json at that commit: version 1.0.0 (a dependency of aws-c-http; the file defines aws_huffman_* and aws_compression_* functions and has no build path or version text for it)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "aws_compression_library_init"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "must_not_link": "aws"
+      }
+    },
+    {
+      "name": "aws-checksums",
+      "version": "1.0.1",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port aws-checksums, version 1.0.1 (a dependency of aws-c-s3 and aws-c-event-stream; the file defines aws_checksums_* functions and has no build path or version text for it)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for awslabs/aws-checksums at the shipped tag v1.0.1 or at the older tags v0.1.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "vcpkg_port": "aws-checksums",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/aws-checksums/vcpkg.json at that commit: version 1.0.1 (a dependency of aws-c-s3 and aws-c-event-stream; the file defines aws_checksums_* functions and has no build path or version text for it)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "aws_checksums_library_init"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "must_not_link": "aws"
+      }
+    },
+    {
+      "name": "s2n-tls",
+      "version": "1.7.6",
+      "version_source": "String 'buildtrees/s2n/src/v1.7.6-df55717cea.clean' (3312 build paths) in pyarrow/libarrow_s3.2600.dylib (strings); vcpkg port s2n 1.7.6 of the pyarrow 26.0.1 source chain agrees. s2n's libcrypto calls are imported from libarrow.2600.dylib (OpenSSL 3.6.5)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/aws/s2n-tls",
+        "tag": "v1.7.6",
+        "tag_commit": "66b1c94d1dfc99b237427cbde230eca63bb8b89c",
+        "marker_tag": "v1.3.0",
+        "marker_id": "CVE-2026-16317"
+      },
+      "vcpkg_port": "s2n",
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
+        "pattern": "buildtrees/s2n/src/v(\\d+\\.\\d+\\.\\d+)-"
+      }
+    },
+    {
+      "name": "Apache Thrift",
+      "version": "0.25.0",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port thrift, version 0.25.0 (the file defines about 380 apache::thrift symbols and holds no version text)); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/apache/thrift",
+        "tag": "v0.25.0",
+        "tag_commit": "27e8a425ffb498e190df3a12e239326bf5ba9ed6",
+        "marker_tag": "v0.12.0",
+        "marker_id": "CVE-2019-0205"
+      },
+      "vcpkg_port": "thrift",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/thrift/vcpkg.json at that commit: version 0.25.0 (the file defines about 380 apache::thrift symbols and holds no version text)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
+        "pattern": "N6apache6thrift"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
+        "must_not_link": "thrift"
+      }
+    },
+    {
+      "name": "simdjson",
+      "version": "5.0.5",
+      "version_source": "from the source of pyarrow 26.0.1 (vcpkg port simdjson, version 5.0.5 (REF v${VERSION}); the file defines one simdjson symbol and imports the rest from libarrow.2600.dylib, the header code is still a copy); the file defines the library's own symbols (see presence_check)",
+      "shipped_by": "pyarrow",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/simdjson/simdjson",
+        "tag": "v5.0.5",
+        "tag_commit": "9c003534b1be3bc4f1322bfa7a770a7ffbf247d9",
+        "marker_tag": "v1.0.0",
+        "marker_id": "CVE-2026-8295"
+      },
+      "vcpkg_port": "simdjson",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
+            "pattern": "\\x00([0-9a-f]{40})\\x00apache-arrow-26\\.0\\.1-rc1\\x00python-wheel-macos",
+            "expected": "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/pyarrow-26.0.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "26.0.1"
+          }
+        ],
+        "source": "pyarrow 26.0.1 is Arrow tag apache-arrow-26.0.1 (commit 9e5d6978e9acf372cc989aaaf94e863fe8582c90, read from libarrow.2600.dylib and pyarrow/_generated_version.py reports 26.0.1); its .env pins vcpkg 61d7eaeb094a6acbc23d9c2e54de9208175fda47, and the macOS wheel build uses ARROW_DEPENDENCY_SOURCE=VCPKG; vcpkg ports/simdjson/vcpkg.json at that commit: version 5.0.5 (REF v${VERSION}); the file defines one simdjson symbol and imports the rest from libarrow.2600.dylib, the header code is still a copy"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
+        "pattern": "N8simdjson"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
+        "must_not_link": "simdjson"
+      }
+    },
+    {
+      "name": "gRPC",
+      "version": "1.86.0",
+      "version_source": "Build path 'grpcio-1.86.0/src/core/' (1796 paths) in grpc/_cython/cygrpc.cpython-312-darwin.so (strings): grpcio's own core; the PyPI component grpcio stays, this adds the GIT scan",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/grpc/grpc",
+        "tag": "v1.86.0",
+        "tag_commit": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+        "marker_tag": "v1.50.0",
+        "marker_id": "CVE-2023-32732"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "grpcio-(\\d+\\.\\d+\\.\\d+)/src/core/"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260526.0",
+      "version_source": "from the source of grpc 1.86.0 (tag v1.86.0): third_party/abseil-cpp is commit 5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a = abseil tag 20260526.0; cygrpc holds the abseil sources (574 'third_party/abseil-cpp/absl' paths, lts_20260526 namespace)",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260526.0 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+            "pattern": "lts_(20\\d{6})",
+            "expected": "20260526"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpcio-1.86.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.86.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_grpcio_metadata.py",
+            "pattern": "__version__ = \"\"\"([^\"]+)\"\"\"",
+            "expected": "1.86.0"
+          }
+        ],
+        "source": "grpc tag v1.86.0 (grpcio 1.86.0, read from its dist-info and grpc/_grpcio_metadata.py), third_party/abseil-cpp = 5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a = abseil-cpp tag 20260526.0 (git ls-remote); the binary's namespace is lts_20260526"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "abseil-cpp/absl/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "must_not_link": "absl"
+      }
+    },
+    {
+      "name": "c-ares",
+      "version": "1.34.9",
+      "version_source": "String '1.34.9' between the host name characters '...0123456789.-_\\:{}' with '%s%%%s' and the record type names 'A', 'NS', 'CNAME' (ares_version) in grpc/_cython/cygrpc.cpython-312-darwin.so (strings); the source path third_party/cares/cares (320 paths) and grpc v1.86.0's submodule bc91829c (tag v1.34.9) agree",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/c-ares/c-ares",
+        "tag": "v1.34.9",
+        "tag_commit": "bc91829cce983a35ec01f5dbc05465858a3df469",
+        "marker_tag": "v1.18.1",
+        "marker_id": "CVE-2023-31130"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "%s%%%s\\x00(\\d+\\.\\d+\\.\\d+)\\x00%x\\x00A\\x00NS\\x00CNAME"
+      }
+    },
+    {
+      "name": "re2",
+      "version": "2022-04-01",
+      "version_source": "from the source of grpc 1.86.0 (tag v1.86.0): third_party/re2 is commit 0c5616df9c0aaa44c9440d87422012423d91c7d1 = re2 tag 2022-04-01; cygrpc holds the re2 sources (112 'third_party/re2/re2' paths)",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for google/re2 at the shipped tag 2022-04-01 or at the other tags 2019-06-01, 2020-11-01, 2021-11-01, 2023-03-01, 2025-11-05 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/grpcio-1.86.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.86.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_grpcio_metadata.py",
+            "pattern": "__version__ = \"\"\"([^\"]+)\"\"\"",
+            "expected": "1.86.0"
+          }
+        ],
+        "source": "grpc tag v1.86.0 (grpcio 1.86.0, read from its dist-info and grpc/_grpcio_metadata.py), third_party/re2 = 0c5616df9c0aaa44c9440d87422012423d91c7d1 = re2 tag 2022-04-01 (git ls-remote)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "third_party/re2/re2/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "must_not_link": "re2"
+      }
+    },
+    {
+      "name": "upb",
+      "version": "not determined",
+      "version_source": "Not determined: cygrpc holds protobuf's C runtime as vendored by grpc ('third_party/upb/upb', 220 paths), which carries no version text and is not a tagged project of its own in grpc v1.86.0",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "upb is vendored inside grpc and protobuf and has no version of its own that can be queried: no tag can be chosen, so nothing is scanned (queried 16 Dec 2026)."
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260817.0",
+      "version_source": "from the source of sentencepiece 0.2.3 (tag v0.2.3): CMakeLists.txt FetchContent abseil-cpp GIT_TAG 20260817.0; _sentencepiece holds the abseil sources ('_deps/abseil-cpp-src' paths, lts_20260817 namespace)",
+      "shipped_by": "sentencepiece",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260817.0 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "cmake_dep": "abseil-cpp",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+            "pattern": "lts_(20\\d{6})",
+            "expected": "20260817"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece-0.2.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.3"
+          }
+        ],
+        "source": "sentencepiece tag v0.2.3 (read from its dist-info), CMakeLists.txt FetchContent: abseil-cpp GIT_TAG 20260817.0 (= abseil tag 20260817.0, commit 2065f4ded0558c6f89fee67c8e5228feb4eb960e by git ls-remote); the binary's namespace is lts_20260817"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "pattern": "_deps/abseil-cpp-src/absl/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "must_not_link": "absl"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "version_source": "from the source of sentencepiece 0.2.3 (tag v0.2.3): CMakeLists.txt FetchContent protobuf GIT_TAG v36.2 (protobuf tag v36.2, version.json cpp 7.36.2); _sentencepiece holds the protobuf sources ('_deps/protobuf-src' paths)",
+      "shipped_by": "sentencepiece",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v36.2",
+        "tag_commit": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "cmake_dep": "protobuf",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece-0.2.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece/_version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "0.2.3"
+          }
+        ],
+        "source": "sentencepiece tag v0.2.3 (read from its dist-info), CMakeLists.txt FetchContent: protobuf GIT_TAG v36.2 (protobuf tag v36.2, whose version.json gives C++ 7.36.2)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "pattern": "_deps/protobuf-src/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.4",
+      "version_source": "String ' inflate 1.4 Copyright 1995-2026 Mark Adler' in python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib (strings); the file defines zlibVersion and the inflate and deflate functions (Tcl's bundled zlib)",
+      "shipped_by": "cpython",
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.4",
+        "tag_commit": "99623ef7097352da7993ba614161fd6a311e046e",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib",
+        "pattern": " inflate (\\d+\\.\\d+(?:\\.\\d+)?) Copyright 1995-\\d{4} Mark Adler"
+      }
+    },
+    {
+      "name": "zstd",
+      "version": "not determined",
+      "version_source": "Not determined: fastar's Rust code compiles in zstd (270 defined ZSTD_* symbols) through the crate zstd-safe 7.2.4 (path .../zstd-safe-7.2.4 in the file); the file holds no zstd version text",
+      "shipped_by": "fastar",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be queried; the Rust crates zstd-safe 7.2.4 and zstd-sys are named in the file but the C library version is not."
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.11.3",
+      "version_source": "ABI tag 'json_abi_v3_11_3' in the symbol names of mlx/lib/libmlx.dylib (3_11_3 is version 3.11.3); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "mlx-metal",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.11.3 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_11_3)\\d",
+            "expected": "3_11_3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx_metal-0.32.5.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.32.5"
+          }
+        ],
+        "source": "mlx-metal 0.32.5 (read from its dist-info): the ABI tag json_abi_v3_11_3 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.11.3 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "pattern": "N8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.11.3",
+      "version_source": "ABI tag 'json_abi_v3_11_3' in the symbol names of mlx/lib/libjaccl.dylib (3_11_3 is version 3.11.3); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "mlx-metal",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.11.3 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_11_3)\\d",
+            "expected": "3_11_3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx_metal-0.32.5.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.32.5"
+          }
+        ],
+        "source": "mlx-metal 0.32.5 (read from its dist-info): the ABI tag json_abi_v3_11_3 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.11.3 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+        "pattern": "N8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "version_source": "ABI tag 'json_abi_v3_12_0' in the symbol names of torch/lib/libtorch_cpu.dylib (3_12_0 is version 3.12.0); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "torch",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.12.0 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_12_0)\\d",
+            "expected": "3_12_0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch-2.16.0.dev20261130.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "2.16.0.dev20261130"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "2.16.0.dev20261130"
+          }
+        ],
+        "source": "torch 2.16.0.dev20261130 (read from its dist-info and torch/version.py): the ABI tag json_abi_v3_12_0 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.12.0 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "pattern": "N8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "version_source": "ABI tag 'json_abi_v3_12_0' in the symbol names of torch/lib/libtorch_python.dylib (3_12_0 is version 3.12.0); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "torch",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.12.0 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_12_0)\\d",
+            "expected": "3_12_0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch-2.16.0.dev20261130.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "2.16.0.dev20261130"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "2.16.0.dev20261130"
+          }
+        ],
+        "source": "torch 2.16.0.dev20261130 (read from its dist-info and torch/version.py): the ABI tag json_abi_v3_12_0 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.12.0 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+        "pattern": "N8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+        "must_not_link": "nlohmann"
       }
     }
   ]

@@ -208,6 +208,11 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
             "type": "library", "name": library["name"], "version": library["version"], "purl": purl,
             "bom-ref": purl, "evidence": {"occurrences": occurrences, "identity": [_version_identity(library)]},
         }
+        if "vendored" in library:
+            names = library["vendored"]
+            if not isinstance(names, list) or not names or not all(isinstance(name, str) and name.strip() for name in names):
+                raise ValueError(f"{_describe(library)}: vendored must be a list of names")
+            native[purl]["properties"] = [{"name": "vendored", "value": name} for name in names]
     components = [item for item in document.get("components", []) if item.get("purl") not in native]
     document["components"] = [*components, *native.values()]
     _write_json_file(sbom, document)
@@ -726,7 +731,7 @@ STATIC_SYMBOL_PATTERNS = {
     "azure-identity-cpp": rb"^__ZNK?5Azure8Identity",
     "azure-storage-common-cpp": rb"^__ZNK?5Azure7Storage(?!5Blobs|5Files)",
     "azure-storage-blobs-cpp": rb"^__ZNK?5Azure7Storage5Blobs",
-    "azure-storage-files-datalake-cpp": rb"^__ZNK?5Azure7Storage5Files9DataLake",
+    "azure-storage-files-datalake-cpp": rb"^__ZNK?5Azure7Storage5Files8DataLake",
     "aws-sdk-cpp": rb"^__ZNK?3Aws(?!3Crt)",
     "aws-crt-cpp": rb"^__ZNK?3Aws3Crt",
     # The AWS common runtime libraries: the C prefixes of each library's own functions.
