@@ -287,7 +287,7 @@ def built(tmp_path) -> dict:
     (out / "build-host.json").write_text(json.dumps(HOST))
     (out / "engine-check.json").write_text(json.dumps(ENGINE_CHECK))
     (out / "native-swaps.json").write_text(SWAPS)
-    assert records.main(["record", str(out)]) == 0
+    assert records.main(["record", str(out), "--runtime", str(out / "stage" / "runtime")]) == 0
     return {
         "out": out, "tar": out / "mac-runtime.oci.tar", "digests": digests,
         "record": json.loads((out / "release-record.json").read_text()), "list_sha": list_sha,
@@ -331,7 +331,7 @@ def test_no_record_is_written_when_the_engine_input_check_did_not_run_or_did_not
         (out / "engine-check.json").unlink()
     else:
         (out / "engine-check.json").write_text(json.dumps(engine))
-    assert records.main(["record", str(out)]) == 1
+    assert records.main(["record", str(out), "--runtime", str(out / "stage" / "runtime")]) == 1
     assert message in capsys.readouterr().err
     assert not (out / "release-record.json").exists()
 
@@ -343,7 +343,7 @@ def test_no_record_is_written_when_the_manifest_disagrees_with_the_files_of_the_
     manifest[what] = "0" * 64 if what == "file_list_sha256" else {**HOST, "filevault": "FileVault is Off."}
     (out / "RUNTIME-MANIFEST.json").write_text(json.dumps(manifest))
     (out / "release-record.json").unlink()
-    assert records.main(["record", str(out)]) == 1
+    assert records.main(["record", str(out), "--runtime", str(out / "stage" / "runtime")]) == 1
     assert not (out / "release-record.json").exists()
 
 
@@ -545,7 +545,8 @@ def test_the_release_flag_runs_the_preflight_before_anything_is_created_and_stop
         assert preflight < commands.index(later), later
     block = commands[commands.index('if [ "$RELEASE" = 1 ]; then'):]
     block = block[: block.index("\nfi\n")]
-    assert block.count("release_record.py") == 1
+    assert block.count("release_record.py") == 2  # the early manual-check validation and the preflight
+    assert block.count('release_record.py" preflight') == 1 and block.count('release_record.py" check-manual') == 1
     assert '--repo "$HERE/../.." --out "$OUT"' in " ".join(block.split())
     assert '--script "$HERE/build_mac_runtime.sh" --mac-dir "$HERE" || exit 2' in " ".join(block.split())
 
@@ -573,7 +574,7 @@ def test_a_build_without_the_release_flag_runs_no_release_command() -> None:
     commands = _commands()
     guarded = commands.count('if [ "$RELEASE" = 1 ]; then')
     assert guarded == 4
-    assert commands.count("release_record.py") == 3
+    assert commands.count("release_record.py") == 4  # check-manual, preflight, file-list, record: all in release blocks
 
 
 def test_the_readme_has_a_release_section_with_the_two_exact_phrases() -> None:
@@ -935,7 +936,7 @@ def _unscanned(inventory: dict, tmp_path: Path, built) -> list[dict]:
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(inventory), encoding="utf-8")
     _pin_inventory(built, path)
-    assert records.main(["record", str(built["out"]), "--inventory", str(path)]) == 0
+    assert records.main(["record", str(built["out"]), "--runtime", str(built["out"] / "stage" / "runtime"), "--inventory", str(path)]) == 0
     return json.loads((built["out"] / "release-record.json").read_text())["unscanned_native"]
 
 
@@ -962,8 +963,7 @@ def test_the_record_of_the_reviewed_inventory_names_boringssl_and_zstd_as_unscan
     unscanned = built["record"]["unscanned_native"]
 
     assert {(i["name"], i["version"]) for i in unscanned} >= {("BoringSSL", "0.20260929.0"), ("zstd", "not determined")}
-    toolchains = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
-    assert len(unscanned) == len([i for i in inventory if "none" in i["osv"]]) + len(toolchains)
+    assert len(unscanned) == len([i for i in inventory if "none" in i["osv"]])
     assert all(item["reason"].strip() and item["file"] for item in unscanned)
 
 
@@ -974,7 +974,7 @@ def test_the_record_refuses_an_unscanned_entry_without_a_location(built, tmp_pat
 
     (built["out"] / "release-record.json").unlink()
 
-    assert records.main(["record", str(built["out"]), "--inventory", str(path)]) != 0
+    assert records.main(["record", str(built["out"]), "--runtime", str(built["out"] / "stage" / "runtime"), "--inventory", str(path)]) != 0
     assert not (built["out"] / "release-record.json").exists()
 
 
@@ -983,7 +983,7 @@ def test_the_record_refuses_an_inventory_that_is_not_the_one_the_source_record_h
     other.write_text(json.dumps({"libraries": []}), encoding="utf-8")
     (built["out"] / "release-record.json").unlink()
 
-    assert records.main(["record", str(built["out"]), "--inventory", str(other)]) != 0
+    assert records.main(["record", str(built["out"]), "--runtime", str(built["out"] / "stage" / "runtime"), "--inventory", str(other)]) != 0
 
     assert "native inventory is not the file" in capsys.readouterr().err
     assert sorted(path.name for path in built["out"].glob("release-record*")) == []
@@ -992,7 +992,7 @@ def test_the_record_refuses_an_inventory_that_is_not_the_one_the_source_record_h
 def test_the_record_with_the_default_inventory_names_the_hashed_file(built) -> None:
     assert built["record"]["pin_files"]["native-libraries.json"] == hashlib.sha256(
         (MAC / "native-libraries.json").read_bytes()).hexdigest()
-    assert records.main(["record", str(built["out"])]) == 0
+    assert records.main(["record", str(built["out"]), "--runtime", str(built["out"] / "stage" / "runtime")]) == 0
 
 
 def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_lists_of_the_sweep(built, monkeypatch) -> None:
@@ -1022,11 +1022,11 @@ def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_list
 
 def test_the_record_is_written_with_the_scope_text_of_the_code(built) -> None:
     assert built["record"]["inventory_scope"] == records.inventory_scope()
-    assert records.main(["record", str(built["out"])]) == 0
+    assert records.main(["record", str(built["out"]), "--runtime", str(built["out"] / "stage" / "runtime")]) == 0
     assert json.loads((built["out"] / "release-record.json").read_text())["inventory_scope"] == records.inventory_scope()
 
 
-# -- the Rust standard library: unscanned per toolchain, and the manual check of a release --------
+# -- the Rust standard library: one unscanned line per copy, and the manual check ------------------
 
 RUSTC_A = "ded5c06cf21d2b93bffd5d884aa6e96934ee4234"
 RUSTC_B = "0ef1bc386059596dada8fb65b50425aab2ea637a"
@@ -1039,81 +1039,101 @@ CHECK = {
     ],
     "result": "No advisory names a Rust standard library release of 1.92.0 to 1.100.0 that is not fixed in these versions.",
 }
+MACHO_MAGIC = b"\xcf\xfa\xed\xfe"
+MOD_A = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
+MOD_B = "venv/lib/python3.12/site-packages/beta/_beta.abi3.so"
 
 
-def _record_with(built, tmp_path: Path, inventory: dict, *args: str, checks: tuple[object, ...] = ()) -> int:
+def _std_text(*commits: str) -> bytes:
+    return b"\0".join(b"/rustc/" + commit.encode() + b"/library/core/src/fmt/mod.rs" for commit in commits)
+
+
+def _std_tree(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    root = tmp_path / "rust-runtime"
+    root.mkdir(exist_ok=True)
+    for relative, content in files.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(MACHO_MAGIC + content)
+    return root
+
+
+ONE_TOOLCHAIN_EACH = {MOD_A: _std_text(RUSTC_A), MOD_B: _std_text(RUSTC_B)}
+
+
+def _record_with(built, tmp_path: Path, inventory: dict, *, files: dict[str, bytes] | None = None,
+                 checks: tuple[object, ...] = (), runtime: Path | None = None) -> int:
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(inventory), encoding="utf-8")
     _pin_inventory(built, path)
     (built["out"] / "release-record.json").unlink(missing_ok=True)
+    runtime = runtime or _std_tree(tmp_path, ONE_TOOLCHAIN_EACH if files is None else files)
     options = []
     for number, check in enumerate(checks):
         file = tmp_path / f"check{number}.json"
         file.write_text(check if isinstance(check, str) else json.dumps(check), encoding="utf-8")
         options += ["--manual-check", str(file)]
-    return records.main(["record", str(built["out"]), "--inventory", str(path), *args, *options])
+    return records.main(["record", str(built["out"]), "--inventory", str(path), "--runtime", str(runtime), *options])
 
 
 def _written(built) -> dict:
     return json.loads((built["out"] / "release-record.json").read_text())
 
 
-def test_the_record_lists_each_rust_toolchain_as_unscanned_with_the_reason(built, tmp_path: Path) -> None:
-    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
-
-    assert _written(built)["unscanned_native"] == [
-        {"name": "rust-std", "version": "1.100.0", "file": f"rustc commit {RUSTC_B}", "reason": f"rust-std 1.100.0: {REASON}"},
-        {"name": "rust-std", "version": "1.92.0", "file": f"rustc commit {RUSTC_A}", "reason": f"rust-std 1.92.0: {REASON}"},
-    ]
+def _std_lines(built) -> list[dict]:
+    return [item for item in _written(built)["unscanned_native"] if item["name"] == "rust-std"]
 
 
-def test_the_rust_toolchains_are_sorted_with_the_other_unscanned_copies(built, tmp_path: Path) -> None:
-    inventory = {**STD_INVENTORY, "libraries": [
-        {"name": "zstd", "version": "not determined", "static_in": ["venv/z.so"], "osv": {"none": "no version"}},
-        {"name": "BoringSSL", "version": "0.1", "static_in": ["venv/g.so"], "osv": {"none": "x"}},
-    ]}
+def test_a_record_without_a_manual_check_fails_and_names_the_first_rust_std_version_without_one(
+    built, tmp_path: Path, capsys,
+) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY) == 1
 
-    assert _record_with(built, tmp_path, inventory) == 0
-
-    assert [(i["name"], i["version"]) for i in _written(built)["unscanned_native"]] == [
-        ("BoringSSL", "0.1"), ("rust-std", "1.100.0"), ("rust-std", "1.92.0"), ("zstd", "not determined"),
-    ]
-
-
-def test_the_record_of_the_reviewed_inventory_lists_the_nine_toolchains(built) -> None:
-    std = [i for i in built["record"]["unscanned_native"] if i["name"] == "rust-std"]
-
-    assert sorted(i["version"] for i in std) == sorted(
-        ["1.92.0", "1.95.0", "1.96.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"])
-    assert all(i["reason"].endswith(REASON) for i in std)
-
-
-def test_the_record_refuses_a_malformed_toolchain_table(built, tmp_path: Path, capsys) -> None:
-    assert _record_with(built, tmp_path, {"libraries": [], "rust_toolchains": {"short": "1.0.0"}}) == 1
-
-    assert "rust_toolchains must map 40-character rustc commits to versions" in capsys.readouterr().err
+    assert "rust-std 1.100.0 has no manual check" in capsys.readouterr().err
     assert not (built["out"] / "release-record.json").exists()
 
 
-def test_a_release_record_with_a_complete_manual_check_stores_it(built, tmp_path: Path) -> None:
-    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=(CHECK,)) == 0
+def test_a_record_with_a_check_that_misses_a_version_fails_and_names_it(built, tmp_path: Path, capsys) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "versions": ["1.92.0"]},)) == 1
+
+    err = capsys.readouterr().err
+    assert "rust-std 1.100.0 has no manual check" in err and "1.92.0 has no" not in err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_a_record_with_a_check_for_every_version_stores_the_check(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=(CHECK,)) == 0
 
     assert _written(built)["manual_checks"] == [CHECK]
 
 
-def test_a_record_without_a_manual_check_has_no_manual_checks_field(built, tmp_path: Path) -> None:
-    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
+def test_two_manual_checks_can_together_name_every_version(built, tmp_path: Path) -> None:
+    first, second = {**CHECK, "versions": ["1.92.0"]}, {**CHECK, "versions": ["1.100.0"], "by": "Compliance review"}
 
-    assert "manual_checks" not in _written(built)
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=(first, second)) == 0
+
+    assert _written(built)["manual_checks"] == [first, second]
 
 
-def test_a_release_record_without_rust_std_needs_no_manual_check(built, tmp_path: Path) -> None:
-    assert _record_with(built, tmp_path, {"libraries": []}, "--release") == 0
+def test_a_check_for_a_version_that_no_copy_has_is_stored_and_not_needed(built, tmp_path: Path) -> None:
+    only_a = {MOD_A: _std_text(RUSTC_A)}
+
+    assert _record_with(built, tmp_path, STD_INVENTORY, files=only_a, checks=({**CHECK, "versions": ["1.92.0"]},)) == 0
+    assert _record_with(built, tmp_path, STD_INVENTORY, files=only_a) == 1
+
+
+def test_a_record_of_a_tree_without_rust_std_needs_no_manual_check(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, files={MOD_A: b"nothing"}) == 0
+
+    assert "manual_checks" not in _written(built) and _std_lines(built) == []
+
+
+def test_a_table_entry_that_no_file_uses_gives_no_line(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, files={MOD_A: _std_text(RUSTC_A)}, checks=(CHECK,)) == 0
+
+    assert [item["version"] for item in _std_lines(built)] == ["1.92.0"]
 
 
 RELEASE_FAILURES = [
-    ((), f"rust-std 1.100.0 has no manual check"),
-    (({**CHECK, "versions": ["1.92.0"]},), "rust-std 1.100.0 has no manual check"),
     (({**CHECK, "subject": "other"},), "rust-std 1.92.0 has no manual check"),
     (({k: v for k, v in CHECK.items() if k != "date"},), "manual check: date is missing"),
     (({**CHECK, "date": ""},), "manual check: date is missing"),
@@ -1132,38 +1152,234 @@ RELEASE_FAILURES = [
 
 
 @pytest.mark.parametrize(("checks", "message"), RELEASE_FAILURES)
-def test_a_release_record_fails_for_a_missing_or_incomplete_manual_check(
-    built, tmp_path: Path, capsys, checks: tuple, message: str,
-) -> None:
-    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=checks) == 1
+def test_a_record_fails_for_an_incomplete_manual_check(built, tmp_path: Path, capsys, checks: tuple, message: str) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=checks) == 1
 
     assert message in capsys.readouterr().err
     assert not (built["out"] / "release-record.json").exists()
 
 
-def test_a_record_that_is_not_a_release_record_needs_no_manual_check_but_refuses_a_broken_one(
-    built, tmp_path: Path, capsys,
-) -> None:
-    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
-    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "sources": []},)) == 1
+def test_a_broken_check_is_refused_even_when_no_version_needs_one(built, tmp_path: Path, capsys) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, files={MOD_A: b"x"}, checks=({**CHECK, "sources": []},)) == 1
+
     assert "sources must be a non-empty list of URLs" in capsys.readouterr().err
 
 
-def test_two_manual_checks_can_together_name_every_toolchain(built, tmp_path: Path) -> None:
-    first, second = {**CHECK, "versions": ["1.92.0"]}, {**CHECK, "versions": ["1.100.0"], "by": "Compliance review"}
+# one line for each (module file, toolchain)
 
-    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=(first, second)) == 0
-
-    assert _written(built)["manual_checks"] == [first, second]
+def _std_triples(lines: list[dict]) -> list[tuple[str, str, str]]:
+    return [(item["file"], item["version"], item["version_source"]) for item in lines]
 
 
-def test_the_scope_names_the_rust_crates_and_the_rust_standard_library_after_the_build_paths(built) -> None:
-    scope = records.inventory_scope()
+def test_two_files_with_one_toolchain_give_two_lines(built, tmp_path: Path) -> None:
+    files = {MOD_A: _std_text(RUSTC_A), MOD_B: _std_text(RUSTC_A)}
 
-    assert scope.endswith(
-        "and by vcpkg, CMake _deps and Bazel external build paths; "
-        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
-        "the Rust standard library per toolchain, found by rustc paths in the bytes; "
-        "other compiled-in code may be missing."
+    assert _record_with(built, tmp_path, STD_INVENTORY, files=files, checks=(CHECK,)) == 0
+
+    assert _std_triples(_std_lines(built)) == [
+        (MOD_A, "1.92.0", f"rustc commit {RUSTC_A}"), (MOD_B, "1.92.0", f"rustc commit {RUSTC_A}"),
+    ]
+
+
+def test_two_toolchains_in_one_file_give_two_lines(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, files={MOD_A: _std_text(RUSTC_A, RUSTC_B)}, checks=(CHECK,)) == 0
+
+    assert _std_triples(_std_lines(built)) == [
+        (MOD_A, "1.100.0", f"rustc commit {RUSTC_B}"), (MOD_A, "1.92.0", f"rustc commit {RUSTC_A}"),
+    ]
+
+
+def test_a_line_names_the_module_path_and_the_commit_only_in_its_version_source(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=(CHECK,)) == 0
+
+    lines = _std_lines(built)
+    assert lines[0] == {
+        "name": "rust-std", "version": "1.100.0", "file": MOD_B, "version_source": f"rustc commit {RUSTC_B}",
+        "reason": f"rust-std 1.100.0: {REASON}",
+    }
+    for line in lines:
+        assert "rustc commit" not in line["file"] and not (set(line) - {"name", "version", "file", "version_source", "reason"})
+        assert RUSTC_A not in json.dumps({k: v for k, v in line.items() if k != "version_source"})
+        assert RUSTC_B not in json.dumps({k: v for k, v in line.items() if k != "version_source"})
+
+
+def test_an_unknown_rustc_commit_fails_the_record_and_is_named(built, tmp_path: Path, capsys) -> None:
+    unknown = "1" * 40
+
+    assert _record_with(built, tmp_path, STD_INVENTORY, files={MOD_A: _std_text(unknown)}, checks=(CHECK,)) == 1
+
+    err = capsys.readouterr().err
+    assert unknown in err and MOD_A in err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_a_record_needs_the_runtime_tree(built, tmp_path: Path, capsys) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, runtime=tmp_path / "missing", checks=(CHECK,)) == 1
+
+    assert "missing" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        records.main(["record", str(built["out"])])
+
+
+def test_the_lines_equal_the_rust_std_components_of_sbom_native_on_the_same_tree(built, tmp_path: Path) -> None:
+    import supply_chain
+
+    files = {MOD_A: _std_text(RUSTC_A, RUSTC_B), MOD_B: _std_text(RUSTC_A)}
+    runtime = _std_tree(tmp_path, files)
+    assert _record_with(built, tmp_path, STD_INVENTORY, runtime=runtime, checks=(CHECK,)) == 0
+    inventory = tmp_path / "inventory.json"
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text(json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.6", "components": []}), encoding="utf-8")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+    assert supply_chain.main(["sbom-native", "--list", str(inventory), "--sbom", str(sbom), "--digests", str(digests),
+                              "--runtime", str(runtime)]) == 0
+
+    components = json.loads(sbom.read_text(encoding="utf-8"))["components"]
+    from_sbom = [(c["evidence"]["occurrences"][0]["location"], c["version"]) for c in components if c["name"] == "rust-std"]
+    from_record = [(line["file"], line["version"]) for line in _std_lines(built)]
+    assert sorted(from_sbom) == sorted(from_record) and len(from_record) == 3
+    assert from_record == sorted(from_record, key=lambda item: (item[1], item[0]))
+
+
+def test_the_other_unscanned_copies_keep_their_lines_and_sort_with_the_rust_std_lines(built, tmp_path: Path) -> None:
+    inventory = {**STD_INVENTORY, "libraries": [
+        {"name": "zstd", "version": "not determined", "static_in": ["venv/z.so"], "osv": {"none": "no version"}},
+        {"name": "BoringSSL", "version": "0.1", "static_in": ["venv/g.so"], "osv": {"none": "x"}},
+    ]}
+
+    assert _record_with(built, tmp_path, inventory, checks=(CHECK,)) == 0
+
+    assert [(i["name"], i["version"]) for i in _written(built)["unscanned_native"]] == [
+        ("BoringSSL", "0.1"), ("rust-std", "1.100.0"), ("rust-std", "1.92.0"), ("zstd", "not determined"),
+    ]
+    assert "version_source" not in _written(built)["unscanned_native"][0]
+
+
+def test_the_record_refuses_a_malformed_toolchain_table(built, tmp_path: Path, capsys) -> None:
+    assert _record_with(built, tmp_path, {"libraries": [], "rust_toolchains": {"short": "1.0.0"}}) == 1
+
+    assert "rust_toolchains must map 40-character rustc commits to versions" in capsys.readouterr().err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+# check-manual: the early check of the build script, the same rules as record
+
+def _check_manual(tmp_path: Path, inventory: dict, *checks: object) -> int:
+    path = tmp_path / "table.json"
+    path.write_text(json.dumps(inventory), encoding="utf-8")
+    options = []
+    for number, check in enumerate(checks):
+        file = tmp_path / f"early{number}.json"
+        file.write_text(check if isinstance(check, str) else json.dumps(check), encoding="utf-8")
+        options += ["--manual-check", str(file)]
+    return records.main(["check-manual", "--inventory", str(path), *options])
+
+
+def test_check_manual_passes_when_the_checks_name_every_version_of_the_table(tmp_path: Path) -> None:
+    assert _check_manual(tmp_path, STD_INVENTORY, CHECK) == 0
+
+
+def test_check_manual_names_a_table_version_that_no_check_names(tmp_path: Path, capsys) -> None:
+    assert _check_manual(tmp_path, STD_INVENTORY, {**CHECK, "versions": ["1.92.0"]}) == 1
+    assert "rust-std 1.100.0 has no manual check" in capsys.readouterr().err
+    assert _check_manual(tmp_path, STD_INVENTORY) == 1
+
+
+def test_check_manual_with_the_reviewed_table_needs_every_one_of_its_versions(tmp_path: Path, capsys) -> None:
+    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+    versions = sorted(set(table.values()))
+    reviewed = {"libraries": [], "rust_toolchains": table}
+
+    assert _check_manual(tmp_path, reviewed, {**CHECK, "versions": versions}) == 0
+    assert _check_manual(tmp_path, reviewed, {**CHECK, "versions": versions[1:]}) == 1
+    assert f"rust-std {versions[0]} has no manual check" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("checks", "message"), RELEASE_FAILURES[1:])
+def test_check_manual_applies_the_same_rules_as_record(tmp_path: Path, capsys, checks: tuple, message: str) -> None:
+    assert _check_manual(tmp_path, STD_INVENTORY, *checks) == 1
+
+    assert message in capsys.readouterr().err
+
+
+def test_check_manual_refuses_a_malformed_table(tmp_path: Path, capsys) -> None:
+    assert _check_manual(tmp_path, {"libraries": [], "rust_toolchains": {"short": "1.0.0"}}, CHECK) == 1
+
+    assert "rust_toolchains must map 40-character rustc commits to versions" in capsys.readouterr().err
+
+
+# the build script: the option, the early refusal and the record call
+
+def _script(tmp_path: Path, *args: str) -> tuple[subprocess.CompletedProcess, Path]:
+    out = tmp_path / "out"
+    model = tmp_path / "model"
+    model.mkdir(exist_ok=True)
+    result = subprocess.run(
+        ["bash", str(MAC / "build_mac_runtime.sh"), "--out", str(out), "--inputs-model", str(model), *args],
+        capture_output=True, text=True, check=False, cwd=tmp_path,
     )
-    assert built["record"]["inventory_scope"] == scope
+    return result, out
+
+
+def _table_check(tmp_path: Path, **change) -> Path:
+    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+    check = {**CHECK, "versions": sorted(set(table.values())), **change}
+    path = tmp_path / "hand-check.json"
+    path.write_text(json.dumps(check), encoding="utf-8")
+    return path
+
+
+def test_a_release_build_without_a_manual_check_exits_2_before_it_creates_anything(tmp_path: Path) -> None:
+    result, out = _script(tmp_path, "--release")
+
+    assert result.returncode == 2
+    assert len(result.stderr.strip().splitlines()) == 1 and "--manual-check" in result.stderr
+    assert not out.exists() and result.stdout == ""
+
+
+def test_a_manual_check_without_release_is_refused(tmp_path: Path) -> None:
+    result, out = _script(tmp_path, "--manual-check", str(_table_check(tmp_path)))
+
+    assert result.returncode == 2
+    assert "--manual-check needs --release" in result.stderr
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"date": "2999-01-01"}, "date 2999-01-01 is in the future"),
+    ({"sources": []}, "sources must be a non-empty list of URLs"),
+    ({"by": "someone@example.invalid"}, "by must be a role"),
+])
+def test_a_release_build_with_a_broken_manual_check_stops_before_any_build_step(
+    tmp_path: Path, change: dict, message: str,
+) -> None:
+    result, out = _script(tmp_path, "--release", "--manual-check", str(_table_check(tmp_path, **change)))
+
+    assert result.returncode == 2
+    assert message in result.stderr
+    assert not out.exists() and result.stdout == ""
+
+
+def test_a_release_build_with_a_check_that_misses_a_table_version_stops_and_names_it(tmp_path: Path) -> None:
+    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+    versions = sorted(set(table.values()))
+    check = tmp_path / "short.json"
+    check.write_text(json.dumps({**CHECK, "versions": versions[1:]}), encoding="utf-8")
+
+    result, out = _script(tmp_path, "--release", "--manual-check", str(check))
+
+    assert result.returncode == 2
+    assert f"rust-std {versions[0]} has no manual check" in result.stderr
+    assert not out.exists()
+
+
+def test_the_script_checks_every_given_manual_check_early_and_passes_each_one_to_record() -> None:
+    commands = _commands()
+    assert '    --manual-check) CHECK_ARGS+=(--manual-check "$2"); shift 2 ;;' in commands
+    early = commands.index('release_record.py" check-manual')
+    assert commands.index('[ -d "$INPUTS_MODEL" ] || {') < early < commands.index('release_record.py" preflight')
+    assert early < commands.index('rm -rf "$STAGE"')
+    assert 'check-manual "${CHECK_ARGS[@]}" || exit 2' in commands
+    record = next(line for line in commands.splitlines() if 'release_record.py" record' in line)
+    assert '--runtime "$RT"' in record and '"${CHECK_ARGS[@]}"' in record

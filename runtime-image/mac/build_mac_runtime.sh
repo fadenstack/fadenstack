@@ -2,7 +2,8 @@
 # Build the Fadenstack Mac runtime (vLLM-Metal) as a relocatable tree and pack it
 # into an OCI carrier image. Runs on an Apple Silicon Mac, locally or in CI.
 #
-#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load] [--release [--inputs-model DIR]]
+#   build_mac_runtime.sh [--out DIR] [--deps DIR] [--tag TAG] [--repo REPO] [--load]
+#                        [--release [--inputs-model DIR] --manual-check FILE [--manual-check FILE]...]
 #
 #   --out     work and output directory (default: ./build)
 #   --deps    a directory of the mirrored wheels and archives to use before downloading
@@ -17,6 +18,10 @@
 #             $OUT/release-record.json (release_record.py). Also runs engine_check_inputs.py on the built
 #             engine and stops when it fails or was not run.
 #   --inputs-model  a local model snapshot folder for that engine check (--release needs it; nothing is downloaded)
+#   --manual-check  a JSON file with the hand check of the Rust standard library (release_record.py has the form);
+#             repeatable. --release needs at least one and refuses to start (exit 2) unless the given checks are
+#             valid and together name every version of the rust_toolchains table of native-libraries.json. Without
+#             --release the option is refused (exit 2). The release record stores the checks.
 #
 # Sources: PyPI by exact version, and the wheels and archives in deps.json only from the
 # mac-runtime-deps-<n> prerelease on fadenstack/fadenstack, verified by sha256
@@ -49,6 +54,7 @@ REPO="ghcr.io/fadenstack/mac-runtime-arm64"
 LOAD=0
 RELEASE=0
 INPUTS_MODEL=""
+CHECK_ARGS=()
 PYTHON_VERSION="3.12.16"
 # The oldest macOS the runtime supports (RUNTIME-MANIFEST min_os_version). Wheels are
 # chosen for it, not for the build host: on a newer host uv would otherwise pick wheels
@@ -64,14 +70,19 @@ while [ $# -gt 0 ]; do
     --load) LOAD=1; shift ;;
     --release) RELEASE=1; shift ;;
     --inputs-model) INPUTS_MODEL="$2"; shift 2 ;;
+    --manual-check) CHECK_ARGS+=(--manual-check "$2"); shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+[ "$RELEASE" = 1 ] || [ ${#CHECK_ARGS[@]} -eq 0 ] || { echo "--manual-check needs --release" >&2; exit 2; }
 
 if [ "$RELEASE" = 1 ]; then
   # Before anything is created: a clean git checkout, a fresh output folder, the host record.
   [ -d "$INPUTS_MODEL" ] || { echo "--release needs --inputs-model <local model snapshot folder> for the engine input check" >&2; exit 2; }
   command -v git >/dev/null || { echo "git is required for --release" >&2; exit 2; }
+  [ ${#CHECK_ARGS[@]} -gt 0 ] || { echo "--release needs --manual-check <file>: the hand check of the Rust standard library" >&2; exit 2; }
+  python3 -I -B "$HERE/release_record.py" check-manual "${CHECK_ARGS[@]}" || exit 2
   python3 -I -B "$HERE/release_record.py" preflight --repo "$HERE/../.." --out "$OUT" \
     --script "$HERE/build_mac_runtime.sh" --mac-dir "$HERE" || exit 2
 fi
@@ -231,7 +242,7 @@ cp "$RT/RUNTIME-MANIFEST.json" "$OUT/RUNTIME-MANIFEST.json"
 
 if [ "$RELEASE" = 1 ]; then
   echo "== release record"
-  python3 -I -B "$HERE/release_record.py" record "$OUT"
+  python3 -I -B "$HERE/release_record.py" record "$OUT" --runtime "$RT" "${CHECK_ARGS[@]}"
 fi
 
 if [ "$LOAD" = 1 ]; then

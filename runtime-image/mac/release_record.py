@@ -11,16 +11,19 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
   release_record.py file-list  RUNTIME_DIR LIST_FILE
       every file of the runtime tree with its SHA-256, sorted, one line each (RUNTIME-MANIFEST.json
       is left out: it carries the list's SHA-256). Prints the list's SHA-256.
-  release_record.py record     OUT_DIR [--inventory FILE] [--release] [--manual-check FILE]...
+  release_record.py record     OUT_DIR --runtime DIR [--inventory FILE] [--manual-check FILE]...
       writes <out>/release-record.json from the build's own output, including the result of
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
       The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
-      next to this tool) and every Rust toolchain of its rust_toolchains table (OSV holds no records for the Rust
-      standard library), and states in inventory_scope what the native inventory covers and that other
-      compiled-in code may be missing.
+      next to this tool) and one line per Rust standard library copy of the runtime tree (a Mach-O file and a rustc
+      commit found in it; OSV holds no records for the Rust standard library), and states in inventory_scope what
+      the native inventory covers and that other compiled-in code may be missing.
       --manual-check FILE: a JSON object {"subject", "versions", "date", "by", "sources", "result"}, the hand check
-      of what OSV cannot scan; the record stores it under manual_checks. With --release the record needs a
-      manual check of subject rust-std for the version of every Rust toolchain.
+      of what OSV cannot scan; the record stores it under manual_checks. A record needs a check of subject rust-std
+      for the version of every rust-std line; no record without it.
+  release_record.py check-manual [--inventory FILE] --manual-check FILE...
+      the same rules, before the build: every file is a valid check and together they name every version of the
+      inventory's rust_toolchains table (the build script runs it at the start of a release build).
   release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF --native-swaps FILE
       the tar's SHA-256 equals the typed one and the record's, native-swaps.json is the file the record names, the record holds the digests.json content,
       and the manifest digest recomputed from the OCI layout equals digests.json.
@@ -189,10 +192,11 @@ def _supply_chain():
     return supply_chain
 
 
-def unscanned_native(inventory: Path) -> list[dict]:
-    """Every native copy the OSV scan cannot cover (its inventory entry carries ``osv.none``) and every Rust
-    toolchain of the inventory (OSV holds no records for the Rust standard library), so that the record shows what
-    was not scanned. Sorted by name, version and file."""
+def unscanned_native(inventory: Path, runtime: Path) -> list[dict]:
+    """Every native copy the OSV scan cannot cover, so that the record shows what was not scanned: each inventory
+    entry that carries ``osv.none``, and each Rust standard library copy of the runtime tree (one line for each
+    Mach-O file and rustc commit, the same copies as the SBOM's rust-std components; OSV holds no records for it).
+    A rustc commit that the inventory's rust_toolchains table does not know fails. Sorted by name, version and file."""
     document = json.loads(inventory.read_text(encoding="utf-8"))
     entries = []
     for library in document["libraries"]:
@@ -203,13 +207,14 @@ def unscanned_native(inventory: Path) -> list[dict]:
         if not locations:
             raise SystemExit(f"{library['name']} {library['version']}: lists no location; no record")
         entries.append({"name": library["name"], "version": library["version"], "file": locations[0], "reason": osv["none"]})
+    supply_chain = _supply_chain()
     try:
-        toolchains = _supply_chain()._rust_toolchains(document)
+        copies = supply_chain._rust_std(runtime, supply_chain._rust_toolchains(document))
     except ValueError as error:
         raise SystemExit(str(error)) from None
-    for commit, version in toolchains.items():
+    for file, commit, version in copies:
         entries.append({
-            "name": "rust-std", "version": version, "file": f"rustc commit {commit}",
+            "name": "rust-std", "version": version, "file": file, "version_source": f"rustc commit {commit}",
             "reason": f"rust-std {version}: OSV holds no records for the Rust standard library; "
                       "check the Rust security advisories by hand at the release build.",
         })
@@ -265,23 +270,32 @@ def _manual_check(path: Path, today: datetime.date) -> dict:
     return check
 
 
-def manual_checks(paths: list[Path], unscanned: list[dict], release: bool, today: datetime.date | None = None) -> list[dict]:
-    """The manual checks as given. With *release*, every rust-std version of *unscanned* must be named by a check
-    of subject rust-std."""
+def manual_checks(paths: list[Path], versions: set[str], today: datetime.date | None = None) -> list[dict]:
+    """The manual checks as given, each one valid. Every rust-std version of *versions* must be named by a check of
+    subject rust-std."""
     today = today or datetime.date.today()
     checks = [_manual_check(path, today) for path in paths]
-    if release:
-        named = {version for check in checks if check["subject"] == "rust-std" for version in check["versions"]}
-        missing = sorted({item["version"] for item in unscanned if item["name"] == "rust-std"} - named)
-        if missing:
-            raise SystemExit("; ".join(
-                f"rust-std {version} has no manual check (a --manual-check of subject rust-std that names the version)"
-                for version in missing
-            ))
+    named = {version for check in checks if check["subject"] == "rust-std" for version in check["versions"]}
+    missing = sorted(versions - named)
+    if missing:
+        raise SystemExit("; ".join(
+            f"rust-std {version} has no manual check (a --manual-check of subject rust-std that names the version)"
+            for version in missing
+        ))
     return checks
 
 
-def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY, *, release: bool = False, checks: tuple[Path, ...] | list[Path] = ()) -> dict:
+def check_manual(inventory: Path, paths: list[Path]) -> list[dict]:
+    """The early check of a release build: the same rules as ``record``, for every version of the rust_toolchains
+    table (a runtime tree can only use versions of the table)."""
+    try:
+        table = _supply_chain()._rust_toolchains(json.loads(inventory.read_text(encoding="utf-8")))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    return manual_checks(paths, set(table.values()))
+
+
+def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, *, checks: tuple[Path, ...] | list[Path] = ()) -> dict:
     """The release record, from the files the build left in *out* and the native inventory."""
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
@@ -302,8 +316,8 @@ def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY, *, release: boo
         raise SystemExit("RUNTIME-MANIFEST.json does not carry the SHA-256 of the file list; no record")
     if manifest.get("build_host") != host:
         raise SystemExit("RUNTIME-MANIFEST.json does not carry the build host record; no record")
-    unscanned = unscanned_native(inventory)
-    given = manual_checks(list(checks), unscanned, release)
+    unscanned = unscanned_native(inventory, runtime)
+    given = manual_checks(list(checks), {item["version"] for item in unscanned if item["name"] == "rust-std"})
     record = {
         "schema_version": RECORD_VERSION,
         "commit": source["commit"],
@@ -440,10 +454,13 @@ def main(argv: list[str] | None = None) -> int:
     lst.add_argument("list_file", type=Path)
     rec = sub.add_parser("record")
     rec.add_argument("out", type=Path)
+    rec.add_argument("--runtime", type=Path, required=True, help="the runtime tree: its Rust standard library copies are listed as unscanned")
     rec.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
-    rec.add_argument("--release", action="store_true", help="a release build: the manual checks must cover every Rust toolchain")
     rec.add_argument("--manual-check", type=Path, action="append", default=[], dest="checks", metavar="FILE",
                      help="a JSON file with one manual check (repeatable)")
+    early = sub.add_parser("check-manual")
+    early.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
+    early.add_argument("--manual-check", type=Path, action="append", default=[], dest="checks", metavar="FILE")
     chk = sub.add_parser("check-prebuilt")
     chk.add_argument("--tar", type=Path, required=True)
     chk.add_argument("--sha256", required=True)
@@ -465,8 +482,10 @@ def main(argv: list[str] | None = None) -> int:
             args.list_file.write_text(listing, encoding="utf-8")
             print(hashlib.sha256(listing.encode("utf-8")).hexdigest())
         elif args.command == "record":
-            record = build_record(args.out, args.inventory, release=args.release, checks=args.checks)
+            record = build_record(args.out, args.runtime, args.inventory, checks=args.checks)
             (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        elif args.command == "check-manual":
+            check_manual(args.inventory, args.checks)
         elif args.command == "check-prebuilt":
             check_prebuilt(args.tar, args.sha256, json.loads(args.record.read_text(encoding="utf-8")),
                            json.loads(args.digests.read_text(encoding="utf-8")), args.image, args.native_swaps)
