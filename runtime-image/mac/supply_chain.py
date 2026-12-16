@@ -811,6 +811,24 @@ _STATIC_SYMBOL_REGEXES = {
 }
 
 
+# Build paths that a compiler leaves in a file, with the inventory field that names what is built there. Every one
+# found in a file must be named by an entry of that file (static_in), so a new port or dependency is caught.
+BUILD_PATHS = {
+    "vcpkg_port": ("vcpkg port", re.compile(rb"vcpkg/buildtrees/([A-Za-z0-9_.+-]+)/src/")),
+    "cmake_dep": ("CMake dependency", re.compile(rb"_deps/([A-Za-z0-9_.+-]+)-src/")),
+    "bazel_external": ("Bazel external repository", re.compile(rb"(?<![A-Za-z0-9_.-])external/([A-Za-z0-9_.~+-]+)/")),
+}
+
+
+def _build_paths(path: Path) -> set[tuple[str, str]]:
+    """The (field, name) of every build path in the file."""
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return {
+            (field, match[1].decode("ascii"))
+            for field, (_, pattern) in BUILD_PATHS.items() for match in pattern.finditer(data)
+        }
+
+
 def _identity(library: dict) -> str:
     return f"{library['name']} {library['version']} ({library['shipped_by']})"
 
@@ -1081,6 +1099,7 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         return 1
     listed = set()
     cleared: dict[Path, set[str]] = {}
+    named: dict[Path, set[tuple[str, str]]] = {}
     stale = False
     for library in _read_json(inventory)["libraries"]:
         problem = _list_problem(library)
@@ -1091,6 +1110,13 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         # The labels this entry clears: a library clears its own labels in the files it is compiled into
         # (static_in) and in the files that are the library itself (files).
         labels = {label for label, names in STATIC_LABEL_NAMES.items() if library["name"] in names}
+        paths = set()
+        for field in BUILD_PATHS:
+            if field in library and (not isinstance(library[field], str) or not library[field]):
+                print(f"{_identity(library)}: {field} must be a text", file=sys.stderr)
+                stale = True
+            elif field in library:
+                paths.add((field, library[field]))
         for field in ("files", "static_in"):
             for pattern in library.get(field, []):
                 if field == "static_in" and (Path(pattern).is_absolute() or ".." in Path(pattern).parts):
@@ -1105,12 +1131,15 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                     listed.update(matches)
                 for match in matches:
                     cleared.setdefault(match, set()).update(labels)
+                    if field == "static_in":
+                        named.setdefault(match, set()).update(paths)
         for problem in _evidence_problems(library, runtime):
             print(problem, file=sys.stderr)
             stale = True
     missing = []
     unreadable = []
     unreviewed = []
+    unnamed = []
     for path in runtime.rglob("*"):
         relative = path.relative_to(runtime)
         if not stat.S_ISREG(path.lstat().st_mode):
@@ -1125,13 +1154,19 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         if problem:
             unreadable.append(f"Cannot read the symbols of {relative.as_posix()}: {problem}")
         unreviewed.extend((relative.as_posix(), label) for label in labels if label not in cleared.get(path, set()))
+        unnamed.extend(
+            (relative.as_posix(), BUILD_PATHS[field][0], name)
+            for field, name in _build_paths(path) if (field, name) not in named.get(path, set())
+        )
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
     for line in sorted(unreadable):
         print(line, file=sys.stderr)
     for name, label in sorted(unreviewed):
         print(f"Static copy not covered by any static_in: {name} ({label})", file=sys.stderr)
-    return int(stale or bool(missing) or bool(unreadable) or bool(unreviewed))
+    for name, kind, what in sorted(unnamed):
+        print(f"Build path not covered by any entry: {name} ({kind} {what})", file=sys.stderr)
+    return int(stale or bool(missing) or bool(unreadable) or bool(unreviewed) or bool(unnamed))
 
 
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:

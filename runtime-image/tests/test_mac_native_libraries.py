@@ -1472,7 +1472,7 @@ BUILD_LABELS = [
     ("gRPC", "gRPC", b"/x/buildtrees/grpc/src/v1.81.1-f067b41624.clean/src/core/lib/iomgr/error.cc", b"_grpc_init grpc_core"),
     ("abseil", "abseil", b"/work/grpcio-1.86.0/third_party/abseil-cpp/absl/strings/numbers.cc", b"__ZN4absl12lts_202605263Mutex4LockEv"),
     ("abseil", "abseil", b"/x/buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean/absl/log/globals.cc", b"lts_20260107"),
-    ("abseil", "abseil", b"/build/_deps/abseil-cpp-src/absl/strings/numbers.cc", b"abseil-cpp"),
+    ("abseil", "abseil", b"/build/abseil-cpp-src/absl/strings/numbers.cc", b"abseil-cpp"),
     ("re2", "re2", b"/work/grpcio-1.86.0/third_party/re2/re2/re2.cc", b"__ZN3re23RE2C1EPKc"),
     ("re2", "re2", b"/x/buildtrees/re2/src/86bb745f55-648e6b982e.clean/re2/re2.cc", b"re2::RE2"),
     ("c-ares", "c-ares", b"/work/grpcio-1.86.0/third_party/cares/cares/src/lib/ares_init.c", b"_ares_init ares_library_init"),
@@ -1567,3 +1567,101 @@ def test_each_symbol_label_finds_a_defined_symbol_and_not_an_imported_or_other_o
     assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
     other_name = _inventory(tmp_path / "other.json", LIBRARY, {**_static_entry(label.upper() + "-x"), "static_in": [SYMBOL_FILE]})
     assert supply_chain.main(["native-cover", str(other_name), str(runtime)]) == 1
+
+
+# -- build paths: vcpkg ports, CMake _deps and Bazel external ----------------------------------
+
+def _path_runtime(tmp_path: Path, *paths: bytes, relative: str = SYMBOL_FILE) -> Path:
+    return _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + b"\0".join(paths) + b"\0", relative)
+
+
+def _named(field: str, value: object, relative: str = SYMBOL_FILE, name: str = "nanoarrow") -> dict:
+    return {**_static_entry(name), "static_in": [relative], field: value}
+
+
+def _path_cover(tmp_path: Path, runtime: Path, capsys: pytest.CaptureFixture[str], *entries: dict) -> tuple[int, list[str]]:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY, *entries)
+    code = supply_chain.main(["native-cover", str(inventory), str(runtime)])
+    return code, capsys.readouterr().err.splitlines()
+
+
+BUILD_PATHS = [
+    ("vcpkg_port", b"/work/vcpkg/buildtrees/nanoarrow/src/anoarrow-0-f0b9ca3a24.clean/src/x.c", "nanoarrow", "vcpkg port"),
+    ("cmake_dep", b"/work/build/_deps/darts-clone-src/include/darts.h", "darts-clone", "CMake dependency"),
+    ("bazel_external", b"bazel-out/darwin_arm64-opt/bin/external/com_google_re2x/re2/re2.cc", "com_google_re2x", "Bazel external repository"),
+    ("bazel_external", b"external/nanoarrow/src/x.c", "nanoarrow", "Bazel external repository"),
+]
+
+
+@pytest.mark.parametrize(("field", "text", "name", "kind"), BUILD_PATHS)
+def test_a_build_path_must_be_named_by_an_entry_of_that_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, text: bytes, name: str, kind: str,
+) -> None:
+    runtime = _path_runtime(tmp_path, text)
+
+    assert _path_cover(tmp_path, runtime, capsys) == (1, [f"Build path not covered by any entry: {SYMBOL_FILE} ({kind} {name})"])
+    assert _path_cover(tmp_path, runtime, capsys, _named(field, name)) == (0, [])
+
+
+@pytest.mark.parametrize(("field", "text", "name", "kind"), BUILD_PATHS)
+def test_a_build_path_is_not_named_by_another_field_another_value_or_another_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, text: bytes, name: str, kind: str,
+) -> None:
+    runtime = _path_runtime(tmp_path, text)
+    _write_native(runtime, "venv/lib/other.so")
+    failure = (1, [f"Build path not covered by any entry: {SYMBOL_FILE} ({kind} {name})"])
+    others = [item for item in ("vcpkg_port", "cmake_dep", "bazel_external") if item != field]
+
+    assert _path_cover(tmp_path, runtime, capsys, _named(field, name + "-other")) == failure
+    assert _path_cover(tmp_path, runtime, capsys, _named(field, name, "venv/lib/other.so")) == failure
+    for other in others:
+        assert _path_cover(tmp_path, runtime, capsys, _named(other, name)) == failure
+    assert _path_cover(tmp_path, runtime, capsys, {**_named(field, name), "static_in": []}) == failure
+
+
+def test_each_build_path_is_named_once_per_file_in_sorted_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _path_runtime(
+        tmp_path, b"vcpkg/buildtrees/zeta/src/a.c", b"vcpkg/buildtrees/zeta/src/b.c", b"vcpkg/buildtrees/alpha/src/a.c",
+        b"/b/_deps/mid-src/x.h", b"/b/_deps/mid-src/y.h",
+    )
+
+    assert _path_cover(tmp_path, runtime, capsys, _named("vcpkg_port", "zeta")) == (1, [
+        f"Build path not covered by any entry: {SYMBOL_FILE} (CMake dependency mid)",
+        f"Build path not covered by any entry: {SYMBOL_FILE} (vcpkg port alpha)",
+    ])
+
+
+def test_an_entry_may_name_a_path_through_a_glob_in_static_in_and_one_entry_names_several(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _path_runtime(tmp_path, b"vcpkg/buildtrees/alpha/src/a.c", b"/b/_deps/mid-src/x.h", b"external/zlib/z.c")
+    entry = {**_static_entry("nanoarrow"), "static_in": ["venv/lib/*.so"], "vcpkg_port": "alpha", "cmake_dep": "mid", "bazel_external": "zlib"}
+
+    assert _path_cover(tmp_path, runtime, capsys, entry) == (0, [])
+
+
+@pytest.mark.parametrize("text", [
+    b"buildtrees/nanoarrow/src/x.c", b"vcpkg/buildtrees/nanoarrow/include/x.h", b"vcpkg/buildtrees/nanoarrow/x.c",
+    b"/b/_deps/darts-build/x.h", b"/b/deps/darts-src/x.h", b"/usr/my_external/zlib/z.c", b"/usr/lib/external-tools/zlib/z.c",
+    b"external/zlib", b"external//z.c",
+])
+def test_a_text_that_is_not_a_build_path_is_not_one(tmp_path: Path, capsys: pytest.CaptureFixture[str], text: bytes) -> None:
+    assert _path_cover(tmp_path, _path_runtime(tmp_path, text), capsys) == (0, [])
+
+
+@pytest.mark.parametrize("field", ["vcpkg_port", "cmake_dep", "bazel_external"])
+@pytest.mark.parametrize("value", [["nanoarrow"], 7, ""])
+def test_a_build_path_field_must_be_a_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, value: object,
+) -> None:
+    runtime = _path_runtime(tmp_path, b"nothing")
+    entry = _named(field, value)
+
+    assert _path_cover(tmp_path, runtime, capsys, entry) == (1, [f"nanoarrow not determined (fixture): {field} must be a text"])
+
+
+def test_a_build_path_in_a_file_that_is_not_a_mach_o_is_not_looked_at(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _path_runtime(tmp_path, b"nothing")
+    (runtime / "venv/lib/notes.txt").write_bytes(b"vcpkg/buildtrees/zeta/src/a.c")
+
+    assert _path_cover(tmp_path, runtime, capsys) == (0, [])
