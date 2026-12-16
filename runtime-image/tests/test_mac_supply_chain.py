@@ -1483,3 +1483,16 @@ def test_sbom_native_marks_every_pinned_entry_of_the_reviewed_inventory_below_fu
         else:
             assert identity["methods"][0]["technique"] in {"binary-analysis", "other"}
     assert seen == pinned and len(pinned) == 3
+
+
+def test_sbom_native_prefers_the_binary_check_when_an_entry_has_both(tmp_path: Path) -> None:
+    entry = {
+        **STATIC,
+        "version_check": {"file": "venv/lib/numpy/core/x.so", "pattern": "zlib-ng (\\d+)"},
+        "version_pin": {"checks": [], "source": "tag 1"},
+    }
+
+    assert _identity_of(tmp_path, entry) == [{
+        "field": "version", "concludedValue": "2.3.3", "confidence": 1.0,
+        "methods": [{"technique": "binary-analysis", "confidence": 1.0, "value": "string in the extension"}],
+    }]
