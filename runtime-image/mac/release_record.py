@@ -11,12 +11,16 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
   release_record.py file-list  RUNTIME_DIR LIST_FILE
       every file of the runtime tree with its SHA-256, sorted, one line each (RUNTIME-MANIFEST.json
       is left out: it carries the list's SHA-256). Prints the list's SHA-256.
-  release_record.py record     OUT_DIR [--inventory FILE]
+  release_record.py record     OUT_DIR [--inventory FILE] [--release] [--manual-check FILE]...
       writes <out>/release-record.json from the build's own output, including the result of
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
       The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
-      next to this tool), and states in inventory_scope what the native inventory covers and that other
+      next to this tool) and every Rust toolchain of its rust_toolchains table (OSV holds no records for the Rust
+      standard library), and states in inventory_scope what the native inventory covers and that other
       compiled-in code may be missing.
+      --manual-check FILE: a JSON object {"subject", "versions", "date", "by", "sources", "result"}, the hand check
+      of what OSV cannot scan; the record stores it under manual_checks. With --release the record needs a
+      manual check of subject rust-std for the version of every Rust toolchain.
   release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF --native-swaps FILE
       the tar's SHA-256 equals the typed one and the record's, native-swaps.json is the file the record names, the record holds the digests.json content,
       and the manifest digest recomputed from the OCI layout equals digests.json.
@@ -30,6 +34,7 @@ Every check that fails prints one line on stderr and exits 1 (preflight: 2).
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import re
@@ -175,11 +180,22 @@ def file_list(runtime: Path) -> str:
 
 # -- the record ---------------------------------------------------------------------------------
 
+def _supply_chain():
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import supply_chain
+    finally:
+        sys.path.pop(0)
+    return supply_chain
+
+
 def unscanned_native(inventory: Path) -> list[dict]:
-    """Every native copy the OSV scan cannot cover (its inventory entry carries ``osv.none``), so that the record
-    shows what was not scanned. Sorted by name, version and file."""
+    """Every native copy the OSV scan cannot cover (its inventory entry carries ``osv.none``) and every Rust
+    toolchain of the inventory (OSV holds no records for the Rust standard library), so that the record shows what
+    was not scanned. Sorted by name, version and file."""
+    document = json.loads(inventory.read_text(encoding="utf-8"))
     entries = []
-    for library in json.loads(inventory.read_text(encoding="utf-8"))["libraries"]:
+    for library in document["libraries"]:
         osv = library["osv"]
         if "none" not in osv:
             continue
@@ -187,27 +203,85 @@ def unscanned_native(inventory: Path) -> list[dict]:
         if not locations:
             raise SystemExit(f"{library['name']} {library['version']}: lists no location; no record")
         entries.append({"name": library["name"], "version": library["version"], "file": locations[0], "reason": osv["none"]})
+    try:
+        toolchains = _supply_chain()._rust_toolchains(document)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    for commit, version in toolchains.items():
+        entries.append({
+            "name": "rust-std", "version": version, "file": f"rustc commit {commit}",
+            "reason": f"rust-std {version}: OSV holds no records for the Rust standard library; "
+                      "check the Rust security advisories by hand at the release build.",
+        })
     return sorted(entries, key=lambda item: (item["name"], item["version"], item["file"]))
 
 
 def inventory_scope() -> str:
     """What the native inventory covers, written from the label lists of the sweep (``native-cover``) so that the
     text follows the code: the record states a limit, not a complete list of the compiled-in code."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        import supply_chain
-    finally:
-        sys.path.pop(0)
+    supply_chain = _supply_chain()
     labels = ", ".join(supply_chain.STATIC_VERSION_PATTERNS)
     symbols = ", ".join(supply_chain.STATIC_SYMBOL_PATTERNS)
     return (
         f"Native inventory: dynamic libraries, plus static copies found by the labels {labels}, "
         f"by defined symbols of {symbols}, and by vcpkg, CMake _deps and Bazel external build paths; "
+        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "the Rust standard library per toolchain, found by rustc paths in the bytes; "
         "other compiled-in code may be missing."
     )
 
 
-def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
+def _manual_check(path: Path, today: datetime.date) -> dict:
+    try:
+        check = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"manual check: cannot read {path.name}: {error}") from None
+    if not isinstance(check, dict):
+        raise SystemExit(f"manual check: expected an object in {path.name}")
+    text = lambda value: isinstance(value, str) and bool(value.strip())  # noqa: E731
+    if not text(check.get("subject")):
+        raise SystemExit("manual check: subject must be a text")
+    versions = check.get("versions")
+    if not isinstance(versions, list) or not versions or not all(text(item) for item in versions):
+        raise SystemExit("manual check: versions must be a list of versions")
+    date = check.get("date")
+    if not text(date):
+        raise SystemExit("manual check: date is missing")
+    try:
+        day = datetime.date.fromisoformat(date) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else None
+    except ValueError:
+        day = None
+    if day is None:
+        raise SystemExit(f"manual check: date {date} is not YYYY-MM-DD")
+    if day > today:
+        raise SystemExit(f"manual check: date {date} is in the future")
+    if not text(check.get("by")) or "@" in check["by"]:
+        raise SystemExit("manual check: by must be a role (a team or a job), not a name or an e-mail address")
+    sources = check.get("sources")
+    if not isinstance(sources, list) or not sources or not all(isinstance(item, str) and item.startswith("https://") for item in sources):
+        raise SystemExit("manual check: sources must be a non-empty list of URLs (https://)")
+    if not text(check.get("result")):
+        raise SystemExit("manual check: result must be a text")
+    return check
+
+
+def manual_checks(paths: list[Path], unscanned: list[dict], release: bool, today: datetime.date | None = None) -> list[dict]:
+    """The manual checks as given. With *release*, every rust-std version of *unscanned* must be named by a check
+    of subject rust-std."""
+    today = today or datetime.date.today()
+    checks = [_manual_check(path, today) for path in paths]
+    if release:
+        named = {version for check in checks if check["subject"] == "rust-std" for version in check["versions"]}
+        missing = sorted({item["version"] for item in unscanned if item["name"] == "rust-std"} - named)
+        if missing:
+            raise SystemExit("; ".join(
+                f"rust-std {version} has no manual check (a --manual-check of subject rust-std that names the version)"
+                for version in missing
+            ))
+    return checks
+
+
+def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY, *, release: bool = False, checks: tuple[Path, ...] | list[Path] = ()) -> dict:
     """The release record, from the files the build left in *out* and the native inventory."""
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
@@ -228,7 +302,9 @@ def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
         raise SystemExit("RUNTIME-MANIFEST.json does not carry the SHA-256 of the file list; no record")
     if manifest.get("build_host") != host:
         raise SystemExit("RUNTIME-MANIFEST.json does not carry the build host record; no record")
-    return {
+    unscanned = unscanned_native(inventory)
+    given = manual_checks(list(checks), unscanned, release)
+    record = {
         "schema_version": RECORD_VERSION,
         "commit": source["commit"],
         "clean": source["clean"],
@@ -241,10 +317,13 @@ def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
         "engine_check": {k: engine[k] for k in ("ran", "ok", "started", "switches", "probes", "log_limits_line")},
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
         "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
-        "unscanned_native": unscanned_native(inventory),
+        "unscanned_native": unscanned,
         "inventory_scope": inventory_scope(),
         "reproduced": "not done",
     }
+    if given:
+        record["manual_checks"] = given
+    return record
 
 
 # -- checks of a prebuilt image -----------------------------------------------------------------
@@ -362,6 +441,9 @@ def main(argv: list[str] | None = None) -> int:
     rec = sub.add_parser("record")
     rec.add_argument("out", type=Path)
     rec.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
+    rec.add_argument("--release", action="store_true", help="a release build: the manual checks must cover every Rust toolchain")
+    rec.add_argument("--manual-check", type=Path, action="append", default=[], dest="checks", metavar="FILE",
+                     help="a JSON file with one manual check (repeatable)")
     chk = sub.add_parser("check-prebuilt")
     chk.add_argument("--tar", type=Path, required=True)
     chk.add_argument("--sha256", required=True)
@@ -383,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
             args.list_file.write_text(listing, encoding="utf-8")
             print(hashlib.sha256(listing.encode("utf-8")).hexdigest())
         elif args.command == "record":
-            record = build_record(args.out, args.inventory)
+            record = build_record(args.out, args.inventory, release=args.release, checks=args.checks)
             (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         elif args.command == "check-prebuilt":
             check_prebuilt(args.tar, args.sha256, json.loads(args.record.read_text(encoding="utf-8")),

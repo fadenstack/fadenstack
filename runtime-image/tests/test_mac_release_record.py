@@ -962,7 +962,8 @@ def test_the_record_of_the_reviewed_inventory_names_boringssl_and_zstd_as_unscan
     unscanned = built["record"]["unscanned_native"]
 
     assert {(i["name"], i["version"]) for i in unscanned} >= {("BoringSSL", "0.20260929.0"), ("zstd", "not determined")}
-    assert len(unscanned) == len([i for i in inventory if "none" in i["osv"]])
+    toolchains = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+    assert len(unscanned) == len([i for i in inventory if "none" in i["osv"]]) + len(toolchains)
     assert all(item["reason"].strip() and item["file"] for item in unscanned)
 
 
@@ -1001,7 +1002,9 @@ def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_list
 
     assert scope.startswith("Native inventory: dynamic libraries, plus static copies found by the labels ")
     assert scope.endswith(
-        ", and by vcpkg, CMake _deps and Bazel external build paths; other compiled-in code may be missing.")
+        ", and by vcpkg, CMake _deps and Bazel external build paths; "
+        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "the Rust standard library per toolchain, found by rustc paths in the bytes; other compiled-in code may be missing.")
     for label in [*supply_chain.STATIC_VERSION_PATTERNS, *supply_chain.STATIC_SYMBOL_PATTERNS]:
         assert label in scope, label
     assert "gRPC" in scope and "aws-c-io" in scope and "BoringSSL" in scope
@@ -1011,6 +1014,8 @@ def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_list
     assert records.inventory_scope() == (
         "Native inventory: dynamic libraries, plus static copies found by the labels alpha, beta, "
         "by defined symbols of gamma, delta, and by vcpkg, CMake _deps and Bazel external build paths; "
+        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "the Rust standard library per toolchain, found by rustc paths in the bytes; "
         "other compiled-in code may be missing."
     )
 
@@ -1019,3 +1024,146 @@ def test_the_record_is_written_with_the_scope_text_of_the_code(built) -> None:
     assert built["record"]["inventory_scope"] == records.inventory_scope()
     assert records.main(["record", str(built["out"])]) == 0
     assert json.loads((built["out"] / "release-record.json").read_text())["inventory_scope"] == records.inventory_scope()
+
+
+# -- the Rust standard library: unscanned per toolchain, and the manual check of a release --------
+
+RUSTC_A = "ded5c06cf21d2b93bffd5d884aa6e96934ee4234"
+RUSTC_B = "0ef1bc386059596dada8fb65b50425aab2ea637a"
+REASON = "OSV holds no records for the Rust standard library; check the Rust security advisories by hand at the release build."
+STD_INVENTORY = {"libraries": [], "rust_toolchains": {RUSTC_A: "1.92.0", RUSTC_B: "1.100.0"}}
+CHECK = {
+    "subject": "rust-std", "versions": ["1.92.0", "1.100.0"], "date": "2026-12-16", "by": "Mac release session",
+    "sources": [
+        "https://blog.rust-lang.org/", "https://github.com/rust-lang/rust/security/advisories", "https://rustsec.org/",
+    ],
+    "result": "No advisory names a Rust standard library release of 1.92.0 to 1.100.0 that is not fixed in these versions.",
+}
+
+
+def _record_with(built, tmp_path: Path, inventory: dict, *args: str, checks: tuple[object, ...] = ()) -> int:
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps(inventory), encoding="utf-8")
+    _pin_inventory(built, path)
+    (built["out"] / "release-record.json").unlink(missing_ok=True)
+    options = []
+    for number, check in enumerate(checks):
+        file = tmp_path / f"check{number}.json"
+        file.write_text(check if isinstance(check, str) else json.dumps(check), encoding="utf-8")
+        options += ["--manual-check", str(file)]
+    return records.main(["record", str(built["out"]), "--inventory", str(path), *args, *options])
+
+
+def _written(built) -> dict:
+    return json.loads((built["out"] / "release-record.json").read_text())
+
+
+def test_the_record_lists_each_rust_toolchain_as_unscanned_with_the_reason(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
+
+    assert _written(built)["unscanned_native"] == [
+        {"name": "rust-std", "version": "1.100.0", "file": f"rustc commit {RUSTC_B}", "reason": f"rust-std 1.100.0: {REASON}"},
+        {"name": "rust-std", "version": "1.92.0", "file": f"rustc commit {RUSTC_A}", "reason": f"rust-std 1.92.0: {REASON}"},
+    ]
+
+
+def test_the_rust_toolchains_are_sorted_with_the_other_unscanned_copies(built, tmp_path: Path) -> None:
+    inventory = {**STD_INVENTORY, "libraries": [
+        {"name": "zstd", "version": "not determined", "static_in": ["venv/z.so"], "osv": {"none": "no version"}},
+        {"name": "BoringSSL", "version": "0.1", "static_in": ["venv/g.so"], "osv": {"none": "x"}},
+    ]}
+
+    assert _record_with(built, tmp_path, inventory) == 0
+
+    assert [(i["name"], i["version"]) for i in _written(built)["unscanned_native"]] == [
+        ("BoringSSL", "0.1"), ("rust-std", "1.100.0"), ("rust-std", "1.92.0"), ("zstd", "not determined"),
+    ]
+
+
+def test_the_record_of_the_reviewed_inventory_lists_the_nine_toolchains(built) -> None:
+    std = [i for i in built["record"]["unscanned_native"] if i["name"] == "rust-std"]
+
+    assert sorted(i["version"] for i in std) == sorted(
+        ["1.92.0", "1.95.0", "1.96.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"])
+    assert all(i["reason"].endswith(REASON) for i in std)
+
+
+def test_the_record_refuses_a_malformed_toolchain_table(built, tmp_path: Path, capsys) -> None:
+    assert _record_with(built, tmp_path, {"libraries": [], "rust_toolchains": {"short": "1.0.0"}}) == 1
+
+    assert "rust_toolchains must map 40-character rustc commits to versions" in capsys.readouterr().err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_a_release_record_with_a_complete_manual_check_stores_it(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=(CHECK,)) == 0
+
+    assert _written(built)["manual_checks"] == [CHECK]
+
+
+def test_a_record_without_a_manual_check_has_no_manual_checks_field(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
+
+    assert "manual_checks" not in _written(built)
+
+
+def test_a_release_record_without_rust_std_needs_no_manual_check(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, {"libraries": []}, "--release") == 0
+
+
+RELEASE_FAILURES = [
+    ((), f"rust-std 1.100.0 has no manual check"),
+    (({**CHECK, "versions": ["1.92.0"]},), "rust-std 1.100.0 has no manual check"),
+    (({**CHECK, "subject": "other"},), "rust-std 1.92.0 has no manual check"),
+    (({k: v for k, v in CHECK.items() if k != "date"},), "manual check: date is missing"),
+    (({**CHECK, "date": ""},), "manual check: date is missing"),
+    (({**CHECK, "date": "16 Dec 2026"},), "manual check: date 16 Dec 2026 is not YYYY-MM-DD"),
+    (({**CHECK, "date": "2999-01-01"},), "manual check: date 2999-01-01 is in the future"),
+    (({**CHECK, "sources": []},), "manual check: sources must be a non-empty list of URLs"),
+    (({k: v for k, v in CHECK.items() if k != "sources"},), "manual check: sources must be a non-empty list of URLs"),
+    (({**CHECK, "sources": ["rustsec"]},), "manual check: sources must be a non-empty list of URLs"),
+    (({k: v for k, v in CHECK.items() if k != "by"},), "manual check: by must be a role"),
+    (({**CHECK, "by": "someone@example.invalid"},), "manual check: by must be a role"),
+    (({**CHECK, "result": " "},), "manual check: result must be a text"),
+    (({**CHECK, "versions": "1.92.0"},), "manual check: versions must be a list of versions"),
+    (("not json",), "manual check: cannot read"),
+    ((["a list"],), "manual check: expected an object"),
+]
+
+
+@pytest.mark.parametrize(("checks", "message"), RELEASE_FAILURES)
+def test_a_release_record_fails_for_a_missing_or_incomplete_manual_check(
+    built, tmp_path: Path, capsys, checks: tuple, message: str,
+) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=checks) == 1
+
+    assert message in capsys.readouterr().err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_a_record_that_is_not_a_release_record_needs_no_manual_check_but_refuses_a_broken_one(
+    built, tmp_path: Path, capsys,
+) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY) == 0
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "sources": []},)) == 1
+    assert "sources must be a non-empty list of URLs" in capsys.readouterr().err
+
+
+def test_two_manual_checks_can_together_name_every_toolchain(built, tmp_path: Path) -> None:
+    first, second = {**CHECK, "versions": ["1.92.0"]}, {**CHECK, "versions": ["1.100.0"], "by": "Compliance review"}
+
+    assert _record_with(built, tmp_path, STD_INVENTORY, "--release", checks=(first, second)) == 0
+
+    assert _written(built)["manual_checks"] == [first, second]
+
+
+def test_the_scope_names_the_rust_crates_and_the_rust_standard_library_after_the_build_paths(built) -> None:
+    scope = records.inventory_scope()
+
+    assert scope.endswith(
+        "and by vcpkg, CMake _deps and Bazel external build paths; "
+        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "the Rust standard library per toolchain, found by rustc paths in the bytes; "
+        "other compiled-in code may be missing."
+    )
+    assert built["record"]["inventory_scope"] == scope
