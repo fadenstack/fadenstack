@@ -1864,3 +1864,13 @@ def test_a_symbol_name_without_its_terminating_zero_fails_closed(tmp_path: Path,
     assert _swept(tmp_path, runtime, capsys) == (
         1, [f"Cannot read the symbols of {SYMBOL_FILE}: symbol name outside the string table"],
     )
+
+
+@pytest.mark.parametrize(("field", "text", "name", "kind"), BUILD_PATHS[:3])
+def test_an_entry_that_only_lists_the_file_in_files_does_not_name_its_build_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, text: bytes, name: str, kind: str,
+) -> None:
+    runtime = _path_runtime(tmp_path, text)
+    entry = {**_static_entry("nanoarrow"), "static_in": [], "files": [SYMBOL_FILE], field: name}
+
+    assert _path_cover(tmp_path, runtime, capsys, entry) == (1, [f"Build path not covered by any entry: {SYMBOL_FILE} ({kind} {name})"])
