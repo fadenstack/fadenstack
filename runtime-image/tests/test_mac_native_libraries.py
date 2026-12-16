@@ -2254,3 +2254,185 @@ def test_a_crates_io_entry_fails_when_osv_is_unavailable(tmp_path: Path, capsys:
 
     assert (code, report) == (1, None)
     assert f"AWS-LC 5.7.0 (hf-xet): {error}" in capsys.readouterr().err
+
+
+# -- native-scan --runtime: the Rust crates, one OSV query per crate version ----------------------
+
+REGISTRY = b"/work/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/"
+CRATE_A = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
+CRATE_B = "venv/lib/python3.12/site-packages/beta/_beta.abi3.so"
+CRATE_A_Q = "venv%2Flib%2Fpython3.12%2Fsite-packages%2Falpha%2F_alpha.abi3.so"
+CRATE_B_Q = "venv%2Flib%2Fpython3.12%2Fsite-packages%2Fbeta%2F_beta.abi3.so"
+
+
+def _query_of(crate: str, version: str) -> dict:
+    return {"package": {"ecosystem": "crates.io", "name": crate}, "version": version}
+
+
+def _crate_tree(tmp_path: Path) -> Path:
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, CRATE_A, REGISTRY + b"serde-1.0.200/a.rs\0" + REGISTRY + b"serde-1.0.201/a.rs\0" + REGISTRY + b"tiny-2.0.0/a.rs")
+    _write_native(runtime, CRATE_B, REGISTRY + b"serde-1.0.200/a.rs")
+    return runtime
+
+
+def _crate_scan(tmp_path: Path, opener, *, extra_entries: tuple = ()) -> tuple[int, dict | None]:
+    return _scan(tmp_path, opener, *extra_entries, extra=["--runtime", str(_crate_tree(tmp_path))])
+
+
+def test_native_scan_queries_every_crate_version_once_and_reports_each_copy_under_its_own_purl(tmp_path: Path) -> None:
+    opener = FixtureOSV([
+        ("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201"), _query_of("tiny", "2.0.0")]},
+         {"results": [{"vulns": [{"id": "RUSTSEC-1", "modified": "x"}, {"id": "RUSTSEC-2"}]}, {}, {"vulns": [{"id": "RUSTSEC-2"}]}]}),
+        ("vulns/RUSTSEC-1", None, {"id": "RUSTSEC-1"}),
+        ("vulns/RUSTSEC-2", None, {"id": "RUSTSEC-2"}),
+    ])
+
+    code, report = _crate_scan(tmp_path, opener)
+
+    assert code == 0
+    opener.assert_complete()
+    packages = report["results"][0]["packages"]
+    assert [item["package"] for item in packages] == [
+        {"name": "serde", "version": "1.0.200", "ecosystem": "crates.io", "purl": f"pkg:cargo/serde@1.0.200?file_name={CRATE_A_Q}"},
+        {"name": "tiny", "version": "2.0.0", "ecosystem": "crates.io", "purl": f"pkg:cargo/tiny@2.0.0?file_name={CRATE_A_Q}"},
+        {"name": "serde", "version": "1.0.200", "ecosystem": "crates.io", "purl": f"pkg:cargo/serde@1.0.200?file_name={CRATE_B_Q}"},
+    ]
+    assert [[(r["id"], r["found_by"]) for r in item["vulnerabilities"]] for item in packages] == [
+        [("RUSTSEC-1", ["version"]), ("RUSTSEC-2", ["version"])], [("RUSTSEC-2", ["version"])],
+        [("RUSTSEC-1", ["version"]), ("RUSTSEC-2", ["version"])],
+    ]
+    assert [item["groups"] for item in packages][1] == [{"ids": ["RUSTSEC-2"], "max_severity": None}]
+
+
+def test_native_scan_with_crates_that_have_no_record_reports_nothing(tmp_path: Path) -> None:
+    opener = FixtureOSV([("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201"), _query_of("tiny", "2.0.0")]},
+                          {"results": [{}, {}, {}]})])
+
+    code, report = _crate_scan(tmp_path, opener)
+
+    assert code == 0
+    opener.assert_complete()
+    assert report["results"] == []
+
+
+def test_native_scan_adds_the_crates_to_the_findings_of_the_entries(tmp_path: Path) -> None:
+    opener = FixtureOSV([
+        ONIG_MARKER, (*ONIG_COMMIT_QUERY, {"vulns": [{"id": "OSV-EXAMPLE-9"}]}), ("vulns/OSV-EXAMPLE-9", None, {"id": "OSV-EXAMPLE-9"}),
+        ("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201"), _query_of("tiny", "2.0.0")]},
+         {"results": [{}, {"vulns": [{"id": "RUSTSEC-1"}]}, {}]}),
+        ("vulns/RUSTSEC-1", None, {"id": "RUSTSEC-1"}),
+    ])
+
+    code, report = _crate_scan(tmp_path, opener, extra_entries=(BY_COMMIT,))
+
+    assert code == 0
+    opener.assert_complete()
+    assert [item["package"]["name"] for item in report["results"][0]["packages"]] == ["Oniguruma", "serde"]
+
+
+def test_native_scan_without_crates_in_the_tree_sends_no_crate_query(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, CRATE_A, b"no registry path")
+
+    code, report = _scan(tmp_path, FixtureOSV([]), extra=["--runtime", str(runtime)])
+
+    assert (code, report["results"]) == (0, [])
+
+
+def test_native_scan_sends_the_crate_queries_in_batches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(supply_chain, "OSV_BATCH_SIZE", 2)
+    opener = FixtureOSV([
+        ("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201")]}, {"results": [{}, {}]}),
+        ("querybatch", {"queries": [_query_of("tiny", "2.0.0")]}, {"results": [{"vulns": [{"id": "RUSTSEC-3"}]}]}),
+        ("vulns/RUSTSEC-3", None, {"id": "RUSTSEC-3"}),
+    ])
+
+    code, report = _crate_scan(tmp_path, opener)
+
+    assert code == 0
+    opener.assert_complete()
+    assert [item["package"]["name"] for item in report["results"][0]["packages"]] == ["tiny"]
+
+
+CRATE_BATCH = ("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201"), _query_of("tiny", "2.0.0")]})
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        ({"results": [{}, {}]}, "expected one OSV result for each crate query"),
+        ({}, "expected one OSV result for each crate query"),
+        ({"results": [{}, {"vulns": [], "next_page_token": "more"}, {}]}, "OSV returned a partial result for serde 1.0.201"),
+        ({"results": [{}, {"vulns": {}}, {}]}, "expected an OSV vulnerability list"),
+        ({"results": [{}, [], {}]}, "expected one OSV result for each crate query"),
+    ],
+    ids=["too-few", "no-results", "partial", "vulns-object", "result-array"],
+)
+def test_native_scan_fails_on_an_unusable_crate_response(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], response: dict, error: str,
+) -> None:
+    code, report = _crate_scan(tmp_path, FixtureOSV([(*CRATE_BATCH, response)]))
+
+    assert (code, report) == (1, None)
+    assert f"Rust crates: {error}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("error", [URLError("unavailable"), TimeoutError("timed out"),
+                                   HTTPError("https://api.osv.dev/v1/querybatch", 503, "Service Unavailable", {}, None)])
+def test_native_scan_fails_when_osv_does_not_answer_the_crate_queries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: OSError,
+) -> None:
+    def opener(request: Request, *, timeout: float) -> io.BytesIO:
+        raise error
+
+    code, report = _crate_scan(tmp_path, opener)
+
+    assert (code, report) == (1, None)
+    assert f"Rust crates: {error}" in capsys.readouterr().err
+
+
+def test_native_scan_fails_when_a_crate_record_is_the_wrong_one(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    opener = FixtureOSV([(*CRATE_BATCH, {"results": [{"vulns": [{"id": "RUSTSEC-1"}]}, {}, {}]}),
+                         ("vulns/RUSTSEC-1", None, {"id": "RUSTSEC-9"})])
+
+    code, report = _crate_scan(tmp_path, opener)
+
+    assert (code, report) == (1, None)
+    assert "Rust crates: OSV returned the wrong record for RUSTSEC-1" in capsys.readouterr().err
+
+
+def test_native_scan_fails_for_a_runtime_folder_that_does_not_exist(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, report = _scan(tmp_path, FixtureOSV([]), extra=["--runtime", str(tmp_path / "missing")])
+
+    assert (code, report) == (1, None)
+    assert "Rust crates: Expected a runtime directory" in capsys.readouterr().err
+
+
+def test_a_vex_statement_for_one_copy_of_a_crate_does_not_cover_the_finding_of_the_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    opener = FixtureOSV([
+        ("querybatch", {"queries": [_query_of("serde", "1.0.200"), _query_of("serde", "1.0.201"), _query_of("tiny", "2.0.0")]},
+         {"results": [{"vulns": [{"id": "RUSTSEC-1"}]}, {}, {}]}),
+        ("vulns/RUSTSEC-1", None, {"id": "RUSTSEC-1", "severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}]}),
+    ])
+    code, report = _crate_scan(tmp_path, opener)
+    assert code == 0
+    product = "pkg:oci/mac-runtime-arm64@sha256:" + "ab" * 32 + "?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
+    vex = tmp_path / "vex"
+    vex.mkdir()
+    statement = {
+        "vulnerability": {"name": "RUSTSEC-1"}, "status": "not_affected", "justification": "vulnerable_code_not_present",
+        "products": [{"@id": product, "subcomponents": [{"@id": f"pkg:cargo/serde@1.0.200?file_name={CRATE_A_Q}"}]}],
+    }
+    (vex / "openvex.json").write_text(json.dumps({"statements": [statement]}), encoding="utf-8")
+    digests = tmp_path / "digests.json"
+    digests.write_text(json.dumps({"manifest_digest": "sha256:" + "ab" * 32}), encoding="utf-8")
+    capsys.readouterr()
+
+    assert supply_chain.main(["gate", str(tmp_path / "results.json"), "--vex", str(vex), "--digests", str(digests)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "RUSTSEC-1 Critical serde 1.0.200 covered (native-scan)",
+        "RUSTSEC-1 Critical serde 1.0.200 not covered (native-scan)",
+    ]

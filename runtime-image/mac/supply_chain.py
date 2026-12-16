@@ -187,8 +187,12 @@ def _write_json_file(path: Path, document: dict) -> None:
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def _crate_purl(file: str, crate: str, version: str) -> str:
+    return f"pkg:cargo/{quote(crate, safe='')}@{quote(version, safe='')}?file_name={quote(file, safe='')}"
+
+
 def _crate_component(file: str, crate: str, version: str) -> dict:
-    purl = f"pkg:cargo/{quote(crate, safe='')}@{quote(version, safe='')}?file_name={quote(file, safe='')}"
+    purl = _crate_purl(file, crate, version)
     return {
         "type": "library", "name": crate, "version": version, "purl": purl, "bom-ref": purl,
         "evidence": {
@@ -702,7 +706,49 @@ def _osv_records(opener, ids_by_query: dict[str, set[str]]) -> list[dict]:
     return records
 
 
-def _native_scan(inventory: Path, output: Path, opener) -> int:
+OSV_BATCH_SIZE = 1000  # the most queries that one querybatch request takes
+
+
+def _crate_ids(opener, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], set[str]]:
+    """The OSV ids of each (crate, version), asked in querybatch requests. Any answer that is not one complete
+    result per query fails."""
+    found = {}
+    for start in range(0, len(pairs), OSV_BATCH_SIZE):
+        chunk = pairs[start:start + OSV_BATCH_SIZE]
+        queries = [{"package": {"ecosystem": "crates.io", "name": crate}, "version": version} for crate, version in chunk]
+        results = _osv_request(opener, "querybatch", {"queries": queries}).get("results")
+        if not isinstance(results, list) or len(results) != len(chunk) or not all(isinstance(item, dict) for item in results):
+            raise ValueError("expected one OSV result for each crate query")
+        for (crate, version), result in zip(chunk, results):
+            if result.get("next_page_token"):
+                raise ValueError(f"OSV returned a partial result for {crate} {version}")
+            vulnerabilities = result.get("vulns", [])
+            if not isinstance(vulnerabilities, list):
+                raise ValueError("expected an OSV vulnerability list")
+            found[(crate, version)] = {entry["id"] for entry in vulnerabilities}
+    return found
+
+
+def _scan_crates(runtime: Path, opener) -> list[dict]:
+    """One OSV query for each distinct (crate, version) of the runtime tree; a finding is reported once for each
+    copy (file), under that copy's purl."""
+    copies = collect_crates(runtime)
+    pairs = sorted({(crate, version) for _, crate, version in copies})
+    ids = _crate_ids(opener, pairs)
+    records = {
+        vid: _osv_records(opener, {"version": {vid}})[0] for vid in sorted(set().union(*ids.values()))
+    }
+    print(f"Rust crates: {len(copies)} copies of {len(pairs)} crate versions queried, {len(records)} advisories")
+    return [
+        _native_result(
+            {"name": crate, "version": version, "ecosystem": "crates.io", "purl": _crate_purl(file, crate, version)},
+            [records[vid] for vid in sorted(ids[(crate, version)])],
+        )
+        for file, crate, version in copies if ids[(crate, version)]
+    ]
+
+
+def _native_scan(inventory: Path, output: Path, opener, runtime: Path | None = None) -> int:
     output.unlink(missing_ok=True)
     results, assumptions, unscanned = [], [], []
     for library in _read_json(inventory)["libraries"]:
@@ -726,6 +772,12 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
                 ))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             print(f"{name} {version} ({library['shipped_by']}): {exc}", file=sys.stderr)
+            return 1
+    if runtime is not None:
+        try:
+            results.extend(_scan_crates(runtime, opener))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            print(f"Rust crates: {exc}", file=sys.stderr)
             return 1
     document = {
         "results": [{"source": {"path": inventory.name, "type": "native"}, "packages": results}] if results else [],
@@ -1375,6 +1427,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     native_scan = commands.add_parser("native-scan", help="query OSV for the native libraries and their markers")
     native_scan.add_argument("inventory", type=Path)
     native_scan.add_argument("output", type=Path)
+    native_scan.add_argument("--runtime", type=Path, default=None, help="the unpacked runtime tree: its Rust crates are queried too")
     native_cover = commands.add_parser("native-cover", help="check the runtime against the native library inventory")
     native_cover.add_argument("inventory", type=Path)
     native_cover.add_argument("runtime_dir", type=Path)
@@ -1402,7 +1455,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     if args.command == "osv-scan":
         return _osv_scan(args.osv_scanner, args.sbom, args.output)
     if args.command == "native-scan":
-        return _native_scan(args.inventory, args.output, opener)
+        return _native_scan(args.inventory, args.output, opener, args.runtime)
     if args.command == "native-cover":
         return _native_cover(args.inventory, args.runtime_dir)
     if args.command in {"sbom-native", "vex-stamp", "vex-record"}:
