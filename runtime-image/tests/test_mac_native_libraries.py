@@ -1239,3 +1239,30 @@ def test_a_proof_file_may_be_found_through_a_glob_in_static_in(tmp_path: Path, c
     entry = {**PINNED, "static_in": [PIN_FILE.replace("cv2.abi3.so", "cv2.*.so")]}
 
     assert _cover(tmp_path, _pinned_runtime(tmp_path), entry, capsys) == (0, [])
+
+
+def _fat64(*slices: bytes) -> bytes:
+    offset = 8 + 32 * len(slices)
+    table, body = b"", b""
+    for item in slices:
+        table += struct.pack(">iiQQII", 0x0100000C, 0, offset + len(body), len(item), 14, 0)
+        body += item
+    return struct.pack(">II", 0xCAFEBABF, len(slices)) + table + body
+
+
+def test_a_forbidden_link_in_the_second_slice_of_a_fat64_binary_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_fat64(_macho("/usr/lib/libSystem.B.dylib"), _macho("libwebp.7.dylib")) + PIN_BYTES)
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and lines == [f"{ID}: bundled_check {PIN_FILE} links libwebp.7.dylib, which matches webp"]
+
+
+def test_a_fat64_binary_without_a_forbidden_link_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_fat64(_macho("/usr/lib/libSystem.B.dylib"), _macho("/usr/lib/libc++.1.dylib")) + PIN_BYTES)
+
+    assert _cover(tmp_path, runtime, PINNED, capsys) == (0, [])
