@@ -1826,3 +1826,12 @@ def test_the_entries_for_upb_and_fastar_say_what_is_not_determined() -> None:
     assert "protobuf's C runtime" in by_name[("upb", "grpcio")]["version_source"] and "third_party/upb/upb" in by_name[("upb", "grpcio")]["version_source"]
     assert by_name[("upb", "grpcio")]["osv"]["none"].strip()
     assert "zstd-safe 7.2.4" in by_name[("zstd", "fastar")]["version_source"]
+
+
+def test_the_libxml2_entry_pins_the_version_number_that_arrow_prints_for_its_entity_depth() -> None:
+    (entry,) = [i for i in _reviewed() if i["name"] == "libxml2"]
+
+    assert entry["version"] == "2.15.4"
+    assert [(c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"][:1]] == [
+        (r"\x00(21504)\x00Maximum entity nesting depth exceeded", "21504")
+    ]
