@@ -1266,3 +1266,16 @@ def test_a_fat64_binary_without_a_forbidden_link_passes(tmp_path: Path, capsys: 
     (runtime / PIN_FILE).write_bytes(_fat64(_macho("/usr/lib/libSystem.B.dylib"), _macho("/usr/lib/libc++.1.dylib")) + PIN_BYTES)
 
     assert _cover(tmp_path, runtime, PINNED, capsys) == (0, [])
+
+
+@pytest.mark.parametrize("field", ["version_pin", "presence_check", "bundled_check"])
+def test_a_proof_file_outside_the_runtime_is_refused_in_each_field(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str,
+) -> None:
+    entry = _changed(PINNED, "../x", "version_pin", "checks", 0, "file") if field == "version_pin" else _changed(PINNED, "../x", field, "file")
+    (tmp_path / "x").write_bytes(b"Version control: 5.1.0")
+
+    code, lines = _cover(tmp_path, _pinned_runtime(tmp_path), entry, capsys)
+
+    assert code == 1
+    assert lines == [f"{ID}: ../x must be relative to the runtime"]
