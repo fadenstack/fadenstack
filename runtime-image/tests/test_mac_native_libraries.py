@@ -1205,3 +1205,18 @@ def test_native_cover_fails_a_static_copy_with_a_version_and_no_check_or_pin(
     assert code == 1
     assert lines == [f"{ID}: has a version but neither a version_check nor a version_pin"]
     assert _cover(tmp_path, runtime, {**entry, "version": "not determined"}, capsys) == (0, [])
+
+
+@pytest.mark.parametrize("slice_bytes", [
+    struct.pack("<IiiIIIII", 0xFEEDFACE, 12, 0, 6, 0, 0, 0, 0),  # 32-bit
+    struct.pack(">IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 6, 0, 0, 0, 0),  # big-endian
+])
+def test_an_unreadable_second_slice_of_a_fat_binary_fails_closed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], slice_bytes: bytes,
+) -> None:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes(_fat(_macho("/usr/lib/libSystem.B.dylib"), slice_bytes) + PIN_BYTES)
+
+    code, lines = _cover(tmp_path, runtime, PINNED, capsys)
+
+    assert code == 1 and len(lines) == 1 and "cannot read the load commands" in lines[0]
