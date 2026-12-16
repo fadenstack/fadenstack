@@ -834,6 +834,49 @@ def _build_paths(path: Path) -> set[tuple[str, str]]:
         }
 
 
+_PRE_RELEASE = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*"
+_SEMVER_FULL = (
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    rf"(?:-{_PRE_RELEASE})?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+# A cargo registry path: .../registry/src/<index>/<crate>-<version>/...
+CARGO_PATH = re.compile(rb"registry/src/[^/\x00]+/([A-Za-z0-9_.+-]+)/")
+_CRATE_DIRECTORY = re.compile(rf"([A-Za-z0-9_][A-Za-z0-9_-]*?)-({_SEMVER_FULL})")
+# A rustc source path of the standard library: /rustc/<commit>/library/...
+RUSTC_PATH = re.compile(rb"/rustc/([0-9a-f]{40})/library/")
+
+
+def _mach_o_files(runtime: Path):
+    """(path, relative path) of every regular file of the tree that starts with a Mach-O magic, sorted."""
+    for path in sorted(runtime.rglob("*")):
+        if not stat.S_ISREG(path.lstat().st_mode):
+            continue
+        with path.open("rb") as handle:
+            if handle.read(4) in MACH_O_MAGIC:
+                yield path, path.relative_to(runtime).as_posix()
+
+
+def _file_crates(path: Path) -> set[tuple[str, str]]:
+    """The (crate, version) of every cargo registry path in the file. A directory whose name is not a crate and a
+    full semantic version is not a crate."""
+    found = set()
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        for match in CARGO_PATH.finditer(data):
+            directory = _CRATE_DIRECTORY.fullmatch(match[1].decode("ascii"))
+            if directory:
+                found.add((directory[1], directory[2]))
+    return found
+
+
+def collect_crates(runtime: Path) -> list[tuple[str, str, str]]:
+    """The (file, crate, version) of every Rust crate whose cargo registry path is in a Mach-O of the runtime tree.
+    The file is relative to the runtime root. One line per file and crate version, sorted."""
+    return sorted(
+        (relative, crate, version)
+        for path, relative in _mach_o_files(runtime) for crate, version in _file_crates(path)
+    )
+
+
 def _identity(library: dict) -> str:
     return f"{library['name']} {library['version']} ({library['shipped_by']})"
 

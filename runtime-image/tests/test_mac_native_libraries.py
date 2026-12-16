@@ -2000,3 +2000,88 @@ def test_the_presence_of_a_library_known_by_its_symbols_is_proved_by_a_defined_s
     assert by_symbol == SYMBOL_PRESENCE
     assert by_text.isdisjoint(SYMBOL_PRESENCE)
     assert {name for name, _file in by_text} >= {"mimalloc", "azure-core-cpp", "azure-storage-files-datalake-cpp", "libwebp"}
+
+
+# -- Rust crates: cargo registry paths ----------------------------------------------------------
+
+INDEX = b"/home/ci/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/"
+RUST_A = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
+RUST_B = "venv/lib/python3.12/site-packages/beta/_beta.abi3.so"
+
+
+def _rust_runtime(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(exist_ok=True)
+    for relative, content in files.items():
+        _write_native(runtime, relative, content)
+    return runtime
+
+
+def test_the_crates_are_read_from_the_cargo_registry_paths_of_every_mach_o(tmp_path: Path) -> None:
+    runtime = _rust_runtime(tmp_path, {RUST_A: b"\0".join([
+        INDEX + b"serde-1.0.200/src/lib.rs",
+        b"registry/src/github.com-1ecc6299db9ec823/base64-0.22.1/src/engine.rs",
+        INDEX + b"aws-lc-rs-1.18.1/src/aead.rs",
+        INDEX + b"lz4_flex-0.13.0/src/block/mod.rs",
+        INDEX + b"x86-64-2.0.0/lib.rs",
+    ])})
+
+    assert supply_chain.collect_crates(runtime) == [
+        (RUST_A, "aws-lc-rs", "1.18.1"),
+        (RUST_A, "base64", "0.22.1"),
+        (RUST_A, "lz4_flex", "0.13.0"),
+        (RUST_A, "serde", "1.0.200"),
+        (RUST_A, "x86-64", "2.0.0"),
+    ]
+
+
+def test_a_path_component_that_is_not_a_crate_directory_is_ignored(tmp_path: Path) -> None:
+    runtime = _rust_runtime(tmp_path, {RUST_A: b"\0".join([
+        INDEX + b"serde-1.0.200/src/lib.rs",
+        INDEX + b"foo-1.2/lib.rs",
+        INDEX + b"foo-latest/lib.rs",
+        INDEX + b"foo-01.2.3/lib.rs",
+        INDEX + b"foo-1.2.3.4/lib.rs",
+        INDEX + b"foo/lib.rs",
+        INDEX + b"-1.2.3/lib.rs",
+        b"registry/cache/index.crates.io-1949cf8c6b5b557f/bar-1.0.0.crate",
+        b"registry/src/bar-1.0.0/lib.rs",
+        b"/other/baz-1.0.0/lib.rs",
+    ])})
+
+    assert supply_chain.collect_crates(runtime) == [(RUST_A, "serde", "1.0.200")]
+
+
+def test_a_crate_is_listed_once_per_file_and_once_for_each_file_that_holds_it(tmp_path: Path) -> None:
+    runtime = _rust_runtime(tmp_path, {
+        RUST_B: INDEX + b"serde-1.0.200/src/a.rs\0" + INDEX + b"serde-1.0.200/src/b.rs\0" + INDEX + b"serde-1.0.201/src/a.rs",
+        RUST_A: INDEX + b"serde-1.0.200/src/a.rs",
+    })
+
+    assert supply_chain.collect_crates(runtime) == [
+        (RUST_A, "serde", "1.0.200"),
+        (RUST_B, "serde", "1.0.200"),
+        (RUST_B, "serde", "1.0.201"),
+    ]
+
+
+def test_a_version_with_pre_release_or_build_metadata_is_kept_whole(tmp_path: Path) -> None:
+    runtime = _rust_runtime(tmp_path, {RUST_A: b"\0".join([
+        INDEX + b"zstd-sys-2.0.16+zstd.1.5.7/zstd/lib.c",
+        INDEX + b"rustls-0.24.0-alpha.1/src/lib.rs",
+        INDEX + b"odd-1.0.0-rc.1+build.5/src/lib.rs",
+    ])})
+
+    assert supply_chain.collect_crates(runtime) == [
+        (RUST_A, "odd", "1.0.0-rc.1+build.5"),
+        (RUST_A, "rustls", "0.24.0-alpha.1"),
+        (RUST_A, "zstd-sys", "2.0.16+zstd.1.5.7"),
+    ]
+
+
+def test_a_file_that_is_not_a_mach_o_gives_no_crate(tmp_path: Path) -> None:
+    runtime = _rust_runtime(tmp_path, {RUST_A: INDEX + b"serde-1.0.200/src/lib.rs"})
+    text = runtime / "venv/notes.txt"
+    text.write_bytes(INDEX + b"serde-1.0.200/src/lib.rs")
+
+    assert supply_chain.collect_crates(runtime) == [(RUST_A, "serde", "1.0.200")]
