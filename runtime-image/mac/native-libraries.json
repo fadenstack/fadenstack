@@ -1215,7 +1215,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
-        "pattern": "BORINGSSL_[A-Za-z0-9_]{3,}"
+        "defined_symbol": "^_BORINGSSL_"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
@@ -1624,7 +1624,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "N6snappy"
+        "defined_symbol": "^__ZN6snappy"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1682,7 +1682,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "_xmlParserVersion"
+        "defined_symbol": "^_xmlParserVersion$"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1723,7 +1723,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "_uriParseUriA"
+        "defined_symbol": "^_uriParseUriA$"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1786,7 +1786,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "N8simdjson"
+        "defined_symbol": "^__ZN8simdjson"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1822,7 +1822,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "N5arrow9rapidjson"
+        "defined_symbol": "^__ZN5arrow9rapidjson"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1863,7 +1863,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "N8nlohmann16json_abi_v"
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -1899,7 +1899,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "crc32c_extend|N6crc32c"
+        "defined_symbol": "^_crc32c_extend$|^__ZN6crc32c"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -2040,7 +2040,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
-        "pattern": "N5Azure7Storage9_internal"
+        "defined_symbol": "^__ZNK?5Azure7Storage9_internal"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow.2600.dylib",
@@ -2323,7 +2323,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
-        "pattern": "_ares_init_options"
+        "defined_symbol": "^_ares_init_options$"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib",
@@ -2629,7 +2629,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
-        "pattern": "aws_compression_library_init"
+        "defined_symbol": "^_aws_compression_library_init$"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
@@ -2665,7 +2665,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
-        "pattern": "aws_checksums_library_init"
+        "defined_symbol": "^_aws_checksums_library_init$"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libarrow_s3.2600.dylib",
@@ -2728,7 +2728,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
-        "pattern": "N6apache6thrift"
+        "defined_symbol": "^__ZN6apache6thrift"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
@@ -2769,7 +2769,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
-        "pattern": "N8simdjson"
+        "defined_symbol": "^__ZN8simdjson"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/pyarrow/libparquet.2600.dylib",
@@ -3043,7 +3043,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
-        "pattern": "N8nlohmann16json_abi_v"
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
@@ -3078,7 +3078,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
-        "pattern": "N8nlohmann16json_abi_v"
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
@@ -3118,7 +3118,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
-        "pattern": "N8nlohmann16json_abi_v"
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
@@ -3158,7 +3158,7 @@
       },
       "presence_check": {
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
-        "pattern": "N8nlohmann16json_abi_v"
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
       },
       "bundled_check": {
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",

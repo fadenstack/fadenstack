@@ -1762,7 +1762,7 @@ def test_the_flight_copy_of_c_ares_is_pinned_and_proved_by_its_defined_functions
 
     assert entry["version"] == "1.34.9" and entry["vcpkg_port"] == "c-ares"
     assert entry["presence_check"]["file"] == entry["bundled_check"]["file"] == entry["static_in"][0]
-    assert "_ares_" in entry["presence_check"]["pattern"]
+    assert entry["presence_check"]["defined_symbol"] == "^_ares_init_options$" and "pattern" not in entry["presence_check"]
     assert "cares" in entry["bundled_check"]["must_not_link"]
     assert "ports/c-ares" in entry["version_pin"]["source"] and "61d7eaeb094a6acbc23d9c2e54de9208175fda47" in entry["version_pin"]["source"]
 
@@ -1973,3 +1973,30 @@ def test_a_presence_check_by_defined_symbol_needs_a_text(tmp_path: Path, capsys:
     runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", N_SECT_EXT))
 
     assert _cover(tmp_path, runtime, _by_symbol(defined_symbol=value), capsys) == (1, [f"{ID}: presence_check needs a pattern"])
+
+
+# libraries whose presence is proved by a symbol that the file defines, by file: every other pinned entry proves it by a
+# text of its own (a message, a version string, a build path).
+SYMBOL_PRESENCE = {
+    ("BoringSSL", "cygrpc.cpython-312-darwin.so"), ("snappy", "libarrow.2600.dylib"), ("libxml2", "libarrow.2600.dylib"),
+    ("uriparser", "libarrow.2600.dylib"), ("simdjson", "libarrow.2600.dylib"), ("RapidJSON", "libarrow.2600.dylib"),
+    ("nlohmann-json", "libarrow.2600.dylib"), ("crc32c", "libarrow.2600.dylib"), ("azure-storage-common-cpp", "libarrow.2600.dylib"),
+    ("c-ares", "libarrow_flight.2600.dylib"), ("aws-c-compression", "libarrow_s3.2600.dylib"),
+    ("aws-checksums", "libarrow_s3.2600.dylib"), ("Apache Thrift", "libparquet.2600.dylib"), ("simdjson", "libparquet.2600.dylib"),
+    ("nlohmann-json", "libmlx.dylib"), ("nlohmann-json", "libjaccl.dylib"), ("nlohmann-json", "libtorch_cpu.dylib"),
+    ("nlohmann-json", "libtorch_python.dylib"),
+}
+
+
+def test_the_presence_of_a_library_known_by_its_symbols_is_proved_by_a_defined_symbol() -> None:
+    by_symbol, by_text = set(), set()
+    for entry in _reviewed():
+        check = entry.get("presence_check")
+        if check is None:
+            continue
+        assert ("pattern" in check) != ("defined_symbol" in check), entry["name"]
+        (by_symbol if "defined_symbol" in check else by_text).add((entry["name"], check["file"].rsplit("/", 1)[-1]))
+
+    assert by_symbol == SYMBOL_PRESENCE
+    assert by_text.isdisjoint(SYMBOL_PRESENCE)
+    assert {name for name, _file in by_text} >= {"mimalloc", "azure-core-cpp", "azure-storage-files-datalake-cpp", "libwebp"}
