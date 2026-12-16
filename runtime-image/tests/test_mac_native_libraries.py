@@ -1874,3 +1874,102 @@ def test_an_entry_that_only_lists_the_file_in_files_does_not_name_its_build_path
     entry = {**_static_entry("nanoarrow"), "static_in": [], "files": [SYMBOL_FILE], field: name}
 
     assert _path_cover(tmp_path, runtime, capsys, entry) == (1, [f"Build path not covered by any entry: {SYMBOL_FILE} ({kind} {name})"])
+
+
+# -- presence_check by a defined symbol ---------------------------------------------------------
+
+def _symbol_pinned(tmp_path: Path, *symbols: tuple[str, int], binary: bytes | None = None) -> Path:
+    runtime = _pinned_runtime(tmp_path)
+    (runtime / PIN_FILE).write_bytes((_symbol_macho(*symbols) if binary is None else binary) + PIN_BYTES)
+    return runtime
+
+
+def _by_symbol(**check: object) -> dict:
+    return {**PINNED, "presence_check": {"file": PIN_FILE, **check}}
+
+
+def test_a_presence_check_by_defined_symbol_passes_for_a_defined_symbol(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", N_SECT_EXT), ("_main", N_SECT_EXT))
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol="^_WebPGetDecoderVersion$"), capsys) == (0, [])
+
+
+@pytest.mark.parametrize("kind", [0x00, N_UNDF_EXT, 0x10, 0x11])
+def test_a_presence_check_by_defined_symbol_is_not_met_by_an_undefined_symbol_of_that_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: int,
+) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", kind), ("_main", N_SECT_EXT))
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol="_WebPGetDecoderVersion"), capsys) == (
+        1, [f"{ID}: presence_check defined symbol not found in {PIN_FILE}"],
+    )
+
+
+def test_a_presence_check_by_defined_symbol_is_not_met_by_the_name_in_the_bytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_main", N_SECT_EXT))
+    (runtime / PIN_FILE).write_bytes(_symbol_macho(("_main", N_SECT_EXT)) + PIN_BYTES + b"\0_WebPGetDecoderVersion\0")
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol="_WebPGetDecoderVersion"), capsys) == (
+        1, [f"{ID}: presence_check defined symbol not found in {PIN_FILE}"],
+    )
+
+
+def test_a_presence_check_by_defined_symbol_looks_in_every_slice_of_a_fat_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    fat = _fat(_symbol_macho(("_main", N_SECT_EXT)), _symbol_macho(("_WebPGetDecoderVersion", N_SECT_EXT)))
+    runtime = _symbol_pinned(tmp_path, binary=fat)
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol="_WebPGetDecoderVersion"), capsys) == (0, [])
+
+
+@pytest.mark.parametrize("check", [{"pattern": "WEBP", "defined_symbol": "_WebP"}, {}])
+def test_a_presence_check_names_exactly_one_of_pattern_and_defined_symbol(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], check: dict,
+) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", N_SECT_EXT))
+
+    code, lines = _cover(tmp_path, runtime, _by_symbol(**check), capsys)
+
+    assert code == 1
+    assert lines == [f"{ID}: presence_check needs exactly one of pattern and defined_symbol"]
+
+
+def test_a_presence_check_by_defined_symbol_in_a_file_without_a_symbol_table_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _pinned_runtime(tmp_path)
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol="_WebPGetDecoderVersion"), capsys) == (
+        1, [f"{ID}: presence_check file {PIN_FILE} has no symbol table"],
+    )
+
+
+def test_a_presence_check_by_defined_symbol_in_a_file_with_an_unreadable_symbol_table_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    good = _symbol_macho(("_WebPGetDecoderVersion", N_SECT_EXT))
+    runtime = _symbol_pinned(tmp_path, binary=good[:36] + struct.pack("<I", 4) + good[40:])
+
+    code, lines = _cover(tmp_path, runtime, _by_symbol(defined_symbol="_WebPGetDecoderVersion"), capsys)
+
+    assert code == 1
+    assert len(lines) >= 1 and f"{ID}: presence_check cannot read the symbols of {PIN_FILE}: " in lines[0]
+
+
+def test_a_presence_check_by_defined_symbol_needs_a_valid_pattern(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", N_SECT_EXT))
+
+    code, lines = _cover(tmp_path, runtime, _by_symbol(defined_symbol="(["), capsys)
+
+    assert code == 1
+    assert len(lines) == 1 and lines[0].startswith(f"{ID}: presence_check pattern is invalid")
+
+
+@pytest.mark.parametrize("value", ["", None, 7])
+def test_a_presence_check_by_defined_symbol_needs_a_text(tmp_path: Path, capsys: pytest.CaptureFixture[str], value: object) -> None:
+    runtime = _symbol_pinned(tmp_path, ("_WebPGetDecoderVersion", N_SECT_EXT))
+
+    assert _cover(tmp_path, runtime, _by_symbol(defined_symbol=value), capsys) == (1, [f"{ID}: presence_check needs a pattern"])

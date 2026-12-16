@@ -1036,16 +1036,37 @@ def _pin_problems(library: dict, runtime: Path) -> list[str]:
     return problems
 
 
+def _has_symbol_table(data: bytes) -> bool:
+    """Whether any slice of the thin or fat Mach-O carries an LC_SYMTAB load command."""
+    found = _slices(data)
+    spans = [(0, len(data))] if found is None else found
+    return any(command == LC_SYMTAB for start, end in spans for command, _at, _size in _load_commands(data, start, end))
+
+
 def _presence_problems(library: dict, runtime: Path) -> list[str]:
     check = library.get("presence_check")
     if not isinstance(check, dict):
         return [f"{_identity(library)}: a version_pin entry needs a presence_check"]
     path, problem = _read_file(library, runtime, "presence_check", check.get("file"), in_static=True)
-    pattern, pattern_problem = _compile(library, "presence_check", check.get("pattern"), None)
+    if ("pattern" in check) == ("defined_symbol" in check):
+        return [problem or f"{_identity(library)}: presence_check needs exactly one of pattern and defined_symbol"]
+    by_symbol = "defined_symbol" in check
+    pattern, pattern_problem = _compile(library, "presence_check", check["defined_symbol" if by_symbol else "pattern"], None)
     if problem or pattern_problem:
         return [problem or pattern_problem]
-    if pattern.search(path.read_bytes()) is None:
-        return [f"{_identity(library)}: presence_check pattern not found in {check['file']}"]
+    data = path.read_bytes()
+    if not by_symbol:
+        if pattern.search(data) is None:
+            return [f"{_identity(library)}: presence_check pattern not found in {check['file']}"]
+        return []
+    try:
+        if not _has_symbol_table(data):
+            return [f"{_identity(library)}: presence_check file {check['file']} has no symbol table"]
+        names = macho_defined_symbols(data)
+    except (ValueError, struct.error) as exc:
+        return [f"{_identity(library)}: presence_check cannot read the symbols of {check['file']}: {exc}"]
+    if not any(pattern.search(name) for name in names):
+        return [f"{_identity(library)}: presence_check defined symbol not found in {check['file']}"]
     return []
 
 
