@@ -984,7 +984,7 @@ def test_the_record_refuses_an_inventory_that_is_not_the_one_the_source_record_h
 
     assert records.main(["record", str(built["out"]), "--inventory", str(other)]) != 0
 
-    assert "native-libraries.json" in capsys.readouterr().err
+    assert "native inventory is not the file" in capsys.readouterr().err
     assert sorted(path.name for path in built["out"].glob("release-record*")) == []
 
 
