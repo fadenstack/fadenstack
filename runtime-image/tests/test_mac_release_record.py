@@ -298,8 +298,8 @@ def built(tmp_path) -> dict:
 def test_the_release_record_holds_every_field_from_the_builds_own_output(built) -> None:
     record = built["record"]
     assert sorted(record) == [
-        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "native_swaps_sha256", "pin_files",
-        "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
+        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "inventory_scope",
+        "native_swaps_sha256", "pin_files", "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
     ]
     assert record["commit"] == COMMIT and record["clean"] is True
     assert record["build_script_sha256"] == "1" * 64
@@ -992,3 +992,30 @@ def test_the_record_with_the_default_inventory_names_the_hashed_file(built) -> N
     assert built["record"]["pin_files"]["native-libraries.json"] == hashlib.sha256(
         (MAC / "native-libraries.json").read_bytes()).hexdigest()
     assert records.main(["record", str(built["out"])]) == 0
+
+
+def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_lists_of_the_sweep(built, monkeypatch) -> None:
+    import supply_chain
+
+    scope = built["record"]["inventory_scope"]
+
+    assert scope.startswith("Native inventory: dynamic libraries, plus static copies found by the labels ")
+    assert scope.endswith(
+        ", and by vcpkg, CMake _deps and Bazel external build paths; other compiled-in code may be missing.")
+    for label in [*supply_chain.STATIC_VERSION_PATTERNS, *supply_chain.STATIC_SYMBOL_PATTERNS]:
+        assert label in scope, label
+    assert "gRPC" in scope and "aws-c-io" in scope and "BoringSSL" in scope
+
+    monkeypatch.setattr(supply_chain, "STATIC_VERSION_PATTERNS", {"alpha": b"a", "beta": b"b"})
+    monkeypatch.setattr(supply_chain, "STATIC_SYMBOL_PATTERNS", {"gamma": b"c", "delta": b"d"})
+    assert records.inventory_scope() == (
+        "Native inventory: dynamic libraries, plus static copies found by the labels alpha, beta, "
+        "by defined symbols of gamma, delta, and by vcpkg, CMake _deps and Bazel external build paths; "
+        "other compiled-in code may be missing."
+    )
+
+
+def test_the_record_is_written_with_the_scope_text_of_the_code(built) -> None:
+    assert built["record"]["inventory_scope"] == records.inventory_scope()
+    assert records.main(["record", str(built["out"])]) == 0
+    assert json.loads((built["out"] / "release-record.json").read_text())["inventory_scope"] == records.inventory_scope()

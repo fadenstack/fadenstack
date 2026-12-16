@@ -15,7 +15,8 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
       writes <out>/release-record.json from the build's own output, including the result of
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
       The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
-      next to this tool).
+      next to this tool), and states in inventory_scope what the native inventory covers and that other
+      compiled-in code may be missing.
   release_record.py check-prebuilt --tar FILE --sha256 HEX --record FILE --digests FILE --image REF --native-swaps FILE
       the tar's SHA-256 equals the typed one and the record's, native-swaps.json is the file the record names, the record holds the digests.json content,
       and the manifest digest recomputed from the OCI layout equals digests.json.
@@ -189,6 +190,23 @@ def unscanned_native(inventory: Path) -> list[dict]:
     return sorted(entries, key=lambda item: (item["name"], item["version"], item["file"]))
 
 
+def inventory_scope() -> str:
+    """What the native inventory covers, written from the label lists of the sweep (``native-cover``) so that the
+    text follows the code: the record states a limit, not a complete list of the compiled-in code."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import supply_chain
+    finally:
+        sys.path.pop(0)
+    labels = ", ".join(supply_chain.STATIC_VERSION_PATTERNS)
+    symbols = ", ".join(supply_chain.STATIC_SYMBOL_PATTERNS)
+    return (
+        f"Native inventory: dynamic libraries, plus static copies found by the labels {labels}, "
+        f"by defined symbols of {symbols}, and by vcpkg, CMake _deps and Bazel external build paths; "
+        "other compiled-in code may be missing."
+    )
+
+
 def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
     """The release record, from the files the build left in *out* and the native inventory."""
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
@@ -224,6 +242,7 @@ def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
         "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
         "unscanned_native": unscanned_native(inventory),
+        "inventory_scope": inventory_scope(),
         "reproduced": "not done",
     }
 
