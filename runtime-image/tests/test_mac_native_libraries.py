@@ -1853,3 +1853,14 @@ def test_a_symbol_table_that_ends_inside_the_next_slice_is_refused(
     assert _swept(tmp_path, runtime, capsys) == (
         1, [f"Cannot read the symbols of {SYMBOL_FILE}: symbol table runs past the end of the file"],
     )
+
+
+def test_a_symbol_name_without_its_terminating_zero_fails_closed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    good = bytearray(_symbol_macho(("_ZSTD_versionNumber", N_SECT_EXT)))
+    # The string table loses its last byte, the zero that ends the only name, and its size says so.
+    struct.pack_into("<I", good, 52, struct.unpack_from("<I", good, 52)[0] - 1)
+    runtime = _symbol_runtime(tmp_path, bytes(good[:-1]))
+
+    assert _swept(tmp_path, runtime, capsys) == (
+        1, [f"Cannot read the symbols of {SYMBOL_FILE}: symbol name outside the string table"],
+    )
