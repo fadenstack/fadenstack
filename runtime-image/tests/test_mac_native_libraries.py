@@ -1150,6 +1150,7 @@ def test_every_pinned_entry_of_the_reviewed_inventory_has_all_three_proofs() -> 
         assert item["version_pin"]["source"].strip()
         assert len(item["version_pin"]["checks"]) >= 2
         assert all(check["expected"] and re.compile(check["pattern"]).groups == 1 for check in item["version_pin"]["checks"])
+    assert pinned[("libwebp", "1.6.0")]["version_pin"]["checks"][0]["file"] in pinned[("libwebp", "1.6.0")]["static_in"]
     assert pinned[("protobuf", "3.21.12")]["version_pin"]["checks"][0] == {
         "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
         "pattern": "(af1d942f8f63bd38a2970291979fcce6850c9cc5)", "expected": "af1d942f8f63bd38a2970291979fcce6850c9cc5",
@@ -1279,3 +1280,21 @@ def test_a_proof_file_outside_the_runtime_is_refused_in_each_field(
 
     assert code == 1
     assert lines == [f"{ID}: ../x must be relative to the runtime"]
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    (b"BORINGSSL_", False), (b"BORINGSSL_ab", False), (b"BORINGSSL_abc", True), (b"BORINGSSL_keccak_st", True),
+])
+def test_a_boringssl_symbol_needs_a_suffix_of_three_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: bytes, found: bool,
+) -> None:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    _write_native(runtime, "venv/lib/ext.so", b"\x00" + text + b"\x00", size=LARGE + 1)
+
+    code = supply_chain.main(["native-cover", str(inventory), str(runtime)])
+
+    expected = ["Static copy not covered by any static_in: venv/lib/ext.so (BoringSSL)"] if found else []
+    assert code == int(found)
+    assert capsys.readouterr().err.splitlines() == expected
