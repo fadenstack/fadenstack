@@ -278,12 +278,17 @@ MACHO = b"\xcf\xfa\xed\xfe"
 LARGE = 5 * 1024 * 1024
 
 
+# A complete thin 64-bit header without load commands: the file has no symbol table.
+THIN_HEADER = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 6, 0, 0, 0, 0)
+
+
 def _write_native(runtime: Path, relative: str, content: bytes = b"", *, size: int = 0, magic: bytes = MACHO) -> None:
     path = runtime / relative
     path.parent.mkdir(parents=True, exist_ok=True)
+    head = THIN_HEADER if magic == MACHO else magic
     with path.open("wb") as handle:
-        handle.write(magic + content)
-        handle.truncate(max(size, len(magic) + len(content)))
+        handle.write(head + content)
+        handle.truncate(max(size, len(head) + len(content)))
 
 
 def test_native_cover_checks_the_version_of_a_static_copy(
@@ -383,9 +388,9 @@ def test_native_cover_accepts_a_reviewed_static_copy(tmp_path: Path, clearing: s
 
 @pytest.mark.parametrize(
     ("size", "magic", "fails"),
-    [(LARGE, MACHO, False), (LARGE + 1, MACHO, True), (LARGE + 1, b"text", False), (LARGE + 1, b"\xca\xfe\xba\xbe", True)],
+    [(0, MACHO, True), (LARGE, MACHO, True), (LARGE + 1, MACHO, True), (LARGE + 1, b"text", False), (LARGE + 1, b"\xca\xfe\xba\xbe", True)],
 )
-def test_native_cover_scans_only_mach_o_files_over_5_mb(
+def test_native_cover_sweeps_every_mach_o_file_whatever_its_size(
     tmp_path: Path, size: int, magic: bytes, fails: bool,
 ) -> None:
     inventory = _inventory(tmp_path / "list.json", LIBRARY)
@@ -1220,7 +1225,8 @@ def test_an_unreadable_second_slice_of_a_fat_binary_fails_closed(
 
     code, lines = _cover(tmp_path, runtime, PINNED, capsys)
 
-    assert code == 1 and len(lines) == 1 and "cannot read the load commands" in lines[0]
+    assert code == 1 and len(lines) == 2 and "cannot read the load commands" in lines[0]
+    assert lines[1].startswith(f"Cannot read the symbols of {PIN_FILE}: ")
 
 
 @pytest.mark.parametrize("field", ["presence_check", "bundled_check"])
@@ -1298,3 +1304,161 @@ def test_a_boringssl_symbol_needs_a_suffix_of_three_characters(
     expected = ["Static copy not covered by any static_in: venv/lib/ext.so (BoringSSL)"] if found else []
     assert code == int(found)
     assert capsys.readouterr().err.splitlines() == expected
+
+
+# -- defined symbols (STATIC_SYMBOL_PATTERNS) -------------------------------------------------
+
+N_UNDF_EXT, N_ABS_EXT, N_SECT, N_SECT_EXT, N_SECT_PEXT_EXT, N_INDR_EXT, N_STAB_FUN = 0x01, 0x03, 0x0E, 0x0F, 0x1F, 0x0B, 0x24
+SYMBOL_FILE = "venv/lib/ext.so"
+
+
+def _symbol_macho(*symbols: tuple[str, int], command: int = 2) -> bytes:
+    """A thin 64-bit Mach-O with one LC_SYMTAB: nlist_64 entries (name, n_type) and their string table."""
+    strings, entries = b"\0", b""
+    for name, kind in symbols:
+        entries += struct.pack("<IBBHQ", len(strings), kind, 0 if kind & 0x0E == 0 else 1, 0, 0x1000)
+        strings += name.encode() + b"\0"
+    offset = 32 + 24
+    table = struct.pack("<IIIIII", command, 24, offset, len(symbols), offset + len(entries), len(strings))
+    header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 6, 1, 24, 0, 0)
+    return header + table + entries + strings
+
+
+def _symbol_runtime(tmp_path: Path, binary: bytes, relative: str = SYMBOL_FILE) -> Path:
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, LIBRARY["files"][0])
+    path = runtime / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(binary)
+    return runtime
+
+
+def _swept(tmp_path: Path, runtime: Path, capsys: pytest.CaptureFixture[str]) -> tuple[int, list[str]]:
+    inventory = _inventory(tmp_path / "list.json", LIBRARY)
+    code = supply_chain.main(["native-cover", str(inventory), str(runtime)])
+    return code, capsys.readouterr().err.splitlines()
+
+
+def _not_covered(label: str, relative: str = SYMBOL_FILE) -> str:
+    return f"Static copy not covered by any static_in: {relative} ({label})"
+
+
+@pytest.mark.parametrize("kind", [N_SECT_EXT, N_SECT, N_SECT_PEXT_EXT, N_ABS_EXT, N_INDR_EXT])
+def test_a_defined_symbol_finds_its_label_whatever_its_visibility(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: int,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("_ZSTD_versionNumber", kind)))
+
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("zstd")])
+
+
+@pytest.mark.parametrize("kind", [0x00, N_UNDF_EXT])
+def test_an_undefined_symbol_with_the_same_name_finds_no_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: int,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("_ZSTD_versionNumber", kind), ("_inflateInit2_", N_UNDF_EXT)))
+
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+
+def test_a_debugger_entry_is_not_a_defined_symbol(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("_ZSTD_versionNumber", N_STAB_FUN)))
+
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+
+def test_a_symbol_is_matched_from_the_start_of_its_own_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("__ZSTD_x", N_SECT_EXT), ("a_ZSTD_b", N_SECT_EXT), ("_ZSTD", N_SECT_EXT)))
+
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+
+def test_defined_symbols_of_two_labels_in_one_file_give_one_line_each_sorted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("_ZSTD_versionNumber", N_SECT_EXT), ("_BZ2_bzlibVersion", N_SECT_EXT)))
+
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("bzip2"), _not_covered("zstd")])
+
+
+def test_the_defined_symbols_of_every_slice_of_a_fat_file_count(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    quiet = _symbol_macho(("_main", N_SECT_EXT))
+    loud = _symbol_macho(("_BZ2_bzlibVersion", N_SECT_EXT))
+    for fat in (_fat(quiet, loud), _fat64(quiet, loud)):
+        runtime = _symbol_runtime(tmp_path, fat)
+
+        assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("bzip2")])
+
+
+def test_a_file_without_a_symbol_table_is_swept_by_its_text_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0libpng version 1.6.43\0")
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("libpng")])
+
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0nothing\0")
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+
+def test_text_and_symbols_of_one_file_are_both_swept(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho(("_BZ2_bzlibVersion", N_SECT_EXT)) + b"\0libpng version 1.6.43\0")
+
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("bzip2"), _not_covered("libpng")])
+
+
+@pytest.mark.parametrize("damage", ["table_past_end", "strings_past_end", "command_past_end", "bad_command_size", "short_slice"])
+def test_an_unreadable_symbol_table_fails_the_sweep(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str,
+) -> None:
+    good = _symbol_macho(("_ZSTD_versionNumber", N_SECT_EXT))
+    broken = {
+        "table_past_end": good[:60],
+        "strings_past_end": good[:-8],
+        "command_past_end": good[:40],
+        "bad_command_size": good[:36] + struct.pack("<I", 4) + good[40:],
+        "short_slice": _fat(good[:20]),
+    }[damage]
+    runtime = _symbol_runtime(tmp_path, broken)
+
+    code, lines = _swept(tmp_path, runtime, capsys)
+
+    assert code == 1
+    assert len(lines) == 1 and lines[0].startswith(f"Cannot read the symbols of {SYMBOL_FILE}: ")
+
+
+def test_a_file_shorter_than_a_header_has_no_symbols(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, MACHO)
+
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+
+def test_a_small_file_with_an_unreviewed_static_copy_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0libpng version 1.6.43\0")
+
+    assert (runtime / SYMBOL_FILE).stat().st_size < 100
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("libpng")])
+
+
+def test_a_library_listed_in_files_clears_its_own_label_in_that_file_and_no_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    png = "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib"
+    entry = {**LIBRARY, "name": "libpng", "version": "1.6.58", "files": [png]}
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, png, b"\0libpng version 1.6.58\0PNG: build (ver 1.6.58)")
+    inventory = _inventory(tmp_path / "list.json", entry)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 0
+
+    _write_native(runtime, png, b"\0libpng version 1.6.58\0zstd 1.5.6")
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [_not_covered("zstd", png)]
+
+
+def test_an_entry_named_otherwise_does_not_clear_a_label_in_its_files(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    png = "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib"
+    entry = {**LIBRARY, "name": "pillow", "files": [png]}
+    runtime = tmp_path / "runtime"
+    _write_native(runtime, png, b"\0libpng version 1.6.58\0")
+    inventory = _inventory(tmp_path / "list.json", entry)
+
+    assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
+    assert capsys.readouterr().err.splitlines() == [_not_covered("libpng", png)]

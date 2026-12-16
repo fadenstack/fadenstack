@@ -676,7 +676,6 @@ def _native_candidate(path: Path, relative: Path) -> bool:
     return not in_python_bin and relative.suffix != ".so" and bool(path.stat().st_mode & 0o111)
 
 
-LARGE_MACHO_BYTES = 5 * 1024 * 1024
 _SEMVER = rb"[ /_-]v?\d+\.\d+\.\d+"
 # Version strings that libraries leave in the files that contain them.
 STATIC_VERSION_PATTERNS = {
@@ -699,6 +698,11 @@ STATIC_VERSION_PATTERNS = {
     "lz4": rb"(?i:lz4)" + _SEMVER,
     "snappy": rb"(?i:snappy)" + _SEMVER,
 }
+# Names of symbols that a file defines (not imports). Matched per name, from its start (a name is one line).
+STATIC_SYMBOL_PATTERNS = {
+    "zstd": rb"^_ZSTD_",
+    "bzip2": rb"^_BZ2_",
+}
 # Which inventory names clear which label. Exact names, case-sensitive; an entry named otherwise clears nothing.
 STATIC_LABEL_NAMES = {
     "libpng": {"libpng"},
@@ -713,10 +717,12 @@ STATIC_LABEL_NAMES = {
     "HarfBuzz": {"HarfBuzz"},
     "Brotli": {"Brotli"},
     "zstd": {"zstd"},
+    "bzip2": {"bzip2"},
     "lz4": {"lz4"},
     "snappy": {"snappy"},
 }
 _STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
+_STATIC_SYMBOL_REGEXES = {label: re.compile(pattern, re.MULTILINE) for label, pattern in STATIC_SYMBOL_PATTERNS.items()}
 
 
 def _identity(library: dict) -> str:
@@ -746,43 +752,47 @@ def _version_check_problem(library: dict, runtime: Path) -> str | None:
     return None
 
 
-def _static_labels(path: Path) -> list[str]:
-    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        return [label for label, pattern in _STATIC_VERSION_REGEXES.items() if pattern.search(data)]
-
-
 _DYLIB_COMMANDS = {0x0C, 0x80000018, 0x8000001F, 0x20}  # LOAD, LOAD_WEAK, REEXPORT, LAZY_LOAD
+LC_SYMTAB = 0x02
 MH_MAGIC_64 = 0xFEEDFACF
+NLIST_64 = struct.Struct("<IBBHQ")
+N_STAB, N_TYPE = 0xE0, 0x0E  # n_type: debugger entry bits; the type bits (N_UNDF is 0)
 
 
-def _thin_dylibs(data: bytes, start: int, end: int) -> list[str]:
+def _load_commands(data: bytes, start: int, end: int):
+    """(command, position, size) of every load command of the thin 64-bit little-endian Mach-O in data[start:end]."""
     if end - start < 32 or struct.unpack_from("<I", data, start)[0] != MH_MAGIC_64:
         raise ValueError("not a 64-bit little-endian Mach-O")
     count, size = struct.unpack_from("<II", data, start + 16)
     position, limit = start + 32, min(start + 32 + size, end)
-    names = []
     for _ in range(count):
         if position + 8 > limit:
             raise ValueError("load commands run past the end of the file")
         command, command_size = struct.unpack_from("<II", data, position)
         if command_size < 8 or position + command_size > limit:
             raise ValueError("load command with a bad size")
+        yield command, position, command_size
+        position += command_size
+
+
+def _thin_dylibs(data: bytes, start: int, end: int) -> list[str]:
+    names = []
+    for command, position, command_size in _load_commands(data, start, end):
         if command in _DYLIB_COMMANDS:
             offset = struct.unpack_from("<I", data, position + 8)[0]
             if not 8 <= offset < command_size:
                 raise ValueError("dylib command with a bad name offset")
             raw = data[position + offset:position + command_size]
             names.append(raw.split(b"\0", 1)[0].decode("utf-8", "replace"))
-        position += command_size
     return names
 
 
-def macho_linked_dylibs(data: bytes) -> list[str]:
-    """The dylib names that a thin 64-bit or a fat Mach-O links, read from its load commands."""
+def _slices(data: bytes):
+    """(start, end) of every slice of a fat Mach-O, or None when data is not a fat file."""
     if len(data) >= 8 and struct.unpack_from(">I", data, 0)[0] in (0xCAFEBABE, 0xCAFEBABF):
         wide = struct.unpack_from(">I", data, 0)[0] == 0xCAFEBABF
         count = struct.unpack_from(">I", data, 4)[0]
-        names = []
+        found = []
         for index in range(count):
             at = 8 + index * (32 if wide else 20)
             if at + (32 if wide else 20) > len(data):
@@ -793,9 +803,62 @@ def macho_linked_dylibs(data: bytes) -> list[str]:
                 offset, size = struct.unpack_from(">II", data, at + 8)
             if offset + size > len(data):
                 raise ValueError("fat slice runs past the end of the file")
-            names.extend(_thin_dylibs(data, offset, offset + size))
-        return names
-    return _thin_dylibs(data, 0, len(data))
+            found.append((offset, offset + size))
+        return found
+    return None
+
+
+def macho_linked_dylibs(data: bytes) -> list[str]:
+    """The dylib names that a thin 64-bit or a fat Mach-O links, read from its load commands."""
+    found = _slices(data)
+    if found is None:
+        return _thin_dylibs(data, 0, len(data))
+    return [name for start, end in found for name in _thin_dylibs(data, start, end)]
+
+
+def _thin_symbols(data: bytes, start: int, end: int) -> list[bytes]:
+    names: list[bytes] = []
+    for command, position, command_size in _load_commands(data, start, end):
+        if command != LC_SYMTAB:
+            continue
+        if command_size < 24:
+            raise ValueError("symbol table command with a bad size")
+        symbols, count, strings, size = struct.unpack_from("<IIII", data, position + 8)
+        if start + symbols + count * NLIST_64.size > end or start + strings + size > end:
+            raise ValueError("symbol table runs past the end of the file")
+        table = data[start + strings:start + strings + size]
+        entries = data[start + symbols:start + symbols + count * NLIST_64.size]
+        for name_at, kind, _section, _description, _value in NLIST_64.iter_unpack(entries):
+            if kind & N_STAB or not kind & N_TYPE:
+                continue
+            stop = table.find(b"\0", name_at)
+            if name_at >= size or stop < 0:
+                raise ValueError("symbol name outside the string table")
+            names.append(table[name_at:stop])
+    return names
+
+
+def macho_defined_symbols(data: bytes) -> list[bytes]:
+    """The names of the symbols that a thin 64-bit or a fat Mach-O defines: the entries of its symbol table whose
+    type is not undefined (external and private ones), without debugger entries. A file without a symbol table, or
+    shorter than a header, defines none."""
+    found = _slices(data)
+    if found is None:
+        return _thin_symbols(data, 0, len(data)) if len(data) >= 32 else []
+    return [name for start, end in found for name in _thin_symbols(data, start, end)]
+
+
+def _static_labels(path: Path) -> tuple[list[str], str | None]:
+    """The labels of the libraries that are compiled into the file, by their texts and by the symbols it defines, and
+    a message when its symbol table cannot be read (the text labels are still given)."""
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        labels = {label for label, pattern in _STATIC_VERSION_REGEXES.items() if pattern.search(data)}
+        try:
+            blob = b"\n".join(macho_defined_symbols(data))
+        except (ValueError, struct.error) as exc:
+            return sorted(labels), str(exc)
+        labels.update(label for label, pattern in _STATIC_SYMBOL_REGEXES.items() if pattern.search(blob))
+    return sorted(labels), None
 
 
 def _static_files(library: dict, runtime: Path) -> set[Path]:
@@ -931,7 +994,7 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         print(f"Expected a runtime directory: {runtime}", file=sys.stderr)
         return 1
     listed = set()
-    static_cleared: dict[Path, set[str]] = {}
+    cleared: dict[Path, set[str]] = {}
     stale = False
     for library in _read_json(inventory)["libraries"]:
         problem = _list_problem(library)
@@ -939,6 +1002,9 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
             print(problem, file=sys.stderr)
             stale = True
             continue
+        # The labels this entry clears: a library clears its own labels in the files it is compiled into
+        # (static_in) and in the files that are the library itself (files).
+        labels = {label for label, names in STATIC_LABEL_NAMES.items() if library["name"] in names}
         for field in ("files", "static_in"):
             for pattern in library.get(field, []):
                 if field == "static_in" and (Path(pattern).is_absolute() or ".." in Path(pattern).parts):
@@ -951,14 +1017,13 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                     stale = True
                 if field == "files":
                     listed.update(matches)
-                else:
-                    labels = {label for label, names in STATIC_LABEL_NAMES.items() if library["name"] in names}
-                    for match in matches:
-                        static_cleared.setdefault(match, set()).update(labels)
+                for match in matches:
+                    cleared.setdefault(match, set()).update(labels)
         for problem in _evidence_problems(library, runtime):
             print(problem, file=sys.stderr)
             stale = True
     missing = []
+    unreadable = []
     unreviewed = []
     for path in runtime.rglob("*"):
         relative = path.relative_to(runtime)
@@ -970,16 +1035,17 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
             continue
         if path not in listed and _native_candidate(path, relative):
             missing.append(relative.as_posix())
-        if path.stat().st_size > LARGE_MACHO_BYTES:
-            cleared = static_cleared.get(path, set())
-            unreviewed.extend(
-                (relative.as_posix(), label) for label in _static_labels(path) if label not in cleared
-            )
+        labels, problem = _static_labels(path)
+        if problem:
+            unreadable.append(f"Cannot read the symbols of {relative.as_posix()}: {problem}")
+        unreviewed.extend((relative.as_posix(), label) for label in labels if label not in cleared.get(path, set()))
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
+    for line in sorted(unreadable):
+        print(line, file=sys.stderr)
     for name, label in sorted(unreviewed):
         print(f"Static copy not covered by any static_in: {name} ({label})", file=sys.stderr)
-    return int(stale or bool(missing) or bool(unreviewed))
+    return int(stale or bool(missing) or bool(unreadable) or bool(unreviewed))
 
 
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
