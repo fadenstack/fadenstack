@@ -1462,3 +1462,45 @@ def test_an_entry_named_otherwise_does_not_clear_a_label_in_its_files(tmp_path: 
 
     assert supply_chain.main(["native-cover", str(inventory), str(runtime)]) == 1
     assert capsys.readouterr().err.splitlines() == [_not_covered("libpng", png)]
+
+
+# -- libraries compiled into pyarrow, grpcio and sentencepiece ---------------------------------
+
+# (label, the inventory name that clears it, text of a compiled-in copy, text of a file that only imports the library)
+BUILD_LABELS = [
+    ("gRPC", "gRPC", b"/work/grpcio-1.86.0/src/core/lib/surface/call.cc", b"grpc_channel_create src/core/mod.rs"),
+    ("gRPC", "gRPC", b"/x/buildtrees/grpc/src/v1.81.1-f067b41624.clean/src/core/lib/iomgr/error.cc", b"_grpc_init grpc_core"),
+    ("abseil", "abseil", b"/work/grpcio-1.86.0/third_party/abseil-cpp/absl/strings/numbers.cc", b"__ZN4absl12lts_202605263Mutex4LockEv"),
+    ("abseil", "abseil", b"/x/buildtrees/abseil/src/20260107.1-b1a4a53e9a.clean/absl/log/globals.cc", b"lts_20260107"),
+    ("abseil", "abseil", b"/build/_deps/abseil-cpp-src/absl/strings/numbers.cc", b"abseil-cpp"),
+    ("re2", "re2", b"/work/grpcio-1.86.0/third_party/re2/re2/re2.cc", b"__ZN3re23RE2C1EPKc"),
+    ("re2", "re2", b"/x/buildtrees/re2/src/86bb745f55-648e6b982e.clean/re2/re2.cc", b"re2::RE2"),
+    ("c-ares", "c-ares", b"/work/grpcio-1.86.0/third_party/cares/cares/src/lib/ares_init.c", b"_ares_init ares_library_init"),
+    ("c-ares", "c-ares", b"/x/buildtrees/c-ares/src/v1.34.9-0123456789.clean/src/lib/ares_init.c", b"libcares.2.dylib"),
+    ("utf8proc", "utf8proc", b"Memory for processing UTF-8 data could not be allocated.", b"utf8proc_NFC utf8proc_version"),
+    ("curl", "curl", b"/x/buildtrees/curl/src/url-8_23_0-7ec8cad9a3.clean/lib/url.c", b"curl_easy_init curl-config"),
+    ("curl", "curl", b"libcurl/8.23.0 SecureTransport", b"libcurl.4.dylib"),
+    ("google-cloud-cpp", "google-cloud-cpp", b"/x/buildtrees/google-cloud-cpp/src/v2.37.0-dcffbfa290.clean/google/cloud/x.cc",
+     b"__ZN6google5cloud7StatusOr"),
+    ("opentelemetry-cpp", "opentelemetry-cpp", b"/x/buildtrees/opentelemetry-cpp/src/v1.29.0-a7cfeb0d25.clean/api/x.h",
+     b"__ZN13opentelemetry3sdk"),
+    ("protobuf", "protobuf", b"/x/buildtrees/protobuf/src/v36.2-e8871f8b83.clean/src/google/protobuf/arena.cc",
+     b"google/protobuf/any.proto"),
+]
+
+
+@pytest.mark.parametrize(("label", "name", "compiled_in", "imported"), BUILD_LABELS)
+def test_a_library_compiled_into_a_file_is_found_by_its_own_text_and_not_by_a_name_it_imports(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], label: str, name: str, compiled_in: bytes, imported: bytes,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + compiled_in + b"\0")
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered(label)])
+
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + imported + b"\0")
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + compiled_in + b"\0")
+    cleared = _inventory(tmp_path / "cleared.json", LIBRARY, {**_static_entry(name), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
+    other = _inventory(tmp_path / "other.json", LIBRARY, {**_static_entry(name.upper() + "-x"), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(other), str(runtime)]) == 1

@@ -690,13 +690,22 @@ STATIC_VERSION_PATTERNS = {
             rb"|ZLib: +build \(ver \d+\.\d+",
     "OpenSSL": rb"OpenSSL \d+\.\d+\.\d+[a-z]? +\d{1,2} [A-Z][a-z]{2} \d{4}",
     "BoringSSL": rb"compatible; BoringSSL|BORINGSSL_[A-Za-z0-9_]{3,}|boringssl-with-bazel",
-    "protobuf": rb"of the Protocol Buffer runtime library|\[libprotobuf %s",
+    "protobuf": rb"of the Protocol Buffer runtime library|\[libprotobuf %s|src/google/protobuf/",
     "libwebp": rb"(?i:libwebp)" + _SEMVER + rb"|WEBP: +build \(ver decoder: 0x",
     "HarfBuzz": rb"(?i:harfbuzz)" + _SEMVER + rb"|HarfBuzz: +build \(\d+\.\d+\.\d+\)",
     "Brotli": rb"(?i:brotli)" + _SEMVER,
     "zstd": rb"(?i:zstd)" + _SEMVER,
     "lz4": rb"(?i:lz4)" + _SEMVER,
     "snappy": rb"(?i:snappy)" + _SEMVER,
+    # The next ones are found by a path of their own sources in the build, or by a text of their own code.
+    "gRPC": rb"src/core/lib/",
+    "abseil": rb"abseil-cpp(?:-src)?/absl/|buildtrees/abseil/src/",
+    "re2": rb"third_party/re2/re2/|buildtrees/re2/src/",
+    "c-ares": rb"third_party/cares/cares/|buildtrees/c-ares/src/",
+    "utf8proc": rb"Memory for processing UTF-8 data could not be allocated\.",
+    "curl": rb"buildtrees/curl/src/|libcurl/\d+\.\d+\.\d+",
+    "google-cloud-cpp": rb"buildtrees/google-cloud-cpp/src/",
+    "opentelemetry-cpp": rb"buildtrees/opentelemetry-cpp/src/",
 }
 # Names of symbols that a file defines (not imports). Matched per name, from its start (a name is one line).
 STATIC_SYMBOL_PATTERNS = {
@@ -720,6 +729,14 @@ STATIC_LABEL_NAMES = {
     "bzip2": {"bzip2"},
     "lz4": {"lz4"},
     "snappy": {"snappy"},
+    "gRPC": {"gRPC"},
+    "abseil": {"abseil"},
+    "re2": {"re2"},
+    "c-ares": {"c-ares"},
+    "utf8proc": {"utf8proc"},
+    "curl": {"curl"},
+    "google-cloud-cpp": {"google-cloud-cpp"},
+    "opentelemetry-cpp": {"opentelemetry-cpp"},
 }
 _STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
 _STATIC_SYMBOL_REGEXES = {label: re.compile(pattern, re.MULTILINE) for label, pattern in STATIC_SYMBOL_PATTERNS.items()}
