@@ -843,6 +843,10 @@ STATIC_VERSION_PATTERNS = {
     "curl": rb"buildtrees/curl/src/|libcurl/\d+\.\d+\.\d+",
     "google-cloud-cpp": rb"buildtrees/google-cloud-cpp/src/",
     "opentelemetry-cpp": rb"buildtrees/opentelemetry-cpp/src/",
+    # Libraries that Rust crates compile in: AWS-LC prefixes every symbol with its own version, Oniguruma has an
+    # error text of its own.
+    "AWS-LC": rb"aws_lc_\d+_\d+_\d+_[A-Za-z]",
+    "Oniguruma": rb"too big number for repeat range",
 }
 # Names of symbols that a file defines (not imports). Matched per name, from its start (a name is one line).
 STATIC_SYMBOL_PATTERNS = {
@@ -884,6 +888,9 @@ STATIC_SYMBOL_PATTERNS = {
     "Apache Thrift": rb"^__ZN6apache6thrift",
     "c-ares": rb"^_ares_",
     "utf8proc": rb"^_utf8proc_",
+    "AWS-LC": rb"^_aws_lc_\d+_\d+_\d+_",
+    "Oniguruma": rb"^_onig_",
+    "esaxx": rb"esaxx",
 }
 # Which inventory names clear which label. Exact names, case-sensitive; an entry named otherwise clears nothing.
 STATIC_LABEL_NAMES = {
@@ -938,6 +945,27 @@ STATIC_LABEL_NAMES = {
     "aws-checksums": {"aws-checksums"},
     "s2n-tls": {"s2n-tls"},
     "Apache Thrift": {"Apache Thrift"},
+    "AWS-LC": {"AWS-LC"},
+    "Oniguruma": {"Oniguruma"},
+    "esaxx": {"esaxx"},
+}
+# Rust crates that compile a C or C++ library of their own into the file, with the inventory name of that library.
+# A file whose cargo registry paths show one of them needs an entry of that library with the file in its static_in.
+BUNDLING_CRATES = {
+    "zstd-sys": "zstd", "zstd-safe": "zstd", "zstd": "zstd",
+    "onig": "Oniguruma", "onig_sys": "Oniguruma",
+    "aws-lc-rs": "AWS-LC", "aws-lc-sys": "AWS-LC",
+    "esaxx-rs": "esaxx",
+    "openssl-sys": "OpenSSL", "openssl-src": "OpenSSL",
+    "libz-sys": "zlib",
+    "bzip2-sys": "bzip2",
+    "lzma-sys": "xz",
+    "libsqlite3-sys": "SQLite",
+    "lz4-sys": "lz4",
+    "libmimalloc-sys": "mimalloc",
+    "tikv-jemalloc-sys": "jemalloc", "jemalloc-sys": "jemalloc",
+    "libgit2-sys": "libgit2",
+    "curl-sys": "curl",
 }
 _STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
 # The names are searched as one text, one name per line. A pattern uses ^ and $ only as the start and the end of a
@@ -1011,14 +1039,15 @@ def collect_crates(runtime: Path) -> list[tuple[str, str, str]]:
     )
 
 
+def _file_rustc_commits(path: Path) -> set[str]:
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return {match[1].decode("ascii") for match in RUSTC_PATH.finditer(data)}
+
+
 def collect_rust_commits(runtime: Path) -> list[tuple[str, str]]:
     """The (file, rustc commit) of every Rust standard library path (/rustc/<commit>/library/) in a Mach-O of the
     runtime tree, one line per file and commit, sorted."""
-    found = []
-    for path, relative in _mach_o_files(runtime):
-        with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            found.extend((relative, match[1].decode("ascii")) for match in RUSTC_PATH.finditer(data))
-    return sorted(set(found))
+    return sorted((relative, commit) for path, relative in _mach_o_files(runtime) for commit in _file_rustc_commits(path))
 
 
 def _rust_toolchains(document: dict) -> dict[str, str]:
@@ -1334,8 +1363,15 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
     listed = set()
     cleared: dict[Path, set[str]] = {}
     named: dict[Path, set[tuple[str, str]]] = {}
+    compiled: dict[Path, set[str]] = {}
     stale = False
-    for library in _read_json(inventory)["libraries"]:
+    document = _read_json(inventory)
+    try:
+        toolchains = _rust_toolchains(document)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for library in document["libraries"]:
         problem = _list_problem(library)
         if problem:
             print(problem, file=sys.stderr)
@@ -1367,6 +1403,7 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
                     cleared.setdefault(match, set()).update(labels)
                     if field == "static_in":
                         named.setdefault(match, set()).update(paths)
+                        compiled.setdefault(match, set()).add(library["name"])
         for problem in _evidence_problems(library, runtime):
             print(problem, file=sys.stderr)
             stale = True
@@ -1374,6 +1411,8 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
     unreadable = []
     unreviewed = []
     unnamed = []
+    bundled: dict[tuple[str, str], list[str]] = {}
+    unknown_rustc = []
     for path in runtime.rglob("*"):
         relative = path.relative_to(runtime)
         if not stat.S_ISREG(path.lstat().st_mode):
@@ -1392,6 +1431,13 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
             (relative.as_posix(), BUILD_PATHS[field][0], name)
             for field, name in _build_paths(path) if (field, name) not in named.get(path, set())
         )
+        for crate, crate_version in sorted(_file_crates(path)):
+            bundles = BUNDLING_CRATES.get(crate)
+            if bundles is not None and bundles not in compiled.get(path, set()):
+                bundled.setdefault((relative.as_posix(), bundles), []).append(f"{crate} {crate_version}")
+        unknown_rustc.extend(
+            (relative.as_posix(), commit) for commit in sorted(_file_rustc_commits(path)) if commit not in toolchains
+        )
     for name in sorted(missing):
         print(f"Unlisted Mach-O: {name}", file=sys.stderr)
     for line in sorted(unreadable):
@@ -1400,7 +1446,11 @@ def _native_cover(inventory: Path, runtime: Path) -> int:
         print(f"Static copy not covered by any static_in: {name} ({label})", file=sys.stderr)
     for name, kind, what in sorted(unnamed):
         print(f"Build path not covered by any entry: {name} ({kind} {what})", file=sys.stderr)
-    return int(stale or bool(missing) or bool(unreadable) or bool(unreviewed) or bool(unnamed))
+    for (name, library), crates in sorted(bundled.items()):
+        print(f"Bundled library not covered by any static_in: {name} ({library}: {', '.join(crates)})", file=sys.stderr)
+    for name, commit in sorted(unknown_rustc):
+        print(f"Unknown rustc commit {commit} in {name}: add it to rust_toolchains", file=sys.stderr)
+    return int(stale or bool(missing) or bool(unreadable) or bool(unreviewed) or bool(unnamed) or bool(bundled) or bool(unknown_rustc))
 
 
 def main(argv: list[str] | None = None, *, opener=urlopen) -> int:

@@ -2436,3 +2436,150 @@ def test_a_vex_statement_for_one_copy_of_a_crate_does_not_cover_the_finding_of_t
         "RUSTSEC-1 Critical serde 1.0.200 covered (native-scan)",
         "RUSTSEC-1 Critical serde 1.0.200 not covered (native-scan)",
     ]
+
+
+# -- native-cover: the crate rules and the labels of the libraries that crates bundle -------------
+
+# (the crate, the library it compiles in): the pairs of the brief; the library name is the inventory name.
+BUNDLING = [
+    ("zstd-sys", "zstd"), ("zstd-safe", "zstd"), ("zstd", "zstd"), ("onig", "Oniguruma"), ("onig_sys", "Oniguruma"),
+    ("aws-lc-rs", "AWS-LC"), ("aws-lc-sys", "AWS-LC"), ("esaxx-rs", "esaxx"), ("openssl-sys", "OpenSSL"),
+    ("openssl-src", "OpenSSL"), ("libz-sys", "zlib"), ("bzip2-sys", "bzip2"), ("lzma-sys", "xz"),
+    ("libsqlite3-sys", "SQLite"), ("lz4-sys", "lz4"), ("libmimalloc-sys", "mimalloc"),
+    ("tikv-jemalloc-sys", "jemalloc"), ("jemalloc-sys", "jemalloc"), ("libgit2-sys", "libgit2"), ("curl-sys", "curl"),
+]
+OTHER_RUST = "venv/lib/python3.12/site-packages/other/_other.abi3.so"
+
+
+def _bundled_message(library: str, crate: str, version: str = "1.2.3", file: str = SYMBOL_FILE) -> str:
+    return f"Bundled library not covered by any static_in: {file} ({library}: {crate} {version})"
+
+
+def _crate_cover(tmp_path: Path, crate: str, capsys: pytest.CaptureFixture[str], *entries: dict) -> tuple[int, list[str]]:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + REGISTRY + crate.encode() + b"-1.2.3/src/lib.rs\0")
+    _write_native(runtime, OTHER_RUST)
+    inventory = _inventory(tmp_path / "list.json", LIBRARY, *entries)
+    code = supply_chain.main(["native-cover", str(inventory), str(runtime)])
+    # A crate directory name can also be a version text of the sweep (zstd-1.2.3); this test reads the bundling lines.
+    return code, [line for line in capsys.readouterr().err.splitlines() if line.startswith("Bundled library")]
+
+
+@pytest.mark.parametrize(("crate", "library"), BUNDLING)
+def test_a_crate_that_bundles_a_library_needs_an_entry_of_that_library_for_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], crate: str, library: str,
+) -> None:
+    entry = {**_static_entry(library), "static_in": [SYMBOL_FILE]}
+
+    assert _crate_cover(tmp_path, crate, capsys) == (1, [_bundled_message(library, crate)])
+    assert _crate_cover(tmp_path, crate, capsys, entry) == (0, [])
+
+
+@pytest.mark.parametrize(("crate", "library"), BUNDLING[:3] + BUNDLING[8:9])
+def test_the_entry_must_name_the_library_and_have_the_file_in_its_static_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], crate: str, library: str,
+) -> None:
+    expected = (1, [_bundled_message(library, crate)])
+    other_file = {**_static_entry(library), "static_in": [OTHER_RUST]}
+    other_name = {**_static_entry("ring"), "static_in": [SYMBOL_FILE]}
+    files_only = {**_static_entry(library), "static_in": [], "files": [SYMBOL_FILE]}
+
+    assert _crate_cover(tmp_path, crate, capsys, other_file) == expected
+    assert _crate_cover(tmp_path, crate, capsys, other_name) == expected
+    assert _crate_cover(tmp_path, crate, capsys, files_only) == expected
+
+
+def test_a_crate_that_bundles_nothing_needs_no_entry(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for crate in ("serde", "ring", "blake3", "zstd-compat", "libz"):
+        assert _crate_cover(tmp_path, crate, capsys) == (0, []), crate
+
+
+def test_one_library_with_two_crates_in_a_file_is_named_once_with_both_crates(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    runtime = _symbol_runtime(
+        tmp_path, THIN_HEADER + b"\0" + REGISTRY + b"zstd-safe-7.2.4/a.rs\0" + REGISTRY + b"zstd-sys-2.0.16+zstd.1.5.7/b.c\0",
+    )
+
+    assert _swept(tmp_path, runtime, capsys) == (1, [
+        f"Bundled library not covered by any static_in: {SYMBOL_FILE} (zstd: zstd-safe 7.2.4, zstd-sys 2.0.16+zstd.1.5.7)",
+    ])
+
+
+RUSTC = "ded5c06cf21d2b93bffd5d884aa6e96934ee4234"
+
+
+def _rustc_cover(tmp_path: Path, capsys: pytest.CaptureFixture[str], table: object) -> tuple[int, list[str]]:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0/rustc/" + RUSTC.encode() + b"/library/core/src/fmt/mod.rs\0")
+    path = tmp_path / "list.json"
+    path.write_text(json.dumps({"libraries": [LIBRARY], **({} if table is None else {"rust_toolchains": table})}), encoding="utf-8")
+    code = supply_chain.main(["native-cover", str(path), str(runtime)])
+    return code, capsys.readouterr().err.splitlines()
+
+
+def test_a_rustc_commit_that_the_toolchain_table_does_not_know_fails_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    message = [f"Unknown rustc commit {RUSTC} in {SYMBOL_FILE}: add it to rust_toolchains"]
+
+    assert _rustc_cover(tmp_path, capsys, None) == (1, message)
+    assert _rustc_cover(tmp_path, capsys, {"0" * 40: "1.0.0"}) == (1, message)
+    assert _rustc_cover(tmp_path, capsys, {RUSTC: "1.92.0"}) == (0, [])
+
+
+@pytest.mark.parametrize("table", [["x"], {"short": "1.92.0"}, {RUSTC: ""}, {RUSTC: 92}, {RUSTC.upper(): "1.92.0"}])
+def test_a_malformed_toolchain_table_fails_native_cover(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: object,
+) -> None:
+    code, lines = _rustc_cover(tmp_path, capsys, table)
+
+    assert code == 1
+    assert lines == ["rust_toolchains must map 40-character rustc commits to versions"]
+
+
+# (label, text of a compiled-in copy, text that is not one)
+NEW_BYTE_LABELS = [
+    ("AWS-LC", b"aws_lc_0_45_0_OPENSSL_free", b"aws_lc_rs aws_lc_0_45_OPENSSL_free aws_lc_0_45_0_"),
+    ("AWS-LC", b"aws_lc_12_5_103_X509_free", b"aws-lc-sys 0.45.0"),
+    ("Oniguruma", b"too big number for repeat range", b"too big number for repeat count"),
+]
+NEW_SYMBOL_LABELS = [
+    # No letter after the prefix, so that the byte label of the same library does not find the name.
+    ("AWS-LC", "_aws_lc_0_45_0__2", "_aws_lc_x_45_0__2"),
+    ("AWS-LC", "_aws_lc_12_5_103_9", "__aws_lc_12_5_103_9"),
+    ("Oniguruma", "_onig_new", "_onigx_new"),
+    ("Oniguruma", "_onig_search", "_ponig_search"),
+    ("esaxx", "_esaxx_int32", "_esax_int32"),
+    ("esaxx", "__RNvCs2KFVLv7V29Y_8esaxx_rs6suffix", "__RNvCs2KFVLv7V29Y_8esax_rs6suffix"),
+]
+
+
+@pytest.mark.parametrize(("label", "compiled_in", "other"), NEW_BYTE_LABELS)
+def test_the_new_byte_labels_find_their_own_text_and_the_entry_name_clears_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], label: str, compiled_in: bytes, other: bytes,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + compiled_in + b"\0")
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered(label)])
+
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + other + b"\0")
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+    runtime = _symbol_runtime(tmp_path, THIN_HEADER + b"\0" + compiled_in + b"\0")
+    cleared = _inventory(tmp_path / "cleared.json", LIBRARY, {**_static_entry(label), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
+    named_otherwise = _inventory(tmp_path / "other.json", LIBRARY, {**_static_entry(label.upper() + "-x"), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(named_otherwise), str(runtime)]) == 1
+
+
+@pytest.mark.parametrize(("label", "defined", "other"), NEW_SYMBOL_LABELS)
+def test_the_new_symbol_labels_find_a_defined_symbol_and_not_an_imported_or_other_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], label: str, defined: str, other: str,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_SECT_EXT)))
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered(label)])
+
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_UNDF_EXT), (other, N_SECT_EXT)))
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_SECT_EXT)))
+    cleared = _inventory(tmp_path / "cleared.json", LIBRARY, {**_static_entry(label), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
