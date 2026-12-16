@@ -187,7 +187,37 @@ def _write_json_file(path: Path, document: dict) -> None:
     path.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
+def _crate_component(file: str, crate: str, version: str) -> dict:
+    purl = f"pkg:cargo/{quote(crate, safe='')}@{quote(version, safe='')}?file_name={quote(file, safe='')}"
+    return {
+        "type": "library", "name": crate, "version": version, "purl": purl, "bom-ref": purl,
+        "evidence": {
+            "occurrences": [{"location": file}],
+            "identity": [_binary_identity(version, "cargo registry path in the bytes")],
+        },
+    }
+
+
+def _rust_std_component(file: str, commit: str, version: str) -> dict:
+    source = quote(f"git+https://github.com/rust-lang/rust@{commit}", safe="")
+    purl = f"pkg:generic/rust-std@{quote(version, safe='')}?file_name={quote(file, safe='')}&vcs_url={source}"
+    return {
+        "type": "library", "name": "rust-std", "version": version, "purl": purl, "bom-ref": purl,
+        "evidence": {
+            "occurrences": [{"location": file}],
+            "identity": [_binary_identity(version, "rustc commit in the bytes, equal to the release tag's commit")],
+        },
+    }
+
+
+def _binary_identity(version: str, value: str) -> dict:
+    return {
+        "field": "version", "concludedValue": version, "confidence": 1.0,
+        "methods": [{"technique": "binary-analysis", "confidence": 1.0, "value": value}],
+    }
+
+
+def _sbom_native(inventory: Path, sbom: Path, digests: Path, runtime: Path | None = None) -> int:
     digest = _read_digest(digests)
     document = _read_json(sbom)
     product_id = _product_id(digest)
@@ -196,7 +226,14 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
     }
     native: dict[str, dict] = {}
     described: dict[str, str] = {}
-    for library in _read_json(inventory)["libraries"]:
+    listed = _read_json(inventory)
+    rust = []
+    if runtime is not None:
+        rust = [
+            *(_crate_component(file, crate, version) for file, crate, version in collect_crates(runtime)),
+            *(_rust_std_component(*item) for item in _rust_std(runtime, _rust_toolchains(listed))),
+        ]
+    for library in listed["libraries"]:
         purl = _native_purl(library)
         if purl in native:
             raise ValueError(f"{described[purl]} and {_describe(library)} give the same purl {purl}")
@@ -213,6 +250,11 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path) -> int:
             if not isinstance(names, list) or not names or not all(isinstance(name, str) and name.strip() for name in names):
                 raise ValueError(f"{_describe(library)}: vendored must be a list of names")
             native[purl]["properties"] = [{"name": "vendored", "value": name} for name in names]
+    for component in rust:
+        if component["purl"] in native:
+            raise ValueError(f"{described[component['purl']]} and {component['name']} {component['version']} give the same purl {component['purl']}")
+        native[component["purl"]] = component
+        described[component["purl"]] = f"{component['name']} {component['version']}"
     components = [item for item in document.get("components", []) if item.get("purl") not in native]
     document["components"] = [*components, *native.values()]
     _write_json_file(sbom, document)
@@ -848,6 +890,8 @@ RUSTC_PATH = re.compile(rb"/rustc/([0-9a-f]{40})/library/")
 
 def _mach_o_files(runtime: Path):
     """(path, relative path) of every regular file of the tree that starts with a Mach-O magic, sorted."""
+    if not runtime.is_dir():
+        raise ValueError(f"Expected a runtime directory: {runtime}")
     for path in sorted(runtime.rglob("*")):
         if not stat.S_ISREG(path.lstat().st_mode):
             continue
@@ -875,6 +919,37 @@ def collect_crates(runtime: Path) -> list[tuple[str, str, str]]:
         (relative, crate, version)
         for path, relative in _mach_o_files(runtime) for crate, version in _file_crates(path)
     )
+
+
+def collect_rust_commits(runtime: Path) -> list[tuple[str, str]]:
+    """The (file, rustc commit) of every Rust standard library path (/rustc/<commit>/library/) in a Mach-O of the
+    runtime tree, one line per file and commit, sorted."""
+    found = []
+    for path, relative in _mach_o_files(runtime):
+        with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            found.extend((relative, match[1].decode("ascii")) for match in RUSTC_PATH.finditer(data))
+    return sorted(set(found))
+
+
+def _rust_toolchains(document: dict) -> dict[str, str]:
+    """The rust_toolchains table of the inventory: rustc commit to the Rust version of the release tag."""
+    table = document.get("rust_toolchains", {})
+    if not isinstance(table, dict) or not all(
+        isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit) and isinstance(version, str) and version
+        for commit, version in table.items()
+    ):
+        raise ValueError("rust_toolchains must map 40-character rustc commits to versions")
+    return table
+
+
+def _rust_std(runtime: Path, table: dict[str, str]) -> list[tuple[str, str, str]]:
+    """The (file, commit, version) of every rustc commit in the tree. A commit that the table does not know fails."""
+    found = []
+    for relative, commit in collect_rust_commits(runtime):
+        if commit not in table:
+            raise ValueError(f"{relative}: the rustc commit {commit} is not in rust_toolchains")
+        found.append((relative, commit, table[commit]))
+    return found
 
 
 def _identity(library: dict) -> str:
@@ -1269,6 +1344,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     sbom_native.add_argument("--list", type=Path, required=True, dest="inventory")
     sbom_native.add_argument("--sbom", type=Path, required=True)
     sbom_native.add_argument("--digests", type=Path, required=True)
+    sbom_native.add_argument("--runtime", type=Path, default=None, help="the unpacked runtime tree: its Rust crates and toolchains join the SBOM")
     stamp = commands.add_parser("vex-stamp", help="write the OpenVEX statements for this image's digest")
     stamp.add_argument("--digests", type=Path, required=True)
     stamp.add_argument("--sbom", type=Path, required=True)
@@ -1294,7 +1370,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     if args.command in {"sbom-native", "vex-stamp", "vex-record"}:
         try:
             if args.command == "sbom-native":
-                return _sbom_native(args.inventory, args.sbom, args.digests)
+                return _sbom_native(args.inventory, args.sbom, args.digests, args.runtime)
             if args.command == "vex-record":
                 return _vex_record(args.shipped, args.vex, args.check)
             return _vex_stamp(args.digests, args.sbom, args.vex, args.out)

@@ -1519,3 +1519,153 @@ def test_sbom_native_refuses_a_vendored_list_that_is_not_a_list_of_names(tmp_pat
     result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path))
 
     assert result.returncode != 0 and "vendored must be a list of names" in result.stderr
+
+
+# -- Rust crates and the Rust standard library in the SBOM ---------------------------------------
+
+MACHO_MAGIC = b"\xcf\xfa\xed\xfe"
+REGISTRY = b"/work/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/"
+ALPHA = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
+BETA = "venv/lib/python3.12/site-packages/beta/_beta.abi3.so"
+ALPHA_Q = "venv%2Flib%2Fpython3.12%2Fsite-packages%2Falpha%2F_alpha.abi3.so"
+BETA_Q = "venv%2Flib%2Fpython3.12%2Fsite-packages%2Fbeta%2F_beta.abi3.so"
+RUSTC_92 = "ded5c06cf21d2b93bffd5d884aa6e96934ee4234"
+RUSTC_100 = "0ef1bc386059596dada8fb65b50425aab2ea637a"
+TOOLCHAINS = {RUSTC_92: "1.92.0", RUSTC_100: "1.100.0"}
+
+
+def _tree(tmp_path: Path, files: dict[str, bytes]) -> Path:
+    runtime = tmp_path / "runtime"
+    for relative, content in files.items():
+        (runtime / relative).parent.mkdir(parents=True, exist_ok=True)
+        (runtime / relative).write_bytes(MACHO_MAGIC + content)
+    return runtime
+
+
+def _rust_sbom(tmp_path: Path, files: dict[str, bytes], *, toolchains: dict | None = None,
+               runtime_option: bool = True) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    runtime = _tree(tmp_path, files)
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    inventory = {"libraries": []} if toolchains is None else {"libraries": [], "rust_toolchains": toolchains}
+    listing = _write_json(tmp_path / "native.json", inventory)
+    extra = ["--runtime", runtime] if runtime_option else []
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path), *extra)
+    return result, json.loads(sbom.read_text(encoding="utf-8"))["components"]
+
+
+def _crate_component(name: str, version: str, quoted_version: str, file: str, quoted_file: str) -> dict:
+    purl = f"pkg:cargo/{name}@{quoted_version}?file_name={quoted_file}"
+    return {
+        "type": "library", "name": name, "version": version, "purl": purl, "bom-ref": purl,
+        "evidence": {
+            "occurrences": [{"location": file}],
+            "identity": [{
+                "field": "version", "concludedValue": version, "confidence": 1.0,
+                "methods": [{"technique": "binary-analysis", "confidence": 1.0, "value": "cargo registry path in the bytes"}],
+            }],
+        },
+    }
+
+
+def test_sbom_native_adds_one_component_per_crate_and_file_with_the_registry_path_as_evidence(tmp_path: Path) -> None:
+    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    assert result.returncode == 0, result.stderr
+    assert components == [_crate_component("serde", "1.0.200", "1.0.200", ALPHA, ALPHA_Q)]
+
+
+def test_sbom_native_gives_a_crate_in_two_files_two_components(tmp_path: Path) -> None:
+    both = REGISTRY + b"serde-1.0.200/src/lib.rs"
+
+    result, components = _rust_sbom(tmp_path, {ALPHA: both, BETA: both})
+
+    assert result.returncode == 0, result.stderr
+    assert [item["purl"] for item in components] == [
+        f"pkg:cargo/serde@1.0.200?file_name={ALPHA_Q}", f"pkg:cargo/serde@1.0.200?file_name={BETA_Q}",
+    ]
+
+
+def test_sbom_native_writes_the_build_metadata_of_a_crate_version_into_the_purl_encoded(tmp_path: Path) -> None:
+    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"zstd-sys-2.0.16+zstd.1.5.7/zstd/lib.c"})
+
+    assert result.returncode == 0, result.stderr
+    assert components == [_crate_component("zstd-sys", "2.0.16+zstd.1.5.7", "2.0.16%2Bzstd.1.5.7", ALPHA, ALPHA_Q)]
+
+
+def test_sbom_native_without_a_runtime_adds_no_crate(tmp_path: Path) -> None:
+    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"}, runtime_option=False)
+
+    assert result.returncode == 0, result.stderr
+    assert components == []
+
+
+def test_sbom_native_with_crates_run_twice_keeps_one_component_per_purl(tmp_path: Path) -> None:
+    runtime = _tree(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", {"libraries": []})
+    args = ["sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path), "--runtime", runtime]
+
+    assert _run(*args).returncode == 0
+    assert _run(*args).returncode == 0
+
+    assert len(json.loads(sbom.read_text(encoding="utf-8"))["components"]) == 1
+
+
+def _std_component(version: str, commit: str, file_quoted: str, file: str) -> dict:
+    purl = (f"pkg:generic/rust-std@{version}?file_name={file_quoted}"
+            f"&vcs_url=git%2Bhttps%3A%2F%2Fgithub.com%2Frust-lang%2Frust%40{commit}")
+    return {
+        "type": "library", "name": "rust-std", "version": version, "purl": purl, "bom-ref": purl,
+        "evidence": {
+            "occurrences": [{"location": file}],
+            "identity": [{
+                "field": "version", "concludedValue": version, "confidence": 1.0,
+                "methods": [{
+                    "technique": "binary-analysis", "confidence": 1.0,
+                    "value": "rustc commit in the bytes, equal to the release tag's commit",
+                }],
+            }],
+        },
+    }
+
+
+def test_sbom_native_gives_a_known_rustc_commit_one_rust_std_component_per_file(tmp_path: Path) -> None:
+    text = b"/rustc/" + RUSTC_92.encode() + b"/library/core/src/fmt/mod.rs\0/rustc/" + RUSTC_92.encode() + b"/library/std/src/io.rs"
+
+    result, components = _rust_sbom(tmp_path, {ALPHA: text, BETA: text}, toolchains=TOOLCHAINS)
+
+    assert result.returncode == 0, result.stderr
+    assert components == [
+        _std_component("1.92.0", RUSTC_92, ALPHA_Q, ALPHA),
+        _std_component("1.92.0", RUSTC_92, BETA_Q, BETA),
+    ]
+
+
+def test_sbom_native_gives_two_toolchains_in_one_file_two_components(tmp_path: Path) -> None:
+    text = b"/rustc/" + RUSTC_100.encode() + b"/library/core/src/a.rs\0/rustc/" + RUSTC_92.encode() + b"/library/std/src/b.rs"
+
+    result, components = _rust_sbom(tmp_path, {ALPHA: text}, toolchains=TOOLCHAINS)
+
+    assert result.returncode == 0, result.stderr
+    assert [(item["name"], item["version"]) for item in components] == [("rust-std", "1.100.0"), ("rust-std", "1.92.0")]
+
+
+@pytest.mark.parametrize("table", [None, {RUSTC_100: "1.100.0"}])
+def test_sbom_native_fails_for_a_rustc_commit_that_the_table_does_not_know_and_names_it(tmp_path: Path, table: dict | None) -> None:
+    text = b"/rustc/" + RUSTC_92.encode() + b"/library/core/src/a.rs"
+
+    result, _ = _rust_sbom(tmp_path, {ALPHA: text}, toolchains=table)
+
+    assert result.returncode == 1
+    assert RUSTC_92 in result.stderr and ALPHA in result.stderr
+
+
+def test_sbom_native_fails_when_the_runtime_folder_does_not_exist(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", {"libraries": []})
+
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path),
+                  "--runtime", tmp_path / "missing")
+
+    assert result.returncode == 1
+    assert "missing" in result.stderr
