@@ -649,6 +649,59 @@ def _native_score(record: dict) -> float | None:
     return max((score for score in scores if score is not None), default=None)
 
 
+def _check_marker(opener, package: dict, version: str, marker_id: str) -> None:
+    """The marker proves that OSV answers for this kind of query: it must return the one known record."""
+    if marker_id not in _query_ids(opener, {"package": package, "version": version}):
+        raise ValueError(f"OSV marker {version} did not return {marker_id}")
+
+
+def _full_commit(osv: dict, field: str) -> str:
+    commit = osv.get(field)
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"{field} must be 40 lowercase hexadecimal characters")
+    return commit
+
+
+def _library_ids(osv: dict, opener) -> tuple[str, dict[str, set[str]]]:
+    """The ecosystem of the entry's query and the OSV ids that each query returned. Three forms:
+    GIT by tag (the tag, and its commit), GIT by commit alone, and crates.io by package and version."""
+    if osv.get("ecosystem") == "crates.io":
+        if osv.get("unconfirmed"):
+            raise ValueError(osv["unconfirmed"])
+        package = {"name": osv["name"], "ecosystem": "crates.io"}
+        marker_version, marker_id = osv["marker_version"], osv["marker_id"]
+        ids = _query_ids(opener, {"package": package, "version": osv["version"]})
+        _check_marker(opener, package, marker_version, marker_id)
+        return "crates.io", {"version": ids}
+    if "commit" in osv:
+        if "tag" in osv or "tag_commit" in osv:
+            raise ValueError("osv names a commit and a tag; use one")
+        commit = _full_commit(osv, "commit")
+        if osv.get("unconfirmed"):
+            raise ValueError(osv["unconfirmed"])
+        package = {"name": osv["repo"], "ecosystem": "GIT"}
+        _check_marker(opener, package, osv["marker_tag"], osv["marker_id"])
+        return "GIT", {"commit": _query_ids(opener, {"commit": commit})}
+    tag_commit = _full_commit(osv, "tag_commit")
+    if osv.get("unconfirmed"):
+        raise ValueError(osv["unconfirmed"])
+    package = {"name": osv["repo"], "ecosystem": "GIT"}
+    tag_ids = _query_ids(opener, {"package": package, "version": osv["tag"]})
+    _check_marker(opener, package, osv["marker_tag"], osv["marker_id"])
+    return "GIT", {"tag": tag_ids, "commit": _query_ids(opener, {"commit": tag_commit})}
+
+
+def _osv_records(opener, ids_by_query: dict[str, set[str]]) -> list[dict]:
+    """The OSV record of every id, once, each with the queries that returned it."""
+    records = []
+    for vid in sorted(set().union(*ids_by_query.values())):
+        record = _osv_request(opener, f"vulns/{quote(vid, safe='')}")
+        if record.get("id") != vid:
+            raise ValueError(f"OSV returned the wrong record for {vid}")
+        records.append({**record, "found_by": [query for query, ids in ids_by_query.items() if vid in ids]})
+    return records
+
+
 def _native_scan(inventory: Path, output: Path, opener) -> int:
     output.unlink(missing_ok=True)
     results, assumptions, unscanned = [], [], []
@@ -664,36 +717,13 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
             print(f"{name} {version} ({library['shipped_by']}): not scanned, {osv['none']}")
             continue
         try:
-            tag_commit = osv.get("tag_commit")
-            if not isinstance(tag_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_commit):
-                raise ValueError("tag_commit must be 40 lowercase hexadecimal characters")
-            if osv.get("unconfirmed"):
-                raise ValueError(osv["unconfirmed"])
-            repo = osv["repo"]
-            package = {"name": repo, "ecosystem": "GIT"}
-            tag_ids = _query_ids(opener, {"package": package, "version": osv["tag"]})
-            marker_ids = _query_ids(opener, {"package": package, "version": osv["marker_tag"]})
-            if osv["marker_id"] not in marker_ids:
-                raise ValueError(f"OSV marker {osv['marker_tag']} did not return {osv['marker_id']}")
-            commit_ids = _query_ids(opener, {"commit": tag_commit})
-            ids_by_query = {"tag": tag_ids, "commit": commit_ids}
-            vulnerabilities = []
-            for vid in sorted(tag_ids | commit_ids):
-                record = _osv_request(opener, f"vulns/{quote(vid, safe='')}")
-                if record.get("id") != vid:
-                    raise ValueError(f"OSV returned the wrong record for {vid}")
-                found_by = [query for query, ids in ids_by_query.items() if vid in ids]
-                vulnerabilities.append({**record, "found_by": found_by})
+            ecosystem, ids_by_query = _library_ids(osv, opener)
+            vulnerabilities = _osv_records(opener, ids_by_query)
             if vulnerabilities:
-                purl = _native_purl(library)
-                results.append({
-                    "package": {"name": name, "version": version, "ecosystem": "GIT", "purl": purl},
-                    "vulnerabilities": vulnerabilities,
-                    "groups": [
-                        {"ids": [record["id"]], "max_severity": _native_score(record)}
-                        for record in vulnerabilities
-                    ],
-                })
+                results.append(_native_result(
+                    {"name": name, "version": version, "ecosystem": ecosystem, "purl": _native_purl(library)},
+                    vulnerabilities,
+                ))
         except (OSError, ValueError, TypeError, KeyError) as exc:
             print(f"{name} {version} ({library['shipped_by']}): {exc}", file=sys.stderr)
             return 1
@@ -704,6 +734,14 @@ def _native_scan(inventory: Path, output: Path, opener) -> int:
     }
     output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return 0
+
+
+def _native_result(package: dict, vulnerabilities: list[dict]) -> dict:
+    return {
+        "package": package,
+        "vulnerabilities": vulnerabilities,
+        "groups": [{"ids": [record["id"]], "max_severity": _native_score(record)} for record in vulnerabilities],
+    }
 
 
 MACH_O_MAGIC = {

@@ -2085,3 +2085,172 @@ def test_a_file_that_is_not_a_mach_o_gives_no_crate(tmp_path: Path) -> None:
     text.write_bytes(INDEX + b"serde-1.0.200/src/lib.rs")
 
     assert supply_chain.collect_crates(runtime) == [(RUST_A, "serde", "1.0.200")]
+
+
+# -- osv forms: a GIT commit without a tag, and a crates.io package for a native library ---------
+
+ONIG_REPO = "https://github.com/kkos/oniguruma"
+ONIG_COMMIT = "94877ac5901c30cc7022f4f464da393b04cd3375"
+ONIG_FILE = "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
+ONIG_PURL = (
+    f"pkg:generic/Oniguruma@{ONIG_COMMIT}?file_name=venv%2Flib%2Fpython3.12%2Fsite-packages%2Ftokenizers%2Ftokenizers.abi3.so"
+    "&vcs_url=https%3A%2F%2Fgithub.com%2Fkkos%2Foniguruma"
+)
+BY_COMMIT = {
+    "name": "Oniguruma", "version": ONIG_COMMIT, "version_source": "fixture note", "shipped_by": "tokenizers",
+    "static_in": [ONIG_FILE],
+    "osv": {"ecosystem": "GIT", "repo": ONIG_REPO, "commit": ONIG_COMMIT, "marker_tag": "v6.9.2", "marker_id": "CVE-2019-13224"},
+}
+ONIG_MARKER = ("query", {"package": {"name": ONIG_REPO, "ecosystem": "GIT"}, "version": "v6.9.2"}, {"vulns": [{"id": "CVE-2019-13224"}]})
+ONIG_COMMIT_QUERY = ("query", {"commit": ONIG_COMMIT})
+
+
+def _scan(tmp_path: Path, opener, *entries: dict, extra: list[str] | None = None) -> tuple[int, dict | None]:
+    inventory = _inventory(tmp_path / "list.json", *entries)
+    output = tmp_path / "results.json"
+    code = supply_chain.main(["native-scan", str(inventory), str(output), *(extra or [])], opener=opener)
+    return code, json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
+
+
+def test_a_git_entry_with_a_commit_and_no_tag_is_queried_by_the_commit_only(tmp_path: Path) -> None:
+    opener = FixtureOSV([
+        ONIG_MARKER,
+        (*ONIG_COMMIT_QUERY, {"vulns": [{"id": "OSV-EXAMPLE-9"}]}),
+        ("vulns/OSV-EXAMPLE-9", None, {"id": "OSV-EXAMPLE-9"}),
+    ])
+
+    code, report = _scan(tmp_path, opener, BY_COMMIT)
+
+    assert code == 0
+    opener.assert_complete()
+    package, = report["results"][0]["packages"]
+    assert package["package"] == {"name": "Oniguruma", "version": ONIG_COMMIT, "ecosystem": "GIT", "purl": ONIG_PURL}
+    assert [(item["id"], item["found_by"]) for item in package["vulnerabilities"]] == [("OSV-EXAMPLE-9", ["commit"])]
+
+
+def test_a_commit_that_has_no_record_gives_no_finding(tmp_path: Path) -> None:
+    opener = FixtureOSV([ONIG_MARKER, (*ONIG_COMMIT_QUERY, {})])
+
+    code, report = _scan(tmp_path, opener, BY_COMMIT)
+
+    assert code == 0
+    opener.assert_complete()
+    assert report["results"] == []
+
+
+@pytest.mark.parametrize("marker_response", [{}, {"vulns": [{"id": "CVE-2019-0000"}]}], ids=["no-record", "other-record"])
+def test_a_commit_entry_fails_when_the_marker_is_not_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], marker_response: dict,
+) -> None:
+    opener = FixtureOSV([(*ONIG_MARKER[:2], marker_response)])
+
+    code, report = _scan(tmp_path, opener, BY_COMMIT)
+
+    assert (code, report) == (1, None)
+    assert "OSV marker v6.9.2 did not return CVE-2019-13224" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing", ["marker_tag", "marker_id"])
+def test_a_commit_entry_without_its_marker_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str) -> None:
+    osv = {key: value for key, value in BY_COMMIT["osv"].items() if key != missing}
+
+    code, report = _scan(tmp_path, FixtureOSV([]), {**BY_COMMIT, "osv": osv})
+
+    assert (code, report) == (1, None)
+    assert f"Oniguruma {ONIG_COMMIT} (tokenizers): " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "osv_change",
+    [{"commit": "0123456789abcdef"}, {"commit": ONIG_COMMIT.upper()}, {"tag": "v6.9.10"}, {"unconfirmed": "not checked"}],
+    ids=["short", "uppercase", "tag-and-commit", "unconfirmed"],
+)
+def test_a_commit_entry_with_a_bad_commit_or_a_tag_or_unconfirmed_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], osv_change: dict,
+) -> None:
+    code, report = _scan(tmp_path, FixtureOSV([]), {**BY_COMMIT, "osv": {**BY_COMMIT["osv"], **osv_change}})
+
+    assert (code, report) == (1, None)
+    assert capsys.readouterr().err.startswith(f"Oniguruma {ONIG_COMMIT} (tokenizers): ")
+
+
+@pytest.mark.parametrize("error", [URLError("unavailable"), TimeoutError("timed out")], ids=["url-error", "timeout"])
+def test_a_commit_entry_fails_when_osv_is_unavailable(tmp_path: Path, capsys: pytest.CaptureFixture[str], error: OSError) -> None:
+    def opener(request: Request, *, timeout: float) -> io.BytesIO:
+        raise error
+
+    code, report = _scan(tmp_path, opener, BY_COMMIT)
+
+    assert (code, report) == (1, None)
+    assert f"Oniguruma {ONIG_COMMIT} (tokenizers): {error}" in capsys.readouterr().err
+
+
+AWSLC_FILE = "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so"
+AWSLC_PURL = "pkg:generic/AWS-LC@5.7.0?file_name=venv%2Flib%2Fpython3.12%2Fsite-packages%2Fhf_xet%2Fhf_xet.abi3.so"
+BY_CRATE = {
+    "name": "AWS-LC", "version": "5.7.0", "version_source": "fixture note", "shipped_by": "hf-xet",
+    "static_in": [AWSLC_FILE],
+    "osv": {"ecosystem": "crates.io", "name": "aws-lc-sys", "version": "0.45.0", "marker_version": "0.20.0", "marker_id": "RUSTSEC-2026-0045"},
+}
+CRATE_PACKAGE = {"name": "aws-lc-sys", "ecosystem": "crates.io"}
+CRATE_MARKER = ("query", {"package": CRATE_PACKAGE, "version": "0.20.0"}, {"vulns": [{"id": "RUSTSEC-2026-0045"}]})
+CRATE_QUERY = ("query", {"package": CRATE_PACKAGE, "version": "0.45.0"})
+
+
+def test_a_crates_io_entry_queries_the_package_version_and_reports_under_the_native_purl(tmp_path: Path) -> None:
+    opener = FixtureOSV([
+        (*CRATE_QUERY, {"vulns": [{"id": "RUSTSEC-2026-0100"}]}),
+        CRATE_MARKER,
+        ("vulns/RUSTSEC-2026-0100", None, {"id": "RUSTSEC-2026-0100"}),
+    ])
+
+    code, report = _scan(tmp_path, opener, BY_CRATE)
+
+    assert code == 0
+    opener.assert_complete()
+    package, = report["results"][0]["packages"]
+    assert package["package"] == {"name": "AWS-LC", "version": "5.7.0", "ecosystem": "crates.io", "purl": AWSLC_PURL}
+    assert [(item["id"], item["found_by"]) for item in package["vulnerabilities"]] == [("RUSTSEC-2026-0100", ["version"])]
+
+
+def test_a_crates_io_entry_with_no_record_for_its_version_gives_no_finding(tmp_path: Path) -> None:
+    opener = FixtureOSV([(*CRATE_QUERY, {}), CRATE_MARKER])
+
+    code, report = _scan(tmp_path, opener, BY_CRATE)
+
+    assert code == 0
+    opener.assert_complete()
+    assert report["results"] == []
+
+
+@pytest.mark.parametrize("marker_response", [{}, {"vulns": [{"id": "RUSTSEC-2026-0001"}]}], ids=["no-record", "other-record"])
+def test_a_crates_io_entry_fails_when_the_marker_is_not_returned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], marker_response: dict,
+) -> None:
+    opener = FixtureOSV([(*CRATE_QUERY, {}), (*CRATE_MARKER[:2], marker_response)])
+
+    code, report = _scan(tmp_path, opener, BY_CRATE)
+
+    assert (code, report) == (1, None)
+    assert "OSV marker 0.20.0 did not return RUSTSEC-2026-0045" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing", ["name", "version", "marker_version", "marker_id"])
+def test_a_crates_io_entry_without_a_field_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str) -> None:
+    osv = {key: value for key, value in BY_CRATE["osv"].items() if key != missing}
+
+    code, report = _scan(tmp_path, FixtureOSV([]), {**BY_CRATE, "osv": osv})
+
+    assert (code, report) == (1, None)
+    assert "AWS-LC 5.7.0 (hf-xet): " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("error", [URLError("unavailable"), TimeoutError("timed out")], ids=["url-error", "timeout"])
+def test_a_crates_io_entry_fails_when_osv_is_unavailable(tmp_path: Path, capsys: pytest.CaptureFixture[str], error: OSError) -> None:
+    def opener(request: Request, *, timeout: float) -> io.BytesIO:
+        raise error
+
+    code, report = _scan(tmp_path, opener, BY_CRATE)
+
+    assert (code, report) == (1, None)
+    assert f"AWS-LC 5.7.0 (hf-xet): {error}" in capsys.readouterr().err
