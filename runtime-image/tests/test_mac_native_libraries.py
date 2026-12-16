@@ -2555,7 +2555,7 @@ NEW_SYMBOL_LABELS = [
     ("AWS-LC", "_aws_lc_0_45_0__2", "_aws_lc_x_45_0__2"),
     ("AWS-LC", "_aws_lc_12_5_103_9", "__aws_lc_12_5_103_9"),
     ("Oniguruma", "_onig_new", "_onigx_new"),
-    ("Oniguruma", "_onig_search", "_ponig_search"),
+    ("Oniguruma", "_onig_search", "__onig_search"),
     ("esaxx", "_esaxx_int32", "_esax_int32"),
     ("esaxx", "__RNvCs2KFVLv7V29Y_8esaxx_rs6suffix", "__RNvCs2KFVLv7V29Y_8esax_rs6suffix"),
 ]
