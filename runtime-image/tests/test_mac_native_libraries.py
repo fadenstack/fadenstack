@@ -1504,3 +1504,66 @@ def test_a_library_compiled_into_a_file_is_found_by_its_own_text_and_not_by_a_na
     assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
     other = _inventory(tmp_path / "other.json", LIBRARY, {**_static_entry(name.upper() + "-x"), "static_in": [SYMBOL_FILE]})
     assert supply_chain.main(["native-cover", str(other), str(runtime)]) == 1
+
+
+# (label, a symbol that a copy defines, a symbol that no copy of the library has)
+SYMBOL_LABELS = [
+    ("zstd", "_ZSTD_versionNumber", "_ZSTDx"),
+    ("lz4", "_LZ4_versionNumber", "_LZ4X_x"),
+    ("lz4", "_LZ4F_createCompressionContext", "_LZ5F_x"),
+    ("snappy", "__ZN6snappy10RawCompressEPKcmPcPm", "__ZN6snapp10x"),
+    ("bzip2", "_BZ2_bzlibVersion", "_BZ3_x"),
+    ("libxml2", "_xmlParserVersion", "_xmlparser"),
+    ("uriparser", "_uriParseUriA", "_uriparse"),
+    ("Apache ORC", "__ZN3orc12createReaderE", "__ZN3orx12createReaderE"),
+    ("simdjson", "__ZN8simdjson8internal8dom_parse", "__ZN7simdjso8internal"),
+    ("RapidJSON", "__ZN5arrow9rapidjson6WriterE", "__ZN5arrow4json6WriterE"),
+    ("nlohmann-json", "__ZN8nlohmann16json_abi_v3_12_010basic_jsonE", "__ZN8nlohmann6detail4lexerE"),
+    ("nlohmann-json", "__ZNK8nlohmann16json_abi_v3_11_36detail9exceptionE", "_nlohmann_json"),
+    ("crc32c", "__ZN6crc32c6ExtendEjPKhm", "__ZN6crc32d6ExtendE"),
+    ("crc32c", "_crc32c_extend", "_crc32c"),
+    ("mimalloc", "_mi_malloc", "_mi_malloc_aligned"),
+    ("azure-core-cpp", "__ZN5Azure4Core4Http7RequestE", "__ZN5Azure4Corx4Http"),
+    ("azure-core-cpp", "__ZNK5Azure4Core7Context3GetE", "__ZN5arrow2fs15AzureFileSystem"),
+    ("azure-identity-cpp", "__ZN5Azure8Identity26ClientSecretCredentialE", "__ZN5Azure8Identit"),
+    ("azure-storage-common-cpp", "__ZN5Azure7Storage9_internal9XmlReaderE", "__ZN5Azure7Storag9_internal"),
+    ("azure-storage-blobs-cpp", "__ZN5Azure7Storage5Blobs10BlobClientE", "__ZN5Azur7Storage5Blobs10BlobClientE"),
+    ("azure-storage-files-datalake-cpp", "__ZN5Azure7Storage5Files9DataLake10DataLakeX", "__ZN5Azur7Storage5Files9DataLake"),
+    ("aws-sdk-cpp", "__ZN3Aws2S36Model13GetObjectRequestE", "__ZN3Awx2S36Model"),
+    ("aws-sdk-cpp", "__ZNK3Aws6Client10AWSClientE", "__ZN3Awx6Client"),
+    ("aws-crt-cpp", "__ZN3Aws3Crt4Http14HttpConnectionE", "__ZN3Awx3Crt4Http"),
+    ("aws-c-common", "_aws_byte_buf_init", "_aws_xbyte_buf_init"),
+    ("aws-c-common", "_aws_hash_table_put", "_aws_hash_update"),
+    ("aws-c-io", "_aws_tls_ctx_new", "_aws_tlsx"),
+    ("aws-c-io", "_aws_event_loop_group_new", "_aws_event_x"),
+    ("aws-c-http", "_aws_http_connection_close", "_aws_httpx_close"),
+    ("aws-c-auth", "_aws_credentials_new", "_aws_credential_new"),
+    ("aws-c-cal", "_aws_sha256_new", "_aws_sha257_new"),
+    ("aws-c-compression", "_aws_huffman_encode", "_aws_huffmanx"),
+    ("aws-c-event-stream", "_aws_event_stream_message_init", "_aws_event_streamx_init"),
+    ("aws-c-mqtt", "_aws_mqtt_library_init", "_aws_mqtx_library_init"),
+    ("aws-c-s3", "_aws_s3_library_init", "_aws_s4_library_init"),
+    ("aws-c-sdkutils", "_aws_endpoints_ruleset_new", "_aws_endpoint_ruleset_new"),
+    ("aws-checksums", "_aws_checksums_crc32", "_aws_checksum_crc32"),
+    ("s2n-tls", "_s2n_init", "_s2nx"),
+    ("Apache Thrift", "__ZN6apache6thrift9TExceptionE", "__ZN6apache5other9TException"),
+    ("c-ares", "_ares_init_options", "__ares_init_options"),
+    ("utf8proc", "_utf8proc_NFC", "_utf8proc"),
+]
+
+
+@pytest.mark.parametrize(("label", "defined", "other"), SYMBOL_LABELS)
+def test_each_symbol_label_finds_a_defined_symbol_and_not_an_imported_or_other_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], label: str, defined: str, other: str,
+) -> None:
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_SECT_EXT)))
+    assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered(label)])
+
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_UNDF_EXT), (other, N_SECT_EXT)))
+    assert _swept(tmp_path, runtime, capsys) == (0, [])
+
+    runtime = _symbol_runtime(tmp_path, _symbol_macho((defined, N_SECT_EXT)))
+    cleared = _inventory(tmp_path / "cleared.json", LIBRARY, {**_static_entry(label), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(cleared), str(runtime)]) == 0
+    other_name = _inventory(tmp_path / "other.json", LIBRARY, {**_static_entry(label.upper() + "-x"), "static_in": [SYMBOL_FILE]})
+    assert supply_chain.main(["native-cover", str(other_name), str(runtime)]) == 1

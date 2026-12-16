@@ -710,7 +710,43 @@ STATIC_VERSION_PATTERNS = {
 # Names of symbols that a file defines (not imports). Matched per name, from its start (a name is one line).
 STATIC_SYMBOL_PATTERNS = {
     "zstd": rb"^_ZSTD_",
+    "lz4": rb"^_LZ4F?_",
+    "snappy": rb"^__ZN6snappy",
     "bzip2": rb"^_BZ2_",
+    "libxml2": rb"^_xml[A-Z]",
+    "uriparser": rb"^_uri[A-Z]",
+    "Apache ORC": rb"^__ZN3orc",
+    "simdjson": rb"^__ZN8simdjson",
+    "RapidJSON": rb"^__ZN5arrow9rapidjson",
+    "nlohmann-json": rb"NK?8nlohmann16json_abi_v",
+    "crc32c": rb"^__ZN6crc32c|^_crc32c_",
+    "mimalloc": rb"^_mi_malloc$",
+    # Azure SDK for C++: one namespace per package.
+    "azure-core-cpp": rb"^__ZNK?5Azure4Core",
+    "azure-identity-cpp": rb"^__ZNK?5Azure8Identity",
+    "azure-storage-common-cpp": rb"^__ZNK?5Azure7Storage(?!5Blobs|5Files)",
+    "azure-storage-blobs-cpp": rb"^__ZNK?5Azure7Storage5Blobs",
+    "azure-storage-files-datalake-cpp": rb"^__ZNK?5Azure7Storage5Files9DataLake",
+    "aws-sdk-cpp": rb"^__ZNK?3Aws(?!3Crt)",
+    "aws-crt-cpp": rb"^__ZNK?3Aws3Crt",
+    # The AWS common runtime libraries: the C prefixes of each library's own functions.
+    "aws-c-common": rb"^_aws_(?:array_list_|byte_buf_|byte_cursor_|hash_table_|linked_list_|mem_|priority_queue_|string_"
+                    rb"|thread_|task_|logger_|cbor_|json_|uri_|date_time_|common_|raise_error)",
+    "aws-c-io": rb"^_aws_(?:io_|tls_|event_loop_|channel_|socket_|host_resolver_|client_bootstrap_|pipe_|pkcs11_"
+                rb"|retry_strategy_|input_stream_|future_)",
+    "aws-c-http": rb"^_aws_(?:http_|http2_|h1_|h2_|h2err_|hpack_|websocket_)",
+    "aws-c-auth": rb"^_aws_(?:auth_|credentials_|signing_|signable_|imds_|sts_|login_)",
+    "aws-c-cal": rb"^_aws_(?:cal_|aes_|ecc_|der_|hmac_|md5_|rsa_|sha1_|sha256_|sha512_|symmetric_cipher_)",
+    "aws-c-compression": rb"^_aws_(?:compression_|huffman_)",
+    "aws-c-event-stream": rb"^_aws_event_stream_",
+    "aws-c-mqtt": rb"^_aws_mqtt5?_",
+    "aws-c-s3": rb"^_aws_s3_",
+    "aws-c-sdkutils": rb"^_aws_(?:sdkutils_|endpoints_|partitions?_|profile_|resource_name_)",
+    "aws-checksums": rb"^_aws_checksums_",
+    "s2n-tls": rb"^_s2n_",
+    "Apache Thrift": rb"^__ZN6apache6thrift",
+    "c-ares": rb"^_ares_",
+    "utf8proc": rb"^_utf8proc_",
 }
 # Which inventory names clear which label. Exact names, case-sensitive; an entry named otherwise clears nothing.
 STATIC_LABEL_NAMES = {
@@ -737,9 +773,42 @@ STATIC_LABEL_NAMES = {
     "curl": {"curl"},
     "google-cloud-cpp": {"google-cloud-cpp"},
     "opentelemetry-cpp": {"opentelemetry-cpp"},
+    "libxml2": {"libxml2"},
+    "uriparser": {"uriparser"},
+    "Apache ORC": {"Apache ORC"},
+    "simdjson": {"simdjson"},
+    "RapidJSON": {"RapidJSON"},
+    "nlohmann-json": {"nlohmann-json"},
+    "crc32c": {"crc32c"},
+    "mimalloc": {"mimalloc"},
+    "azure-core-cpp": {"azure-core-cpp"},
+    "azure-identity-cpp": {"azure-identity-cpp"},
+    "azure-storage-common-cpp": {"azure-storage-common-cpp"},
+    "azure-storage-blobs-cpp": {"azure-storage-blobs-cpp"},
+    "azure-storage-files-datalake-cpp": {"azure-storage-files-datalake-cpp"},
+    "aws-sdk-cpp": {"aws-sdk-cpp"},
+    "aws-crt-cpp": {"aws-crt-cpp"},
+    "aws-c-common": {"aws-c-common"},
+    "aws-c-io": {"aws-c-io"},
+    "aws-c-http": {"aws-c-http"},
+    "aws-c-auth": {"aws-c-auth"},
+    "aws-c-cal": {"aws-c-cal"},
+    "aws-c-compression": {"aws-c-compression"},
+    "aws-c-event-stream": {"aws-c-event-stream"},
+    "aws-c-mqtt": {"aws-c-mqtt"},
+    "aws-c-s3": {"aws-c-s3"},
+    "aws-c-sdkutils": {"aws-c-sdkutils"},
+    "aws-checksums": {"aws-checksums"},
+    "s2n-tls": {"s2n-tls"},
+    "Apache Thrift": {"Apache Thrift"},
 }
 _STATIC_VERSION_REGEXES = {label: re.compile(pattern) for label, pattern in STATIC_VERSION_PATTERNS.items()}
-_STATIC_SYMBOL_REGEXES = {label: re.compile(pattern, re.MULTILINE) for label, pattern in STATIC_SYMBOL_PATTERNS.items()}
+# The names are searched as one text, one name per line. A pattern uses ^ and $ only as the start and the end of a
+# name; they become the line breaks, which the regex engine finds much faster than a multi-line anchor.
+_STATIC_SYMBOL_REGEXES = {
+    label: re.compile(pattern.replace(b"^", b"\n").replace(b"$", b"(?=\n)"))
+    for label, pattern in STATIC_SYMBOL_PATTERNS.items()
+}
 
 
 def _identity(library: dict) -> str:
@@ -871,7 +940,7 @@ def _static_labels(path: Path) -> tuple[list[str], str | None]:
     with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
         labels = {label for label, pattern in _STATIC_VERSION_REGEXES.items() if pattern.search(data)}
         try:
-            blob = b"\n".join(macho_defined_symbols(data))
+            blob = b"\n" + b"\n".join(macho_defined_symbols(data)) + b"\n"
         except (ValueError, struct.error) as exc:
             return sorted(labels), str(exc)
         labels.update(label for label, pattern in _STATIC_SYMBOL_REGEXES.items() if pattern.search(blob))
