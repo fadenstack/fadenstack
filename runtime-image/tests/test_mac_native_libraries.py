@@ -2740,3 +2740,18 @@ def test_the_esaxx_entry_is_not_determined_and_names_the_crate_that_is_scanned_i
                 "the crate esaxx-rs 0.1.10 is scanned on crates.io",
     }
     assert "esaxx-rs 0.1.10" in entry["version_source"]
+
+
+def test_the_release_workflow_passes_the_runtime_tree_to_native_scan_and_sbom_native() -> None:
+    import yaml
+
+    path = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["build"]["steps"]
+    scan, = [step["run"] for step in steps if step.get("name") == "Scan and gate the release"]
+    lines = " ".join(scan.replace("\\\n", " ").split("\n")).split("python3 ")
+    native_scan, = [line for line in lines if line.startswith('"$mac" native-scan')]
+    sbom_native, = [line for line in lines if line.startswith('"$mac" sbom-native')]
+
+    assert '--runtime "$build/stage/runtime"' in native_scan
+    assert '--runtime "$build/stage/runtime"' in sbom_native
+    assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan

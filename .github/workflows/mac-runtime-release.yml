@@ -249,10 +249,10 @@ jobs:
           fi
           python3 "$tool" finish "$@" --index "$index" --output "$build/osv.json" --label "Mac runtime"
           native_status=0
-          python3 "$mac" native-scan "$inventory" "$build/native-osv.json" || native_status=$?
+          python3 "$mac" native-scan "$inventory" "$build/native-osv.json" --runtime "$build/stage/runtime" || native_status=$?
           python3 "$mac" native-cover "$inventory" "$build/stage/runtime"
           # The image digest goes into the SBOM and into every statement; see runtime-image/mac/README.md.
-          python3 "$mac" sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json"
+          python3 "$mac" sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json" --runtime "$build/stage/runtime"
           stamp_sha="$(python3 "$mac" vex-stamp --digests "$build/digests.json" --sbom "$sbom" \
             --vex .vex/openvex.json --out "$build/openvex.stamped.json")"
           test "$native_status" -eq 0
