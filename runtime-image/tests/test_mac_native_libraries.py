@@ -1835,3 +1835,21 @@ def test_the_libxml2_entry_pins_the_version_number_that_arrow_prints_for_its_ent
     assert [(c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"][:1]] == [
         (r"\x00(21504)\x00Maximum entity nesting depth exceeded", "21504")
     ]
+
+
+@pytest.mark.parametrize("pack", [_fat, _fat64])
+@pytest.mark.parametrize("field", ["string_table", "nlist_array"])
+def test_a_symbol_table_that_ends_inside_the_next_slice_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pack, field: str,
+) -> None:
+    good = bytearray(_symbol_macho(("_ZSTD_versionNumber", N_SECT_EXT)))
+    # LC_SYMTAB sits at 32; its fields are symoff 40, nsyms 44, stroff 48, strsize 52.
+    if field == "string_table":
+        struct.pack_into("<I", good, 52, struct.unpack_from("<I", good, 52)[0] + 40)
+    else:
+        struct.pack_into("<I", good, 44, 3)
+    runtime = _symbol_runtime(tmp_path, pack(bytes(good), _symbol_macho(("_main", N_SECT_EXT))))
+
+    assert _swept(tmp_path, runtime, capsys) == (
+        1, [f"Cannot read the symbols of {SYMBOL_FILE}: symbol table runs past the end of the file"],
+    )
