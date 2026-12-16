@@ -257,7 +257,7 @@ IMAGE = "ghcr.io/example/mac-runtime-arm64:tag-1"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 SOURCE = {
     "commit": COMMIT, "clean": True, "build_script_sha256": "1" * 64,
-    "pin_files": {"deps.json": "2" * 64, "requirements-lock.txt": "3" * 64, "native-libraries.json": "4" * 64},
+    "pin_files": {"deps.json": "2" * 64, "requirements-lock.txt": "3" * 64, "native-libraries.json": hashlib.sha256((MAC / "native-libraries.json").read_bytes()).hexdigest()},
 }
 
 
@@ -924,9 +924,17 @@ def test_the_readme_says_the_draft_is_only_a_staging_place() -> None:
     assert "is not published" in section and "deletes it after the push" in section
 
 
+def _pin_inventory(built, path: Path) -> None:
+    """The source record of the build names *path* as its native-libraries.json."""
+    source = json.loads((built["out"] / "release-source.json").read_text())
+    source["pin_files"]["native-libraries.json"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (built["out"] / "release-source.json").write_text(json.dumps(source))
+
+
 def _unscanned(inventory: dict, tmp_path: Path, built) -> list[dict]:
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(inventory), encoding="utf-8")
+    _pin_inventory(built, path)
     assert records.main(["record", str(built["out"]), "--inventory", str(path)]) == 0
     return json.loads((built["out"] / "release-record.json").read_text())["unscanned_native"]
 
@@ -961,8 +969,26 @@ def test_the_record_of_the_reviewed_inventory_names_boringssl_and_zstd_as_unscan
 def test_the_record_refuses_an_unscanned_entry_without_a_location(built, tmp_path: Path) -> None:
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps({"libraries": [{"name": "a", "version": "1", "osv": {"none": "x"}}]}), encoding="utf-8")
+    _pin_inventory(built, path)
 
     (built["out"] / "release-record.json").unlink()
 
     assert records.main(["record", str(built["out"]), "--inventory", str(path)]) != 0
     assert not (built["out"] / "release-record.json").exists()
+
+
+def test_the_record_refuses_an_inventory_that_is_not_the_one_the_source_record_hashed(built, tmp_path: Path, capsys) -> None:
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"libraries": []}), encoding="utf-8")
+    (built["out"] / "release-record.json").unlink()
+
+    assert records.main(["record", str(built["out"]), "--inventory", str(other)]) != 0
+
+    assert "native-libraries.json" in capsys.readouterr().err
+    assert sorted(path.name for path in built["out"].glob("release-record*")) == []
+
+
+def test_the_record_with_the_default_inventory_names_the_hashed_file(built) -> None:
+    assert built["record"]["pin_files"]["native-libraries.json"] == hashlib.sha256(
+        (MAC / "native-libraries.json").read_bytes()).hexdigest()
+    assert records.main(["record", str(built["out"])]) == 0

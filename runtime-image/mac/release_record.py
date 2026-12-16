@@ -194,6 +194,8 @@ def build_record(out: Path, inventory: Path = DEFAULT_INVENTORY) -> dict:
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
     digests = json.loads((out / "digests.json").read_text(encoding="utf-8"))
+    if sha256_file(inventory) != source["pin_files"].get("native-libraries.json"):
+        raise SystemExit("the native inventory is not the file that the source record hashed (pin_files); no record")
     if not (out / "native-swaps.json").is_file():
         raise SystemExit("no native-swaps.json (the record of what the build removed); no record")
     engine_file = out / "engine-check.json"
