@@ -1165,6 +1165,27 @@ def test_a_broken_check_is_refused_even_when_no_version_needs_one(built, tmp_pat
     assert "sources must be a non-empty list of URLs" in capsys.readouterr().err
 
 
+def test_the_hand_check_date_may_be_today_and_not_tomorrow(built, tmp_path: Path, capsys) -> None:
+    import datetime
+
+    today = datetime.date.today()
+    tomorrow = today + datetime.timedelta(days=1)
+
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "date": today.isoformat()},)) == 0
+    capsys.readouterr()
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "date": tomorrow.isoformat()},)) == 1
+    assert f"manual check: date {tomorrow.isoformat()} is in the future" in capsys.readouterr().err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_the_hand_check_date_of_yesterday_is_accepted(built, tmp_path: Path) -> None:
+    import datetime
+
+    yesterday = datetime.date.today() - datetime.timedelta(days=1)
+
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=({**CHECK, "date": yesterday.isoformat()},)) == 0
+
+
 # one line for each (module file, toolchain)
 
 def _std_triples(lines: list[dict]) -> list[tuple[str, str, str]]:
