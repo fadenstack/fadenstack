@@ -1307,14 +1307,27 @@ def test_check_manual_names_a_table_version_that_no_check_names(tmp_path: Path, 
     assert _check_manual(tmp_path, STD_INVENTORY) == 1
 
 
-def test_check_manual_with_the_reviewed_table_needs_every_one_of_its_versions(tmp_path: Path, capsys) -> None:
-    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
-    versions = sorted(set(table.values()))
-    reviewed = {"libraries": [], "rust_toolchains": table}
+_REVIEWED_VERSIONS = sorted(set(json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"].values()))
 
-    assert _check_manual(tmp_path, reviewed, {**CHECK, "versions": versions}) == 0
-    assert _check_manual(tmp_path, reviewed, {**CHECK, "versions": versions[1:]}) == 1
-    assert f"rust-std {versions[0]} has no manual check" in capsys.readouterr().err
+
+def test_check_manual_with_the_reviewed_table_passes_when_every_version_is_named(tmp_path: Path) -> None:
+    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+
+    assert _check_manual(tmp_path, {"libraries": [], "rust_toolchains": table}, {**CHECK, "versions": _REVIEWED_VERSIONS}) == 0
+
+
+@pytest.mark.parametrize("left_out", _REVIEWED_VERSIONS)
+def test_check_manual_with_the_reviewed_table_refuses_each_version_that_is_left_out_and_names_only_it(
+    tmp_path: Path, capsys, left_out: str,
+) -> None:
+    import re
+
+    table = json.loads((MAC / "native-libraries.json").read_text())["rust_toolchains"]
+    given = [version for version in _REVIEWED_VERSIONS if version != left_out]
+
+    assert _check_manual(tmp_path, {"libraries": [], "rust_toolchains": table}, {**CHECK, "versions": given}) == 1
+
+    assert re.findall(r"rust-std (\S+) has no manual check", capsys.readouterr().err) == [left_out]
 
 
 @pytest.mark.parametrize(("checks", "message"), RELEASE_FAILURES[1:])
