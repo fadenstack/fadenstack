@@ -1343,7 +1343,7 @@ def _not_covered(label: str, relative: str = SYMBOL_FILE) -> str:
     return f"Static copy not covered by any static_in: {relative} ({label})"
 
 
-@pytest.mark.parametrize("kind", [N_SECT_EXT, N_SECT, N_SECT_PEXT_EXT, N_ABS_EXT, N_INDR_EXT])
+@pytest.mark.parametrize("kind", [N_SECT_EXT, N_SECT, N_SECT_PEXT_EXT, N_ABS_EXT, N_INDR_EXT, 0x1E])
 def test_a_defined_symbol_finds_its_label_whatever_its_visibility(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: int,
 ) -> None:
@@ -1352,7 +1352,7 @@ def test_a_defined_symbol_finds_its_label_whatever_its_visibility(
     assert _swept(tmp_path, runtime, capsys) == (1, [_not_covered("zstd")])
 
 
-@pytest.mark.parametrize("kind", [0x00, N_UNDF_EXT])
+@pytest.mark.parametrize("kind", [0x00, N_UNDF_EXT, 0x10, 0x11])
 def test_an_undefined_symbol_with_the_same_name_finds_no_label(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: int,
 ) -> None:
