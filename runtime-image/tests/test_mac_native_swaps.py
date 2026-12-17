@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ def test_archives_are_pinned_to_the_reviewed_upstream_releases():
     )
     assert python["sha256"] == "3bd0bed8be496ce15ab7cd4e6d0426a43d72c238c3e101a618f078b8204ce937"
     assert python["asset"] == "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz"
-    assert set(deps["sources"]) == {"brotli", "openssl"}
+    assert set(deps["sources"]) == {"brotli", "openssl", "libjpeg_turbo"}
     brotli, openssl = (deps["sources"][name] for name in ("brotli", "openssl"))
     assert brotli["url"] == "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz"
     assert brotli["sha256"] == "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f"
@@ -234,9 +235,10 @@ def test_archives_reject_members_outside_the_extraction_directory(tmp_path, monk
         sources = {
             "brotli": {**pin, "version": "1.2.1", "targets": targets},
             "openssl": {**pin, "version": "4.1.1", "targets": targets},
+            "libjpeg_turbo": {**pin, "version": "3.2.1", "targets": targets},
         }
         with pytest.raises(tarfile.FilterError):
-            swaps.apply_swaps(site, tmp_path, sources, report)
+            swaps.apply_swaps(site, tmp_path, sources, report, {"cmake": pin})
         assert original.read_bytes() == b"abc"
     assert not outside.exists()
     assert not dest.exists()
@@ -609,26 +611,31 @@ def test_build_openssl_checks_version_and_restores_wheel_load_paths(
     ]
 
 
-def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeypatch, capsys):
+def test_apply_swaps_builds_all_three_sources_and_writes_the_report(tmp_path, monkeypatch, capsys):
     import ctypes
     import subprocess
     import tarfile
+    import zipfile
     from types import SimpleNamespace
 
     swaps = load_module("native_swaps")
-    pins = json.loads((MAC / "deps.json").read_text())["sources"]
+    deps = json.loads((MAC / "deps.json").read_text())
+    pins = deps["sources"]
     names = {
         "brotli": (
             "PIL/.dylibs/libbrotlicommon.1.2.0.dylib",
             "PIL/.dylibs/libbrotlidec.1.2.0.dylib",
         ),
         "openssl": ("cv2/.dylibs/libcrypto.4.dylib", "cv2/.dylibs/libssl.4.dylib"),
+        "libjpeg_turbo": ("PIL/.dylibs/libjpeg.62.4.0.dylib",),
     }
+    jpeg_bytes = b"libjpeg-turbo version 3.2.1 (build 20261217)"
     installed_hashes = {
         "PIL/.dylibs/libbrotlicommon.1.2.0.dylib": "3f4843c17f3cccc986279a4c9ac8a11dc3077c412fd856d1bad8231bf027a25f",
         "PIL/.dylibs/libbrotlidec.1.2.0.dylib": "351fa4a2f4faed4147dfead81a8b0f5500ada31db64f74c8368bc1ab894f0dd1",
         "cv2/.dylibs/libcrypto.4.dylib": "9c34ed55866f01900c8db318ed5715d3e65fdb238b833002410d23b246843bc3",
         "cv2/.dylibs/libssl.4.dylib": "bc8269e672d1700bf1238d0323166b8d9c39c952e7f4f5e3b0f2448e54dc6761",
+        "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629",
     }
     archives = tmp_path / "archives"
     archives.mkdir()
@@ -640,9 +647,10 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
     files = {}
     for library, pin in pins.items():
         assert pin["targets"] == {name: installed_hashes[name] for name in names[library]}
-        top = tmp_path / f"{library}-{pin['version']}"
+        top = tmp_path / f"{library.replace('_', '-')}-{pin['version']}"
         top.mkdir()
-        for relative in ("c/common/constants.c", "c/dec/decode.c") if library == "brotli" else ("Configure",):
+        for relative in {"brotli": ("c/common/constants.c", "c/dec/decode.c"), "openssl": ("Configure",),
+                         "libjpeg_turbo": ("CMakeLists.txt",)}[library]:
             path = top / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
@@ -656,22 +664,38 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"abc")
             files[path.name] = name
-    for package, library in (("pillow-13.0.0", "brotli"), ("opencv_python-5.1.0.95", "openssl"),
-                             ("opencv_python_headless-5.1.0.95", "openssl")):
+    cmake_wheel = archives / deps["tools"]["cmake"]["file"]
+    with zipfile.ZipFile(cmake_wheel, "w") as wheel:
+        info = zipfile.ZipInfo("cmake/data/bin/cmake")
+        info.external_attr = 0o100755 << 16
+        wheel.writestr(info, b"fake cmake")
+    tools = {"cmake": {**deps["tools"]["cmake"], "sha256": hashlib.sha256(cmake_wheel.read_bytes()).hexdigest()}}
+    for package, libraries in (("pillow-13.0.0", ("brotli", "libjpeg_turbo")), ("opencv_python-5.1.0.95", ("openssl",)),
+                               ("opencv_python_headless-5.1.0.95", ("openssl",))):
         record = site / f"{package}.dist-info" / "RECORD"
         record.parent.mkdir()
-        record.write_text("".join(f"{name},sha256=old,3\n" for name in names[library]))
+        record.write_text("".join(f"{name},sha256=old,3\n" for library in libraries for name in names[library]))
 
     # Track the install names emitted by the compiler and edited by install_name_tool.
     linker_ids = {}
     ssl_dependency = "/var/empty/lib/libcrypto.4.dylib"
     decoder_dependency = None
     compilation = []
+    cmake_runs = []
 
     def build_command(command, *, check, cwd=None, **kwargs):
         nonlocal decoder_dependency, ssl_dependency
         assert check or command[:2] == ["codesign", "--verify"]
-        if command[0] == "clang":
+        if Path(command[0]).name == "cmake":
+            cmake_runs.append(command)
+            assert Path(command[0]).is_file() and os.access(command[0], os.X_OK)
+            if "-B" in command:
+                Path(command[command.index("-B") + 1]).mkdir()
+            if "--build" in command:
+                tree = Path(command[command.index("--build") + 1])
+                (tree / "libjpeg.62.4.0.dylib").write_bytes(jpeg_bytes)
+                compilation.append("libjpeg")
+        elif command[0] == "clang":
             path = Path(command[command.index("-o") + 1])
             assert path.parent.is_dir()
             assert any(Path(arg).is_file() and arg.endswith(".c") for arg in command)
@@ -693,6 +717,9 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
         return subprocess.CompletedProcess(command, 0)
 
     def fake_otool(command, *, text):
+        if command[0] == "nm":
+            return ("0000000000001000 T _jpeg_CreateCompress\n0000000000002000 t _jsimd_idct_neon\n"
+                    if command[1] != "-gU" else "0000000000001000 T _jpeg_CreateCompress\n")
         flag, path = command[3:]
         path = Path(path)
         relative = files[path.name]
@@ -728,14 +755,41 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
     corrupted = {name: dict(pin) for name, pin in source_pins.items()}
     corrupted["openssl"]["sha256"] = "0" * 64
     with pytest.raises(SystemExit, match=r"openssl-4\.1\.1\.tar\.gz: sha256"):
-        swaps.apply_swaps(site, archives, corrupted, report)
+        swaps.apply_swaps(site, archives, corrupted, report, tools)
     assert compilation == []
     assert not report.exists()
-    swaps.apply_swaps(site, archives, source_pins, report)
-    assert compilation == ["libbrotlicommon.1.2.0.dylib", "libbrotlidec.1.2.0.dylib", "openssl"]
+    with pytest.raises(SystemExit, match=r"libjpeg-turbo-3\.2\.1\.tar\.gz: sha256"):
+        swaps.apply_swaps(site, archives, {**source_pins, "libjpeg_turbo": {**source_pins["libjpeg_turbo"], "sha256": "0" * 64}},
+                          report, tools)
+    with pytest.raises(SystemExit, match=r"cmake-4\.5\.1.*\.whl: sha256"):
+        swaps.apply_swaps(site, archives, source_pins, report, {"cmake": {**tools["cmake"], "sha256": "0" * 64}})
+    with pytest.raises(SystemExit, match="pinned cmake tool"):
+        swaps.apply_swaps(site, archives, source_pins, report)
+    wrong = site / "PIL/.dylibs/libjpeg.62.4.0.dylib"
+    wrong.write_bytes(b"another wheel")
+    with pytest.raises(SystemExit, match=r"PIL/\.dylibs/libjpeg\.62\.4\.0\.dylib: the wheel changed"):
+        swaps.apply_swaps(site, archives, source_pins, report, tools)
+    wrong.write_bytes(b"abc")
+    assert compilation == []
+    assert not report.exists()
+    swaps.apply_swaps(site, archives, source_pins, report, tools)
+    assert compilation == ["libbrotlicommon.1.2.0.dylib", "libbrotlidec.1.2.0.dylib", "openssl", "libjpeg"]
+    # CMake ran from a temporary folder outside the runtime, and the folder is gone.
+    folders = {Path(command[0]).parents[3] for command in cmake_runs}
+    assert len(folders) == 1 and len(cmake_runs) == 2
+    [folder] = folders
+    assert not folder.exists()
+    assert not folder.is_relative_to(site) and not any(site.rglob("cmake*"))
     data = json.loads(report.read_bytes())
-    assert [entry["library"] for entry in data] == ["brotli", "openssl"]
+    assert [entry["library"] for entry in data] == ["brotli", "openssl", "libjpeg-turbo"]
     assert data[0]["records"] == ["pillow-13.0.0.dist-info/RECORD"]
+    assert data[2]["records"] == ["pillow-13.0.0.dist-info/RECORD"]
+    assert data[2]["undo_when"] == "Pillow ships a wheel with libjpeg-turbo >= 3.2.1"
+    assert data[2]["version"] == "3.2.1" and data[2]["tag"] == "3.2.1"
+    assert data[2]["commit"] == "7b4993786d856cbccabfc0ed2f923ba000e326cc"
+    assert data[2]["version_string"] == "libjpeg-turbo version 3.2.1"
+    assert data[2]["compatibility_version"] == "1.0.0" and data[2]["exports_added"] == []
+    assert data[2]["neon_symbols"] == 1
     assert data[1]["records"] == ["opencv_python-5.1.0.95.dist-info/RECORD",
                                   "opencv_python_headless-5.1.0.95.dist-info/RECORD"]
     assert data[1]["OPENSSLDIR"] == "/var/empty"
@@ -746,14 +800,252 @@ def test_apply_swaps_builds_both_sources_and_writes_the_report(tmp_path, monkeyp
     )
     for entry in data:
         assert entry["release_signature"] == "none"
-        assert set(entry["files"]) == set(names[entry["library"]])
+        assert set(entry["files"]) == set(names[entry["library"].replace("-", "_")])
         for name, record in entry["files"].items():
             assert record["old_sha256"] == old
-            assert record["new_sha256"] == new
+            assert record["new_sha256"] == (hashlib.sha256(jpeg_bytes).hexdigest() if "libjpeg" in name else new)
             assert record["install_name"] == f"/DLC/{name}"
             assert record["dependencies_before"] == record["dependencies_after"]
     with capsys.disabled():
         print(f"FIXTURE NATIVE SWAPS {report.read_text().strip()}")
+
+
+def test_libjpeg_turbo_and_cmake_pins_equal_the_reviewed_releases():
+    deps = json.loads((MAC / "deps.json").read_text())
+    assert deps["sources"]["libjpeg_turbo"] == {
+        "file": "libjpeg-turbo-3.2.1.tar.gz",
+        "asset": "libjpeg-turbo-3.2.1.tar.gz",
+        "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz",
+        "sha256": "c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f",
+        "version": "3.2.1",
+        "tag": "3.2.1",
+        "commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+        "targets": {
+            "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629",
+        },
+        "undo_when": "Pillow ships a wheel with libjpeg-turbo >= 3.2.1",
+    }
+    cmake = deps["tools"]["cmake"]
+    assert set(deps["tools"]) == {"cmake"}
+    assert cmake["file"] == cmake["asset"] == "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl"
+    assert cmake["url"] == (
+        "https://files.pythonhosted.org/packages/f2/d5/aff5921cd3d6aaedac40498690de967c324445c031084f4f0f3bd7acfc77/"
+        "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl"
+    )
+    assert cmake["sha256"] == "0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853"
+    assert cmake["version"] == "4.5.1"
+    assert cmake["binary"] == "cmake/data/bin/cmake"
+    assert "tools" in deps["note"] and "CMake" in deps["note"]
+
+
+def test_fetch_takes_the_tools_kind_like_the_others(tmp_path):
+    fetcher = load_module("fetch_deps")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "cmake.whl").write_bytes(b"cmake")
+    pins = {"wheels": [], "repository": "example/runtime", "release_tag": "archives", "sources": {},
+            "tools": {"cmake": {"file": "cmake.whl", "asset": "cmake.whl", "sha256": hashlib.sha256(b"cmake").hexdigest()}}}
+    dest = tmp_path / "dest"
+    fetcher.fetch(dest, source=source, pins=pins)
+    assert (dest / "cmake.whl").read_bytes() == b"cmake"
+    (source / "cmake.whl").write_bytes(b"changed")
+    (dest / "cmake.whl").unlink()
+    with pytest.raises(SystemExit, match=r"cmake\.whl: sha256 .* refusing it"):
+        fetcher.fetch(dest, source=source, pins=pins)
+    assert not (dest / "cmake.whl").exists()
+
+
+def test_libjpeg_target_with_another_sha256_is_refused_with_the_file_named(tmp_path):
+    swaps = load_module("native_swaps")
+    pin = json.loads((MAC / "deps.json").read_text())["sources"]["libjpeg_turbo"]
+    name = "PIL/.dylibs/libjpeg.62.4.0.dylib"
+    target = tmp_path / name
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"another Pillow wheel")
+    with pytest.raises(SystemExit, match=r"PIL/\.dylibs/libjpeg\.62\.4\.0\.dylib: the wheel changed"):
+        swaps.check_originals(tmp_path, pin["targets"])
+
+
+def make_wheel(path, members):
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as wheel:
+        for name, data, mode in members:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            wheel.writestr(info, data)
+    return {"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "binary": "cmake/data/bin/cmake"}
+
+
+def test_cmake_wheel_unpacks_with_execute_bits_outside_the_runtime_and_is_deleted(tmp_path):
+    swaps = load_module("native_swaps")
+    pin = make_wheel(tmp_path / "cmake.whl", [
+        ("cmake/data/bin/cmake", b"#!fake", 0o100755),
+        ("cmake/data/share/cmake-4.5/Modules/Foo.cmake", b"set(A 1)", 0o100644),
+        ("cmake-4.5.1.dist-info/METADATA", b"Name: cmake", 0o100644),
+    ])
+    site = tmp_path / "runtime" / "venv" / "site"
+    site.mkdir(parents=True)
+    work = tmp_path / "build"
+    work.mkdir()
+    with swaps.cmake_tool(tmp_path, pin, site, work) as cmake:
+        folder = cmake.parents[3]
+        assert cmake.name == "cmake" and os.access(cmake, os.X_OK)
+        assert not os.access(folder / "cmake/data/share/cmake-4.5/Modules/Foo.cmake", os.X_OK)
+        assert not (folder / "cmake-4.5.1.dist-info").exists()
+        assert not folder.is_relative_to(tmp_path / "runtime")
+    assert not folder.exists()
+    assert list(work.iterdir()) == []
+    assert list((tmp_path / "runtime").rglob("*")) == [tmp_path / "runtime/venv", site]
+
+
+def test_cmake_folder_inside_the_runtime_is_refused(tmp_path):
+    swaps = load_module("native_swaps")
+    pin = make_wheel(tmp_path / "cmake.whl", [("cmake/data/bin/cmake", b"#!fake", 0o100755)])
+    site = tmp_path / "runtime" / "site"
+    site.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="outside the runtime"):
+        with swaps.cmake_tool(tmp_path, pin, site, site):
+            pytest.fail("CMake was unpacked inside the runtime")
+    assert list(site.iterdir()) == []
+
+
+def test_cmake_wheel_with_another_sha256_is_refused_before_unpacking(tmp_path):
+    swaps = load_module("native_swaps")
+    pin = make_wheel(tmp_path / "cmake.whl", [("cmake/data/bin/cmake", b"#!fake", 0o100755)])
+    dest = tmp_path / "unpacked"
+    with pytest.raises(SystemExit, match=r"cmake\.whl: sha256 .*refusing it"):
+        swaps.unpack_cmake(tmp_path, {**pin, "sha256": "0" * 64}, dest)
+    assert not dest.exists()
+
+
+@pytest.mark.parametrize("member", [
+    ("../outside", b"x", 0o100644),
+    ("/abs/outside", b"x", 0o100644),
+    ("cmake/data/bin/link", b"cmake", 0o120755),
+], ids=["parent", "absolute", "symlink"])
+def test_cmake_wheel_members_outside_the_folder_or_links_are_refused(tmp_path, member):
+    swaps = load_module("native_swaps")
+    pin = make_wheel(tmp_path / "cmake.whl", [("cmake/data/bin/cmake", b"#!fake", 0o100755), member])
+    with pytest.raises(SystemExit):
+        swaps.unpack_cmake(tmp_path, pin, tmp_path / "unpacked")
+    assert not (tmp_path / "outside").exists()
+
+
+JPEG_EXPORTS = ("_jpeg_CreateCompress", "_jpeg_CreateDecompress", "_jpeg_read_header")
+JPEG_ID = "/DLC/PIL/.dylibs/libjpeg.62.4.0.dylib"
+JPEG_VERSION_BYTES = b"\x00libjpeg-turbo version 3.2.1 (build 20261217)\x00"
+
+
+def libjpeg_fixture(tmp_path, monkeypatch, *, compatibility="62.0.0", current="62.4.0", exports=JPEG_EXPORTS,
+                    neon=("_jsimd_h2v2_merged_upsample_neon",), version_bytes=JPEG_VERSION_BYTES,
+                    neon_kind="t"):
+    """A fake CMake runner and fake otool/nm output for building the libjpeg swap."""
+    swaps = load_module("native_swaps")
+    source = tmp_path / "libjpeg-turbo-3.2.1"
+    source.mkdir()
+    originals = tmp_path / "site" / "PIL" / ".dylibs"
+    originals.mkdir(parents=True)
+    original = originals / "libjpeg.62.4.0.dylib"
+    original.write_bytes(b"original libjpeg-turbo version 3.2.0 (build 20261016)")
+    built = tmp_path / "built"
+    built.mkdir()
+    cmake = tmp_path / "cmake-tool" / "cmake"
+    commands = []
+
+    def run(command, *, check, env=None, cwd=None):
+        assert check
+        commands.append((command, env))
+        if command[0] == str(cmake) and "-B" in command:
+            Path(command[command.index("-B") + 1]).mkdir()
+        if command[0] == str(cmake) and "--build" in command:
+            (Path(command[command.index("--build") + 1]) / "libjpeg.62.4.0.dylib").write_bytes(version_bytes)
+
+    def check_output(command, *, text):
+        if command[0] == "nm":
+            flags, path = command[1:-1], Path(command[-1])
+            names = list(JPEG_EXPORTS) if path == original else list(exports)
+            lines = [f"0000000000001000 T {name}" for name in names]
+            if path != original and flags != ["-gU"]:
+                lines += [f"0000000000009000 {neon_kind} {name}" for name in neon]
+                lines.append("0000000000009100 t _jsimd_not_a_vector_function")
+            return "\n".join(lines) + "\n"
+        flag, path = command[3:]
+        output = otool_output(flag, path, install_name=JPEG_ID if Path(path) == original else "@rpath/libjpeg.62.dylib",
+                              dependency="/usr/lib/libSystem.B.dylib")
+        numbers = ("62.0.0", "62.4.0") if Path(path) == original else (compatibility, current)
+        return output.replace("compatibility version 1.0.0, current version 1.2.0",
+                              f"compatibility version {numbers[0]}, current version {numbers[1]}", 1)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "check_output", check_output)
+    return swaps, source, built, originals, cmake, commands
+
+
+REQUIRED_CONFIGURE_OPTIONS = [
+    "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_SHARED=1", "-DENABLE_STATIC=0", "-DWITH_TURBOJPEG=0",
+    "-DWITH_JPEG7=0", "-DWITH_JPEG8=0", "-DWITH_SIMD=1", "-DREQUIRE_SIMD=1",
+    "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0",
+]
+
+
+def test_build_libjpeg_turbo_configures_out_of_tree_with_every_option_and_keeps_the_identity(tmp_path, monkeypatch):
+    swaps, source, built, originals, cmake, commands = libjpeg_fixture(
+        tmp_path, monkeypatch, exports=(*JPEG_EXPORTS, "_jpeg_new_function"),
+    )
+    details = swaps.build_libjpeg_turbo(source, built, originals, cmake, "3.2.1")
+    tree = built.parent / "cmake-built"
+    configure, build, identity = commands
+    assert configure[0][:5] == [str(cmake), "-S", str(source), "-B", str(tree)]
+    assert tree != source and not tree.is_relative_to(source)
+    for option in REQUIRED_CONFIGURE_OPTIONS:
+        assert option in configure[0], option
+    assert len(set(configure[0])) == len(configure[0])
+    assert configure[1]["MACOSX_DEPLOYMENT_TARGET"] == "11.0"
+    assert build[0] == [str(cmake), "--build", str(tree), "--target", "jpeg", "--parallel", str(os.cpu_count() or 1)]
+    assert identity[0] == ["install_name_tool", "-id", JPEG_ID, str(built / "libjpeg.62.4.0.dylib")]
+    assert (built / "libjpeg.62.4.0.dylib").read_bytes() == JPEG_VERSION_BYTES
+    assert details == {
+        "compatibility_version": "62.0.0", "current_version": "62.4.0",
+        "version_string": "libjpeg-turbo version 3.2.1",
+        "exports_added": ["_jpeg_new_function"], "neon_symbols": 1,
+    }
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"compatibility": "63.0.0"}, r"libjpeg\.62\.4\.0\.dylib: compatibility version changed from '62\.0\.0' to '63\.0\.0'"),
+    ({"current": "62.5.0"}, r"libjpeg\.62\.4\.0\.dylib: current version changed from '62\.4\.0' to '62\.5\.0'"),
+    ({"exports": JPEG_EXPORTS[:-1]}, r"libjpeg\.62\.4\.0\.dylib: exports missing from the new file: \['_jpeg_read_header'\]"),
+    ({"neon": ()}, r"libjpeg\.62\.4\.0\.dylib: the new file has no local jsimd_\*_neon symbol"),
+    ({"neon_kind": "T"}, r"no local jsimd_\*_neon symbol"),
+    ({"version_bytes": b"libjpeg-turbo version 3.2.0 (build 20261016)"},
+     r"libjpeg\.62\.4\.0\.dylib: version string says libjpeg-turbo 3\.2\.0, expected 3\.2\.1"),
+    ({"version_bytes": b"libjpeg-turbo version 3.2.10 (build 20261016)"}, r"says libjpeg-turbo 3\.2\.10"),
+    ({"version_bytes": b"no version string here"}, r"says libjpeg-turbo none"),
+], ids=["compatibility", "current", "export", "no-neon", "neon-not-local", "old-version", "longer-version", "no-version"])
+def test_build_libjpeg_turbo_refuses_a_library_that_does_not_match(tmp_path, monkeypatch, change, message):
+    swaps, source, built, originals, cmake, _ = libjpeg_fixture(tmp_path, monkeypatch, **change)
+    with pytest.raises(SystemExit, match=message):
+        swaps.build_libjpeg_turbo(source, built, originals, cmake, "3.2.1")
+
+
+def test_inventory_names_the_swapped_pillow_libjpeg_turbo_and_checks_it_in_the_file():
+    inventory = json.loads((MAC / "native-libraries.json").read_text())["libraries"]
+    [pillow] = [item for item in inventory if item["name"] == "libjpeg-turbo" and item["shipped_by"] == "pillow"]
+    assert pillow["version"] == "3.2.1"
+    assert pillow["osv"]["tag"] == "3.2.1"
+    assert pillow["osv"]["tag_commit"] == "7b4993786d856cbccabfc0ed2f923ba000e326cc"
+    assert pillow["osv"]["marker_tag"] == "2.0.4" and pillow["osv"]["marker_id"] == "CVE-2020-13790"
+    assert "3.2.1" in pillow["version_source"] and "3.2.0" not in pillow["version_source"]
+    check = pillow["version_check"]
+    assert check["file"] == "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.62.4.0.dylib"
+    pattern = re.compile(check["pattern"].encode())
+    assert pattern.groups == 1
+    assert pattern.search(b"\x00libjpeg-turbo version 3.2.1 (build 20261217)\x00")[1] == b"3.2.1"
+    assert pattern.search(b"libjpeg-turbo version 3.2.1")is None
+    others = {item["version"] for item in inventory if item["name"] == "libjpeg-turbo" and item is not pillow}
+    assert others == {"3.1.3", "3.1.2"}
 
 
 def test_built_runtime_loads_the_swapped_libraries():
@@ -766,6 +1058,7 @@ def test_built_runtime_loads_the_swapped_libraries():
 
     check_libraries = """
 import ctypes
+import re
 import sys
 import sysconfig
 from pathlib import Path
@@ -789,6 +1082,34 @@ crypto.OpenSSL_version.argtypes = [ctypes.c_int]
 crypto.OpenSSL_version.restype = ctypes.c_char_p
 version = crypto.OpenSSL_version(0)
 assert version.split()[:2] == [b"OpenSSL", b"4.1.1"], version
+
+jpeg = site / "PIL/.dylibs/libjpeg.62.4.0.dylib"
+found = re.search(rb"libjpeg-turbo version (\\d+\\.\\d+\\.\\d+) \\(build", jpeg.read_bytes())
+assert found and found[1] == b"3.2.1", f"expected libjpeg-turbo 3.2.1 in {jpeg}, got {found and found[1]}"
+
+import io
+from PIL import Image, ImageFile
+ImageFile.MAXBLOCK = 1 << 26
+photo = Image.linear_gradient("L").resize((257, 131)).convert("RGB")
+for options in (
+    {"progressive": False, "subsampling": 2}, {"progressive": False, "subsampling": 0},
+    {"progressive": True, "subsampling": 2}, {"progressive": True, "subsampling": 0},
+):
+    data = io.BytesIO()
+    photo.save(data, "JPEG", quality=85, **options)
+    again = Image.open(io.BytesIO(data.getvalue()))
+    assert again.format == "JPEG" and again.size == photo.size and again.mode == "RGB", options
+    assert again.info.get("progressive", 0) == (1 if options["progressive"] else 0), options
+    again.load()
+gray = io.BytesIO()
+photo.convert("L").save(gray, "JPEG", quality=85)
+again = Image.open(io.BytesIO(gray.getvalue()))
+assert again.mode == "L" and again.size == photo.size
+again.load()
+draft = Image.open(io.BytesIO(data.getvalue()))
+draft.draft("RGB", (photo.width // 2, photo.height // 2))
+assert draft.size == (129, 66), draft.size
+draft.load()
 
 if sys.argv[2]:
     from PIL import ImageFont

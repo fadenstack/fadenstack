@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import csv
 import ctypes
 import hashlib
@@ -11,12 +12,14 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Callable
-from pathlib import Path
+import zipfile
+from collections.abc import Callable, Iterator
+from pathlib import Path, PurePosixPath
 
 
 def sha256(path: Path) -> str:
@@ -408,30 +411,140 @@ def build_openssl(source: Path, built: Path, originals: Path, version: str) -> d
     return directories
 
 
-def apply_swaps(site: Path, archives: Path, pins: dict, report: Path) -> None:
-    libraries = ("brotli", "openssl")
+LIBJPEG = "libjpeg.62.4.0.dylib"
+LIBJPEG_OPTIONS = (
+    "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_SHARED=1", "-DENABLE_STATIC=0", "-DWITH_TURBOJPEG=0",
+    "-DWITH_JPEG7=0", "-DWITH_JPEG8=0", "-DWITH_SIMD=1", "-DREQUIRE_SIMD=1",
+    "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0",
+    # Room to set the original install name afterwards.
+    "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names",
+)
+CMAKE_PREFIX = "cmake/data/"
+
+
+def unpack_cmake(archives: Path, pin: dict, dest: Path) -> Path:
+    """Unpack the pinned CMake wheel (sha256 checked first) into ``dest``, restoring the execute bits."""
+    wheel = checked_archive(archives, pin)
+    dest.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(wheel) as archive:
+        for info in archive.infolist():
+            name = PurePosixPath(info.filename)
+            if name.is_absolute() or ".." in name.parts:
+                raise SystemExit(f"{wheel.name}: member {info.filename} lies outside the extraction folder")
+            if not info.filename.startswith(CMAKE_PREFIX):
+                continue
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise SystemExit(f"{wheel.name}: member {info.filename} is a symbolic link")
+            target = dest / info.filename
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, target.open("wb") as out:
+                shutil.copyfileobj(source, out)
+            target.chmod(mode & 0o755 | 0o600)
+    cmake = dest / pin["binary"]
+    if not cmake.is_file() or not os.access(cmake, os.X_OK):
+        raise SystemExit(f"{wheel.name}: {pin['binary']} is not an executable file")
+    return cmake
+
+
+@contextlib.contextmanager
+def cmake_tool(archives: Path, pin: dict, site: Path, parent: Path) -> Iterator[Path]:
+    """The pinned CMake in a temporary folder outside the runtime; the folder is deleted afterwards."""
+    with tempfile.TemporaryDirectory(prefix="cmake-tool-", dir=parent) as folder:
+        if _inside(site, Path(folder)):
+            raise SystemExit(f"{folder}: the CMake folder must lie outside the runtime")
+        yield unpack_cmake(archives, pin, Path(folder))
+
+
+def nm_symbols(path: Path, *flags: str) -> list[tuple[str, str]]:
+    """``(type, name)`` of each symbol line that ``nm`` prints."""
+    symbols = []
+    for line in subprocess.check_output(["nm", *flags, str(path)], text=True).splitlines():
+        parts = line.split()
+        if len(parts) == 3 and len(parts[1]) == 1:
+            symbols.append((parts[1], parts[2]))
+    return symbols
+
+
+def check_libjpeg(original: Path, built: Path, version: str) -> dict:
+    """The libjpeg-only checks: linker versions, exports, Neon code and the version string of the new file."""
+    before = dylib_linker_identity(original)
+    after = dylib_linker_identity(built)
+    for field, index in (("compatibility version", 3), ("current version", 5)):
+        if before[index] != after[index]:
+            raise SystemExit(f"{original.name}: {field} changed from {before[index]!r} to {after[index]!r}")
+    exports_before = {name for _, name in nm_symbols(original, "-gU")}
+    exports_after = {name for _, name in nm_symbols(built, "-gU")}
+    if exports_before - exports_after:
+        raise SystemExit(f"{original.name}: exports missing from the new file: {sorted(exports_before - exports_after)}")
+    neon = sorted(
+        name for kind, name in nm_symbols(built) if kind == "t" and re.fullmatch(r"_jsimd_\w+_neon", name)
+    )
+    if not neon:
+        raise SystemExit(f"{original.name}: the new file has no local jsimd_*_neon symbol")
+    found = re.search(rb"libjpeg-turbo version (\d+\.\d+\.\d+) \(build", built.read_bytes())
+    if found is None or found[1].decode("ascii") != version:
+        shown = found[1].decode("ascii") if found else "none"
+        raise SystemExit(f"{original.name}: version string says libjpeg-turbo {shown}, expected {version}")
+    return {
+        "compatibility_version": after[3], "current_version": after[5],
+        "version_string": f"libjpeg-turbo version {version}",
+        "exports_added": sorted(exports_after - exports_before),
+        "neon_symbols": len(neon),
+    }
+
+
+def build_libjpeg_turbo(source: Path, built: Path, originals: Path, cmake: Path, version: str) -> dict:
+    env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "11.0"}
+    tree = built.parent / f"cmake-{built.name}"
+    subprocess.run([str(cmake), "-S", str(source), "-B", str(tree), *LIBJPEG_OPTIONS], env=env, check=True)
+    subprocess.run([str(cmake), "--build", str(tree), "--target", "jpeg", "--parallel", str(os.cpu_count() or 1)],
+                   env=env, check=True)
+    original = originals / LIBJPEG
+    product = built / LIBJPEG
+    shutil.copyfile(tree / LIBJPEG, product)
+    subprocess.run(["install_name_tool", "-id", dylib_linker_identity(original)[1], str(product)], check=True)
+    return check_libjpeg(original, product, version)
+
+
+#: The report's name for a pin key, where they differ.
+LIBRARY_NAMES = {"libjpeg_turbo": "libjpeg-turbo"}
+
+
+def apply_swaps(site: Path, archives: Path, pins: dict, report: Path, tools: dict | None = None) -> None:
+    libraries = ("brotli", "openssl", "libjpeg_turbo")
     checked = {library: checked_archive(archives, pins[library]) for library in libraries}
+    if tools is None or "cmake" not in tools:
+        raise SystemExit("libjpeg_turbo is built with the pinned cmake tool, and none is given")
+    checked_archive(archives, tools["cmake"])
     for library in libraries:
         check_originals(site, pins[library]["targets"])
     results = []
     with tempfile.TemporaryDirectory(dir=report.resolve().parent) as work:
         for library in libraries:
             pin = pins[library]
+            name = LIBRARY_NAMES.get(library, library)
             extract_archive(checked[library], Path(work))
-            source = Path(work) / f"{library}-{pin['version']}"
+            source = Path(work) / f"{name}-{pin['version']}"
             built = Path(work) / f"built-{library}"
             built.mkdir()
             originals = (site / next(iter(pin["targets"]))).parent
             details = {}
             if library == "brotli":
                 build_brotli(source, built, originals)
-            else:
+            elif library == "openssl":
                 details = build_openssl(source, built, originals, pin["version"])
                 details["ca_store_note"] = (
                     "no default CA store; nothing in the agent or the Mac driver uses OpenCV or FFmpeg for network "
                     "access (vLLM fetches media with its own client)"
                 )
-            result = install_swap(site, built, pin["targets"], library, pin, pin["undo_when"])
+            else:
+                with cmake_tool(archives, tools["cmake"], site, Path(work)) as cmake:
+                    details = build_libjpeg_turbo(source, built, originals, cmake, pin["version"])
+            result = install_swap(site, built, pin["targets"], name, pin, pin["undo_when"])
             results.append({**result, **details})
     report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
@@ -512,7 +625,7 @@ def main() -> None:
         return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
     if args.command == "apply":
-        apply_swaps(args.site, args.archives, pins["sources"], args.report)
+        apply_swaps(args.site, args.archives, pins["sources"], args.report, pins["tools"])
     else:
         print(unpack_python(args.archives, pins["python"], args.dest))
 

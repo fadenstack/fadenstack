@@ -220,8 +220,8 @@
     },
     {
       "name": "libjpeg-turbo",
-      "version": "3.2.0",
-      "version_source": "String 'libjpeg-turbo version 3.2.0 (build 20261016)' in PIL/.dylibs/libjpeg.62.4.0.dylib (strings)",
+      "version": "3.2.1",
+      "version_source": "String 'libjpeg-turbo version 3.2.1' in PIL/.dylibs/libjpeg.62.4.0.dylib (strings), put there by the E4g swap, which refuses any other version",
       "shipped_by": "pillow",
       "files": [
         "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib"
@@ -229,10 +229,14 @@
       "osv": {
         "ecosystem": "GIT",
         "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
-        "tag": "3.2.0",
-        "tag_commit": "c85e6b905bf237038faa936dab160ebfc5da0344",
+        "tag": "3.2.1",
+        "tag_commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
         "marker_tag": "2.0.4",
         "marker_id": "CVE-2020-13790"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.62.4.0.dylib",
+        "pattern": "libjpeg-turbo version (\\d+\\.\\d+\\.\\d+) \\(build"
       }
     },
     {

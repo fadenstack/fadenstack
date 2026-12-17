@@ -1,7 +1,7 @@
 {
   "release_tag": "mac-runtime-deps-3",
   "repository": "fadenstack/fadenstack",
-  "note": "Off-PyPI wheels of the Mac runtime lock, the python-build-standalone archive, and Brotli and OpenSSL source archives, mirrored as release assets and fetched by sha256. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
+  "note": "Off-PyPI wheels of the Mac runtime lock, the python-build-standalone archive, Brotli, OpenSSL and libjpeg-turbo source archives, and the build tools (tools: the CMake wheel the libjpeg-turbo swap runs from a temporary folder outside the runtime), mirrored as release assets and fetched by sha256. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
   "python": {
     "file": "cpython-3.12.16+20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
     "asset": "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
@@ -36,6 +36,29 @@
         "cv2/.dylibs/libssl.4.dylib": "bc8269e672d1700bf1238d0323166b8d9c39c952e7f4f5e3b0f2448e54dc6761"
       },
       "undo_when": "opencv ships a wheel with OpenSSL >= 4.1.1"
+    },
+    "libjpeg_turbo": {
+      "file": "libjpeg-turbo-3.2.1.tar.gz",
+      "asset": "libjpeg-turbo-3.2.1.tar.gz",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz",
+      "sha256": "c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f",
+      "version": "3.2.1",
+      "tag": "3.2.1",
+      "commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+      "targets": {
+        "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629"
+      },
+      "undo_when": "Pillow ships a wheel with libjpeg-turbo >= 3.2.1"
+    }
+  },
+  "tools": {
+    "cmake": {
+      "file": "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "asset": "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "url": "https://files.pythonhosted.org/packages/f2/d5/aff5921cd3d6aaedac40498690de967c324445c031084f4f0f3bd7acfc77/cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "sha256": "0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853",
+      "version": "4.5.1",
+      "binary": "cmake/data/bin/cmake"
     }
   },
   "wheels": [

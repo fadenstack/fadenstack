@@ -109,7 +109,7 @@ def asset_url(pins: dict, entry: dict) -> str:
 
 def fetch(dest: Path, *, source: Path | None, pins: dict) -> None:
     dest.mkdir(parents=True, exist_ok=True)
-    entries = [*pins["wheels"], *pins.get("sources", {}).values()]
+    entries = [*pins["wheels"], *pins.get("sources", {}).values(), *pins.get("tools", {}).values()]
     if "python" in pins:
         entries.append(pins["python"])
     for entry in entries:
