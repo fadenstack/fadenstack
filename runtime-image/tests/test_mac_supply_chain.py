@@ -985,6 +985,17 @@ def test_vex_stamp_refuses_a_statement_that_names_another_source_commit(tmp_path
     assert not (tmp_path / "stamped.json").exists()
 
 
+def test_vex_stamp_refuses_the_builds_commit_written_in_capitals(tmp_path: Path) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), impact_statement=f"source commit {COMMIT.upper()}")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"CVE-2026-3000: the text names source commit {COMMIT.upper()}, this build is {COMMIT}",
+    ]
+
+
 def test_vex_stamp_leaves_no_output_from_an_earlier_run_when_the_commit_is_wrong(tmp_path: Path) -> None:
     sbom = _sbom_with(tmp_path, OPENSSL_PURL)
     (tmp_path / "stamped.json").write_text("{}")

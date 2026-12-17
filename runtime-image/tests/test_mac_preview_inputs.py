@@ -1499,6 +1499,19 @@ def test_the_smoke_fails_when_the_fourth_value_raises_another_error(good_site, t
 
 
 @needs_wheels
+def test_the_smoke_fails_when_a_mode_is_not_read_back_as_itself(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / ENVS
+    old = "        return raw\n"
+    assert old in target.read_text()
+    target.write_text(target.read_text().replace(old, "        return \"auto\"\n", 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "VLLM_METAL_MULTIMODAL_MODE=text-only was read as 'auto'" in result.stderr
+
+
+@needs_wheels
 def test_the_smoke_fails_when_the_tree_has_no_mode_set(good_site, tmp_path) -> None:
     copy_site = tmp_path / "site"
     shutil.copytree(good_site, copy_site)
