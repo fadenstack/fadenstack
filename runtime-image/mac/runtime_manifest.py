@@ -149,7 +149,7 @@ def build(
         # pyvenv.cfg ``home`` is absolute; the agent rewrites it to <runtime_root>/<dirname(path)> after extracting.
         "pyvenv_home_rewrite": True,
         "venv": "venv",
-        "entrypoint": ["venv/bin/python", "-m", "vllm.entrypoints.openai.api_server"],
+        "entrypoint": ["venv/bin/vllm", "serve"],
         "engines": {k: smoke[k] for k in ("vllm", "vllm_metal", "mlx", "mlx_lm")},
         "stack": {k: smoke[k] for k in ("python", "torch", "transformers")},
         "patches": patches,

@@ -270,6 +270,12 @@ def test_the_patch_entries_and_the_limit_come_only_from_the_records(stack: Stack
     assert manifest["capabilities"] == {"text_watermark": "gumbel/philox4x32-10-v1"}
 
 
+def test_the_entrypoint_is_what_the_node_agent_starts(stack: Stack) -> None:
+    # agent/faden_agent/native/worker.py runs "<venv>/bin/vllm serve".
+    assert stack.build()["entrypoint"] == ["venv/bin/vllm", "serve"]
+    assert manifests.build(*CALL)["entrypoint"] == ["venv/bin/vllm", "serve"]
+
+
 def test_the_limit_is_the_records_value_not_a_literal_default(stack: Stack) -> None:
     manifest = stack.build()
     assert manifest["input_modalities"] == stack.inputs[0]["capabilities"]["input_modalities"]
