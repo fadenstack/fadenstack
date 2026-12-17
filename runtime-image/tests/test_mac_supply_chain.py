@@ -840,10 +840,16 @@ def _statement(vuln: str, product: str = MAC_PRODUCT, purls: tuple[str, ...] | N
     }
 
 
-def _stamp(tmp_path: Path, sbom: Path, *statements: dict, digest: str = DIGEST) -> subprocess.CompletedProcess:
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def _stamp(
+    tmp_path: Path, sbom: Path, *statements: dict, digest: str = DIGEST, commit: str = COMMIT,
+) -> subprocess.CompletedProcess:
     vex = _write_json(tmp_path / "source.json", {"statements": list(statements)})
     return _run("vex-stamp", "--digests", _digests(tmp_path, digest), "--sbom", sbom, "--vex", vex,
-                "--out", tmp_path / "stamped.json")
+                "--out", tmp_path / "stamped.json", "--commit", commit)
 
 
 def test_sbom_native_adds_one_component_per_list_entry_and_names_the_image(tmp_path: Path) -> None:
@@ -945,11 +951,106 @@ def test_vex_stamp_reads_every_file_of_a_directory(tmp_path: Path) -> None:
     _write_json(source / "b.json", {"statements": [_statement("CVE-2026-3001")]})
 
     result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", sbom, "--vex", source,
-                  "--out", tmp_path / "stamped.json")
+                  "--out", tmp_path / "stamped.json", "--commit", COMMIT)
 
     assert result.returncode == 0, result.stderr
     stamped = json.loads((tmp_path / "stamped.json").read_text(encoding="utf-8"))["statements"]
     assert [item["vulnerability"]["name"] for item in stamped] == ["CVE-2026-3000", "CVE-2026-3001"]
+
+
+def _with_text(statement: dict, **texts: str) -> dict:
+    return {**statement, **texts}
+
+
+@pytest.mark.parametrize("field", ["impact_statement", "status_notes", "action_statement"])
+def test_vex_stamp_passes_a_statement_that_names_the_builds_commit(tmp_path: Path, field: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), **{field: f"Checked in source commit {COMMIT}."})
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "stamped.json").is_file()
+
+
+@pytest.mark.parametrize("field", ["impact_statement", "status_notes", "action_statement"])
+def test_vex_stamp_refuses_a_statement_that_names_another_source_commit(tmp_path: Path, field: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), **{field: f"Checked in source commit {OTHER_COMMIT}."})
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"CVE-2026-3000: the text names source commit {OTHER_COMMIT}, this build is {COMMIT}",
+    ]
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_leaves_no_output_from_an_earlier_run_when_the_commit_is_wrong(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+    (tmp_path / "stamped.json").write_text("{}")
+    statement = _with_text(_statement("CVE-2026-3000"), impact_statement=f"source commit {OTHER_COMMIT}")
+
+    result = _stamp(tmp_path, sbom, statement)
+
+    assert result.returncode == 1
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_names_every_statement_with_a_wrong_commit(tmp_path: Path) -> None:
+    sbom = _sbom_with(tmp_path, OPENSSL_PURL)
+    statements = [
+        _with_text(_statement("CVE-2026-3000"), impact_statement=f"source commit {COMMIT}"),
+        _with_text(_statement("CVE-2026-3001"), impact_statement=f"source commit {OTHER_COMMIT}"),
+        _with_text(_statement("CVE-2026-3002"), status_notes=f"source commit {COMMIT}; later source commit {OTHER_COMMIT}"),
+    ]
+
+    result = _stamp(tmp_path, sbom, *statements)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [
+        f"CVE-2026-3001: the text names source commit {OTHER_COMMIT}, this build is {COMMIT}",
+        f"CVE-2026-3002: the text names source commit {OTHER_COMMIT}, this build is {COMMIT}",
+    ]
+
+
+def test_vex_stamp_does_not_check_an_upstream_fix_commit_or_a_tag_commit(tmp_path: Path) -> None:
+    statement = _with_text(
+        _statement("CVE-2026-3000"),
+        impact_statement=f"The upstream fix commit {OTHER_COMMIT} is not in this build; tag v1 is commit {OTHER_COMMIT}.",
+        status_notes=f"Checked in source commit {COMMIT}.",
+    )
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_vex_stamp_does_not_check_the_texts_of_a_statement_for_another_product(tmp_path: Path) -> None:
+    other = _with_text(_statement("CVE-2026-3001", OTHER_PRODUCT, None), impact_statement=f"source commit {OTHER_COMMIT}")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), _statement("CVE-2026-3000"), other)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("commit", ["", "abc1234", COMMIT.upper(), COMMIT[:-1], COMMIT + "0", "g" * 40, " " + COMMIT])
+def test_vex_stamp_refuses_a_commit_that_is_not_40_lowercase_hex(tmp_path: Path, commit: str) -> None:
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), _statement("CVE-2026-3000"), commit=commit)
+
+    assert result.returncode == 2
+    assert "40 lowercase hexadecimal characters" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_needs_a_commit(tmp_path: Path) -> None:
+    vex = _write_json(tmp_path / "source.json", {"statements": [_statement("CVE-2026-3000")]})
+
+    result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", _sbom_with(tmp_path, OPENSSL_PURL),
+                  "--vex", vex, "--out", tmp_path / "stamped.json")
+
+    assert result.returncode == 2
+    assert "--commit" in result.stderr
+    assert not (tmp_path / "stamped.json").exists()
 
 
 @pytest.mark.parametrize("digest", ["sha256:abc", "ab" * 32, "sha256:" + "AB" * 32])

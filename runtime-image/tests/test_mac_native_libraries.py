@@ -3,8 +3,10 @@
 import importlib.util
 import io
 import json
+import os
 import re
 import struct
+import subprocess
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -676,6 +678,8 @@ def test_release_workflow_pins_scanners_stamps_and_gates_before_a_separate_push_
         "--known runtime-image/mac/known-issues.json"
     )
     assert '--vex .vex/openvex.json --out "$build/openvex.stamped.json"' in " ".join(scan.split())
+    assert '--sbom "$sbom" --commit "$commit"' in " ".join(scan.split())
+    assert scan.index('commit="$(') < scan.index('"$mac" vex-stamp')
     assert 'sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json"' in scan
     assert "no artifact signature or provenance" in scan
 
@@ -2755,3 +2759,53 @@ def test_the_release_workflow_passes_the_runtime_tree_to_native_scan_and_sbom_na
     assert '--runtime "$build/stage/runtime"' in native_scan
     assert '--runtime "$build/stage/runtime"' in sbom_native
     assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan
+
+
+def _scan_step_before_the_tools() -> str:
+    """The "Scan and gate the release" step up to the line that names the tools: the part that reads the commit."""
+    import yaml
+
+    path = MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml"
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["build"]["steps"]
+    scan, = [step["run"] for step in steps if step.get("name") == "Scan and gate the release"]
+    lines = scan.splitlines()
+    return "\n".join(lines[:next(index for index, line in enumerate(lines) if line.startswith("mac="))])
+
+
+def _run_step(script: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path)}
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, cwd=tmp_path, env=env, check=False)
+
+
+def test_the_stamp_step_reads_the_commit_from_the_release_record(tmp_path: Path) -> None:
+    (tmp_path / "build").mkdir()
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    (tmp_path / "build" / "release-record.json").write_text(json.dumps({"commit": commit, "other": {"commit": "f" * 40}}))
+
+    result = _run_step(_scan_step_before_the_tools() + '\nprintf %s "$commit"', tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == commit
+
+
+def test_the_stamp_step_refuses_a_build_without_a_release_record(tmp_path: Path) -> None:
+    (tmp_path / "build").mkdir()
+
+    result = _run_step(_scan_step_before_the_tools() + "\necho reached", tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.strip() == (
+        "vex-stamp needs release-record.json: build the image with build_mac_runtime.sh --release "
+        "on a workstation (prebuilt path)"
+    )
+
+
+def test_the_stamp_step_fails_on_a_record_without_a_commit(tmp_path: Path) -> None:
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "release-record.json").write_text("{}")
+
+    result = _run_step(_scan_step_before_the_tools() + "\necho reached", tmp_path)
+
+    assert result.returncode == 1
+    assert "reached" not in result.stdout

@@ -350,7 +350,29 @@ def _has_file_name(purl: str) -> bool:
     return any(item.split("=", 1)[0] == "file_name" for item in query.split("&"))
 
 
-def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
+COMMIT_FORM = re.compile(r"[0-9a-f]{40}")
+SOURCE_COMMIT = re.compile(r"source commit ([0-9A-Fa-f]{40})(?![0-9A-Za-z])")
+STATEMENT_TEXTS = ("impact_statement", "status_notes", "action_statement")
+
+
+def _commit_argument(value: str) -> str:
+    if not COMMIT_FORM.fullmatch(value):
+        raise argparse.ArgumentTypeError("must be the build's commit: 40 lowercase hexadecimal characters")
+    return value
+
+
+def _wrong_commits(statement: dict, commit: str) -> list[str]:
+    """The ``source commit <40 hex>`` in the statement's texts that is not the build's commit."""
+    found = (
+        match.group(1)
+        for key in STATEMENT_TEXTS
+        if isinstance(statement.get(key), str)
+        for match in SOURCE_COMMIT.finditer(statement[key])
+    )
+    return [named for named in found if named != commit]
+
+
+def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path, commit: str) -> int:
     out.unlink(missing_ok=True)
     digest = _read_digest(digests)
     product_id = _product_id(digest)
@@ -367,6 +389,7 @@ def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path) -> int:
         if not products:
             continue
         name = statement["vulnerability"]["name"]
+        problems += [f"{name}: the text names source commit {named}, this build is {commit}" for named in _wrong_commits(statement, commit)]
         for product in products:
             subcomponents = product.get("subcomponents") or []
             if not subcomponents:
@@ -1543,6 +1566,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     stamp.add_argument("--sbom", type=Path, required=True)
     stamp.add_argument("--vex", type=Path, required=True)
     stamp.add_argument("--out", type=Path, required=True)
+    stamp.add_argument("--commit", type=_commit_argument, required=True, help="the build's commit (40 lowercase hexadecimal characters), from the release record")
     record = commands.add_parser("vex-record", help="record the shipped statements in the repository's OpenVEX file")
     record.add_argument("--shipped", type=Path, required=True)
     record.add_argument("--vex", type=Path, required=True)
@@ -1566,7 +1590,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
                 return _sbom_native(args.inventory, args.sbom, args.digests, args.runtime)
             if args.command == "vex-record":
                 return _vex_record(args.shipped, args.vex, args.check)
-            return _vex_stamp(args.digests, args.sbom, args.vex, args.out)
+            return _vex_stamp(args.digests, args.sbom, args.vex, args.out, args.commit)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1

@@ -233,6 +233,11 @@ jobs:
         run: |
           set -euo pipefail
           build="$RUNNER_TEMP/build"
+          # The commit of the stamped statements comes only from the build's release record (the build on a
+          # workstation writes one). A build without it cannot reach the gate or the push job.
+          record="$build/release-record.json"
+          [ -f "$record" ] || { echo "vex-stamp needs release-record.json: build the image with build_mac_runtime.sh --release on a workstation (prebuilt path)" >&2; exit 1; }
+          commit="$(python3 -I -B -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "$record")"
           mac=runtime-image/mac/supply_chain.py
           tool=tools/release/osv_scan.py
           inventory=runtime-image/mac/native-libraries.json
@@ -253,7 +258,7 @@ jobs:
           python3 "$mac" native-cover "$inventory" "$build/stage/runtime"
           # The image digest goes into the SBOM and into every statement; see runtime-image/mac/README.md.
           python3 "$mac" sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json" --runtime "$build/stage/runtime"
-          stamp_sha="$(python3 "$mac" vex-stamp --digests "$build/digests.json" --sbom "$sbom" \
+          stamp_sha="$(python3 "$mac" vex-stamp --digests "$build/digests.json" --sbom "$sbom" --commit "$commit" \
             --vex .vex/openvex.json --out "$build/openvex.stamped.json")"
           test "$native_status" -eq 0
           python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" \
