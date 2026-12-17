@@ -48,7 +48,7 @@
       "targets": {
         "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629"
       },
-      "undo_when": "Pillow ships a wheel with libjpeg-turbo >= 3.2.1"
+      "undo_when": "Pillow ships a wheel with libjpeg-turbo 3.2.1 or later"
     }
   },
   "tools": {

@@ -25,7 +25,7 @@ import hashlib, json, shutil, sys
 from pathlib import Path
 pins, src, stage = json.load(open(sys.argv[1])), Path(sys.argv[2]), Path(sys.argv[3])
 sums = []
-entries = [*pins["wheels"], *pins.get("sources", {}).values()]
+entries = [*pins["wheels"], *pins.get("sources", {}).values(), *pins.get("tools", {}).values()]
 if "python" in pins:
     entries.append(pins["python"])
 for entry in entries:

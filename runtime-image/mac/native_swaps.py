@@ -15,6 +15,7 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -497,7 +498,22 @@ def check_libjpeg(original: Path, built: Path, version: str) -> dict:
     }
 
 
-def build_libjpeg_turbo(source: Path, built: Path, originals: Path, cmake: Path, version: str) -> dict:
+LIBJPEG_LICENCE_FILES = ("LICENSE.md", "README.ijg")
+
+
+def libjpeg_licence_files(source: Path) -> dict:
+    """Path inside the archive and sha256 of each licence file; refused if one is missing."""
+    found = {}
+    for name in LIBJPEG_LICENCE_FILES:
+        path = source / name
+        if not path.is_file():
+            raise SystemExit(f"{source.name}: the archive has no {name}")
+        found[name] = {"path": f"{source.name}/{name}", "sha256": sha256(path)}
+    return found
+
+
+def build_libjpeg_turbo(source: Path, built: Path, originals: Path, cmake: Path, version: str, tool: dict) -> dict:
+    licences = libjpeg_licence_files(source)
     env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "11.0"}
     tree = built.parent / f"cmake-{built.name}"
     subprocess.run([str(cmake), "-S", str(source), "-B", str(tree), *LIBJPEG_OPTIONS], env=env, check=True)
@@ -507,7 +523,67 @@ def build_libjpeg_turbo(source: Path, built: Path, originals: Path, cmake: Path,
     product = built / LIBJPEG
     shutil.copyfile(tree / LIBJPEG, product)
     subprocess.run(["install_name_tool", "-id", dylib_linker_identity(original)[1], str(product)], check=True)
-    return check_libjpeg(original, product, version)
+    return {
+        **check_libjpeg(original, product, version),
+        "build_tool": {"name": "cmake", "version": tool["version"], "file": tool["file"], "sha256": tool["sha256"]},
+        "configure_options": list(LIBJPEG_OPTIONS),
+        "licence_files": licences,
+    }
+
+
+PILLOW_CHECK = r"""
+import ctypes, io, json, os, sys
+site, target = sys.argv[1], sys.argv[2]
+sys.path.insert(0, site)
+def refuse(step, message):
+    print(f"{step}: {message}", file=sys.stderr)
+    sys.exit(1)
+try:
+    from PIL import Image, features
+    import PIL
+except Exception as exc:
+    refuse("load Pillow", repr(exc))
+if not os.path.realpath(PIL.__file__).startswith(os.path.realpath(site) + os.sep):
+    refuse("load Pillow", f"Pillow was loaded from {PIL.__file__}, not from the site")
+libc = ctypes.CDLL(None)
+libc._dyld_get_image_name.restype = ctypes.c_char_p
+images = [libc._dyld_get_image_name(i).decode() for i in range(libc._dyld_image_count())]
+jpeg = [os.path.realpath(name) for name in images if os.path.basename(name).startswith("libjpeg")]
+want = os.path.realpath(os.path.join(site, target))
+if jpeg != [want]:
+    refuse("(a) loaded libjpeg image", f"expected only {want}, loaded {jpeg}")
+photo = Image.linear_gradient("L").resize((64, 48)).convert("RGB")
+for step, image, options in (
+    ("(b) baseline JPEG", photo, {"progressive": False}),
+    ("(b) progressive JPEG", photo, {"progressive": True}),
+    ("(b) grayscale JPEG", photo.convert("L"), {}),
+):
+    try:
+        data = io.BytesIO()
+        image.save(data, "JPEG", quality=85, **options)
+        again = Image.open(io.BytesIO(data.getvalue()))
+        again.load()
+    except Exception as exc:
+        refuse(step, repr(exc))
+    if again.size != image.size or again.mode != image.mode:
+        refuse(step, f"came back as {again.mode} {again.size}, wrote {image.mode} {image.size}")
+print(json.dumps({"pillow_reports_version": features.version("libjpeg_turbo")}))
+"""
+
+
+def check_pillow(site: Path, target: str) -> str:
+    """Load Pillow from the site in a fresh interpreter; return the libjpeg-turbo version Pillow reports."""
+    run = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", PILLOW_CHECK, str(site), target],
+        capture_output=True, text=True, check=False,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+    )
+    if run.returncode:
+        raise SystemExit(f"Pillow check, step {(run.stderr or 'failed').strip().splitlines()[-1]}")
+    try:
+        return json.loads(run.stdout.strip().splitlines()[-1])["pillow_reports_version"]
+    except (IndexError, ValueError, KeyError):
+        raise SystemExit(f"Pillow check, step report: no version in the output {run.stdout!r}") from None
 
 
 #: The report's name for a pin key, where they differ.
@@ -543,8 +619,10 @@ def apply_swaps(site: Path, archives: Path, pins: dict, report: Path, tools: dic
                 )
             else:
                 with cmake_tool(archives, tools["cmake"], site, Path(work)) as cmake:
-                    details = build_libjpeg_turbo(source, built, originals, cmake, pin["version"])
+                    details = build_libjpeg_turbo(source, built, originals, cmake, pin["version"], tools["cmake"])
             result = install_swap(site, built, pin["targets"], name, pin, pin["undo_when"])
+            if library == "libjpeg_turbo":
+                details["pillow_reports_version"] = check_pillow(site, next(iter(pin["targets"])))
             results.append({**result, **details})
     report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
