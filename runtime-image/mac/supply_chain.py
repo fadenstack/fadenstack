@@ -84,6 +84,32 @@ def _severity(group: dict, records: list[dict]) -> str:
 
 
 
+def _known_fix(known: Path, entry: dict) -> tuple[bool, str | None]:
+    """Whether the entry names a fix, and the re-check line of an entry that names none."""
+    name = f"{known.name}: entry {entry.get('id')}"
+    if "fixed" not in entry:
+        raise ValueError(f"{name} needs fixed (the fixed version or commit, or null)")
+    fixed = entry["fixed"]
+    if isinstance(fixed, str):
+        if not fixed.strip():
+            raise ValueError(f"{name} needs fixed to be a version or commit, or null; it is empty")
+        return True, None
+    if fixed is not None:
+        raise ValueError(f"{name} needs fixed to be a string or null")
+    checked = entry.get("fixed_checked")
+    values = [checked.get(key) for key in ("date", "source")] if isinstance(checked, dict) else []
+    if len(values) != 2 or not all(isinstance(value, str) and value.strip() for value in values):
+        raise ValueError(f"{name} has fixed null and needs fixed_checked with a date and a source")
+    date, source = values
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            raise ValueError(date)
+        datetime.strptime(date, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError(f"{name} needs fixed_checked.date as YYYY-MM-DD") from None
+    return False, f"{entry['id']} no fix known as of {date} ({source}): re-check at the release build"
+
+
 def _known_findings(known: Path) -> list[dict]:
     entries = _read_json(known)
     if not isinstance(entries, list):
@@ -93,6 +119,7 @@ def _known_findings(known: Path) -> list[dict]:
         missing = [field for field in fields if not isinstance(entry.get(field), str) or not entry[field].strip()]
         if missing or not isinstance(entry.get("aliases"), list):
             raise ValueError(f"{known.name}: entry {entry.get('id')} needs {', '.join(missing or ['aliases'])}")
+    fixes = [_known_fix(known, entry) for entry in entries]
     return [
         {
             "source": "known",
@@ -102,15 +129,36 @@ def _known_findings(known: Path) -> list[dict]:
             "ids": [entry["id"]],
             "finding_ids": {entry["id"], *entry["aliases"]},
             "severity": entry["severity"],
+            "fix_known": fix_known,
+            "recheck": recheck,
         }
-        for entry in entries
+        for entry, (fix_known, recheck) in zip(entries, fixes)
     ]
+
+
+def _has_fix(record: dict) -> bool:
+    """A ``fixed`` event in any range of any affected entry: a version or a commit, any range type.
+    ``last_affected`` and ``limit`` are not a fix."""
+    return any(
+        isinstance(event, dict) and "fixed" in event
+        for affected in record.get("affected") or []
+        for range_ in affected.get("ranges") or []
+        for event in range_.get("events") or []
+    )
 
 
 def _scan_findings(reports: list[Path]) -> list[dict]:
     findings = []
     for report in reports:
-        for result in _read_json(report)["results"]:
+        document = _read_json(report)
+        fixed_ids = {
+            record["id"]
+            for result in document["results"]
+            for entry in result["packages"]
+            for record in entry.get("vulnerabilities") or []
+            if _has_fix(record)
+        }
+        for result in document["results"]:
             source = "native-scan" if (result.get("source") or {}).get("type") == "native" else "osv-scanner"
             for entry in result["packages"]:
                 package = entry["package"]
@@ -131,6 +179,8 @@ def _scan_findings(reports: list[Path]) -> list[dict]:
                         "ids": ids,
                         "finding_ids": finding_ids,
                         "severity": _severity(group, members),
+                        "fix_known": not finding_ids.isdisjoint(fixed_ids),
+                        "recheck": None,
                     })
     return findings
 
@@ -145,10 +195,12 @@ def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> 
         covered = any(
             _covers(statement, finding["finding_ids"], finding["purls"], product_id) for statement in statements
         )
-        coverage = "covered" if covered else "not covered"
+        coverage = "covered" if covered else "not covered, fix known" if finding["fix_known"] else "not covered"
         severity = finding["severity"]
         print(f"{finding['ids'][0]} {severity} {finding['name']} {finding['version']} {coverage} ({finding['source']})")
-        if not covered and severity.casefold() not in {"negligible", "low", "medium"}:
+        if finding["recheck"]:
+            print(finding["recheck"])
+        if not covered and (finding["fix_known"] or severity.casefold() not in {"negligible", "low", "medium"}):
             blocked = True
     return int(blocked)
 

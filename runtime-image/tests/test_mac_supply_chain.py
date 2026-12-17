@@ -566,7 +566,9 @@ KNOWN = {
     "id": "CVE-2026-2000", "aliases": ["GHSA-known-2000"], "library": "libfoo", "version": "1.0",
     "purl": "pkg:generic/libfoo@1.0", "severity": "High", "source": "upstream advisory",
     "reason": "The OSV range ends at the previous release.",
+    "fixed": None, "fixed_checked": {"date": "2026-12-17", "source": "upstream advisory page"},
 }
+RECHECK = "CVE-2026-2000 no fix known as of 2026-12-17 (upstream advisory page): re-check at the release build"
 
 
 @pytest.mark.parametrize(
@@ -579,6 +581,7 @@ def test_gate_treats_a_known_issue_as_a_finding(tmp_path: Path, severity: str, e
     assert result.stdout.splitlines() == [
         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)",
         f"CVE-2026-2000 {severity} libfoo 1.0 not covered (known)",
+        RECHECK,
     ]
 
 
@@ -594,7 +597,7 @@ def test_gate_covers_a_known_issue_by_id_or_alias_for_its_purl(tmp_path: Path, n
     result = _gate(tmp_path, _finding("Low"), statement, known=[KNOWN])
 
     assert result.returncode == 0
-    assert result.stdout.splitlines()[-1] == "CVE-2026-2000 High libfoo 1.0 covered (known)"
+    assert result.stdout.splitlines()[1:] == ["CVE-2026-2000 High libfoo 1.0 covered (known)", RECHECK]
 
 
 def test_gate_does_not_cover_a_known_issue_for_another_purl(tmp_path: Path) -> None:
@@ -607,7 +610,170 @@ def test_gate_does_not_cover_a_known_issue_for_another_purl(tmp_path: Path) -> N
     result = _gate(tmp_path, _finding("Low"), statement, known=[KNOWN])
 
     assert result.returncode == 1
-    assert result.stdout.splitlines()[-1] == "CVE-2026-2000 High libfoo 1.0 not covered (known)"
+    assert result.stdout.splitlines()[1:] == ["CVE-2026-2000 High libfoo 1.0 not covered (known)", RECHECK]
+
+
+def _fix_event(*events: dict, range_type: str = "ECOSYSTEM") -> list[dict]:
+    return [{"package": {"name": "example", "ecosystem": "PyPI"}, "ranges": [{"type": range_type, "events": list(events)}]}]
+
+
+def _finding_with_affected(severity: str, affected: list[dict] | None, *, second: dict | None = None) -> dict:
+    finding = _finding(severity)
+    if affected is not None:
+        finding["vulnerabilities"][0]["affected"] = affected
+    if second is not None:
+        finding["vulnerabilities"].append(second)
+        finding["groups"][0]["ids"].append(second["id"])
+    return finding
+
+
+INTRODUCED = {"introduced": "0"}
+
+
+@pytest.mark.parametrize(
+    ("label", "finding", "exit_code", "line"),
+    [
+        ("low with a fix", _finding_with_affected("Low", _fix_event(INTRODUCED, {"fixed": "1.3"})), 1,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"),
+        ("negligible with a fix", _finding_with_affected("Negligible", _fix_event(INTRODUCED, {"fixed": "1.3"})), 1,
+         "GHSA-xxxx-xxxx-xxxx Negligible example 1.2 not covered, fix known (osv-scanner)"),
+        ("low without a fix", _finding_with_affected("Low", _fix_event(INTRODUCED)), 0,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)"),
+        ("low without an affected list", _finding_with_affected("Low", None), 0,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)"),
+        ("medium with last_affected only", _finding_with_affected("Medium", _fix_event(INTRODUCED, {"last_affected": "1.2"})), 0,
+         "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered (osv-scanner)"),
+        ("medium with a limit only", _finding_with_affected("Medium", _fix_event(INTRODUCED, {"limit": "2.0"})), 0,
+         "GHSA-xxxx-xxxx-xxxx Medium example 1.2 not covered (osv-scanner)"),
+        ("unknown without a fix", _finding_with_affected("Unknown", _fix_event(INTRODUCED)), 1,
+         "GHSA-xxxx-xxxx-xxxx Unknown example 1.2 not covered (osv-scanner)"),
+        ("a GIT range with a fixed commit",
+         _finding_with_affected("Low", _fix_event(INTRODUCED, {"fixed": "a" * 40}, range_type="GIT")), 1,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"),
+        ("a fix in the second affected entry",
+         _finding_with_affected("Low", _fix_event(INTRODUCED) + _fix_event(INTRODUCED, {"fixed": "9"}, range_type="SEMVER")), 1,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"),
+        ("a fix in the second range",
+         _finding_with_affected("Low", [{"ranges": [{"type": "SEMVER", "events": [INTRODUCED]},
+                                                    {"type": "GIT", "events": [{"fixed": "b" * 40}]}]}]), 1,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"),
+        ("a group whose second record carries the fix",
+         _finding_with_affected("Low", _fix_event(INTRODUCED),
+                                second={"id": "CVE-2026-1111", "affected": _fix_event(INTRODUCED, {"fixed": "1.3"})}), 1,
+         "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"),
+    ],
+)
+def test_gate_blocks_an_uncovered_finding_that_has_a_fix(
+    tmp_path: Path, label: str, finding: dict, exit_code: int, line: str,
+) -> None:
+    result = _gate(tmp_path, finding)
+
+    assert result.returncode == exit_code, label
+    assert result.stdout.splitlines() == [line]
+
+
+def test_gate_passes_a_covered_high_finding_that_has_a_fix(tmp_path: Path) -> None:
+    statement = {
+        "vulnerability": {"name": "GHSA-xxxx-xxxx-xxxx"},
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": PURL}]}],
+        "status": "not_affected", "justification": "vulnerable_code_not_present",
+    }
+
+    result = _gate(tmp_path, _finding_with_affected("High", _fix_event(INTRODUCED, {"fixed": "1.3"})), statement)
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["GHSA-xxxx-xxxx-xxxx High example 1.2 covered (osv-scanner)"]
+
+
+def test_gate_finds_the_fix_in_a_record_that_is_an_alias_of_the_finding(tmp_path: Path) -> None:
+    finding = _finding_with_affected("Low", _fix_event(INTRODUCED))
+    finding["vulnerabilities"][0]["aliases"] = ["CVE-2026-2222"]
+    finding["vulnerabilities"].append({"id": "CVE-2026-2222", "affected": _fix_event(INTRODUCED, {"fixed": "1.3"})})
+
+    result = _gate(tmp_path, finding)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[0] == "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)"
+
+
+def test_gate_does_not_take_the_fix_of_an_unrelated_record_for_the_finding(tmp_path: Path) -> None:
+    finding = _finding_with_affected("Low", _fix_event(INTRODUCED))
+    finding["vulnerabilities"].append({"id": "CVE-2026-9999", "affected": _fix_event(INTRODUCED, {"fixed": "1.3"})})
+
+    result = _gate(tmp_path, finding)
+
+    assert result.stdout.splitlines()[0] == "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)"
+
+
+def test_gate_blocks_a_known_issue_with_a_fixed_version_when_it_is_not_covered(tmp_path: Path) -> None:
+    result = _gate(tmp_path, _finding("Low"), known=[{**KNOWN, "severity": "Low", "fixed": "1.1", "fixed_checked": None}])
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered (osv-scanner)",
+        "CVE-2026-2000 Low libfoo 1.0 not covered, fix known (known)",
+    ]
+
+
+def test_gate_passes_a_covered_known_issue_with_a_fixed_version(tmp_path: Path) -> None:
+    statement = {
+        "vulnerability": {"name": "CVE-2026-2000"},
+        "products": [{"@id": PRODUCT, "subcomponents": [{"@id": "pkg:generic/libfoo@1.0"}]}],
+        "status": "fixed",
+    }
+
+    result = _gate(tmp_path, _finding("Low"), statement, known=[{**KNOWN, "fixed": "a" * 40}])
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines()[1] == "CVE-2026-2000 High libfoo 1.0 covered (known)"
+
+
+def test_gate_passes_a_medium_known_issue_with_no_fix_and_says_when_it_was_checked(tmp_path: Path) -> None:
+    result = _gate(tmp_path, _finding("Low"), known=[{**KNOWN, "severity": "Medium"}])
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines()[1:] == [
+        "CVE-2026-2000 Medium libfoo 1.0 not covered (known)",
+        "CVE-2026-2000 no fix known as of 2026-12-17 (upstream advisory page): re-check at the release build",
+    ]
+
+
+def _without(entry: dict, key: str) -> dict:
+    return {k: v for k, v in entry.items() if k != key}
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (_without(KNOWN, "fixed"), "entry CVE-2026-2000 needs fixed"),
+        ({**KNOWN, "fixed": ""}, "entry CVE-2026-2000 needs fixed"),
+        ({**KNOWN, "fixed": "  "}, "entry CVE-2026-2000 needs fixed"),
+        ({**KNOWN, "fixed": 3}, "entry CVE-2026-2000 needs fixed"),
+        (_without(KNOWN, "fixed_checked"), "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+        ({**KNOWN, "fixed_checked": None}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+        ({**KNOWN, "fixed_checked": {"date": "2026-12-17"}}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+        ({**KNOWN, "fixed_checked": {"date": "2026-12-17", "source": " "}}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+        ({**KNOWN, "fixed_checked": {"date": "", "source": "page"}}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+        ({**KNOWN, "fixed_checked": {"date": "17 Dec 2026", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
+        ({**KNOWN, "fixed_checked": {"date": "2026-13-40", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
+        ({**KNOWN, "fixed_checked": "2026-12-17"}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
+    ],
+)
+def test_gate_refuses_a_known_issue_without_a_valid_fixed_field(tmp_path: Path, entry: dict, message: str) -> None:
+    result = _gate(tmp_path, _finding("Low"), known=[entry])
+
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert result.stdout == ""
+
+
+def test_gate_accepts_a_fixed_string_without_fixed_checked(tmp_path: Path) -> None:
+    entry = _without(_without(KNOWN, "fixed_checked"), "fixed")
+
+    result = _gate(tmp_path, _finding("Low"), known=[{**entry, "fixed": "1.1"}])
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[-1] == "CVE-2026-2000 High libfoo 1.0 not covered, fix known (known)"
 
 
 def test_gate_reads_the_empty_known_issues_file_of_the_repository(tmp_path: Path) -> None:
@@ -871,7 +1037,9 @@ def test_native_components_flow_from_sbom_native_into_vex_stamp_and_gate(tmp_pat
     assert gate.returncode == 0, gate.stdout
     assert gate.stdout.splitlines() == [
         "CVE-2026-3000 High OpenSSL 4.1.1 covered (known)",
+        RECHECK.replace("CVE-2026-2000", "CVE-2026-3000"),
         "CVE-2026-3001 High zlib-ng 2.3.3 covered (known)",
+        RECHECK.replace("CVE-2026-2000", "CVE-2026-3001"),
     ]
 
 
@@ -1422,7 +1590,7 @@ def test_gate_covers_a_known_issue_only_in_the_form_with_file_name(
     result = _gate(tmp_path, _finding("Low"), statement, known=[known])
 
     assert result.returncode == exit_code
-    assert result.stdout.splitlines()[-1] == (
+    assert result.stdout.splitlines()[1] == (
         "CVE-2026-2000 High OpenJPEG 2.5.4 " + ("covered" if exit_code == 0 else "not covered") + " (known)"
     )
 
