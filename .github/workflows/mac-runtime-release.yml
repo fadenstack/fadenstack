@@ -236,7 +236,7 @@ jobs:
           # The commit of the stamped statements comes only from the build's release record (the build on a
           # workstation writes one). A build without it cannot reach the gate or the push job.
           record="$build/release-record.json"
-          [ -f "$record" ] || { echo "vex-stamp needs release-record.json: build the image with build_mac_runtime.sh --release on a workstation (prebuilt path)" >&2; exit 1; }
+          [ -f "$record" ] || { echo "vex-stamp needs release-record.json: build the image with the release build script and --release on a workstation (prebuilt path)" >&2; exit 1; }
           commit="$(python3 -I -B -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["commit"])' "$record")"
           mac=runtime-image/mac/supply_chain.py
           tool=tools/release/osv_scan.py

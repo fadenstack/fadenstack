@@ -2796,7 +2796,7 @@ def test_the_stamp_step_refuses_a_build_without_a_release_record(tmp_path: Path)
     assert result.returncode == 1
     assert result.stdout == ""
     assert result.stderr.strip() == (
-        "vex-stamp needs release-record.json: build the image with build_mac_runtime.sh --release "
+        "vex-stamp needs release-record.json: build the image with the release build script and --release "
         "on a workstation (prebuilt path)"
     )
 
