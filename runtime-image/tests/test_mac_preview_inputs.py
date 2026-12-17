@@ -1115,6 +1115,7 @@ def good_site(tmp_path_factory, vllm_site) -> Path:
     _touch(site / "vllm/multimodal/__init__.py")
     _touch(site / "vllm/multimodal/image.py")
     _touch(site / "vllm_metal/__init__.py")
+    _touch(site / "vllm_metal/envs.py").write_bytes(_member("vllm_metal-0.35.0", "vllm_metal/envs.py"))
     (site / "vllm_metal/platform.py").write_text("# platform, as the inputs set leaves it\n")
     _touch(site / "vllm/renderers/__init__.py")
     _touch(site / "vllm/renderers/chat_utils/__init__.py")
@@ -1207,6 +1208,7 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
         "ok  the patch records match the tree",
         "ok  importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning",
         "ok  the second refusal text exists and differs from the first",
+        "ok  VLLM_METAL_MULTIMODAL_MODE accepts exactly auto, multimodal-native and text-only",
         "ok  the combined image-and-video input and audio and video are refused by the tracker and the input layer",
         "ok  the manifest check passes on the tree",
     ]
@@ -1405,7 +1407,135 @@ def test_the_smoke_runs_the_combined_check_again_with_the_switch_set_and_the_res
     result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
     assert result.returncode == 0, result.stderr
     seen = mark.read_text().split()
-    assert set(seen) == {"unset", "multimodal-native"} and seen.count("unset") == seen.count("multimodal-native") == 6
+    assert set(seen) == {"unset", "auto", "multimodal-native", "text-only"}
+    assert [seen.count(value) for value in ("unset", "auto", "multimodal-native", "text-only")] == [6, 6, 6, 6]
+
+
+@needs_wheels
+@pytest.mark.parametrize("mode", ["auto", "multimodal-native", "text-only"])
+def test_the_smoke_fails_when_one_accepted_mode_changes_a_refusal(good_site, tmp_path, mode) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / TRACKER
+    target.write_text(target.read_text().replace(
+        "        if modality != \"image\":\n",
+        f"        import os\n        if modality != \"image\" and os.environ.get(\"VLLM_METAL_MULTIMODAL_MODE\") != {mode!r}:\n",
+    ))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert COMBINED + f"the result with VLLM_METAL_MULTIMODAL_MODE={mode} differs for tracker.add('audio')" in result.stderr
+    assert all(f"VLLM_METAL_MULTIMODAL_MODE={other} differs" not in result.stderr
+               for other in {"auto", "multimodal-native", "text-only"} - {mode})
+
+
+@needs_wheels
+@pytest.mark.parametrize("mode", ["auto", "multimodal-native", "text-only"])
+def test_the_smoke_fails_when_the_run_for_one_accepted_mode_does_not_finish(good_site, tmp_path, mode) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / TRACKER
+    target.write_text(target.read_text().replace(
+        "    def __init__(self, model_config):\n",
+        f"    def __init__(self, model_config):\n        import os\n        assert os.environ.get('VLLM_METAL_MULTIMODAL_MODE') != {mode!r}, 'broken'\n",
+    ))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert COMBINED + f"the run with VLLM_METAL_MULTIMODAL_MODE={mode} failed" in result.stderr
+
+
+ENVS = "vllm_metal/envs.py"
+MODES = "FAIL VLLM_METAL_MULTIMODAL_MODE accepts exactly auto, multimodal-native and text-only: "
+FOUR = 'MULTIMODAL_MODES = ("auto", "multimodal-native", "text-only")'
+
+
+@needs_wheels
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (FOUR, 'MULTIMODAL_MODES = ("auto", "multimodal-native", "text-only", "audio")',
+         "vllm_metal.envs.MULTIMODAL_MODES is ('auto', 'multimodal-native', 'text-only', 'audio'), expected "
+         "('auto', 'multimodal-native', 'text-only') (not expected: 'audio'; missing: none)"),
+        (FOUR, 'MULTIMODAL_MODES = ("auto", "multimodal-native")',
+         "(not expected: none; missing: 'text-only')"),
+        (FOUR, 'MULTIMODAL_MODES = ("auto", "multimodal-native", "text-only", "audio")\n_ACCEPTED = 1',
+         "(not expected: 'audio'; missing: none)"),
+        (FOUR, 'MULTIMODAL_MODES = ("text-only", "auto", "multimodal-native")',
+         "vllm_metal.envs.MULTIMODAL_MODES is ('text-only', 'auto', 'multimodal-native'), expected"),
+    ],
+)
+def test_the_smoke_fails_when_the_mode_set_is_not_the_three_values(good_site, tmp_path, old, new, message) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / ENVS
+    target.write_text(target.read_text().replace(old, new, 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert MODES in result.stderr
+    assert message in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_variable_accepts_a_fourth_value(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / ENVS
+    old = "        if raw not in choices:\n"
+    assert old in target.read_text()
+    target.write_text(target.read_text().replace(old, "        if raw not in (*choices, \"audio\"):\n", 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert MODES + "VLLM_METAL_MULTIMODAL_MODE=audio was accepted; it must raise ValueError" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_fourth_value_raises_another_error(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / ENVS
+    target.write_text(target.read_text().replace("            raise ValueError(f\"{name} must be one of", "            raise KeyError(f\"{name} must be one of", 1))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert MODES + "VLLM_METAL_MULTIMODAL_MODE=audio raised KeyError, not ValueError" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_tree_has_no_mode_set(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / ENVS).write_text("# no modes\n")
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert MODES + "vllm_metal.envs has no MULTIMODAL_MODES" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_records_the_modes_and_what_each_did(good_site, tmp_path) -> None:
+    record = _record_for(good_site, tmp_path)
+    before = json.loads(record.read_text())
+    result = _run_smoke(good_site, record)
+    assert result.returncode == 0, result.stderr
+    after = json.loads(record.read_text())
+    metal, = (entry for entry in after if entry["package"] == "vllm-metal")
+    assert metal["multimodal_modes"] == {
+        "variable": "VLLM_METAL_MULTIMODAL_MODE",
+        "accepted": ["auto", "multimodal-native", "text-only"],
+        "refused_probe": {"audio": "ValueError"},
+        "runs": {mode: "the same 10 results as the first run" for mode in ("auto", "multimodal-native", "text-only")},
+    }
+    assert [{k: v for k, v in entry.items() if k != "multimodal_modes"} for entry in after] == before
+    assert _run_smoke(good_site, record).returncode == 0  # the manifest check still reads the extended record
+
+
+@needs_wheels
+def test_the_smoke_leaves_the_record_alone_when_a_check_fails(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    target = copy_site / ENVS
+    target.write_text(target.read_text().replace(FOUR, 'MULTIMODAL_MODES = ("auto",)', 1))
+    record = _record_for(copy_site, tmp_path)
+    before = record.read_text()
+    assert _run_smoke(copy_site, record).returncode == 1
+    assert record.read_text() == before
 
 
 @needs_wheels

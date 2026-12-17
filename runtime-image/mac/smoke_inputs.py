@@ -15,9 +15,14 @@ It checks the built tree, not the patch files:
 * a model that takes images and video as one input is refused as the engine's own code does it: the real
   ``MultiModalItemTracker.add`` (with ``hf_config.use_unified_vision_chunk`` True and False) and the real
   ``InputProcessor._validate_model_input`` run with the model config and the engine object as the only
-  stand-ins; nothing that refuses is replaced. The same calls run a second time in a fresh interpreter with
-  ``VLLM_METAL_MULTIMODAL_MODE=multimodal-native`` set (it selects how a model is loaded; the audio and video
-  limits stay 0) and the results must be identical;
+  stand-ins; nothing that refuses is replaced. The same calls run again, once for each value that
+  ``VLLM_METAL_MULTIMODAL_MODE`` accepts (``auto``, ``multimodal-native``, ``text-only``; it selects how a model
+  is loaded; the audio and video limits stay 0), each in a fresh interpreter, and every result must be identical
+  to the first run's;
+* ``vllm_metal.envs.MULTIMODAL_MODES`` is exactly ``("auto", "multimodal-native", "text-only")`` and reading
+  the variable set to a fourth value (``audio``) raises ValueError; a different set fails the build, naming
+  the values. When every check passes, the set and the outcome of each value go into the vllm-metal entry of
+  the record (``multimodal_modes``);
 * the manifest check (``runtime_manifest.check_records``, the function the build's manifest step
   calls) passes on the tree against the watermark record and the inputs records.
 
@@ -265,29 +270,104 @@ def combined_outcomes() -> tuple[dict[str, str], list[str]]:
 
 
 #: The one environment switch of the vLLM-Metal platform that selects how a model is loaded. It does not
-#: change a refusal: the check runs again with it set and must give the same result.
+#: change a refusal: the check runs once for each accepted value and every run must give the first run's result.
 LOAD_MODE_VARIABLE = "VLLM_METAL_MULTIMODAL_MODE"
-LOAD_MODE_VALUE = "multimodal-native"
+#: The values the pinned vllm-metal accepts (``vllm_metal/envs.py``: ``MULTIMODAL_MODES``, read through ``_choice``).
+LOAD_MODES = ("auto", "multimodal-native", "text-only")
+#: A value outside the set: reading the variable with it must raise ValueError.
+UNKNOWN_MODE = "audio"
+#: What the checks saw, for the record: filled by ``mode_set`` and ``combined_input``.
+MODE_RECORD: dict = {}
+
+
+def mode_set() -> list[str]:
+    """``vllm_metal.envs.MULTIMODAL_MODES`` is exactly ``LOAD_MODES``; every one of them is read back as
+    itself; a fourth value raises ValueError."""
+    try:
+        from vllm_metal import envs
+    except Exception as error:  # noqa: BLE001
+        return [f"vllm_metal.envs cannot be loaded: {type(error).__name__}: {error}"]
+    problems = []
+    try:
+        found = tuple(getattr(envs, "MULTIMODAL_MODES"))
+    except (AttributeError, TypeError):
+        return ["vllm_metal.envs has no MULTIMODAL_MODES"]
+    if found != LOAD_MODES:
+        extra = [value for value in found if value not in LOAD_MODES]
+        missing = [value for value in LOAD_MODES if value not in found]
+        problems.append(
+            f"vllm_metal.envs.MULTIMODAL_MODES is {found}, expected {LOAD_MODES}"
+            f" (not expected: {', '.join(map(repr, extra)) or 'none'}; missing: {', '.join(map(repr, missing)) or 'none'})"
+        )
+    saved = os.environ.get(LOAD_MODE_VARIABLE)
+    try:
+        for value in LOAD_MODES:
+            os.environ[LOAD_MODE_VARIABLE] = value
+            try:
+                got = getattr(envs, LOAD_MODE_VARIABLE)
+            except Exception as error:  # noqa: BLE001
+                problems.append(f"{LOAD_MODE_VARIABLE}={value} raised {type(error).__name__}: {error}")
+            else:
+                if got != value:
+                    problems.append(f"{LOAD_MODE_VARIABLE}={value} was read as {got!r}")
+        os.environ[LOAD_MODE_VARIABLE] = UNKNOWN_MODE
+        try:
+            getattr(envs, LOAD_MODE_VARIABLE)
+        except ValueError:
+            pass
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"{LOAD_MODE_VARIABLE}={UNKNOWN_MODE} raised {type(error).__name__}, not ValueError")
+        else:
+            problems.append(f"{LOAD_MODE_VARIABLE}={UNKNOWN_MODE} was accepted; it must raise ValueError")
+    finally:
+        if saved is None:
+            os.environ.pop(LOAD_MODE_VARIABLE, None)
+        else:
+            os.environ[LOAD_MODE_VARIABLE] = saved
+    if not problems:
+        MODE_RECORD["accepted"] = list(LOAD_MODES)
+        MODE_RECORD["refused_probe"] = {UNKNOWN_MODE: "ValueError"}
+    return problems
 
 
 def combined_input(site: Path) -> list[str]:
-    """``combined_outcomes`` in this process, and again in a fresh interpreter with the model-loading switch set."""
+    """``combined_outcomes`` in this process, and again for each accepted value of the model-loading switch,
+    each in a fresh interpreter."""
     outcomes, problems = combined_outcomes()
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
-    env[LOAD_MODE_VARIABLE] = LOAD_MODE_VALUE
-    run = subprocess.run(
-        [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--site", str(site), "--outcomes"],
-        capture_output=True, text=True, env=env, check=False,
-    )
-    try:
-        again = json.loads(run.stdout)["outcomes"]
-    except (ValueError, KeyError, TypeError):
-        tail = (run.stderr.strip().splitlines() or ["no output"])[-1]
-        return problems + [f"the second run with {LOAD_MODE_VARIABLE}={LOAD_MODE_VALUE} failed ({run.returncode}): {tail}"]
-    if again != outcomes:
-        differing = sorted(label for label in set(again) | set(outcomes) if again.get(label) != outcomes.get(label))
-        problems.append(f"the result with {LOAD_MODE_VARIABLE}={LOAD_MODE_VALUE} differs for {differing[0]}: {outcomes.get(differing[0])} / {again.get(differing[0])}")
+    runs: dict[str, str] = {}
+    for value in LOAD_MODES:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        env[LOAD_MODE_VARIABLE] = value
+        run = subprocess.run(
+            [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--site", str(site), "--outcomes"],
+            capture_output=True, text=True, env=env, check=False,
+        )
+        try:
+            again = json.loads(run.stdout)["outcomes"]
+        except (ValueError, KeyError, TypeError):
+            tail = (run.stderr.strip().splitlines() or ["no output"])[-1]
+            problems.append(f"the run with {LOAD_MODE_VARIABLE}={value} failed ({run.returncode}): {tail}")
+            continue
+        if again != outcomes:
+            differing = sorted(label for label in set(again) | set(outcomes) if again.get(label) != outcomes.get(label))
+            problems.append(f"the result with {LOAD_MODE_VARIABLE}={value} differs for {differing[0]}: {outcomes.get(differing[0])} / {again.get(differing[0])}")
+        else:
+            runs[value] = f"the same {len(outcomes)} results as the first run"
+    if not problems:
+        MODE_RECORD["runs"] = runs
     return problems
+
+
+def write_mode_record(record: Path) -> list[str]:
+    """The accepted set and the outcome of each value, in the vllm-metal entry of the inputs record."""
+    try:
+        entries = json.loads(record.read_text(encoding="utf-8"))
+        entry, = (item for item in entries if item.get("package") == "vllm-metal")
+        entry["multimodal_modes"] = {"variable": LOAD_MODE_VARIABLE, **MODE_RECORD}
+        record.write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except (OSError, ValueError, TypeError) as error:
+        return [f"{record}: cannot record the multimodal modes: {error}"]
+    return []
 
 
 def manifest_check(site: Path, record: Path, watermark: Path | None, patches: Path | None) -> list[str]:
@@ -332,6 +412,7 @@ CHECKS = (
     ("the patch records match the tree", lambda args: records(args.site, args.record)),
     ("importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning", lambda args: torchcodec_quiet(args.site)),
     ("the second refusal text exists and differs from the first", lambda args: second_text()),
+    ("VLLM_METAL_MULTIMODAL_MODE accepts exactly auto, multimodal-native and text-only", lambda args: mode_set()),
     ("the combined image-and-video input and audio and video are refused by the tracker and the input layer", lambda args: combined_input(args.site)),
     ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches)),
 )
@@ -362,6 +443,10 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL {label}: {line}", file=sys.stderr)
         else:
             print(f"ok  {label}")
+    if not failed:
+        for line in write_mode_record(args.record):
+            failed = True
+            print(f"FAIL the record of the multimodal modes: {line}", file=sys.stderr)
     return 1 if failed else 0
 
 
