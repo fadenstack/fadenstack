@@ -45,6 +45,7 @@
       "version": "3.2.1",
       "tag": "3.2.1",
       "commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+      "build": "20261027",
       "targets": {
         "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629"
       },

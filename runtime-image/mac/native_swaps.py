@@ -413,6 +413,8 @@ def build_openssl(source: Path, built: Path, originals: Path, version: str) -> d
 
 
 LIBJPEG = "libjpeg.62.4.0.dylib"
+#: The install name and linker versions of the Pillow wheel's file (checked against the wheel in the build).
+LIBJPEG_IDENTITY = ("/DLC/PIL/.dylibs/libjpeg.62.4.0.dylib", "62.0.0", "62.4.0")
 LIBJPEG_OPTIONS = (
     "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_SHARED=1", "-DENABLE_STATIC=0", "-DWITH_TURBOJPEG=0",
     "-DWITH_JPEG7=0", "-DWITH_JPEG8=0", "-DWITH_SIMD=1", "-DREQUIRE_SIMD=1",
@@ -420,6 +422,12 @@ LIBJPEG_OPTIONS = (
     # Room to set the original install name afterwards.
     "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names",
 )
+MINIMAL_PATH = "/usr/bin:/bin"
+#: Largest mean absolute pixel difference (0-255) between a source image and its decoded JPEG that the Pillow
+#: check accepts. The real trial measured 0.288 to 0.854 (quality 85, the draft() at half size being the largest);
+#: a decoder that returns flat grey measures about 64.
+PILLOW_MAX_MEAN_DIFFERENCE = 2.0
+PILLOW_TIMEOUT_SECONDS = 120
 CMAKE_PREFIX = "cmake/data/"
 
 
@@ -460,6 +468,13 @@ def cmake_tool(archives: Path, pin: dict, site: Path, parent: Path) -> Iterator[
         yield unpack_cmake(archives, pin, Path(folder))
 
 
+def cmake_wheel_members(archives: Path, pin: dict) -> list[str]:
+    """The file names the CMake wheel puts under ``cmake/data/`` (the wheel's sha256 is checked first)."""
+    with zipfile.ZipFile(checked_archive(archives, pin)) as archive:
+        return sorted(info.filename for info in archive.infolist()
+                      if info.filename.startswith(CMAKE_PREFIX) and not info.is_dir())
+
+
 def nm_symbols(path: Path, *flags: str) -> list[tuple[str, str]]:
     """``(type, name)`` of each symbol line that ``nm`` prints."""
     symbols = []
@@ -470,30 +485,55 @@ def nm_symbols(path: Path, *flags: str) -> list[tuple[str, str]]:
     return symbols
 
 
-def check_libjpeg(original: Path, built: Path, version: str) -> dict:
-    """The libjpeg-only checks: linker versions, exports, Neon code and the version string of the new file."""
-    before = dylib_linker_identity(original)
+def dylib_rpaths(path: Path) -> list[str]:
+    return re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.+?) \(offset \d+\)", otool("-l", path))
+
+
+LIBJPEG_VERSION = re.compile(rb"libjpeg-turbo version (\d+\.\d+\.\d+) \(build (\d+)\)")
+
+
+def libjpeg_version(path: Path) -> tuple[str, str] | None:
+    found = LIBJPEG_VERSION.search(path.read_bytes())
+    return (found[1].decode("ascii"), found[2].decode("ascii")) if found else None
+
+
+def check_libjpeg(original: Path | None, built: Path, pin: dict) -> dict:
+    """The libjpeg-only checks: linker versions, exports, Neon code and the version string of the new file.
+
+    Without an original (the standalone build) the install name and versions are compared with ``LIBJPEG_IDENTITY``
+    and the exports are not compared."""
     after = dylib_linker_identity(built)
+    if original is not None:
+        before = dylib_linker_identity(original)
+    else:
+        before = ["-install_name", LIBJPEG_IDENTITY[0], "-compatibility_version", LIBJPEG_IDENTITY[1],
+                  "-current_version", LIBJPEG_IDENTITY[2]]
     for field, index in (("compatibility version", 3), ("current version", 5)):
         if before[index] != after[index]:
-            raise SystemExit(f"{original.name}: {field} changed from {before[index]!r} to {after[index]!r}")
-    exports_before = {name for _, name in nm_symbols(original, "-gU")}
-    exports_after = {name for _, name in nm_symbols(built, "-gU")}
-    if exports_before - exports_after:
-        raise SystemExit(f"{original.name}: exports missing from the new file: {sorted(exports_before - exports_after)}")
+            raise SystemExit(f"{LIBJPEG}: {field} changed from {before[index]!r} to {after[index]!r}")
+    exports_after = set(nm_symbols(built, "-gU"))
+    added = []
+    if original is not None:
+        exports_before = set(nm_symbols(original, "-gU"))
+        if exports_before - exports_after:
+            lost = sorted(f"{name} ({kind})" for kind, name in exports_before - exports_after)
+            raise SystemExit(f"{LIBJPEG}: exports missing or changed in the new file: {lost}")
+        added = sorted(name for _, name in exports_after - exports_before)
     neon = sorted(
         name for kind, name in nm_symbols(built) if kind == "t" and re.fullmatch(r"_jsimd_\w+_neon", name)
     )
     if not neon:
-        raise SystemExit(f"{original.name}: the new file has no local jsimd_*_neon symbol")
-    found = re.search(rb"libjpeg-turbo version (\d+\.\d+\.\d+) \(build", built.read_bytes())
-    if found is None or found[1].decode("ascii") != version:
-        shown = found[1].decode("ascii") if found else "none"
-        raise SystemExit(f"{original.name}: version string says libjpeg-turbo {shown}, expected {version}")
+        raise SystemExit(f"{LIBJPEG}: the new file has no local jsimd_*_neon symbol")
+    found = libjpeg_version(built)
+    if found is None or found[0] != pin["version"]:
+        shown = found[0] if found else "none"
+        raise SystemExit(f"{LIBJPEG}: version string says libjpeg-turbo {shown}, expected {pin['version']}")
+    if found[1] != pin["build"]:
+        raise SystemExit(f"{LIBJPEG}: build string says {found[1]}, expected {pin['build']}")
     return {
         "compatibility_version": after[3], "current_version": after[5],
-        "version_string": f"libjpeg-turbo version {version}",
-        "exports_added": sorted(exports_after - exports_before),
+        "version_string": f"libjpeg-turbo version {pin['version']} (build {pin['build']})",
+        "exports_added": added,
         "neon_symbols": len(neon),
     }
 
@@ -512,28 +552,83 @@ def libjpeg_licence_files(source: Path) -> dict:
     return found
 
 
-def build_libjpeg_turbo(source: Path, built: Path, originals: Path, cmake: Path, version: str, tool: dict) -> dict:
+def copy_licences(licences: dict, source: Path, dest: Path, runtime: Path) -> None:
+    """Copy the licence files byte for byte into ``dest`` (never under the runtime) and name the copies."""
+    if _inside(runtime, dest):
+        raise SystemExit(f"{dest}: the licence copies must lie outside the runtime")
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    for name, record in licences.items():
+        shutil.copyfile(source / name, dest / name)
+        if sha256(dest / name) != record["sha256"]:
+            raise SystemExit(f"{dest / name}: the copy differs from the archive's {name}")
+        record["copy"] = f"licences/{dest.name}/{name}"
+        record["copy_sha256"] = record["sha256"]
+
+
+def sdk_version(env: dict) -> tuple[str, str]:
+    """The SDK version from ``xcrun --show-sdk-version``; where that fails, from the SDKSettings.json of
+    ``xcrun --show-sdk-path`` (some hosts cannot answer the first). Returns the version and what it came from."""
+    try:
+        return subprocess.check_output(["xcrun", "--show-sdk-version"], text=True, env=env,
+                                       stderr=subprocess.DEVNULL).strip(), "xcrun --show-sdk-version"
+    except subprocess.CalledProcessError:
+        path = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True, env=env).strip()
+        settings = json.loads((Path(path) / "SDKSettings.json").read_text(encoding="utf-8"))
+        return settings["Version"], "SDKSettings.json of xcrun --show-sdk-path"
+
+
+def build_libjpeg_turbo(source: Path, built: Path, original: Path | None, cmake: Path, pin: dict, tool: dict) -> dict:
+    """Build the library with the unpacked CMake in a minimal environment.
+
+    The environment is PATH (the CMake folder, then /usr/bin:/bin) and HOME (the temporary folder); nothing else is
+    inherited. The deployment target and architecture go in as -D options."""
     licences = libjpeg_licence_files(source)
-    env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "11.0"}
+    env = {"PATH": f"{cmake.parent}:{MINIMAL_PATH}", "HOME": str(built.parent)}
+    options = [*LIBJPEG_OPTIONS, f"-DBUILD={pin['build']}"]
     tree = built.parent / f"cmake-{built.name}"
-    subprocess.run([str(cmake), "-S", str(source), "-B", str(tree), *LIBJPEG_OPTIONS], env=env, check=True)
+    subprocess.run([str(cmake), "-S", str(source), "-B", str(tree), *options], env=env, check=True)
     subprocess.run([str(cmake), "--build", str(tree), "--target", "jpeg", "--parallel", str(os.cpu_count() or 1)],
                    env=env, check=True)
-    original = originals / LIBJPEG
+    compiler = subprocess.check_output(["cc", "--version"], text=True, env=env).splitlines()[0]
+    sdk, sdk_source = sdk_version(env)
     product = built / LIBJPEG
     shutil.copyfile(tree / LIBJPEG, product)
-    subprocess.run(["install_name_tool", "-id", dylib_linker_identity(original)[1], str(product)], check=True)
+    install_name = dylib_linker_identity(original)[1] if original is not None else LIBJPEG_IDENTITY[0]
+    subprocess.run(["install_name_tool", "-id", install_name, str(product)], env=env, check=True)
     return {
-        **check_libjpeg(original, product, version),
+        **check_libjpeg(original, product, pin),
         "build_tool": {"name": "cmake", "version": tool["version"], "file": tool["file"], "sha256": tool["sha256"]},
-        "configure_options": list(LIBJPEG_OPTIONS),
+        "configure_options": options,
+        "build_environment": sorted(env),
+        "compiler": compiler,
+        "sdk_version": sdk,
+        "sdk_version_source": sdk_source,
+        "rpaths_before": dylib_rpaths(original) if original is not None else None,
+        "rpaths_after": dylib_rpaths(product),
         "licence_files": licences,
     }
 
 
+def build_libjpeg_standalone(archive: Path, wheel: Path, out: Path, pins: dict) -> str:
+    """Build the pinned libjpeg-turbo outside any runtime with the same function the build uses; return its sha256."""
+    pin, tool = pins["sources"]["libjpeg_turbo"], pins["tools"]["cmake"]
+    checked_archive(archive.parent, {**pin, "file": archive.name})
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as work:
+        extract_archive(archive, Path(work))
+        built = Path(work) / "built"
+        built.mkdir()
+        with cmake_tool(wheel.parent, {**tool, "file": wheel.name}, out, Path(work)) as cmake:
+            build_libjpeg_turbo(Path(work) / f"libjpeg-turbo-{pin['version']}", built, None, cmake, pin, tool)
+        shutil.copyfile(built / LIBJPEG, out / LIBJPEG)
+    return sha256(out / LIBJPEG)
+
+
 PILLOW_CHECK = r"""
-import ctypes, io, json, os, sys
-site, target = sys.argv[1], sys.argv[2]
+import ctypes, hashlib, io, json, os, sys
+site, target, want_sha, limit = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
 sys.path.insert(0, site)
 def refuse(step, message):
     print(f"{step}: {message}", file=sys.stderr)
@@ -552,38 +647,114 @@ jpeg = [os.path.realpath(name) for name in images if os.path.basename(name).star
 want = os.path.realpath(os.path.join(site, target))
 if jpeg != [want]:
     refuse("(a) loaded libjpeg image", f"expected only {want}, loaded {jpeg}")
-photo = Image.linear_gradient("L").resize((64, 48)).convert("RGB")
+with open(want, "rb") as stream:
+    got = hashlib.sha256(stream.read()).hexdigest()
+if got != want_sha:
+    refuse("(a) loaded libjpeg image", f"sha256 {got} is not the swapped file's {want_sha}")
+
+W, H = 128, 96
+source = Image.frombytes("RGB", (W, H), bytes(v for y in range(H) for x in range(W) for v in (x * 2, y * 2, x + y)))
+
+def mean_difference(a, b):
+    left, right = a.tobytes(), b.tobytes()
+    if len(left) != len(right):
+        raise ValueError("the pixel data differ in length")
+    return sum(abs(p - q) for p, q in zip(left, right)) / len(left)
+
+def encoded(image, **options):
+    data = io.BytesIO()
+    image.save(data, "JPEG", quality=85, **options)
+    return data.getvalue()
+
+differences = {}
 for step, image, options in (
-    ("(b) baseline JPEG", photo, {"progressive": False}),
-    ("(b) progressive JPEG", photo, {"progressive": True}),
-    ("(b) grayscale JPEG", photo.convert("L"), {}),
+    ("(b) baseline 4:2:0 JPEG", source, {"subsampling": 2, "progressive": False}),
+    ("(b) baseline 4:4:4 JPEG", source, {"subsampling": 0, "progressive": False}),
+    ("(b) progressive 4:2:0 JPEG", source, {"subsampling": 2, "progressive": True}),
+    ("(b) progressive 4:4:4 JPEG", source, {"subsampling": 0, "progressive": True}),
+    ("(b) grayscale JPEG", source.convert("L"), {"progressive": False}),
 ):
     try:
-        data = io.BytesIO()
-        image.save(data, "JPEG", quality=85, **options)
-        again = Image.open(io.BytesIO(data.getvalue()))
+        again = Image.open(io.BytesIO(encoded(image, **options)))
         again.load()
+        if again.size != image.size or again.mode != image.mode:
+            refuse(step, f"came back as {again.mode} {again.size}, wrote {image.mode} {image.size}")
+        differences[step] = mean_difference(image, again)
     except Exception as exc:
         refuse(step, repr(exc))
-    if again.size != image.size or again.mode != image.mode:
-        refuse(step, f"came back as {again.mode} {again.size}, wrote {image.mode} {image.size}")
-print(json.dumps({"pillow_reports_version": features.version("libjpeg_turbo")}))
+    if differences[step] > limit:
+        refuse(step, f"mean absolute pixel difference {differences[step]:.3f} is above {limit}")
+step = "(b) draft() at half size"
+try:
+    half = Image.open(io.BytesIO(encoded(source, subsampling=2, progressive=False)))
+    half.draft("RGB", (W // 2, H // 2))
+    half.load()
+    if half.size != (W // 2, H // 2) or half.mode != "RGB":
+        refuse(step, f"came back as {half.mode} {half.size}")
+    differences[step] = mean_difference(source.resize(half.size, Image.BOX), half)
+except Exception as exc:
+    refuse(step, repr(exc))
+if differences[step] > limit:
+    refuse(step, f"mean absolute pixel difference {differences[step]:.3f} is above {limit}")
+print(json.dumps({"pillow_reports_version": features.version("libjpeg_turbo"),
+                  "mean_differences": {k: round(v, 3) for k, v in differences.items()}}))
 """
 
 
-def check_pillow(site: Path, target: str) -> str:
-    """Load Pillow from the site in a fresh interpreter; return the libjpeg-turbo version Pillow reports."""
-    run = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", PILLOW_CHECK, str(site), target],
-        capture_output=True, text=True, check=False,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-    )
+def check_pillow(site: Path, target: str, new_sha256: str) -> dict:
+    """Load Pillow from the site in a fresh interpreter, prove it uses the swapped file and decodes with it."""
+    with tempfile.TemporaryDirectory() as home:
+        env = {"PATH": MINIMAL_PATH, "HOME": home, "PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            run = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", PILLOW_CHECK, str(site), target, new_sha256,
+                 str(PILLOW_MAX_MEAN_DIFFERENCE)],
+                capture_output=True, text=True, check=False, env=env, timeout=PILLOW_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"Pillow check, step timeout: no answer within {PILLOW_TIMEOUT_SECONDS} s") from None
     if run.returncode:
         raise SystemExit(f"Pillow check, step {(run.stderr or 'failed').strip().splitlines()[-1]}")
     try:
-        return json.loads(run.stdout.strip().splitlines()[-1])["pillow_reports_version"]
-    except (IndexError, ValueError, KeyError):
-        raise SystemExit(f"Pillow check, step report: no version in the output {run.stdout!r}") from None
+        return json.loads(run.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        raise SystemExit(f"Pillow check, step report: no result in the output {run.stdout!r}") from None
+
+
+def check_installed_libjpeg(installed: Path, new_sha256: str, pin: dict) -> None:
+    """The file in the site, not the one in the build folder, has the pinned version and the recorded bytes."""
+    found = libjpeg_version(installed)
+    if found is None or found[0] != pin["version"]:
+        shown = found[0] if found else "none"
+        raise SystemExit(f"{installed.name}: the installed file says libjpeg-turbo {shown}, expected {pin['version']}")
+    if sha256(installed) != new_sha256:
+        raise SystemExit(f"{installed.name}: the installed file's sha256 is not the swapped file's {new_sha256}")
+
+
+def _runtime_root(site: Path) -> Path:
+    for parent in site.parents:
+        if parent.name == "venv":
+            return parent.parent
+    return site
+
+
+def cmake_paths(runtime: Path) -> set[str]:
+    """Every path under the runtime with ``cmake`` in one of its components."""
+    return {
+        path.relative_to(runtime).as_posix() for path in runtime.rglob("*")
+        if "cmake" in "/".join(path.relative_to(runtime).parts).lower()
+    }
+
+
+def check_no_cmake(runtime: Path, site: Path, before: set[str], members: list[str]) -> None:
+    """Refuse if a member of the CMake wheel, or a new path with cmake in its name, lies under the runtime."""
+    for root in {runtime, site}:
+        for member in members:
+            if os.path.lexists(root / member):
+                raise SystemExit(f"{root / member}: a file of the CMake wheel lies under the runtime")
+    new = sorted(cmake_paths(runtime) - before)
+    if new:
+        raise SystemExit(f"{runtime / new[0]}: a new path with cmake in its name lies under the runtime")
 
 
 #: The report's name for a pin key, where they differ.
@@ -591,6 +762,7 @@ LIBRARY_NAMES = {"libjpeg_turbo": "libjpeg-turbo"}
 
 
 def apply_swaps(site: Path, archives: Path, pins: dict, report: Path, tools: dict | None = None) -> None:
+    """Replace the libraries. A refusal after the first swap leaves the site half swapped and the build stops."""
     libraries = ("brotli", "openssl", "libjpeg_turbo")
     checked = {library: checked_archive(archives, pins[library]) for library in libraries}
     if tools is None or "cmake" not in tools:
@@ -598,6 +770,8 @@ def apply_swaps(site: Path, archives: Path, pins: dict, report: Path, tools: dic
     checked_archive(archives, tools["cmake"])
     for library in libraries:
         check_originals(site, pins[library]["targets"])
+    runtime = _runtime_root(site)
+    cmake_before = cmake_paths(runtime)
     results = []
     with tempfile.TemporaryDirectory(dir=report.resolve().parent) as work:
         for library in libraries:
@@ -619,11 +793,19 @@ def apply_swaps(site: Path, archives: Path, pins: dict, report: Path, tools: dic
                 )
             else:
                 with cmake_tool(archives, tools["cmake"], site, Path(work)) as cmake:
-                    details = build_libjpeg_turbo(source, built, originals, cmake, pin["version"], tools["cmake"])
+                    details = build_libjpeg_turbo(source, built, originals / LIBJPEG, cmake, pin, tools["cmake"])
+                copy_licences(details["licence_files"], source,
+                              report.resolve().parent / "licences" / f"{name}-{pin['version']}", runtime)
             result = install_swap(site, built, pin["targets"], name, pin, pin["undo_when"])
             if library == "libjpeg_turbo":
-                details["pillow_reports_version"] = check_pillow(site, next(iter(pin["targets"])))
+                target = next(iter(pin["targets"]))
+                new_sha256 = result["files"][target]["new_sha256"]
+                check_installed_libjpeg(site / target, new_sha256, pin)
+                checked_pillow = check_pillow(site, target, new_sha256)
+                details["pillow_reports_version"] = checked_pillow["pillow_reports_version"]
+                details["pillow_mean_differences"] = checked_pillow["mean_differences"]
             results.append({**result, **details})
+    check_no_cmake(runtime, site, cmake_before, cmake_wheel_members(archives, tools["cmake"]))
     report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 
 
@@ -694,6 +876,10 @@ def main() -> None:
     swap.add_argument("site", type=Path)
     swap.add_argument("archives", type=Path)
     swap.add_argument("report", type=Path)
+    standalone = commands.add_parser("build-libjpeg")
+    standalone.add_argument("archive", type=Path)
+    standalone.add_argument("cmake_wheel", type=Path)
+    standalone.add_argument("out_dir", type=Path)
     args = parser.parse_args()
     if args.command == "check-tree":
         check_tree(args.runtime)
@@ -702,7 +888,9 @@ def main() -> None:
         remove_and_record(args.site, args.report)
         return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
-    if args.command == "apply":
+    if args.command == "build-libjpeg":
+        print(build_libjpeg_standalone(args.archive, args.cmake_wheel, args.out_dir, pins))
+    elif args.command == "apply":
         apply_swaps(args.site, args.archives, pins["sources"], args.report, pins["tools"])
     else:
         print(unpack_python(args.archives, pins["python"], args.dest))
