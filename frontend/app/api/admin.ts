@@ -622,6 +622,15 @@ export interface RbacRole {
   user_count: number;
 }
 
+/** A group the person belongs to: it gives them its roles. The usage group is separate. */
+export interface UserTeam {
+  id: string;
+  name: string;
+  /** Who keeps the membership: null, an administrator; `provider:<key>`, that sign-in provider. */
+  source: string | null;
+  archived: boolean;
+}
+
 export interface AdminUser {
   id: string;
   email: string;
@@ -636,6 +645,8 @@ export interface AdminUser {
   developer_mode: boolean;
   /** When developer mode ends by itself; null: until it is switched off. */
   developer_mode_until: string | null;
+  /** The groups the person is a member of, by name. */
+  teams: UserTeam[];
 }
 
 /** Developer mode is on, and its end (if any) has not passed. */
@@ -873,6 +884,8 @@ export interface Group {
   cost_center?: string | null;
   /** When the team was archived (it keeps its history; no new members; not a home team); null while active. */
   archived_at?: string | null;
+  /** How many people have it as their usage group (members or not). */
+  home_count?: number;
 }
 
 /** The provider that keeps a team (`provider:<key>` → `<key>`), or null for an administrator's. */

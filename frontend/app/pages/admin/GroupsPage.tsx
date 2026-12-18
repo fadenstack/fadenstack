@@ -8,6 +8,9 @@
  * the pickers; archived teams show on demand and can be brought back. An archived team that still has
  * active sub-teams stays listed above them, marked archived, and stays their parent when one is edited.
  * Rights do not flow down the tree.
+ *
+ * Roles and members are picked as chips from a search list. A group's members get its roles; the people
+ * whose usage is counted here (their usage group) are shown apart, as they get no rights from it.
  */
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,9 +25,12 @@ import {
   type AdminUser,
 } from "~/api/admin";
 import { COST_CENTER_MAX, teamAdmin, teamErrorText } from "~/api/teamAdmin";
+import { ChipPicker } from "~/components/ChipPicker";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { FormDialog } from "~/components/FormDialog";
+import { RolePermissions } from "~/components/RolePermissions";
+import { roleOptions } from "~/lib/pickerOptions";
 import { roleLabel } from "~/lib/roleLabels";
 import { activeWithAncestors, asTree, descendantsOf, MAX_TEAM_DEPTH, parentOptions, type TreeRow } from "~/lib/teamTree";
 import { useAsyncData } from "~/lib/useAsyncData";
@@ -32,7 +38,6 @@ import { useAsyncData } from "~/lib/useAsyncData";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -55,6 +60,7 @@ import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import PeopleIcon from "@mui/icons-material/People";
+import PersonAddIcon from "@mui/icons-material/PersonAddAlt1Outlined";
 import PersonRemoveIcon from "@mui/icons-material/PersonRemove";
 import SubdirectoryArrowRightIcon from "@mui/icons-material/SubdirectoryArrowRight";
 import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
@@ -107,7 +113,7 @@ export default function GroupsPage() {
   const [groupDesc, setGroupDesc] = useState("");
   const [groupParent, setGroupParent] = useState(TOP);
   const [groupCostCenter, setGroupCostCenter] = useState("");
-  const [selectedRoleIds, setSelectedRoleIds] = useState<Set<string>>(new Set());
+  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [editorError, setEditorError] = useState<string | null>(null);
 
@@ -123,8 +129,12 @@ export default function GroupsPage() {
   const [membersGroup, setMembersGroup] = useState<Group | null>(null);
   const [members, setMembers] = useState<GroupMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
-  const [addMemberOpen, setAddMemberOpen] = useState(false);
-  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [toAdd, setToAdd] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+
+  const roleChoices = useMemo(() => roleOptions(roles, t), [roles, t]);
+  const rolesById = useMemo(() => new Map(roles.map((r) => [r.id, r])), [roles]);
 
   // ── Group editor ───────────────────────────────────────────────────
 
@@ -134,7 +144,7 @@ export default function GroupsPage() {
     setGroupDesc("");
     setGroupParent(TOP);
     setGroupCostCenter("");
-    setSelectedRoleIds(new Set());
+    setSelectedRoleIds([]);
     setEditorError(null);
     setEditorOpen(true);
   }
@@ -145,7 +155,7 @@ export default function GroupsPage() {
     setGroupDesc(group.description ?? "");
     setGroupParent(group.parent_id ?? TOP);
     setGroupCostCenter(group.cost_center ?? "");
-    setSelectedRoleIds(new Set(group.roles.map((r) => r.id)));
+    setSelectedRoleIds(group.roles.map((r) => r.id));
     setEditorError(null);
     setEditorOpen(true);
   }
@@ -163,7 +173,7 @@ export default function GroupsPage() {
       const body = {
         name: groupName,
         description: groupDesc || undefined,
-        role_ids: Array.from(selectedRoleIds),
+        role_ids: selectedRoleIds,
         parent_id: groupParent || null,
         cost_center: groupCostCenter.trim() || null,
       };
@@ -226,12 +236,14 @@ export default function GroupsPage() {
 
   async function openMembers(group: Group) {
     setMembersGroup(group);
+    setMembersError(null);
+    setToAdd([]);
     setMembersLoading(true);
     try {
-      const m = await adminGroups.listMembers(group.id);
-      setMembers(m);
-    } catch {
+      setMembers(await adminGroups.listMembers(group.id));
+    } catch (err: unknown) {
       setMembers([]);
+      setMembersError(err instanceof Error ? err.message : t("groups.failed_load"));
     } finally {
       setMembersLoading(false);
     }
@@ -239,37 +251,41 @@ export default function GroupsPage() {
 
   async function handleRemoveMember(userId: string) {
     if (!membersGroup) return;
+    setMembersError(null);
     try {
       await adminGroups.removeMember(membersGroup.id, userId);
       setMembers((prev) => prev.filter((m) => m.id !== userId));
-      // Refresh group list for updated member_count
-      await load();
-    } catch {
-      /* swallow */
+      await load(); // the member count
+    } catch (err: unknown) {
+      setMembersError(err instanceof Error ? err.message : t("groups.failed_save"));
     }
   }
 
-  function openAddMembers() {
-    if (!membersGroup) return;
-    const currentIds = new Set(members.map((m) => m.id));
-    setSelectedUserIds(currentIds);
-    setAddMemberOpen(true);
-  }
-
-  async function handleSetMembers() {
-    if (!membersGroup) return;
+  /** Add people to the open group; the ones already in it stay as they are. */
+  async function handleAddMembers(userIds: string[]) {
+    if (!membersGroup || !userIds.length) return;
+    setAdding(true);
+    setMembersError(null);
     try {
-      const updated = await adminGroups.setMembers(
-        membersGroup.id,
-        Array.from(selectedUserIds),
-      );
-      setMembers(updated);
-      setAddMemberOpen(false);
+      await adminGroups.addMembers(membersGroup.id, userIds);
+      setMembers(await adminGroups.listMembers(membersGroup.id));
+      setToAdd([]);
       await load();
-    } catch {
-      /* swallow */
+    } catch (err: unknown) {
+      setMembersError(err instanceof Error ? err.message : t("groups.failed_save"));
+    } finally {
+      setAdding(false);
     }
   }
+
+  const memberIds = new Set(members.map((m) => m.id));
+  const peopleChoices = allUsers
+    .filter((u) => !memberIds.has(u.id))
+    .map((u) => ({ id: u.id, label: u.email, hint: u.is_active ? null : t("common.inactive") }));
+  // People whose usage is counted here without being members: they get none of the group's roles.
+  const usageOnly = membersGroup
+    ? allUsers.filter((u) => u.usage_group_id === membersGroup.id && !memberIds.has(u.id))
+    : [];
 
 
   // ── Table columns ──────────────────────────────────────────────────
@@ -338,17 +354,34 @@ export default function GroupsPage() {
     {
       key: "members",
       label: t("groups.members_count"),
-      render: ({ team }) => team.member_count,
+      render: ({ team }) => (
+        <Stack spacing={0.25}>
+          <Typography variant="body2">{team.member_count}</Typography>
+          {(team.home_count ?? 0) > 0 && (
+            <Tooltip title={t("groups.home_count_help")}>
+              <Typography variant="caption" color="text.secondary" data-team-home-count={team.id}>
+                {t("groups.home_count", { count: team.home_count })}
+              </Typography>
+            </Tooltip>
+          )}
+        </Stack>
+      ),
     },
     {
       key: "actions",
       label: "",
       render: ({ team }) => (
         <Stack direction="row" spacing={0.5}>
-          <IconButton size="small" title={t("groups.members")} onClick={() => openMembers(team)}>
+          <IconButton
+            size="small"
+            title={t("groups.members")}
+            aria-label={t("groups.members")}
+            data-team-members={team.id}
+            onClick={() => openMembers(team)}
+          >
             <PeopleIcon fontSize="small" />
           </IconButton>
-          <IconButton size="small" title={t("groups.edit_title")} onClick={() => openEdit(team)}>
+          <IconButton size="small" title={t("groups.edit_title")} aria-label={t("groups.edit_title")} onClick={() => openEdit(team)}>
             <EditIcon fontSize="small" />
           </IconButton>
           {team.archived_at ? (
@@ -376,6 +409,7 @@ export default function GroupsPage() {
             size="small"
             color="error"
             title={t("groups.delete_title")}
+            aria-label={t("groups.delete_title")}
             onClick={() => setDeleteTarget(team)}
           >
             <DeleteIcon fontSize="small" />
@@ -479,38 +513,21 @@ export default function GroupsPage() {
               size="small"
               slotProps={{ htmlInput: { maxLength: COST_CENTER_MAX + 10 } }}
             />
+            <ChipPicker
+              name="group-roles"
+              label={t("groups.roles_count")}
+              options={roleChoices}
+              value={selectedRoleIds}
+              onChange={setSelectedRoleIds}
+              placeholder={t("users.pick_role")}
+              helperText={t("groups.tree.roles_stay")}
+              noOptionsText={t("users.no_more_roles")}
+              disabled={saving}
+            />
+            <RolePermissions
+              roles={selectedRoleIds.map((id) => rolesById.get(id)).filter((r): r is RbacRole => Boolean(r))}
+            />
             {editorError && <Alert severity="error">{editorError}</Alert>}
-            <Typography variant="subtitle2">{t("groups.assign_roles")}</Typography>
-            <Typography variant="caption" color="text.secondary">
-              {t("groups.tree.roles_stay")}
-            </Typography>
-            <Box sx={{ maxHeight: 280, overflow: "auto", border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
-              {roles.map((role) => (
-                <FormControlLabel
-                  key={role.id}
-                  control={
-                    <Checkbox
-                      size="small"
-                      checked={selectedRoleIds.has(role.id)}
-                      onChange={() => {
-                        setSelectedRoleIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(role.id)) next.delete(role.id);
-                          else next.add(role.id);
-                          return next;
-                        });
-                      }}
-                    />
-                  }
-                  label={
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <span>{roleLabel(role.name, t)}</span>
-                      {role.is_builtin && <Chip label={t("roles.builtin")} size="small" variant="outlined" />}
-                    </Stack>
-                  }
-                />
-              ))}
-            </Box>
           </Stack>
       </FormDialog>
 
@@ -566,79 +583,96 @@ export default function GroupsPage() {
           {t("groups.members")} — {membersGroup?.name}
         </DialogTitle>
         <DialogContent>
-          {membersLoading ? (
-            <Typography>{t("common.loading")}</Typography>
-          ) : members.length === 0 ? (
-            <Typography color="text.secondary">{t("groups.no_members")}</Typography>
-          ) : (
-            <List dense>
-              {members.map((m) => (
-                <ListItem
-                  key={m.id}
-                  secondaryAction={
-                    <IconButton
-                      edge="end"
-                      size="small"
-                      color="error"
-                      title={t("groups.remove_member")}
-                      onClick={() => handleRemoveMember(m.id)}
-                    >
-                      <PersonRemoveIcon fontSize="small" />
-                    </IconButton>
-                  }
-                >
-                  <ListItemText primary={m.email} />
-                </ListItem>
-              ))}
-            </List>
-          )}
-        </DialogContent>
-        <DialogActions>
-          {/* An archived team gets no new members. */}
-          {!membersGroup?.archived_at && (
-            <Button startIcon={<AddIcon />} onClick={openAddMembers}>
-              {t("groups.add_members")}
-            </Button>
-          )}
-          <Button onClick={() => setMembersGroup(null)}>{t("common.close")}</Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* ── Add Members Dialog ────────────────────────────────────── */}
-      <Dialog open={addMemberOpen} onClose={() => setAddMemberOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{t("groups.manage_members")}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            {t("groups.add_members")}
-          </Typography>
-          <Box sx={{ maxHeight: 320, overflow: "auto", border: 1, borderColor: "divider", borderRadius: 1, p: 1 }}>
-            {allUsers.map((u) => (
-              <FormControlLabel
-                key={u.id}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={selectedUserIds.has(u.id)}
-                    onChange={() => {
-                      setSelectedUserIds((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(u.id)) next.delete(u.id);
-                        else next.add(u.id);
-                        return next;
-                      });
-                    }}
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {/* An archived group gets no new members. */}
+            {!membersGroup?.archived_at && (
+              <Stack direction="row" spacing={1} alignItems="flex-start">
+                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                  <ChipPicker
+                    name="group-add-members"
+                    label={t("groups.add_members")}
+                    options={peopleChoices}
+                    value={toAdd}
+                    onChange={setToAdd}
+                    placeholder={t("groups.pick_people")}
+                    noOptionsText={t("groups.no_more_people")}
+                    disabled={adding || membersLoading}
                   />
-                }
-                label={u.email}
-              />
-            ))}
-          </Box>
+                </Box>
+                <Button
+                  variant="contained"
+                  startIcon={<AddIcon />}
+                  onClick={() => void handleAddMembers(toAdd)}
+                  disabled={adding || !toAdd.length}
+                  sx={{ mt: 0.25, flexShrink: 0 }}
+                >
+                  {t("common.add")}
+                </Button>
+              </Stack>
+            )}
+            {membersError && <Alert severity="error">{membersError}</Alert>}
+            {membersLoading ? (
+              <Typography>{t("common.loading")}</Typography>
+            ) : members.length === 0 ? (
+              <Typography color="text.secondary">{t("groups.no_members")}</Typography>
+            ) : (
+              <List dense disablePadding data-group-members>
+                {members.map((m) => (
+                  <ListItem
+                    key={m.id}
+                    secondaryAction={
+                      <IconButton
+                        edge="end"
+                        size="small"
+                        color="error"
+                        title={t("groups.remove_member")}
+                        aria-label={t("groups.remove_member_of", { email: m.email })}
+                        onClick={() => handleRemoveMember(m.id)}
+                      >
+                        <PersonRemoveIcon fontSize="small" />
+                      </IconButton>
+                    }
+                  >
+                    <ListItemText primary={m.email} />
+                  </ListItem>
+                ))}
+              </List>
+            )}
+            {usageOnly.length > 0 && (
+              <Stack spacing={0.5} data-group-usage-only>
+                <Typography variant="subtitle2">{t("groups.usage_only_title")}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {t("groups.usage_only_help")}
+                </Typography>
+                <List dense disablePadding>
+                  {usageOnly.map((u) => (
+                    <ListItem
+                      key={u.id}
+                      secondaryAction={
+                        !membersGroup?.archived_at && (
+                          <IconButton
+                            edge="end"
+                            size="small"
+                            title={t("groups.make_member")}
+                            aria-label={t("groups.make_member_of", { email: u.email })}
+                            disabled={adding}
+                            onClick={() => void handleAddMembers([u.id])}
+                          >
+                            <PersonAddIcon fontSize="small" />
+                          </IconButton>
+                        )
+                      }
+                    >
+                      <ListItemText primary={u.email} />
+                    </ListItem>
+                  ))}
+                </List>
+              </Stack>
+            )}
+          </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setAddMemberOpen(false)}>{t("common.cancel")}</Button>
-          <Button variant="contained" onClick={handleSetMembers}>
-            {t("common.save")}
-          </Button>
+          <Button onClick={() => setMembersGroup(null)}>{t("common.close")}</Button>
         </DialogActions>
       </Dialog>
     </Box>

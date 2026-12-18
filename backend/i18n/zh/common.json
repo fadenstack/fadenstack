@@ -1274,13 +1274,11 @@
     "no_roles": "无角色",
     "usage_group": "用量归属组",
     "usage_group_none": "无用量归属组",
-    "usage_group_help": "报表中的用量将归属于此组。",
+    "usage_group_help": "此人的用量计入这里。它不授予任何权限，也不必是此人所属的组。",
     "failed_update_usage_group": "更新用量归属组失败",
     "permissions": "权限",
-    "edit_roles": "编辑角色",
     "empty": "未找到用户。",
     "search_placeholder": "搜索用户、角色、权限...",
-    "assign_roles": "分配角色",
     "role_permissions": "{{name}}（{{count}} 项权限）",
     "no_roles_available": "暂无可用角色。",
     "failed_load": "加载用户失败。",
@@ -1346,7 +1344,23 @@
       "copied": "已复制。",
       "shown_once": "该链接仅在此时显示。如果丢失，请创建新链接：新链接会替换此链接。",
       "failed": "无法创建链接：{{error}}"
-    }
+    },
+    "groups": "组",
+    "no_groups": "无组",
+    "edit": "编辑角色和组",
+    "edit_title": "编辑 {{email}}",
+    "more_actions": "更多操作",
+    "pick_role": "搜索并添加角色",
+    "pick_group": "搜索并添加组",
+    "no_more_roles": "没有其他角色",
+    "no_more_groups": "没有其他组",
+    "roles_help": "角色直接授予权限。每个组还会加上它自己的角色。",
+    "groups_help": "成员获得该组的角色。",
+    "failed_update_groups": "无法更新组。",
+    "created_partly": "已创建 {{email}}，但组或用量归属组未能全部设置：{{reason}}",
+    "section_account": "账户",
+    "section_access": "访问权限",
+    "password_help": "至少 {{min}} 个字符。"
   },
   "container_detail": {
     "failed_load": "加载容器失败。",
@@ -2322,7 +2336,12 @@
     },
     "builtin_hints": {
       "usage_auditor": "usage_auditor：在按人员统计开启时，每次说明理由后可查看单个人员的用量数据。该角色也可打开控制台中的用量页面，无需其他角色。超级用户身份并不自动拥有此权限。"
-    }
+    },
+    "what_they_allow_one": "这些角色允许的操作（{{count}} 项权限）",
+    "what_they_allow_other": "这些角色允许的操作（{{count}} 项权限）",
+    "no_permissions": "无权限。",
+    "permission_count_one": "{{count}} 项权限",
+    "permission_count_other": "{{count}} 项权限"
   },
   "groups": {
     "title": "组管理",
@@ -2333,9 +2352,7 @@
     "create": "创建组",
     "create_title": "创建新组",
     "edit_title": "编辑组",
-    "assign_roles": "分配角色",
     "members": "成员",
-    "manage_members": "管理成员",
     "add_members": "添加成员",
     "remove_member": "移除",
     "no_members": "此组中没有成员。",
@@ -2373,7 +2390,17 @@
       "team_cycle": "组不能放在自身或其下级组之下。",
       "team_too_deep": "树将超过六级。请选择更高一级的上级组。",
       "team_archived": "此组已归档：请先恢复，或选择其他组。"
-    }
+    },
+    "home_count_one": "{{count}} 人的用量归属组",
+    "home_count_other": "{{count}} 人的用量归属组",
+    "home_count_help": "用量计入此组的人员。这不授予他们任何权限：只有成员才获得该组的角色。",
+    "pick_people": "按电子邮件搜索",
+    "no_more_people": "没有其他可添加的人员",
+    "remove_member_of": "移除 {{email}}",
+    "usage_only_title": "用量计入此处，但不是成员",
+    "usage_only_help": "这是他们的用量归属组，因此他们的用量计入此处。他们不会获得该组的任何角色。",
+    "make_member": "添加为成员",
+    "make_member_of": "将 {{email}} 添加为成员"
   },
   "auth_providers": {
     "title": "登录提供商",

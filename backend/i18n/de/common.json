@@ -1274,13 +1274,11 @@
     "no_roles": "Keine Rollen",
     "usage_group": "Nutzungsgruppe",
     "usage_group_none": "Keine Nutzungsgruppe",
-    "usage_group_help": "Die Nutzung wird in Auswertungen dieser Gruppe zugeordnet.",
+    "usage_group_help": "Hier wird die Nutzung dieser Person gezählt. Das gibt keine Rechte, und es muss keine ihrer Gruppen sein.",
     "failed_update_usage_group": "Nutzungsgruppe konnte nicht aktualisiert werden",
     "permissions": "Berechtigungen",
-    "edit_roles": "Rollen bearbeiten",
     "empty": "Keine Benutzer gefunden.",
     "search_placeholder": "Nach Benutzern, Rollen, Berechtigungen suchen...",
-    "assign_roles": "Rollen zuweisen",
     "role_permissions": "{{name}} ({{count}} Berechtigungen)",
     "no_roles_available": "Keine Rollen verfügbar.",
     "failed_load": "Benutzer konnten nicht geladen werden.",
@@ -1346,7 +1344,23 @@
       "copied": "Kopiert.",
       "shown_once": "Der Link wird nur jetzt angezeigt. Geht er verloren, erstellen Sie einen neuen: Er ersetzt diesen.",
       "failed": "Der Link konnte nicht erstellt werden: {{error}}"
-    }
+    },
+    "groups": "Gruppen",
+    "no_groups": "Keine Gruppen",
+    "edit": "Rollen und Gruppen bearbeiten",
+    "edit_title": "{{email}} bearbeiten",
+    "more_actions": "Weitere Aktionen",
+    "pick_role": "Rollen suchen und hinzufügen",
+    "pick_group": "Gruppen suchen und hinzufügen",
+    "no_more_roles": "Keine weiteren Rollen",
+    "no_more_groups": "Keine weiteren Gruppen",
+    "roles_help": "Rollen geben Rechte direkt. Jede Gruppe gibt ihre eigenen Rollen dazu.",
+    "groups_help": "Mitglieder erhalten die Rollen der Gruppe.",
+    "failed_update_groups": "Gruppen konnten nicht aktualisiert werden.",
+    "created_partly": "{{email}} wurde erstellt, aber nicht alle Gruppen oder die Nutzungsgruppe wurden gesetzt: {{reason}}",
+    "section_account": "Konto",
+    "section_access": "Zugriff",
+    "password_help": "Mindestens {{min}} Zeichen."
   },
   "container_detail": {
     "failed_load": "Container konnte nicht geladen werden.",
@@ -2322,7 +2336,12 @@
     },
     "builtin_hints": {
       "usage_auditor": "usage_auditor: darf die Nutzungszahlen einer einzelnen Person ansehen, solange die personenbezogene Auswertung eingeschaltet ist, jedes Mal mit Begründung. Die Rolle öffnet auch die Seite Nutzung in der Konsole, eine weitere Rolle ist nicht nötig. Superuser zu sein gibt dieses Recht nicht."
-    }
+    },
+    "what_they_allow_one": "Was diese Rollen erlauben ({{count}} Berechtigung)",
+    "what_they_allow_other": "Was diese Rollen erlauben ({{count}} Berechtigungen)",
+    "no_permissions": "Keine Berechtigungen.",
+    "permission_count_one": "{{count}} Berechtigung",
+    "permission_count_other": "{{count}} Berechtigungen"
   },
   "groups": {
     "title": "Gruppenverwaltung",
@@ -2333,9 +2352,7 @@
     "create": "Gruppe erstellen",
     "create_title": "Neue Gruppe erstellen",
     "edit_title": "Gruppe bearbeiten",
-    "assign_roles": "Rollen zuweisen",
     "members": "Mitglieder",
-    "manage_members": "Mitglieder verwalten",
     "add_members": "Mitglieder hinzufügen",
     "remove_member": "Entfernen",
     "no_members": "Keine Mitglieder in dieser Gruppe.",
@@ -2373,7 +2390,17 @@
       "team_cycle": "Eine Gruppe kann nicht unter sich selbst oder einer ihrer Untergruppen stehen.",
       "team_too_deep": "Der Baum hätte mehr als sechs Ebenen. Wählen Sie eine höher stehende übergeordnete Gruppe.",
       "team_archived": "Diese Gruppe ist archiviert: Holen Sie sie zuerst zurück oder wählen Sie eine andere Gruppe."
-    }
+    },
+    "home_count_one": "Nutzungsgruppe von {{count}} Person",
+    "home_count_other": "Nutzungsgruppe von {{count}} Personen",
+    "home_count_help": "Personen, deren Nutzung unter dieser Gruppe gezählt wird. Das gibt ihnen keine Rechte: Nur Mitglieder erhalten die Rollen der Gruppe.",
+    "pick_people": "Nach E-Mail suchen",
+    "no_more_people": "Niemand sonst zum Hinzufügen",
+    "remove_member_of": "{{email}} entfernen",
+    "usage_only_title": "Nutzung hier gezählt, keine Mitglieder",
+    "usage_only_help": "Dies ist ihre Nutzungsgruppe, daher wird ihre Nutzung hier gezählt. Sie erhalten keine Rollen der Gruppe.",
+    "make_member": "Als Mitglied hinzufügen",
+    "make_member_of": "{{email}} als Mitglied hinzufügen"
   },
   "auth_providers": {
     "title": "Anmeldeanbieter",

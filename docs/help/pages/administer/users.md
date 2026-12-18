@@ -56,10 +56,12 @@ A restricted collection shows a lock beside its name.
 ![Create New User: Email and Password, the Superuser switch, and Assign Roles with the built-in roles to tick](../images/administer/users-create.png)
 
 1. Open **Access Control → Users** and select **Create User**.
-2. Enter their e-mail address and a first password of at least 8 characters.
-3. Leave **Superuser** off, unless they administer Fadenstack with you.
-4. Under **Assign Roles**, leave everything empty for people who only chat: they get `default_user`.
-5. Select **Create User**.
+2. Under **Account**, enter their e-mail address and a first password of at least 8 characters.
+3. Under **Access**, leave **Superuser** off, unless they administer Fadenstack with you.
+4. Leave **Roles** empty for people who only chat: they get `default_user`. To give a role, type part of its name
+   and pick it from the list.
+5. Under **Groups**, pick the groups they join, and their **Usage group** if you count usage per group.
+6. Select **Create User**.
 
 The account is active at once. Pass the first password on in person or by phone; they sign in at
 `https://ai.example.internal`, land in the chat, and can change it under **Manage Profile**.
@@ -72,11 +74,16 @@ The account is active at once. Pass the first password on in person or by phone;
 
 ![Edit Roles for one person: the roles to tick and their usage group](../images/administer/users-edit-roles.png)
 
-1. Open **Access Control → Users** and select **Edit Roles** in the person's row.
-2. Tick or untick roles, and pick their **Usage group**: the group their usage counts towards (see [Groups](#groups)).
-3. Select **Save**.
+1. Open **Access Control → Users** and select **Edit roles and groups** (the pencil icon) in the person's row.
+2. Under **Roles**, type part of a role's name and pick it; the cross on a role's chip removes it. **What these
+   roles allow** lists the permissions of each role picked.
+3. Under **Groups**, add or remove groups the same way, and pick their **Usage group**: the group their usage
+   counts towards (see [Groups](#groups)).
+4. Select **Save**.
 
-The search box above the table finds people by e-mail, role or permission.
+The search box above the table finds people by e-mail, role or permission. The **Groups** column shows the groups
+a person belongs to; the **Usage group** column is separate. A row shows **Edit roles and groups** and **Rights**.
+Its other actions are under **More actions** (the three dots).
 
 ## Roles of your own
 
@@ -87,6 +94,8 @@ When no built-in role fits, make one:
    may set up a browser agent for their team, or `skills:publish` for people who may share skills with the
    whole organisation.
 3. Save it, and give it to people or to a group.
+
+To see what a role allows, unfold its row on **Roles** with the arrow at its start.
 
 Deleting a role takes it from everyone who has it; the dialog says how many people that is.
 
@@ -99,10 +108,16 @@ A group gathers people, for three things:
 - **Roles.** A group's roles apply to all its members, on top of their own.
 - **Sharing.** Skills and agents can be shared with a group (see [Skills](skills.md) and [Agents](agents.md)).
 - **Usage.** A person's **Usage group** is the group their requests are counted towards (see
-  [Usage and limits](usage.md)). It is set per person, on **Users**.
+  [Usage and limits](usage.md)). It is set per person, on **Users**. It gives no rights, and it need not be one
+  of the person's groups.
 
-To make one: open **Access Control → Groups**, select **Create Group**, name it and tick its roles under
-**Assign Roles**, save it, then select **Manage Members** and **Add Members**.
+To make one: open **Access Control → Groups**, select **Create Group**, name it and pick its roles under
+**Roles**, and save it. Then select **Members** (the people icon) in its row. Under **Add Members**, type part of
+an e-mail address, pick the people and select **Add**.
+
+The **Members** column counts the members. Below the number it says how many people have the group as their
+usage group, if any. The **Members** dialog lists those who are not members under **Usage counted here, not
+members**. **Add as member** gives one of them the group's roles.
 
 Removing someone from a group takes away the group's roles, and the skills shared with the group stop
 reaching their chats at once. Joining or leaving a group signs the person out, as any change of their
@@ -135,7 +150,7 @@ rights.
 
 ![Developer mode for one person: the switch, and Ends to set when it stops](../images/administer/users-developer-mode.png)
 
-**Developer mode** (the code icon in a person's row) lets agents attach any MCP server running on that
+**Developer mode** (under **More actions** in a person's row) lets agents attach any MCP server running on that
 person's own computer. It is for people who build or test tools, and it can end at a time you set under
 **Ends**. Leave it off for everyone else.
 
@@ -154,8 +169,8 @@ person's own computer. It is for people who build or test tools, and it can end 
 
 ![API tokens of one person: each token with its name, when it was made and when it expires, and its last use](../images/administer/user-api-tokens.png)
 
-To revoke someone else's token: in **Access Control → Users**, select **API tokens** (the key icon) in their
-row, then **Revoke**. Applications using a revoked token stop working at once.
+To revoke someone else's token: in **Access Control → Users**, select **More actions** and then **API tokens** in
+their row, then **Revoke**. Applications using a revoked token stop working at once.
 
 Every request made with an API token is recorded: when, from which address, with which application, and on
 which route; never what was sent. **Access Control → API tokens** lists everyone's tokens with their owner and
@@ -177,7 +192,7 @@ To change the lifetimes: **Settings → General**, **Sign-in lifetime (s)**, **A
 
 ![Linked sign-ins of one person: Example Corp, when they last signed in with it, and that their password does not sign them in](../images/administer/user-sign-ins.png)
 
-In **Access Control → Users**, **Linked sign-ins** (the link icon) in someone's row shows the sign-in providers
+In **Access Control → Users**, **Linked sign-ins** (under **More actions** in someone's row) shows the sign-in providers
 their account is linked to, and whether their password also signs them in. **Unlink** ends one: they can no
 longer sign in with it until they link it again from **My Profile**. It is recorded in the audit log with your
 name.
@@ -191,7 +206,7 @@ suspend the account instead (see [End someone's access](#end-someones-access)).
 When your server sends no e-mail, or the person cannot get it, give them a **password reset link**:
 
 1. Start **Root Mode**.
-2. In **Access Control → Users**, select **Password reset link** (the lock icon) in their row.
+2. In **Access Control → Users**, select **More actions** and then **Password reset link** in their row.
 3. Choose how long it **Works for** (**1 hour**, or **24 hours** for someone you reach later) and give a
    **Reason** (at least 10 characters).
 4. Select **Create link**, then **Copy link**, and give it to the person yourself, through a channel only they
@@ -214,15 +229,14 @@ example when no administrator can sign in).
 
 ![Suspend account: the person can no longer sign in, nothing of theirs is deleted, and you can let them back in](../images/administer/user-suspend.png)
 
-1. Open **Access Control → Users** and select **Suspend** (the person icon with a line through it) in their
-   row.
+1. Open **Access Control → Users** and select **More actions** and then **Suspend** in their row.
 2. Confirm.
 
 Their sign-ins, API tokens and agents stop working at once. Nothing of theirs is deleted: **Let back
 in** in the same place gives them their access back, but the sign-ins they had stay over: they sign in again.
 You cannot suspend yourself, nor the last superuser.
 
-**Delete** (the bin icon) removes the account and cannot be undone: its chats, projects, attached files and
+**Delete** (under **More actions**) removes the account and cannot be undone: its chats, projects, attached files and
 what the assistant remembered for it are erased with it. You cannot delete yourself, nor the last active
 superuser.
 

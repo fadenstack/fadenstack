@@ -1269,13 +1269,11 @@
     "no_roles": "No roles",
     "usage_group": "Usage group",
     "usage_group_none": "No usage group",
-    "usage_group_help": "Usage is attributed to this group in reports.",
+    "usage_group_help": "Where this person's usage is counted. It gives no rights and need not be one of their groups.",
     "failed_update_usage_group": "Failed to update usage group",
     "permissions": "Permissions",
-    "edit_roles": "Edit Roles",
     "empty": "No users found.",
     "search_placeholder": "Search users, roles, permissions...",
-    "assign_roles": "Assign Roles",
     "role_permissions": "{{name}} ({{count}} permissions)",
     "no_roles_available": "No roles available.",
     "failed_load": "Failed to load users.",
@@ -1341,7 +1339,23 @@
       "copied": "Copied.",
       "shown_once": "The link is shown only now. If it gets lost, create a new one: it replaces this one.",
       "failed": "Could not create the link: {{error}}"
-    }
+    },
+    "groups": "Groups",
+    "no_groups": "No groups",
+    "edit": "Edit roles and groups",
+    "edit_title": "Edit {{email}}",
+    "more_actions": "More actions",
+    "pick_role": "Search roles to add",
+    "pick_group": "Search groups to add",
+    "no_more_roles": "No other roles",
+    "no_more_groups": "No other groups",
+    "roles_help": "Roles give rights directly. Each group adds its own roles.",
+    "groups_help": "Members get the group's roles.",
+    "failed_update_groups": "Failed to update groups.",
+    "created_partly": "{{email}} was created, but not every group or the usage group was set: {{reason}}",
+    "section_account": "Account",
+    "section_access": "Access",
+    "password_help": "At least {{min}} characters."
   },
   "container_detail": {
     "failed_load": "Failed to load container.",
@@ -2463,7 +2477,12 @@
     },
     "builtin_hints": {
       "usage_auditor": "usage_auditor: may look at one person's usage figures while person-level reporting is on, giving a reason each time. It opens the Usage page in the console too, so no other role is needed. Being a superuser does not give this."
-    }
+    },
+    "what_they_allow_one": "What these roles allow ({{count}} permission)",
+    "what_they_allow_other": "What these roles allow ({{count}} permissions)",
+    "no_permissions": "No permissions.",
+    "permission_count_one": "{{count}} permission",
+    "permission_count_other": "{{count}} permissions"
   },
   "groups": {
     "title": "Group Management",
@@ -2474,9 +2493,7 @@
     "create": "Create Group",
     "create_title": "Create New Group",
     "edit_title": "Edit Group",
-    "assign_roles": "Assign Roles",
     "members": "Members",
-    "manage_members": "Manage Members",
     "add_members": "Add Members",
     "remove_member": "Remove",
     "no_members": "No members in this group.",
@@ -2514,7 +2531,17 @@
       "team_cycle": "A group cannot be placed below itself or one of its own sub-groups.",
       "team_too_deep": "The tree would have more than six levels. Choose a parent group higher up.",
       "team_archived": "This group is archived: bring it back first, or choose another group."
-    }
+    },
+    "home_count_one": "Usage group of {{count}} person",
+    "home_count_other": "Usage group of {{count}} people",
+    "home_count_help": "People whose usage is counted under this group. That gives them no rights: only members get the group's roles.",
+    "pick_people": "Search by email",
+    "no_more_people": "No one else to add",
+    "remove_member_of": "Remove {{email}}",
+    "usage_only_title": "Usage counted here, not members",
+    "usage_only_help": "This is their usage group, so their usage is counted here. They get none of the group's roles.",
+    "make_member": "Add as member",
+    "make_member_of": "Add {{email}} as member"
   },
   "auth_providers": {
     "title": "Sign-in providers",

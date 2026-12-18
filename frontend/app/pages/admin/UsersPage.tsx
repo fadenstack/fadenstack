@@ -1,29 +1,40 @@
-import { useMemo, useState } from "react";
+/**
+ * People: their roles, the groups they belong to, and the group their usage is counted under.
+ *
+ * Roles and groups are picked as chips from a search list. A group gives its members its roles; the usage
+ * group only says where a person's usage is counted, gives no rights and need not be one of their groups.
+ * The row keeps its most used actions in sight and the rest in a menu, so nothing is cut off on a narrow
+ * screen.
+ */
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { adminGroups, adminUsers, hasDeveloperMode, type AdminUser, type Group, type RbacRole } from "~/api/admin";
+import { ChipPicker } from "~/components/ChipPicker";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
+import { RolePermissions } from "~/components/RolePermissions";
 import { UserApiTokensDialog } from "./UserApiTokensDialog";
 import { UserSignInsDialog } from "./UserSignInsDialog";
 import { FormDialog } from "~/components/FormDialog";
 import { DeveloperModeDialog } from "~/components/users/DeveloperModeDialog";
 import { ResetLinkDialog } from "~/components/users/ResetLinkDialog";
 import { RightsDialog } from "~/components/users/RightsDialog";
-import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import { formatDateTime } from "~/lib/dates";
 import { MIN_PASSWORD_LENGTH } from "~/lib/password";
-import { roleHint, roleLabel } from "~/lib/roleLabels";
+import { groupOptions, roleOptions } from "~/lib/pickerOptions";
+import { roleLabel } from "~/lib/roleLabels";
 import { asTree, type TreeRow } from "~/lib/teamTree";
 import { useAsyncData } from "~/lib/useAsyncData";
 
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
+import Divider from "@mui/material/Divider";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import FormGroup from "@mui/material/FormGroup";
 import IconButton from "@mui/material/IconButton";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
@@ -32,31 +43,76 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 
 import AddIcon from "@mui/icons-material/Add";
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
 import CodeIcon from "@mui/icons-material/Code";
-import DeleteIcon from "@mui/icons-material/Delete";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import HowToRegIcon from "@mui/icons-material/HowToReg";
 import KeyIcon from "@mui/icons-material/Key";
 import LinkIcon from "@mui/icons-material/Link";
 import LockResetIcon from "@mui/icons-material/LockReset";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PersonOffIcon from "@mui/icons-material/PersonOff";
 
-/** A role to tick: its name, and for a named built-in role (the usage auditor) its key and purpose. */
-function RoleChoice({ label, hint }: { label: string; hint: string | null }) {
+/** The groups offered as a usage group: the active ones as a tree, and an archived one only while it is the current choice. */
+function usageGroupChoices(groups: Group[], current: string, lang: string): TreeRow<Group>[] {
+  return asTree(groups.filter((g) => !g.archived_at || g.id === current), lang);
+}
+
+/** A titled part of a dialog. */
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <Box sx={{ py: hint ? 0.5 : 0 }}>
-      <Typography variant="body2">{label}</Typography>
-      {hint && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-          {hint}
-        </Typography>
-      )}
-    </Box>
+    <Stack component="section" spacing={1.5} aria-labelledby={id}>
+      <Typography id={id} variant="subtitle2" component="h3">
+        {title}
+      </Typography>
+      {children}
+    </Stack>
   );
 }
 
-/** The teams offered as a home team: the active ones as a tree, and an archived one only while it is the current choice. */
-function homeTeamChoices(groups: Group[], current: string, lang: string): TreeRow<Group>[] {
-  return asTree(groups.filter((g) => !g.archived_at || g.id === current), lang);
+/** The usage group select of the edit and create dialogs. */
+function UsageGroupField({
+  groups,
+  value,
+  onChange,
+  disabled,
+}: {
+  groups: Group[];
+  value: string;
+  onChange: (id: string) => void;
+  disabled: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  return (
+    <TextField
+      select
+      fullWidth
+      size="small"
+      label={t("users.usage_group")}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      helperText={t("users.usage_group_help")}
+      disabled={disabled}
+    >
+      <MenuItem value="">{t("users.usage_group_none")}</MenuItem>
+      {/* Any level of the tree; an archived group cannot be one (it stays listed, unpickable, only while it
+          still is this person's). */}
+      {usageGroupChoices(groups, value, i18n.language).map(({ team, depth }) => (
+        <MenuItem key={team.id} value={team.id} disabled={Boolean(team.archived_at)} sx={{ pl: 2 + (depth - 1) * 2 }}>
+          {team.archived_at ? t("groups.tree.archived_name", { name: team.name }) : team.name}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
+/** Join and leave groups so that the person is in exactly `wanted`. */
+async function syncGroups(userId: string, current: string[], wanted: string[]): Promise<void> {
+  const have = new Set(current);
+  const want = new Set(wanted);
+  for (const id of wanted) if (!have.has(id)) await adminGroups.addMembers(id, [userId]);
+  for (const id of current) if (!want.has(id)) await adminGroups.removeMember(id, userId);
 }
 
 export default function UsersPage() {
@@ -83,6 +139,7 @@ export default function UsersPage() {
   );
 
   const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; user: AdminUser } | null>(null);
   const [developerModeOf, setDeveloperModeOf] = useState<AdminUser | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<AdminUser | null>(null);
   const [tokensOf, setTokensOf] = useState<AdminUser | null>(null);
@@ -91,8 +148,10 @@ export default function UsersPage() {
   const [resetLinkOf, setResetLinkOf] = useState<AdminUser | null>(null);
   const [suspending, setSuspending] = useState(false);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [selectedUsageGroupId, setSelectedUsageGroupId] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   // Create user dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -100,32 +159,48 @@ export default function UsersPage() {
   const [newPassword, setNewPassword] = useState("");
   const [newSuperuser, setNewSuperuser] = useState(false);
   const [newRoleIds, setNewRoleIds] = useState<string[]>([]);
+  const [newGroupIds, setNewGroupIds] = useState<string[]>([]);
+  const [newUsageGroupId, setNewUsageGroupId] = useState("");
   const [creating, setCreating] = useState(false);
 
   // Delete user dialog
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const rolesById = useMemo(() => new Map(roles.map((r) => [r.id, r])), [roles]);
+  const picked = (ids: string[]) => ids.map((id) => rolesById.get(id)).filter((r): r is RbacRole => Boolean(r));
+  const roleChoices = useMemo(() => roleOptions(roles, t), [roles, t]);
+  const editGroupChoices = useMemo(
+    () => groupOptions(groups, new Set(editing?.teams.map((g) => g.id) ?? []), i18n.language, t),
+    [groups, editing, i18n.language, t],
+  );
+  const newGroupChoices = useMemo(() => groupOptions(groups, new Set(), i18n.language, t), [groups, i18n.language, t]);
+
   function openEdit(user: AdminUser) {
     setEditing(user);
+    setDialogError(null);
     setSelectedRoleIds(user.roles.map((role) => role.id));
+    setSelectedGroupIds(user.teams.map((team) => team.id));
     setSelectedUsageGroupId(user.usage_group_id ?? "");
   }
 
-  function toggleRole(roleId: string) {
-    setSelectedRoleIds((prev) =>
-      prev.includes(roleId) ? prev.filter((id) => id !== roleId) : [...prev, roleId],
-    );
-  }
-
-  async function saveRoles() {
+  async function saveUser() {
     if (!editing) return;
     setSaving(true);
+    setDialogError(null);
     try {
       await adminUsers.setUserRoles(editing.id, selectedRoleIds);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("users.failed_update_roles"));
+      setDialogError(err instanceof Error ? err.message : t("users.failed_update_roles"));
       setSaving(false);
+      return;
+    }
+    try {
+      await syncGroups(editing.id, editing.teams.map((team) => team.id), selectedGroupIds);
+    } catch (err: unknown) {
+      setDialogError(err instanceof Error ? err.message : t("users.failed_update_groups"));
+      setSaving(false);
+      void load();
       return;
     }
     try {
@@ -136,7 +211,7 @@ export default function UsersPage() {
       setEditing(null);
       await load();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("users.failed_update_usage_group"));
+      setDialogError(err instanceof Error ? err.message : t("users.failed_update_usage_group"));
     } finally {
       setSaving(false);
     }
@@ -147,31 +222,39 @@ export default function UsersPage() {
     setNewPassword("");
     setNewSuperuser(false);
     setNewRoleIds([]);
+    setNewGroupIds([]);
+    setNewUsageGroupId("");
+    setDialogError(null);
     setCreateOpen(true);
-  }
-
-  function toggleNewRole(roleId: string) {
-    setNewRoleIds((prev) =>
-      prev.includes(roleId) ? prev.filter((id) => id !== roleId) : [...prev, roleId],
-    );
   }
 
   async function handleCreate() {
     setCreating(true);
-    setError(null);
+    setDialogError(null);
+    let created: AdminUser;
     try {
-      await adminUsers.createUser({
+      created = await adminUsers.createUser({
         email: newEmail,
         password: newPassword,
         is_superuser: newSuperuser,
         role_ids: newRoleIds,
       });
-      setCreateOpen(false);
-      await load();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("users.failed_create"));
+      setDialogError(err instanceof Error ? err.message : t("users.failed_create"));
+      setCreating(false);
+      return;
+    }
+    // The account exists from here: a failure below leaves it, and says what is missing.
+    try {
+      await syncGroups(created.id, [], newGroupIds);
+      if (newUsageGroupId) await adminUsers.setUsageGroup(created.id, newUsageGroupId);
+      setCreateOpen(false);
+    } catch (err: unknown) {
+      setCreateOpen(false);
+      setError(t("users.created_partly", { email: created.email, reason: err instanceof Error ? err.message : "" }));
     } finally {
       setCreating(false);
+      await load();
     }
   }
 
@@ -204,11 +287,14 @@ export default function UsersPage() {
     }
   }
 
-  const rolePermissionCount = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const role of roles) map[role.id] = role.permissions.length;
-    return map;
-  }, [roles]);
+  /** Close the row menu, then act on its person. */
+  function fromMenu(action: (user: AdminUser) => void) {
+    return () => {
+      const user = menu?.user;
+      setMenu(null);
+      if (user) action(user);
+    };
+  }
 
   const columns: ColumnDef<AdminUser>[] = [
     {
@@ -216,16 +302,22 @@ export default function UsersPage() {
       label: t("users.user"),
       sortable: true,
       sortValue: (u) => u.email,
-      searchValue: (u) => u.email,
+      searchValue: (u) => `${u.email} ${u.id}`,
       render: (u) => (
         <>
           <Typography fontWeight={600}>{u.email}</Typography>
-          <Typography variant="caption" color="text.secondary" fontFamily="monospace">
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            fontFamily="monospace"
+            title={u.id}
+            sx={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          >
             {u.id}
           </Typography>
         </>
       ),
-      minWidth: 320,
+      minWidth: 240,
     },
     {
       key: "flags",
@@ -260,7 +352,7 @@ export default function UsersPage() {
           )}
         </Stack>
       ),
-      minWidth: 260,
+      minWidth: 200,
     },
     {
       key: "roles",
@@ -275,7 +367,29 @@ export default function UsersPage() {
           )}
         </Stack>
       ),
-      minWidth: 260,
+      minWidth: 180,
+    },
+    {
+      key: "groups",
+      label: t("users.groups"),
+      searchValue: (u) => u.teams.map((g) => g.name).join(" "),
+      render: (u) => (
+        <Stack direction="row" spacing={0.8} flexWrap="wrap" useFlexGap data-user-groups={u.id}>
+          {u.teams.length ? (
+            u.teams.map((g) => (
+              <Chip
+                key={g.id}
+                size="small"
+                variant="outlined"
+                label={g.archived ? t("groups.tree.archived_name", { name: g.name }) : g.name}
+              />
+            ))
+          ) : (
+            <Typography variant="body2" color="text.secondary">{t("users.no_groups")}</Typography>
+          )}
+        </Stack>
+      ),
+      minWidth: 180,
     },
     {
       key: "usage_group",
@@ -285,11 +399,11 @@ export default function UsersPage() {
       searchValue: (u) => u.usage_group_name ?? "",
       render: (u) =>
         u.usage_group_name ? (
-          <Chip size="small" variant="outlined" label={u.usage_group_name} />
+          <Typography variant="body2">{u.usage_group_name}</Typography>
         ) : (
           <Typography variant="body2" color="text.secondary">{t("users.usage_group_none")}</Typography>
         ),
-      minWidth: 160,
+      minWidth: 150,
     },
     {
       key: "permissions",
@@ -298,71 +412,48 @@ export default function UsersPage() {
       sortValue: (u) => u.permissions.length,
       searchValue: (u) => u.permissions.map((p) => `${p.resource}:${p.action}`).join(" "),
       render: (u) => <Typography>{u.permissions.length}</Typography>,
-      minWidth: 120,
+      minWidth: 110,
     },
     {
       key: "actions",
       label: t("common.actions"),
       align: "right",
+      hideable: false,
       render: (u) => (
         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-          <Button size="small" variant="outlined" onClick={() => openEdit(u)}>
-            {t("users.edit_roles")}
-          </Button>
-          <Tooltip title={t("users.developer_mode.title")}>
-            <IconButton size="small" onClick={() => setDeveloperModeOf(u)}>
-              <CodeIcon fontSize="small" />
+          <Tooltip title={t("users.edit")}>
+            <IconButton size="small" aria-label={t("users.edit")} data-user-edit={u.id} onClick={() => openEdit(u)}>
+              <EditOutlinedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
           <Tooltip title={t("users.rights.action")}>
-            <IconButton size="small" data-user-rights={u.id} onClick={() => setRightsOf(u)}>
+            <IconButton
+              size="small"
+              aria-label={t("users.rights.action")}
+              data-user-rights={u.id}
+              onClick={() => setRightsOf(u)}
+            >
               <AdminPanelSettingsIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Tooltip title={t("users.tokens.action")}>
-            <IconButton size="small" data-user-tokens={u.id} onClick={() => setTokensOf(u)}>
-              <KeyIcon fontSize="small" />
+          <Tooltip title={t("users.more_actions")}>
+            <IconButton
+              size="small"
+              aria-label={t("users.more_actions")}
+              aria-haspopup="menu"
+              data-user-more={u.id}
+              onClick={(e) => setMenu({ anchor: e.currentTarget, user: u })}
+            >
+              <MoreVertIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Tooltip title={t("sign_ins.action")}>
-            <IconButton size="small" data-user-sign-ins={u.id} onClick={() => setSignInsOf(u)}>
-              <LinkIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          {u.is_active && (
-            <Tooltip title={t("users.reset_link.action")}>
-              <IconButton size="small" data-user-reset-link={u.id} onClick={() => setResetLinkOf(u)}>
-                <LockResetIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-          {u.is_active ? (
-            <Tooltip title={t("users.suspend.action")}>
-              <IconButton size="small" data-user-suspend={u.id} onClick={() => setSuspendTarget(u)}>
-                <PersonOffIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          ) : (
-            <Tooltip title={t("users.suspend.reactivate")}>
-              <IconButton
-                size="small"
-                color="success"
-                data-user-reactivate={u.id}
-                disabled={suspending}
-                onClick={() => void setActive(u, true)}
-              >
-                <HowToRegIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-          <IconButton size="small" color="error" onClick={() => setDeleteTarget(u)} title={t("common.delete")}>
-            <DeleteIcon fontSize="small" />
-          </IconButton>
         </Stack>
       ),
-      minWidth: 240,
+      minWidth: 120,
     },
   ];
+
+  const menuUser = menu?.user;
 
   return (
     <>
@@ -394,72 +485,94 @@ export default function UsersPage() {
         }
       />
 
-      {/* ── Edit roles dialog ── */}
+      {/* ── The row's other actions ── */}
+      <Menu anchorEl={menu?.anchor} open={Boolean(menu)} onClose={() => setMenu(null)}>
+        <MenuItem data-user-developer-mode={menuUser?.id} onClick={fromMenu(setDeveloperModeOf)}>
+          <ListItemIcon><CodeIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t("users.developer_mode.title")}</ListItemText>
+        </MenuItem>
+        <MenuItem data-user-tokens={menuUser?.id} onClick={fromMenu(setTokensOf)}>
+          <ListItemIcon><KeyIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t("users.tokens.action")}</ListItemText>
+        </MenuItem>
+        <MenuItem data-user-sign-ins={menuUser?.id} onClick={fromMenu(setSignInsOf)}>
+          <ListItemIcon><LinkIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t("sign_ins.action")}</ListItemText>
+        </MenuItem>
+        {menuUser?.is_active && (
+          <MenuItem data-user-reset-link={menuUser.id} onClick={fromMenu(setResetLinkOf)}>
+            <ListItemIcon><LockResetIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>{t("users.reset_link.action")}</ListItemText>
+          </MenuItem>
+        )}
+        {menuUser?.is_active ? (
+          <MenuItem data-user-suspend={menuUser.id} onClick={fromMenu(setSuspendTarget)}>
+            <ListItemIcon><PersonOffIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>{t("users.suspend.action")}</ListItemText>
+          </MenuItem>
+        ) : (
+          <MenuItem
+            data-user-reactivate={menuUser?.id}
+            disabled={suspending}
+            onClick={fromMenu((user) => void setActive(user, true))}
+          >
+            <ListItemIcon><HowToRegIcon fontSize="small" color="success" /></ListItemIcon>
+            <ListItemText>{t("users.suspend.reactivate")}</ListItemText>
+          </MenuItem>
+        )}
+        <Divider />
+        <MenuItem data-user-delete={menuUser?.id} onClick={fromMenu(setDeleteTarget)} sx={{ color: "error.main" }}>
+          <ListItemIcon><DeleteOutlineIcon fontSize="small" color="error" /></ListItemIcon>
+          <ListItemText>{t("common.delete")}</ListItemText>
+        </MenuItem>
+      </Menu>
+
+      {/* ── Edit dialog: roles, groups, usage group ── */}
       <FormDialog
         open={!!editing}
-        title={t("users.assign_roles")}
+        title={t("users.edit_title", { email: editing?.email ?? "" })}
         loading={saving}
         submitLabel={t("common.save")}
         cancelLabel={t("common.cancel")}
-        onSubmit={saveRoles}
+        onSubmit={saveUser}
         onClose={() => setEditing(null)}
       >
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {editing?.email}
-          </Typography>
-          <FormGroup>
-            {roles.map((role) => (
-              <FormControlLabel
-                key={role.id}
-                control={
-                  <Checkbox
-                    checked={selectedRoleIds.includes(role.id)}
-                    onChange={() => toggleRole(role.id)}
-                    disabled={saving}
-                  />
-                }
-                label={
-                  <RoleChoice
-                    label={t("users.role_permissions", {
-                      name: roleLabel(role.name, t),
-                      count: rolePermissionCount[role.id] ?? 0,
-                    })}
-                    hint={roleHint(role.name, t)}
-                  />
-                }
-              />
-            ))}
-          </FormGroup>
-          {!roles.length && (
-            <Box sx={{ mt: 1 }}>
-              <Typography variant="body2" color="text.secondary">{t("users.no_roles_available")}</Typography>
-            </Box>
-          )}
-          <TextField
-            select
-            fullWidth
-            size="small"
-            sx={{ mt: 2 }}
-            label={t("users.usage_group")}
-            value={selectedUsageGroupId}
-            onChange={(e) => setSelectedUsageGroupId(e.target.value)}
-            helperText={t("users.usage_group_help")}
-            disabled={saving}
-          >
-            <MenuItem value="">{t("users.usage_group_none")}</MenuItem>
-            {/* The home team at any level of the tree; an archived team cannot be one (it stays listed,
-                unpickable, only while it still is this person's). */}
-            {homeTeamChoices(groups, selectedUsageGroupId, i18n.language).map(({ team, depth }) => (
-              <MenuItem
-                key={team.id}
-                value={team.id}
-                disabled={Boolean(team.archived_at)}
-                sx={{ pl: 2 + (depth - 1) * 2 }}
-              >
-                {team.archived_at ? t("groups.tree.archived_name", { name: team.name }) : team.name}
-              </MenuItem>
-            ))}
-          </TextField>
+        <Stack spacing={3} sx={{ mt: 1 }}>
+          <Section id="user-edit-roles" title={t("users.roles")}>
+            <ChipPicker
+              name="user-roles"
+              label={t("users.roles")}
+              options={roleChoices}
+              value={selectedRoleIds}
+              onChange={setSelectedRoleIds}
+              placeholder={t("users.pick_role")}
+              helperText={roles.length ? t("users.roles_help") : t("users.no_roles_available")}
+              noOptionsText={t("users.no_more_roles")}
+              disabled={saving}
+            />
+            <RolePermissions roles={picked(selectedRoleIds)} />
+          </Section>
+          <Section id="user-edit-groups" title={t("users.groups")}>
+            <ChipPicker
+              name="user-groups"
+              label={t("users.groups")}
+              options={editGroupChoices}
+              value={selectedGroupIds}
+              onChange={setSelectedGroupIds}
+              placeholder={t("users.pick_group")}
+              helperText={t("users.groups_help")}
+              noOptionsText={t("users.no_more_groups")}
+              disabled={saving}
+            />
+            <UsageGroupField
+              groups={groups}
+              value={selectedUsageGroupId}
+              onChange={setSelectedUsageGroupId}
+              disabled={saving}
+            />
+          </Section>
+          {dialogError && <Alert severity="error">{dialogError}</Alert>}
+        </Stack>
       </FormDialog>
 
       <DeveloperModeDialog
@@ -471,7 +584,7 @@ export default function UsersPage() {
         }}
       />
 
-      {/* ── Create user dialog ── */}
+      {/* ── Create user dialog: account, access, groups ── */}
       <FormDialog
         open={createOpen}
         title={t("users.create_title")}
@@ -482,8 +595,9 @@ export default function UsersPage() {
         onSubmit={handleCreate}
         onClose={() => setCreateOpen(false)}
       >
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <Stack spacing={2} data-tour-id="users.new.account">
+        <Stack spacing={3} sx={{ mt: 1 }}>
+          <Section id="user-new-account" title={t("users.section_account")}>
+            <Stack spacing={1.5} data-tour-id="users.new.account">
               <TextField
                 label={t("auth.email")}
                 type="email"
@@ -491,6 +605,7 @@ export default function UsersPage() {
                 onChange={(e) => setNewEmail(e.target.value)}
                 fullWidth
                 required
+                size="small"
                 disabled={creating}
               />
               <TextField
@@ -500,40 +615,55 @@ export default function UsersPage() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 fullWidth
                 required
+                size="small"
                 disabled={creating}
-                inputProps={{ minLength: 6 }}
+                helperText={t("users.password_help", { min: MIN_PASSWORD_LENGTH })}
+                inputProps={{ minLength: MIN_PASSWORD_LENGTH }}
               />
             </Stack>
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={newSuperuser}
-                  onChange={(e) => setNewSuperuser(e.target.checked)}
-                  disabled={creating}
-                />
-              }
-              label={t("users.superuser")}
-            />
-            <Stack spacing={1} data-tour-id="users.new.roles">
-              <Typography variant="subtitle2">{t("users.assign_roles")}</Typography>
-              <FormGroup>
-                {roles.map((role) => (
-                  <FormControlLabel
-                    key={role.id}
-                    control={
-                      <Checkbox
-                        size="small"
-                        checked={newRoleIds.includes(role.id)}
-                        onChange={() => toggleNewRole(role.id)}
-                        disabled={creating}
-                      />
-                    }
-                    label={<RoleChoice label={roleLabel(role.name, t)} hint={roleHint(role.name, t)} />}
+          </Section>
+          <Section id="user-new-access" title={t("users.section_access")}>
+            <Stack spacing={1.5} data-tour-id="users.new.roles">
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={newSuperuser}
+                    onChange={(e) => setNewSuperuser(e.target.checked)}
+                    disabled={creating}
                   />
-                ))}
-              </FormGroup>
+                }
+                label={t("users.superuser")}
+              />
+              <ChipPicker
+                name="new-user-roles"
+                label={t("users.roles")}
+                options={roleChoices}
+                value={newRoleIds}
+                onChange={setNewRoleIds}
+                placeholder={t("users.pick_role")}
+                helperText={roles.length ? t("users.roles_help") : t("users.no_roles_available")}
+                noOptionsText={t("users.no_more_roles")}
+                disabled={creating}
+              />
             </Stack>
-          </Stack>
+            <RolePermissions roles={picked(newRoleIds)} />
+          </Section>
+          <Section id="user-new-groups" title={t("users.groups")}>
+            <ChipPicker
+              name="new-user-groups"
+              label={t("users.groups")}
+              options={newGroupChoices}
+              value={newGroupIds}
+              onChange={setNewGroupIds}
+              placeholder={t("users.pick_group")}
+              helperText={t("users.groups_help")}
+              noOptionsText={t("users.no_more_groups")}
+              disabled={creating}
+            />
+            <UsageGroupField groups={groups} value={newUsageGroupId} onChange={setNewUsageGroupId} disabled={creating} />
+          </Section>
+          {dialogError && <Alert severity="error">{dialogError}</Alert>}
+        </Stack>
       </FormDialog>
 
       <UserApiTokensDialog user={tokensOf} onClose={() => setTokensOf(null)} />
