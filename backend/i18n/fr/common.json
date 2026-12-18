@@ -1323,6 +1323,8 @@
       "reason": "Motif",
       "reason_help": "Au moins 10 caractères. Nécessite le mode root ; consigné dans le journal d'audit avec les deux noms et le motif.",
       "hand_over_help": "Celui qui a le droit le perd, l'autre le reçoit, en une seule étape.",
+      "keep_admin_role": "Conserver le rôle admin",
+      "keep_admin_role_help": "Sans le droit d'administrateur, le rôle admin ouvre encore les pages Utilisation et Journaux de la console, avec le journal d'audit. Par l'API, il donne toutes les autorisations sauf une. Laissez cette case décochée pour retirer aussi le rôle.",
       "failed": "Non effectué : {{error}}"
     },
     "reset_link": {
@@ -5356,6 +5358,8 @@
     "usage_purge_pending_one": "Les enregistrements de requêtes de plus de {{days}} jour seront supprimés à partir du {{date}}. Modifiez la durée de conservation sous Paramètres → Utilisation et confidentialité.",
     "usage_purge_pending_other": "Les enregistrements de requêtes de plus de {{days}} jours seront supprimés à partir du {{date}}. Modifiez la durée de conservation sous Paramètres → Utilisation et confidentialité.",
     "pii_off_cloud": "PII est désactivé : les requêtes vers les modèles cloud partent avec les données personnelles non masquées (PII était actif pour la dernière fois le {{date}}). Réactivez le module PII : faden module enable pii.",
+    "admin_role_without_right": "Ces comptes ont le rôle admin sans le droit d'administrateur : {{names}}. Dans la console, ce rôle ouvre encore les pages Utilisation et Journaux, avec le journal d'audit. Par l'API, il donne toutes les autorisations sauf une. Vérifiez chaque compte sous Contrôle d'accès → Utilisateurs et retirez le rôle là où il n'est pas nécessaire. Choisissez ensuite Vérifié.",
+    "reviewed": "Vérifié",
     "budget_threshold": "Le budget {{name}} a utilisé {{threshold}} % de son montant sur cette période ({{period}})."
   },
   "sign_ins": {

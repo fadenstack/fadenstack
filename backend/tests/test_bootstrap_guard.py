@@ -15,6 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.users import User
 from faden_backend.settings import settings
 from faden_backend.web.api.bootstrap.views import BOOTSTRAP_TOKEN_HEADER, BootstrapRequest, create_first_admin
@@ -71,6 +72,7 @@ async def test_the_right_token_makes_the_first_administrator_once(
     monkeypatch.setattr(settings, "bootstrap_token", TOKEN)
     email = f"first-{uuid.uuid4().hex[:8]}@example.com"
     assert (await client.get("/api/bootstrap/status")).json() == {"needs_bootstrap": True}
+    await RbacDAO(dbsession).seed_defaults()  # the built-in roles exist, as on an install
 
     r = await client.post("/api/bootstrap", json={"email": email}, headers={BOOTSTRAP_TOKEN_HEADER: TOKEN})
 
@@ -79,6 +81,8 @@ async def test_the_right_token_makes_the_first_administrator_once(
     admin = await dbsession.scalar(select(User).where(User.email == email))  # type: ignore[arg-type]
     assert admin is not None
     assert admin.is_superuser
+    # ASVS 5.0 V8.2.1: the first account is a superuser and holds no role.
+    assert await RbacDAO(dbsession).get_user_roles(admin.id) == []
     assert (await client.get("/api/bootstrap/status")).json() == {"needs_bootstrap": False}
     again = await client.post(
         "/api/bootstrap", json={"email": f"second-{email}"}, headers={BOOTSTRAP_TOKEN_HEADER: TOKEN},

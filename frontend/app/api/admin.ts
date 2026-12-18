@@ -739,10 +739,10 @@ export const adminUsers = {
     return request<AdminUser>(`/users/${userId}/active`, { method: "PUT", body: JSON.stringify({ active }) });
   },
   /** Grant or remove the administrator right (Root Mode; recorded with the reason). */
-  setAdministrator(userId: string, administrator: boolean, reason: string) {
+  setAdministrator(userId: string, administrator: boolean, reason: string, keepAdminRole = false) {
     return request<AdminUser>(`/users/${userId}/administrator`, {
       method: "PUT",
-      body: JSON.stringify({ administrator, reason }),
+      body: JSON.stringify({ administrator, reason, keep_admin_role: keepAdminRole }),
     });
   },
   /**
@@ -756,10 +756,10 @@ export const adminUsers = {
     });
   },
   /** Move the administrator right or the auditor role from this account to another, in one step. */
-  handOver(userId: string, right: "administrator" | "auditor", toUserId: string, reason: string) {
+  handOver(userId: string, right: "administrator" | "auditor", toUserId: string, reason: string, keepAdminRole = false) {
     return request<AdminUser>(`/users/${userId}/hand-over`, {
       method: "POST",
-      body: JSON.stringify({ right, to_user_id: toUserId, reason }),
+      body: JSON.stringify({ right, to_user_id: toUserId, reason, keep_admin_role: keepAdminRole }),
     });
   },
   changePassword(currentPassword: string, newPassword: string) {
@@ -951,6 +951,13 @@ export const adminNotices = {
   /** Lift a restriction on the tenant nothing enforces (the action of its `restriction_<name>` notice). */
   liftRestriction(name: string) {
     return request<void>(`/notices/restrictions/${encodeURIComponent(name)}`, { method: "DELETE" });
+  },
+  /** Mark the accounts of the `admin_role_without_right` notice (its `names` value) as reviewed. */
+  reviewAdminRole(names: string) {
+    return request<void>("/notices/admin-role-without-right/reviewed", {
+      method: "POST",
+      body: JSON.stringify({ names }),
+    });
   },
 };
 

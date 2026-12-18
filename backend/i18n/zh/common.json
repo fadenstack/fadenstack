@@ -1328,6 +1328,8 @@
       "reason": "原因",
       "reason_help": "至少 10 个字符。需要 Root 模式；将连同双方姓名和原因记录在审计日志中。",
       "hand_over_help": "持有该权限的人失去它，另一人一步获得。",
+      "keep_admin_role": "保留 admin 角色",
+      "keep_admin_role_help": "没有管理员权限时，admin 角色仍可在控制台中打开“用量”和“日志”页面以及审计日志。通过 API，它会授予除一项以外的所有权限。不勾选此项即可同时撤销该角色。",
       "failed": "未完成：{{error}}"
     },
     "reset_link": {
@@ -5356,6 +5358,8 @@
     "usage_purge_pending_one": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "usage_purge_pending_other": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "pii_off_cloud": "PII 已关闭：发往云端模型的请求将携带未脱敏的个人数据（PII 最后一次开启于 {{date}}）。请重新开启 PII 模块：faden module enable pii。",
+    "admin_role_without_right": "以下账户拥有 admin 角色，但没有管理员权限：{{names}}。在控制台中，该角色仍可打开“用量”和“日志”页面以及审计日志。通过 API，它会授予除一项以外的所有权限。请在 访问控制 → 用户 中逐一检查，并在不需要时撤销该角色。然后选择“已检查”。",
+    "reviewed": "已检查",
     "budget_threshold": "预算 {{name}} 在当前周期（{{period}}）已用掉额度的 {{threshold}} %。"
   },
   "sign_ins": {

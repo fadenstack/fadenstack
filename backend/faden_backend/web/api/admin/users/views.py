@@ -30,7 +30,7 @@ from faden_backend.db.models.users import (
     get_jwt_strategy,
     set_sign_in_cookie,
 )
-from faden_backend.services import api_token_uses, password_reset_links, provisioning
+from faden_backend.services import admin_role_notice, api_token_uses, password_reset_links, provisioning
 from faden_backend.services.agents import access
 from faden_backend.services.password_policy import password_problem
 from faden_backend.services.rights import holders_of_role, rights_changed
@@ -554,6 +554,28 @@ async def _require_root_mode(root_mode: bool, what: str) -> None:
         )
 
 
+async def _settle_admin_role(rbac_dao: RbacDAO, user_id: uuid.UUID, *, keep: bool) -> dict[str, str]:
+    """What happens to the built-in ``admin`` role of a person who loses the administrator right.
+
+    The role holds every permission but one, so it is taken with the right unless the request keeps it
+    (ASVS 5.0 V8.2.1: the function-level permission follows the decision; V8.3.1: enforced by the server,
+    not left to the console). Returns the audit event's details: ``admin_role`` is ``"taken"``, ``"kept"``
+    or ``"none"`` (the person had no such role); ``admin_role_team`` is ``"held"`` when a team still gives
+    the person the role. A team's role is the team's: it stays, and the notice
+    ``admin_role_without_right`` lists the person.
+    """
+    details: dict[str, str] = {}
+    if await admin_role_notice.held_through_team(rbac_dao.session, user_id):
+        details["admin_role_team"] = "held"
+    role = await rbac_dao.get_role_by_name("admin")
+    if role is None or role.id not in {held.id for held in await rbac_dao.get_user_roles(user_id)}:
+        return {"admin_role": "none", **details}
+    if keep:
+        return {"admin_role": "kept", **details}
+    await rbac_dao.remove_role(user_id, role.id)
+    return {"admin_role": "taken", **details}
+
+
 @router.put("/{user_id}/administrator", response_model=AdminUserDTO, name="set_user_administrator")
 async def set_user_administrator(
     user_id: uuid.UUID,
@@ -562,7 +584,11 @@ async def set_user_administrator(
     root_mode: Annotated[bool, Depends(get_root_mode_active)],
     session: AsyncSession = Depends(get_db_session),
 ) -> AdminUserDTO:
-    """Grant or remove the administrator right (Root Mode, a reason); never from the last administrator."""
+    """Grant or remove the administrator right (Root Mode, a reason); never from the last administrator.
+
+    Removing it takes the person's ``admin`` role too, unless ``keep_admin_role`` is set; the audit event
+    says which (``admin_role``: taken, kept, none).
+    """
     await _require_root_mode(root_mode, "granting or removing the administrator right")
     target = await session.get(User, user_id)
     if target is None:
@@ -574,6 +600,10 @@ async def set_user_administrator(
     if not payload.administrator:
         await _refuse_last_superuser(session, target)
     if target.is_superuser != payload.administrator:
+        details: dict[str, str] = {"email": target.email, "reason": payload.reason}
+        if not payload.administrator:
+            settled = await _settle_admin_role(RbacDAO(session), target.id, keep=payload.keep_admin_role)
+            details.update(settled)
         target.is_superuser = payload.administrator
         await session.flush()
         await rights_changed(session, [target.id], cause="administrator", actor_id=admin.id)
@@ -584,7 +614,7 @@ async def set_user_administrator(
             result=AuditResult.ALLOW,
             actor_id=admin.id,
             severity="high",
-            metadata_json=json.dumps({"email": target.email, "reason": payload.reason}),
+            metadata_json=json.dumps(details),
         )
     return await _build_admin_user_dto(target, RbacDAO(session))
 
@@ -601,6 +631,8 @@ async def hand_over_right(
 
     The one who gets it must be an active account; the one who had it loses it. Both people's sign-ins end, as
     for any change of rights. Root Mode and a reason, recorded with both people named. Returns the new holder.
+    Handing over the administrator right takes the giver's ``admin`` role too, unless ``keep_admin_role`` is
+    set; the audit event says which (``admin_role``: taken, kept, none).
     """
     await _require_root_mode(root_mode, "handing over a right")
     giver = await session.get(User, user_id)
@@ -614,11 +646,15 @@ async def hand_over_right(
             status_code=status.HTTP_409_CONFLICT, detail="The account to hand it to is suspended.",
         )
     rbac_dao = RbacDAO(session)
+    details: dict[str, str] = {
+        "right": payload.right, "from": giver.email, "to": taker.email, "reason": payload.reason,
+    }
     if payload.right == "administrator":
         if not giver.is_superuser:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="This account is not an administrator.",
             )
+        details.update(await _settle_admin_role(rbac_dao, giver.id, keep=payload.keep_admin_role))
         taker.is_superuser = True
         giver.is_superuser = False
     else:
@@ -638,9 +674,7 @@ async def hand_over_right(
         result=AuditResult.ALLOW,
         actor_id=admin.id,
         severity="high",
-        metadata_json=json.dumps({
-            "right": payload.right, "from": giver.email, "to": taker.email, "reason": payload.reason,
-        }),
+        metadata_json=json.dumps(details),
     )
     return await _build_admin_user_dto(taker, rbac_dao)
 

@@ -3,12 +3,15 @@
 The notices come from core's own sources (restrictions on the tenant nothing enforces,
 ``services/tenant_restrictions.py``; the first purge of old request records still ahead,
 ``services/usage/notices.py``; requests to cloud models unmasked since PII was switched off,
-``services/pii_off_notice.py``) and the sources registered in ``services/extensions.py``
+``services/pii_off_notice.py``; accounts with the ``admin`` role but not the administrator right,
+``services/admin_role_notice.py``) and the sources registered in ``services/extensions.py``
 (``admin_notices``). Each is a code, a severity and its values: the console words it in the reader's
 language. A source that fails is logged and left out, so one broken source never hides the others.
 
 ``DELETE /api/admin/notices/restrictions/{name}`` lifts a restriction nothing enforces, the action of its
 notice.
+``POST /api/admin/notices/admin-role-without-right/reviewed`` marks the accounts of the
+``admin_role_without_right`` notice as reviewed, one audit event each.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import Path as FastAPIPath
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
@@ -28,7 +31,7 @@ from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User
-from faden_backend.services import pii_off_notice, tenant_restrictions
+from faden_backend.services import admin_role_notice, pii_off_notice, tenant_restrictions
 from faden_backend.services.extensions import AdminNoticeSource, registry
 from faden_backend.services.usage import notices as usage_notices
 from faden_backend.web.api.admin.dependencies import require_superuser
@@ -57,7 +60,9 @@ async def admin_notices(
     gateway = getattr(request.app.state, "llm_graph_trace_session_factory", None)
     purge = partial(usage_notices.purge_pending, gateway_sessions=gateway)
     pii_off = partial(pii_off_notice.notices, gateway_sessions=gateway)
-    sources: list[AdminNoticeSource] = [tenant_restrictions.notices, purge, pii_off, *registry.admin_notices]
+    sources: list[AdminNoticeSource] = [
+        tenant_restrictions.notices, purge, pii_off, admin_role_notice.notices, *registry.admin_notices,
+    ]
     for source in sources:
         try:
             notices = await source(session)
@@ -93,3 +98,36 @@ async def lift_tenant_restriction(
         result=AuditResult.ALLOW, actor_id=admin.id, severity="high",
         metadata_json=json.dumps({"restriction": name}),
     )
+
+
+class AdminRoleReview(BaseModel):
+    """The accounts the administrator saw on the notice: its ``names`` value, as shown."""
+
+    names: str = Field(min_length=1, max_length=8000)
+
+
+@router.post(
+    "/admin-role-without-right/reviewed", status_code=status.HTTP_204_NO_CONTENT,
+    name="review_admin_role_without_right",
+)
+async def review_admin_role_without_right(
+    payload: AdminRoleReview,
+    admin: Annotated[User, Depends(require_superuser)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> None:
+    """Mark accounts that hold the ``admin`` role without the right as reviewed: one audit event each.
+
+    Only superusers (ASVS 5.0 V8.2.1, V8.3.1). Only accounts still on the notice and named in the request
+    count, so an account that gained the role after the notice was read stays on it.
+    """
+    seen = set(payload.names.split(admin_role_notice.SEPARATOR))
+    accounts = [user for user in await admin_role_notice.unreviewed(session) if user.email in seen]
+    if not accounts:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such account needs a review")
+    audit = AuditDAO(session)
+    for user in accounts:
+        await audit.log(
+            action=admin_role_notice.REVIEWED_ACTION, target_type="user", target_id=str(user.id),
+            result=AuditResult.ALLOW, actor_id=admin.id, severity="normal",
+            metadata_json=json.dumps({"email": user.email}),
+        )

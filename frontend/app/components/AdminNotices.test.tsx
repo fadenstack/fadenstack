@@ -129,6 +129,21 @@ describe("admin notices", () => {
     await waitFor(() => expect(screen.queryByTestId("admin-notice-restriction_tool_mode_ceilings")).toBeNull());
   });
 
+  it("words the admin role without the right, and marks the accounts reviewed from its notice", async () => {
+    const names = "amy@example.com, zed@example.com";
+    list
+      .mockResolvedValueOnce([{ code: "admin_role_without_right", severity: "warning", params: { names } }])
+      .mockResolvedValue([]);
+    const reviewed = vi.spyOn(admin.adminNotices, "reviewAdminRole").mockResolvedValue(undefined);
+    render(<AdminNotices isSuperuser />);
+    expect(await screen.findByTestId("admin-notice-admin_role_without_right")).toHaveTextContent(
+      `These accounts hold the admin role without the administrator right: ${names}.`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reviewed" }));
+    await waitFor(() => expect(reviewed).toHaveBeenCalledWith(names));
+    await waitFor(() => expect(screen.queryByTestId("admin-notice-admin_role_without_right")).toBeNull());
+  });
+
   it("offers lifting only on restrictions", async () => {
     list.mockResolvedValue([{ code: "licence_expiring", severity: "warning", params: { days: 3, date: "2026-11-05" } }]);
     render(<AdminNotices isSuperuser />);

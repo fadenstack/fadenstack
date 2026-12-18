@@ -77,6 +77,13 @@ class GroupRole(Base):
         ForeignKey("roles.id", ondelete="CASCADE"),
         primary_key=True,
     )
+    # When the row was made. A review of the admin-role notice counts only when it is newer
+    # (services/admin_role_notice.py).
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
 
 
 class UserGroup(Base):
@@ -97,3 +104,10 @@ class UserGroup(Base):
     # Who keeps this membership: ``None``, an administrator; ``provider:<key>``, that sign-in provider, which
     # takes it away again when the person no longer belongs (services/sign_in/accounts.py).
     source: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # When the row was made. A review of the admin-role notice counts only when it is newer
+    # (services/admin_role_notice.py).
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )

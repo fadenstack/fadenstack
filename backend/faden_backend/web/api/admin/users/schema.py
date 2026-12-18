@@ -89,6 +89,8 @@ class SetAdministratorRequest(BaseModel):
 
     administrator: bool
     reason: str = Field(min_length=10, max_length=500)
+    #: When removing the right: keep the person's built-in ``admin`` role. By default it is taken too.
+    keep_admin_role: bool = False
 
 
 class CreatePasswordResetLinkRequest(BaseModel):
@@ -112,6 +114,8 @@ class HandOverRequest(BaseModel):
     right: Literal["administrator", "auditor"]
     to_user_id: uuid.UUID
     reason: str = Field(min_length=10, max_length=500)
+    #: For the administrator right: let the one who gives it up keep the built-in ``admin`` role.
+    keep_admin_role: bool = False
 
 
 class UpdateUserRolesRequest(BaseModel):

@@ -110,3 +110,10 @@ class UserRole(Base):
         ForeignKey("roles.id", ondelete="CASCADE"),
         primary_key=True,
     )
+    # When the row was made. A review of the admin-role notice counts only when it is newer
+    # (services/admin_role_notice.py).
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )

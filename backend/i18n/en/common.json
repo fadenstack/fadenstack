@@ -1323,6 +1323,8 @@
       "reason": "Reason",
       "reason_help": "At least 10 characters. Needs Root Mode; recorded in the audit log with both names and the reason.",
       "hand_over_help": "The one who has the right loses it, the other gets it, in one step.",
+      "keep_admin_role": "Keep the admin role",
+      "keep_admin_role_help": "Without the administrator right, the admin role still opens the Usage and Logs pages in the console, with the audit log. Through the API, it gives every permission but one. Leave this off to take the role too.",
       "failed": "Not done: {{error}}"
     },
     "reset_link": {
@@ -5354,6 +5356,8 @@
     "usage_purge_pending_one": "Request records older than {{days}} day will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "usage_purge_pending_other": "Request records older than {{days}} days will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "pii_off_cloud": "PII is off: requests to cloud models go out with personal data unmasked (PII was last on {{date}}). Switch the PII module on again: faden module enable pii.",
+    "admin_role_without_right": "These accounts hold the admin role without the administrator right: {{names}}. In the console, the role still opens the Usage and Logs pages, with the audit log. Through the API, it gives every permission but one. Check each one under Access Control → Users, and take the role where it is not needed. Then select Reviewed.",
+    "reviewed": "Reviewed",
     "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}."
   },
   "sign_ins": {

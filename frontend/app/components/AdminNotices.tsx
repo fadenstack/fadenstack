@@ -5,7 +5,9 @@
  *
  * A warning or a hint can be hidden until the browser is closed (remembered per notice, so a countdown
  * that moves on shows again); an error cannot. A restriction on the tenant nothing enforces any more
- * (`restriction_<name>`, core's own) can be lifted from its notice, after a confirmation.
+ * (`restriction_<name>`, core's own) can be lifted from its notice, after a confirmation. The notice about
+ * accounts with the `admin` role and no administrator right (`admin_role_without_right`) has a "Reviewed" action
+ * that records the listed accounts as looked at.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -59,6 +61,7 @@ export function AdminNotices({ isSuperuser }: { isSuperuser: boolean }) {
   const [hidden, setHidden] = useState<string[]>(() => readHidden());
   const [lifting, setLifting] = useState<AdminNotice | null>(null);
   const lift = useAction();
+  const review = useAction();
 
   const shown = data.filter((notice) => !hidden.includes(noticeId(notice)));
   if (!shown.length) return null;
@@ -101,6 +104,18 @@ export function AdminNotices({ isSuperuser }: { isSuperuser: boolean }) {
             action={
               notice.severity !== "error" && (
                 <>
+                  {notice.code === "admin_role_without_right" && typeof notice.params.names === "string" && (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      disabled={review.busy}
+                      onClick={() =>
+                        void review.run(() => adminNotices.reviewAdminRole(String(notice.params.names)), () => refresh(true))
+                      }
+                    >
+                      {t("notices.reviewed")}
+                    </Button>
+                  )}
                   {liftableRestriction(notice) && (
                     <Button color="inherit" size="small" onClick={() => setLifting(notice)}>
                       {t("notices.lift")}
@@ -125,6 +140,7 @@ export function AdminNotices({ isSuperuser }: { isSuperuser: boolean }) {
           </Alert>
         ))}
         {lift.error && <Alert severity="error">{lift.error}</Alert>}
+        {review.error && <Alert severity="error">{review.error}</Alert>}
       </Stack>
       <ConfirmDialog
         open={lifting !== null}

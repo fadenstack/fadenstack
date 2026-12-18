@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -14,8 +15,11 @@ from starlette import status
 
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.containers import AuditEvent
+from faden_backend.db.models.groups import Group, GroupRole, UserGroup
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services import admin_role_notice
 from faden_backend.web.api.admin.dependencies import get_root_mode_active
+from faden_backend.web.api.llm.dependencies import get_llm_service
 
 REASON = "Pat moves to another team"
 
@@ -104,7 +108,7 @@ async def test_the_administrator_right_is_handed_over_in_one_step(
     assert (admin.is_superuser, other.is_superuser) == (False, True)
     event = await _event(dbsession, "user.right.hand_over")
     assert json.loads(event.metadata_json or "{}") == {
-        "right": "administrator", "from": admin.email, "to": other.email, "reason": REASON,
+        "right": "administrator", "from": admin.email, "to": other.email, "reason": REASON, "admin_role": "none",
     }
 
 
@@ -141,3 +145,177 @@ async def test_the_auditor_reads_the_audit_and_viewers_do_not(dbsession: AsyncSe
         await rbac.assign_role(person.id, role.id)
         await dbsession.flush()
         assert await rbac.has_permission(person.id, "audit", "read") is expected, name
+
+
+async def _with_admin_role(db: AsyncSession, user: User) -> RbacDAO:
+    rbac = RbacDAO(db)
+    await rbac.seed_defaults()
+    role = await rbac.get_role_by_name("admin")
+    assert role is not None
+    await rbac.assign_role(user.id, role.id)
+    await db.flush()
+    return rbac
+
+
+async def _holds_admin_role(rbac: RbacDAO, user: User) -> bool:
+    return "admin" in {role.name for role in await rbac.get_user_roles(user.id)}
+
+
+@pytest.mark.anyio
+async def test_removing_the_right_takes_the_admin_role_unless_it_is_kept(
+    client: AsyncClient, dbsession: AsyncSession, people: tuple[User, User],
+) -> None:
+    """ASVS 5.0 V8.2.1: the person who loses the right loses the role that held its permissions, by default."""
+    _, other = people
+    keeper = await _person(dbsession, f"kim-{uuid.uuid4().hex[:6]}@example.com", admin=True)
+    plain = await _person(dbsession, f"lee-{uuid.uuid4().hex[:6]}@example.com", admin=True)
+    other.is_superuser = True
+    rbac = await _with_admin_role(dbsession, other)
+    await _with_admin_role(dbsession, keeper)
+
+    r = await client.put(f"/api/admin/users/{other.id}/administrator", json={"administrator": False, "reason": REASON})
+    assert r.status_code == status.HTTP_200_OK, r.text
+    assert not await _holds_admin_role(rbac, other)
+    taken = (await dbsession.execute(
+        select(AuditEvent).where(AuditEvent.action == "user.administrator.remove", AuditEvent.target_id == str(other.id)),
+    )).scalar_one()
+    assert json.loads(taken.metadata_json or "{}") == {"email": other.email, "reason": REASON, "admin_role": "taken"}
+
+    r = await client.put(
+        f"/api/admin/users/{keeper.id}/administrator",
+        json={"administrator": False, "reason": REASON, "keep_admin_role": True},
+    )
+    assert r.status_code == status.HTTP_200_OK, r.text
+    assert await _holds_admin_role(rbac, keeper)
+    kept = (await dbsession.execute(
+        select(AuditEvent).where(AuditEvent.action == "user.administrator.remove", AuditEvent.target_id == str(keeper.id)),
+    )).scalar_one()
+    assert json.loads(kept.metadata_json or "{}")["admin_role"] == "kept"
+
+    r = await client.put(f"/api/admin/users/{plain.id}/administrator", json={"administrator": False, "reason": REASON})
+    assert r.status_code == status.HTTP_200_OK, r.text
+    none = (await dbsession.execute(
+        select(AuditEvent).where(AuditEvent.action == "user.administrator.remove", AuditEvent.target_id == str(plain.id)),
+    )).scalar_one()
+    assert json.loads(none.metadata_json or "{}")["admin_role"] == "none"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("keep", "outcome"), [(False, "taken"), (True, "kept")])
+async def test_handing_over_the_right_takes_the_admin_role_unless_it_is_kept(
+    client: AsyncClient, dbsession: AsyncSession, people: tuple[User, User], keep: bool, outcome: str,
+) -> None:
+    admin, other = people
+    rbac = await _with_admin_role(dbsession, admin)
+    r = await client.post(
+        f"/api/admin/users/{admin.id}/hand-over",
+        json={"right": "administrator", "to_user_id": str(other.id), "reason": REASON, "keep_admin_role": keep},
+    )
+    assert r.status_code == status.HTTP_200_OK, r.text
+    assert await _holds_admin_role(rbac, admin) is keep
+    event = await _event(dbsession, "user.right.hand_over")
+    assert json.loads(event.metadata_json or "{}")["admin_role"] == outcome
+
+
+@pytest.mark.anyio
+async def test_the_auditor_hand_over_leaves_the_admin_role_alone(
+    client: AsyncClient, dbsession: AsyncSession, people: tuple[User, User],
+) -> None:
+    _, other = people
+    kim = await _person(dbsession, f"kim-{uuid.uuid4().hex[:6]}@example.com")
+    rbac = await _with_admin_role(dbsession, kim)
+    auditor = await rbac.get_role_by_name("auditor")
+    assert auditor is not None
+    await rbac.assign_role(kim.id, auditor.id)
+    await dbsession.flush()
+    r = await client.post(
+        f"/api/admin/users/{kim.id}/hand-over",
+        json={"right": "auditor", "to_user_id": str(other.id), "reason": REASON},
+    )
+    assert r.status_code == status.HTTP_200_OK, r.text
+    assert await _holds_admin_role(rbac, kim)
+    assert "admin_role" not in json.loads((await _event(dbsession, "user.right.hand_over")).metadata_json or "{}")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("keep", "status_code"), [(False, status.HTTP_403_FORBIDDEN), (True, status.HTTP_200_OK)])
+async def test_a_person_who_lost_the_right_loses_the_runtimes_unless_the_role_is_kept(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession, people: tuple[User, User],
+    *, keep: bool, status_code: int,
+) -> None:
+    """The same person, signed in as before, reaches ``llm.runtimes`` only while the role is kept."""
+    _, other = people
+    other.is_superuser = True
+    await _with_admin_role(dbsession, other)
+    fastapi_app.dependency_overrides[get_llm_service] = lambda: SimpleNamespace(
+        reconcile_all_runtimes=lambda _dao: _empty(),
+    )
+    r = await client.put(
+        f"/api/admin/users/{other.id}/administrator",
+        json={"administrator": False, "reason": REASON, "keep_admin_role": keep},
+    )
+    assert r.status_code == status.HTTP_200_OK, r.text
+    await dbsession.refresh(other)
+    fastapi_app.dependency_overrides[current_active_user] = lambda: other
+    assert (await client.get("/api/llm/runtimes/")).status_code == status_code
+
+
+async def _empty() -> list[object]:
+    return []
+
+
+async def _team_with_admin_role(db: AsyncSession, *members: User) -> Group:
+    """A team that gives its members the ``admin`` role (``group_roles``)."""
+    rbac = RbacDAO(db)
+    await rbac.seed_defaults()
+    role = await rbac.get_role_by_name("admin")
+    assert role is not None
+    team = Group(id=uuid.uuid4(), name=f"ops-{uuid.uuid4().hex[:6]}")
+    db.add(team)
+    await db.flush()
+    db.add(GroupRole(group_id=team.id, role_id=role.id))
+    db.add_all(UserGroup(user_id=member.id, group_id=team.id) for member in members)
+    await db.flush()
+    return team
+
+
+@pytest.mark.anyio
+async def test_a_team_that_gives_the_admin_role_is_recorded_and_stays(
+    client: AsyncClient, dbsession: AsyncSession, people: tuple[User, User],
+) -> None:
+    """The team's role is the team's: removing the right leaves it, says so, and the notice lists the person."""
+    _, other = people
+    other.is_superuser = True
+    rbac = await _with_admin_role(dbsession, other)
+    await _team_with_admin_role(dbsession, other)
+    r = await client.put(f"/api/admin/users/{other.id}/administrator", json={"administrator": False, "reason": REASON})
+    assert r.status_code == status.HTTP_200_OK, r.text
+    assert not await _holds_admin_role(rbac, other)
+    event = await _event(dbsession, "user.administrator.remove")
+    assert json.loads(event.metadata_json or "{}") == {
+        "email": other.email, "reason": REASON, "admin_role": "taken", "admin_role_team": "held",
+    }
+    assert other.email in {user.email for user in await admin_role_notice.unreviewed(dbsession)}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("route", ["administrator", "hand-over"])
+async def test_the_admin_role_without_the_right_changes_no_right(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession, people: tuple[User, User], route: str,
+) -> None:
+    """ASVS 5.0 V8.2.1: the routes ask for the administrator right, which the role does not give."""
+    admin, _ = people
+    holder = await _person(dbsession, f"rex-{uuid.uuid4().hex[:6]}@example.com")
+    await _with_admin_role(dbsession, holder)
+    fastapi_app.dependency_overrides[current_active_user] = lambda: holder
+    if route == "administrator":
+        r = await client.put(
+            f"/api/admin/users/{holder.id}/administrator", json={"administrator": True, "reason": REASON},
+        )
+    else:
+        r = await client.post(
+            f"/api/admin/users/{admin.id}/hand-over",
+            json={"right": "administrator", "to_user_id": str(holder.id), "reason": REASON},
+        )
+    assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
+    assert not holder.is_superuser and admin.is_superuser
