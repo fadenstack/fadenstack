@@ -58,6 +58,14 @@
       "sha256": "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34",
       "version": "3.1.1",
       "note": "MPL-2.0 source of the colored crate compiled into hf_xet; the mirror keeps a copy of the source (nothing is built from it)"
+    },
+    "option_ext_crate": {
+      "file": "option-ext-0.2.0.crate",
+      "asset": "option-ext-0.2.0.crate",
+      "url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
+      "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
+      "version": "0.2.0",
+      "note": "MPL-2.0 source of the option-ext crate compiled into hf_xet, kernels and outlines_core; the mirror keeps a copy of the source (nothing is built from it)"
     }
   },
   "tools": {
