@@ -102,6 +102,14 @@ def python_incorporated(version: str, root: Path = LICENSES) -> str:
     return _read(path)
 
 
+def python_hacl(root: Path = LICENSES) -> str:
+    """The notices of HACL*, which Python's hashlib modules are built from and its list leaves out."""
+    path = root / "hacl-star.txt"
+    if not path.is_file():
+        sys.exit(f"No notices for HACL*, which Python incorporates: add licenses/{path.name} (see licenses/SOURCES)")
+    return _read(path)
+
+
 def _heading(title: str) -> str:
     return f"\n\n{title}\n{'=' * len(title)}\n\n"
 
@@ -203,6 +211,7 @@ def write(requirements: Path, out: Path, pip_licenses: str) -> None:
     parts.append("The interpreter and its standard library.\n\n")
     parts.append(_read(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"))
     parts.append("\n\n" + python_incorporated(f"{sys.version_info.major}.{sys.version_info.minor}"))
+    parts.append("\n\n" + python_hacl())
 
     parts.append(_heading("3. System libraries"))
     parts.append(

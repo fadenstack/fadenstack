@@ -11,3 +11,14 @@ incorporated-3.13.txt  sha256:81a4468b29a7f3feab7e8cc92c114a378a75c87d17bfeaf0cc
   as plain text. Taken from Doc/html/license.html of the Python 3.13.15 documentation
   (sha256:1ceb54ea105badb6592ed2b1d937dd1ff279c60997abaaadc1265020379241d9): markup removed, paragraphs
   wrapped at 79 columns, the licence texts themselves unchanged.
+
+hacl-star.txt  sha256:2bc37e9b952ecf4c81571f1194aa8c127d2afa3d86688dc9bb8a796f667bb576
+  HACL*, which CPython builds hashlib modules from (Modules/_hacl), is not in that section. Its
+  notices are the headers of two files, the same bytes at tags v3.12.10 and v3.13.15, with the
+  comment markers removed:
+  Modules/_hacl/Hacl_Hash_SHA2.c (MIT; sha256:30638efb75c8b185bb09c3df6977e3f3c5d21a1e696218cf7ade6bc4d5201b31)
+  Modules/_hacl/include/krml/internal/target.h (Apache-2.0;
+  sha256:d16a59f37a1d4982626870e370889eb9d332a9ad035661b8062f549fc734d061)
+  from https://github.com/python/cpython/tree/v3.12.10/Modules/_hacl and .../tree/v3.13.15/Modules/_hacl,
+  downloaded on 18 Dec 2026. The Apache License 2.0 text after them is
+  release/licenses/common-licenses/Apache-2.0.txt.

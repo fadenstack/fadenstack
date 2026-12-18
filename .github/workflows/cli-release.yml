@@ -378,6 +378,11 @@ jobs:
           if not incorporated.is_file():
               sys.exit(f"No list of the software Python {version} incorporates: add {incorporated.as_posix()}")
           parts += ["\n\n", text(incorporated)]
+          # HACL*, built into Python's hashlib modules, is not on that list.
+          hacl = Path("release/licenses/cpython") / "hacl-star.txt"
+          if not hacl.is_file():
+              sys.exit(f"No notices for HACL*, which Python incorporates: add {hacl.as_posix()}")
+          parts += ["\n\n", text(hacl)]
 
           pyinstaller = metadata.distribution("pyinstaller")
           parts += [

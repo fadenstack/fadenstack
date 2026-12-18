@@ -216,6 +216,19 @@ def test_the_workflow_adds_pythons_list_of_incorporated_software() -> None:
         assert f"{path.name}  sha256:{digest}" in sources, version
 
 
+def test_the_workflow_adds_hacl_which_pythons_list_leaves_out() -> None:
+    workflow = (SCRIPT.parents[1] / ".github" / "workflows" / "cli-release.yml").read_text(encoding="utf-8")
+    assert 'Path("release/licenses/cpython") / "hacl-star.txt"' in workflow
+    folder = binary_notices.LICENSES / "cpython"
+    path = folder / "hacl-star.txt"
+    assert "Copyright (c) 2022-2023 HACL* Contributors" in path.read_text(encoding="utf-8")
+    sources = (folder / "SOURCES").read_text(encoding="utf-8").splitlines()
+    assert f"hacl-star.txt  sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}" in sources
+    # The agent keeps the same text for its own build.
+    agent = binary_notices.LICENSES.parents[1] / "agent" / "licenses" / "hacl-star.txt"
+    assert agent.read_bytes() == path.read_bytes()
+
+
 def test_the_section_holds_each_text_and_check_notices_one_that_is_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(binary_notices, "archive_names", lambda binary: [n for n in MACOS])
     notices = tmp_path / "THIRD-PARTY-NOTICES.txt"

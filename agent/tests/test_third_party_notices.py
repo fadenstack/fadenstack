@@ -107,6 +107,21 @@ def test_the_incorporated_software_text_is_kept_with_its_source() -> None:
         assert f"{path.name}  sha256:{digest}" in sources, path.name
 
 
+def test_hacl_which_pythons_list_leaves_out_has_its_notices() -> None:
+    text = notices.python_hacl()
+    assert "Copyright (c) 2022-2023 HACL* Contributors" in text  # MIT, Hacl_Hash_SHA2.c
+    assert "Licensed under the Apache 2.0 License." in text  # KaRaMeL's headers
+    assert "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION" in text
+    sources = (notices.LICENSES / "SOURCES").read_text(encoding="utf-8").splitlines()
+    digest = hashlib.sha256((notices.LICENSES / "hacl-star.txt").read_bytes()).hexdigest()
+    assert f"hacl-star.txt  sha256:{digest}" in sources
+
+
+def test_notices_without_hacl_stop_the_build(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="hacl-star.txt"):
+        notices.python_hacl(root=tmp_path)
+
+
 def test_a_python_without_its_list_stops_the_build(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="cpython-incorporated-3.99.txt"):
         notices.python_incorporated("3.99", root=tmp_path)
