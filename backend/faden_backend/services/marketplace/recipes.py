@@ -35,7 +35,7 @@ from typing import Any
 
 import httpx
 
-from faden_backend.services.inference.engine_guard import CODE_SETTINGS
+from faden_backend.services.inference.engine_guard import CODE_SETTINGS, refused_value
 from faden_backend.services.marketplace.settings import REASONING_PARSERS, TOOL_PARSERS
 from faden_backend.services.tls import default_httpx_verify
 
@@ -161,6 +161,9 @@ def args_to_config(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
             dropped.append(written)
             continue
         key = name.replace("-", "_")
+        if refused_value(key, value):
+            dropped.append(written)  # a weaker choice nobody may make here (engine_guard.REFUSED_VALUES)
+            continue
         not_plain = value is not None and (
             value.startswith(("{", "[")) or "/" in value or value.endswith(".jinja")
         )

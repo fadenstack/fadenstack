@@ -17,6 +17,7 @@ from faden_backend.db.models.llm import (
 )
 from faden_backend.services.gpu.detector import detect_gpus
 from faden_backend.services.gpu.types import GpuVendor
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.llm.base import (
     CompatResult,
     ContainerSpec,
@@ -191,7 +192,9 @@ class VLLMAdapter(ProviderAdapter):
         is_legacy_image = image == _VLLM_LEGACY_IMAGE
         _LEGACY_ONLY_FLAGS = {"task"}  # --task removed after v0.7.x
 
-        engine_args: dict[str, Any] = pc.get("engine_args", {})
+        # Values nobody may choose (engine_guard.REFUSED_VALUES), saved before the
+        # save refused them, are left out: the engine starts on its default.
+        engine_args: dict[str, Any] = engine_guard.without_refused(pc.get("engine_args") or {})
         if engine_args:
             existing = {c.lstrip("-") for c in cmd if c.startswith("--")}
             for flag, value in engine_args.items():
@@ -215,7 +218,7 @@ class VLLMAdapter(ProviderAdapter):
 
         # Provider overlay → extra args (raw passthrough)
         if extra_args := pc.get("extra_args"):
-            cmd += extra_args
+            cmd += engine_guard.split_refused_arguments(extra_args)[0]
 
         # Host port — pick from config or let Docker assign
         host_port = str(gc.get("host_port", "0"))

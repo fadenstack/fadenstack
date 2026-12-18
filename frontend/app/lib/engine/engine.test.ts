@@ -25,6 +25,11 @@ describe("the flag catalog", () => {
     expect(CATALOG.flags.some((f) => f.flag === "port" || f.flag === "api-key")).toBe(false);
   });
 
+  it("leaves out the prefix-cache hashes that are not cryptographic", () => {
+    const hash = CATALOG.flags.find((f) => f.key === "prefix_caching_hash_algo");
+    expect(hash?.choices).toEqual(["sha256", "sha256_cbor"]);
+  });
+
   it("maps flag and key names both ways", () => {
     expect(toFlag("max_model_len")).toBe("max-model-len");
     expect(toKey("--max-model-len")).toBe("max_model_len");

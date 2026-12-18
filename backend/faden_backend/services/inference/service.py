@@ -800,6 +800,10 @@ class DeploymentService:
             _extension_env_vars(parse_inference_deployment_spec(spec))
         except Exception as exc:  # noqa: BLE001 - same mapping as validate_spec
             raise ConflictError(f"invalid deployment spec: {exc}") from exc
+        # Refused for everyone too, superusers included (ASVS 5.0 V11.4.1).
+        refused = engine_guard.refused_settings(((spec.get("engine") or {}).get("config")) or {})
+        if refused:
+            raise ConflictError("invalid deployment spec: engine.config." + "; engine.config.".join(refused))
         if allow_guarded:
             return
         try:

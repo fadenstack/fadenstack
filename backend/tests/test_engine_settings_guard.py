@@ -144,6 +144,100 @@ def test_a_recipe_cannot_turn_on_remote_code() -> None:
     assert "--trust-remote-code" in dropped
 
 
+# ── values nobody may choose, superusers included ───────────────────────
+
+
+@pytest.mark.parametrize("value", ["xxhash", "xxhash_cbor", " XXHash "])
+def test_a_non_cryptographic_prefix_cache_hash_is_refused(value: str) -> None:
+    why = engine_guard.refused_value("--prefix-caching-hash-algo", value)
+    assert why and "not a cryptographic hash" in why
+    assert engine_guard.refused_settings({"prefix_caching_hash_algo": value, "max_model_len": 1024}) == [why]
+
+
+@pytest.mark.parametrize("value", ["sha256", "sha256_cbor", None])
+def test_the_sha256_choices_pass(value: str | None) -> None:
+    assert engine_guard.refused_value("prefix_caching_hash_algo", value) is None
+
+
+@pytest.mark.parametrize("flag", ["--prefix-caching-hash", "--prefix-caching-hash-al", "prefix_caching"])
+def test_a_shortened_flag_name_is_the_same_setting(flag: str) -> None:
+    # vLLM's command line (argparse, allow_abbrev) reads these as --prefix-caching-hash-algo.
+    assert engine_guard.refused_value(flag, "xxhash")
+    assert engine_guard.refused_value(flag, "sha256") is None
+    assert engine_guard.refused_value("--", "xxhash") is None
+
+
+def test_refused_arguments_leave_the_command_line_in_both_spellings() -> None:
+    kept, why = engine_guard.split_refused_arguments([
+        "--prefix-caching-hash-algo", "xxhash", "--enforce-eager",
+        "--prefix-caching-hash-algo=xxhash_cbor", "--prefix-caching-hash-algo", "sha256_cbor", "--max-num-seqs", "8",
+    ])
+    assert kept == ["--enforce-eager", "--prefix-caching-hash-algo", "sha256_cbor", "--max-num-seqs", "8"]
+    assert len(why) == 2
+
+
+def test_the_compiler_leaves_out_a_refused_value_saved_earlier() -> None:
+    kwargs = compiler._engine_kwargs(
+        engine_config={"prefix_caching_hash_algo": "xxhash", "max_model_len": 1024},
+        tensor_parallel_size=None,
+        pipeline_parallel_size=None,
+    )
+    assert "prefix_caching_hash_algo" not in kwargs
+    assert kwargs["max_model_len"] == 1024
+
+
+def test_a_recipe_cannot_choose_it() -> None:
+    config, dropped = recipes.args_to_config(
+        ["--prefix-caching-hash-algo", "xxhash", "--tool-call-parser", "hermes"]
+    )
+    assert "prefix_caching_hash_algo" not in config
+    assert "--prefix-caching-hash-algo xxhash" in dropped
+    assert config["tool_call_parser"] == "hermes"
+
+
+def test_a_container_runtime_cannot_be_saved_with_it() -> None:
+    from faden_backend.services.llm.service import _refuse_engine_values  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="prefix_caching_hash_algo"):
+        _refuse_engine_values({"engine_args": {"prefix-caching-hash-algo": "xxhash"}})
+    with pytest.raises(ValueError, match="prefix_caching_hash_algo"):
+        _refuse_engine_values({"extra_args": ["--prefix-caching-hash-algo=xxhash_cbor"]})
+    _refuse_engine_values({"engine_args": {"prefix-caching-hash-algo": "sha256"}, "extra_args": ["--enforce-eager"]})
+    _refuse_engine_values(None)
+
+
+def test_console_offers_the_same_choices() -> None:
+    """The console leaves these choices out from its own copy; it must not drift from the guard."""
+    listed = json.loads((REPO_ROOT / "frontend/app/lib/engine/refusedChoices.json").read_text(encoding="utf-8"))
+    assert {key: sorted(values) for key, values in listed.items()} == {
+        key: sorted(values) for key, values in engine_guard.REFUSED_VALUES.items()
+    }
+
+
+async def test_not_even_a_superuser_may_save_it(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession
+) -> None:
+    superuser = User(
+        email=f"su-{uuid.uuid4().hex}@test.local", hashed_password="x",
+        is_verified=True, is_active=True, is_superuser=True,
+    )
+    dbsession.add(superuser)
+    await dbsession.flush()
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    env = await _cluster(dbsession, "guard-hash")
+    model_id = await make_model(dbsession)
+
+    def body(**engine: Any) -> dict:
+        return {"environment_id": str(env.id), "model_id": str(model_id),
+                "name": f"dep-{uuid.uuid4().hex[:8]}", "spec": _spec(**engine)}
+
+    refused = await client.post(f"{API}/deployments", json=body(prefix_caching_hash_algo="xxhash"))
+    assert refused.status_code == 409, refused.text
+    assert "prefix_caching_hash_algo" in refused.json()["detail"]
+    created = await client.post(f"{API}/deployments", json=body(prefix_caching_hash_algo="sha256_cbor"))
+    assert created.status_code == 201, created.text
+
+
 # ── the API: operator against superuser ─────────────────────────────────
 
 

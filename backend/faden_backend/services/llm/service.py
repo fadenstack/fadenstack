@@ -38,6 +38,7 @@ from faden_backend.db.models.llm import (
 )
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType, NodeHealthStatus
 from faden_backend.services.docker.client import DockerService
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.llm.base import ContainerSpec
 from faden_backend.services.llm.gateway_sync import GatewaySyncService, _normalize_base_url
 from faden_backend.services.llm import remote_health
@@ -53,6 +54,15 @@ log = logging.getLogger(__name__)
 
 #: File types that hold model weights, in any of the formats a runtime loads.
 _WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf", ".ckpt", ".msgpack", ".h5")
+
+
+def _refuse_engine_values(provider_config: dict[str, Any] | None) -> None:
+    """Refuse engine values nobody may choose, superusers included (``engine_guard.REFUSED_VALUES``)."""
+    config = provider_config or {}
+    reasons = engine_guard.refused_settings(config.get("engine_args") or {})
+    reasons += engine_guard.split_refused_arguments(config.get("extra_args") or [])[1]
+    if reasons:
+        raise ValueError("Refused engine setting: " + "; ".join(reasons))
 
 
 def _has_weights(snapshot: Path) -> bool:
@@ -501,6 +511,7 @@ class LLMService:
         image_source: str | None = None,
     ) -> LLMRuntime:
         """Create a runtime, validate compatibility, and start the container."""
+        _refuse_engine_values(provider_config)
         # Fetch references
         provider = await provider_dao.get(provider_id)
         if provider is None:
@@ -883,6 +894,8 @@ class LLMService:
         placement_hints: dict[str, Any] | None = None,
     ) -> LLMRuntime:
         """Update runtime config, tear down the old container, and start a new one."""
+        if provider_config is not ...:
+            _refuse_engine_values(provider_config)
         runtime = await runtime_dao.get(runtime_id)
         if runtime is None:
             raise ValueError(f"Runtime {runtime_id} not found")

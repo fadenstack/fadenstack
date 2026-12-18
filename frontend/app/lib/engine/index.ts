@@ -13,6 +13,7 @@
  */
 import catalogJson from "./vllmFlags.json";
 import superuserOnlyJson from "./superuserOnly.json";
+import refusedChoicesJson from "./refusedChoices.json";
 
 export type EngineValue = string | number | boolean;
 export type EngineConfig = Record<string, EngineValue>;
@@ -45,10 +46,22 @@ interface Catalog {
  */
 const JSON_HELP = /valid JSON string or JSON keys passed individually/;
 
+/**
+ * Choices nobody may make, superusers included: the prefix-cache hash must be
+ * a cryptographic one on a shared server. The backend refuses them
+ * (`engine_guard.REFUSED_VALUES`); a backend test keeps this list equal to it.
+ */
+export const REFUSED_CHOICES: Readonly<Record<string, readonly string[]>> = refusedChoicesJson;
+
+function withoutRefused(f: FlagDef): FlagDef {
+  const refused = REFUSED_CHOICES[f.key];
+  return refused && f.choices ? { ...f, choices: f.choices.filter((c) => !refused.includes(c)) } : f;
+}
+
 export const CATALOG: Catalog = {
   ...(catalogJson as Catalog),
   flags: (catalogJson as Catalog).flags.map((f) =>
-    f.type === "string" && JSON_HELP.test(f.help ?? "") ? { ...f, type: "json" as const } : f,
+    withoutRefused(f.type === "string" && JSON_HELP.test(f.help ?? "") ? { ...f, type: "json" as const } : f),
   ),
 };
 

@@ -268,6 +268,23 @@ def test_vllm_spec_engine_args_passthrough(
         assert token not in cmd
 
 
+def test_vllm_spec_leaves_out_a_refused_value_saved_earlier(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A runtime saved with a non-cryptographic prefix-cache hash starts on vLLM's default (sha256)."""
+    spec = _build(
+        monkeypatch,
+        _inventory(GpuVendor.NVIDIA, has_gpu=False),
+        generic={"enforce_eager": False, "max_model_len": 4096},
+        provider_cfg={
+            "engine_args": {"prefix-caching-hash-algo": "xxhash", "max-num-seqs": 8},
+            "extra_args": ["--prefix-caching-hash-algo=xxhash_cbor", "--seed", "1"],
+        },
+    )
+    assert not any("prefix-caching-hash-algo" in token for token in spec.cmd)
+    assert "xxhash" not in " ".join(spec.cmd)
+    assert spec.cmd[spec.cmd.index("--seed") + 1] == "1"
+    assert "--max-num-seqs" in spec.cmd
+
+
 def test_vllm_spec_legacy_image_has_no_off_form(monkeypatch: pytest.MonkeyPatch) -> None:
     """v0.6.6 has store_true flags only: absent is off, and --no-<flag> is unknown."""
     spec = _build(

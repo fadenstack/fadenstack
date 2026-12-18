@@ -849,6 +849,12 @@ function FlagRow({
             {c}
           </MenuItem>
         ))}
+        {/* A stored value that is no longer offered stays visible, so it can be changed. */}
+        {value !== undefined && !def.choices.includes(String(value)) && (
+          <MenuItem value={String(value)} disabled>
+            {String(value)}
+          </MenuItem>
+        )}
       </TextField>
     );
   } else if (def.type === "json") {

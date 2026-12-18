@@ -81,6 +81,15 @@ PATH_SETTINGS: dict[str, str] = {
     "qlora_adapter_name_or_path": "an adapter to load",
 }
 
+#: Values nobody may choose, superusers included. The prefix-cache key decides
+#: which cached text a request may reuse, and on a shared server it must come
+#: from a cryptographic hash (ASVS 5.0 V11.4.1). xxHash is not one. vLLM's
+#: default is sha256; the console offers the same choices
+#: (``frontend/app/lib/engine/refusedChoices.json``, a test compares the two).
+REFUSED_VALUES: dict[str, frozenset[str]] = {
+    "prefix_caching_hash_algo": frozenset({"xxhash", "xxhash_cbor"}),
+}
+
 #: Settings whose value is a JSON object: their nested keys and strings are
 #: looked at as well.
 _NESTED = frozenset({
@@ -187,6 +196,58 @@ def guarded_settings(config: Mapping[str, Any] | None, previous: Mapping[str, An
         if why and not (_norm(key) in previous and previous[_norm(key)] == value):
             found[_norm(key)] = why
     return found
+
+
+def refused_value(key: str, value: Any) -> str | None:
+    """Why nobody may give *key* this *value* (see ``REFUSED_VALUES``), or ``None``.
+
+    vLLM's command line takes a flag's name shortened (``--prefix-caching-hash``
+    for ``--prefix-caching-hash-algo``), so a key the refused setting's name
+    starts with counts as that setting.
+    """
+    name = _norm(str(key))
+    if not name or not isinstance(value, str):
+        return None
+    for setting, values in REFUSED_VALUES.items():
+        if setting.startswith(name) and value.strip().lower() in values:
+            return (
+                f"{setting} {value.strip()!r} is not a cryptographic hash, so requests could share cached text; "
+                "leave it unset (sha256) or choose sha256_cbor"
+            )
+    return None
+
+
+def refused_settings(config: Mapping[str, Any] | None) -> list[str]:
+    """Why each setting of *config* that nobody may choose is refused."""
+    return [why for key, value in (config or {}).items() if (why := refused_value(key, value))]
+
+
+def without_refused(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """*config* less the values nobody may choose: what saved them earlier starts on vLLM's default."""
+    return {key: value for key, value in (config or {}).items() if refused_value(key, value) is None}
+
+
+def split_refused_arguments(argv: Iterable[Any]) -> tuple[list[str], list[str]]:
+    """Command-line arguments less ``--flag value`` or ``--flag=value`` pairs nobody may choose, and why."""
+    tokens = [str(item) for item in argv]
+    kept: list[str] = []
+    reasons: list[str] = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.startswith("--"):
+            flag, equals, value = token.partition("=")
+            width = 1
+            if not equals and i + 1 < len(tokens) and not tokens[i + 1].startswith("--"):
+                value, width = tokens[i + 1], 2
+            why = refused_value(flag, value) if (equals or width == 2) else None
+            if why:
+                reasons.append(why)
+                i += width
+                continue
+        kept.append(token)
+        i += 1
+    return kept, reasons
 
 
 def artifact_problems(artifacts: Mapping[str, Any] | None) -> list[str]:
