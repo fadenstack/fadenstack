@@ -77,6 +77,20 @@ this engine does not accept. Send text only.` (`vllm/multimodal/text_and_images_
 (`input_modalities: "text-and-images-only"`, from the inputs records) and the manifest step
 checks the tree against the watermark and both inputs records before it writes it.
 
+A Mac runs no model repository's own code, whatever the setting. At start, the agent refuses a model whose files bring
+code. That is any `*.py` or `*.pyc` file at any depth, an `auto_map` key in any `*config.json`, or a `model_file` key
+in the top-level `config.json`. The refusal reads `model files bring code (<file>): running a repository's own code is
+not offered on a Mac` (error code `model_code`, `agent/faden_agent/native/worker.py`). For a key, the parentheses hold
+`<file>: <key>`, for example `config.json: auto_map`. The check reads a `*config.json` of up to 4,194,304 bytes
+(4 MiB). A larger top-level `config.json` is refused at start, since it cannot be checked. A larger one elsewhere is left
+to the engine.
+
+The engine refuses too. mlx-lm's own route for a `model_file` stays closed, and no setting opens it. For transformers,
+the patch set `patches/code/transformers-5.25.1-no-repository-code` refuses a repository's code even when a caller
+asks for it. It is applied with `vllm_metal_patch.py apply-code` and recorded in `code-patch.json`. In
+`RUNTIME-MANIFEST.json` it is named `transformers_no_repository_code` under `patches`, and `smoke_inputs.py` checks
+it. Its refusal reads `Running a model repository's own code is not offered on a Mac.`
+
 Images: PNG and the other 34 formats of vLLM's allowlist (AVIF, BLP, BMP, CUR, DCX, DDS,
 DIB, FITS, FLI, FTEX, GBR, GIF, ICO, IM, IMT, IPTC, JPEG, MCIDAS, MSP, PCD, PCX, PIXAR,
 PPM, PSD, QOI, SGI, SPIDER, SUN, TGA, TIFF, WEBP, XBM, XPM, XVTHUMB). JPEG 2000 is not

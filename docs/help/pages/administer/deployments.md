@@ -156,7 +156,7 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **Context and memory** | **Longest conversation** (prompt and answer together), **Share of the accelerator's memory**, **8-bit context cache**. |
 | **Throughput** | **Requests at once**, **Reuse shared prompt starts**, **Split long prompts**. |
 | **What it can do** | **Tool calling** and its **Format**, **Show its thinking separately**, **Serve embeddings**. Without tool calling the model answers in text only, and the tools offered in the chat (MCP tools, the knowledge base) are not used. |
-| **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. |
+| **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. On a Mac, this switch is off and locked: no setting runs a repository's own code there. A model whose files bring code is refused at start. The deployment's status says why, usually with the file. Code means any `.py` or `.pyc` file, also in subfolders, or an `auto_map` key in any `*config.json` file. A `model_file` key in the top-level `config.json` counts too. |
 | **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. |
 | A preview | The settings, shown as vLLM flags. |
 
