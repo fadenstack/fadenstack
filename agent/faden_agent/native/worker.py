@@ -497,6 +497,11 @@ def _refusal_line(path: Path) -> str | None:
     return next((line for line in reversed(lines) if _REFUSAL_MARK in line), None)
 
 
+def refused_repository_code(path: Path) -> bool:
+    """Whether this start's log has the engine's refusal line (the one test last_error() also uses)."""
+    return _refusal_line(path) is not None
+
+
 # Mirror of `_PROBE_ACCESS` in backend/faden_backend/services/inference/drivers/standalone/driver.py:
 # successful uvicorn access lines for the Prometheus scrape and health probes. Keep the two in sync.
 _PROBE_ACCESS = re.compile(r'"GET /(?:metrics|health)(?:\?\S*)? HTTP/\d(?:\.\d)?" [23]\d\d\b')

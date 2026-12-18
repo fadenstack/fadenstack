@@ -695,6 +695,99 @@ async def test_a_new_generation_gets_a_fresh_set_of_restarts(dbsession: AsyncSes
     assert any(s == "start" for s, _, _ in script.asked)
 
 
+# ── a refusal that cannot change is not started again ────────────────────
+
+_AGENT_SENTENCE = "model files bring code (config.json: auto_map): they would run their own code on this machine"
+
+
+async def _passes(ctx: _Ctx, dep: InferenceDeployment, n: int) -> None:
+    for _ in range(n):
+        await reconciliation.reconcile_deployment(ctx, dep)
+
+
+def _starts(script: Script) -> int:
+    return sum(1 for s, _, _ in script.asked if s == "start")
+
+
+async def test_a_start_refused_for_model_code_is_not_started_again(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("failed", {}, _AGENT_SENTENCE, "model_code")
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert _starts(script) == 1
+    assert dep.phase == DeploymentPhase.FAILED.value
+    assert dep.observed_status_json["native"]["restarts"]["gave_up"] is True
+    assert _AGENT_SENTENCE in dep.phase_message
+    assert "own code" in dep.phase_message and "Change the model or the deployment" in dep.phase_message
+    assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
+
+
+async def test_a_start_that_fails_with_another_code_is_still_restarted(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("failed", {}, "disk full", "internal_error")
+    await _passes(_Ctx(dbsession), dep, 2)
+    assert dep.phase == DeploymentPhase.DEGRADED.value
+    assert "Starting it again in 30 s" in dep.phase_message
+    assert not dep.observed_status_json["native"]["restarts"].get("gave_up")
+
+
+async def test_an_engine_that_refused_repository_code_is_not_restarted(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    sentence = "Running a model repository's own code is not offered here."
+    script.status = {"state": "failed", "last_error": sentence, "refused": "repository_code"}
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert _starts(script) == 1
+    assert dep.phase == DeploymentPhase.FAILED.value
+    assert sentence in dep.phase_message and "own code" in dep.phase_message
+    assert "Starting it again" not in dep.phase_message
+
+
+async def test_an_engine_that_failed_without_the_flag_is_still_restarted(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "failed", "last_error": "Metal out of memory"}
+    await _passes(_Ctx(dbsession), dep, 2)
+    assert dep.phase == DeploymentPhase.DEGRADED.value
+    assert "Starting it again in 30 s" in dep.phase_message
+
+
+async def test_after_a_refusal_a_new_generation_starts_once_more(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    script.steps["start"] = StepOutcome("failed", {}, _AGENT_SENTENCE, "model_code")
+    await _passes(ctx, dep, 3)
+    assert _starts(script) == 1 and dep.phase == DeploymentPhase.FAILED.value
+    dep.generation += 1
+    await _passes(ctx, dep, 1)
+    assert _starts(script) == 2
+
+
+async def test_a_failed_command_carries_the_agents_error_code(dbsession: AsyncSession) -> None:
+    from types import SimpleNamespace
+
+    node = uuid.uuid4()
+    cmd = SimpleNamespace(
+        id=uuid.uuid4(), node_id=node, status="failed", result_json={}, error_message="nope", error_code="model_code",
+    )
+
+    class _Gateway:
+        async def issue(self, **_: Any) -> Any:
+            return cmd
+
+        async def wait(self, *_: Any, **__: Any) -> Any:
+            return cmd
+
+    commands = NativeCommands.__new__(NativeCommands)
+    commands._gateway, commands._record, commands._owner = _Gateway(), {}, "t"  # noqa: SLF001
+    out = await commands.step("start", node_id=node, command_type="start_native_worker", payload={}, timeout_sec=5)
+    assert out.failed and out.error == "nope" and out.error_code == "model_code"
+
+
 # ── Ray still gets every Ray step (review #6, #9) ────────────────────────
 
 

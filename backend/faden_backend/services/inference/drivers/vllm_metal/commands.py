@@ -34,6 +34,8 @@ class StepOutcome:
     state: str
     result: dict[str, Any] | None = None
     error: str | None = None
+    #: The agent's own code for the failure, where the command carried one (``model_code``...).
+    error_code: str | None = None
 
     @property
     def done(self) -> bool:
@@ -54,6 +56,12 @@ def _without_watermark_keys(value: Any, *, watermark_config: bool = False) -> An
     if isinstance(value, (list, tuple)):
         return [_without_watermark_keys(item) for item in value]
     return value
+
+
+def _code(command: Any, result: dict[str, Any]) -> str | None:
+    """The agent's error code: the command's own column, else the one in its result."""
+    code = getattr(command, "error_code", None) or result.get("error_code")
+    return str(code) if code else None
 
 
 def payload_hash(payload: dict[str, Any]) -> str:
@@ -117,11 +125,15 @@ class NativeCommands:
         if status == NodeCommandStatus.SUCCEEDED.value:
             result = dict(getattr(command, "result_json", None) or {})
             if result.get("ok") is False:
-                return StepOutcome("failed", result, str(result.get("error") or f"{command_type} failed"))
+                return StepOutcome(
+                    "failed", result, str(result.get("error") or f"{command_type} failed"),
+                    _code(command, result),
+                )
             return StepOutcome("done", result)
         if status in _TERMINAL_FAILURES:
             error = getattr(command, "error_message", None) or f"{command_type} ended {status}"
-            return StepOutcome("failed", dict(getattr(command, "result_json", None) or {}), str(error))
+            result = dict(getattr(command, "result_json", None) or {})
+            return StepOutcome("failed", result, str(error), _code(command, result))
         return StepOutcome("running")
 
     async def ask(

@@ -75,6 +75,9 @@ FAKE_VLLM = textwrap.dedent(
     with open(os.path.join(home, f"probe-{port}.json"), "w") as fh:
         json.dump(probe, fh)
     print("INFO fake vllm starting", flush=True)
+    if mode == "refuse":
+        print("transformers.utils.RepositoryCodeRefused: Running a model repository's own code is not offered here.", flush=True)
+        sys.exit(3)
     if mode == "exit":
         print("ValueError: boom, no Metal device", flush=True)
         sys.exit(3)

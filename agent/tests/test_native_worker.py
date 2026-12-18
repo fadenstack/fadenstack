@@ -223,6 +223,20 @@ async def test_a_worker_that_exits_is_failed_with_its_error(env) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_status_says_refused_only_when_the_log_has_the_refusal_line(env) -> None:
+    paths, models, snap = env
+    manager = _manager(paths, models)
+    await manager.start_native_worker(_payload(snap, _free_port(), env={"VLLM_FAKE_MODE": "refuse"}))
+    status = await _settle(manager)
+    assert status["state"] == "failed" and status["refused"] == "repository_code"
+    # A start that fails otherwise has no such field.
+    await manager.start_native_worker(_payload(snap, _free_port(), env={"VLLM_FAKE_MODE": "exit"}))
+    status = await _settle(manager)
+    assert status["state"] == "failed" and "refused" not in status
+    await manager.close()
+
+
+@pytest.mark.asyncio
 async def test_never_ready_times_out_and_is_stopped(env, monkeypatch: pytest.MonkeyPatch) -> None:
     paths, models, snap = env
     monkeypatch.setattr(workers, "ready_timeout", lambda _size: 1)

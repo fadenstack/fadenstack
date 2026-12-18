@@ -56,6 +56,11 @@ PUBLIC_PORT_RANGE = range(8100, 9000)
 MAX_RESTARTS = 3
 RESTART_BACKOFF_SEC = 30
 
+#: Refusals that the model's files cause, so a restart would meet the same one:
+#: the agent's start check code, and the flag its status answer carries when the engine refused.
+REFUSED_START_CODE = "model_code"
+REFUSED_ENGINE_FLAG = "repository_code"
+
 #: How long a delete waits for its machine before an operator may force it.
 FORCE_DELETE_AFTER_SEC = 300
 
@@ -331,7 +336,10 @@ class VllmMetalDeploymentManager:
         await self._clear_unconfirmed_watermark(session, deployment, published_watermark)
 
         if start.failed:
-            await self._engine_down(deployment, native, commands, node, f"did not start: {start.error}")
+            await self._engine_down(
+                deployment, native, commands, node, f"did not start: {start.error}",
+                refused=start.error_code == REFUSED_START_CODE,
+            )
             return
         if not start.done:
             self._observe(
@@ -352,6 +360,7 @@ class VllmMetalDeploymentManager:
                 await self._clear_unconfirmed_watermark(session, deployment, None)
             await self._engine_down(
                 deployment, native, commands, node, f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
+                refused=(status or {}).get("refused") == REFUSED_ENGINE_FLAG,
             )
             return
         if state != "ready":
@@ -396,8 +405,13 @@ class VllmMetalDeploymentManager:
 
     async def _engine_down(
         self, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands, node: Any, reason: str,
+        *, refused: bool = False,
     ) -> None:
-        """The engine is gone: schedule a restart after a back-off, or give up after the last attempt."""
+        """The engine is gone: schedule a restart after a back-off, or give up after the last attempt.
+
+        A *refused* one (the model's files ask to run their own code) gives up at once:
+        the files stay the same, so another start would meet the same refusal.
+        """
         commands.forget("start")
         commands.forget("route")
         generation = int(deployment.generation or 0)
@@ -406,7 +420,9 @@ class VllmMetalDeploymentManager:
             restarts = {"generation": generation, "count": 0}
         restarts["count"] = int(restarts.get("count") or 0) + 1
         restarts["last_error"] = reason
-        if restarts["count"] > MAX_RESTARTS:
+        if refused:
+            restarts["refused"] = True
+        if refused or restarts["count"] > MAX_RESTARTS:
             restarts["gave_up"] = True
             restarts.pop("next_at", None)
             native["restarts"] = restarts
@@ -478,6 +494,12 @@ class VllmMetalDeploymentManager:
 
     @staticmethod
     def _gave_up_message(restarts: dict[str, Any]) -> str:
+        if restarts.get("refused"):
+            return (
+                f"The engine {restarts.get('last_error')}. Not starting it again: the model's files ask to run "
+                "their own code, which is not allowed here, and another start would meet the same refusal. "
+                "Change the model or the deployment."
+            )
         return (
             f"The engine stopped {restarts.get('count')} times; the last time it "
             f"{restarts.get('last_error')}. Not starting it again: fix the cause, then reconcile "

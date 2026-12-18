@@ -549,6 +549,8 @@ class NativeRuntimeManager:
             out["state"] = "failed"
             out["exit_code"] = handle.popen.poll() if handle is not None and handle.popen is not None else None
             out["last_error"] = workers.last_error(Path(record["log_path"])) or "the worker exited"
+        if record.get("log_path") and workers.refused_repository_code(Path(record["log_path"])):
+            out["refused"] = "repository_code"  # only then: the model's files ask to run their own code
         return out
 
     async def _stop_record(self, record: dict[str, Any], *, grace_s: float) -> list[int]:
