@@ -541,3 +541,83 @@ def test_the_build_checks_the_licence_folder_after_the_native_swaps_and_stops_on
         assert not re.search(r"\|\||;|&\s*$|\|\s*\w", lines[index]), lines[index]
     assert 'cover --runtime "$RT" "$RT/licenses"' in lines[steps["cover"]]
     assert 'copies "$RT/licenses" "$OUT/licences"' in lines[steps["copies"]]
+
+
+# -- paths from archives and URLs stay inside the cache and the licence folder ---------------------------------------------
+
+def _bad_crate(world, monkeypatch, **kwargs):
+    files = kwargs.pop("files", {"LICENSE": MIT})
+    data = crate_archive("bad", "1.0.0", files, "MIT", **kwargs)
+    world["net"].add_crate("bad", "1.0.0", data)
+    return lambda: run_collect(world, monkeypatch, crates=[("bad", "1.0.0")])
+
+
+def test_a_path_in_vcs_that_climbs_out_is_refused(world, monkeypatch) -> None:
+    run = _bad_crate(world, monkeypatch, files={}, vcs={"git": {"sha1": "a" * 40}, "path_in_vcs": "../../x"})
+    with pytest.raises(tp.ThirdPartyError, match="path_in_vcs"):
+        run()
+
+
+def test_a_vcs_commit_that_is_not_40_hex_characters_is_refused(world, monkeypatch) -> None:
+    run = _bad_crate(world, monkeypatch, files={}, vcs={"git": {"sha1": "../x"}, "path_in_vcs": ""})
+    with pytest.raises(tp.ThirdPartyError, match="sha1"):
+        run()
+
+
+def test_a_license_file_that_climbs_out_is_refused(world) -> None:
+    for value in ("a/../../x", "../../x"):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            text = f'[package]\nname = "bad"\nversion = "1.0.0"\nlicense-file = "{value}"\n'.encode()
+            for name, data in (("bad-1.0.0/Cargo.toml", text), ("bad-1.0.0/x", MIT)):   # "x": what lstrip("./") would find
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        with pytest.raises(tp.ThirdPartyError, match="license-file"):
+            tp.read_crate(buffer.getvalue(), "bad", "1.0.0")
+
+
+def test_a_member_that_climbs_out_of_the_crate_folder_is_refused(world) -> None:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, data in (("crate-1.0/Cargo.toml", b'[package]\nname = "crate"\nversion = "1.0"\n'),
+                           ("crate-1.0/../../x", b"x")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    with pytest.raises(tp.ThirdPartyError, match="outside"):
+        tp.read_crate(buffer.getvalue(), "crate", "1.0")
+
+
+def test_a_licence_member_with_an_odd_name_is_refused_before_it_is_copied(world) -> None:
+    data = crate_archive("odd", "1.0.0", {"LICENSE bad name": MIT}, "MIT")
+    with pytest.raises(tp.ThirdPartyError, match="plain segments"):
+        tp.read_crate(data, "odd", "1.0.0")
+
+
+def test_the_cache_refuses_a_url_that_climbs_out_and_writes_nothing_outside(tmp_path) -> None:
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    get = tp.cached(lambda url: b"data", cache)
+    for url in (f"https://raw.githubusercontent.com/o/r/{'a' * 40}/../../../x",
+                "https://raw.githubusercontent.com/o/r/%2e%2e/x", "https://raw.githubusercontent.com/o/r//x",
+                "https://raw.githubusercontent.com/o/r/a%2Fb", "https://raw.githubusercontent.com/o/r/a\\b"):
+        with pytest.raises(tp.ThirdPartyError):
+            get(url)
+    assert list(cache.rglob("*")) == [] and not (tmp_path / "x").exists()
+    assert get("https://raw.githubusercontent.com/o/r/LICENSE") == b"data"
+
+
+def test_the_cache_refuses_a_target_that_resolves_outside_it(tmp_path) -> None:
+    cache = tmp_path / "cache"
+    (cache / "raw.githubusercontent.com").mkdir(parents=True)
+    (cache / "raw.githubusercontent.com" / "o").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "elsewhere").mkdir()
+    with pytest.raises(tp.ThirdPartyError, match="outside"):
+        tp.cached(lambda url: b"data", cache)("https://raw.githubusercontent.com/o/r/LICENSE")
+    assert list((tmp_path / "elsewhere").rglob("*")) == []
+
+
+def test_check_refuses_a_path_that_resolves_outside_the_folder(collected) -> None:
+    edit_index(collected, lambda entries: entries[0].update(path="crates/../../x"))
+    assert any("unsafe path" in p for p in tp.check(collected))

@@ -132,11 +132,40 @@ def http_fetch(url: str) -> "bytes | None":
     raise ThirdPartyError(f"{url}: {last}")
 
 
+SEGMENT = re.compile(r"[A-Za-z0-9._+-]+")
+
+
+def safe_relative(value: object, what: str, *, empty_ok: bool = False) -> str:
+    """*value* as a relative path of plain segments, or a ThirdPartyError. Values read from a crate archive or a
+    URL are data: no absolute path, no empty, ``.`` or ``..`` segment, no character outside [A-Za-z0-9._+-]."""
+    if not isinstance(value, str) or (not value and not empty_ok):
+        raise ThirdPartyError(f"{what}: {value!r} is not a relative path")
+    if value == "":
+        return value
+    for segment in value.split("/"):
+        if segment in (".", "..") or not SEGMENT.fullmatch(segment):
+            raise ThirdPartyError(f"{what}: {value!r} is not a relative path of plain segments")
+    return value
+
+
+def inside(root: Path, target: Path, what: str) -> Path:
+    """*target* resolved, refused unless it lies under *root* (resolved)."""
+    resolved = target.resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        raise ThirdPartyError(f"{what}: {target} lies outside {root}")
+    return resolved
+
+
 def cached(fetch: Fetch, cache: Path) -> Fetch:
     """Keep each answer below *cache*, named by its URL, so a second run needs no network."""
     def get(url: str) -> "bytes | None":
         parts = urlsplit(url)
-        target = cache / parts.hostname / parts.path.lstrip("/")
+        path = parts.path
+        if "\\" in path or re.search(r"(?i)%2[ef]", path) or not path.startswith("/"):
+            raise ThirdPartyError(f"{url}: the path has a backslash or an encoded dot or slash")
+        if any(segment in ("", ".", "..") for segment in path[1:].split("/")):
+            raise ThirdPartyError(f"{url}: the path has an empty, . or .. segment")
+        target = inside(cache, cache / parts.hostname / path[1:], url)
         if target.is_file():
             return target.read_bytes()
         if target.with_name(target.name + ".404").is_file():
@@ -241,13 +270,23 @@ def read_crate(data: bytes, name: str, version: str) -> dict:
         vcs = None
         if ".cargo_vcs_info.json" in members:
             vcs = json.loads(_read(tar, members[".cargo_vcs_info.json"], label).decode("utf-8"))
+            if not isinstance(vcs, dict):
+                raise ThirdPartyError(f"{label}: .cargo_vcs_info.json is not an object")
+            git = vcs.get("git")
+            if git is not None:
+                sha1 = git.get("sha1") if isinstance(git, dict) else None
+                if not isinstance(sha1, str) or not re.fullmatch(r"[0-9a-f]{40}", sha1):
+                    raise ThirdPartyError(f"{label}: .cargo_vcs_info.json git.sha1 {sha1!r} is not 40 lowercase hexadecimal characters")
+            safe_relative(vcs.get("path_in_vcs", ""), f"{label}: path_in_vcs", empty_ok=True)
         wanted = {path for path in members if "/" not in path and is_licence_name(path)}
         license_file = package.get("license-file")
         if license_file:
-            normal = str(Path(license_file).as_posix()).lstrip("./")
+            normal = safe_relative(license_file, f"{label}: license-file")
             if normal not in members:
                 raise ThirdPartyError(f"{label}: license-file {license_file} is not in the archive")
             wanted.add(normal)
+        for path in wanted:
+            safe_relative(path, f"{label}: member {path}")
         texts = {path: _read(tar, members[path], label) for path in sorted(wanted)}
         c_files = sorted(path for path in members if path.endswith(C_SUFFIXES))
         c_dirs: dict[str, dict[str, bytes]] = {}
@@ -259,6 +298,7 @@ def read_crate(data: bytes, name: str, version: str) -> dict:
             for top in c_dirs:
                 for path in sorted(members):
                     if path.startswith(top + "/") and is_licence_name(path):
+                        safe_relative(path, f"{label}: member {path}")
                         c_dirs[top][path] = _read(tar, members[path], label)
         extra = {}
         if name in ORIGIN_REQUIRED:
@@ -497,7 +537,9 @@ def check(folder: Path) -> list[str]:
             problems.append(f"{path}: two entries name different sha256 values")
     for path, digest in sorted(named.items()):
         target = folder / path
-        if target.is_symlink() or not target.is_file():
+        if not target.resolve().is_relative_to(folder.resolve()):
+            problems.append(f"{path}: lies outside {folder.name}")
+        elif target.is_symlink() or not target.is_file():
             problems.append(f"{path}: named in {INDEX} but is not a file in {folder.name}")
         elif sha256_bytes(target.read_bytes()) != digest:
             problems.append(f"{path}: sha256 differs from {INDEX}")
@@ -625,6 +667,8 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         files.setdefault(entry["sha256"], data)
 
     for (name, version), where in sorted(crates.items()):
+        safe_relative(name, "crate name")
+        safe_relative(version, f"{name}: crate version")
         if where["origin"] == "git":
             _collect_git_crate(fetch, name, version, where, add, unresolved)
             continue
@@ -692,8 +736,10 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
     if out.exists() and any(out.iterdir()):
         raise ThirdPartyError(f"{out}: is not empty")
     for path, data in stored.items():
-        target = out / path
+        safe_relative(path, "licence path")
+        target = inside(out, out / path, path)
         target.parent.mkdir(parents=True, exist_ok=True)
+        inside(out, target.parent, path)
         target.write_bytes(data)
     (out / INDEX).write_bytes(render_index(entries))
     return entries, unresolved
