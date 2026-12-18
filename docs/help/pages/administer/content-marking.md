@@ -154,15 +154,21 @@ Residency Map**, under **Content marking**:
 
 - **Run it on a cluster whose runtime has the watermark** (see [The runtime decides](#the-runtime-decides)). Nothing
   needs to be set.
-- **The provider marks its models' text itself**: for a remote API, with a link to where the provider says so
-  and the date you read it. The receipts of its answers then say that the provider marked them. Check it for
-  the models you use: Anthropic marks its newer models, OpenAI only when an account switches it on, and no
-  answer says whether it was marked.
+- **The provider marks its models' text itself**: only for a provider added as **Remote Endpoint**, of any type.
+  Give a link to where the provider says so, and the date you read it. The receipts of its answers then say that the
+  provider marked them. Check it for the models you use: Anthropic marks its newer models, OpenAI only when an
+  account switches it on, and no answer says whether it was marked.
 - **Allow answers without a mark**, with a reason. Its answers then go out with a notice: the chat shows one
   while the answer arrives, but does not keep it with the chat. The API sends the header
   `x-faden-unmarked: allowed-by-administrator` (and the event `faden.unmarked`). In the browser agent and the Office add-ins, people see the notice only if they switch on
   **Tell me when an answer carries no AI mark** in the panel's settings (see
   [Checking content](../use/checking-content.md#an-answer-without-a-mark)). The choice is recorded with your name and the time, and in the audit log.
+
+For a model on **Local Docker** or on a cluster, the record **The provider marks its models' text itself** does not
+apply. Only the runtime's own watermark counts (see [The runtime decides](#the-runtime-decides)). A record saved
+earlier through the API is ignored. Until it is cleared, a notice for administrators at the top of the console
+names those providers. To clear it, open **Content marking** on the provider's card and save one of the two
+choices there.
 
 !!! warning "After the upgrade to 0.5.0"
     Chats with remote providers, and with models on runtimes without the watermark, are refused until one of

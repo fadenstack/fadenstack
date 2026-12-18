@@ -174,11 +174,11 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
 
 - **Auf einem Cluster ausführen, dessen Runtime das Wasserzeichen hat** (siehe
   [Die Runtime entscheidet](#the-runtime-decides)). Dann ist nichts festzulegen.
-- **Der Anbieter kennzeichnet den Text seiner Modelle selbst**: für eine externe API, mit einem Link auf die
-  Stelle, an der der Anbieter das sagt, und dem Datum, an dem Sie sie gelesen haben. Die Belege seiner Antworten
-  vermerken dann, dass der Anbieter sie gekennzeichnet hat. Prüfen Sie das für die Modelle, die Sie nutzen:
-  Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet, und keine Antwort
-  sagt, ob sie gekennzeichnet ist.
+- **Der Anbieter kennzeichnet den Text seiner Modelle selbst**: nur für einen Anbieter als **Remote-Endpunkt**,
+  gleich welchen Typs. Geben Sie den Link zur Aussage des Anbieters und das Datum an, an dem Sie sie gelesen haben.
+  Die Belege seiner Antworten vermerken dann, dass der Anbieter sie gekennzeichnet hat. Prüfen Sie das für die
+  Modelle, die Sie nutzen: Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet,
+  und keine Antwort sagt, ob sie gekennzeichnet ist.
 - **Antworten ohne Kennzeichnung erlauben**, mit einer Begründung. Seine Antworten gehen dann mit einem Hinweis
   hinaus: Der Chat zeigt ihn, während die Antwort ankommt, behält ihn aber nicht im Verlauf. Die API sendet den Header
   `x-faden-unmarked: allowed-by-administrator` (und das Ereignis `faden.unmarked`). Im Browser-Agenten und in
@@ -186,6 +186,13 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
   eine Antwort kein KI-Kennzeichen trägt** einschalten (siehe
   [Inhalte prüfen](../use/checking-content.md#an-answer-without-a-mark)). Die Wahl wird mit Ihrem
   Namen und der Zeit gespeichert, auch im Audit-Log.
+
+Für ein Modell unter **Lokaler Docker** oder auf einem Cluster gilt der Vermerk **Der Anbieter kennzeichnet den Text
+seiner Modelle selbst** nicht. Es zählt nur das Wasserzeichen seiner Runtime (siehe
+[Die Runtime entscheidet](#the-runtime-decides)). Ein früher über die API gespeicherter Vermerk wird nicht beachtet.
+Solange er besteht, nennt ein Hinweis für Administratoren oben in der Konsole diese Anbieter. Zum Entfernen öffnen
+Sie auf der Karte des Anbieters **Kennzeichnung** und speichern eine der beiden Möglichkeiten, die dort angeboten
+werden.
 
 !!! warning "Nach dem Upgrade auf 0.5.0"
     Chats mit externen Anbietern und mit Modellen auf Runtimes ohne das Wasserzeichen werden abgelehnt, bis eines
