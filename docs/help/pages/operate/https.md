@@ -168,6 +168,18 @@ over their authenticated connection.
 - A remote provider an administrator pointed at a machine's model address directly stops working once that model
   is behind the proxy. Use the deployment's own name in the chat and the API instead.
 
+### Encrypted model traffic for machines
+
+A runtime on a single GPU machine also runs only behind this proxy. This needs encrypted model traffic for machines,
+which is on in a standard install. While it is off, these runtimes do not deploy, start, restart or save.
+
+It is off only where someone has set `FADEN_BACKEND_MACHINE_TLS_ENABLED=false`, in a Compose file or, with
+`faden dev`, in the backend's environment or a `.env` file. In a standard install, `faden tls machine-ca` tells you
+when it is off. To turn it on again, remove that setting, then run `faden up`. With `faden dev`, start `faden dev`
+again instead.
+
+A runtime that was made without the proxy does not start or restart until you save it once.
+
 ## Ray between a cluster's machines
 
 A cluster of several machines runs Ray across them: its control traffic, the data it moves, and the calls into a
