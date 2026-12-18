@@ -475,8 +475,26 @@ def tail_lines(path: Path, count: int, *, max_bytes: int = 1 << 20) -> list[str]
 def last_error(path: Path) -> str | None:
     lines = tail_lines(path, 200, max_bytes=64 << 10)
     picked = [line for line in lines if _ERRORISH.search(line)][-20:] or lines[-5:]
-    text = "\n".join(picked).strip()
-    return text[-4000:] or None
+    refusal = _refusal_line(path)
+    if refusal is None:
+        text = "\n".join(picked).strip()
+        return text[-4000:] or None
+    # The engine's refusal sentence is kept whole and last: other lines make way for it.
+    refusal = refusal.strip()[-_LAST_ERROR_MAX:]
+    rest = "\n".join(line for line in picked if line.strip() != refusal).strip()
+    room = _LAST_ERROR_MAX - len(refusal) - 1
+    rest = rest[-room:] if room > 0 else ""
+    return (rest + "\n" + refusal).strip()
+
+
+_LAST_ERROR_MAX = 4000
+_REFUSAL_MARK = "RepositoryCodeRefused:"
+
+
+def _refusal_line(path: Path) -> str | None:
+    """The last log line naming the engine's refusal to run a model repository's own code."""
+    lines = tail_lines(path, 1 << 30, max_bytes=64 << 10)
+    return next((line for line in reversed(lines) if _REFUSAL_MARK in line), None)
 
 
 # Mirror of `_PROBE_ACCESS` in backend/faden_backend/services/inference/drivers/standalone/driver.py:
