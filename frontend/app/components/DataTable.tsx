@@ -23,6 +23,7 @@ import {
   getFilteredRowModel,
   getPaginationRowModel,
   flexRender,
+  type Cell,
   type SortingState,
   type ColumnDef as TanColumnDef,
   type ColumnSizingState,
@@ -74,7 +75,10 @@ export interface ColumnDef<T> {
   sortable?: boolean;
   /** Text alignment for both header and cells. Defaults to "left". */
   align?: "left" | "center" | "right";
-  /** Renders the cell content for a given row. */
+  /**
+   * Renders the cell content for a given row. It is called as a plain
+   * function, so it must not call hooks; return a component that does.
+   */
   render: (row: T) => React.ReactNode;
   /**
    * Returns a string used by the global search filter.
@@ -167,6 +171,23 @@ export interface DataTableProps<T> {
    * sub-row below it.
    */
   expansion?: (row: T) => React.ReactNode;
+}
+
+/**
+ * A cell's content, from calling its function.
+ *
+ * TanStack's flexRender would render the function as a component. The
+ * column definitions are built anew whenever a caller passes a new
+ * `columns` array, most do on every render, so the function, and with it
+ * the component's type, changed each time: React then remounted every cell,
+ * and a click, the keyboard focus or an open menu in a row was lost on a
+ * reload. Called as a function, a cell keeps its elements across renders.
+ * A column's `render` must therefore not call hooks; it may return a
+ * component that does.
+ */
+function cellContent<T>(cell: Cell<T, unknown>): React.ReactNode {
+  const content = cell.column.columnDef.cell;
+  return typeof content === "function" ? content(cell.getContext()) : content;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -725,16 +746,10 @@ export function DataTable<T>({
                                     <ExpandMoreIcon fontSize="small" />
                                   )}
                                 </IconButton>
-                                {flexRender(
-                                  cell.column.columnDef.cell,
-                                  cell.getContext(),
-                                )}
+                                {cellContent(cell)}
                               </span>
                             ) : (
-                              flexRender(
-                                cell.column.columnDef.cell,
-                                cell.getContext(),
-                              )
+                              cellContent(cell)
                             )}
                           </TableCell>
                         );
