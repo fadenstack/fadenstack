@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -222,7 +223,7 @@ def test_the_command_of_a_proof_entry_in_the_index_is_the_one_of_the_item(world,
 def test_the_runner_never_builds_and_has_a_usage_line() -> None:
     text = (MAC / "crate_proofs.py").read_text()
     assert "usage:" in text and "--toolchain" in text and "CARGO_HTTP_USER_AGENT" in text
-    assert '"build"' not in text and "'build'" not in text and '"check"' not in text  # no cargo subcommand but fetch and tree
+    assert not re.search(r"\"cargo\",\s*\"(build|check|install|metadata)\"", text)  # no cargo subcommand but fetch and tree
     assert '"/Users/' not in text and "/private/" not in text
 
 

@@ -17,8 +17,17 @@ usage:
   --toolchain   the Rust toolchain folder (its bin/ holds cargo); rustup is not used
   --offline     add ``--offline`` to ``cargo fetch`` (the crates are already in --cargo-home); no network at all
 
-The toolchain env is exactly: CARGO_HOME, RUSTUP_HOME (a folder that does not exist), PATH=<toolchain>/bin:/usr/bin:/bin,
-CARGO_HTTP_USER_AGENT=osv-triage, HOME below the work folder. Paths of the unpack folders print as ``<sdist>``.
+Cargo configs in an sdist are data. Before any cargo call every ``.cargo/config`` and ``.cargo/config.toml`` under the
+unpacked sdist, in each parent folder of the manifest folder and in each folder above the unpack folder is read with
+tomllib; a symlinked ``.cargo`` folder or config file, or any key other than ``build.rustflags`` and
+``target.<spec>.rustflags`` (a list of strings, none starting with ``--cfg``), stops the run with the file and the key.
+The path and sha256 of each config that passes is recorded as ``cargo_config``.
+
+Cargo runs by its absolute path with a clean env, nothing inherited: PATH=<toolchain>/bin:/usr/bin:/bin, HOME below the
+work folder, CARGO_HOME, RUSTUP_HOME (an empty folder, checked before each call), RUSTC and CARGO_BUILD_RUSTC (the
+toolchain's rustc), RUSTC_WRAPPER, RUSTC_WORKSPACE_WRAPPER, CARGO_BUILD_RUSTC_WRAPPER and
+CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER empty, CARGO_HTTP_USER_AGENT=osv-triage; no RUSTFLAGS. A ``rust-toolchain`` file of an
+sdist is ignored: there is no rustup proxy and RUSTUP_HOME is empty. Paths of the unpack folders print as ``<sdist>``.
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -48,33 +58,121 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+class ProofError(Exception):
+    """The run stops: a config or an archive that is not accepted, or a cargo call that failed."""
+
+
+CONFIG_NAMES = ("config", "config.toml")
+
+
+def _rustflags(value: object, where: str) -> None:
+    if not isinstance(value, list) or not all(isinstance(flag, str) for flag in value):
+        raise ProofError(f"{where}: rustflags must be a list of strings")
+    for flag in value:
+        if flag.startswith("--cfg"):
+            raise ProofError(f"{where}: rustflags has {flag!r}; --cfg is not allowed")
+
+
+def check_config(path: Path) -> None:
+    """Refuse a cargo config that has any key but ``build.rustflags`` and ``target.<spec>.rustflags``."""
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ProofError(f"{path}: cannot be read as TOML: {error}") from error
+    for key, value in document.items():
+        if key == "build" and isinstance(value, dict):
+            for inner, flags in value.items():
+                if inner != "rustflags":
+                    raise ProofError(f"{path}: key build.{inner} is not allowed (only build.rustflags)")
+                _rustflags(flags, f"{path}: build.rustflags")
+        elif key == "target" and isinstance(value, dict):
+            for spec, table in value.items():
+                if not isinstance(table, dict):
+                    raise ProofError(f"{path}: key target.{spec} is not a table")
+                for inner, flags in table.items():
+                    if inner != "rustflags":
+                        raise ProofError(f"{path}: key target.{spec}.{inner} is not allowed (only target.<spec>.rustflags)")
+                    _rustflags(flags, f"{path}: target.{spec}.rustflags")
+        else:
+            raise ProofError(f"{path}: key {key} is not allowed (only build.rustflags and target.<spec>.rustflags)")
+
+
+def cargo_configs(root: Path, manifest_dir: Path) -> list[Path]:
+    """Every cargo config that cargo could read for *manifest_dir* of the unpacked sdist at *root*: all of them below
+    *root*, one per parent of the manifest folder up to *root*, and any above *root*. Each is checked; a symlinked
+    ``.cargo`` folder or config file is refused. Returns the configs found below *root*, sorted."""
+    root = root.resolve()
+    folders = set()
+    for path, names, files in os.walk(root):
+        folders |= {Path(path) / name for name in (*names, *files) if name == ".cargo"}
+    folders |= {parent / ".cargo" for parent in [manifest_dir.resolve(), *manifest_dir.resolve().parents]}
+    found: list[Path] = []
+    for folder in sorted(folders):
+        if folder.is_symlink():
+            raise ProofError(f"{folder}: a symlinked .cargo folder is not allowed")
+        for name in CONFIG_NAMES:
+            config = folder / name
+            if config.is_symlink():
+                raise ProofError(f"{config}: a symlinked cargo config is not allowed")
+            if config.exists():
+                if not config.is_file():
+                    raise ProofError(f"{config}: not a regular file")
+                if folder.parent != root and root not in folder.parents:
+                    raise ProofError(f"{config}: above the unpack folder; no cargo config may be there")
+                check_config(config)
+                found.append(config)
+    return sorted(found)
+
+
+def config_record(root: Path, found: list[Path]) -> "dict | list | None":
+    records = [{"path": path.relative_to(root.parent).as_posix(), "sha256": sha(path)} for path in found]
+    return None if not records else records[0] if len(records) == 1 else records
+
+
 class Runner:
+    """cargo by its absolute path with a clean env: nothing is inherited."""
+
     def __init__(self, cargo_home: Path, toolchain: Path, work: Path, offline: bool) -> None:
         (work / "home").mkdir(parents=True, exist_ok=True)
-        self.env = {"CARGO_HOME": str(cargo_home), "RUSTUP_HOME": str(work / "no-rustup"),
-                    "PATH": f"{toolchain / 'bin'}:/usr/bin:/bin", "CARGO_HTTP_USER_AGENT": "osv-triage",
-                    "HOME": str(work / "home")}
+        self.rustup_home = work / "no-rustup"
+        self.rustup_home.mkdir(exist_ok=True)
+        self.cargo = toolchain / "bin" / "cargo"
+        rustc = str(toolchain / "bin" / "rustc")
+        self.env = {"PATH": f"{toolchain / 'bin'}:/usr/bin:/bin", "HOME": str(work / "home"), "CARGO_HOME": str(cargo_home),
+                    "RUSTUP_HOME": str(self.rustup_home), "RUSTC": rustc, "CARGO_BUILD_RUSTC": rustc,
+                    "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": "", "CARGO_BUILD_RUSTC_WRAPPER": "",
+                    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "", "CARGO_HTTP_USER_AGENT": "osv-triage"}
         self.offline = offline
 
     def run(self, command: list[str], cwd: Path) -> subprocess.CompletedProcess:
         if command[:2] not in (["cargo", "fetch"], ["cargo", "tree"]) and command != ["cargo", "--version"]:
-            raise SystemExit(f"refused: {' '.join(command)}")  # never cargo build
-        return subprocess.run(command, cwd=cwd, env=self.env, capture_output=True, text=True, check=False)
+            raise ProofError(f"refused: {' '.join(command)}")  # no other cargo command
+        if any(self.rustup_home.iterdir()):
+            raise ProofError(f"{self.rustup_home}: RUSTUP_HOME must be empty")
+        return subprocess.run([str(self.cargo), *command[1:]], cwd=cwd, env=self.env, capture_output=True, text=True, check=False)
 
 
 def unpack(archive: Path, expected: str, key: str, target: Path) -> Path:
     if sha(archive) != expected:
-        raise SystemExit(f"{archive.name}: sha256 is not the one of the record")
+        raise ProofError(f"{archive.name}: sha256 is not the one of the record")
     target.mkdir(parents=True)
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar.getmembers():
             if member.name.split("/")[0] != key:
-                raise SystemExit(f"{archive.name}: member {member.name} is not below {key}/")
+                raise ProofError(f"{archive.name}: member {member.name} is not below {key}/")
         tar.extractall(target, filter="data")
     return (target / key).resolve()
 
 
 def main() -> int:
+    try:
+        return run_all()
+    except ProofError as error:
+        print(f"crate_proofs.py: {error}", file=sys.stderr)
+        return 1
+
+
+def run_all() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("record", "sdists", "runtime", "out", "cargo-home", "toolchain"):
         parser.add_argument(f"--{name}", required=True, type=Path)
@@ -82,7 +180,7 @@ def main() -> int:
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
     if args.out.exists():
-        raise SystemExit(f"{args.out} exists")
+        raise ProofError(f"{args.out} exists")
     work = (args.work or args.out.with_name(args.out.name + "-work")).resolve()
     runner = Runner(args.cargo_home.resolve(), args.toolchain.resolve(), work, args.offline)
     record = json.loads(args.record.read_text(encoding="utf-8"))
@@ -107,6 +205,7 @@ def main() -> int:
         lock_sdist = root / lock_rel
         lock_sha = sha(lock_sdist)
         pruned = None
+        configs = cargo_configs(root, root / manifest)  # data of the sdist: checked before any cargo call
         here = root
         fetch = ["cargo", "fetch", "--locked"]
         if spec["cargo_lock"].get("pruned"):
@@ -115,13 +214,14 @@ def main() -> int:
             here = (work / "pruned" / key).resolve()
             shutil.copytree(root, here)
             roots.append(here)
+            cargo_configs(here, here / manifest)
             fetched = runner.run(["cargo", "fetch"] + (["--offline"] if args.offline else []), here / manifest)
             if fetched.returncode != 0:
-                raise SystemExit(f"{key}: cargo fetch: {fetched.stderr[-500:]}")
+                raise ProofError(f"{key}: cargo fetch: {fetched.stderr[-500:]}")
             old = {(p["name"], p["version"], p.get("source"), p.get("checksum")) for p in tomllib.loads(lock_sdist.read_text())["package"]}
             new = {(p["name"], p["version"], p.get("source"), p.get("checksum")) for p in tomllib.loads((here / lock_rel).read_text())["package"]}
             if new - old:
-                raise SystemExit(f"{key}: pruning added or changed an entry")
+                raise ProofError(f"{key}: pruning added or changed an entry")
             lines = ["# entries of the sdist's Cargo.lock that cargo removed from a copy (name version source checksum), sorted",
                      f"# sdist Cargo.lock sha256 {lock_sha}; pruned Cargo.lock sha256 {sha(here / lock_rel)}"]
             lines += [" ".join(str(x) if x is not None else "-" for x in e) for e in sorted(old - new, key=lambda e: tuple(str(x) for x in e))]
@@ -133,7 +233,7 @@ def main() -> int:
         features = ["--features", ",".join(spec["features"])] if spec["features"] else []
         done = runner.run(fetch + (["--offline"] if args.offline else []), manifest_dir)
         if done.returncode != 0:
-            raise SystemExit(f"{key}: cargo fetch: {done.stderr[-800:]}")
+            raise ProofError(f"{key}: cargo fetch: {done.stderr[-800:]}")
 
         def clean(text: str) -> str:
             for place in roots:
@@ -148,7 +248,7 @@ def main() -> int:
         for file, extra, uses_features in TREES:
             command, done = tree_run(extra + (features if uses_features else []) + TAIL)
             if done.returncode != 0:
-                raise SystemExit(f"{key}: {file}: {done.stderr[-800:]}")
+                raise ProofError(f"{key}: {file}: {done.stderr[-800:]}")
             (out / file).write_text(clean(done.stdout))
             commands[file] = " ".join(command)
         text = {file: (out / file).read_text() for file in commands}
@@ -159,17 +259,14 @@ def main() -> int:
         whys = {}
         for name, version in sorted(listing.get(dist, [])):
             if version not in versions.get(name, ()):
-                raise SystemExit(f"{key}: the Cargo.lock has {sorted(versions.get(name, ()))} for {name}, not {version}")
+                raise ProofError(f"{key}: the Cargo.lock has {sorted(versions.get(name, ()))} for {name}, not {version}")
             if not tp.tree_lists(text["tree-aarch64-apple-darwin.txt"], name, version):
                 command, done = tree_run(["--workspace", "--all-features", "--target", "all", "-e", "all", "-i", f"{name}@{version}"])
                 file = f"why-{name}-{version}.txt"
                 (out / file).write_text(clean(done.stdout))
                 whys[f"{name} {version}"] = {"file": file, "command": " ".join(command),
                                              "lists_crate": done.returncode == 0 and tp.tree_lists(done.stdout, name, version)}
-        config = None
-        for candidate in root.rglob("config*"):
-            if candidate.parent.name == ".cargo":
-                config = {"path": candidate.relative_to(root.parent).as_posix(), "sha256": sha(candidate)}
+        config = config_record(root, configs)
         new = dict(spec)
         new.update({"cargo_lock": {"path_in_sdist": spec["cargo_lock"]["path_in_sdist"], "sha256": lock_sha, "pruned": pruned,
                                    "used_sha256": sha(here / lock_rel)},
