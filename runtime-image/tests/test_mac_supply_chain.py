@@ -3881,3 +3881,12 @@ def test_the_workflow_fetches_all_history_and_stamps_against_the_checkout_and_li
     assert '--unmaintained-list "$build/rustsec-unmaintained.json"' in gate
     upload = build_job.split("Upload the stamped statements", 1)[1].split("Upload the image", 1)[0]
     assert "openvex.stamped.json" in upload and "rustsec-unmaintained.json" in upload
+
+
+@pytest.mark.parametrize("written", ["AGENTS.md", "./agent/faden_agent/native/sandbox.py"])
+def test_vex_stamp_refuses_the_two_reported_spellings_when_unbound(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _history(tmp_path, {"agent/faden_agent/native/sandbox.py": LINES, "AGENTS.md": "a\n"})
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, f"CVE-2026-3000: status_notes: the core path {written.removeprefix('./')} is not bound to a commit")
