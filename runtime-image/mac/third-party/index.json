@@ -22452,16 +22452,15 @@
     "licence": "Apache-2.0",
     "notice": false,
     "path": "crates/encode_unicode-1.0.0/LICENSE-APACHE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
     "pin_tag": "v0.2.3",
-    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "pin_tree": "1b53ab9457e6e89d3c1162eb069d2581e63d4ec5",
     "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "size": 11358,
     "source": {
       "kind": "upstream",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/LICENSE"
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/eafd99cf3b8bfa5101c2c5f42aab2cc39947938d/LICENSE"
     },
     "text_of": [
       "Apache-2.0"
@@ -42348,16 +42347,15 @@
     "note": "WIDE Project copyright.",
     "notice": false,
     "path": "upstream/address-sorting-in-grpcio-grpc-1.86.0-git-tree-c367f0dc0d6f6a51ee7b11acac5f80d851c56065/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
     "pin_tag": "v1.86.0",
-    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "pin_tree": "5c082bdeaeb039674349d19fead17a2f844e463e",
     "sha256": "be1227afc73a4d58af895a0f95eb21f67697e0a6a0c5b1a3e17436280e9158a6",
     "size": 1492,
     "source": {
       "kind": "upstream",
       "sha256": "be1227afc73a4d58af895a0f95eb21f67697e0a6a0c5b1a3e17436280e9158a6",
-      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/address_sorting/LICENSE"
+      "url": "https://raw.githubusercontent.com/grpc/grpc/a7de7690dfd1a3d94cf77d36399b18f35cf94052/third_party/address_sorting/LICENSE"
     },
     "text_of": [
       "BSD-3-Clause"
@@ -42462,16 +42460,15 @@
     "licence": "BSD-3-Clause",
     "notice": false,
     "path": "upstream/darts-clone-in-sentencepiece-sentencepiece-0.2.3-git-tree-663fe548ca35ed0826e119a494121b027101932f/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
     "pin_tag": "v0.2.3",
-    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "pin_tree": "1b53ab9457e6e89d3c1162eb069d2581e63d4ec5",
     "sha256": "155f59997298ee336602c49f9c1110f268ac394ca2197eb02647a3555935ad52",
     "size": 1481,
     "source": {
       "kind": "upstream",
       "sha256": "155f59997298ee336602c49f9c1110f268ac394ca2197eb02647a3555935ad52",
-      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/third_party/darts_clone/LICENSE"
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/eafd99cf3b8bfa5101c2c5f42aab2cc39947938d/third_party/darts_clone/LICENSE"
     },
     "text_of": [
       "BSD-3-Clause"
@@ -42522,16 +42519,15 @@
     "licence": "Apache-2.0",
     "notice": false,
     "path": "upstream/grpc-in-grpcio-1.86.0/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
     "pin_tag": "v1.86.0",
-    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "pin_tree": "5c082bdeaeb039674349d19fead17a2f844e463e",
     "sha256": "58c86a3f2b5cca0ebdf9ed3e7f4e6dc38e3b38796d8c3dc92064c62a4e39d0dd",
     "size": 30191,
     "source": {
       "kind": "upstream",
       "sha256": "58c86a3f2b5cca0ebdf9ed3e7f4e6dc38e3b38796d8c3dc92064c62a4e39d0dd",
-      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/LICENSE"
+      "url": "https://raw.githubusercontent.com/grpc/grpc/a7de7690dfd1a3d94cf77d36399b18f35cf94052/LICENSE"
     },
     "text_of": [
       "Apache-2.0",
@@ -42552,16 +42548,15 @@
     "licence": "Apache-2.0",
     "notice": true,
     "path": "upstream/grpc-in-grpcio-1.86.0/NOTICE.txt",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
     "pin_tag": "v1.86.0",
-    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "pin_tree": "5c082bdeaeb039674349d19fead17a2f844e463e",
     "sha256": "693ff28ec216d5112ac1bbfe64ef539005867d1c7bd427b57d579683293b947f",
     "size": 554,
     "source": {
       "kind": "upstream",
       "sha256": "693ff28ec216d5112ac1bbfe64ef539005867d1c7bd427b57d579683293b947f",
-      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/NOTICE.txt"
+      "url": "https://raw.githubusercontent.com/grpc/grpc/a7de7690dfd1a3d94cf77d36399b18f35cf94052/NOTICE.txt"
     },
     "text_of": [],
     "version": "1.86.0",
@@ -42578,16 +42573,15 @@
     "licence": "Apache-2.0",
     "notice": false,
     "path": "upstream/libsais-in-sentencepiece-2.10.4/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
     "pin_tag": "v0.2.3",
-    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "pin_tree": "1b53ab9457e6e89d3c1162eb069d2581e63d4ec5",
     "sha256": "e38f5960984c2350dba530a89395789c0ea6039a1b551511b478b94dec1d5dfa",
     "size": 10757,
     "source": {
       "kind": "upstream",
       "sha256": "e38f5960984c2350dba530a89395789c0ea6039a1b551511b478b94dec1d5dfa",
-      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/third_party/libsais/LICENSE"
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/eafd99cf3b8bfa5101c2c5f42aab2cc39947938d/third_party/libsais/LICENSE"
     },
     "text_of": [
       "Apache-2.0"
@@ -42734,16 +42728,15 @@
     "licence": "MIT",
     "notice": false,
     "path": "upstream/utf8-range-in-grpcio-grpc-1.86.0-git-tree-7715c71e84aa3796261326da5b7253dff181506b/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
     "pin_tag": "v1.86.0",
-    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "pin_tree": "5c082bdeaeb039674349d19fead17a2f844e463e",
     "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
     "size": 1091,
     "source": {
       "kind": "upstream",
       "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
-      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/utf8_range/LICENSE"
+      "url": "https://raw.githubusercontent.com/grpc/grpc/a7de7690dfd1a3d94cf77d36399b18f35cf94052/third_party/utf8_range/LICENSE"
     },
     "text_of": [
       "MIT"
@@ -42796,16 +42789,15 @@
     "note": "The file covers the xxHash library part (BSD-2-Clause).",
     "notice": false,
     "path": "upstream/xxhash-in-grpcio-0.8.1/LICENSE",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
     "pin_tag": "v1.86.0",
-    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "pin_tree": "5c082bdeaeb039674349d19fead17a2f844e463e",
     "sha256": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
     "size": 1389,
     "source": {
       "kind": "upstream",
       "sha256": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
-      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/xxhash/LICENSE"
+      "url": "https://raw.githubusercontent.com/grpc/grpc/a7de7690dfd1a3d94cf77d36399b18f35cf94052/third_party/xxhash/LICENSE"
     },
     "text_of": [
       "BSD-2-Clause"
@@ -42832,10 +42824,10 @@
     "note": "COPYING is the explaining file: it says liblzma is under 0BSD and which parts of the package have other licences.",
     "notice": false,
     "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
     "pin_tag": "v5.8.4",
     "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
+    "pin_tree": "c61bcc5e09ba6a6a980c4227ea5cbe995508c5b8",
     "same_bytes_as_tarball_member": true,
     "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
     "size": 3119,
@@ -42847,7 +42839,7 @@
         "sha256": "4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b",
         "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz"
       },
-      "url": "https://raw.githubusercontent.com/tukaani-project/xz/v5.8.4/COPYING"
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/d3e650e63c110e830fd5391e7f8b45df0b91d3da/COPYING"
     },
     "text_of": [],
     "version": "5.8.4",
@@ -42864,10 +42856,10 @@
     "licence": "0BSD",
     "notice": false,
     "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING.0BSD",
-    "pin": null,
-    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
     "pin_tag": "v5.8.4",
     "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
+    "pin_tree": "c61bcc5e09ba6a6a980c4227ea5cbe995508c5b8",
     "same_bytes_as_tarball_member": true,
     "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
     "size": 607,
@@ -42879,7 +42871,7 @@
         "sha256": "4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b",
         "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz"
       },
-      "url": "https://raw.githubusercontent.com/tukaani-project/xz/v5.8.4/COPYING.0BSD"
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/d3e650e63c110e830fd5391e7f8b45df0b91d3da/COPYING.0BSD"
     },
     "text_of": [
       "0BSD"

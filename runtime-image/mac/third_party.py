@@ -33,6 +33,9 @@ sentencepiece, opencv-python) and, per wheel, which parts are compiled in; the t
 Every crate or library whose expression is an OR with a GPL, LGPL or AGPL option carries ``chosen`` (or ``option``); each
 ``bundled-c`` entry carries ``c_version`` and ``c_version_from``.
 
+Step E5f: every upstream text has a full 40-character commit as ``pin`` (a text read from a release tarball may have the
+tarball's sha256 with ``pin_commit`` saying why there is no commit); no null pin.
+
 Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com and xorg.freedesktop.org (the
 libXdmcp release tarball), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
 and never extracted.
@@ -618,7 +621,8 @@ def commit_problems(label: str, value: object) -> list[str]:
     def walk(item: object, path: str) -> None:
         if isinstance(item, dict):
             for key, inner in item.items():
-                if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner):
+                if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner) \
+                        and not (key == "pin" and "pin_commit" in item and SHA256.fullmatch(inner)):
                     problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
                 if key == "c_version" and isinstance(inner, str) and inner.startswith("commit ") and not COMMIT.fullmatch(inner[7:]):
                     problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
@@ -1550,7 +1554,7 @@ def _collect_gpl(runtime: Path, site: str, gcc_dir: Path | None, add) -> None:
 
 
 # -- upstream texts of parts compiled into three wheels (step E5e) ----------------------------------------------------------
-UPSTREAM_PIN_KEYS = ("licence_form", "pin", "pin_tag", "pin_tag_object", "pin_tree", "pin_path", "pin_commit_unavailable", "note", "explains",
+UPSTREAM_PIN_KEYS = ("licence_form", "pin", "pin_tag", "pin_tag_object", "pin_tree", "pin_path", "pin_commit", "note", "explains",
                      "vendored", "same_bytes_as_tarball_member", "read_from", "version_from", "notice", "size", "file", "wheel")
 UPSTREAM_REQUIRED = {"wheel": str, "inside": list, "component": str, "version": str, "version_from": str, "licence": str,
                      "file": str, "url": str, "size": int, "sha256": str, "notice": bool}
@@ -1591,16 +1595,25 @@ def load_upstream(path: Path) -> dict:
 
 
 def pin_problems(label: str, item: dict) -> list[str]:
-    """``pin`` is a full 40-character commit; only a tag that raw.githubusercontent.com cannot resolve to a commit has
-    ``pin`` null, and then it names the tag and says why."""
-    pin = item.get("pin", "missing")
-    if isinstance(pin, str) and pin != "missing":
-        return [] if COMMIT.fullmatch(pin) else [f"{label}: pin {pin!r} is not a full 40-character commit"]
-    if pin is None and isinstance(item.get("pin_tag"), str) and item["pin_tag"] and isinstance(item.get("pin_commit_unavailable"), str) \
-            and item["pin_commit_unavailable"]:
-        return [f"{label}: pin_tree {item.get('pin_tree')!r} is not a full 40-character git tree"] \
-            if item.get("pin_tree") is not None and not COMMIT.fullmatch(str(item["pin_tree"])) else []
-    return [f"{label}: pin is neither a full commit nor null with pin_tag and pin_commit_unavailable"]
+    """``pin`` is a full 40-character commit; no null. The only other pin is the sha256 of the release tarball that the
+    text is read from (``read_from`` "tarball", ``pin`` equal to the tarball's sha256), and then ``pin_commit`` says why
+    the commit is absent. ``pin_tree``, when there, is a full 40-character git tree."""
+    problems: list[str] = []
+    pin = item.get("pin")
+    tarball = item.get("tarball")
+    if isinstance(pin, str) and COMMIT.fullmatch(pin):
+        if "pin_commit" in item:
+            problems.append(f"{label}: pin_commit is only for a pin that is a tarball sha256")
+    elif isinstance(pin, str) and SHA256.fullmatch(pin):
+        if not (isinstance(tarball, dict) and tarball.get("sha256") == pin and item.get("read_from") == "tarball"):
+            problems.append(f"{label}: pin {pin!r} is a sha256 that is not the sha256 of the tarball the text is read from")
+        if not (isinstance(item.get("pin_commit"), str) and item["pin_commit"]):
+            problems.append(f"{label}: a pin that is a tarball sha256 needs pin_commit (why there is no commit)")
+    else:
+        problems.append(f"{label}: pin {pin!r} is not a full 40-character commit")
+    if item.get("pin_tree") is not None and not COMMIT.fullmatch(str(item["pin_tree"])):
+        problems.append(f"{label}: pin_tree {item.get('pin_tree')!r} is not a full 40-character git tree")
+    return problems
 
 
 #: A text that is the licence's notice header and not its full text (``licence_form`` "notice"): the words it must have.
@@ -1669,7 +1682,6 @@ def _collect_upstream(fetch: Fetch, upstream: Path, add, unresolved: list[str]) 
         path = f"upstream/{slug(text['component'])}-{slug(text['version'])}/{text['file']}"
         entry = _entry(path, text["component"], text["version"], "upstream", text["licence"], data, list(text["inside"]), source, **extra)
         entry["text_of"] = upstream_text_of(data)
-        entry.setdefault("pin", None)
         add(entry, data)
     for wheel, item in sorted(document["compiled_in"].items()):
         for open_item in item.get("open", []):

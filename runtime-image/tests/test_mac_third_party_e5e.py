@@ -389,9 +389,12 @@ def test_the_committed_input_has_27_texts_with_full_pins_and_allowed_hosts() -> 
     document = spec()
     assert len(document["texts"]) == 27
     for text in document["texts"]:
-        assert text["pin"] is None or tp.COMMIT.fullmatch(text["pin"])
-        if text["pin"] is None:
-            assert text["pin_tag"] and text["pin_commit_unavailable"]
+        assert tp.COMMIT.fullmatch(text["pin"]) or text.get("pin_commit")
+        assert "pin_commit_unavailable" not in text
+        if "pin_tree" in text:
+            assert tp.COMMIT.fullmatch(text["pin_tree"])
+        if "raw.githubusercontent.com" in text["url"]:
+            assert text["pin"] in text["url"], text["url"]
         host = text["url"].split("/")[2]
         assert text["url"].startswith("https://") and host in tp.ALLOWED_HOSTS, text["url"]
         assert (text["notice"] is True) == (text["file"].upper().startswith("NOTICE")), text["file"]
@@ -553,10 +556,17 @@ def test_a_pin_that_is_not_a_full_commit_stops_the_input(tmp_path, pin) -> None:
         tp.load_upstream(_input(tmp_path, [text]))
 
 
-def test_a_null_pin_needs_the_tag_and_the_reason(tmp_path) -> None:
-    with pytest.raises(tp.ThirdPartyError, match="null with pin_tag"):
+def test_a_null_pin_stops_the_input_even_with_a_tag(tmp_path) -> None:
+    with pytest.raises(tp.ThirdPartyError, match="not a full 40-character commit"):
         tp.load_upstream(_input(tmp_path, [_text(MIT, pin=None)]))
-    tp.load_upstream(_input(tmp_path, [_text(MIT, pin=None, pin_tag="v1", pin_commit_unavailable="no commit for a tag")]))
+    with pytest.raises(tp.ThirdPartyError, match="not a full 40-character commit"):
+        tp.load_upstream(_input(tmp_path, [_text(MIT, pin=None, pin_tag="v1", pin_commit_unavailable="no commit for a tag")]))
+
+
+def test_a_pin_tree_that_is_not_a_full_tree_stops_the_input(tmp_path) -> None:
+    with pytest.raises(tp.ThirdPartyError, match="pin_tree"):
+        tp.load_upstream(_input(tmp_path, [_text(MIT, pin="a" * 40, pin_tree="5c082bd")]))
+    tp.load_upstream(_input(tmp_path, [_text(MIT, pin="a" * 40, pin_tree="b" * 40)]))
 
 
 def test_the_xorg_host_is_https_without_a_redirect() -> None:
