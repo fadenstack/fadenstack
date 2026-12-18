@@ -201,6 +201,31 @@ say("folder linked", lambda: os.symlink("/", own))
 
 
 @real_sandbox
+async def test_a_worker_writes_nothing_outside_its_own_folders(setup: Setup) -> None:
+    """Not in the account's temporary or cache folders, not in the agent's own temporary folder."""
+    agent_tmp = setup.state / "tmp"
+    agent_tmp.mkdir(mode=0o700)
+    name = f"worker-write-{uuid.uuid4().hex}"
+    places = {
+        "account temporary folder": Path(os.confstr(65537)),  # DARWIN_USER_TEMP_DIR
+        "account cache folder": Path(os.confstr(65538)),  # DARWIN_USER_CACHE_DIR
+        "agent temporary folder": agent_tmp,
+    }
+    targets = {label: place / name for label, place in places.items()}
+    try:
+        said = await setup.run(setup.manager(sandbox=True), setup.deployment(), f'''
+for label, at in {({label: str(at) for label, at in targets.items()})!r}.items():
+    say(label, lambda: open(at, "x").write("x"))
+''')
+        assert {label: said[label] for label in places} == {label: "refused: Operation not permitted" for label in places}
+        assert [str(at) for at in targets.values() if at.exists() or at.is_symlink()] == []
+        assert list(agent_tmp.iterdir()) == []
+    finally:
+        for at in targets.values():
+            at.unlink(missing_ok=True)
+
+
+@real_sandbox
 async def test_a_worker_reaches_no_folder_of_another_deployment(setup: Setup) -> None:
     manager = setup.manager(sandbox=True, max_workers=2)
     one = await setup.run(manager, setup.deployment(), '''

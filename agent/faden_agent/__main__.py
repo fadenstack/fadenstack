@@ -1498,8 +1498,9 @@ def _darwin_join(
         "USER": identity.name,
         "LOGNAME": identity.name,
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        # root's TMPDIR (if sudo kept one) is not the service's to use
-        "TMPDIR": "/private/tmp",
+        # root's TMPDIR (if sudo kept one) is not the service's to use: the agent's own
+        # folder, which prepare_files made before this child starts
+        "TMPDIR": str(layout.agent_tmp),
     })
     for key in ("LANG", "LC_ALL", "TERM", "NO_COLOR"):
         if key in os.environ:

@@ -73,6 +73,7 @@ RM = "/bin/rm"
 ID = "/usr/bin/id"
 TEST = "/bin/test"
 TOUCH = "/usr/bin/touch"
+MKDIR = "/bin/mkdir"
 
 
 class DarwinServiceError(RuntimeError):
@@ -172,6 +173,11 @@ class Layout:
     @property
     def models(self) -> Path:
         return self.state_dir / "models"
+
+    @property
+    def agent_tmp(self) -> Path:
+        """The agent's own temporary folder (``TMPDIR`` of the job): the one-file build unpacks here."""
+        return self.state_dir / "tmp"
 
     @property
     def marker(self) -> Path:
@@ -536,10 +542,27 @@ def prepare_files(runner: Runner, layout: Layout, identity: Identity) -> None:
         _chown(runner, owner, layout.models)  # before its parent becomes the service's
         _chown(runner, owner, layout.state_dir)
     _check_service_dir(layout, layout.state_dir, identity)
+    _service_tmp(runner, layout, identity)
     for log in (layout.log_file, layout.launchd_log):
         _service_log(runner, layout, log, identity)
     _root_dir(layout, layout.newsyslog.parent)
     _atomic_write(layout.newsyslog, newsyslog_conf(layout).encode(), 0o644)
+
+
+def _service_tmp(runner: Runner, layout: Layout, identity: Identity) -> None:
+    """The agent's temporary folder: made by the service account when missing, then checked.
+
+    Root does not create anything inside the service's directory, so the
+    folder is made by a command run as the service account.
+    """
+    if not os.path.lexists(layout.agent_tmp):
+        made = runner.run([MKDIR, "-m", "700", str(layout.agent_tmp)], uid=identity.uid, gid=identity.gid)
+        if made.returncode != 0:
+            raise DarwinServiceError(
+                f"{SERVICE_USER} could not create its temporary folder {layout.real(layout.agent_tmp)}"
+                f" ({(made.stderr or '').strip() or 'exit ' + str(made.returncode)}). Nothing was filed."
+            )
+    _check_service_dir(layout, layout.agent_tmp, identity)
 
 
 def probe_state_dir(runner: Runner, layout: Layout, identity: Identity) -> None:
@@ -690,6 +713,7 @@ def plist_content(layout: Layout, identity: Identity) -> bytes:
         "WorkingDirectory": state,
         "EnvironmentVariables": {
             "HOME": state,
+            "TMPDIR": layout.real(layout.agent_tmp) + "/",
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "FADEN_NODE_AGENT_LOG_FILE": layout.real(layout.log_file),
         },

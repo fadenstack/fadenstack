@@ -37,6 +37,7 @@ class FakeMac:
         self.calls: list[list[str]] = []
         self.fail_on: tuple[str, ...] | None = None
         self.unwritable = False
+        self.mkdirs: list[tuple[list[str], int | None, int | None]] = []
         # launchd
         self.loaded = False
         self.healthy_builds: set[str] | None = None  # None: every build is healthy
@@ -61,6 +62,13 @@ class FakeMac:
             return Result(0 if argv[-1] in self.member_of else 1)
         if prog == ds.LAUNCHCTL:
             return self._launchctl(argv[1:])
+        if prog == ds.MKDIR:
+            self.mkdirs.append((argv, uid, gid))
+            if self.unwritable:
+                return Result(1, "", "Permission denied")
+            os.mkdir(argv[-1], int(argv[2], 8))
+            os.chmod(argv[-1], int(argv[2], 8))
+            return Result(0)
         if prog in (ds.TOUCH, ds.TEST):
             return Result(1 if self.unwritable else 0)
         if prog == ds.ID:
@@ -338,6 +346,63 @@ class TestFiles:
         ds.prepare_files(mac, layout, _svc())
         assert not any(str(layout.state_dir) in " ".join(c) for c in _chowns(mac))
 
+    def test_a_fresh_install_gets_the_agents_temporary_folder_made_by_the_service(
+        self, mac: FakeMac, layout: Layout
+    ) -> None:
+        ds.prepare_files(mac, layout, _svc())
+        assert layout.agent_tmp == layout.state_dir / "tmp"
+        assert oct(layout.agent_tmp.stat().st_mode & 0o777) == "0o700"
+        assert layout.agent_tmp.stat().st_uid == ME
+        assert mac.mkdirs == [([ds.MKDIR, "-m", "700", str(layout.agent_tmp)], ME, MY_GROUP)]
+
+    def test_an_existing_install_without_the_temporary_folder_gets_it_as_the_service(
+        self, mac: FakeMac, layout: Layout
+    ) -> None:
+        ds.prepare_files(mac, layout, _svc())
+        layout.agent_tmp.rmdir()
+        mac.mkdirs.clear()
+        mac.calls.clear()
+        ds.prepare_files(mac, layout, _svc())
+        assert oct(layout.agent_tmp.stat().st_mode & 0o777) == "0o700"
+        assert mac.mkdirs == [([ds.MKDIR, "-m", "700", str(layout.agent_tmp)], ME, MY_GROUP)]
+        assert not any(str(layout.agent_tmp) in " ".join(c) for c in _chowns(mac))
+
+    def test_an_existing_temporary_folder_is_only_checked(self, mac: FakeMac, layout: Layout) -> None:
+        ds.prepare_files(mac, layout, _svc())
+        (layout.agent_tmp / "_MEI123").mkdir()
+        mac.mkdirs.clear()
+        ds.prepare_files(mac, layout, _svc())
+        assert mac.mkdirs == [] and (layout.agent_tmp / "_MEI123").is_dir()
+
+    def test_a_temporary_folder_that_cannot_be_made_is_an_error_naming_it(self, mac: FakeMac, layout: Layout) -> None:
+        mac.unwritable = True
+        with pytest.raises(ds.DarwinServiceError, match="could not create its temporary folder .*agent/tmp"):
+            ds.prepare_files(mac, layout, _svc())
+
+    @pytest.mark.parametrize("plant", ["symlink", "file", "open mode", "other owner"])
+    def test_a_temporary_folder_that_is_not_the_services_private_folder_is_refused(
+        self, mac: FakeMac, layout: Layout, tmp_path: Path, plant: str
+    ) -> None:
+        ds.prepare_files(mac, layout, _svc())
+        layout.agent_tmp.rmdir()
+        identity = _svc()
+        if plant == "symlink":
+            target = tmp_path / "elsewhere"
+            target.mkdir(mode=0o700)
+            layout.agent_tmp.symlink_to(target)
+        elif plant == "file":
+            layout.agent_tmp.write_text("x")
+        elif plant == "open mode":
+            layout.agent_tmp.mkdir(mode=0o755)
+            os.chmod(layout.agent_tmp, 0o755)
+        else:
+            layout.agent_tmp.mkdir(mode=0o700)
+            identity = ds.Identity(ds.SERVICE_USER, ME + 1000, MY_GROUP + 1000)
+        mac.mkdirs.clear()
+        with pytest.raises(ds.DarwinServiceError, match="private directory"):
+            ds.prepare_files(mac, layout, identity)
+        assert mac.mkdirs == []
+
     def test_a_hardlink_planted_in_the_state_dir_is_never_touched(self, mac: FakeMac, layout: Layout,
                                                                   tmp_path: Path) -> None:
         """macOS lets any user hardlink a root-owned file; a recursive chown would hand it over."""
@@ -511,6 +576,7 @@ class TestThePlist:
         assert job["ExitTimeOut"] == 45
         assert job["WorkingDirectory"] == job["EnvironmentVariables"]["HOME"] == "/var/db/fadenstack/agent"
         assert job["EnvironmentVariables"]["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin"
+        assert job["EnvironmentVariables"]["TMPDIR"] == "/var/db/fadenstack/agent/tmp/"
         assert job["EnvironmentVariables"]["FADEN_NODE_AGENT_LOG_FILE"] == "/var/log/fadenstack/agent.log"
         assert "NumberOfFiles" not in str(job)
         assert "SoftResourceLimits" not in job and "HardResourceLimits" not in job

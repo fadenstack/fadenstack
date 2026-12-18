@@ -378,7 +378,7 @@ def test_the_join_child_gets_none_of_roots_environment(
     assert env["USER"] == env["LOGNAME"] == ds.SERVICE_USER
     assert env["HOME"] == str(tmp_path / "root/var/db/fadenstack/agent")
     assert env["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin"
-    assert env["TMPDIR"] == "/private/tmp"
+    assert env["TMPDIR"] == str(tmp_path / "root/var/db/fadenstack/agent/tmp")
     assert "root" not in {env["USER"], env["LOGNAME"]} and "/var/root" not in env.values()
 
 

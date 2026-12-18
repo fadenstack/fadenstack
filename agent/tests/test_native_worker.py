@@ -823,6 +823,17 @@ def test_the_sandbox_profile_allows_exactly_the_short_tmp_dir(tmp_path: Path) ->
     assert str(paths.root / "tmp") not in text
 
 
+def test_the_sandbox_profile_allows_writing_only_under_dev_besides_the_given_folders(tmp_path: Path) -> None:
+    from faden_agent.native import sandbox as sandboxing
+
+    paths = NativePaths(tmp_path / "native")
+    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)])
+    allowed = [line for line in text.splitlines() if line.startswith("(allow") and "file-write*" in line]
+    own = {f'(allow file-read-data file-write* (subpath "{path}"))' for path in (paths.home(DEP), paths.tmp(DEP))}
+    assert set(allowed) == own | {'(allow file-write* (subpath "/dev"))'}
+    assert '(subpath "/private/var/folders")' not in text
+
+
 _PROBE = 'INFO:     127.0.0.1:52344 - "GET /metrics HTTP/1.1" 200 OK\n'
 
 
