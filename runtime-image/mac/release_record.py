@@ -16,7 +16,8 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
       The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
       next to this tool) and one line per Rust standard library copy of the runtime tree (a Mach-O file and a rustc
-      commit found in it; OSV holds no records for the Rust standard library), lists as crate_sources the source of
+      commit found in it; OSV holds no records for the Rust standard library), holds the SHA-256 of the image's
+      licenses/index.json as licences_index_sha256 (no record without that file), lists as crate_sources the source of
       the crate list of every Rust module file (the wheel's SBOM, the sdist's Cargo.lock, or the registry paths in the
       binary), and states in inventory_scope what the native inventory covers and that other compiled-in code may be missing.
       --manual-check FILE: a JSON object {"subject", "versions", "date", "by", "sources", "result"}, the hand check
@@ -50,7 +51,7 @@ from typing import Callable
 
 #: The files that pin every download of the build (by SHA-256), relative to ``runtime-image/mac``.
 DEFAULT_INVENTORY = Path(__file__).resolve().parent / "native-libraries.json"
-PIN_FILES = ("deps.json", "requirements-lock.txt", "native-libraries.json")
+PIN_FILES = ("deps.json", "requirements-lock.txt", "native-libraries.json", "rust-crates.json")
 #: The manifest carries the list's SHA-256, so it cannot be in the list; the record holds its own SHA-256.
 MANIFEST_NAME = "RUNTIME-MANIFEST.json"
 RECORD_VERSION = "1.0.0"
@@ -333,6 +334,9 @@ def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, 
     unscanned = unscanned_native(inventory, runtime)
     sources = crate_sources(runtime, rust_crates)
     given = manual_checks(list(checks), {item["version"] for item in unscanned if item["name"] == "rust-std"})
+    licences_index = runtime / "licenses" / "index.json"
+    if not licences_index.is_file():
+        raise SystemExit("the runtime has no licenses/index.json (the licence folder of the image); no record")
     record = {
         "schema_version": RECORD_VERSION,
         "commit": source["commit"],
@@ -346,6 +350,7 @@ def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, 
         "engine_check": {k: engine[k] for k in ("ran", "ok", "started", "switches", "probes", "log_limits_line")},
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
         "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
+        "licences_index_sha256": sha256_file(licences_index),
         "unscanned_native": unscanned,
         "crate_sources": sources,
         "inventory_scope": inventory_scope(),

@@ -43,6 +43,7 @@
 # Layout of the image layer (what the agent extracts):
 #   runtime/python/            sha256-pinned CPython 3.12.16 (python-build-standalone)
 #   runtime/venv/              relocatable venv, installed from requirements-lock.txt
+#   runtime/licenses/          the licence texts that no dist-info carries (third-party/, index.json)
 #   runtime/RUNTIME-MANIFEST.json
 set -euo pipefail
 
@@ -153,6 +154,15 @@ echo "== remove vllm-rs, torchcodec, orjson and the Pillow JPEG 2000 plugin"
 
 echo "== Mach-O dependencies"
 "$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"
+
+echo "== licence texts (licenses/: the texts that no dist-info carries, byte for byte, every hash checked)"
+# third-party/ is made once, with network, by third_party.py collect, and committed. Any failure stops the build:
+# a file that differs from the index or is not in it, a crate of this tree or a swap without a text, a missing GPL
+# text, or a libjpeg-turbo copy of native_swaps.py that is not the file of licenses/.
+cp -R "$HERE/third-party" "$RT/licenses"
+"$PY" -I -B "$HERE/third_party.py" check "$RT/licenses"
+"$PY" -I -B "$HERE/third_party.py" cover --runtime "$RT" "$RT/licenses"
+"$PY" -I -B "$HERE/third_party.py" copies "$RT/licenses" "$OUT/licences"
 
 echo "== patch mlx_lm (raise-only RLIMIT_NOFILE)"
 "$RT/venv/bin/python" -I "$HERE/patch_mlx_lm_rlimit.py" "$SITE"

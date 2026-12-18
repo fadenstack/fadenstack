@@ -86,6 +86,7 @@ def checkout(tmp_path) -> dict:
     (mac / "deps.json").write_text('{"pins": 1}\n')
     (mac / "requirements-lock.txt").write_text("a==1 --hash=sha256:00\n")
     (mac / "native-libraries.json").write_text('{"libraries": []}\n')
+    (mac / "rust-crates.json").write_text("[]\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "fixture")
     commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -147,6 +148,7 @@ def test_preflight_on_a_clean_checkout_records_the_commit_the_script_and_the_pin
             "deps.json": hashlib.sha256(b'{"pins": 1}\n').hexdigest(),
             "requirements-lock.txt": hashlib.sha256(b"a==1 --hash=sha256:00\n").hexdigest(),
             "native-libraries.json": hashlib.sha256(b'{"libraries": []}\n').hexdigest(),
+            "rust-crates.json": hashlib.sha256(b"[]\n").hexdigest(),
         },
     }
     assert json.loads((checkout["out"] / "build-host.json").read_text()) == HOST
@@ -201,6 +203,9 @@ def test_the_preflight_command_ends_with_exit_2_and_one_line(checkout, capsys) -
 SHA_ABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 SHA_EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 LIST_TEXT = f"{SHA_ABC}  a.txt\n{SHA_EMPTY}  b/c.txt\nlink  l -> a.txt\n"
+
+
+LICENCES_INDEX = '[{"path": "texts/GPL-2.0"}]\n'
 
 
 def _runtime(root: Path) -> Path:
@@ -287,6 +292,8 @@ def built(tmp_path) -> dict:
     (out / "build-host.json").write_text(json.dumps(HOST))
     (out / "engine-check.json").write_text(json.dumps(ENGINE_CHECK))
     (out / "native-swaps.json").write_text(SWAPS)
+    (runtime / "licenses").mkdir()
+    (runtime / "licenses" / "index.json").write_text(LICENCES_INDEX)
     assert records.main(["record", str(out), "--runtime", str(out / "stage" / "runtime")]) == 0
     return {
         "out": out, "tar": out / "mac-runtime.oci.tar", "digests": digests,
@@ -299,7 +306,7 @@ def test_the_release_record_holds_every_field_from_the_builds_own_output(built) 
     record = built["record"]
     assert sorted(record) == [
         "build_host", "build_script_sha256", "clean", "commit", "crate_sources", "digests", "engine_check", "file_list_sha256",
-        "inventory_scope", "native_swaps_sha256", "pin_files", "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
+        "inventory_scope", "licences_index_sha256", "native_swaps_sha256", "pin_files", "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
     ]
     assert record["commit"] == COMMIT and record["clean"] is True
     assert record["build_script_sha256"] == "1" * 64
@@ -311,6 +318,7 @@ def test_the_release_record_holds_every_field_from_the_builds_own_output(built) 
     assert record["runtime_manifest_sha256"] == hashlib.sha256((built["out"] / "RUNTIME-MANIFEST.json").read_bytes()).hexdigest()
     assert record["reproduced"] == "not done"
     assert record["native_swaps_sha256"] == hashlib.sha256(SWAPS.encode()).hexdigest()
+    assert record["licences_index_sha256"] == hashlib.sha256(LICENCES_INDEX.encode()).hexdigest()
     assert record["engine_check"] == {k: v for k, v in ENGINE_CHECK.items() if k != "problems"}
 
 
@@ -1069,6 +1077,9 @@ def _record_with(built, tmp_path: Path, inventory: dict, *, files: dict[str, byt
     _pin_inventory(built, path)
     (built["out"] / "release-record.json").unlink(missing_ok=True)
     runtime = runtime or _std_tree(tmp_path, ONE_TOOLCHAIN_EACH if files is None else files)
+    if runtime.is_dir() and not (runtime / "licenses" / "index.json").exists():   # the licence folder of the image
+        (runtime / "licenses").mkdir(exist_ok=True)
+        (runtime / "licenses" / "index.json").write_text(LICENCES_INDEX)
     options = []
     for number, check in enumerate(checks):
         file = tmp_path / f"check{number}.json"
@@ -1545,3 +1556,35 @@ def test_the_record_fails_for_an_entry_whose_version_is_not_the_installed_one(bu
     assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 1
 
     assert "2.1" in capsys.readouterr().err
+
+
+def test_a_changed_licence_index_changes_the_record_and_a_missing_one_stops_it(built, capsys) -> None:
+    out = built["out"]
+    runtime = out / "stage" / "runtime"
+    first = built["record"]["licences_index_sha256"]
+    (runtime / "licenses" / "index.json").write_text(LICENCES_INDEX + " ")
+    assert records.main(["record", str(out), "--runtime", str(runtime)]) == 0
+    assert json.loads((out / "release-record.json").read_text())["licences_index_sha256"] != first
+    (runtime / "licenses" / "index.json").unlink()
+    (out / "release-record.json").unlink()
+    assert records.main(["record", str(out), "--runtime", str(runtime)]) == 1
+    assert "licenses/index.json" in capsys.readouterr().err
+    assert not (out / "release-record.json").exists()
+
+
+def test_a_changed_rust_crates_json_changes_the_source_record(tmp_path) -> None:
+    mac = tmp_path / "mac"
+    mac.mkdir()
+    for name in records.PIN_FILES:
+        (mac / name).write_text(name)
+    (mac / "build.sh").write_text("script")
+
+    def run(argv):
+        return (0, "") if "status" in argv else (0, "a" * 40 if "HEAD" in argv else str(tmp_path))
+
+    before = records.source_record(tmp_path, mac / "build.sh", mac, run)
+    assert "rust-crates.json" in before["pin_files"]
+    (mac / "rust-crates.json").write_text("another crate list")
+    after = records.source_record(tmp_path, mac / "build.sh", mac, run)
+    assert after["pin_files"]["rust-crates.json"] != before["pin_files"]["rust-crates.json"]
+    assert after != before
