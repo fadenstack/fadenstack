@@ -756,6 +756,9 @@ def _without(entry: dict, key: str) -> dict:
         ({**KNOWN, "fixed_checked": {"date": "", "source": "page"}}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
         ({**KNOWN, "fixed_checked": {"date": "17 Dec 2026", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
         ({**KNOWN, "fixed_checked": {"date": "2026-13-40", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
+        ({**KNOWN, "fixed_checked": {"date": "2026-2-3", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
+        ({**KNOWN, "fixed_checked": {"date": "2026-02-3", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
+        ({**KNOWN, "fixed_checked": {"date": "20261217", "source": "page"}}, "needs fixed_checked.date as YYYY-MM-DD"),
         ({**KNOWN, "fixed_checked": "2026-12-17"}, "entry CVE-2026-2000 has fixed null and needs fixed_checked"),
     ],
 )
@@ -1949,3 +1952,125 @@ def test_sbom_native_fails_when_the_runtime_folder_does_not_exist(tmp_path: Path
 
     assert result.returncode == 1
     assert "missing" in result.stderr
+
+
+# -- the commit phrase in every form (vex-stamp) ---------------------------------------------------
+
+@pytest.mark.parametrize("phrase", [
+    "source commit {}", "source  commit  {}", "source\ncommit\n{}", "source commit\n{}", "source\tcommit\t{}",
+    "Source commit {}", "SOURCE COMMIT {}", "source-commit {}", "source-commit: {}", "source commit: {}",
+    "source commit:{}", "source commit:\n  {}", "source commit {}.", "(source commit {})", "source commit {},",
+])
+def test_vex_stamp_passes_the_builds_commit_in_every_form_of_the_phrase(tmp_path: Path, phrase: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), impact_statement=phrase.format(COMMIT))
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("phrase", [
+    "source  commit  {}", "source\ncommit\n{}", "source\tcommit\t{}", "Source commit {}", "SOURCE-COMMIT: {}",
+    "source-commit: {}", "source commit:\n{}", "Checked in\nsource commit\n{}.",
+])
+@pytest.mark.parametrize("other", [OTHER_COMMIT, COMMIT[:7] + "0" * 33])
+def test_vex_stamp_refuses_another_commit_in_every_form_of_the_phrase_and_names_the_statement_and_token(
+    tmp_path: Path, phrase: str, other: str,
+) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), status_notes=phrase.format(other))
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [f"CVE-2026-3000: the text names source commit {other}, this build is {COMMIT}"]
+    assert not (tmp_path / "stamped.json").exists()
+
+
+@pytest.mark.parametrize("token", [COMMIT + "a", COMMIT[:39], COMMIT[:12], COMMIT[:7], COMMIT + "0123456789abcdef", COMMIT.upper()])
+@pytest.mark.parametrize("phrase", ["source commit {}", "source  commit:  {}", "Source-Commit\n{}"])
+def test_vex_stamp_refuses_a_token_that_is_not_exactly_the_builds_commit(tmp_path: Path, token: str, phrase: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), action_statement=phrase.format(token) + ".")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [f"CVE-2026-3000: the text names source commit {token}, this build is {COMMIT}"]
+
+
+def test_vex_stamp_does_not_read_a_word_that_ends_in_source_as_the_phrase(tmp_path: Path) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), impact_statement=f"open resource commit {OTHER_COMMIT}; source commit {COMMIT}")
+
+    assert _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement).returncode == 0
+
+
+# -- the fix lookup reads every report; a malformed affected entry is a readable error --------------
+
+FIX_AFFECTED = [{"ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.3"}]}]}]
+OTHER_PURL = "pkg:pypi/other@2.0"
+
+
+def _gate_reports(tmp_path: Path, *reports: dict, statements: list[dict] | None = None) -> subprocess.CompletedProcess:
+    vex = _write_json(tmp_path / "openvex.json", {"statements": statements or []})
+    files = [_write_json(tmp_path / f"report{number}.json", report) for number, report in enumerate(reports)]
+    return _run("gate", *files, "--vex", vex, "--digests", _digests(tmp_path))
+
+
+def _covered_by_vex(vuln: str, purl: str) -> dict:
+    return {"vulnerability": {"name": vuln}, "products": [{"@id": PRODUCT, "subcomponents": [{"@id": purl}]}], "status": "not_affected"}
+
+
+def test_gate_blocks_a_finding_of_one_report_whose_fixed_record_is_only_in_another_report(tmp_path: Path) -> None:
+    first = {"results": [{"packages": [_finding("Low")]}]}
+    second_package = {
+        "package": {"name": "other", "version": "2.0", "purl": OTHER_PURL},
+        "vulnerabilities": [{"id": "GHSA-xxxx-xxxx-xxxx", "database_specific": {"severity": "Low"}, "affected": FIX_AFFECTED}],
+        "groups": [{"ids": ["GHSA-xxxx-xxxx-xxxx"]}],
+    }
+    second = {"results": [{"packages": [second_package]}]}
+    statements = [_covered_by_vex("GHSA-xxxx-xxxx-xxxx", OTHER_PURL)]
+
+    result = _gate_reports(tmp_path, first, second, statements=statements)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        "GHSA-xxxx-xxxx-xxxx Low example 1.2 not covered, fix known (osv-scanner)",
+        "GHSA-xxxx-xxxx-xxxx Low other 2.0 covered (osv-scanner)",
+    ]
+    # the same finding alone has no fix known, so a Low finding does not block
+    assert _gate_reports(tmp_path, first).returncode == 0
+
+
+@pytest.mark.parametrize("affected", [
+    [None], ["text"], "text", {"ranges": []},
+    [{"ranges": "text"}], [{"ranges": [None]}], [{"ranges": {"events": []}}],
+    [{"ranges": [{"events": "text"}]}], [{"ranges": [{"events": [None]}]}], [{"ranges": [{"events": ["fixed"]}]}],
+])
+def test_gate_refuses_a_malformed_affected_entry_with_the_report_and_the_record_id(tmp_path: Path, affected: object) -> None:
+    finding = _finding("Low")
+    finding["vulnerabilities"][0]["affected"] = affected
+
+    result = _gate_reports(tmp_path, {"results": [{"packages": [finding]}]})
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("report0.json: record GHSA-xxxx-xxxx-xxxx: ")
+    assert "Traceback" not in result.stderr and result.stdout == ""
+
+
+def test_gate_names_the_report_that_holds_the_malformed_record(tmp_path: Path) -> None:
+    good = {"results": [{"packages": [_finding("Low")]}]}
+    bad = _finding("Low")
+    bad["vulnerabilities"][0] = {**bad["vulnerabilities"][0], "id": "OSV-BAD-1", "affected": [None]}
+    bad["groups"] = [{"ids": ["OSV-BAD-1"]}]
+
+    result = _gate_reports(tmp_path, good, {"results": [{"packages": [bad]}]})
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("report1.json: record OSV-BAD-1: ")
+
+
+def test_gate_accepts_a_record_without_affected_ranges_or_events(tmp_path: Path) -> None:
+    finding = _finding("Low")
+    finding["vulnerabilities"][0]["affected"] = [{"package": {"name": "example"}}, {"ranges": [{"type": "GIT"}]}]
+
+    assert _gate_reports(tmp_path, {"results": [{"packages": [finding]}]}).returncode == 0
+

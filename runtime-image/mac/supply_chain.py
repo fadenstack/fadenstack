@@ -136,28 +136,49 @@ def _known_findings(known: Path) -> list[dict]:
     ]
 
 
-def _has_fix(record: dict) -> bool:
+def _has_fix(record: dict, report: str) -> bool:
     """A ``fixed`` event in any range of any affected entry: a version or a commit, any range type.
-    ``last_affected`` and ``limit`` are not a fix."""
-    return any(
-        isinstance(event, dict) and "fixed" in event
-        for affected in record.get("affected") or []
-        for range_ in affected.get("ranges") or []
-        for event in range_.get("events") or []
-    )
+    ``last_affected`` and ``limit`` are not a fix. A malformed affected entry, range or event is refused with the
+    report's name and the record's id."""
+    def malformed(what: str) -> ValueError:
+        return ValueError(f"{report}: record {record.get('id')}: {what}")
+
+    affected_list = record.get("affected")
+    if affected_list is not None and not isinstance(affected_list, list):
+        raise malformed("affected must be a list")
+    found = False
+    for affected in affected_list or []:
+        if not isinstance(affected, dict):
+            raise malformed("every affected entry must be an object")
+        ranges = affected.get("ranges")
+        if ranges is not None and not isinstance(ranges, list):
+            raise malformed("ranges must be a list")
+        for range_ in ranges or []:
+            if not isinstance(range_, dict):
+                raise malformed("every range must be an object")
+            events = range_.get("events")
+            if events is not None and not isinstance(events, list):
+                raise malformed("events must be a list")
+            for event in events or []:
+                if not isinstance(event, dict):
+                    raise malformed("every event must be an object")
+                found = found or "fixed" in event
+    return found
 
 
 def _scan_findings(reports: list[Path]) -> list[dict]:
     findings = []
-    for report in reports:
-        document = _read_json(report)
-        fixed_ids = {
-            record["id"]
-            for result in document["results"]
-            for entry in result["packages"]
-            for record in entry.get("vulnerabilities") or []
-            if _has_fix(record)
-        }
+    documents = [(report, _read_json(report)) for report in reports]
+    # A fix named in any report counts for the same finding in every report the gate is given.
+    fixed_ids = {
+        record["id"]
+        for report, document in documents
+        for result in document["results"]
+        for entry in result["packages"]
+        for record in entry.get("vulnerabilities") or []
+        if _has_fix(record, report.name)
+    }
+    for report, document in documents:
         for result in document["results"]:
             source = "native-scan" if (result.get("source") or {}).get("type") == "native" else "osv-scanner"
             for entry in result["packages"]:
@@ -351,7 +372,12 @@ def _has_file_name(purl: str) -> bool:
 
 
 COMMIT_FORM = re.compile(r"[0-9a-f]{40}")
-SOURCE_COMMIT = re.compile(r"source commit ([0-9A-Fa-f]{40})(?![0-9A-Za-z])")
+# "source commit <hex>" in any form: any case, any whitespace or one hyphen between the words, an optional colon, any
+# whitespace (newlines too) before the token. The token is every hexadecimal run of 7 or more characters that ends at a
+# character that is not a letter or a digit, so a shortened or a lengthened commit is found and refused.
+SOURCE_COMMIT = re.compile(
+    r"(?<![0-9A-Za-z])source(?:\s+|-)commit(?::\s*|\s+)([0-9a-f]{7,})(?![0-9A-Za-z])", re.IGNORECASE
+)
 STATEMENT_TEXTS = ("impact_statement", "status_notes", "action_statement")
 
 
@@ -362,7 +388,7 @@ def _commit_argument(value: str) -> str:
 
 
 def _wrong_commits(statement: dict, commit: str) -> list[str]:
-    """The ``source commit <40 hex>`` in the statement's texts that is not the build's commit."""
+    """The hexadecimal token after ``source commit`` in the statement's texts that is not exactly the build's commit."""
     found = (
         match.group(1)
         for key in STATEMENT_TEXTS
