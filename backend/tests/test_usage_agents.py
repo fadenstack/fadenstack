@@ -1,6 +1,7 @@
-"""An agent's usage and activity name nobody, and show figures only about at least k people (M04, M05).
+"""An agent's usage and activity name nobody else.
 
-An agent only the caller used is theirs: they see their own figures.
+Its figures show for any number of people: whoever sees them sees the agent's events too. The minimum
+group size guards the Usage page (``test_usage_admin.py``).
 """
 
 from __future__ import annotations
@@ -56,15 +57,16 @@ async def _use(db: AsyncSession, agent: Agent, users: list[str], *, days_ago: in
         await request_log(db, user, at, agent_id=str(agent.id), total_tokens=10, conversation_id=f"c-{user}")
 
 
-async def test_an_agent_of_fewer_than_k_people_shows_no_figures(
+async def test_an_agent_of_fewer_than_five_people_shows_its_figures(
     client: AsyncClient, gateway: AsyncSession, setup: dict[str, Any],
 ) -> None:
     await _use(gateway, setup["agent"], ["p1", "p2", "p3"])
     response = await client.get(f"/api/agents/{setup['agent'].slug}/usage")
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
-    assert body["suppressed"] is True and body["min_group_size"] == 5
-    assert body["requests"] is None and body["users"] is None and body["by_day"] == []
+    assert body["suppressed"] is False and body["requests"] == 3 and body["users"] == 3
+    assert [(d["suppressed"], d["requests"]) for d in body["by_day"]] == [(False, 3)]
+    assert "p1" not in response.text
 
 
 async def test_the_callers_own_agent_shows_them_their_figures(
@@ -78,7 +80,7 @@ async def test_the_callers_own_agent_shows_them_their_figures(
     assert [day["suppressed"] for day in body["by_day"]] == [False, False]
 
 
-async def test_a_day_of_fewer_than_k_people_is_hidden_with_its_complement(
+async def test_every_day_shows_however_few_people_used_it(
     client: AsyncClient, gateway: AsyncSession, setup: dict[str, Any],
 ) -> None:
     agent = setup["agent"]
@@ -90,7 +92,7 @@ async def test_a_day_of_fewer_than_k_people_is_hidden_with_its_complement(
 
     assert body["suppressed"] is False and body["requests"] == 16 and body["users"] == 16
     days = body["by_day"]
-    assert [(d["suppressed"], d["requests"]) for d in days] == [(False, 8), (True, None), (True, None)]
+    assert [(d["suppressed"], d["requests"]) for d in days] == [(False, 8), (False, 6), (False, 2)]
 
 
 async def test_events_and_apps_name_only_the_caller(

@@ -234,12 +234,12 @@ class AccessDTO(BaseModel):
 class UsageDTO(BaseModel):
     """Usage of one agent from the gateway's request log, without content and without names.
 
-    ``suppressed``: fewer than ``min_group_size`` people used it in the range (and not only the caller), so
-    no figure is shown. A day of ``by_day`` about fewer people is ``suppressed`` too, its figures ``None``.
+    ``suppressed`` and ``min_group_size`` stay for consoles of 0.7.3 and older: the figures are now shown
+    for any number of people, so ``suppressed`` is false and ``min_group_size`` is not sent.
     """
 
     suppressed: bool = False
-    min_group_size: int
+    min_group_size: int | None = None
     requests: int | None = None
     errors: int | None = None
     prompt_tokens: int | None = None

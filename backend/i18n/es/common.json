@@ -3241,7 +3241,7 @@
     "title_label": "Título del chat",
     "writing": "Se está escribiendo una respuesta",
     "ai_notice": "Las respuestas las genera una IA y pueden contener errores. Compruebe lo importante.",
-    "unmarked_notice": "Esta respuesta no lleva ninguna marca que la identifique como generada por IA: un administrador permitió este modelo sin ella.",
+    "unmarked_notice": "Esta respuesta no lleva ninguna marca que la identifique como generada por IA: un administrador permitió este modelo sin ella.",
     "project_files": "Archivos",
     "project_files_hint": "Los archivos de aquí acompañan a todos los chats de este proyecto. El modelo lee su texto como contexto.",
     "project_files_add": "Añadir archivo",
@@ -4856,8 +4856,6 @@
       "sign_out": "Cerrar sesión",
       "sign_out_title": "¿Cerrar la sesión de este dispositivo?",
       "sign_out_confirm": "{{device}} ({{user}}) tendrá que volver a iniciar sesión para usar el agente.",
-      "suppressed": "Menos de {{k}} personas usaron este agente en este periodo, así que sus cifras no se muestran: señalarían a personas concretas.",
-      "day_suppressed": "Se omiten los días con menos de {{k}} personas.",
       "user_hidden": "No se muestra",
       "report_show": "Mostrar informe del dispositivo",
       "report_hide": "Ocultar informe del dispositivo",

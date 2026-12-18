@@ -40,8 +40,6 @@ function show() {
 
 function usage(overrides: Partial<AgentUsage> = {}): AgentUsage {
   return {
-    suppressed: false,
-    min_group_size: 5,
     requests: 40,
     errors: 1,
     prompt_tokens: 1000,
@@ -77,34 +75,21 @@ beforeEach(() => {
 });
 
 describe("an agent's activity", () => {
-  it("hides the figures when fewer than k people used the agent", async () => {
-    api.usage.mockResolvedValue(
-      usage({ suppressed: true, requests: null, errors: null, prompt_tokens: null, completion_tokens: null, total_tokens: null, users: null, conversations: null }),
-    );
-    const { container } = show();
-
-    await waitFor(() => expect(container.querySelector("[data-agent-usage-suppressed]")).not.toBeNull());
-    expect(container.querySelector("[data-agent-usage-suppressed]")!.textContent).toMatch(
-      /Fewer than 5 people used this agent in this period/,
-    );
-    expect(screen.queryByText("Users")).toBeNull();
-    expect(screen.queryByRole("img")).toBeNull();
-  });
-
-  it("leaves a day about fewer than k people out of the chart, as a gap", async () => {
+  it("shows the figures and every day in the chart, however few people used the agent", async () => {
     api.usage.mockResolvedValue(
       usage({
+        users: 2,
         by_day: [
-          { day: "2026-10-27", requests: 30, total_tokens: 900, suppressed: false },
-          { day: "2026-10-28", requests: null, total_tokens: null, suppressed: true },
+          { day: "2026-10-27", requests: 30, total_tokens: 900 },
+          { day: "2026-10-28", requests: 4, total_tokens: 120 },
         ],
       }),
     );
     show();
 
     const chart = await screen.findByRole("img");
-    expect(JSON.parse(chart.getAttribute("data-series")!)).toEqual([[30, null]]);
-    expect(screen.getByText("Days with fewer than 5 people are left out.")).toBeInTheDocument();
+    expect(JSON.parse(chart.getAttribute("data-series")!)).toEqual([[30, 4]]);
+    expect(screen.getByText("Users")).toBeInTheDocument();
   });
 
   it("shows the SHA-256 of a call's arguments, shortened, with the whole value in its label", async () => {

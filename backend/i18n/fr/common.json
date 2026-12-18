@@ -2915,7 +2915,7 @@
     "title_label": "Titre du chat",
     "writing": "Une réponse est en cours de rédaction",
     "ai_notice": "Les réponses sont générées par une IA et peuvent être erronées. Vérifiez l'essentiel.",
-    "unmarked_notice": "Cette réponse ne porte aucune marque la signalant comme générée par l'IA : un administrateur a autorisé ce modèle sans marquage.",
+    "unmarked_notice": "Cette réponse ne porte aucune marque la signalant comme générée par l'IA : un administrateur a autorisé ce modèle sans marquage.",
     "project_files": "Fichiers",
     "project_files_hint": "Les fichiers d’ici accompagnent chaque conversation de ce projet. Le modèle lit leur texte comme contexte.",
     "project_files_add": "Ajouter un fichier",
@@ -4856,8 +4856,6 @@
       "sign_out": "Déconnecter",
       "sign_out_title": "Déconnecter cet appareil ?",
       "sign_out_confirm": "{{device}} ({{user}}) devra se reconnecter pour utiliser l'agent.",
-      "suppressed": "Moins de {{k}} personnes ont utilisé cet agent sur cette période : ses chiffres ne sont donc pas affichés, ils désigneraient des personnes précises.",
-      "day_suppressed": "Les jours avec moins de {{k}} personnes sont omis.",
       "user_hidden": "Non affiché",
       "report_show": "Afficher le rapport de l’appareil",
       "report_hide": "Masquer le rapport de l’appareil",

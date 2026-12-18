@@ -135,14 +135,8 @@ export interface AccessExplanation {
   detail: string;
 }
 
-/**
- * An agent's usage, without names. `suppressed`: fewer than `min_group_size` (k) people used it in the
- * range (and not only the caller), so no figure is given; a day about fewer people is `suppressed` too,
- * its figures null (M04).
- */
+/** An agent's usage per day, without names; shown however few people used the agent. */
 export interface AgentUsage {
-  suppressed?: boolean;
-  min_group_size?: number;
   requests: number | null;
   errors: number | null;
   prompt_tokens: number | null;
@@ -150,7 +144,7 @@ export interface AgentUsage {
   total_tokens: number | null;
   users: number | null;
   conversations: number | null;
-  by_day: { day: string; requests: number | null; total_tokens: number | null; suppressed?: boolean }[];
+  by_day: { day: string; requests: number | null; total_tokens: number | null }[];
 }
 
 /** What the SDKs reported -- names, counts, durations, never content. */

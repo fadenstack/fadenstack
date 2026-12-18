@@ -1,8 +1,9 @@
 # Usage and privacy
 
 Usage figures say who used which model, how much and when. At work, that makes them data about employees. Out of
-the box, Fadenstack shows nobody's usage figures to anyone else: each person sees their own, and administrators
-see figures for groups of at least five people. This page says what is stored, who sees it, how long it is kept,
+the box, each person sees their own usage figures, and the **Usage** page shows administrators figures for
+groups of at least five people. An agent's **Activity** tab is the exception: it shows that agent's counts,
+without names, however few people used it. This page says what is stored, who sees it, how long it is kept,
 and what each setting changes, so that you can decide with your data protection officer (DPO) and, where there
 is one, your works council.
 
@@ -16,14 +17,15 @@ is one, your works council.
 
 As installed, and until you change a setting:
 
-- **Nobody sees another person's usage figures.** Person-level reporting is off. The **Usage** page shows teams,
+- **The Usage page names nobody.** Person-level reporting is off. The **Usage** page shows teams,
   agents, models and providers only where at least five people are behind a figure, and its totals only when at
   least five people used the instance (see [The minimum group size](usage.md#the-minimum-group-size)).
 - **No page lists requests by person.** **Cost Observability** and **LLM Calls** never show who sent a request,
   and do not find requests by person. **LLM Calls** shows no session, conversation, device or project of a
   request either, and finds none by them: each would lead to one person.
-- **An agent's figures need five people too.** Its **Activity** tab shows them only when at least five people
-  used the agent in the range, and names nobody; the owner of a personal agent sees their own (see
+- **An agent's figures show however few people used it.** Its **Activity** tab shows requests, errors, tokens,
+  users and conversations, by day, and names nobody. The minimum group size does not apply there: with one or two
+  users, the counts are about them. Only those who see the agent's other activity see them (see
   [Agents and add-ins](agents.md)).
 - **Everyone sees their own**, under **My usage**, and can download it.
 - **Nothing ranks or compares people**: no top users, no leaderboards, no scores.

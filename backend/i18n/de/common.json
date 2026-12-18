@@ -3241,7 +3241,7 @@
     "title_label": "Chat-Titel",
     "writing": "Eine Antwort wird geschrieben",
     "ai_notice": "Antworten werden von einer KI erzeugt und können falsch sein. Prüfen Sie Wichtiges.",
-    "unmarked_notice": "Diese Antwort trägt keine Kennzeichnung als KI-erzeugt: Ein Administrator hat dieses Modell ohne sie erlaubt.",
+    "unmarked_notice": "Diese Antwort trägt keine Kennzeichnung als KI-erzeugt: Ein Administrator hat dieses Modell ohne sie erlaubt.",
     "project_files": "Dateien",
     "project_files_hint": "Dateien hier gehören zu jedem Chat dieses Projekts. Das Modell liest ihren Text als Kontext.",
     "project_files_add": "Datei hinzufügen",
@@ -4856,8 +4856,6 @@
       "sign_out": "Abmelden",
       "sign_out_title": "Dieses Gerät abmelden?",
       "sign_out_confirm": "{{device}} ({{user}}) muss sich erneut anmelden, um den Agenten zu nutzen.",
-      "suppressed": "Weniger als {{k}} Personen haben diesen Agenten in diesem Zeitraum genutzt. Seine Zahlen werden deshalb nicht angezeigt: Sie würden auf einzelne Personen hinweisen.",
-      "day_suppressed": "Tage mit weniger als {{k}} Personen sind ausgelassen.",
       "user_hidden": "Nicht angezeigt",
       "report_show": "Gerätebericht anzeigen",
       "report_hide": "Gerätebericht ausblenden",

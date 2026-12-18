@@ -72,10 +72,7 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const u = usage.data;
-  const hidden = Boolean(u?.suppressed);
-  const k = u?.min_group_size ?? 5;
-  const days = hidden ? [] : (u?.by_day ?? []);
-  const someDayHidden = days.some((d) => d.suppressed);
+  const days = u?.by_day ?? [];
   const dayFormat = new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "short" });
   const value = (n: number | null | undefined, format = fmtInt) => (u ? format(n, i18n.language) : null);
 
@@ -93,11 +90,6 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
       }
       status={{ loading: usage.loading && !u, error: usage.error, hasData: Boolean(u), onRetry: () => void usage.refresh() }}
     >
-      {hidden ? (
-        <Typography variant="body2" color="text.secondary" data-agent-usage-suppressed>
-          {t("agents.activity.suppressed", { k })}
-        </Typography>
-      ) : (
       <Stack spacing={2}>
         <StatGrid>
           <StatTile label={t("agents.activity.requests")} value={value(u?.requests)} />
@@ -121,27 +113,19 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
           <StatTile label={t("agents.activity.conversations")} value={value(u?.conversations)} />
         </StatGrid>
         {days.length > 0 ? (
-          <>
-            <TimeSeriesChart
-              x={days.map((d) => d.day)}
-              xFormat={(label) => dayFormat.format(localDay(String(label)))}
-              series={[
-                {
-                  id: "requests",
-                  label: t("agents.activity.requests"),
-                  // A day about fewer than k people is a gap, never a zero.
-                  data: days.map((d) => (d.suppressed ? null : d.requests)),
-                  color: theme.palette.primary.main,
-                },
-              ]}
-              ariaLabel={t("agents.activity.chart_aria", { days: range })}
-            />
-            {someDayHidden && (
-              <Typography variant="caption" color="text.secondary" data-agent-day-suppressed>
-                {t("agents.activity.day_suppressed", { k })}
-              </Typography>
-            )}
-          </>
+          <TimeSeriesChart
+            x={days.map((d) => d.day)}
+            xFormat={(label) => dayFormat.format(localDay(String(label)))}
+            series={[
+              {
+                id: "requests",
+                label: t("agents.activity.requests"),
+                data: days.map((d) => d.requests),
+                color: theme.palette.primary.main,
+              },
+            ]}
+            ariaLabel={t("agents.activity.chart_aria", { days: range })}
+          />
         ) : (
           u && (
             <Typography variant="body2" color="text.secondary">
@@ -150,7 +134,6 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
           )
         )}
       </Stack>
-      )}
     </WidgetCard>
   );
 }

@@ -3241,7 +3241,7 @@
     "title_label": "聊天标题",
     "writing": "正在编写回复",
     "ai_notice": "回答由人工智能生成，可能有误。请核实重要信息。",
-    "unmarked_notice": "此回答不带表明其为 AI 生成的标识：管理员允许该模型在没有标识的情况下回答。",
+    "unmarked_notice": "此回答不带表明其为 AI 生成的标识：管理员允许该模型在没有标识的情况下回答。",
     "project_files": "文件",
     "project_files_hint": "此处的文件会随本项目的每个聊天一起提供。模型会把其中的文字作为上下文来读取。",
     "project_files_add": "添加文件",
@@ -4856,8 +4856,6 @@
       "sign_out": "注销",
       "sign_out_title": "注销此设备？",
       "sign_out_confirm": "{{device}}（{{user}}）需要重新登录才能使用该智能体。",
-      "suppressed": "此期间使用该智能体的人数少于 {{k}}，因此不显示其数据：这些数据会指向具体的个人。",
-      "day_suppressed": "人数少于 {{k}} 的日期未显示。",
       "user_hidden": "不显示",
       "report_show": "显示设备报告",
       "report_hide": "隐藏设备报告",

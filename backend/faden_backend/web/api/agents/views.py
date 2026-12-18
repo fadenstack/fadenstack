@@ -48,9 +48,7 @@ from faden_backend.services.agents import access, app_review, app_templates, pai
 from faden_backend.services.extensions import registry
 from faden_backend.services.principals import PrincipalOption, find_principals
 from faden_backend.services.skills.client import forget_agent
-from faden_backend.services.usage import config as usage_config
 from faden_backend.services.usage.measures import Measures
-from faden_backend.services.usage.suppression import Cell, hide
 from faden_backend.settings import settings
 from faden_backend.web.api.agents.schema import (
     AcceptAppsRequest,
@@ -794,17 +792,15 @@ async def agent_usage(
     rbac: RbacDAO = Depends(),
     days: int = 30,
 ) -> UsageDTO:
-    """Requests, tokens, users and conversations of the agent -- no content, and nobody named.
+    """Requests, tokens, users and conversations of the agent per day -- no content, and nobody named.
 
-    The figures show only when at least k distinct people used the agent in the range, and each day only with
-    k people (with complementary suppression, ``services/usage/suppression.py``): an agent of three people
-    shows what each of them did (M04, M05). An agent only the caller used shows them their own figures.
+    Shown for any number of people: whoever sees this sees the agent's events too (``agent_client_events``).
+    The minimum group size still guards the Usage page, where teams and people are compared.
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
     factory = getattr(request.app.state, "llm_graph_trace_session_factory", None)
     if factory is None:
         raise HTTPException(status_code=503, detail="Gateway database not available")
-    k = (await usage_config.read(dao.session)).k
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
     params = {"agent": str(agent.id), "since": since}
     async with factory() as gw:
@@ -836,23 +832,11 @@ async def agent_usage(
                 params,
             )
         ).mappings().all()
-    people = {str(row["user_id"]) for row in day_rows}
-    own_only = people <= {str(user.id)}
-    if len(people) < k and not own_only:
-        return UsageDTO(suppressed=True, min_group_size=k, by_day=[])
-    per_day: dict[Any, tuple[Measures, set[str]]] = {}
+    per_day: dict[Any, Measures] = {}
     for row in day_rows:
-        measures, users = per_day.setdefault(row["day"].date(), (Measures(), set()))
-        measures.add({"requests": row["requests"], "input_tokens": row["total_tokens"]})
-        users.add(str(row["user_id"]))
-    hidden: set[Any] = set()
-    if not own_only:
-        cells = [Cell(key=day, measures=m, floor=len(users)) for day, (m, users) in per_day.items()]
-
-        async def together(group: list[Cell]) -> int:
-            return len(set().union(*(per_day[cell.key][1] for cell in group)))
-
-        hidden, _ = await hide(cells, k, together)
+        per_day.setdefault(row["day"].date(), Measures()).add(
+            {"requests": row["requests"], "input_tokens": row["total_tokens"]},
+        )
     counts = {name: int(value or 0) for name, value in totals.items()}
     return UsageDTO(
         requests=counts["requests"],
@@ -862,15 +846,12 @@ async def agent_usage(
         total_tokens=counts["total_tokens"],
         users=counts["users"],
         conversations=counts["conversations"],
-        min_group_size=k,
         by_day=[
-            {"day": day.isoformat(), "requests": None, "total_tokens": None, "suppressed": True}
-            if day in hidden
-            else {
+            {
                 "day": day.isoformat(), "requests": measures.requests,
                 "total_tokens": measures.counts["input_tokens"], "suppressed": False,
             }
-            for day, (measures, _) in sorted(per_day.items())
+            for day, measures in sorted(per_day.items())
         ],
     )
 
