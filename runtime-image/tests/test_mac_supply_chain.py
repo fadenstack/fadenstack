@@ -3439,3 +3439,25 @@ def test_gate_still_exempts_a_notice_with_no_fix_and_no_alias(tmp_path: Path) ->
     result = _unmaintained_gate(tmp_path, _notice(), _notice("RUSTSEC-2025-0001", "paste", "1.0.15"))
 
     assert result.returncode == 0 and result.stdout.count("RUSTSEC unmaintained notice") == 2
+
+
+def test_gate_blocks_a_notice_flagged_unmaintained_on_another_packages_entry_only_without_a_second_entry(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["affected"] = [
+        {"package": {"ecosystem": "crates.io", "name": "other"}, "database_specific": {"informational": "unmaintained"}},
+    ]
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"]
+
+
+def test_gate_blocks_a_group_whose_second_id_has_its_record_only_under_another_package(tmp_path: Path) -> None:
+    first = _notice(group={"ids": ["RUSTSEC-2024-0384", "RUSTSEC-2024-0385"]})
+    second = _notice("RUSTSEC-2024-0385", "paste", "1.0.15")
+
+    result = _unmaintained_gate(tmp_path, first, second)
+
+    assert result.returncode == 1 and "Traceback" not in result.stderr
+    assert result.stdout.splitlines()[0] == "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"
