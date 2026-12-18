@@ -1,0 +1,13 @@
+Where the texts in this folder come from
+
+Python's LICENSE.txt holds Python's own licence. The software compiled into Python (libmpdec,
+expat, SipHash and others) is listed, with its licences, in a section of Python's documentation.
+The notices of a binary add that section for the Python version it was built with; the build
+stops when the file for that version is missing.
+
+cpython-incorporated-3.12.txt  sha256:211744bdf24925184047bd1c05a9d2afb6ed659dc134a4d907a2b8d7f22e3d58
+  Section "Licenses and Acknowledgements for Incorporated Software" of CPython's
+  Doc/license.rst at tag v3.12.10 (https://github.com/python/cpython/blob/v3.12.10/Doc/license.rst),
+  as plain text. Taken from Doc/html/license.html of the Python 3.12.10 documentation
+  (sha256:4633449165a1a6f16f5e2497458ecbf94f1f9a20f08606553ee5d3d948c1a12a): markup removed, paragraphs
+  wrapped at 79 columns, the licence texts themselves unchanged.

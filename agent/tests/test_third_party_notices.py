@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import re
@@ -86,6 +87,29 @@ def test_common_licence_texts_hold_each_text_once(tmp_path: Path) -> None:
     assert text.count("GNU LGPL version 3") == 1
     assert "--- LGPL, LGPL-3 (/usr/share/common-licenses) ---" in text
     assert "--- GPL-2 (/usr/share/common-licenses) ---\n\nGNU GPL version 2\n" in text
+
+
+def test_the_build_python_has_its_list_of_incorporated_software() -> None:
+    # The binary is built in python:<version>-slim-bookworm (build-binary.sh).
+    script = (AGENT / "build-binary.sh").read_text(encoding="utf-8")
+    versions = set(re.findall(r"python:(\d+\.\d+)-slim", script))
+    assert versions, "build-binary.sh names no python image"
+    for version in versions:
+        text = notices.python_incorporated(version)
+        assert "Licenses and Acknowledgements for Incorporated Software" in text
+        assert "Copyright (c) 2008-2020 Stefan Krah" in text  # libmpdec, in _decimal
+
+
+def test_the_incorporated_software_text_is_kept_with_its_source() -> None:
+    sources = (notices.LICENSES / "SOURCES").read_text(encoding="utf-8").splitlines()
+    for path in notices.LICENSES.glob("cpython-incorporated-*.txt"):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert f"{path.name}  sha256:{digest}" in sources, path.name
+
+
+def test_a_python_without_its_list_stops_the_build(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="cpython-incorporated-3.99.txt"):
+        notices.python_incorporated("3.99", root=tmp_path)
 
 
 def test_a_text_the_machine_lacks_stops_the_build(tmp_path: Path) -> None:

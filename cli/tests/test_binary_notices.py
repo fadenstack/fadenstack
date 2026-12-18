@@ -202,6 +202,20 @@ def test_the_common_licence_texts_are_kept_unchanged_with_their_source() -> None
         assert line in sources.splitlines(), name
 
 
+def test_the_workflow_adds_pythons_list_of_incorporated_software() -> None:
+    workflow = (SCRIPT.parents[1] / ".github" / "workflows" / "cli-release.yml").read_text(encoding="utf-8")
+    assert 'Path("release/licenses/cpython") / f"incorporated-{version}.txt"' in workflow
+    folder = binary_notices.LICENSES / "cpython"
+    sources = (folder / "SOURCES").read_text(encoding="utf-8").splitlines()
+    # Every Python the release jobs set up has its text, kept with its SHA-256.
+    for version in set(re.findall(r'python-version: "(\d+\.\d+)"', workflow)):
+        path = folder / f"incorporated-{version}.txt"
+        text = path.read_text(encoding="utf-8")
+        assert "Copyright (c) 2008-2020 Stefan Krah" in text, version  # libmpdec, in _decimal
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert f"{path.name}  sha256:{digest}" in sources, version
+
+
 def test_the_section_holds_each_text_and_check_notices_one_that_is_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(binary_notices, "archive_names", lambda binary: [n for n in MACOS])
     notices = tmp_path / "THIRD-PARTY-NOTICES.txt"

@@ -84,6 +84,24 @@ contains the software below, each part under its own licence:
 """
 
 
+# Python's LICENSE.txt covers Python itself. The software built into it
+# (libmpdec in _decimal, expat, SipHash and others) has its licences in a
+# section of Python's documentation, kept per Python version in licenses/
+# (licenses/SOURCES says where each copy is from).
+LICENSES = Path(__file__).resolve().parent / "licenses"
+
+
+def python_incorporated(version: str, root: Path = LICENSES) -> str:
+    """The licences of the software that Python ``version`` (major.minor) incorporates."""
+    path = root / f"cpython-incorporated-{version}.txt"
+    if not path.is_file():
+        sys.exit(
+            f"No list of the software Python {version} incorporates: add licenses/{path.name}"
+            " (see licenses/SOURCES)"
+        )
+    return _read(path)
+
+
 def _heading(title: str) -> str:
     return f"\n\n{title}\n{'=' * len(title)}\n\n"
 
@@ -184,6 +202,7 @@ def write(requirements: Path, out: Path, pip_licenses: str) -> None:
     parts.append(_heading(f"2. Python {platform.python_version()}"))
     parts.append("The interpreter and its standard library.\n\n")
     parts.append(_read(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"))
+    parts.append("\n\n" + python_incorporated(f"{sys.version_info.major}.{sys.version_info.minor}"))
 
     parts.append(_heading("3. System libraries"))
     parts.append(

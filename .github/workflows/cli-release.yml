@@ -370,6 +370,14 @@ jobs:
           stdlib = Path(os.__file__).parent  # LICENSE.txt sits here, or one up on Windows
           licence = next(p for d in (stdlib, stdlib.parent) for p in (d / "LICENSE.txt", d / "LICENSE") if p.is_file())
           parts += [heading(f"2. Python {platform.python_version()}"), text(licence)]
+          # LICENSE covers Python itself. The software built into it (libmpdec,
+          # expat and others) has its licences in a section of Python's
+          # documentation, kept per version (release/licenses/cpython/SOURCES).
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          incorporated = Path("release/licenses/cpython") / f"incorporated-{version}.txt"
+          if not incorporated.is_file():
+              sys.exit(f"No list of the software Python {version} incorporates: add {incorporated.as_posix()}")
+          parts += ["\n\n", text(incorporated)]
 
           pyinstaller = metadata.distribution("pyinstaller")
           parts += [
