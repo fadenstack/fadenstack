@@ -1695,6 +1695,7 @@
     "container_image": "容器镜像",
     "image_auto": "自动检测（推荐）",
     "image_custom": "自定义镜像…",
+    "image_custom_admin_only": "只有管理员可以选择此列表以外的镜像。",
     "image_custom_placeholder": "如 nvcr.io/nvidia/vllm:latest",
     "advanced_options": "高级选项",
     "max_model_len": "最大模型长度",

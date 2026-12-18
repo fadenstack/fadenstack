@@ -1690,6 +1690,7 @@
     "container_image": "Container Image",
     "image_auto": "Auto-detect (recommended)",
     "image_custom": "Custom image…",
+    "image_custom_admin_only": "Only an administrator can choose an image outside this list.",
     "image_custom_placeholder": "e.g. nvcr.io/nvidia/vllm:latest",
     "advanced_options": "Advanced Options",
     "max_model_len": "Max Model Length",
