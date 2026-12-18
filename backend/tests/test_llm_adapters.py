@@ -184,6 +184,15 @@ def test_vllm_spec_nvidia_default_uses_legacy_image_and_flags(monkeypatch: pytes
     assert spec.ipc_mode == "host"
 
 
+def test_vllm_spec_publishes_its_port_on_loopback_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine asks no credential of a caller: only this machine reaches its port (ASVS 5.0 V13.2.1)."""
+    spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA, has_gpu=False), generic={"host_port": 18000})
+    assert spec.ports == {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18000"}]}
+    # Docker picks the port when none is set; the address stays the loopback one.
+    spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA, has_gpu=False))
+    assert spec.ports == {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "0"}]}
+
+
 def test_vllm_spec_vendor_override_to_amd_uses_rocm_image(monkeypatch: pytest.MonkeyPatch) -> None:
     # detection says NVIDIA, but provider_config forces AMD
     spec = _build(

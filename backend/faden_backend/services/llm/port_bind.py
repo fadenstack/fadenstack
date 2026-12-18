@@ -1,0 +1,63 @@
+"""Where a runtime on this server's Docker publishes its port: on this machine's loopback address only.
+
+The engines Fadenstack starts here (vLLM) ask no credential of a caller: vLLM's
+``--api-key`` guards the ``/v1`` paths alone, and its other routes answer
+anyone. A port published on every address served the model to the whole
+network. A runtime is now published on the loopback address
+(:data:`LOOPBACK_BIND`), which is the address its endpoint names already
+(``LLMService._extract_endpoint``). ASVS 5.0 V13.2.1.
+
+A container made before keeps the port it was made with until it is made
+again. Starting it as it is would open the network port again, so a start or a
+restart of such a container is refused (:class:`RuntimePortRefused`), and a save
+of the runtime makes it anew.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from faden_backend.services.llm.runtime_guard import RuntimeStartRefused
+
+#: The address a runtime on this server's Docker publishes its port on.
+LOOPBACK_BIND = "127.0.0.1"
+
+_LOOPBACK_NAMES = frozenset({"::1", "localhost"})
+
+
+def _loopback(address: str) -> bool:
+    return address.startswith("127.") or address in _LOOPBACK_NAMES
+
+
+def open_bindings(container: Mapping[str, Any] | None) -> list[str]:
+    """The ports a container publishes beyond this machine, as ``address:port`` (``*`` for every address).
+
+    Read from what the container was made with (``HostConfig.PortBindings``),
+    which a start applies, not from what it publishes now: a stopped container
+    publishes nothing.
+    """
+    host = (container or {}).get("HostConfig") or {}
+    found: list[str] = []
+    for port, entries in (host.get("PortBindings") or {}).items():
+        for entry in entries or []:
+            address = str((entry or {}).get("HostIp") or "")
+            if _loopback(address):
+                continue
+            host_port = str((entry or {}).get("HostPort") or "") or str(port).split("/", 1)[0]
+            shown = f"[{address}]" if ":" in address else address or "*"
+            found.append(f"{shown}:{host_port}")
+    return found
+
+
+class RuntimePortRefused(RuntimeStartRefused):
+    """A start would publish the engine's port on the network; the message says what to do."""
+
+    def __init__(self, ports: list[str]) -> None:
+        self.reasons = ports
+        Exception.__init__(
+            self,
+            "This runtime's container publishes the model's port on the network (" + ", ".join(ports)
+            + "), and the engine asks no credential there. Save the runtime once: that makes its container"
+            " again, on this machine's loopback address.",
+        )

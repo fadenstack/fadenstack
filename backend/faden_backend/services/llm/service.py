@@ -43,7 +43,7 @@ from faden_backend.services.llm.gateway_sync import GatewaySyncService, _normali
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
-from faden_backend.services.llm import runtime_guard
+from faden_backend.services.llm import port_bind, runtime_guard
 from faden_backend.services.llm.provider_keys import seal_provider_key
 from faden_backend.services.llm.scanner import scan_model_directory
 from faden_backend.services.nodes import NodeControlService
@@ -713,6 +713,17 @@ class LLMService:
         if runtime.execution_target == "node" or runtime.container_ref:
             runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
 
+    async def _check_local_bind(self, container_ref: str) -> None:
+        """Refuse to start a container made to publish the engine's port on the network (port_bind.py)."""
+        try:
+            info = await self.docker.inspect_container(container_ref)
+        except Exception:  # a container that is gone fails the start by itself
+            log.warning("Could not inspect container %s before its start", container_ref)
+            return
+        ports = port_bind.open_bindings(info)
+        if ports:
+            raise port_bind.RuntimePortRefused(ports)
+
     async def start_runtime(
         self,
         runtime_dao: RuntimeDAO,
@@ -745,6 +756,7 @@ class LLMService:
             await self._resume_remote_runtime(runtime_dao, runtime_id)
             return runtime
 
+        await self._check_local_bind(runtime.container_ref)
         await self.docker.start(runtime.container_ref)
         await runtime_dao.set_status(runtime_id, RuntimeStatus.STARTING)
         return runtime
@@ -893,6 +905,7 @@ class LLMService:
             await self._resume_remote_runtime(runtime_dao, runtime_id)
             return runtime
 
+        await self._check_local_bind(runtime.container_ref)
         await runtime_dao.session.commit()
         await self.docker.restart(runtime.container_ref)
         await runtime_dao.set_status(runtime_id, RuntimeStatus.STARTING)
