@@ -11,7 +11,8 @@ library. The licenses/ folder beside this file holds the texts for code that is
 compiled into or bundled with other components, and for the libraries we
 replaced. Its index, licenses/index.json, lists each text with its path and
 SHA-256.
-The patched vllm-metal files carry change notes.
+The files we changed in vllm-metal, vLLM, mlx-lm and transformers carry change
+notes.
 
 Parts under the GNU GPL, the GNU LGPL or the MPL
 

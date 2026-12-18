@@ -20,7 +20,11 @@ import sys
 from pathlib import Path
 
 ORIGINAL = "resource.setrlimit(resource.RLIMIT_NOFILE, (2048, 4096))\n"
-MARKER = "# fadenstack: raise-only RLIMIT_NOFILE (ml-explore/mlx-lm#1589)"
+#: The change note the rewritten line carries (MIT asks for none; every file we change says so).
+MARKER = (
+    "# Changed by Emagin8 UG (haftungsbeschränkt), 27 Nov 2026: the open-file limit is only raised, never lowered"
+    " (ml-explore/mlx-lm#1589)."
+)
 REPLACEMENT = (
     f"{MARKER}\n"
     "_fs_soft, _fs_hard = resource.getrlimit(resource.RLIMIT_NOFILE)\n"

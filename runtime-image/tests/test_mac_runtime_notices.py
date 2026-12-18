@@ -1,12 +1,15 @@
 """Verify the runtime build's notice inputs without running the build."""
 
+import json
 import re
 import shlex
+import sys
 from pathlib import Path
 
 import pytest
 
 MAC = Path(__file__).resolve().parents[1] / "mac"
+sys.path.insert(0, str(MAC))
 
 # Names in the table's Inside column that no line of requirements-lock.txt pins: Tcl is part of the Python runtime.
 NOT_IN_LOCK = {"tcl"}
@@ -84,3 +87,37 @@ def test_notice_names_the_package_versions_of_the_lock() -> None:
     assert not NOT_IN_LOCK & pins.keys()
     assert len(named) >= len(rows)
     assert {name: version for name, version in named if name not in NOT_IN_LOCK and pins.get(name) != version} == {}
+
+def _patched_files(patch: str) -> dict[str, list[str]]:
+    """The files a patch changes (not the ones it adds), each with the lines it adds."""
+    files: dict[str, list[str]] = {}
+    old = ""
+    added: list[str] = []
+    for line in patch.splitlines():
+        if line.startswith("--- "):
+            old = line[4:]
+        elif line.startswith("+++ "):
+            added = files.setdefault(line[6:], []) if old != "/dev/null" else []
+        elif line.startswith("+"):
+            added.append(line[1:])
+    return files
+
+
+def test_every_file_we_change_carries_a_change_note_and_the_notice_says_so() -> None:
+    import patch_mlx_lm_rlimit as rlimit
+
+    note = "# Changed by Emagin8 UG (haftungsbeschränkt), "
+    records = sorted((MAC / "patches").rglob("*.json"))
+    patches = {record: json.loads(record.read_text(encoding="utf-8")) for record in records}
+    notice = " ".join((MAC / "NOTICE").read_text(encoding="utf-8").split())
+    sentence = re.search(r"The files we changed in ([^.]+) carry change notes\.", notice)
+
+    assert len(patches) >= 4
+    for record, meta in patches.items():
+        changed = _patched_files((record.parent / meta["patch"]).read_text(encoding="utf-8"))
+        assert changed, record.name
+        assert [name for name, added in changed.items() if not any(line.startswith(note) for line in added)] == []
+    assert rlimit.MARKER.startswith(note)
+    assert sentence, "the NOTICE names the packages whose files we change"
+    named = {name.lower() for name in re.split(r", | and ", sentence.group(1))}
+    assert named == {meta["package"] for meta in patches.values()} | {"mlx-lm"}
