@@ -72,6 +72,22 @@ ALIASES: dict[str, str] = {
 #: The flag that makes vLLM read more flags from a file. Nobody may set it.
 CONFIG_FILE = "config"
 
+#: Settings of vLLM's API server (``entrypoints/launchers/cli_args.py`` in vLLM 0.31): a
+#: container runtime runs that server, a deployment does not. Superuser only, whatever the value.
+SERVER_SETTINGS: dict[str, str] = {
+    "middleware": "imports and runs named Python callables in the API server",
+    "tool_server": "connects the server to tool servers at the addresses it names",
+    "uds": "makes the server listen on a socket file instead of its port",
+    "trust_request_chat_template": "lets every request bring a chat template of its own",
+    "lora_modules": "loads adapter files from the paths it names",
+}
+
+#: What a word stands for that is no flag and no flag's value: vLLM reads it as the model to serve.
+POSITIONAL = "model_tag"
+
+#: Keys of a runtime's settings that are not one word of the command line each.
+_NOT_A_WORD = frozenset({"engine_args", "extra_args", "command"})
+
 #: Full flag names that are the start of a longer guarded one: they name
 #: themselves (``--quantization`` is not ``--quantization-config``).
 _OWN_NAMES = frozenset({"quantization", "reasoning_parser", "watermark"})
@@ -89,7 +105,7 @@ _GUARDED = (
     | frozenset(engine_guard.PATH_SETTINGS)
     | engine_guard._NESTED  # noqa: SLF001 -- the same rule as a deployment's, so the same list
 )
-_NAMED = _GUARDED | {CONFIG_FILE} | frozenset(engine_guard.REFUSED_VALUES)
+_NAMED = _GUARDED | {CONFIG_FILE} | frozenset(engine_guard.REFUSED_VALUES) | frozenset(SERVER_SETTINGS)
 _NUMBER = re.compile(r"^-\d+(\.\d+)?$")
 _SWITCH = "trust_remote_code"  # a switch: it takes no value, and off is fine
 
@@ -189,7 +205,8 @@ def read_arguments(argv: Iterable[Any]) -> list[tuple[str | None, Any, int, int]
     The setting is ``None`` for words vLLM would read as a flag that names no
     setting for certain: an unknown short option, a short form of several
     guarded flags, ``--`` (the end of the flags) or ``@file``. A word that is
-    neither a flag nor a flag's value is left out (vLLM refuses a stray one).
+    neither a flag nor a flag's value is :data:`POSITIONAL`: vLLM reads it as
+    the model, or as more of a flag that takes several values.
     """
     words = [str(item) for item in argv]
     found: list[tuple[str | None, Any, int, int]] = []
@@ -201,6 +218,7 @@ def read_arguments(argv: Iterable[Any]) -> list[tuple[str | None, Any, int, int]
             i += 1
             continue
         if not _is_flag(word):
+            found.append((POSITIONAL, word, i, 1))
             i += 1
             continue
         body, equals, raw = word.lstrip("-").partition("=")
@@ -235,7 +253,10 @@ def _engine_args(provider_config: Mapping[str, Any]) -> list[tuple[str, str | No
     if isinstance(raw, Mapping):
         for key, value in raw.items():
             setting, off = _setting(str(key))
-            out.append((str(key), setting, False if off else value))
+            given = value
+            if setting == _SWITCH and not off and not isinstance(value, bool):
+                given = True  # written as ``--trust-remote-code <value>``: on, whatever the value
+            out.append((str(key), setting, False if off else given))
     return out
 
 
@@ -263,13 +284,50 @@ def _nobody(setting: str | None, value: Any) -> str | None:
     return None
 
 
-def refused(provider_config: Mapping[str, Any] | None) -> list[str]:
-    """Why each setting nobody may choose is refused: ``--config``, and ``engine_guard.REFUSED_VALUES``."""
-    return [
+def _reads_as_flag(value: Any) -> bool:
+    """Whether vLLM would read *value*, written as a word of its own, as a flag or a file of flags."""
+    if isinstance(value, bool) or value is None:
+        return False
+    text = str(value).strip()
+    return text.startswith("@") or (text.startswith("-") and not _NUMBER.match(text))
+
+
+def _flag_values(
+    provider_config: Mapping[str, Any], generic_config: Mapping[str, Any],
+) -> list[tuple[str, str]]:
+    """Values written as one word each that vLLM would read as a flag: (where, key)."""
+    found = [
+        ("engine_args", key) for key, _setting_name, value in _engine_args(provider_config)
+        if _reads_as_flag(value)
+    ]
+    for where, source in (("provider_config", provider_config), ("generic_config", generic_config)):
+        for key, value in source.items():
+            if key in _NOT_A_WORD or key == APPROVAL:
+                continue
+            items = value if isinstance(value, list) else [value]
+            if any(not isinstance(item, Mapping | list) and _reads_as_flag(item) for item in items):
+                found.append((where, str(key)))
+    return found
+
+
+def refused(
+    provider_config: Mapping[str, Any] | None, generic_config: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Why each setting nobody may choose is refused.
+
+    ``--config``, ``engine_guard.REFUSED_VALUES``, and a value that the command
+    line would turn into a flag of its own (``-`` or ``@`` at its start).
+    """
+    out = [
         f"{where} {' '.join(words)}: {why}"
         for where, setting, value, words in _flags(provider_config or {})
         if (why := _nobody(setting, value))
     ]
+    out += [
+        f"{where} {key}: a value starting with - or @ would be read as a flag"
+        for where, key in _flag_values(provider_config or {}, generic_config or {})
+    ]
+    return out
 
 
 def for_machine(provider_config: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -280,7 +338,10 @@ def for_machine(provider_config: Mapping[str, Any] | None) -> dict[str, Any]:
     config = {key: value for key, value in (provider_config or {}).items() if key != APPROVAL}
     raw = config.get("engine_args")
     if isinstance(raw, Mapping):
-        kept = {key for key, setting, value in _engine_args(config) if not _nobody(setting, value)}
+        kept = {
+            key for key, setting, value in _engine_args(config)
+            if not _nobody(setting, value) and not _reads_as_flag(value)
+        }
         config["engine_args"] = {key: value for key, value in raw.items() if str(key) in kept}
     extra = config.get("extra_args")
     if isinstance(extra, list):
@@ -296,6 +357,19 @@ def for_machine(provider_config: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 # ── What only a superuser may set ─────────────────────────────────────
+
+
+def _why(setting: str | None, value: Any, words: list[str]) -> list[str]:
+    """Why a flag is for a superuser only; empty when it is not (or when nobody may set it)."""
+    if setting is None:
+        return [f"{' '.join(words)} may stand for a setting only a superuser may set"]
+    if setting == CONFIG_FILE:
+        return []  # refused for everyone (``refused``)
+    if setting == POSITIONAL:
+        return [f"{value!r} is no flag's value: vLLM reads it as the model, or as one more value of a flag"]
+    if setting in SERVER_SETTINGS:
+        return [f"{setting} {SERVER_SETTINGS[setting]}"] if value not in (False, None) else []
+    return engine_guard.problems(setting, value)
 
 
 def guarded(
@@ -320,16 +394,11 @@ def guarded(
     ]
     if models:
         part["model"] = models
-    found: list[dict[str, Any]] = []
-    for where, setting, value, words in _flags(config):
-        if setting is None:
-            why = [f"{' '.join(words)} may stand for a setting only a superuser may set"]
-        elif setting == CONFIG_FILE:
-            continue  # refused for everyone (``refused``)
-        else:
-            why = engine_guard.problems(setting, value)
-        if why:
-            found.append({"where": where, "words": words, "value": value, "why": why})
+    found = [
+        {"where": where, "words": words, "value": value, "why": why}
+        for where, setting, value, words in _flags(config)
+        if (why := _why(setting, value, words))
+    ]
     if found:
         part["settings"] = found
     return part
@@ -380,12 +449,12 @@ def approve(
     :class:`RuntimeStartRefused` when such a save changes none of it but no
     superuser approved what is there (the runtime could not start).
     """
-    if provider_config is None and not guarded(None, generic_config):
-        return None
     config = {key: value for key, value in (provider_config or {}).items() if key != APPROVAL}
-    nobody = refused(config)
+    nobody = refused(config, generic_config)
     if nobody:
         raise ValueError("Refused engine setting: " + "; ".join(nobody))
+    if provider_config is None and not guarded(None, generic_config):
+        return None
     part = guarded(config, generic_config)
     if not part:
         return config
@@ -416,7 +485,7 @@ def check_start(
     value saved before it was refused would run again: such a runtime is
     saved without it first, which builds a new container.
     """
-    nobody = refused(provider_config)
+    nobody = refused(provider_config, generic_config)
     if nobody:
         raise RuntimeStartRefused(nobody, nobody=True)
     part = guarded(provider_config, generic_config)

@@ -56,6 +56,13 @@ OTHER_IMAGE = "registry.example/vllm:custom"
         ["-x", "1"],  # an unknown short option
         ["--"],
         ["@/tmp/more-args"],
+        ["--middleware", "pkg.app"],  # the API server's own flags
+        ["--tool-ser", "demo"],
+        ["--uds", "/var/run/s.sock"],
+        ["--trust-request-chat-template"],
+        ["--lora-modules", "a=/etc/lora"],  # a path behind a name
+        ["--lora-modules", "a=org/x", "/etc/lora"],  # a second value
+        ["/etc"],  # a word that is no flag's value: read as the model
     ],
 )
 def test_a_flag_only_a_superuser_may_set_is_found_in_every_spelling(argv: list[str]) -> None:
@@ -66,10 +73,18 @@ def test_ordinary_flags_and_short_aliases_pass() -> None:
     argv = [
         "--max-model-len", "4096", "-tp", "2", "-O3", "--quantization", "awq", "-q", "fp8",
         "--reasoning-parser", "qwen3", "--no-trust-remote-code", "--download-dir", "/models/hub",
-        "--seed", "-1", "--enable-prefix-caching",
+        "--seed", "-1", "--enable-prefix-caching", "--no-trust-request-chat-template",
     ]
     assert guard.guarded({"extra_args": argv}) == {}
-    assert guard.guarded({"engine_args": {"max-model-len": 4096, "trust-remote-code": False}}) == {}
+    assert guard.guarded({"engine_args": {"max-model-len": 4096, "trust-remote-code": False, "seed": -1}}) == {}
+    assert guard.refused({"engine_args": {"seed": -1}}, {"swap_space": "-1"}) == []
+
+
+@pytest.mark.parametrize("value", ["false", "False", 0, None, "off"])
+def test_the_switch_is_on_for_any_value_but_false(value: Any) -> None:
+    # Written as ``--trust-remote-code <value>``: the flag is there, so it is on.
+    assert guard.guarded({"engine_args": {"trust-remote-code": value}})["settings"]
+    assert guard.guarded({"engine_args": {"no-trust-remote-code": True}}) == {}
 
 
 def test_engine_args_are_read_the_same_way() -> None:
@@ -98,10 +113,32 @@ def test_a_flags_file_and_a_weak_cache_hash_are_refused_for_everyone(config: dic
     assert not machine.get("extra_args") and not machine.get("engine_args")
 
 
+@pytest.mark.parametrize(
+    ("provider_config", "generic_config"),
+    [
+        ({"engine_args": {"enable-prefix-caching": "--trust-remote-code"}}, None),
+        ({"engine_args": {"served-model-name": "--config"}, "extra_args": ["/srv/flags.yaml"]}, None),
+        ({"engine_args": {"served-model-name": "@/srv/args"}}, None),
+        ({"tool_call_parser": "--config"}, None),
+        ({}, {"dtype": "--config"}),
+        ({}, {"model": " --trust-remote-code"}),
+        (None, {"swap_space": ["1", "--config"]}),
+    ],
+)
+def test_a_value_the_command_line_would_read_as_a_flag_is_refused_for_everyone(
+    provider_config: dict[str, Any] | None, generic_config: dict[str, Any] | None,
+) -> None:
+    assert guard.refused(provider_config, generic_config)
+    with pytest.raises(ValueError, match="would be read as a flag"):
+        guard.approve(provider_config, generic_config, previous=None, superuser=True, by="su")
+    with pytest.raises(guard.RuntimeStartRefused, match="nobody may use"):
+        guard.check_start(provider_config, generic_config)
+
+
 def test_the_machine_gets_neither_the_stamp_nor_what_nobody_may_set() -> None:
     config = {
         guard.APPROVAL: {"digest": "x", "by": "su", "at": "now"},
-        "engine_args": {"prefix-caching-hash-algo": "xxhash_cbor", "max-num-seqs": 8},
+        "engine_args": {"prefix-caching-hash-algo": "xxhash_cbor", "max-num-seqs": 8, "dtype": "--config"},
         "extra_args": ["--config", "/srv/f.yaml", "--seed", "1", "--prefix-caching-hash-algo=xxhash"],
     }
     assert guard.for_machine(config) == {"engine_args": {"max-num-seqs": 8}, "extra_args": ["--seed", "1"]}
@@ -214,7 +251,7 @@ class _FakeDocker:
 
 @pytest.fixture
 def docker(fastapi_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> _FakeDocker:
-    from faden_backend.services.llm.adapters import vllm as vllm_adapter  # noqa: PLC0415
+    from faden_backend.services.llm.adapters import vllm as vllm_adapter
 
     monkeypatch.setattr(vllm_adapter, "detect_gpus", lambda: SimpleNamespace(
         primary_vendor=vllm_adapter.GpuVendor.UNKNOWN, primary_compute_api=None, has_gpu=False,
@@ -275,6 +312,7 @@ async def _runtime(dbsession: AsyncSession, provider_config: dict[str, Any]) -> 
         {"extra_args": ["--trust-remote"]},
         {"engine_args": {"worker-cls": "pkg.Worker"}},
         {"extra_args": ["-x", "1"]},
+        {"extra_args": ["--middleware", "pkg.app"]},
     ],
 )
 async def test_the_admin_role_without_the_right_may_not_create_it(
@@ -302,6 +340,16 @@ async def test_nobody_may_save_a_flags_file(
     })
     assert response.status_code == 400, response.text
     assert "--config" in response.json()["detail"]
+    for body in (
+        {"provider_config": {"engine_args": {"served-model-name": "--config"}, "extra_args": ["/srv/f.yaml"]}},
+        {"generic_config": {"dtype": "--config"}},
+    ):
+        response = await client.post(f"{API}/", json={
+            "name": "rt", "provider_id": str(provider_id), "model_id": str(model_id), **body,
+        })
+        assert response.status_code == 400, response.text
+        assert "would be read as a flag" in response.json()["detail"]
+    assert docker.created == []
 
 
 async def test_a_runtime_saved_before_the_rule_starts_only_after_a_superuser_saves_it(
