@@ -131,7 +131,7 @@ _WILDCARD_BINDS = frozenset({_WILDCARD_BIND, "::", ""})
 
 #: Why a cluster's Serve cannot go behind the head's model-TLS proxy
 #: (``_DeploymentFacts.model_tls_off``). The console words each reason
-#: (``clusters.model_traffic.off.<reason>``); these are the deployment's message.
+#: (``clusters.model_tls.off.<reason>``); these are the deployment's message.
 SERVE_LISTENER_REASONS: dict[str, str] = {
     "switched_off": "Model traffic TLS is switched off on this server (FADEN_BACKEND_MACHINE_TLS_ENABLED).",
     "pinned_host": "The cluster pins serve_http_host, which keeps Serve off the model-TLS proxy.",
