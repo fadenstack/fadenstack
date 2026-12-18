@@ -6,8 +6,14 @@ The Fadenstack build files are licensed under the Apache License, Version 2.0.
 See LICENSE.
 
 This image is not Apache-2.0 as a whole. Each component keeps its own licence.
-Licence files stay in the component's *.dist-info directory or beside its library.
+Most licence files stay in the component's *.dist-info directory or beside its
+library. The licenses/ folder beside this file holds the texts for code that is
+compiled into or bundled with other components, and for the libraries we
+replaced. Its index, licenses/index.json, lists each text with its path and
+SHA-256.
 The patched vllm-metal files carry change notes.
+
+Parts under the GNU GPL, the GNU LGPL or the MPL
 
 | Component | Licence | Inside |
 | --- | --- | --- |
@@ -19,14 +25,21 @@ The patched vllm-metal files carry change notes.
 | libquadmath (GCC 13.4.0) | LGPL-2.1-or-later | scipy 1.18.1 (scipy/.dylibs, LICENSE.txt) |
 | libgfortran and libgcc_s (GCC 13.4.0) | GPL-3.0-or-later with the GCC Runtime Library Exception | scipy 1.18.1 (scipy/.dylibs, LICENSE.txt) |
 | pycountry 26.2.16 | LGPL-2.1-only | pycountry 26.2.16 |
-| autocommand 2.2.2 | LGPL-3.0-or-later | setuptools 84.2.1 (setuptools/_vendor/) |
+| autocommand 2.2.2 | LGPL-3.0-or-later (the GPL-3.0 text it refers to is in licenses/) | setuptools 84.2.1 (setuptools/_vendor/) |
 | PyInstaller hook of lark (hook-lark.py) | GPL-2.0-or-later with the PyInstaller Bootloader Exception | lark 1.2.2 (lark/__pyinstaller/) |
 | Build scripts of libbacktrace, included as source | GPL-2.0-or-later or GPL-3.0-or-later, most with an exception named in the file | apache-tvm-ffi 0.1.16 (tvm_ffi/3rdparty/libbacktrace/) |
-| certifi 2026.11.20, tqdm 4.70.1 (with MIT), orjson 3.13.0 (in part), libzmq | MPL-2.0 | certifi 2026.11.20, tqdm 4.70.1, orjson 3.13.0, pyzmq 27.3.0 (libzmq) |
+| certifi 2026.11.20, tqdm 4.70.1 (with MIT), libzmq 4.3.5 | MPL-2.0 | certifi 2026.11.20, tqdm 4.70.1, pyzmq 27.3.0 (libzmq) |
+| colored 3.1.1 (a Rust crate, compiled in) | MPL-2.0 | hf_xet 1.8.2, kernels 0.19.1 |
+| option-ext 0.2.0 (a Rust crate, compiled in) | MPL-2.0 | hf_xet 1.8.2, kernels 0.19.1, llguidance 1.7.6, outlines_core 0.2.14 |
+| Public Suffix List (public_suffix_list.dat.gz, a data file) | MPL-2.0 | Tcl 9.0.5's library in the Python runtime (tcl9.0/cookiejar0.2/) |
 
-Source of the LGPL components
+Where the source is
 
 - FFmpeg 9.0.2: <https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz>
+  (SHA-256 8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e).
+  opencv-python built it from Homebrew's ffmpeg formula, revision 9.0.2_1
+  (homebrew-core 5d22517fcfeeb526693e54ac3a066f570be6a6ab), with the
+  formula's GPL options removed. No source patches.
 - libsndfile 1.2.2:
   <https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz>
 - LAME 3.100: <https://sourceforge.net/projects/lame/files/lame/3.100/lame-3.100.tar.gz>
@@ -34,11 +47,88 @@ Source of the LGPL components
 - libsoxr, as changed by the soxr project:
   <https://github.com/dofuuz/soxr/archive/88eeb1a20a1854b47af268e972b2a8122110a924.tar.gz>
 - soxr 1.2.0: <https://github.com/dofuuz/python-soxr/archive/refs/tags/v1.2.0.tar.gz>
-- libquadmath, in the source of GCC 13.4.0, which also holds libgfortran and libgcc_s:
+- libquadmath, libgfortran and libgcc_s, in the source of GCC 13.4.0:
   <https://ftp.gnu.org/gnu/gcc/gcc-13.4.0/gcc-13.4.0.tar.xz>, with Homebrew's patch
   <https://raw.githubusercontent.com/Homebrew/homebrew-core/d17f3939dc55c4a42a6e5833a8353d0948bbd416/Patches/gcc/gcc-13.4.0.diff>
 - pycountry 26.2.16: <https://github.com/pycountry/pycountry/archive/refs/tags/26.2.16.tar.gz>
 - autocommand 2.2.2: <https://github.com/Lucretiel/autocommand/archive/refs/tags/2.2.2.tar.gz>
+- The lark hook, the libbacktrace build scripts, certifi, tqdm and the Public
+  Suffix List ship as source in this image.
+- libzmq 4.3.5:
+  <https://github.com/zeromq/libzmq/releases/download/v4.3.5/zeromq-4.3.5.tar.gz>
+- colored 3.1.1: <https://static.crates.io/crates/colored/colored-3.1.1.crate>
+  (SHA-256 faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34).
+- option-ext 0.2.0: <https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate>
+  (SHA-256 04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d).
 
-We provide the source of the LGPL components named above on request, for three years after each release:
+We also provide the source of every part of this image under the GNU GPL, the
+GNU LGPL or the MPL on request. This offer lasts three years after each release,
+and longer while we still support that release:
 <https://emagin8.de/contact?subject=Fadenstack%20source%20request>.
+
+Code compiled into or bundled with other components
+
+These parts are compiled into, or bundled with, the components named. Their
+licence texts are in licenses/, including the NOTICE files that their
+Apache-2.0 licences require. For cv2, the texts are also in its own file
+cv2/LICENSE-3RD-PARTY.txt. torch keeps most of its parts' texts in its own
+licences folder; licenses/ adds the ones it leaves out.
+
+- The Python runtime, CPython 3.12.16 (python-build-standalone): OpenSSL
+  3.5.10, expat 2.11.0, libffi 3.8.3, mpdecimal 4.0.0, bzip2 1.0.8, xz 5.8.5
+  (liblzma), HACL* at commit bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0, and the
+  software that CPython's own licence document lists; Tcl 9.0.5 and Tk 9.0.5,
+  with itcl 4.3.9, thread 3.0.7, libtommath and zlib 1.4.
+- grpcio 1.86.0 (grpc/_cython/cygrpc): gRPC 1.86.0, with abseil LTS 20260526
+  (commit 5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a), BoringSSL at commit
+  427ec40cc8edc545253289232e885708c409e5ea with its third_party/fiat, c-ares
+  1.34.9, RE2 at commit 0c5616df9c0aaa44c9440d87422012423d91c7d1, zlib 1.3.2,
+  upb, utf8_range, address_sorting and xxHash 0.8.1; also upb code generated
+  from the .proto files of envoyproxy/data-plane-api, cncf/xds (with
+  cncf/udpa), googleapis, protoc-gen-validate and cel-spec.
+- opencv-python and opencv-python-headless 5.1.0.95 (cv2): in cv2/.dylibs,
+  OpenSSL 4.1.1 (built by us, in place of the wheel's copy), libX11 1.8.14,
+  libXau, libXdmcp and libxcb (versions not determined), xz 5.8.4
+  (liblzma), libvpx 1.17.0 and dav1d 1.5.4; compiled into cv2.abi3.so,
+  HarfBuzz 14.2.1, libtiff 4.7.2, OpenJPEG 2.5.4, libjpeg-turbo 3.1.2,
+  libpng 1.6.57, libwebp 1.6.0, protobuf 3.19.1 and zlib 1.3.2.
+- Pillow 13.0.0 (PIL/.dylibs): libjpeg-turbo 3.2.1 and brotli 1.2.1,
+  built by us in place of the wheel's copies.
+- sentencepiece 0.2.3: abseil LTS 20260817, protobuf-lite v36.2 with
+  utf8_range, Darts-clone, libsais 2.10.4 and FlatBuffers 25.12.19.
+- soundfile 0.14.0 (its libsndfile library): FLAC 1.4.3, libogg 1.3.5,
+  libvorbis 1.3.7, Opus 1.4, the GSM 06.10 codec and ALAC (version not
+  determined). LAME and mpg123 are in the table above.
+- sounddevice 0.5.6: PortAudio 19.7.0.
+- torch 2.16.0.dev20261130 (a nightly build): KleidiAI at commit
+  f68e4feebff1599632cdd900d1acf3ba9808aece, Xbyak_aarch64 (in oneDNN
+  3.14.1), the Intel ITT API (used under its BSD-3-Clause licence, also in
+  torch's libomp) and DLPack 1.3.
+- torchvision 0.30.0.dev20261130 (a nightly build), in torchvision/.dylibs:
+  libjpeg-turbo 3.1.3, libpng 1.6.56, libwebp and libsharpyuv 1.6.0,
+  zlib 1.3.2 and libc++ (LLVM 23.1, patch level not determined).
+- torchaudio 2.11.0.dev20261130 (a nightly build), in torchaudio/.dylibs:
+  libc++ (LLVM 23.1, patch level not determined).
+- mlx-metal 0.32.5 (libmlx, libjaccl and mlx.metallib): fmt 12.1.0,
+  nlohmann/json 3.11.3, metal-cpp 26, gguflib at commit
+  8fa6eb65236618e28fd7710a0fba565f7faa1848 with code from FP16 (version not
+  determined), mlx's copy of pocketfft, and the expm1f and cexpf Metal
+  kernels, each with its own notice.
+- Rust crates in 15 Python modules. Each module, with its Rust toolchain:
+  blake3 (1.100.1), cbor2 (1.100.0), cryptography (1.100.1), hf_xet
+  (1.100.1), jiter (1.99.1), kernels (1.100.0), llguidance (1.95.0),
+  openai_harmony (1.98.1), outlines_core (1.92.0), pydantic_core (1.100.0),
+  rpds (1.98.1), safetensors (1.95.0), tiktoken (1.97.1), tokenizers (1.99.0)
+  and watchfiles (1.98.1). licenses/index.json names each crate and its
+  licence.
+- The Rust standard library and the crates it builds in, compiled into each
+  of these modules, from the toolchains 1.92.0, 1.95.0, 1.97.1, 1.98.1,
+  1.99.0, 1.99.1, 1.100.0 and 1.100.1.
+- C and C++ code that crates bring along: Oniguruma at commit
+  94877ac5901c30cc7022f4f464da393b04cd3375 (https://github.com/kkos/oniguruma;
+  onig_sys 69.9.1 in outlines_core and 69.9.3 in tokenizers), AWS-LC 1.66.0
+  (aws-lc-sys 0.35.0, in outlines_core), AWS-LC 5.7.0 (aws-lc-sys 0.45.0, in
+  hf_xet and kernels), esaxx by Daisuke Okanohara, with sais by Yuta Mori
+  (vendored in esaxx-rs 0.1.10, in tokenizers; the crate says it comes from
+  sentencepiece and gives no version) and zstd 1.5.7, used under its
+  BSD-3-Clause licence (zstd-sys 2.1.2, in openai_harmony).
