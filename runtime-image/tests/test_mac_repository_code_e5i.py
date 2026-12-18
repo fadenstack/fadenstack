@@ -15,6 +15,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -179,3 +180,127 @@ def test_the_build_applies_the_transformers_set_before_the_smoke_and_the_manifes
     assert '--code-record "$OUT/code-patch.json"' in script
     assert '--code-patch "$OUT/code-patch.json"' in script
     assert '"$OUT/code-patch.json" "$OUT/native-swaps.json"' in script  # a stale record is removed first
+
+
+# ── the guard, run on transformers' own file ─────────────────────────────
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "transformers-5.25.1"
+MARKER_NAME = "folder-code-ran"
+
+#: Runs in a fresh interpreter (``python -I``): imports ``transformers.dynamic_module_utils`` from the stub
+#: package in ``argv[1]``, calls the three functions on the model folder ``argv[2]`` and prints what each did.
+_RUNNER = r"""
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+from transformers import dynamic_module_utils as dmu
+
+folder, calls = sys.argv[2], {}
+
+
+def attempt(label, call):
+    try:
+        call()
+        calls[label] = {"raised": None}
+    except BaseException as exc:
+        calls[label] = {"raised": type(exc).__name__, "text": str(exc)}
+
+
+tok_py = os.path.join(folder, "tok.py")
+attempt("get_class_from_dynamic_module", lambda: dmu.get_class_from_dynamic_module("tok.T", folder))
+attempt("get_cached_module_file", lambda: dmu.get_cached_module_file(folder, "tok.py"))
+attempt("get_class_in_module", lambda: dmu.get_class_in_module("T", tok_py))
+# Other arguments do not change the answer.
+attempt("get_class_from_dynamic_module (other arguments)", lambda: dmu.get_class_from_dynamic_module(
+    "org/model--cfg.C", "org/model", revision="main", code_revision="abc", local_files_only=True, force_download=True))
+attempt("get_cached_module_file (other arguments)", lambda: dmu.get_cached_module_file(
+    "/does/not/exist", "nothing.py", local_files_only=True, force_download=True, token="x", repo_type="model"))
+attempt("get_class_in_module (other arguments)", lambda: dmu.get_class_in_module("C", "cfg.py", force_reload=True))
+# The outer function must refuse on its own, not only through the two it calls (those are replaced here).
+dmu.get_cached_module_file = lambda *args, **kwargs: "tok.py"
+dmu.get_class_in_module = lambda *args, **kwargs: object
+attempt("get_class_from_dynamic_module (own guard)", lambda: dmu.get_class_from_dynamic_module("tok.T", folder))
+print(json.dumps({"refusal": getattr(dmu, "REPOSITORY_CODE_REFUSAL", None), "calls": calls}))
+"""
+
+_STUBS = {
+    "transformers/__init__.py": "",
+    "transformers/utils/__init__.py": (
+        "import logging as _logging, os\n"
+        "HF_MODULES_CACHE = os.environ['STUB_MODULES_CACHE']\n"
+        "TRANSFORMERS_DYNAMIC_MODULE_NAME = 'transformers_modules'\n"
+        "def cached_file(path, filename, **kwargs):\n"
+        "    return os.path.join(str(path), filename)\n"
+        "def extract_commit_hash(resolved_file, commit_hash):\n"
+        "    return commit_hash\n"
+        "class logging:\n"
+        "    get_logger = staticmethod(_logging.getLogger)\n"
+    ),
+    "transformers/utils/import_utils.py": "class VersionComparison: pass\ndef split_package_version(spec): return spec\n",
+}
+_IMPORTS_A_MARKER = f"import os\nopen(os.environ['STUB_MARKER'], 'w').write('ran')\nclass {{name}}: pass\n"
+
+
+def _model_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "model"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"model_type": "bert", "auto_map": {"AutoConfig": "cfg.C"}}))
+    (folder / "tokenizer_config.json").write_text(json.dumps({"auto_map": {"AutoTokenizer": ["tok.T", None]}}))
+    (folder / "cfg.py").write_text(_IMPORTS_A_MARKER.format(name="C"))
+    (folder / "tok.py").write_text(_IMPORTS_A_MARKER.format(name="T"))
+    return folder
+
+
+def _run_under_stubs(tmp_path: Path, module_file: Path) -> tuple[dict, Path]:
+    """Import *module_file* as ``transformers.dynamic_module_utils`` in a fresh interpreter and make the calls."""
+    stubs = tmp_path / "stubs"
+    for name, text in _STUBS.items():
+        (stubs / name).parent.mkdir(parents=True, exist_ok=True)
+        (stubs / name).write_text(text)
+    shutil.copyfile(module_file, stubs / FILE)
+    marker = tmp_path / MARKER_NAME
+    env = {
+        "PATH": "/usr/bin:/bin", "STUB_MARKER": str(marker), "STUB_MODULES_CACHE": str(tmp_path / "modules"),
+        "HF_HUB_OFFLINE": "1",
+    }
+    (tmp_path / "modules").mkdir()
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", _RUNNER, str(stubs), str(_model_folder(tmp_path))],
+        capture_output=True, text=True, check=False, env=env, cwd=tmp_path, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout), marker
+
+
+def test_the_fixture_is_the_official_file_and_its_origin_is_recorded() -> None:
+    fixture = FIXTURES / "dynamic_module_utils.py"
+    before = _shipped()["files"][FILE]["before"]
+    assert patcher.sha256(fixture) == before
+    assert before in (FIXTURES / "ORIGIN.md").read_text(encoding="utf-8")
+    assert fixture.read_text(encoding="utf-8").startswith("# Copyright") and "Apache License" in fixture.read_text(encoding="utf-8")
+
+
+@needs_patch_tool
+def test_the_shipped_set_applies_to_the_official_file_and_the_folders_code_is_not_run(tmp_path: Path) -> None:
+    """ASVS 5.0 V1.3.2 (L1: the application avoids dynamic code execution): the three functions that load code from
+    a model repository or folder refuse, and the folder's modules are never imported."""
+    site = tmp_path / "site"
+    (site / FILE).parent.mkdir(parents=True)
+    shutil.copyfile(FIXTURES / "dynamic_module_utils.py", site / FILE)
+    record = patcher.apply(site, _shipped(), CODE)
+    assert patcher.sha256(site / FILE) == _shipped()["files"][FILE]["after"] == record["files"][FILE]
+
+    result, marker = _run_under_stubs(tmp_path, site / FILE)
+    assert result["refusal"] == "Running a model repository's own code is not offered on a Mac."
+    assert len(result["calls"]) == 7
+    for label, outcome in result["calls"].items():
+        assert outcome["raised"] == "RepositoryCodeRefused", label
+        assert outcome["text"] == result["refusal"], label
+    assert not marker.exists()
+
+
+def test_control_the_unpatched_file_reaches_the_folders_code(tmp_path: Path) -> None:
+    """The same calls on the official file run the folder's module, so the test above can see a guard that does nothing."""
+    result, marker = _run_under_stubs(tmp_path, FIXTURES / "dynamic_module_utils.py")
+    assert result["refusal"] is None
+    assert marker.read_text() == "ran"
+    assert "RepositoryCodeRefused" not in {c["raised"] for c in result["calls"].values()}
