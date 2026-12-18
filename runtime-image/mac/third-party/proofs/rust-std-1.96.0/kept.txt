@@ -1,0 +1,22 @@
+# all features of std, limited to the crates whose rlib ships in the rust-std component
+# candidates.txt limited to the crates whose rlib is in rlibs.txt
+addr2line 0.25.1 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-bbb26ac63696d27d.rlib
+adler2 2.0.1 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-fc068641f6fabebb.rlib
+alloc 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-c014868534000b1e.rlib
+cfg-if 1.0.4 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-d5af2b774562630e.rlib
+compiler_builtins 0.1.160 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-a3b0c64e605d713b.rlib
+core 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-3a29aa9df1ce1393.rlib
+gimli 0.32.3 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-a5cd4700dd78ef8e.rlib
+hashbrown 0.16.1 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-81aeb5467e4f3c50.rlib
+libc 0.2.183 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9cb5d126ab503f82.rlib
+memchr 2.7.6 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-885d1a1f957a425e.rlib
+miniz_oxide 0.8.9 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-4afee05e9c62a9ad.rlib
+object 0.37.3 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-6fe84aae5e693cdc.rlib
+panic_abort 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-b46d832706c9b3c4.rlib
+panic_unwind 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-d3e6422a9eb3a7ed.rlib
+rustc-demangle 0.1.27 registry rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-3425cca1cc81fe74.rlib
+rustc-std-workspace-alloc 1.99.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-458cd96b757afe02.rlib
+rustc-std-workspace-core 1.99.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-49a94c2deaefa424.rlib
+std 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-9cc64aabf2d9c512.rlib
+std_detect 0.1.5 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-e2f00a72e10975c8.rlib
+unwind 0.0.0 path rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-77ad253c30d1dfb4.rlib

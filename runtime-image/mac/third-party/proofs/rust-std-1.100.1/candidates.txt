@@ -1,0 +1,23 @@
+# rust-std 1.100.1 (20ddd01716a87c0fcf06ae4752d85a4abc15bcdf), aarch64-apple-darwin
+# command: cargo tree --locked --offline -p std --target aarch64-apple-darwin -e normal --all-features --prefix none --format {p}
+# library/Cargo.lock sha256 45e36114b9fbeb1a778c470ea4e3a6e31b9ac2029de0d9a7077abac757ec0b29
+addr2line 0.27.1 registry
+adler2 2.0.1 registry
+alloc 0.0.0 path
+cfg-if 1.0.4 registry
+compiler_builtins 0.1.160 path
+core 0.0.0 path
+gimli 0.34.0 registry
+hashbrown 0.17.1 registry
+libc 0.2.189 registry
+memchr 2.8.3 registry
+miniz_oxide 0.9.1 registry
+object 0.39.1 registry
+panic_abort 0.0.0 path
+panic_unwind 0.0.0 path
+rustc-demangle 0.1.28 registry
+rustc-std-workspace-alloc 1.99.0 path
+rustc-std-workspace-core 1.99.0 path
+std 0.0.0 path
+std_detect 0.1.5 path
+unwind 0.0.0 path

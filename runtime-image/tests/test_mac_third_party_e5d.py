@@ -237,6 +237,8 @@ def test_the_committed_record_has_no_local_path_and_is_an_entry_of_the_index() -
 def test_collect_from_the_committed_record_makes_the_committed_proof_entries() -> None:
     document = tp.load_proofs(COMMITTED / "proofs")
     made = {entry["path"]: entry["sha256"] for entry, _ in tp.proof_entries(document)}
+    made_std = {entry["path"]: entry["sha256"] for entry, _ in tp.std_proof_entries(tp.load_rust_std(COMMITTED / "proofs"))}
+    made.update(made_std)
     entries = json.loads((COMMITTED / "index.json").read_text())
     assert made == {e["path"]: e["sha256"] for e in entries if e["kind"] == "proof"}
 

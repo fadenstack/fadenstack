@@ -1,0 +1,3264 @@
+{
+ "commands": {
+  "fetch": "cargo fetch --locked",
+  "tree": "cargo tree --locked --offline -p std --target aarch64-apple-darwin -e normal --all-features --prefix none --format {p}"
+ },
+ "reason": "all features of std, limited to the crates whose rlib ships in the rust-std component",
+ "rustc_for_probes": {
+  "path": "/Users/Shared/faden-build-mac-preview/tools/rust-1.100.1/bin/rustc",
+  "sha256": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
+  "vV": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5"
+ },
+ "target": "aarch64-apple-darwin",
+ "versions": {
+  "1.100.0": {
+   "candidates": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.100.0/cargo",
+    "sha256": "ad0566b5b484db86c6787b2c77d96c753c31193b23f36d121a334ecadaf6c788",
+    "url": "https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.100.0 (3acc79c0c 2026-11-05)",
+    "xz_hash": "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-11-12",
+   "commit": "0ef1bc386059596dada8fb65b50425aab2ea637a",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-e677dca3e2f8f084.rlib",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-8cf0f3f2f1ca45ef.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-c96559a71b457e0d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-4edb5643e19b9d8c.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-509456429c759ecd.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-a6ee5e65cbfb3a82.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-d2a4493530cdeb33.rlib",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-c5394667b213f2c8.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9f0ce7408ee0ef11.rlib",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-a407e6519bcf1bbb.rlib",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-e3a27b24d948ffe9.rlib",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-e3d0871761a622ea.rlib",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-d0a268a6197bf09d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-446528f4dd58176f.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-ce6a87af66ec6ebd.rlib",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-a8c6c701828a2c18.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-1d05f239abeb164b.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-5b7294fd1957169d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-09542c0c94860075.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-da52949f5823d29e.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "45e36114b9fbeb1a778c470ea4e3a6e31b9ac2029de0d9a7077abac757ec0b29",
+   "manifest": {
+    "asc_sha256": "d308a576b5a87e3b554f592264ae06effc8647b7d66c893363b3a664fc650df9",
+    "file": "channel-rust-1.100.0.toml",
+    "sha256": "3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258",
+    "url": "https://static.rust-lang.org/dist/2026-11-12/channel-rust-1.100.0.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-e677dca3e2f8f084.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-8cf0f3f2f1ca45ef.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-c96559a71b457e0d.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-4edb5643e19b9d8c.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-509456429c759ecd.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-a6ee5e65cbfb3a82.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-7d6b9ca34216a209.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-d2a4493530cdeb33.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-c5394667b213f2c8.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9f0ce7408ee0ef11.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-a407e6519bcf1bbb.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-e3a27b24d948ffe9.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-e3d0871761a622ea.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-d0a268a6197bf09d.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-446528f4dd58176f.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-9db30ee1f59e7c71.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-1be3ffcb7bb8fcd8.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-ce6a87af66ec6ebd.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-2df51813d009205e.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-a8c6c701828a2c18.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-1d05f239abeb164b.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-23f0da6b10be39f3.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-5b7294fd1957169d.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-09542c0c94860075.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-4a26f3033929a6a7.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-829a3fd636567c33.rlib",
+    "rust-std-1.100.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-da52949f5823d29e.rlib"
+   ],
+   "rust_src": {
+    "sha256": "107afa7819b500c573b21a160b08f1a20bc2dfd99550717e1ffbbdb09da7ec6e",
+    "size": 5943864,
+    "url": "https://static.rust-lang.org/dist/2026-11-12/rust-src-1.100.0.tar.xz",
+    "xz_hash": "107afa7819b500c573b21a160b08f1a20bc2dfd99550717e1ffbbdb09da7ec6e"
+   },
+   "rust_std": {
+    "sha256": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+    "size": 30458808,
+    "url": "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7"
+   }
+  },
+  "1.100.1": {
+   "candidates": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.100.1/cargo",
+    "sha256": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "xz_hash": "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-11-27",
+   "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-e28209b8a8ba3cfb.rlib",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-575b9285f485d3d9.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-bc8ce9c1c0b83126.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f1c677317d5b2456.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-7d3c5a9ad01e4f35.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-81b60a446afee569.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-70915ec665de4210.rlib",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-21ac44d49e472a93.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-60a524a13f0a3ace.rlib",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-925849927dd568b0.rlib",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-adb338f0713f5ea4.rlib",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-f26ce6e2a0f5577b.rlib",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-897eab35058696e3.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-e983150536004514.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-e0f543d666da7f25.rlib",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-3ddfc72648a7b0ec.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-4b0714c56eea4fd9.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-3bb7ccccee13ac74.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-56e1ebc84b6b91be.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-4408af4fe84af0f4.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "45e36114b9fbeb1a778c470ea4e3a6e31b9ac2029de0d9a7077abac757ec0b29",
+   "manifest": {
+    "asc_sha256": "b100f300f29edd54e4d4382497eb260f92ac4c6cc84beabceb1a6867dfa8cdca",
+    "file": "channel-rust-1.100.1.toml",
+    "sha256": "5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273",
+    "url": "https://static.rust-lang.org/dist/2026-11-27/channel-rust-1.100.1.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-e28209b8a8ba3cfb.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-575b9285f485d3d9.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-bc8ce9c1c0b83126.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f1c677317d5b2456.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-7d3c5a9ad01e4f35.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-81b60a446afee569.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-c1e47806e916790d.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-70915ec665de4210.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-21ac44d49e472a93.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-60a524a13f0a3ace.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-925849927dd568b0.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-adb338f0713f5ea4.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-f26ce6e2a0f5577b.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-897eab35058696e3.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-e983150536004514.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-2922493a1400b197.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-dd392e2ce6fb410f.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-e0f543d666da7f25.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-b5e7b90a4ccde8f5.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-3ddfc72648a7b0ec.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-4b0714c56eea4fd9.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-b710344e617a9cea.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-3bb7ccccee13ac74.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-56e1ebc84b6b91be.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-ac3b340ac8681b1e.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-8a659bd7ce308d7c.rlib",
+    "rust-std-1.100.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-4408af4fe84af0f4.rlib"
+   ],
+   "rust_src": {
+    "sha256": "7fa2b6310c255785f6567c5745b38a7c75070703f777d0c8c53a867019b31128",
+    "size": 5942796,
+    "url": "https://static.rust-lang.org/dist/2026-11-27/rust-src-1.100.1.tar.xz",
+    "xz_hash": "7fa2b6310c255785f6567c5745b38a7c75070703f777d0c8c53a867019b31128"
+   },
+   "rust_std": {
+    "sha256": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84",
+    "size": 30476744,
+    "url": "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84"
+   }
+  },
+  "1.92.0": {
+   "candidates": [
+    {
+     "cksum": "9acbfca36652500c911ddb767ed433e3ed99b032b5d935be73c6923662db1d43",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.25.0"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9555578bc9e57714c812a1f84e4fc5b4d21fcb063490c624de019f7464c91268",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.1"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "93563d740bc9ef04104f9ed6f86f1e3275c2cdafb95664e26584b9ca807a8ffe",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.32.0"
+    },
+    {
+     "cksum": "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.15.5"
+    },
+    {
+     "cksum": "2874a2af47a2325c2001a6e6fad9b16a53b802102b528163885171cf92b15976",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.177"
+    },
+    {
+     "cksum": "32a282da65faaf38286cf3be983213fcf1d2e2a58700e808f83f4ea9a4804bc0",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.7.5"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "56f7d92ca342cea22a06f2121d944b4fd82af56988c270852495420f961d4ace",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.26"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.92.0/cargo",
+    "sha256": "03e381389f5b7b8e695a744362f3866478f99034b2cf2df6afd4d42cfdab6f67",
+    "url": "https://static.rust-lang.org/dist/2025-12-11/cargo-1.92.0-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.92.0 (344c4567c 2025-10-21)",
+    "xz_hash": "bce6e7def37240c5a63115828017a9fc0ebcb31e64115382f5943b62b71aa34a"
+   },
+   "cargo_config": null,
+   "channel_date": "2025-12-11",
+   "commit": "ded5c06cf21d2b93bffd5d884aa6e96934ee4234",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "9acbfca36652500c911ddb767ed433e3ed99b032b5d935be73c6923662db1d43",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-ce23855d5f497e95.rlib",
+     "version": "0.25.0"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e5fda053aa8ceb59.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-5549542b3a3f1914.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9555578bc9e57714c812a1f84e4fc5b4d21fcb063490c624de019f7464c91268",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-120936d0ec710071.rlib",
+     "version": "1.0.1"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-c5e9e141ce06ada1.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4ffc2eea38c0ecda.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "93563d740bc9ef04104f9ed6f86f1e3275c2cdafb95664e26584b9ca807a8ffe",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-cee3d9bdd645299f.rlib",
+     "version": "0.32.0"
+    },
+    {
+     "cksum": "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-5a09f0f8d3698691.rlib",
+     "version": "0.15.5"
+    },
+    {
+     "cksum": "2874a2af47a2325c2001a6e6fad9b16a53b802102b528163885171cf92b15976",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-adbeb7749e521938.rlib",
+     "version": "0.2.177"
+    },
+    {
+     "cksum": "32a282da65faaf38286cf3be983213fcf1d2e2a58700e808f83f4ea9a4804bc0",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-7919f8553f4d5f8c.rlib",
+     "version": "2.7.5"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-0f1887cb04d69725.rlib",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-459f12bab5a01660.rlib",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-dec082f1e52e3cf3.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-28ac6d89604e1edd.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "56f7d92ca342cea22a06f2121d944b4fd82af56988c270852495420f961d4ace",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-1a2ea7162e68659c.rlib",
+     "version": "0.1.26"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-ae53ed677b2d8170.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-ddccf3567507e8b6.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-2b33e6fee276550d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-8c11a9c93223d526.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-722dd11c91383016.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "39d9bdea1af81171ad6d7826f895eb7ac1fda41d145ffe67180c367a43a6f530",
+   "manifest": {
+    "asc_sha256": "70dee7300df3ea156c4352dfcf946fbd638b7c674f983132e88364a1f64c795d",
+    "file": "channel-rust-1.92.0.toml",
+    "sha256": "b2a49624353173ecdacf59c158c00929300606e1963f6e4609fb483a508402d0",
+    "url": "https://static.rust-lang.org/dist/2025-12-11/channel-rust-1.92.0.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": null,
+    "paths": []
+   },
+   "rlibs": [
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-ce23855d5f497e95.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e5fda053aa8ceb59.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-5549542b3a3f1914.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-120936d0ec710071.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-c5e9e141ce06ada1.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4ffc2eea38c0ecda.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-87dc1d62a9249901.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-cee3d9bdd645299f.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-5a09f0f8d3698691.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-adbeb7749e521938.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-7919f8553f4d5f8c.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-0f1887cb04d69725.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-459f12bab5a01660.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-dec082f1e52e3cf3.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-28ac6d89604e1edd.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-ff5b2945c5cf5d4b.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-3115ddf91c3a49af.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-1a2ea7162e68659c.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-d37d11182fb51cc7.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-ae53ed677b2d8170.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-ddccf3567507e8b6.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-fc84e06dc6a7e32c.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-2b33e6fee276550d.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-8c11a9c93223d526.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-95410382844941f9.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-40261ea56c62c614.rlib",
+    "rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-722dd11c91383016.rlib"
+   ],
+   "rust_src": {
+    "sha256": "333d45eeb76f210966dc5c1440b535dea5876ed0162f9286273c85e7a1e3cb29",
+    "size": 3530724,
+    "url": "https://static.rust-lang.org/dist/2025-12-11/rust-src-1.92.0.tar.xz",
+    "xz_hash": "333d45eeb76f210966dc5c1440b535dea5876ed0162f9286273c85e7a1e3cb29"
+   },
+   "rust_std": {
+    "sha256": "ea619984fcb8e24b05dbd568d599b8e10d904435ab458dfba6469e03e0fd69aa",
+    "size": 27221324,
+    "url": "https://static.rust-lang.org/dist/2025-12-11/rust-std-1.92.0-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "ea619984fcb8e24b05dbd568d599b8e10d904435ab458dfba6469e03e0fd69aa"
+   }
+  },
+  "1.95.0": {
+   "candidates": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.16.1"
+    },
+    {
+     "cksum": "37c93d8daa9d8a012fd8ab92f088405fb202ea0b6ab73ee2482ae66af4f42091",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.178"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.95.0/cargo",
+    "sha256": "c512bff73c86143b557463f021d0c3d5b0490d97d65040ba59ea2b3427784758",
+    "url": "https://static.rust-lang.org/dist/2026-04-16/cargo-1.95.0-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+    "xz_hash": "6c2ffed8e1ac9cf4dc9e80f282a869a6b237a153e7c55cca039d33de29d80aaf"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-04-16",
+   "commit": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-97baf34dac76a634.rlib",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-b3027e57d0f1d7f0.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-27f2e54513492a5b.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f48fb0bfdb32cc1e.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-da5ac53f4a183f75.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-871f345264ba13dd.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-710b978a6e7f8872.rlib",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-76edcfff92e1fd47.rlib",
+     "version": "0.16.1"
+    },
+    {
+     "cksum": "37c93d8daa9d8a012fd8ab92f088405fb202ea0b6ab73ee2482ae66af4f42091",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-2d1423290f1ed328.rlib",
+     "version": "0.2.178"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-98367e4b3983da35.rlib",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-571d19c55fdaabed.rlib",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-a29b3bb9e63ad803.rlib",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-5a568c11acd6701d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-f63ec5b6ab7e4580.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-1b0862f4834fc89c.rlib",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-6df298fbf7f6f10b.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-78867bca7a418012.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-09bec66e14073fe6.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-c2d961f54f972754.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-05d4ae7ab29d97df.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "24ee3436f747470180e01a14bb9dea54eba96be15f65ab0407922a7132de84b4",
+   "manifest": {
+    "asc_sha256": "3a675df488a0be0e110c99b8c944c2ff4b6a416f34a4862e600a8144e7152dc3",
+    "file": "channel-rust-1.95.0.toml",
+    "sha256": "821ff14e4c4a1cbe1e8915f35aff0a3fbbdf8d293ad48ab8f31e3b0440c581f9",
+    "url": "https://static.rust-lang.org/dist/2026-04-16/channel-rust-1.95.0.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": null,
+    "paths": []
+   },
+   "rlibs": [
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-97baf34dac76a634.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-b3027e57d0f1d7f0.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-27f2e54513492a5b.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f48fb0bfdb32cc1e.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-da5ac53f4a183f75.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-871f345264ba13dd.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-4409557bcb151114.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-710b978a6e7f8872.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-76edcfff92e1fd47.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-2d1423290f1ed328.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-98367e4b3983da35.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-571d19c55fdaabed.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-a29b3bb9e63ad803.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-5a568c11acd6701d.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-f63ec5b6ab7e4580.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-b2df7becc8165bcb.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-6649f735c9ab3586.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-1b0862f4834fc89c.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-5f2e6c3644adb640.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-6df298fbf7f6f10b.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-78867bca7a418012.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-036ed47b4c729746.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-09bec66e14073fe6.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-c2d961f54f972754.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-f22a1b6cb0a0e8ac.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-edb0939a1f950e0e.rlib",
+    "rust-std-1.95.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-05d4ae7ab29d97df.rlib"
+   ],
+   "rust_src": {
+    "sha256": "67b09138c8db96afc4bbfc69ea771ac9a091fd777698acb43f6dfd9fb7dea363",
+    "size": 3827368,
+    "url": "https://static.rust-lang.org/dist/2026-04-16/rust-src-1.95.0.tar.xz",
+    "xz_hash": "67b09138c8db96afc4bbfc69ea771ac9a091fd777698acb43f6dfd9fb7dea363"
+   },
+   "rust_std": {
+    "sha256": "9b30089b0f767cb91b2190ffec55a9beeb2a21a1405d8da0f664d7e09d08e6d8",
+    "size": 27317176,
+    "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "9b30089b0f767cb91b2190ffec55a9beeb2a21a1405d8da0f664d7e09d08e6d8"
+   }
+  },
+  "1.96.0": {
+   "candidates": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.16.1"
+    },
+    {
+     "cksum": "b5b646652bf6661599e1da8901b3b9522896f01e736bad5f723fe7a3a27f899d",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.183"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.96.0/cargo",
+    "sha256": "fec239e6b74df873f54ef52912bfcfcc8d8414bc14a7ae1e0be80460bae72841",
+    "url": "https://static.rust-lang.org/dist/2026-05-28/cargo-1.96.0-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.96.0 (30a34c682 2026-05-25)",
+    "xz_hash": "c042858192b7b6d66fe59b3bbbbd0f6e3cac6e8a478dc4cc091cde9eddea3c8b"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-05-28",
+   "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-bbb26ac63696d27d.rlib",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-fc068641f6fabebb.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-c014868534000b1e.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-d5af2b774562630e.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-a3b0c64e605d713b.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-3a29aa9df1ce1393.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-a5cd4700dd78ef8e.rlib",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-81aeb5467e4f3c50.rlib",
+     "version": "0.16.1"
+    },
+    {
+     "cksum": "b5b646652bf6661599e1da8901b3b9522896f01e736bad5f723fe7a3a27f899d",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9cb5d126ab503f82.rlib",
+     "version": "0.2.183"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-885d1a1f957a425e.rlib",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-4afee05e9c62a9ad.rlib",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-6fe84aae5e693cdc.rlib",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-b46d832706c9b3c4.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-d3e6422a9eb3a7ed.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-3425cca1cc81fe74.rlib",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-458cd96b757afe02.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-49a94c2deaefa424.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-9cc64aabf2d9c512.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-e2f00a72e10975c8.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-77ad253c30d1dfb4.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "c7fbe8811bd7b2a3737deb1bc5d1ec2ee6d631bc00221d3d8a58d05814b3e965",
+   "manifest": {
+    "asc_sha256": "f1a44cb1c41bf4bf4fc47a531d2cf49f09726bc440e4b0454d1d20fc14a54d1a",
+    "file": "channel-rust-1.96.0.toml",
+    "sha256": "9af50610e1d82699f78a40b985c9277ae1a2c5a0bec86ae430cfe58832038285",
+    "url": "https://static.rust-lang.org/dist/2026-05-28/channel-rust-1.96.0.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": null,
+    "paths": []
+   },
+   "rlibs": [
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-bbb26ac63696d27d.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-fc068641f6fabebb.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-c014868534000b1e.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-d5af2b774562630e.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-a3b0c64e605d713b.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-3a29aa9df1ce1393.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-97d733da6ace9a16.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-a5cd4700dd78ef8e.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-81aeb5467e4f3c50.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9cb5d126ab503f82.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-885d1a1f957a425e.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-4afee05e9c62a9ad.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-6fe84aae5e693cdc.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-b46d832706c9b3c4.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-d3e6422a9eb3a7ed.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-ec1d2c0e0f11641f.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-3925987b662bfd40.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-3425cca1cc81fe74.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-18be034764d46c7a.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-458cd96b757afe02.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-49a94c2deaefa424.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-cfd93210ce5aa5e0.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-9cc64aabf2d9c512.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-e2f00a72e10975c8.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-f261e6d5f562d021.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-13fa6fe1a49083ac.rlib",
+    "rust-std-1.96.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-77ad253c30d1dfb4.rlib"
+   ],
+   "rust_src": {
+    "sha256": "7875f9f4b91455ac25e2ea0e0f1cb3d7d16c309ef0720778538d20ed0e9b818b",
+    "size": 3868128,
+    "url": "https://static.rust-lang.org/dist/2026-05-28/rust-src-1.96.0.tar.xz",
+    "xz_hash": "7875f9f4b91455ac25e2ea0e0f1cb3d7d16c309ef0720778538d20ed0e9b818b"
+   },
+   "rust_std": {
+    "sha256": "439c4f71060b913e00db3a2e01340b2da0aa49978b843e36871f3250267c63f8",
+    "size": 27477148,
+    "url": "https://static.rust-lang.org/dist/2026-05-28/rust-std-1.96.0-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "439c4f71060b913e00db3a2e01340b2da0aa49978b843e36871f3250267c63f8"
+   }
+  },
+  "1.97.1": {
+   "candidates": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.185"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.97.1/cargo",
+    "sha256": "7672ead309d505577c018fff2cafb3433601f073e38cbe87359ac1f7b944bbf5",
+    "url": "https://static.rust-lang.org/dist/2026-07-16/cargo-1.97.1-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.97.1 (c980f4866 2026-06-30)",
+    "xz_hash": "2d84a74e9558192a7de674aca6aa3ab7464bed2df97e0377156ddb7e09a0fd7a"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-07-16",
+   "commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-3a3056fe7fb9d8c8.rlib",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e301200719ff9954.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-4eb19a7bc969a107.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-76fc71a3e7dd9258.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-bdac9431717ff6fa.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-df38416008f914c9.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-a2a8080f78417d10.rlib",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-3de76a5eb3c6e1f5.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-293d73a1e0e75853.rlib",
+     "version": "0.2.185"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-152d1ba531042646.rlib",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-8fcacb3898ca8581.rlib",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-e4e7c834d92d30c0.rlib",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-a215be2211b52cc6.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-318bd5df624c647f.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-ebd8fec938ab09d3.rlib",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-41e7c80f3999d6d2.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-33392671269ff5ce.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-4f24f0876fd27385.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-f1f33e12f7edffd1.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-14811642c31e6d65.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "02120dd57c4c5fd70c81fd92472681c8de5cc2dd78258276da37bb2253666061",
+   "manifest": {
+    "asc_sha256": "14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017",
+    "file": "channel-rust-1.97.1.toml",
+    "sha256": "03569b1886ceb5c05276b50c8431ab111de944cd6140fe1fa7d821dd8e0f29cf",
+    "url": "https://static.rust-lang.org/dist/2026-07-16/channel-rust-1.97.1.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-3a3056fe7fb9d8c8.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e301200719ff9954.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-4eb19a7bc969a107.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-76fc71a3e7dd9258.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-bdac9431717ff6fa.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-df38416008f914c9.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-b2846d61568fe921.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-a2a8080f78417d10.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-3de76a5eb3c6e1f5.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-293d73a1e0e75853.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-152d1ba531042646.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-8fcacb3898ca8581.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-e4e7c834d92d30c0.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-a215be2211b52cc6.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-318bd5df624c647f.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-9a36b256e9e437c3.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-4fb22c271feef7d7.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-ebd8fec938ab09d3.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-097ee699e76b749f.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-41e7c80f3999d6d2.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-33392671269ff5ce.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-3186540c39ea3633.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-4f24f0876fd27385.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-f1f33e12f7edffd1.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-be92d788bf176424.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-dd45b853bb6801d4.rlib",
+    "rust-std-1.97.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-14811642c31e6d65.rlib"
+   ],
+   "rust_src": {
+    "sha256": "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b",
+    "size": 5660384,
+    "url": "https://static.rust-lang.org/dist/2026-07-16/rust-src-1.97.1.tar.xz",
+    "xz_hash": "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b"
+   },
+   "rust_std": {
+    "sha256": "a4895f5c6995e83cab8687e46b14324592398049def71ce75ca308c981cf200d",
+    "size": 29286636,
+    "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "a4895f5c6995e83cab8687e46b14324592398049def71ce75ca308c981cf200d"
+   }
+  },
+  "1.98.1": {
+   "candidates": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.185"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.98.1/cargo",
+    "sha256": "6e17e865f3a20dd55a1d212f849f58b77124179f0de7c52973096d84ba34118d",
+    "url": "https://static.rust-lang.org/dist/2026-09-03/cargo-1.98.1-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "xz_hash": "de51d4fade4f31ad8ec405261cc96bedc000d905f98980027610d6e288dbe21b"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-09-03",
+   "commit": "48a229ceaefd4985c50990b14116b6d856af0985",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-79bed969f69e54c6.rlib",
+     "version": "0.25.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-0bb5203eaf32e446.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-3daa19367295a846.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-17d31a5f5c373bf9.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-51dc6f60309b0c2f.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4a1205c3dacb37e1.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-757741385d9265ec.rlib",
+     "version": "0.32.3"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-e7a46a0b87cff2e7.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "52ff2c0fe9bc6cb6b14a0592c2ff4fa9ceb83eea9db979b0487cd054946a2b8f",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-dd3054cc665f826f.rlib",
+     "version": "0.2.185"
+    },
+    {
+     "cksum": "f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-80762f8d0fa6ca39.rlib",
+     "version": "2.7.6"
+    },
+    {
+     "cksum": "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-816d0fb2e9cd4f45.rlib",
+     "version": "0.8.9"
+    },
+    {
+     "cksum": "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-b14cfe590d6e1067.rlib",
+     "version": "0.37.3"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-15d0fd7df55de83d.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-869827fb9cf0d68e.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b50b8869d9fc858ce7266cce0194bd74df58b9d0e3f6df3a9fc8eb470d95c09d",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-8b283a422a84bedc.rlib",
+     "version": "0.1.27"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-21146b8e88a1242e.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-c8f303c496e8a8f4.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-3f21d70fba8f3088.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-fdc68db09217c677.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-58e461b855dc6118.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "d1c5dbdf53bfebd7de60f26a171819db3b28ebfd75f3fa99c3286893a5a7b7a6",
+   "manifest": {
+    "asc_sha256": "a9fed69b47daaaf29a6207af9df13aedb66d502ab0acc4ea557602edf87fd1aa",
+    "file": "channel-rust-1.98.1.toml",
+    "sha256": "a7c8774a5fd8441c997d94c029776cbc5eb111e9d72ab5d256fa69866644347e",
+    "url": "https://static.rust-lang.org/dist/2026-09-03/channel-rust-1.98.1.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-79bed969f69e54c6.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-0bb5203eaf32e446.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-3daa19367295a846.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-17d31a5f5c373bf9.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-51dc6f60309b0c2f.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4a1205c3dacb37e1.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-0da3068421b19f83.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-757741385d9265ec.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-e7a46a0b87cff2e7.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-dd3054cc665f826f.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-80762f8d0fa6ca39.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-816d0fb2e9cd4f45.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-b14cfe590d6e1067.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-15d0fd7df55de83d.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-869827fb9cf0d68e.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-af799fdc497a9fad.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-972c00d4cc78cddc.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-8b283a422a84bedc.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-78238be959776074.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-21146b8e88a1242e.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-c8f303c496e8a8f4.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-aecd8334fda288d0.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-3f21d70fba8f3088.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-fdc68db09217c677.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-c504f35aa074ff27.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-a810ff0ae3d57288.rlib",
+    "rust-std-1.98.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-58e461b855dc6118.rlib"
+   ],
+   "rust_src": {
+    "sha256": "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c",
+    "size": 5741168,
+    "url": "https://static.rust-lang.org/dist/2026-09-03/rust-src-1.98.1.tar.xz",
+    "xz_hash": "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c"
+   },
+   "rust_std": {
+    "sha256": "2de831ef563ce772519a4d18ba2659f0f7428d497ef66dad24b5a35e8f8cd177",
+    "size": 29763340,
+    "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "2de831ef563ce772519a4d18ba2659f0f7428d497ef66dad24b5a35e8f8cd177"
+   }
+  },
+  "1.99.0": {
+   "candidates": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.99.0/cargo",
+    "sha256": "fc7aa5077deca8abc0651f329e8ec1d968f520e996a93b428f9935014362b382",
+    "url": "https://static.rust-lang.org/dist/2026-10-01/cargo-1.99.0-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "xz_hash": "76abff0ad79a10a3152dff640ea0d8b3c37637d9300bf55da41b95c3ddc069c1"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-10-01",
+   "commit": "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-1fcce633f893f9c0.rlib",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e6629d44a3d79d9f.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-d519ed569a95083f.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f24c89a82180b47a.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-ea0c92e5ddda664a.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-adfbfa4d4eb69204.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-cf95bec50dc78989.rlib",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-b349454826601b4a.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9a3b9d64a9792b7b.rlib",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-39c75608087ee003.rlib",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-392a6144c809c38c.rlib",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-72a135be0d797d23.rlib",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-f45620cbe6c56abe.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-1ec688e737f2b4e0.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-66a23321031cee6d.rlib",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-ab5d7cd3d1a753c0.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-a3b0f667de4d24b5.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-614bb9b33bbc23af.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-380907238456b1be.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-23adb8d702f99b48.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "53d9ccff0c906de434b65af90d5c30063894b940fc839261f1fb06ef2e69e3d3",
+   "manifest": {
+    "asc_sha256": "b0647bc5c19f6cc3258cfa58c10053ed44ac82c00433f04e31a0b81b2b142f46",
+    "file": "channel-rust-1.99.0.toml",
+    "sha256": "ce6dddc886364f8d786514771212cebe9b731ba82d6b859951c6b0ccc516b6a2",
+    "url": "https://static.rust-lang.org/dist/2026-10-01/channel-rust-1.99.0.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-1fcce633f893f9c0.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e6629d44a3d79d9f.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-d519ed569a95083f.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f24c89a82180b47a.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-ea0c92e5ddda664a.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-adfbfa4d4eb69204.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-9882a4ced95dff14.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-cf95bec50dc78989.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-b349454826601b4a.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-9a3b9d64a9792b7b.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-39c75608087ee003.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-392a6144c809c38c.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-72a135be0d797d23.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-f45620cbe6c56abe.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-1ec688e737f2b4e0.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-61870ce1914b45d5.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-3a814c20973b234a.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-66a23321031cee6d.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-0c3555b4892e70e5.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-ab5d7cd3d1a753c0.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-a3b0f667de4d24b5.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-58d9d1087d19146a.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-614bb9b33bbc23af.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-380907238456b1be.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-80896d0ccbb7f6b0.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-4776fb23835d0a5e.rlib",
+    "rust-std-1.99.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-23adb8d702f99b48.rlib"
+   ],
+   "rust_src": {
+    "sha256": "3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa",
+    "size": 5863232,
+    "url": "https://static.rust-lang.org/dist/2026-10-01/rust-src-1.99.0.tar.xz",
+    "xz_hash": "3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa"
+   },
+   "rust_std": {
+    "sha256": "a7c6de8aa21e7c31163a7656295b321bb85f5dce55ed8ea95ac9ac561202bb5b",
+    "size": 30726892,
+    "url": "https://static.rust-lang.org/dist/2026-10-01/rust-std-1.99.0-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "a7c6de8aa21e7c31163a7656295b321bb85f5dce55ed8ea95ac9ac561202bb5b"
+   }
+  },
+  "1.99.1": {
+   "candidates": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "version": "0.0.0"
+    }
+   ],
+   "cargo": {
+    "note": "only cargo/bin/cargo of the pkg.cargo tarball was written, to a folder outside core; it ran only cargo fetch and cargo tree",
+    "path": "<cargo-bins>/1.99.1/cargo",
+    "sha256": "6d576d8058f8ca643e8fce55b64ee3c614ba64c9da2e536bae843e6a2e1f3951",
+    "url": "https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-apple-darwin.tar.xz",
+    "version": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "xz_hash": "685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf"
+   },
+   "cargo_config": null,
+   "channel_date": "2026-10-15",
+   "commit": "58cf8f9c35b355199727627d07ae34a4e2846d67",
+   "environment": {
+    "RUSTC_BOOTSTRAP": "1",
+    "why": "RUSTC_BOOTSTRAP=1: library/Cargo.toml needs the nightly cargo feature profile-rustflags; Rust's own build of std sets it; it lets cargo read the manifest and does not change the resolution"
+   },
+   "files": [
+    "candidates.txt",
+    "kept.txt",
+    "rlibs.txt",
+    "tree.txt"
+   ],
+   "kept": [
+    {
+     "cksum": "e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4",
+     "name": "addr2line",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-08f0edee42a4c49b.rlib",
+     "version": "0.27.1"
+    },
+    {
+     "cksum": "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
+     "name": "adler2",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-54c19590125dd9e2.rlib",
+     "version": "2.0.1"
+    },
+    {
+     "dir": "alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-2ce5006d2257bd69.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+     "name": "cfg-if",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-bbfe70cbecdf7ce8.rlib",
+     "version": "1.0.4"
+    },
+    {
+     "dir": "compiler-builtins/compiler-builtins",
+     "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+     "name": "compiler_builtins",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-a927747ff7623fdf.rlib",
+     "version": "0.1.160"
+    },
+    {
+     "dir": "core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "core",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-3e4eb39a5fe4e537.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10",
+     "name": "gimli",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-1079be98f2838d30.rlib",
+     "version": "0.34.0"
+    },
+    {
+     "cksum": "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
+     "name": "hashbrown",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-639f7d199d9c8267.rlib",
+     "version": "0.17.1"
+    },
+    {
+     "cksum": "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2",
+     "name": "libc",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-579e11f86ada60ba.rlib",
+     "version": "0.2.189"
+    },
+    {
+     "cksum": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+     "name": "memchr",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-b0b55649f474dca6.rlib",
+     "version": "2.8.3"
+    },
+    {
+     "cksum": "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
+     "name": "miniz_oxide",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-9ee848d4774d78c4.rlib",
+     "version": "0.9.1"
+    },
+    {
+     "cksum": "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b",
+     "name": "object",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-4b3070f37e07e40b.rlib",
+     "version": "0.39.1"
+    },
+    {
+     "dir": "panic_abort",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_abort",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-4484cc89514c4237.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "panic_unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "panic_unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-0d2a8d932c521e40.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "cksum": "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
+     "name": "rustc-demangle",
+     "origin": "registry",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-8e926a16fd9d545f.rlib",
+     "version": "0.1.28"
+    },
+    {
+     "dir": "rustc-std-workspace-alloc",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-alloc",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-9832aa6c943fd4b0.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "rustc-std-workspace-core",
+     "licence": "MIT OR Apache-2.0",
+     "name": "rustc-std-workspace-core",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-192a9e0e4496d7f1.rlib",
+     "version": "1.99.0"
+    },
+    {
+     "dir": "std",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-c8df3f17af30326b.rlib",
+     "version": "0.0.0"
+    },
+    {
+     "dir": "std_detect",
+     "licence": "MIT OR Apache-2.0",
+     "name": "std_detect",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-d1fe2d3a6ae07ab4.rlib",
+     "version": "0.1.5"
+    },
+    {
+     "dir": "unwind",
+     "licence": "MIT OR Apache-2.0",
+     "name": "unwind",
+     "origin": "path",
+     "rlib": "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-3351a02e98833bd4.rlib",
+     "version": "0.0.0"
+    }
+   ],
+   "library_lock_sha256": "53d9ccff0c906de434b65af90d5c30063894b940fc839261f1fb06ef2e69e3d3",
+   "manifest": {
+    "asc_sha256": "c841f374796b18294ad27045a13da75f6d31708b0c8c07821ef3de469b1830dc",
+    "file": "channel-rust-1.99.1.toml",
+    "sha256": "fb152be80975c194aa5fc684b2aec3a6e14e2b855efe2faa4e5f8ae6e590f463",
+    "url": "https://static.rust-lang.org/dist/2026-10-15/channel-rust-1.99.1.toml"
+   },
+   "not_unpacked": {
+    "config_sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+    "paths": [
+     "library/vendor/",
+     "library/.cargo/config.toml"
+    ]
+   },
+   "rlibs": [
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-08f0edee42a4c49b.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-54c19590125dd9e2.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-2ce5006d2257bd69.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-bbfe70cbecdf7ce8.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-a927747ff7623fdf.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-3e4eb39a5fe4e537.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-7b4cf10fb0e02c69.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-1079be98f2838d30.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-639f7d199d9c8267.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-579e11f86ada60ba.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-b0b55649f474dca6.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-9ee848d4774d78c4.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-4b3070f37e07e40b.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-4484cc89514c4237.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-0d2a8d932c521e40.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-977a81cadb47f16e.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-171326553d613158.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-8e926a16fd9d545f.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-ff6df5519f382782.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-9832aa6c943fd4b0.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-192a9e0e4496d7f1.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-e2d0d2db8f40be79.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-c8df3f17af30326b.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-d1fe2d3a6ae07ab4.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-ee74c77bdeae9951.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-90fc19920763074e.rlib",
+    "rust-std-1.99.1-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-3351a02e98833bd4.rlib"
+   ],
+   "rust_src": {
+    "sha256": "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d",
+    "size": 5863216,
+    "url": "https://static.rust-lang.org/dist/2026-10-15/rust-src-1.99.1.tar.xz",
+    "xz_hash": "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d"
+   },
+   "rust_std": {
+    "sha256": "fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031",
+    "size": 30709240,
+    "url": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz",
+    "xz_hash": "fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031"
+   }
+  }
+ }
+}

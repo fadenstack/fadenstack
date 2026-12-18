@@ -267,7 +267,7 @@ TIKTOKEN = "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-dar
 
 def tiktoken_seen() -> set[tuple[str, str]]:
     return {(e["component"], e["version"]) for e in committed() if e["kind"] == "crate" and TIKTOKEN in e["inside"]
-            and e.get("listed_by") == "binary"}
+            and str(e.get("listed_by")).split("; ")[0] == "binary"}
 
 
 def test_graph_reach_leaves_out_the_proc_macro_crates_and_what_only_they_need() -> None:
@@ -292,12 +292,14 @@ def test_the_committed_proofs_say_which_crates_the_tiktoken_tree_adds() -> None:
 
 def test_every_tiktoken_crate_has_listed_by_and_cover_is_clean(tmp_path, monkeypatch) -> None:
     mine = [e for e in committed() if e["kind"] == "crate" and TIKTOKEN in e["inside"]]
-    assert {e["listed_by"] for e in mine} == {"binary", "cargo resolution, not seen in the binary"}
-    names = {(e["component"], e["version"]) for e in mine if e["listed_by"] != "binary"}
+    first = {e["listed_by"].split("; ")[0] for e in mine if not e["listed_by"].startswith("in the target's rust-std component")}
+    assert first == {"binary", "cargo resolution, not seen in the binary"}
+    names = {(e["component"], e["version"]) for e in mine if e["listed_by"].split("; ")[0] == "cargo resolution, not seen in the binary"}
     assert {n for n, _ in names} == {"regex", "rustc-hash", "libc"} and all(e["licence"] for e in mine)
     keep = tiktoken_seen()
     problems = cover_committed(tmp_path, monkeypatch, committed(), keep | names, strip=(names, TIKTOKEN))
-    assert [p for p in problems if any(name in p for name, _ in keep | names)] == []
+    # a crate that the std proofs add (memchr) has more in its listed_by than this fake tree can say
+    assert [p for p in problems if any(name in p for name, _ in keep | names) and "rust-std component" not in p] == []
 
 
 def test_a_tiktoken_crate_seen_in_the_bytes_whose_entry_says_another_version_fails_cover(tmp_path, monkeypatch) -> None:
@@ -473,20 +475,17 @@ def test_libx11_has_its_text_and_nothing_is_open() -> None:
     x11 = next(t for t in spec()["texts"] if t["component"].startswith("libX11 "))
     assert x11["licence"] == "LicenseRef-libX11-COPYING" and x11["note"] and x11["version"] == "1.8.14" and x11["size"] == 45013
     assert x11["sha256"] == "eda0c2ed1cae0280c7fe79762eaad8ad31c044afc64e71e92ef2c6f3cd7bc395"
-    assert x11["tarball"]["sha256"] == x11["pin"] == "ebb8a58549ddde50aa2e742b3b256557f451053d173be8dbfc2e8ac078eee1d6"
-    assert x11["pin_commit"] and "Cellar/libx11/1.8.14" in x11["version_from"]
+    assert x11["tarball"]["sha256"] == "ebb8a58549ddde50aa2e742b3b256557f451053d173be8dbfc2e8ac078eee1d6" and x11["read_from"] == "tarball"
+    assert x11["pin"] == "b8d5a7046a98a244ee8ca3c9c07fd617c800dde2" and x11["pin_tag_object"] == "dac0857b9e172f877788bbdf84bedbb6f55e5006"
+    assert x11["pin_tag"] == "libX11-1.8.14" and "pin_commit" not in x11 and "Cellar/libx11/1.8.14" in x11["version_from"]
 
 
-def test_a_licenceref_text_needs_its_note_and_a_tarball_pin_needs_the_tarball(tmp_path) -> None:
+def test_a_licenceref_text_needs_its_note(tmp_path) -> None:
     data = b"many notices\n"
-    tar = {"url": "https://xorg.freedesktop.org/a.tar.gz", "sha256": "c" * 64, "size": 3, "member": "a/COPYING"}
-    good = _text(data, licence="LicenseRef-x-COPYING", note="many notices", pin="c" * 64, pin_commit="no commit read", read_from="tarball", tarball=tar)
+    good = _text(data, licence="LicenseRef-x-COPYING", note="many notices")
     assert tp.upstream_words_ok(good, data) and not tp.upstream_words_ok(dict(good, note=""), data)
-    assert tp.pin_problems("x", good) == []
-    assert tp.pin_problems("x", dict(good, pin="d" * 64))
-    assert tp.pin_problems("x", {k: v for k, v in good.items() if k != "pin_commit"})
-    assert tp.pin_problems("x", dict(good, pin="a" * 40))  # pin_commit goes with a tarball pin only
-    assert tp.commit_problems("x", good) == []
+    assert tp.pin_problems("x", good) == [] and tp.commit_problems("x", good) == []
+    assert tp.pin_problems("x", dict(good, pin="c" * 64))  # a tarball sha256 is no pin
 
 
 def test_the_compiled_in_lists_name_the_parts_of_the_brief() -> None:

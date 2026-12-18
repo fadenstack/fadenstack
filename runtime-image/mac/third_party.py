@@ -33,11 +33,15 @@ sentencepiece, opencv-python) and, per wheel, which parts are compiled in; the t
 Every crate or library whose expression is an OR with a GPL, LGPL or AGPL option carries ``chosen`` (or ``option``); each
 ``bundled-c`` entry carries ``c_version`` and ``c_version_from``.
 
-Step E5f: every upstream text has a full 40-character commit as ``pin`` (a text read from a release tarball may have the
-tarball's sha256 with ``pin_commit`` saying why there is no commit); no null pin.
+Step E5f: every upstream text has a full 40-character commit as ``pin``; no null pin. The Rust standard library: ``proofs/rust-std.json``
+(made by ``crate_proofs.py rust-std``: per toolchain of the tree, the std crates of the library workspace that are built for
+aarch64-apple-darwin = the candidates of ``cargo tree -p std --all-features`` whose rlib is in the signed manifest's rust-std
+component) gives every kept registry crate its texts (``listed_by`` "in the target's rust-std component", ``toolchains`` with the
+component's url and sha256), Rust's own texts at each commit (kind ``rust-text``) and the kept path crates (kind ``rust-std``)
+that point to them; cover checks every Rust module's toolchain, the ``/rust/deps`` strings of the bytes and the proofs.
 
-Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com and xorg.freedesktop.org (the
-libXdmcp and libX11 release tarballs), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
+Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com, static.rust-lang.org (crate_proofs.py rust-std
+only) and xorg.freedesktop.org (the libXdmcp and libX11 release tarballs), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
 and never extracted.
 """
 
@@ -63,7 +67,7 @@ import supply_chain  # noqa: E402  (the crate list of a runtime tree)
 THIRD_PARTY = HERE / "third-party"
 DEPS = HERE / "deps.json"
 USER_AGENT = "osv-triage"
-ALLOWED_HOSTS = ("static.crates.io", "index.crates.io", "raw.githubusercontent.com", "xorg.freedesktop.org")
+ALLOWED_HOSTS = ("static.crates.io", "index.crates.io", "raw.githubusercontent.com", "xorg.freedesktop.org", "static.rust-lang.org")
 UPSTREAM = HERE / "upstream-texts.json"
 INDEX = "index.json"
 MAX_FOLDER = 20_000_000
@@ -124,7 +128,7 @@ REQUIRED_KEYS = {
     "path": str, "component": str, "version": str, "kind": str, "licence": str, "sha256": str,
     "inside": list, "source": dict, "text_of": list,
 }
-KINDS = {"crate", "bundled-c", "native-swap", "text", "proof", "not-built", "upstream"}
+KINDS = {"crate", "bundled-c", "native-swap", "text", "proof", "not-built", "upstream", "rust-text", "rust-std"}
 #: Kinds whose paths mean something by themselves (a proof folder per module): never merged with equal bytes.
 KEEP_PATH_KINDS = {"proof", "not-built"}
 
@@ -621,8 +625,7 @@ def commit_problems(label: str, value: object) -> list[str]:
     def walk(item: object, path: str) -> None:
         if isinstance(item, dict):
             for key, inner in item.items():
-                if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner) \
-                        and not (key == "pin" and "pin_commit" in item and SHA256.fullmatch(inner)):
+                if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner):
                     problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
                 if key == "c_version" and isinstance(inner, str) and inner.startswith("commit ") and not COMMIT.fullmatch(inner[7:]):
                     problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
@@ -1099,6 +1102,287 @@ def proof_entries(document: dict) -> list[tuple[dict, bytes]]:
     return out
 
 
+# -- the Rust standard library per toolchain (step E5f) -----------------------------------------------------------------------
+RUST_STD = "rust-std.json"
+RUST_TEXT_FILES = {"COPYRIGHT": "MIT OR Apache-2.0", "LICENSE-MIT": "MIT", "LICENSE-APACHE": "Apache-2.0"}
+RUST_REPOSITORY = "https://github.com/rust-lang/rust"
+STD_TARGET = "aarch64-apple-darwin"
+STD_REASON = "all features of std, limited to the crates whose rlib ships in the rust-std component"
+STD_TREE_COMMAND = (f"cargo tree --locked --offline -p std --target {STD_TARGET} -e normal --all-features --prefix none --format {{p}}")
+STD_FETCH_COMMAND = "cargo fetch --locked"
+LLVM_REASON = "LLVM exception: no notice duty for object form"
+RUST_DEPS = re.compile(rb"/rust/deps/([A-Za-z0-9_.+-]+)")
+STD_RLIB = re.compile(r"/lib/rustlib/aarch64-apple-darwin/lib/lib([A-Za-z0-9_]+)-[0-9a-f]{16}\.rlib$")
+
+
+def _version_key(version: str) -> tuple:
+    return tuple(int(part) for part in version.split("."))
+
+
+def load_rust_std(proofs: Path) -> "dict | None":
+    """``rust-std.json`` of a proof folder with each version's files read (``versions[v]["data"]``); None when absent."""
+    path = proofs / RUST_STD
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_bytes()
+        document = json.loads(raw.decode("utf-8"))
+        document["raw"] = raw
+        for version, item in document["versions"].items():
+            safe_relative(version, "rust-std version")
+            item["data"] = {name: inside(proofs, proofs / f"rust-std-{version}" / safe_relative(name, f"rust-std {version}: file"),
+                                         name).read_bytes() for name in item["files"]}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ThirdPartyError(f"proofs/{RUST_STD}: {error}") from error
+    return document
+
+
+def _std_lines(data: bytes) -> list[str]:
+    return [line for line in data.decode("utf-8").splitlines() if line and not line.startswith("#")]
+
+
+def rust_std_problems(document: dict) -> list[str]:
+    """Whether the std proofs hold together: the recorded commands and environment, a cargo of the toolchain's own version, the rlib
+    list read from the tarball whose sha256 is the signed manifest's, candidates and kept crates as the files say, and ``kept`` = the
+    candidates whose rlib is in the list."""
+    problems: list[str] = []
+    if document.get("target") != STD_TARGET or document.get("reason") != STD_REASON:
+        problems.append(f"{RUST_STD}: target or reason is not the expected one")
+    commands = document.get("commands") or {}
+    if commands.get("tree") != STD_TREE_COMMAND or commands.get("fetch") != STD_FETCH_COMMAND:
+        problems.append(f"{RUST_STD}: the commands are not {STD_FETCH_COMMAND!r} and {STD_TREE_COMMAND!r}")
+    versions = document.get("versions")
+    if not isinstance(versions, dict) or not versions:
+        return problems + [f"{RUST_STD}: no versions"]
+    for version, item in sorted(versions.items()):
+        label = f"{RUST_STD} {version}"
+        if not (isinstance(item.get("commit"), str) and COMMIT.fullmatch(item["commit"])):
+            problems.append(f"{label}: commit is not a full 40-character commit")
+        env = item.get("environment") or {}
+        if env.get("RUSTC_BOOTSTRAP") != "1" or not env.get("why"):
+            problems.append(f"{label}: the environment must record RUSTC_BOOTSTRAP=1 and why")
+        cargo = item.get("cargo") or {}
+        if not str(cargo.get("version", "")).startswith(f"cargo {version} (") or not SHA256.fullmatch(str(cargo.get("sha256"))) \
+                or not str(cargo.get("url", "")).endswith(f"/cargo-{version}-{STD_TARGET}.tar.xz"):
+            problems.append(f"{label}: the cargo is not the cargo {version} of the toolchain's own tarball")
+        manifest = item.get("manifest") or {}
+        if not (SHA256.fullmatch(str(manifest.get("sha256"))) and SHA256.fullmatch(str(manifest.get("asc_sha256")))):
+            problems.append(f"{label}: manifest needs sha256 and asc_sha256")
+        std = item.get("rust_std") or {}
+        if not SHA256.fullmatch(str(std.get("sha256"))) or std.get("sha256") != std.get("xz_hash") \
+                or not str(std.get("url", "")).startswith("https://static.rust-lang.org/dist/") \
+                or not str(std.get("url", "")).endswith(f"rust-std-{version}-{STD_TARGET}.tar.xz"):
+            problems.append(f"{label}: rust_std must name its url and a sha256 equal to the xz_hash of the signed manifest")
+        data = item.get("data") or {}
+        for name in ("tree.txt", "candidates.txt", "rlibs.txt", "kept.txt"):
+            if name not in data:
+                problems.append(f"{label}: has no {name}")
+        if problems and any(name not in data for name in ("rlibs.txt", "kept.txt", "candidates.txt")):
+            continue
+        header = data["rlibs.txt"].decode("utf-8").splitlines()
+        if f"# sha256 {std.get('sha256')}" not in header[:3]:
+            problems.append(f"{label}: rlibs.txt was not read from the tarball with sha256 {std.get('sha256')}")
+        if _std_lines(data["rlibs.txt"]) != item.get("rlibs"):
+            problems.append(f"{label}: rlibs.txt is not the rlib list of the record")
+        names: dict[str, list[str]] = {}
+        for member in item.get("rlibs", []):
+            found = STD_RLIB.search("/" + member)
+            if found is None:
+                problems.append(f"{label}: {member} is not an rlib of the target's lib folder")
+            else:
+                names.setdefault(found[1], []).append(member)
+        candidates = item.get("candidates", [])
+        if _std_lines(data["candidates.txt"]) != [f"{c['name']} {c['version']} {c['origin']}" for c in candidates]:
+            problems.append(f"{label}: candidates.txt is not the candidate list of the record")
+        expected = [c for c in candidates if c["name"].replace("-", "_") in names]
+        kept = item.get("kept", [])
+        if [(k["name"], k["version"], k["origin"]) for k in kept] != [(c["name"], c["version"], c["origin"]) for c in expected]:
+            problems.append(f"{label}: kept is not the candidates whose rlib is in the component")
+        for k in kept:
+            if names.get(k["name"].replace("-", "_")) != [k.get("rlib")]:
+                problems.append(f"{label}: the rlib of {k['name']} is not one of the list")
+            if k["origin"] == "registry" and not SHA256.fullmatch(str(k.get("cksum"))):
+                problems.append(f"{label}: {k['name']} {k['version']} has no cksum of library/Cargo.lock")
+            if k["origin"] == "path" and not isinstance(k.get("licence"), str):
+                problems.append(f"{label}: {k['name']} has no licence in its Cargo.toml")
+            if k["origin"] == "git":
+                problems.append(f"{label}: {k['name']} is a git crate")
+        if _std_lines(data["kept.txt"]) != [f"{k['name']} {k['version']} {k['origin']} {k['rlib']}" for k in kept]:
+            problems.append(f"{label}: kept.txt is not the kept list of the record")
+        if len({(k["name"]) for k in kept}) != len(kept):
+            problems.append(f"{label}: a crate is kept in two versions")
+    return problems
+
+
+def rust_commits_of_tree(runtime: Path) -> dict[str, list[str]]:
+    """{rustc commit: [files]} for every Mach-O of the tree with a /rustc/<commit>/library/ string."""
+    found: dict[str, list[str]] = {}
+    for file, commit in supply_chain.collect_rust_commits(runtime):
+        found.setdefault(commit, []).append(file)
+    return found
+
+
+def std_toolchains(document: dict, runtime: Path) -> list[tuple[str, str, list[str]]]:
+    """(version, commit, files) of each toolchain of the tree, by version. A commit with no std proof stops with the modules."""
+    by_commit = {item["commit"]: version for version, item in document["versions"].items()}
+    found = rust_commits_of_tree(runtime)
+    lost = sorted((commit, files) for commit, files in found.items() if commit not in by_commit)
+    if lost:
+        raise ThirdPartyError("no std proof for the toolchain of " + "; ".join(f"{commit} ({', '.join(files)})" for commit, files in lost))
+    return sorted(((by_commit[commit], commit, sorted(files)) for commit, files in found.items()), key=lambda item: _version_key(item[0]))
+
+
+def std_listed_by(versions: list[str]) -> str:
+    return f"in the target's rust-std component (rust-std {', '.join(sorted(versions, key=_version_key))}, {STD_TARGET})"
+
+
+def add_std_crates(document: dict, runtime: Path, crates: dict[tuple[str, str], dict], listed: dict[tuple[str, str], str]) -> tuple[dict, dict]:
+    """Add the kept registry crates of each toolchain of the tree to *crates* (their ``files`` are the modules of those toolchains)
+    and to *listed* (``listed_by``). Returns ({(name, version): info} for the registry crates, {(name, version, licence): info}
+    for the path crates); info has ``toolchains`` ([{version, commit, rust_std_component}]), ``files`` and, for registry crates, ``cksum``."""
+    registry: dict = {}
+    paths: dict = {}
+    for version, commit, files in std_toolchains(document, runtime):
+        item = document["versions"][version]
+        component = {"url": item["rust_std"]["url"], "sha256": item["rust_std"]["sha256"]}
+        for kept in item["kept"]:
+            if kept["origin"] == "registry":
+                info = registry.setdefault((kept["name"], kept["version"]), {"toolchains": [], "files": set(), "cksum": kept["cksum"]})
+                if info["cksum"] != kept["cksum"]:
+                    raise ThirdPartyError(f"{kept['name']} {kept['version']}: two cksum values in the std proofs")
+            else:
+                info = paths.setdefault((kept["name"], kept["version"], kept["licence"]), {"toolchains": [], "files": set()})
+            info["toolchains"].append({"version": version, "commit": commit, "rust_std_component": component})
+            info["files"] |= set(files)
+    for pair, info in registry.items():
+        there = crates.setdefault(pair, {"files": [], "origin": "registry", "ref": None})
+        there["files"] = sorted(set(there["files"]) | info["files"])
+        text = std_listed_by([t["version"] for t in info["toolchains"]])
+        listed[pair] = f"{listed[pair]}; {text}" if pair in listed else text
+    return registry, paths
+
+
+def rust_deps_problems(runtime: Path, document: dict) -> list[str]:
+    """Every ``/rust/deps/<crate>-<version>`` string in a module's bytes is a kept registry crate of that module's toolchain, same
+    version."""
+    problems: list[str] = []
+    by_commit = {item["commit"]: version for version, item in document["versions"].items()}
+    for path, relative in supply_chain._mach_o_files(runtime):
+        data = path.read_bytes()
+        commits = {match[1].decode("ascii") for match in supply_chain.RUSTC_PATH.finditer(data)}
+        seen = {m[1].decode("ascii") for m in RUST_DEPS.finditer(data)}
+        for text in sorted(seen):
+            directory = supply_chain._CRATE_DIRECTORY.fullmatch(text)
+            if directory is None:
+                problems.append(f"{relative}: /rust/deps/{text} is not a crate directory")
+                continue
+            for commit in sorted(commits):
+                version = by_commit.get(commit)
+                kept = document["versions"][version]["kept"] if version else []
+                if not any(k["origin"] == "registry" and (k["name"], k["version"]) == (directory[1], directory[2]) for k in kept):
+                    problems.append(f"{relative}: /rust/deps/{text} is not a kept crate of the toolchain {version or commit}")
+            if not commits:
+                problems.append(f"{relative}: /rust/deps/{text} and no /rustc/<commit>/library/ string: no toolchain")
+    return problems
+
+
+def std_proof_entries(document: dict) -> list[tuple[dict, bytes]]:
+    out = []
+    for version, item in sorted(document["versions"].items(), key=lambda pair: _version_key(pair[0])):
+        for name, data in sorted(item["data"].items()):
+            out.append(({"path": f"proofs/rust-std-{version}/{name}", "component": "rust-std", "version": version, "kind": "proof",
+                         "licence": "none: output of cargo", "sha256": sha256_bytes(data), "inside": [],
+                         "source": {"kind": "cargo-output", "module": f"rust-std-{version}", "rust_src_sha256": item["rust_src"]["sha256"],
+                                    "cargo_version": item["cargo"]["version"],
+                                    "command": STD_TREE_COMMAND if name != "rlibs.txt" else f"tar tf the rust-std component (sha256 {item['rust_std']['sha256']})"},
+                         "text_of": []}, data))
+    out.append(({"path": f"proofs/{RUST_STD}", "component": "crate_proofs", "version": "rust-std", "kind": "proof",
+                 "licence": "none: the record of the cargo runs", "sha256": sha256_bytes(document["raw"]), "inside": [],
+                 "source": {"kind": "proofs-record", "runner": "runtime-image/mac/crate_proofs.py rust-std"}, "text_of": []}, document["raw"]))
+    return out
+
+
+def _collect_rust_texts(fetch: Fetch, document: dict, runtime: Path, paths: dict, add) -> None:
+    """Rust's own texts at each commit (one file per distinct sha256, its entry names every commit and version) and the entries
+    of the kept path crates (core, alloc, std, ...) that point to them."""
+    texts: dict[tuple[str, str], dict] = {}
+    by_version: dict[str, dict[str, str]] = {}
+    for version, commit, files in std_toolchains(document, runtime):
+        for name, licence in RUST_TEXT_FILES.items():
+            url = f"https://raw.githubusercontent.com/rust-lang/rust/{commit}/{name}"
+            data = fetch(url)
+            if data is None:
+                raise ThirdPartyError(f"{url}: is not there")
+            if name != "COPYRIGHT" and base_id(licence) not in identify(data):
+                raise ThirdPartyError(f"{url}: the words of the text are {identify(data)}, not {licence}")
+            digest = sha256_bytes(data)
+            item = texts.setdefault((name, digest), {"data": data, "licence": licence, "toolchains": [], "files": set(), "urls": []})
+            item["toolchains"].append({"version": version, "commit": commit})
+            item["files"] |= set(files)
+            item["urls"].append(url)
+            by_version.setdefault(version, {})[name] = digest
+    for (name, digest), item in sorted(texts.items()):
+        source = {"kind": "repository", "repository": RUST_REPOSITORY, "urls": item["urls"]}
+        add(_entry(f"rust/{name}.{digest[:12]}", "rust", ", ".join(t["version"] for t in item["toolchains"]), "rust-text", item["licence"],
+                   item["data"], sorted(item["files"]), source, file=name, toolchains=item["toolchains"]), item["data"])
+    for (crate, crate_version, licence), info in sorted(paths.items()):
+        for (name, digest), item in sorted(texts.items()):
+            have = [t for t in info["toolchains"] if by_version[t["version"]][name] == digest]
+            if not have:
+                continue
+            extra = {"no_text_reason": LLVM_REASON, "llvm_exception_part": "Apache-2.0 WITH LLVM-exception"} if "WITH LLVM-exception" in licence else {}
+            files = sorted({f for t in have for v, c, fs in std_toolchains(document, runtime) if v == t["version"] for f in fs})
+            add(_entry(f"rust/{name}.{digest[:12]}", crate, crate_version, "rust-std", licence, item["data"], files,
+                       {"kind": "repository", "repository": RUST_REPOSITORY, "urls": [u for u in item["urls"] if any(t["commit"] in u for t in have)]},
+                       file=name, toolchains=have, listed_by=std_listed_by([t["version"] for t in have]), **extra), item["data"])
+
+
+def rust_std_cover_problems(runtime: Path, folder: Path, entries: list[dict], document: dict) -> list[str]:
+    """The index against the std proofs: Rust's texts per commit, the path crates, the registry crates' toolchains, the proof
+    files, and the ``/rust/deps`` strings of the modules."""
+    problems = rust_std_problems(document)
+    try:
+        tool = std_toolchains(document, runtime)
+        registry, paths = add_std_crates(document, runtime, {}, {})
+    except ThirdPartyError as error:
+        return problems + [str(error)]
+    texts = [e for e in entries if e.get("kind") == "rust-text"]
+    for version, commit, files in tool:
+        for name in RUST_TEXT_FILES:
+            mine = [e for e in texts if e.get("file") == name and {"version": version, "commit": commit} in (e.get("toolchains") or [])]
+            if len(mine) != 1:
+                problems.append(f"rust {version}: {len(mine)} entries for {name} name the toolchain {version} ({commit}), not one")
+            elif not set(files) <= set(mine[0]["inside"]):
+                problems.append(f"rust {version}: the entry of {name} does not list the modules {sorted(set(files) - set(mine[0]['inside']))}")
+    for (crate, crate_version, licence), info in sorted(paths.items()):
+        for version, commit, _ in tool:
+            if not any(t["version"] == version for t in info["toolchains"]):
+                continue
+            for name in RUST_TEXT_FILES:
+                mine = [e for e in entries if e.get("kind") == "rust-std" and (e.get("component"), e.get("version"), e.get("file")) == (crate, crate_version, name)
+                        and any(t.get("version") == version for t in e.get("toolchains") or [])]
+                if len(mine) != 1:
+                    problems.append(f"{crate} {crate_version}: {len(mine)} rust-std entries for {name} in the toolchain {version}, not one")
+                    continue
+                text = next((t for t in texts if t.get("file") == name and {"version": version, "commit": commit} in (t.get("toolchains") or [])), None)
+                if text is not None and mine[0]["sha256"] != text["sha256"]:
+                    problems.append(f"{crate} {crate_version}: the text {name} of toolchain {version} is not Rust's text at its commit")
+                if "WITH LLVM-exception" in licence and mine[0].get("no_text_reason") != LLVM_REASON:
+                    problems.append(f"{crate} {crate_version}: {licence!r} needs no_text_reason {LLVM_REASON!r}")
+    for (name, version), info in sorted(registry.items()):
+        mine = [e for e in entries if e.get("kind") == "crate" and (e.get("component"), e.get("version")) == (name, version)]
+        for entry in mine:
+            if sorted((t["version"], t["commit"], t["rust_std_component"]["url"], t["rust_std_component"]["sha256"]) for t in entry.get("toolchains") or []) \
+                    != sorted((t["version"], t["commit"], t["rust_std_component"]["url"], t["rust_std_component"]["sha256"]) for t in info["toolchains"]):
+                problems.append(f"{name} {version}: its toolchains and rust-std components are not those of the std proofs")
+                break
+    expected = {entry["path"]: entry["sha256"] for entry, _ in std_proof_entries(document)}
+    have = {e["path"]: e["sha256"] for e in entries if e.get("kind") == "proof" and str(e.get("path", "")).startswith("proofs/rust-std")}
+    if have != expected:
+        problems.append("the proof files of the rust-std runs in the index are not those of rust-std.json")
+    return problems + rust_deps_problems(runtime, document)
+
+
 # -- collect ----------------------------------------------------------------------------------------------------------
 
 def _candidate_names(identifier: str) -> list[str]:
@@ -1347,6 +1631,8 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
     document = load_proofs(proofs) if proofs else None
     listed = add_listed_crates(document, crates) if document else {}
     built = build_proofs(document, crates) if document else {}
+    std_document = load_rust_std(proofs) if proofs else None
+    std_registry, std_paths = add_std_crates(std_document, runtime, crates, listed) if std_document else ({}, {})
 
     def add(entry: dict, data: bytes) -> None:
         entries.append(entry)
@@ -1359,6 +1645,8 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             _collect_git_crate(fetch, name, version, where, add, unresolved)
             continue
         data, digest = fetch_crate(fetch, name, version)
+        if (name, version) in std_registry and std_registry[(name, version)]["cksum"] != digest:
+            raise ThirdPartyError(f"{name} {version}: the cksum of library/Cargo.lock is not that of the archive ({digest})")
         info = read_crate(data, name, version, scan_copyright=(name in OBJC2_GROUP),
                           headers=(BUNDLED[name]["header"],) if "header" in BUNDLED.get(name, {}) else ())
         package = info["toml"]["package"]
@@ -1369,7 +1657,8 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         origin = _esaxx_origin(info["extra"], info["toml"]) if name in ORIGIN_REQUIRED else None
         bundles = sorted(info["c_dirs"])
         proof = built.get((name, version))
-        common = {"bundles_c": bundles or None, "origin": origin, "listed_by": listed.get((name, version))}
+        common = {"bundles_c": bundles or None, "origin": origin, "listed_by": listed.get((name, version)),
+                  "toolchains": std_registry[(name, version)]["toolchains"] if (name, version) in std_registry else None}
         if proof:
             common.update({"built": proof["built"], "built_proof": proof["built_proof"]})
         if gpl_options(expression) and not (proof and not proof["built"]):
@@ -1454,6 +1743,10 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         _collect_upstream(fetch, upstream, add, unresolved)
     if document:
         for entry, data in proof_entries(document):
+            add(entry, data)
+    if std_document:
+        _collect_rust_texts(fetch, std_document, runtime, std_paths, add)
+        for entry, data in std_proof_entries(std_document):
             add(entry, data)
     canonical_paths(entries)
     stored = {entry["path"]: files[entry["sha256"]] for entry in entries}
@@ -1554,7 +1847,7 @@ def _collect_gpl(runtime: Path, site: str, gcc_dir: Path | None, add) -> None:
 
 
 # -- upstream texts of parts compiled into three wheels (step E5e) ----------------------------------------------------------
-UPSTREAM_PIN_KEYS = ("licence_form", "pin", "pin_tag", "pin_tag_object", "pin_tree", "pin_path", "pin_commit", "note", "explains",
+UPSTREAM_PIN_KEYS = ("licence_form", "pin", "pin_tag", "pin_tag_object", "pin_tree", "pin_path", "note", "explains",
                      "vendored", "same_bytes_as_tarball_member", "read_from", "version_from", "notice", "size", "file", "wheel")
 UPSTREAM_REQUIRED = {"wheel": str, "inside": list, "component": str, "version": str, "version_from": str, "licence": str,
                      "file": str, "url": str, "size": int, "sha256": str, "notice": bool}
@@ -1595,21 +1888,11 @@ def load_upstream(path: Path) -> dict:
 
 
 def pin_problems(label: str, item: dict) -> list[str]:
-    """``pin`` is a full 40-character commit; no null. The only other pin is the sha256 of the release tarball that the
-    text is read from (``read_from`` "tarball", ``pin`` equal to the tarball's sha256), and then ``pin_commit`` says why
-    the commit is absent. ``pin_tree``, when there, is a full 40-character git tree."""
+    """``pin`` is a full 40-character commit; no null, no tag-only entry. ``pin_tree``, when there, is a full 40-character git
+    tree."""
     problems: list[str] = []
     pin = item.get("pin")
-    tarball = item.get("tarball") or (item.get("source") or {}).get("tarball")  # the input has it, the index entry's source
-    if isinstance(pin, str) and COMMIT.fullmatch(pin):
-        if "pin_commit" in item:
-            problems.append(f"{label}: pin_commit is only for a pin that is a tarball sha256")
-    elif isinstance(pin, str) and SHA256.fullmatch(pin):
-        if not (isinstance(tarball, dict) and tarball.get("sha256") == pin and item.get("read_from") == "tarball"):
-            problems.append(f"{label}: pin {pin!r} is a sha256 that is not the sha256 of the tarball the text is read from")
-        if not (isinstance(item.get("pin_commit"), str) and item["pin_commit"]):
-            problems.append(f"{label}: a pin that is a tarball sha256 needs pin_commit (why there is no commit)")
-    else:
+    if not (isinstance(pin, str) and COMMIT.fullmatch(pin)):
         problems.append(f"{label}: pin {pin!r} is not a full 40-character commit")
     if item.get("pin_tree") is not None and not COMMIT.fullmatch(str(item["pin_tree"])):
         problems.append(f"{label}: pin_tree {item.get('pin_tree')!r} is not a full 40-character git tree")
@@ -1985,6 +2268,15 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
             listed = add_listed_crates(load_proofs(folder / "proofs"), crates)
         except (ThirdPartyError, KeyError, ValueError, OSError) as error:
             problems.append(f"proofs/{PROOFS_JSON}: {error}")
+    std_document = None
+    try:
+        std_document = load_rust_std(folder / "proofs")
+        if std_document is not None:
+            add_std_crates(std_document, runtime, crates, listed)
+        elif rust_commits_of_tree(runtime):
+            problems.append(f"proofs/{RUST_STD}: the tree has Rust modules and the folder has no std proofs")
+    except (ThirdPartyError, KeyError, ValueError, OSError) as error:
+        problems.append(f"proofs/{RUST_STD}: {error}")
     by_crate: dict[tuple[str, str], list[dict]] = {}
     bundled: dict[tuple[str, str], list[dict]] = {}
     not_built: dict[tuple[str, str], list[dict]] = {}
@@ -2068,6 +2360,8 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
                 problems.append(f"{name} {version}: a text taken from a repository must name url and commit")
     for entry in entries:
         problems += commit_problems(str(entry.get("path")), entry)
+    if std_document is not None:
+        problems += rust_std_cover_problems(runtime, folder, entries, std_document)
     if upstream:
         problems += upstream_problems(runtime, folder, entries, upstream)
     pins = json.loads(deps.read_text(encoding="utf-8"))["sources"]
