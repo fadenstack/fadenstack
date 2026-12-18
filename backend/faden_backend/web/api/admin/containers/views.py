@@ -770,7 +770,7 @@ async def _refuse_unapproved_runtime(
     root_mode: bool,
     audit_dao: AuditDAO,
 ) -> None:
-    """Refuse to start a model runtime's container that its runtime could not start (ASVS 5.0 V8.3.1).
+    """Refuse to start or resume a runtime's container that its runtime could not start (ASVS 5.0 V8.3.1).
 
     Starting a container runs the command it was made with. The runtime's own
     start checks its settings first (``runtime_guard.check_start``) and its
@@ -780,8 +780,11 @@ async def _refuse_unapproved_runtime(
     """
     try:
         raw = await docker.inspect_container(container_id)
-    except DockerError:
-        return  # Docker answers the action itself
+    except DockerError as exc:
+        if exc.status == status.HTTP_404_NOT_FOUND:
+            return  # Docker answers the action itself
+        # Not read, not started: what it would run is unknown (ASVS 5.0 V16.5.3).
+        raise _docker_refused(exc, "Could not check the container before this action") from exc
     labels = (raw.get("Config") or {}).get("Labels")
     runtime = await runtime_dao.get_by_container(
         [raw.get("Id") or "", (raw.get("Name") or "").lstrip("/"), container_id],
@@ -844,8 +847,8 @@ async def container_lifecycle(
     Perform a lifecycle action (start/stop/restart/pause/unpause) on a container.
 
     The action needs its own permission (``_LIFECYCLE_PERMISSION``) and is
-    policy-enforced before execution. A model runtime's container starts only
-    as its runtime would (``_refuse_unapproved_runtime``).
+    policy-enforced before execution. A model runtime's container starts or
+    resumes only as its runtime would (``_refuse_unapproved_runtime``).
     """
     policy_action = _LIFECYCLE_ACTION_MAP[action]  # an unknown one was refused by _lifecycle_user
 
@@ -863,7 +866,8 @@ async def container_lifecycle(
         )
         raise
 
-    if action in {"start", "restart"}:
+    # Unpausing lets a paused engine serve again on the ports it was made with.
+    if action in {"start", "restart", "unpause"}:
         await _refuse_unapproved_runtime(
             container_id, action, docker, runtime_dao, user=user, root_mode=root_mode, audit_dao=audit_dao,
         )

@@ -71,6 +71,18 @@ class RuntimePortRefused(RuntimeStartRefused):
         )
 
 
+class RuntimePortUnchecked(RuntimeStartRefused):
+    """Docker could not say what the container publishes, so it is not started (ASVS 5.0 V16.5.3)."""
+
+    def __init__(self) -> None:
+        self.reasons = ["unchecked"]
+        Exception.__init__(
+            self,
+            "This runtime's container could not be checked before its start, so it was not started."
+            " Try again once Docker answers.",
+        )
+
+
 class MachineTlsRequired(RuntimeStartRefused):
     """An engine on a machine would serve without the model-TLS proxy; the message says why."""
 

@@ -400,6 +400,52 @@ async def test_a_runtime_container_made_on_the_network_does_not_start_here(
             getattr(docker, action).assert_awaited_once_with(cid)
 
 
+async def test_a_paused_runtime_container_on_the_network_does_not_resume_here(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User,
+) -> None:
+    """Unpausing lets the engine serve again on the ports it was made with: checked as a start."""
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    for host_ip, refused in (("0.0.0.0", True), ("127.0.0.1", False)):  # noqa: S104 - the case under test
+        cid = uuid.uuid4().hex * 2
+        docker = await _runtime_container(dbsession, {}, cid=cid)
+        await ContainerRegistryDAO(dbsession).upsert(  # a class whose containers may be paused
+            container_id=cid, name="faden-rag-helper", container_class=ContainerClass.TENANT_APP,
+            owner_scope="platform", policy=ContainerPolicy.FREE,
+        )
+        raw = docker.inspect_container.return_value
+        raw["HostConfig"] = {"PortBindings": {"8000/tcp": [{"HostIp": host_ip, "HostPort": "18000"}]}}
+        fastapi_app.dependency_overrides[get_docker] = _returns(docker)
+        resp = await client.post(fastapi_app.url_path_for("container_lifecycle", container_id=cid, action="unpause"))
+        if refused:
+            assert resp.status_code == status.HTTP_409_CONFLICT, resp.text
+            assert "Save the runtime once" in resp.json()["detail"]
+            docker.unpause.assert_not_awaited()
+        else:
+            assert resp.status_code == status.HTTP_204_NO_CONTENT, resp.text
+            docker.unpause.assert_awaited_once_with(cid)
+
+
+async def test_a_container_docker_cannot_read_does_not_start_here(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User,
+) -> None:
+    """Not read, not started (ASVS 5.0 V16.5.3); a container that is gone gets Docker's own answer."""
+    from aiodocker.exceptions import DockerError
+
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    docker = await _runtime_container(dbsession, {})
+    docker.inspect_container = AsyncMock(side_effect=DockerError(500, {"message": "daemon busy"}))
+    fastapi_app.dependency_overrides[get_docker] = lambda: docker
+    url = fastapi_app.url_path_for("container_lifecycle", container_id=_FAKE_ID, action="start")
+    resp = await client.post(url)
+    assert resp.status_code == status.HTTP_502_BAD_GATEWAY, resp.text
+    docker.start.assert_not_awaited()
+
+    docker.inspect_container = AsyncMock(side_effect=DockerError(404, {"message": "no such container"}))
+    resp = await client.post(url)
+    assert resp.status_code == status.HTTP_204_NO_CONTENT, resp.text  # the mock starts it; Docker answers 404
+    docker.start.assert_awaited_once_with(_FAKE_ID)
+
+
 async def test_a_runtime_container_without_its_runtime_does_not_start_here(
     fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User,
 ) -> None:

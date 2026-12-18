@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from aiodocker.exceptions import DockerError
 from huggingface_hub import scan_cache_dir
 
 from faden_backend.services.llm.kinds import runtime_calls_tools, runtime_kind
@@ -748,12 +749,19 @@ class LLMService:
             runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
 
     async def _check_local_bind(self, container_ref: str) -> None:
-        """Refuse to start a container made to publish the engine's port on the network (port_bind.py)."""
+        """Refuse to start a container made to publish the engine's port on the network (port_bind.py).
+
+        One Docker cannot read is not started either: the check fails closed
+        (ASVS 5.0 V16.5.3). Only a container that is gone passes, as its start
+        fails by itself.
+        """
         try:
             info = await self.docker.inspect_container(container_ref)
-        except Exception:  # a container that is gone fails the start by itself
-            log.warning("Could not inspect container %s before its start", container_ref)
-            return
+        except Exception as exc:
+            if isinstance(exc, DockerError) and exc.status == 404:  # Docker's "no such container"
+                return
+            log.warning("Could not inspect container %s before its start; not started", container_ref)
+            raise port_bind.RuntimePortUnchecked from exc
         ports = port_bind.open_bindings(info)
         if ports:
             raise port_bind.RuntimePortRefused(ports)

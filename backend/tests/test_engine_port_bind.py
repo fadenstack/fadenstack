@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from aiodocker.exceptions import DockerError
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -159,3 +160,31 @@ async def test_a_container_made_with_an_open_port_does_not_start_until_it_is_sav
     response = await client.post(f"{API}/{runtime.id}/restart")
     assert response.status_code == 200, response.text
     assert docker.started == [response.json()["container_ref"]]
+
+
+async def test_a_container_docker_cannot_read_does_not_start(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession, docker: _FakeDocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check fails closed: only a container that is gone passes it, and its start fails by itself (V16.5.3)."""
+    runtime = await _runtime_made_earlier(dbsession, docker)
+    docker.made["c-old"] = _made_with()
+    await _superuser(dbsession, fastapi_app)
+
+    async def unreadable(ref: str) -> dict[str, Any]:
+        raise DockerError(500, {"message": "daemon busy"})
+
+    monkeypatch.setattr(docker, "inspect_container", unreadable)
+    for action in ("start", "restart"):
+        response = await client.post(f"{API}/{runtime.id}/{action}")
+        assert response.status_code == 409, response.text
+        assert "could not be checked before its start" in response.json()["detail"]
+    assert docker.started == []
+
+    async def gone(ref: str) -> dict[str, Any]:
+        raise DockerError(404, {"message": "no such container"})
+
+    monkeypatch.setattr(docker, "inspect_container", gone)
+    response = await client.post(f"{API}/{runtime.id}/start")
+    assert response.status_code == 200, response.text
+    assert docker.started == ["c-old"]  # the fake starts it; Docker itself answers 404
