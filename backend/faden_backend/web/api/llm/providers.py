@@ -634,6 +634,16 @@ async def set_provider_text_marking(
     provider = await provider_dao.get(provider_id)
     if provider is None:
         raise HTTPException(status_code=404, detail="Provider not found")
+    # ASVS 5.0 V2.2.1: the record is checked against what the provider is. A model Fadenstack runs cannot be
+    # marked by its provider; "remote" is the target, as the gateway publishes the route (is_remote).
+    if body.upstream is not None and provider.target != ProviderTarget.REMOTE_ENDPOINT:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Only a remote provider can mark its text itself. "
+                "Run its model on a runtime with the watermark, or allow answers without a mark."
+            ),
+        )
     who = {"by": user.email, "at": datetime.now(UTC).isoformat(timespec="seconds")}
     marking: dict[str, Any] = {}
     if body.upstream is not None:

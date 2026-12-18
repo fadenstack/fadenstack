@@ -5356,6 +5356,7 @@
     "usage_purge_pending_one": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "usage_purge_pending_other": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "pii_off_cloud": "PII 已关闭：发往云端模型的请求将携带未脱敏的个人数据（PII 最后一次开启于 {{date}}）。请重新开启 PII 模块：faden module enable pii。",
+    "upstream_mark_local": "这些提供方的模型由 Fadenstack 运行，但它们都带有“提供方自行标识其模型的文本”的记录：{{names}}。该记录对它们不生效，只有运行时自身的水印才算数。请在数据驻留地图的“内容标识”中清除该记录。",
     "budget_threshold": "预算 {{name}} 在当前周期（{{period}}）已用掉额度的 {{threshold}} %。"
   },
   "sign_ins": {

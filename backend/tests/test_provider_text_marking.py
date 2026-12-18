@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.llm import LLMProvider, ProviderTarget, ProviderType
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services import text_marking_notice
 from faden_backend.services.llm.gateway_sync import GatewaySyncService
 from faden_backend.web.api.llm.dependencies import get_llm_service
 from tests.test_gateway_sync_phase5 import FakeAsyncSession
@@ -75,6 +76,78 @@ async def test_an_administrator_records_evidence_or_allows_unmarked_answers(
     for bad in ({"allow_unmarked": {"reason": "short"}},
                 {"upstream": {"evidence_url": "http://insecure.example.com/x", "evidence_date": "2026-10-21"}}):
         assert (await client.put(url, json=bad)).status_code == 422
+
+
+@pytest.mark.anyio
+async def test_a_provider_fadenstack_runs_cannot_record_that_it_marks_its_text(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession,
+) -> None:
+    # ASVS 5.0 V2.2.1: the record is checked against what the provider is.
+    await _admin(dbsession, fastapi_app)
+    local = LLMProvider(name=f"vllm-{uuid.uuid4().hex[:6]}", type=ProviderType.VLLM,
+                        target=ProviderTarget.LOCAL_DOCKER)
+    cluster = LLMProvider(name=f"cluster-{uuid.uuid4().hex[:6]}", type=ProviderType.VLLM,
+                          target=ProviderTarget.INFERENCE_CLUSTER)
+    remote_vllm = LLMProvider(name=f"remote-{uuid.uuid4().hex[:6]}", type=ProviderType.VLLM,
+                              target=ProviderTarget.REMOTE_ENDPOINT, endpoint_url="https://vllm.example.com/v1")
+    dbsession.add_all([local, cluster, remote_vllm])
+    await dbsession.commit()
+
+    class _Llm:
+        async def publish_text_marking(self, runtime_dao: Any, provider: LLMProvider) -> None:
+            return None
+
+    fastapi_app.dependency_overrides[get_llm_service] = _Llm
+    url = f"/api/llm/providers/{local.id}/text-marking"
+    upstream = {"upstream": {"evidence_url": "https://example.com/marks", "evidence_date": "2026-10-21"}}
+    for owned in (local, cluster):
+        refused = await client.put(f"/api/llm/providers/{owned.id}/text-marking", json=upstream)
+        assert refused.status_code == 422, refused.text
+        assert "Only a remote provider can mark its text itself" in refused.json()["detail"]
+    # "Remote" is the target: a vllm engine at a remote endpoint is a remote route.
+    accepted = await client.put(f"/api/llm/providers/{remote_vllm.id}/text-marking", json=upstream)
+    assert accepted.status_code == 200, accepted.text
+    allowed = await client.put(url, json={"allow_unmarked": {"reason": "An internal test model, never shown."}})
+    assert allowed.status_code == 200, allowed.text
+    assert "upstream" not in allowed.json()["text_marking"]
+
+
+@pytest.mark.anyio
+async def test_the_notice_names_a_local_provider_with_a_stored_upstream_record(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession,
+) -> None:
+    evidence = {"upstream": {"evidence_url": "https://example.com/marks", "evidence_date": "2026-10-21"}}
+    tag = uuid.uuid4().hex[:6]
+    dbsession.add_all([
+        LLMProvider(name=f"b-{tag}", type=ProviderType.OLLAMA, target=ProviderTarget.LOCAL_DOCKER,
+                    text_marking=evidence),
+        LLMProvider(name=f"a-{tag}", type=ProviderType.VLLM, target=ProviderTarget.LOCAL_DOCKER,
+                    text_marking=evidence),
+        LLMProvider(name=f"c-{tag}", type=ProviderType.TGI, target=ProviderTarget.LOCAL_DOCKER,
+                    text_marking={"allow_unmarked": {"reason": "An internal test model."}}),
+        LLMProvider(name=f"cloud-{tag}", type=ProviderType.CLOUD, target=ProviderTarget.REMOTE_ENDPOINT,
+                    litellm_provider="anthropic", text_marking=evidence),
+        LLMProvider(name=f"remote-vllm-{tag}", type=ProviderType.VLLM, target=ProviderTarget.REMOTE_ENDPOINT,
+                    endpoint_url="https://vllm.example.com/v1", text_marking=evidence),
+    ])
+    await dbsession.flush()
+    found = await text_marking_notice.notices(dbsession)
+    assert len(found) == 1
+    assert (found[0].code, found[0].severity) == ("upstream_mark_local", "warning")
+    names = found[0].params["names"].split(", ")
+    assert [n for n in names if n.endswith(tag)] == [f"a-{tag}", f"b-{tag}"]
+    assert not {f"cloud-{tag}", f"remote-vllm-{tag}", f"c-{tag}"} & set(names)
+
+
+@pytest.mark.anyio
+async def test_no_notice_while_only_a_remote_provider_has_the_record(dbsession: AsyncSession) -> None:
+    dbsession.add(LLMProvider(
+        name=f"cloud-{uuid.uuid4().hex[:6]}", type=ProviderType.CLOUD, target=ProviderTarget.REMOTE_ENDPOINT,
+        litellm_provider="anthropic",
+        text_marking={"upstream": {"evidence_url": "https://example.com/marks", "evidence_date": "2026-10-21"}},
+    ))
+    await dbsession.flush()
+    assert await text_marking_notice.notices(dbsession) == []
 
 
 @pytest.mark.anyio

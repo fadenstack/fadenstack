@@ -5356,6 +5356,7 @@
     "usage_purge_pending_one": "Los registros de solicitudes de más de {{days}} día se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "usage_purge_pending_other": "Los registros de solicitudes de más de {{days}} días se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "pii_off_cloud": "PII está desactivado: las solicitudes a modelos en la nube salen con los datos personales sin enmascarar (PII estuvo activo por última vez el {{date}}). Vuelva a activar el módulo PII: faden module enable pii.",
+    "upstream_mark_local": "Fadenstack ejecuta los modelos de estos proveedores, pero cada uno tiene la indicación «El proveedor marca él mismo el texto de sus modelos»: {{names}}. La indicación se ignora para ellos; solo cuenta la marca de agua del runtime. Elimínela en Marcado de contenido, en el Mapa de Residencia de Datos.",
     "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}})."
   },
   "sign_ins": {

@@ -27,15 +27,19 @@ type Choice = "none" | "upstream" | "allow";
 /** The shortest reason the server takes. */
 const MIN_REASON = 10;
 
+// A provider whose models Fadenstack runs cannot mark its text itself: a stored record of it is ignored (the
+// gateway ignores it too), and saving sends none, which clears it.
+const isRemote = (provider: Provider) => provider.target === "remote_endpoint";
+
 function initial(provider: Provider): Choice {
-  if (provider.text_marking?.upstream) return "upstream";
+  if (isRemote(provider) && provider.text_marking?.upstream) return "upstream";
   if (provider.text_marking?.allow_unmarked) return "allow";
   return "none";
 }
 
 /** The status line: what the administrator set, or what happens without it. */
 function status(provider: Provider, remote: boolean, t: (key: string, opts?: Record<string, unknown>) => string) {
-  const upstream = provider.text_marking?.upstream;
+  const upstream = remote ? provider.text_marking?.upstream : undefined;
   if (upstream) return t("text_marking.status_upstream", { date: upstream.evidence_date });
   const allowed = provider.text_marking?.allow_unmarked;
   if (allowed) return t("text_marking.status_allowed", { reason: allowed.reason });
@@ -52,12 +56,12 @@ export function TextMarkingControl({
 }) {
   const { t } = useTranslation();
   // A remote API can mark its own text; a runtime of ours marks it with the watermark, or not at all.
-  const remote = provider.type === "cloud";
+  const remote = isRemote(provider);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<Choice>(initial(provider));
-  const [vendor, setVendor] = useState(provider.text_marking?.upstream?.vendor ?? "");
-  const [url, setUrl] = useState(provider.text_marking?.upstream?.evidence_url ?? "");
-  const [date, setDate] = useState(provider.text_marking?.upstream?.evidence_date ?? "");
+  const [vendor, setVendor] = useState((remote && provider.text_marking?.upstream?.vendor) || "");
+  const [url, setUrl] = useState((remote && provider.text_marking?.upstream?.evidence_url) || "");
+  const [date, setDate] = useState((remote && provider.text_marking?.upstream?.evidence_date) || "");
   const [reason, setReason] = useState(provider.text_marking?.allow_unmarked?.reason ?? "");
   const [saving, setSaving] = useState(false);
 
@@ -81,7 +85,7 @@ export function TextMarkingControl({
   }
 
   const unmarkedAllowed = Boolean(provider.text_marking?.allow_unmarked);
-  const evidence = provider.text_marking?.upstream?.evidence_url;
+  const evidence = remote ? provider.text_marking?.upstream?.evidence_url : undefined;
   return (
     <Stack direction="row" spacing={1} alignItems="baseline" sx={{ mt: 0.5, ml: 3.5 }} data-testid={`text-marking-${provider.id}`}>
       <Typography variant="caption" color={unmarkedAllowed ? "warning.main" : "text.secondary"} dir="auto">

@@ -5354,6 +5354,7 @@
     "usage_purge_pending_one": "Request records older than {{days}} day will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "usage_purge_pending_other": "Request records older than {{days}} days will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "pii_off_cloud": "PII is off: requests to cloud models go out with personal data unmasked (PII was last on {{date}}). Switch the PII module on again: faden module enable pii.",
+    "upstream_mark_local": "Fadenstack runs these providers' models, yet each has the record “The provider marks its models' text itself”: {{names}}. The record is ignored for them; only the runtime's own watermark counts. Clear it under Content marking on the Data Residency Map.",
     "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}."
   },
   "sign_ins": {
