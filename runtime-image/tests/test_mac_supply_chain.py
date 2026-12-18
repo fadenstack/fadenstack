@@ -3142,3 +3142,38 @@ def test_a_paths_only_module_whose_bytes_show_a_registry_path_has_its_line(tmp_p
     rust_crates = _write_json(tmp_path / "rust-crates.json", [_paths_only_entry("gamma", "3.0")])
 
     assert [line["kind"] for line in supply_chain.crate_sources(runtime, rust_crates)] == ["registry-paths-only"]
+
+
+# -- E4j: the vex-stamp phrase in markup, with sha or id ---------------------------------------------------
+
+STAMP_FORMS = [
+    "**source commit** {}", "source commit `{}`", "source commit ({})", "source commit sha {}", "source commit @{}",
+    "source commit: : {}", "source commit id {}", "source commit [{}]", 'source commit "{}"', "__source commit__ {}",
+    "source commit: sha: {}", "*source* *commit* '{}'", "source commit ID: {}", "Source-Commit (sha {})",
+]
+
+
+@pytest.mark.parametrize("form", STAMP_FORMS)
+def test_vex_stamp_refuses_a_wrong_commit_in_every_markup_spelling_of_the_phrase(tmp_path: Path, form: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), impact_statement="Checked: " + form.format(OTHER_COMMIT) + " done.")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 1
+    assert result.stderr.splitlines() == [f"CVE-2026-3000: the text names source commit {OTHER_COMMIT}, this build is {COMMIT}"]
+
+
+@pytest.mark.parametrize("form", STAMP_FORMS)
+def test_vex_stamp_passes_the_right_commit_in_every_markup_spelling_of_the_phrase(tmp_path: Path, form: str) -> None:
+    statement = _with_text(_statement("CVE-2026-3000"), status_notes="Checked: " + form.format(COMMIT) + ".")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_vex_stamp_does_not_read_a_hex_token_that_the_phrase_does_not_name(tmp_path: Path) -> None:
+    text = f"Patch file `fix.diff` sha {OTHER_COMMIT}; the digest ({'ab' * 32}); commit {OTHER_COMMIT} of the patch; source commit {COMMIT}"
+    statement = _with_text(_statement("CVE-2026-3000"), action_statement=text)
+
+    assert _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement).returncode == 0

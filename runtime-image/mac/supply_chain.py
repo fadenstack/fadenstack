@@ -390,8 +390,11 @@ COMMIT_FORM = re.compile(r"[0-9a-f]{40}")
 # whitespace (newlines too) before the token. The token is every hexadecimal run of 7 or more characters that ends at a
 # character that is not a letter or a digit, so a shortened or a lengthened commit is found and refused.
 SOURCE_COMMIT = re.compile(
-    r"(?<![0-9A-Za-z])source(?:\s+|-)commit(?::\s*|\s+)([0-9a-f]{7,})(?![0-9A-Za-z])", re.IGNORECASE
+    r"(?<![0-9A-Za-z])source(?:\s+|-)commit(?:\s+(?:sha|id))?\s+([0-9a-f]{7,})(?![0-9A-Za-z])", re.IGNORECASE
 )
+# Markup around the phrase becomes a space before SOURCE_COMMIT is matched: **source commit** <hex>, `<hex>`, (<hex>),
+# [<hex>], "<hex>", @<hex>, "commit: : <hex>". The optional words sha and id may stand between commit and the token.
+MARKUP = re.compile(r"[*_`()\[\]\"'@:]")
 STATEMENT_TEXTS = ("impact_statement", "status_notes", "action_statement")
 
 
@@ -407,7 +410,7 @@ def _wrong_commits(statement: dict, commit: str) -> list[str]:
         match.group(1)
         for key in STATEMENT_TEXTS
         if isinstance(statement.get(key), str)
-        for match in SOURCE_COMMIT.finditer(statement[key])
+        for match in SOURCE_COMMIT.finditer(MARKUP.sub(" ", statement[key]))
     )
     return [named for named in found if named != commit]
 
