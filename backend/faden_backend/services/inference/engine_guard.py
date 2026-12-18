@@ -81,14 +81,33 @@ PATH_SETTINGS: dict[str, str] = {
     "qlora_adapter_name_or_path": "an adapter to load",
 }
 
-#: Values nobody may choose, superusers included. The prefix-cache key decides
-#: which cached text a request may reuse, and on a shared server it must come
-#: from a cryptographic hash (ASVS 5.0 V11.4.1). xxHash is not one. vLLM's
-#: default is sha256; the console offers the same choices
-#: (``frontend/app/lib/engine/refusedChoices.json``, a test compares the two).
-REFUSED_VALUES: dict[str, frozenset[str]] = {
-    "prefix_caching_hash_algo": frozenset({"xxhash", "xxhash_cbor"}),
+#: Values nobody may choose, superusers included, each with the reason
+#: (``REFUSED_VALUES`` below lists them). The console leaves the same choices
+#: out (``frontend/app/lib/engine/refusedChoices.json``, a test compares the two).
+#:
+#: - The prefix-cache key decides which cached text a request may reuse, and on
+#:   a shared server it must come from a cryptographic hash (ASVS 5.0 V11.4.1).
+#:   xxHash is not one. vLLM's default is sha256.
+#: - The weights come from the model store (ASVS 5.0 V15.3.1 for what is
+#:   deserialised, V13.2.4 for where it is fetched from). Checked against vLLM
+#:   0.31's loaders: ``ipc_cache`` unpickles what a local process sends
+#:   (``weight_cache/protocol.py``), ``modelexpress`` fetches from a server.
+#:   ``tensorizer`` and ``runai_streamer`` reach another store only through
+#:   ``model_loader_extra_config`` or a model address, which are checked already.
+REFUSED_WHY: dict[str, dict[str, str]] = {
+    "prefix_caching_hash_algo": dict.fromkeys(
+        ("xxhash", "xxhash_cbor"),
+        "is not a cryptographic hash, so requests could share cached text; "
+        "leave it unset (sha256) or choose sha256_cbor",
+    ),
+    "load_format": {
+        "ipc_cache": "takes the weights from a local process, which sends them as pickled Python objects; "
+                     "leave it unset (auto) to load them from the model store",
+        "modelexpress": "fetches the weights from a ModelExpress server; "
+                        "leave it unset (auto) to load them from the model store",
+    },
 }
+REFUSED_VALUES: dict[str, frozenset[str]] = {setting: frozenset(why) for setting, why in REFUSED_WHY.items()}
 
 #: Settings whose value is a JSON object: their nested keys and strings are
 #: looked at as well.
@@ -208,12 +227,10 @@ def refused_value(key: str, value: Any) -> str | None:
     name = _norm(str(key))
     if not name or not isinstance(value, str):
         return None
-    for setting, values in REFUSED_VALUES.items():
-        if setting.startswith(name) and value.strip().lower() in values:
-            return (
-                f"{setting} {value.strip()!r} is not a cryptographic hash, so requests could share cached text; "
-                "leave it unset (sha256) or choose sha256_cbor"
-            )
+    chosen = value.strip().lower()
+    for setting, reasons in REFUSED_WHY.items():
+        if setting.startswith(name) and chosen in reasons:
+            return f"{setting} {value.strip()!r} {reasons[chosen]}"
     return None
 
 

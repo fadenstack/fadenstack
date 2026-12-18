@@ -167,6 +167,23 @@ def test_a_shortened_flag_name_is_the_same_setting(flag: str) -> None:
     assert engine_guard.refused_value("--", "xxhash") is None
 
 
+@pytest.mark.parametrize(("value", "reason"), [
+    ("ipc_cache", "pickled Python objects"), (" IPC_Cache ", "pickled Python objects"),
+    ("modelexpress", "ModelExpress server"),
+])
+def test_a_weight_loader_outside_the_model_store_is_refused(value: str, reason: str) -> None:
+    for flag in ("--load-format", "load_format", "--load-form"):
+        why = engine_guard.refused_value(flag, value)
+        assert why and why.startswith("load_format") and reason in why
+    assert engine_guard.refused_settings({"load_format": value, "max_model_len": 1024}) == [why]
+    assert "load_format" not in engine_guard.without_refused({"load_format": value})
+
+
+@pytest.mark.parametrize("value", ["auto", "safetensors", "pt", "npcache", "tensorizer", "runai_streamer", None])
+def test_the_other_weight_loaders_pass(value: str | None) -> None:
+    assert engine_guard.refused_value("load_format", value) is None
+
+
 def test_refused_arguments_leave_the_command_line_in_both_spellings() -> None:
     kept, why = engine_guard.split_refused_arguments([
         "--prefix-caching-hash-algo", "xxhash", "--enforce-eager",
@@ -202,6 +219,8 @@ def test_a_container_runtime_cannot_be_saved_with_it() -> None:
         _refuse_engine_values({"engine_args": {"prefix-caching-hash-algo": "xxhash"}})
     with pytest.raises(ValueError, match="prefix_caching_hash_algo"):
         _refuse_engine_values({"extra_args": ["--prefix-caching-hash-algo=xxhash_cbor"]})
+    with pytest.raises(ValueError, match="load_format"):
+        _refuse_engine_values({"extra_args": ["--load-format", "ipc_cache"]})
     _refuse_engine_values({"engine_args": {"prefix-caching-hash-algo": "sha256"}, "extra_args": ["--enforce-eager"]})
     _refuse_engine_values(None)
 

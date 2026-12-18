@@ -48,7 +48,8 @@ const JSON_HELP = /valid JSON string or JSON keys passed individually/;
 
 /**
  * Choices nobody may make, superusers included: the prefix-cache hash must be
- * a cryptographic one on a shared server. The backend refuses them
+ * a cryptographic one on a shared server, and the weights come from the model
+ * store (no weight loader that unpickles or fetches from a server). The backend refuses them
  * (`engine_guard.REFUSED_VALUES`); a backend test keeps this list equal to it.
  */
 export const REFUSED_CHOICES: Readonly<Record<string, readonly string[]>> = refusedChoicesJson;
