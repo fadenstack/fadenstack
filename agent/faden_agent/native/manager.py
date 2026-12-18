@@ -22,7 +22,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -76,8 +76,11 @@ class NativeRuntimeManager:
     cleanup_grace_s: float = 10.0
     #: ... and when a new generation replaces a running one.
     restart_grace_s: float = 30.0
-    #: A listener the engine may not have is found within this many seconds (``listeners.py``).
+    #: At most this many seconds pass between two looks (``listeners.py``).
     listener_check_interval_s: float = listeners.CHECK_INTERVAL_S
+    #: After an engine stops, the account is looked at up to this many times, this long apart.
+    outside_passes: int = 3
+    outside_wait_s: float = 0.3
 
     def __init__(
         self,
@@ -123,6 +126,11 @@ class NativeRuntimeManager:
         self._outside_finder = listeners.outside_families
         self._outside_end = listeners.end_outside
         self._outside_still = listeners.still_running
+        self._others_alive = listeners.others_alive
+        #: What was found by the last look and is still there (None: clean); shown in the capabilities.
+        self._leftover: str | None = None
+        self._idle_task: asyncio.Task[None] | None = None
+        self._sleep = asyncio.sleep
         self._outside_mutex = asyncio.Lock()
         #: Processes ended and not yet seen gone: (what was found, what was recorded about it).
         self._outside_pending: list[tuple[listeners.Outside, dict[str, Any]]] = []
@@ -185,7 +193,8 @@ class NativeRuntimeManager:
 
     def capabilities(self) -> dict[str, Any]:
         # native_sandbox false: workers would run (or are refused) without the sandbox.
-        return {"native_runtime": 1, "native_sandbox": self._sandbox, "metal": dict(self._metal)}
+        return {"native_runtime": 1, "native_sandbox": self._sandbox, "metal": dict(self._metal),
+                "native_outside_listener": self._leftover}
 
     async def refresh_metal(self) -> None:
         """``recommended_max_working_set_bytes`` from the staged runtime's mlx; absent before staging."""
@@ -331,6 +340,14 @@ class NativeRuntimeManager:
         return {k: record.get(k) for k in keys}
 
     async def start_native_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rolled_back: list[str] = []
+        try:
+            return await NativeRuntimeManager._start_native_worker(self, payload, rolled_back)
+        finally:
+            for deployment_id in rolled_back:  # a start that failed after it began: its processes are gone now
+                await self._look_after_stop(deployment_id)
+
+    async def _start_native_worker(self, payload: dict[str, Any], rolled_back: list[str]) -> dict[str, Any]:
         spec = workers.parse_spec(payload, model_root=self._model_root)
         if self._sandbox_config_error:
             raise NativeError(self._sandbox_config_error, code="sandbox_config_invalid")
@@ -426,7 +443,7 @@ class NativeRuntimeManager:
                         cwd=str(tmp), start_new_session=True, close_fds=True,
                     )
                     if spec.watermark_config is not None:
-                        rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen)
+                        rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen, rolled_back)
                 finally:
                     os.close(fd)
                 try:
@@ -465,9 +482,11 @@ class NativeRuntimeManager:
                 self._watch(spec.deployment_id, _Handle(popen=popen))
                 rollback.pop_all()
             log.info("Started native worker %s (pid %s, port %s)", spec.deployment_id, popen.pid, spec.port)
+            self._start_idle_look()
             return {"ok": True, "pid": popen.pid, "port": spec.port, "started_at": created, **watermark}
 
-    async def _stop_failed_start(self, deployment_id: str, popen: subprocess.Popen[bytes]) -> None:
+    async def _stop_failed_start(self, deployment_id: str, popen: subprocess.Popen[bytes], rolled_back: list[str]) -> None:
+        rolled_back.append(deployment_id)
         found = await asyncio.to_thread(procs.marked, uid=os.getuid(), prefix=f"{deployment_id}:")
         # macOS may not expose the marker while the child is still in the launch shim.
         if popen.poll() is None and all(proc.pid != popen.pid for proc in found):
@@ -510,7 +529,7 @@ class NativeRuntimeManager:
 
     async def _stop_for_listener(
         self, deployment_id: str, handle: _Handle | None, record: dict[str, Any], reason: str,
-        extra: dict[str, Any] | None = None,
+        extra: dict[str, Any] | None = None, look: bool = True,
     ) -> None:
         async with self._lock:
             if self._handles.get(deployment_id) is not handle:
@@ -525,6 +544,8 @@ class NativeRuntimeManager:
             remove_key(self.paths.watermark_key(deployment_id))
             record.update(stopped_at=time.time())
             self._save(record)
+        if look:
+            await self._look_after_stop(deployment_id)
 
     # ── processes of the account outside every engine ─────────────
 
@@ -548,7 +569,7 @@ class NativeRuntimeManager:
                     "address": entry.where if not entry.unreadable else None, "kind": entry.kind or None,
                     "unreadable": entry.unreadable or None, "kill": result, "afterwards": None}
             log.error("Outside process %s (%s, %s) %s: kill %s", entry.pid, entry.name, entry.exe,
-                      f"listened on {entry.where} ({entry.kind})" if not entry.unreadable
+                      f"{'had a connection' if entry.connection else 'listened'} on {entry.where} ({entry.kind})" if not entry.unreadable
                       else f"has sockets that could not be read ({entry.unreadable})", result)
             if result == "sent":
                 self._outside_pending.append((entry, {**info, "deployments": list(deployments)}))
@@ -587,27 +608,109 @@ class NativeRuntimeManager:
                 f"{f' (and {len(left) - 1} more)' if len(left) > 1 else ''}. "
                 "End that process before starting the deployment again.")
 
-    async def _outside_pass(self) -> bool:
-        """One look at the account's other processes; True when it stopped the engines."""
-        async with self._outside_mutex:
-            await asyncio.to_thread(self._outside_confirm)
-            found = await asyncio.to_thread(self._outside_scan)
-            if not found:
-                return False
-            await self._outside_act(found)
-            return True
+    async def _outside_pass(self, stopped: Collection[str] = ()) -> bool:
+        """The look at the account's other processes, repeated until clean (bounded); True when it found any.
 
-    async def _outside_act(self, found: list[listeners.Outside]) -> None:
-        """End the processes found that listen where they may not, and stop every live engine."""
+        *stopped*: engines that stopped just before; what is found is recorded in theirs too.
+        """
+        async with self._outside_mutex:
+            return await self._outside_rounds(list(stopped))
+
+    async def _outside_rounds(self, stopped: list[str]) -> bool:
+        ids = list(stopped)
+        found_any = False
+        left: list[listeners.Outside] = []
+        for n in range(max(1, self.outside_passes)):
+            if n:
+                await asyncio.sleep(self.outside_wait_s)
+            await asyncio.to_thread(self._outside_confirm)
+            left = await asyncio.to_thread(self._outside_scan)
+            if not left:
+                break
+            found_any = True
+            ids += [d for d in await self._outside_act(left, ids) if d not in ids]
+        self._set_leftover(left)
+        return found_any
+
+    def _set_leftover(self, left: list[listeners.Outside]) -> None:
+        text = None
+        if left:
+            text = (f"{left[0].describe()}{f' (and {len(left) - 1} more)' if len(left) > 1 else ''} "
+                    f"was still there after {self.outside_passes} looks")
+            log.error("Outside process %s", text)
+        if text != self._leftover:
+            self._leftover = text
+            if self._on_capabilities is not None:
+                self._on_capabilities(self.capabilities())
+        if text is not None:
+            self._start_idle_look()
+
+    def _write_outside(self, deployment_ids: Iterable[str], info: dict[str, Any]) -> None:
+        for deployment_id in deployment_ids:
+            record = self._record(deployment_id)
+            if record is not None:
+                record["outside_process"] = info
+                self._save(record)
+
+    async def _outside_act(self, found: list[listeners.Outside], also: Collection[str] = ()) -> list[str]:
+        """End the processes found that listen where they may not, and stop every live engine.
+
+        *also*: engines that already stopped; they get the record of it. Returns the engines it stopped.
+        """
         live = await asyncio.to_thread(self._live_records)
-        infos = await asyncio.to_thread(self._outside_end_all, found, [r["deployment_id"] for r in live])
+        live_ids = [r["deployment_id"] for r in live]
+        others = [d for d in also if d not in live_ids]
+        infos = await asyncio.to_thread(self._outside_end_all, found, live_ids + others)
         first, info = found[0], infos[0]
         reason = (f"stopped by the agent: another process of this account, {first.describe()}"
                   f"{f' (and {len(found) - 1} more)' if len(found) > 1 else ''}; kill: {info['kill']}")
+        await asyncio.to_thread(self._write_outside, others, info)
         for record in live:
             deployment_id = record["deployment_id"]
             await self._stop_for_listener(deployment_id, self._handles.get(deployment_id), record, reason,
-                                          {"outside_process": info})
+                                          {"outside_process": info}, look=False)
+        return live_ids
+
+    # ── the look after a stop, at the start, and while the account is not quiet ──
+
+    async def _look_after_stop(self, deployment_id: str) -> None:
+        """Right after an engine's processes are gone (call without the manager lock)."""
+        if not self._outside_check:
+            return
+        try:
+            await self._outside_pass([deployment_id])
+        except Exception:  # noqa: BLE001 - what cannot be checked stays open for the next look
+            log.exception("The look at the account's other processes after a stop failed")
+        self._start_idle_look()
+
+    def _start_idle_look(self) -> None:
+        if not self._outside_check:
+            return
+        if self._idle_task is None or self._idle_task.done():
+            self._idle_task = asyncio.create_task(self._idle_look(), name="native-outside-look")
+
+    def _wants_idle_look(self) -> bool:
+        return self._leftover is not None or self._others_alive(os.getuid())
+
+    async def _idle_look(self) -> None:
+        """While no engine is live: look at most one interval apart as long as the account has a process beside the four daemons."""
+        while True:
+            try:
+                if not await asyncio.to_thread(self._wants_idle_look):
+                    return
+                if not await asyncio.to_thread(self._live_records):
+                    await self._outside_pass(self._recent_stops())
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("The look at the account's other processes failed")
+            await self._sleep(self.listener_check_interval_s / 2)
+
+    def _recent_stops(self) -> list[str]:
+        """Engines whose record is the place to write what is found while none runs: the last one stopped."""
+        stopped = [r for r in self._records() if r.get("stopped_at")]
+        stopped.sort(key=lambda r: r["stopped_at"])
+        return [r["deployment_id"] for r in stopped[-1:]]
 
     async def _watcher(self, deployment_id: str, handle: _Handle) -> None:
         last_listener_check = float("-inf")
@@ -628,6 +731,7 @@ class NativeRuntimeManager:
                     remove_key(self.paths.watermark_key(deployment_id))
                     self._save(record)
                 log.warning("Native worker %s exited: %s", deployment_id, record["last_error"])
+                await self._look_after_stop(deployment_id)
                 return
             leader = self._leader(record)
             family = procs.family_of(leader) if leader is not None else []
@@ -672,6 +776,7 @@ class NativeRuntimeManager:
                         remove_key(self.paths.watermark_key(deployment_id))
                         record.update(stopped_at=time.time())
                         self._save(record)
+                    await self._look_after_stop(deployment_id)
                     return
             workers.rotate_if_big(log_path)
             await asyncio.sleep(min(
@@ -717,6 +822,13 @@ class NativeRuntimeManager:
         )
 
     async def stop_native_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
+        result = await self._stop_native_worker(payload)
+        # Without the manager lock: the engine's processes are gone, so look at the rest of the account.
+        if result.get("stopped"):
+            await self._look_after_stop(check_id(payload.get("deployment_id"), "deployment_id"))
+        return result
+
+    async def _stop_native_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
         deployment_id = check_id(payload.get("deployment_id"), "deployment_id")
         grace = float(payload.get("grace_s", 30) or 0)
         grace = min(max(grace, 0.0), 600.0)
@@ -815,6 +927,14 @@ class NativeRuntimeManager:
             self._save(record)
             failed.append(deployment_id)
             log.warning("Native worker %s did not survive the agent restart", deployment_id)
+        if self._outside_check:
+            # At the agent's start, with the adopted engines as families: one look. With no engine
+            # there is no record to write to; what was found is kept (capabilities, the next start's refusal).
+            try:
+                await self._outside_pass(failed)
+            except Exception:  # noqa: BLE001
+                log.exception("The look at the account's other processes at start failed")
+            self._start_idle_look()
         kept_keys = {self.paths.watermark_key(deployment_id) for deployment_id in adopted}
         for temp in self.paths.root.glob("t/*"):
             key_path = temp / "wm" / "key"
@@ -824,6 +944,10 @@ class NativeRuntimeManager:
 
     async def close(self) -> None:
         """Stop watching. Workers keep running: the next agent adopts them."""
+        if self._idle_task is not None:
+            self._idle_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._idle_task
         for handle in self._handles.values():
             if handle.watcher is not None:
                 handle.watcher.cancel()

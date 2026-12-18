@@ -320,6 +320,7 @@ async def test_worker_without_watermark_omits_key_version(runtime) -> None:
 
 async def test_empty_payload_environment_has_base_identity(runtime) -> None:
     await runtime.manager.start_native_worker(runtime.payload(env={}))
+    await runtime.ready()  # else the teardown stops the engine before it starts its children, which then outlive it
     record = json.loads(runtime.paths.worker_record(runtime.deployment_id).read_text())
     assert record["env_sha256"] == "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 

@@ -9,8 +9,10 @@ every few seconds after (``NativeRuntimeManager._watcher``).
 Allowed: a loopback address (127.0.0.0/8, ``::1``, or the IPv4 form of
 either) together with a port that is the engine's own or in the range the
 system picks from. Every TCP socket that is listening and every bound UDP
-socket counts. Anything else, and any socket that cannot be read, is a reason
-to stop the engine.
+socket counts. A TCP socket in any other state (connected, closing, or only
+bound) is allowed on a loopback address, on any port, and is a reason to stop
+the engine on any other address. Anything else, and any socket that cannot be
+read, is a reason to stop the engine. At most 2 seconds pass between two looks.
 
 Processes of the engine are found by the record (``proc.collect``). A helper
 that left the engine's family (a new session, an environment without the
@@ -35,8 +37,8 @@ import psutil
 
 from faden_agent.native import proc as procs
 
-#: A listener is found within this many seconds (the watcher looks at least every half of it).
-CHECK_INTERVAL_S = 5.0
+#: At most this many seconds pass between two looks (the loops look every half of it).
+CHECK_INTERVAL_S = 2.0
 #: The ports the system picks from when a program asks for port 0 (IANA dynamic range).
 FIRST_PICKED_PORT = 49152
 LAST_PICKED_PORT = 65535
@@ -48,6 +50,7 @@ class Listener:
     kind: str  # "tcp" or "udp"
     address: str
     port: int
+    connection: bool = False  # a TCP socket that is not listening (connected, closing, or only bound)
 
     def __str__(self) -> str:
         host = f"[{self.address}]" if ":" in self.address else self.address
@@ -74,7 +77,7 @@ def port_allowed(port: int, own_port: int | Collection[int]) -> bool:
 
 
 def listening(proc: psutil.Process) -> list[Listener]:
-    """The listening TCP sockets and the bound UDP sockets of one process; raises :class:`Unreadable`."""
+    """The listening TCP sockets, the bound UDP sockets, and every other TCP socket of one process; raises :class:`Unreadable`."""
     try:
         sockets = proc.net_connections(kind="inet")
     except psutil.NoSuchProcess:
@@ -87,13 +90,13 @@ def listening(proc: psutil.Process) -> list[Listener]:
     for conn in sockets:
         if not conn.laddr:
             continue
-        if conn.type == socket.SOCK_STREAM and conn.status == psutil.CONN_LISTEN:
-            kind = "tcp"
+        if conn.type == socket.SOCK_STREAM:
+            kind, connection = "tcp", conn.status != psutil.CONN_LISTEN
         elif conn.type == socket.SOCK_DGRAM:
-            kind = "udp"
+            kind, connection = "udp", False
         else:
             continue
-        found.append(Listener(proc.pid, kind, str(conn.laddr[0]), int(conn.laddr[1])))
+        found.append(Listener(proc.pid, kind, str(conn.laddr[0]), int(conn.laddr[1]), connection))
     return found
 
 
@@ -106,7 +109,9 @@ def violation(processes: Iterable[psutil.Process], own_port: int | Collection[in
             return f"could not be checked: its sockets could not be read ({exc})"
         for item in found:
             if not is_loopback(item.address):
-                return f"listened on {item} ({item.kind}), an address other than 127.0.0.1"
+                return f"{'had a connection' if item.connection else 'listened'} on {item} ({item.kind}), an address other than 127.0.0.1"
+            if item.connection:
+                continue  # connections on loopback are fine, on any port
             if not port_allowed(item.port, own_port):
                 return f"listened on {item} ({item.kind}), a port it may not use"
     return None
@@ -138,6 +143,7 @@ class Outside:
     kind: str = ""  # "tcp" or "udp"; empty when the sockets could not be read
     address: str = ""
     port: int = 0
+    connection: bool = False
     unreadable: str = ""  # why, when the sockets could not be read
 
     @property
@@ -150,7 +156,7 @@ class Outside:
         if self.unreadable:
             return f"{who}, whose sockets could not be read ({self.unreadable})"
         why = "an address other than 127.0.0.1" if not is_loopback(self.address) else "a port it may not use"
-        return f"{who} listened on {self.where} ({self.kind}), {why}"
+        return f"{who} {'had a connection' if self.connection else 'listened'} on {self.where} ({self.kind}), {why}"
 
 
 def _text(call: Callable[[], str]) -> str:
@@ -195,10 +201,45 @@ def outside_families(
             found.append(Outside(proc.pid, created, name, exe, unreadable=str(exc)))
             continue
         for item in sockets:
-            if not is_loopback(item.address) or not port_allowed(item.port, own_ports):
-                found.append(Outside(proc.pid, created, name, exe, item.kind, item.address, item.port))
+            if not is_loopback(item.address) or (not item.connection and not port_allowed(item.port, own_ports)):
+                found.append(Outside(proc.pid, created, name, exe, item.kind, item.address, item.port, item.connection))
                 break
     return found
+
+
+#: The four macOS daemons that run for the account whatever else is going on; found by their exact program path.
+SYSTEM_DAEMONS = frozenset({"/usr/sbin/distnoted", "/usr/libexec/lsd", "/usr/sbin/cfprefsd", "/usr/libexec/secd"})
+
+
+def others_alive(
+    uid: int,
+    *,
+    processes: Callable[[], Iterable[psutil.Process]] = psutil.process_iter,
+    own_group: int | None = None,
+    me: int | None = None,
+    pgid: Callable[[int], int | None] = procs._pgid,  # noqa: SLF001
+) -> bool:
+    """Whether a process of *uid* is alive outside the agent's own group and outside the four daemons.
+
+    Read-only. A process whose program path cannot be read counts; so does one named like a daemon at another path.
+    """
+    own_group = os.getpgrp() if own_group is None else own_group
+    me = os.getpid() if me is None else me
+    for proc in processes():
+        try:
+            if proc.pid <= 1 or proc.pid == me or proc.uids().real != uid or pgid(proc.pid) == own_group:
+                continue
+        except (psutil.Error, OSError):
+            continue
+        if not procs.alive(proc):
+            continue
+        try:
+            if proc.exe() in SYSTEM_DAEMONS:
+                continue
+        except (psutil.Error, OSError):
+            pass
+        return True
+    return False
 
 
 def end_outside(

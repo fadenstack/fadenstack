@@ -16,7 +16,9 @@ import psutil
 import pytest
 
 from faden_agent.native import NativeError, listeners, manager as manager_module, proc as procs
-from tests.test_native_worker_folders import Setup, lan_address, real_sandbox, setup  # noqa: F401 - the fixture
+from tests.test_native_worker_folders import (  # noqa: F401 - the fixture
+    Setup, got_no_connection, lan_address, listening_peer, real_sandbox, setup,
+)
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX native worker")
 
@@ -66,9 +68,28 @@ def test_a_port_is_allowed_when_it_is_its_own_or_one_the_system_picks(port: int,
         assert f"127.0.0.1:{port}" in found and "a port it may not use" in found
 
 
-def test_a_tcp_socket_that_is_not_listening_does_not_count() -> None:
-    sockets = [conn("tcp", "0.0.0.0", 9999, psutil.CONN_ESTABLISHED), conn("tcp", "127.0.0.1", 8100, psutil.CONN_TIME_WAIT)]
+def test_connections_on_loopback_are_fine_on_any_port_and_in_any_state() -> None:
+    sockets = [conn("tcp", "127.0.0.1", 9999, psutil.CONN_ESTABLISHED), conn("tcp", "127.0.0.1", 8100, psutil.CONN_TIME_WAIT),
+               conn("tcp", "::1", 8101, psutil.CONN_CLOSE_WAIT), conn("tcp", "127.0.0.1", 8102, psutil.CONN_SYN_RECV),
+               conn("tcp", "", 0, psutil.CONN_ESTABLISHED)]
     assert listeners.violation([FakeProcess(sockets)], 8123) is None
+
+
+@pytest.mark.parametrize("state", [psutil.CONN_ESTABLISHED, psutil.CONN_SYN_RECV, psutil.CONN_CLOSE_WAIT, psutil.CONN_NONE,
+                                   psutil.CONN_TIME_WAIT])
+def test_a_connection_or_bound_socket_off_loopback_stops_the_engine_in_any_state(state: str) -> None:
+    found = listeners.violation([FakeProcess([conn("tcp", "192.168.7.7", 50001, state)])], 8123)
+    assert found == "had a connection on 192.168.7.7:50001 (tcp), an address other than 127.0.0.1"
+    # A listener keeps its own wording.
+    assert listeners.violation([FakeProcess([conn("tcp", "0.0.0.0", 50001)])], 8123).startswith("listened on 0.0.0.0:50001")
+
+
+def test_the_finder_reports_a_connection_off_loopback_and_leaves_loopback_connections_alone() -> None:
+    lan = Other(5000, conns=[conn("tcp", "192.168.7.7", 50001, psutil.CONN_ESTABLISHED)])
+    quiet = Other(5001, conns=[conn("tcp", "127.0.0.1", 50002, psutil.CONN_ESTABLISHED), conn("tcp", "::1", 8100, psutil.CONN_ESTABLISHED)])
+    found = find([lan, quiet])
+    assert [o.pid for o in found] == [5000] and found[0].connection
+    assert "had a connection on 192.168.7.7:50001 (tcp)" in found[0].describe()
 
 
 def test_a_bound_udp_socket_counts_and_one_that_is_not_bound_does_not() -> None:
@@ -426,21 +447,35 @@ def test_a_process_that_is_gone_is_not_killed() -> None:
 
 
 class Account:
-    """What the manager asks of the account's other processes, with fakes in place of the real ones."""
+    """What the manager asks of the account's other processes, with fakes in place of the real ones.
 
-    def __init__(self, manager, found: list[listeners.Outside] | None = None, gone: bool = True) -> None:
+    *only_idle*: the process is there only after an engine has a record and while none is live.
+    *clears*: ending it removes it. *script*: what the next scans return, one list each, before *found* applies.
+    """
+
+    def __init__(self, manager, found: list[listeners.Outside] | None = None, gone: bool = True, *,
+                 only_idle: bool = False, clears: bool = False, script: list[list[listeners.Outside]] | None = None) -> None:
         self.found, self.gone, self.scans, self.ends = list(found or []), gone, 0, []
+        self.only_idle, self.clears, self.script, self.manager, self.times = only_idle, clears, list(script or []), manager, []
         manager._outside_finder = self.finder
         manager._outside_end = self.end
         manager._outside_still = lambda e: not self.gone
+        manager._start_idle_look = lambda: None  # the tests that want the manager-level look run it themselves
 
     def finder(self, uid, families, ports):
         assert uid == ME
         self.scans += 1
+        self.times.append(time.monotonic())
+        if self.script:
+            return list(self.script.pop(0))
+        if self.only_idle and (self.manager._live_records() or not self.manager._records()):  # noqa: SLF001
+            return []  # nothing before the engine has a record (the start's own look), nothing while it lives
         return list(self.found)
 
     def end(self, found, uid):
         self.ends.append(found.pid)
+        if self.clears:
+            self.found = [f for f in self.found if f.pid != found.pid]
         return "sent"
 
 
@@ -449,7 +484,7 @@ async def test_the_engines_are_stopped_with_the_process_named_and_it_is_ended(
     setup: Setup, caplog: pytest.LogCaptureFixture  # noqa: F811
 ) -> None:
     manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
-    account = Account(manager)
+    account = Account(manager, clears=True)
     await setup.run(manager, deployment_id)
     account.found = [entry()]
     with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
@@ -471,7 +506,7 @@ async def test_the_engines_are_stopped_with_the_process_named_and_it_is_ended(
 @pytest.mark.parametrize(("gone", "said"), [(True, "ended"), (False, "still running")])
 async def test_the_next_pass_records_whether_the_ended_process_is_gone(setup: Setup, gone: bool, said: str) -> None:  # noqa: F811
     manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
-    account = Account(manager, gone=gone)
+    account = Account(manager, gone=gone, clears=gone)
     await setup.run(manager, deployment_id)
     account.found = [entry()]
     async with asyncio.timeout(15):
@@ -546,6 +581,288 @@ async def test_a_normal_user_run_never_calls_the_finder(setup: Setup) -> None:  
     assert calls == []
 
 
+# ── the look after every stop, at the start, and while the account is not quiet ──
+
+
+async def settle(manager) -> None:
+    """Let the manager's own tasks end (they sleep for half an interval at most)."""
+    task = manager._idle_task  # noqa: SLF001
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def outside_errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR and "Outside process" in r.getMessage()]
+
+
+def recorded(manager, deployment_id: str) -> dict:
+    return manager._record(deployment_id)  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_pass_runs_after_a_normal_stop_and_records_what_it_ended(setup: Setup, caplog: pytest.LogCaptureFixture) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager, [entry()], only_idle=True, clears=True)
+    await setup.run(manager, deployment_id)
+    assert account.ends == []
+    with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
+        assert (await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5}))["stopped"] is True
+    await settle(manager)
+    record = recorded(manager, deployment_id)
+    assert account.ends == [5000]
+    assert record["state"] == "stopped" and record["outside_process"]["pid"] == 5000 and record["outside_process"]["kill"] == "sent"
+    assert any("Outside process 5000" in m and "kill sent" in m for m in outside_errors(caplog))
+    assert manager._leftover is None  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_pass_runs_after_the_watcher_sees_the_engine_exit(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager, [entry()], only_idle=True, clears=True)
+    await setup.run(manager, deployment_id, "sys.exit(3)")
+    async with asyncio.timeout(15):
+        while not (recorded(manager, deployment_id).get("outside_process")):
+            await asyncio.sleep(0.05)
+    await settle(manager)
+    record = recorded(manager, deployment_id)
+    assert record["state"] == "failed" and record["exit_code"] == 3 and record.get("stopped_by") is None
+    assert account.ends == [5000] and record["outside_process"]["kill"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_a_pass_runs_after_a_listener_stop_and_both_are_recorded(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = 1.0
+    account = Account(manager, [entry()], only_idle=True, clears=True)
+    await setup.run(manager, deployment_id, '''
+import socket, time
+keep = socket.socket()
+keep.bind(("0.0.0.0", 0))
+keep.listen()
+time.sleep(60)
+''')
+    async with asyncio.timeout(15):
+        while not (recorded(manager, deployment_id).get("outside_process")):
+            await asyncio.sleep(0.05)
+    await settle(manager)
+    record = recorded(manager, deployment_id)
+    assert record["stopped_by"] == "listener" and "0.0.0.0" in record["last_error"]
+    assert account.ends == [5000] and record["outside_process"]["pid"] == 5000
+
+
+@pytest.mark.asyncio
+async def test_a_pass_runs_after_a_start_that_failed_and_was_rolled_back(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(manager_module.workers, "supports_watermark", lambda engines: True)
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager, [entry()], only_idle=True, clears=True)
+    (setup.snapshot / "script.txt").write_text("")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the start went wrong")
+
+    manager._watch = broken  # noqa: SLF001
+    payload = setup.payload(deployment_id, watermark_config={
+        "algorithm": "gumbel", "context_width": 4, "enforce": True, "key": 4242, "key_version": 2})
+    # The gate before the start finds nothing; what is there afterwards is found by the pass after the rollback.
+    account.script = [[]]
+    account.only_idle = False
+    with pytest.raises(RuntimeError, match="the start went wrong"):
+        await manager.start_native_worker(payload)
+    await settle(manager)
+    assert account.scans == 3 and account.ends == [5000]  # the start's own look, then the pass after the rollback (two looks)
+
+
+@pytest.mark.asyncio
+async def test_repeat_until_clean_catches_a_process_forked_after_the_first_look(setup: Setup, caplog: pytest.LogCaptureFixture) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.outside_wait_s = 0.01
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager, only_idle=True, clears=True)
+    await setup.run(manager, deployment_id)
+    account.script = [[entry(5000)], [entry(5001)], []]
+    before = account.scans
+    with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
+        await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5})
+    assert account.scans - before == 3 and account.ends == [5000, 5001]
+    assert manager._leftover is None and manager.capabilities()["native_outside_listener"] is None  # noqa: SLF001
+    assert recorded(manager, deployment_id)["outside_process"]["pid"] == 5001
+    await settle(manager)
+
+
+@pytest.mark.asyncio
+async def test_a_process_that_never_goes_is_logged_recorded_shown_and_starts_stay_refused(
+    setup: Setup, caplog: pytest.LogCaptureFixture  # noqa: F811
+) -> None:
+    seen: list[dict] = []
+    manager, deployment_id = setup.manager(outside_check=True, on_capabilities=seen.append), setup.deployment()
+    manager.outside_wait_s = 0.01
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager, gone=False, only_idle=True)
+    await setup.run(manager, deployment_id)
+    account.found = [entry()]
+    before = account.scans
+    with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
+        await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5})
+    assert account.scans - before == 3 and account.ends == [5000, 5000, 5000]  # bounded: three looks, no more
+    await settle(manager)
+    assert any("was still there after 3 looks" in m for m in outside_errors(caplog))
+    assert "process 5000" in manager._leftover  # noqa: SLF001
+    assert "process 5000" in manager.capabilities()["native_outside_listener"]
+    assert "process 5000" in seen[-1]["native_outside_listener"]
+    assert recorded(manager, deployment_id)["outside_process"]["pid"] == 5000
+    with pytest.raises(NativeError, match="End that process") as refused:
+        await manager.start_native_worker(setup.payload(deployment_id, generation=2))
+    assert refused.value.error_code == "network_listener"
+
+
+@pytest.mark.asyncio
+async def test_the_pass_at_the_agents_start_without_a_live_engine_logs_and_keeps_what_was_found(
+    setup: Setup, caplog: pytest.LogCaptureFixture  # noqa: F811
+) -> None:
+    manager = setup.manager(outside_check=True)
+    manager.outside_wait_s = 0.01
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager, [entry()], gone=False)
+    with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
+        assert await manager.reconcile() == {"adopted": [], "failed": []}
+    await settle(manager)
+    assert account.ends[:3] == [5000] * 3
+    assert "process 5000" in manager.capabilities()["native_outside_listener"]
+    assert any("was still there" in m for m in outside_errors(caplog))
+    with pytest.raises(NativeError, match="End that process"):
+        await manager.start_native_worker(setup.payload("anything"))
+
+
+@pytest.mark.asyncio
+async def test_the_pass_at_the_agents_start_stops_an_adopted_engine(setup: Setup) -> None:  # noqa: F811
+    first, deployment_id = setup.manager(), setup.deployment()
+    await setup.run(first, deployment_id)
+    await first.close()  # the engine keeps running, as when the agent restarts
+    second = setup.manager(outside_check=True)
+    second.outside_wait_s = 0.01
+    second.listener_check_interval_s = 1000.0
+    account = Account(second, [entry()], clears=True)
+    assert (await second.reconcile())["adopted"] == [deployment_id]
+    await settle(second)
+    record = recorded(second, deployment_id)
+    assert account.ends == [5000] and record["state"] == "failed" and record["stopped_by"] == "listener"
+    assert record["outside_process"]["pid"] == 5000
+    await second.close()
+
+
+@pytest.mark.asyncio
+async def test_a_clean_account_at_the_agents_start_does_nothing(setup: Setup) -> None:  # noqa: F811
+    manager = setup.manager(outside_check=True)
+    account = Account(manager)
+    await manager.reconcile()
+    await settle(manager)
+    assert account.scans >= 1 and account.ends == [] and manager.capabilities()["native_outside_listener"] is None
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_the_manager_keeps_looking_while_a_leftover_lives_even_past_ten_minutes_and_stops_when_only_daemons_are_left(
+    setup: Setup  # noqa: F811
+) -> None:
+    manager = setup.manager(outside_check=True)
+    clock = Clock()
+    account = Account(manager)
+    manager._sleep = clock.sleep  # noqa: SLF001
+    manager._others_alive = lambda uid: clock.now < 3 * 3600  # noqa: SLF001 - after that only the daemons are left
+    await asyncio.wait_for(manager._idle_look(), 60)  # noqa: SLF001
+    assert clock.now >= 3 * 3600 > 600, "it stopped before the leftover was gone"
+    assert account.scans >= 3 * 3600 / (manager.listener_check_interval_s / 2) - 1
+    looks = len(account.times)
+    await asyncio.wait_for(manager._idle_look(), 60)  # noqa: SLF001 - with only daemons left it looks no more
+    assert len(account.times) == looks
+
+
+@pytest.mark.asyncio
+async def test_the_manager_does_not_look_while_an_engine_is_live_and_never_as_a_normal_user(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = 1000.0
+    account = Account(manager)
+    await setup.run(manager, deployment_id)
+    base = account.scans
+    clock = Clock()
+    manager._sleep = clock.sleep  # noqa: SLF001
+    state = {"n": 0}
+
+    def alive(uid):
+        state["n"] += 1
+        return state["n"] < 5
+
+    manager._others_alive = alive  # noqa: SLF001
+    await asyncio.wait_for(manager._idle_look(), 10)  # noqa: SLF001
+    assert account.scans == base
+    # A development run as a normal user never starts one.
+    user = setup.manager()
+    assert user._outside_check is False  # noqa: SLF001
+    user._start_idle_look()  # noqa: SLF001
+    assert user._idle_task is None  # noqa: SLF001
+
+
+def test_the_four_daemons_are_told_by_their_exact_path() -> None:
+    daemons = [Other(10 + n, exe=path) for n, path in enumerate(sorted(listeners.SYSTEM_DAEMONS))]
+    assert len(daemons) == 4
+    kw = {"own_group": GROUP, "me": 1, "pgid": lambda pid: 77777}
+    assert listeners.others_alive(ME, processes=lambda: daemons, **kw) is False
+    named_alike = Other(20, name="distnoted", exe="/tmp/distnoted")
+    assert listeners.others_alive(ME, processes=lambda: [*daemons, named_alike], **kw) is True
+    assert listeners.others_alive(ME, processes=lambda: [*daemons, Other(21, exe=None)], **kw) is True  # path unreadable
+    assert listeners.others_alive(ME, processes=lambda: [*daemons, Other(22, uid=ME + 1)], **kw) is False
+    assert listeners.others_alive(ME, processes=lambda: [*daemons, Other(23, running=False)], **kw) is False
+    assert listeners.others_alive(ME, processes=lambda: [Other(24)], **{**kw, "pgid": lambda pid: GROUP}) is False  # the agent's group
+    assert listeners.others_alive(ME, processes=lambda: [Other(25)], **kw) is True
+
+
+def gaps(times: list[float]) -> list[float]:
+    return [b - a for a, b in zip(times, times[1:])]
+
+
+@pytest.mark.asyncio
+async def test_the_longest_gap_between_two_looks_of_the_engine_watcher_is_at_most_two_seconds(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    assert listeners.CHECK_INTERVAL_S == 2.0
+    looks = counting(monkeypatch)
+    manager, deployment_id = setup.manager(poll_interval=30), setup.deployment()
+    assert manager.listener_check_interval_s == 2.0
+    await setup.run(manager, deployment_id)
+    async with asyncio.timeout(30):
+        while len(looks) < 12:
+            await asyncio.sleep(0.1)
+    between = gaps([t for t, _ in looks])
+    print(f"engine watcher: {len(looks)} looks, largest gap {max(between):.3f} s")
+    assert max(between) <= 2.0, between
+
+
+@pytest.mark.asyncio
+async def test_the_longest_gap_between_two_looks_of_the_manager_level_look_is_at_most_two_seconds(setup: Setup) -> None:  # noqa: F811
+    manager = setup.manager(outside_check=True)
+    assert manager.listener_check_interval_s == 2.0
+    account = Account(manager)
+    manager._others_alive = lambda uid: len(account.times) < 12  # noqa: SLF001
+    await asyncio.wait_for(manager._idle_look(), 60)  # noqa: SLF001
+    between = gaps(account.times)
+    print(f"manager-level look: {len(account.times)} looks, largest gap {max(between):.3f} s")
+    assert len(account.times) >= 10 and max(between) <= 2.0, between
+
+
 HELPER = """
 import os, socket, sys, time
 sock = socket.socket()
@@ -608,3 +925,250 @@ if os.fork() == 0:
                 proc = psutil.Process(helper_pid)
                 if abs(proc.create_time() - created) < 0.05 and token in proc.cmdline():
                     proc.kill()
+
+
+# ── a helper that left the engine's family: the look after the stop, and every kind of socket ──
+
+
+def detached(code: str, token: str) -> str:
+    """The stand-in engine's script: it starts *code* detached (double fork, new session, empty environment)."""
+    return f'''
+import sys
+tmp = os.environ["TMPDIR"].rstrip("/")
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        os.execv("/usr/bin/env", ["env", "-i", sys.executable, "-c", {code!r}, {token!r}, tmp])
+    os._exit(0)
+'''
+
+
+async def helper_started(setup: Setup, deployment_id: str) -> tuple[int, float]:
+    pid_file = setup.paths.tmp(deployment_id) / "helper.pid"
+    async with asyncio.timeout(20):
+        while not (pid_file.exists() and pid_file.read_text()):
+            await asyncio.sleep(0.05)
+    pid = int(pid_file.read_text())
+    return pid, psutil.Process(pid).create_time()
+
+
+def end_helper(pid: int | None, created: float | None, token: str) -> None:
+    """Only the helper this test made, by the pid it wrote, while it is still that process."""
+    if pid is not None and psutil.pid_exists(pid):
+        with contextlib.suppress(psutil.Error):
+            proc = psutil.Process(pid)
+            if abs(proc.create_time() - created) < 0.05 and token in proc.cmdline():
+                proc.kill()
+
+
+def only_pid(pid: int):
+    """The real finder (read-only), its results reduced to one pid: nothing else of this user is ever passed on."""
+    def finder(uid, families, ports):
+        return [o for o in listeners.outside_families(uid, families, ports) if o.pid == pid]
+    return finder
+
+
+async def gone(pid: int) -> None:
+    async with asyncio.timeout(20):
+        while psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+            await asyncio.sleep(0.05)
+
+
+@real_sandbox
+@pytest.mark.asyncio
+async def test_the_pass_after_a_normal_stop_ends_a_helper_that_the_stop_leaves_running(setup: Setup) -> None:  # noqa: F811
+    token = f"faden-helper-{uuid.uuid4().hex}"
+    manager, deployment_id = setup.manager(sandbox=True, poll_interval=0.5), setup.deployment()
+    await setup.run(manager, deployment_id, detached(HELPER, token))
+    helper_pid = created = None
+    try:
+        helper_pid, created = await helper_started(setup, deployment_id)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        engine = [p.pid for p in procs.collect(record, manager._leader(record))]  # noqa: SLF001
+        assert helper_pid not in engine
+        # The normal stop (the look at the account is off for it): the engine's processes go, the helper stays.
+        assert (await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5}))["stopped"] is True
+        async with asyncio.timeout(10):
+            while any(psutil.pid_exists(p) and psutil.Process(p).status() != psutil.STATUS_ZOMBIE for p in engine):
+                await asyncio.sleep(0.05)
+        assert psutil.pid_exists(helper_pid) and psutil.Process(helper_pid).status() != psutil.STATUS_ZOMBIE
+        # The pass the manager runs right after a stop, with the finder's results reduced to the helper's pid.
+        manager._outside_check = True  # noqa: SLF001
+        manager._outside_finder = only_pid(helper_pid)  # noqa: SLF001
+        manager._start_idle_look = lambda: None  # noqa: SLF001
+        await manager._look_after_stop(deployment_id)  # noqa: SLF001
+        await gone(helper_pid)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        assert record["state"] == "stopped"
+        assert record["outside_process"]["pid"] == helper_pid and record["outside_process"]["kill"] == "sent"
+        assert record["outside_process"]["address"].startswith("0.0.0.0:")
+        manager._outside_confirm()  # noqa: SLF001
+        assert manager._record(deployment_id)["outside_process"]["afterwards"] == "ended"  # noqa: SLF001
+        assert manager._leftover is None  # noqa: SLF001
+    finally:
+        end_helper(helper_pid, created, token)
+
+
+BINDS = """
+import os, socket, sys, time
+lan = {LAN!r}
+results = []
+keep = []
+for family, host in [(socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::"), (socket.AF_INET, lan)]:
+    if host is None:
+        continue
+    try:
+        sock = socket.socket(family)
+        sock.bind((host, 0))
+        sock.listen()
+        keep.append(sock)
+        results.append(f"{host} listening")
+    except OSError as exc:
+        results.append(f"{host} refused: {exc.strerror}")
+with open(os.path.join(sys.argv[2], "binds.txt"), "w") as out:
+    out.write("\\n".join(results))
+with open(os.path.join(sys.argv[2], "helper.pid"), "w") as out:
+    out.write(str(os.getpid()))
+time.sleep(300)
+"""
+
+
+@real_sandbox
+@pytest.mark.asyncio
+async def test_a_helper_listening_on_every_address_is_reported_and_ended(setup: Setup, capsys: pytest.CaptureFixture) -> None:  # noqa: F811
+    lan = lan_address()
+    token = f"faden-helper-{uuid.uuid4().hex}"
+    manager, deployment_id = setup.manager(sandbox=True, poll_interval=0.5), setup.deployment()
+    await setup.run(manager, deployment_id, detached(BINDS.replace("{LAN!r}", repr(lan)), token))
+    helper_pid = created = None
+    try:
+        helper_pid, created = await helper_started(setup, deployment_id)
+        binds = (setup.paths.tmp(deployment_id) / "binds.txt").read_text().splitlines()
+        with capsys.disabled():
+            print("sandbox lets the helper bind:", binds, "(no LAN address on this Mac)" if not lan else "")
+        assert binds[:2] == ["0.0.0.0 listening", ":: listening"]
+        assert (binds[2:] == [f"{lan} listening"]) if lan else (binds[2:] == [])
+        record = manager._record(deployment_id)  # noqa: SLF001
+        family = procs.collect(record, manager._leader(record))  # noqa: SLF001
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        mine = [o for o in everything if o.pid == helper_pid]
+        assert len(mine) == 1 and mine[0].address in ("0.0.0.0", "::", lan) and not mine[0].connection
+        await manager._outside_act(mine)  # noqa: SLF001
+        await gone(helper_pid)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        assert record["state"] == "failed" and record["stopped_by"] == "listener" and f"process {helper_pid}" in record["last_error"]
+    finally:
+        end_helper(helper_pid, created, token)
+
+
+CONNECTED = """
+import os, socket, sys, time
+lan = {LAN!r}
+server = socket.socket()
+server.bind((lan, 0))
+server.listen()
+with open(os.path.join(sys.argv[2], "port.txt"), "w") as out:
+    out.write(str(server.getsockname()[1]))
+with open(os.path.join(sys.argv[2], "helper.pid"), "w") as out:
+    out.write(str(os.getpid()))
+server.settimeout(60)
+accepted, _ = server.accept()
+server.close()
+with open(os.path.join(sys.argv[2], "accepted.txt"), "w") as out:
+    out.write("yes")
+time.sleep(300)
+"""
+
+
+@real_sandbox
+@pytest.mark.asyncio
+async def test_a_helper_that_closed_its_listener_and_keeps_a_connection_is_still_reported_and_ended(setup: Setup) -> None:  # noqa: F811
+    lan = lan_address()
+    if lan is None:
+        pytest.skip("no LAN address on this Mac")
+    token = f"faden-helper-{uuid.uuid4().hex}"
+    manager, deployment_id = setup.manager(sandbox=True, poll_interval=0.5), setup.deployment()
+    await setup.run(manager, deployment_id, detached(CONNECTED.replace("{LAN!r}", repr(lan)), token))
+    helper_pid = created = None
+    client = None
+    try:
+        helper_pid, created = await helper_started(setup, deployment_id)
+        folder = setup.paths.tmp(deployment_id)
+        async with asyncio.timeout(10):
+            while not (folder / "port.txt").exists() or not (folder / "port.txt").read_text():
+                await asyncio.sleep(0.05)
+        client = socket.create_connection((lan, int((folder / "port.txt").read_text())), timeout=5, source_address=(lan, 0))
+        async with asyncio.timeout(10):
+            while not (folder / "accepted.txt").exists():
+                await asyncio.sleep(0.05)
+        sockets = psutil.Process(helper_pid).net_connections(kind="inet")
+        assert [c.status for c in sockets] == [psutil.CONN_ESTABLISHED], sockets  # the listener is closed
+        record = manager._record(deployment_id)  # noqa: SLF001
+        family = procs.collect(record, manager._leader(record))  # noqa: SLF001
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        mine = [o for o in everything if o.pid == helper_pid]
+        assert len(mine) == 1 and mine[0].connection and mine[0].address == lan
+        assert "had a connection on" in mine[0].describe()
+        await manager._outside_act(mine)  # noqa: SLF001
+        await gone(helper_pid)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        assert record["state"] == "failed" and "had a connection on" in record["last_error"]
+    finally:
+        if client is not None:
+            client.close()
+        end_helper(helper_pid, created, token)
+
+
+NETWORK = """
+import os, socket, sys, time
+
+def connect(family, host, port):
+    with socket.socket(family) as sock:
+        sock.settimeout(1.5)
+        sock.connect((host, port))
+    return "connected"
+
+def attempt(call):
+    try:
+        return call()
+    except OSError as exc:
+        return "refused: " + str(exc.strerror)
+
+lines = [
+    "peer 127.0.0.1: " + attempt(lambda: connect(socket.AF_INET, "127.0.0.1", {V4})),
+    "peer ::1: " + attempt(lambda: connect(socket.AF_INET6, "::1", {V6})),
+    "test-net-1: " + attempt(lambda: connect(socket.AF_INET, "192.0.2.1", 80)),
+    "name: " + attempt(lambda: socket.getaddrinfo("example.com", 80)[0][4][0]),
+]
+with open(os.path.join(sys.argv[2], "network.txt"), "w") as out:
+    out.write("\\n".join(lines))
+with open(os.path.join(sys.argv[2], "helper.pid"), "w") as out:
+    out.write(str(os.getpid()))
+time.sleep(300)
+"""
+
+
+@real_sandbox
+@pytest.mark.asyncio
+async def test_a_helper_that_left_the_family_has_the_same_network_rules(setup: Setup, capsys: pytest.CaptureFixture) -> None:  # noqa: F811
+    token = f"faden-helper-{uuid.uuid4().hex}"
+    manager, deployment_id = setup.manager(sandbox=True, poll_interval=0.5), setup.deployment()
+    helper_pid = created = None
+    with contextlib.ExitStack() as stack:
+        v4 = stack.enter_context(listening_peer(socket.AF_INET, "127.0.0.1"))
+        v6 = stack.enter_context(listening_peer(socket.AF_INET6, "::1"))
+        code = NETWORK.replace("{V4}", str(v4.getsockname()[1])).replace("{V6}", str(v6.getsockname()[1]))
+        await setup.run(manager, deployment_id, detached(code, token))
+        try:
+            helper_pid, created = await helper_started(setup, deployment_id)
+            record = manager._record(deployment_id)  # noqa: SLF001
+            assert helper_pid not in {p.pid for p in procs.collect(record, manager._leader(record))}  # noqa: SLF001
+            assert not psutil.Process(helper_pid).environ().get(procs.MARKER_ENV)
+            lines = (setup.paths.tmp(deployment_id) / "network.txt").read_text().splitlines()
+            with capsys.disabled():
+                print("helper's network results:", lines)
+            assert [line.split(": ")[0] for line in lines] == ["peer 127.0.0.1", "peer ::1", "test-net-1", "name"]
+            assert all(": refused: " in line for line in lines), lines
+            assert got_no_connection(v4) and got_no_connection(v6)
+        finally:
+            end_helper(helper_pid, created, token)
