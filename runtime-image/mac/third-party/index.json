@@ -32060,6 +32060,174 @@
     "version": "0.2.191"
   },
   {
+    "component": "compiler_builtins",
+    "file": "library/compiler-builtins/libm/LICENSE.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/blake3/blake3.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/cbor2/_cbor2.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+      "venv/lib/python3.12/site-packages/jiter/jiter.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/llguidance/_lib.abi3.so",
+      "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so",
+      "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/rignore/rignore.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/rpds/rpds.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/safetensors/_safetensors_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+      "venv/lib/python3.12/site-packages/watchfiles/_rust_notify.abi3.so"
+    ],
+    "kind": "rust-std",
+    "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+    "link_caveat": "may be linked; not provable in stripped modules",
+    "listed_by": "in the target's rust-std component (rust-std 1.92.0, 1.95.0, 1.96.0, 1.97.1, 1.98.1, 1.99.0, 1.99.1, 1.100.0, 1.100.1, aarch64-apple-darwin)",
+    "path": "crates/libm-0.2.16/LICENSE.txt",
+    "sha256": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7",
+    "source": {
+      "kind": "rust-src-tarball",
+      "repository": "https://github.com/rust-lang/rust",
+      "tarballs": [
+        {
+          "member": "rust-src-1.92.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2025-12-11/rust-src-1.92.0.tar.xz",
+          "version": "1.92.0",
+          "xz_hash": "333d45eeb76f210966dc5c1440b535dea5876ed0162f9286273c85e7a1e3cb29"
+        },
+        {
+          "member": "rust-src-1.95.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-04-16/rust-src-1.95.0.tar.xz",
+          "version": "1.95.0",
+          "xz_hash": "67b09138c8db96afc4bbfc69ea771ac9a091fd777698acb43f6dfd9fb7dea363"
+        },
+        {
+          "member": "rust-src-1.96.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-05-28/rust-src-1.96.0.tar.xz",
+          "version": "1.96.0",
+          "xz_hash": "7875f9f4b91455ac25e2ea0e0f1cb3d7d16c309ef0720778538d20ed0e9b818b"
+        },
+        {
+          "member": "rust-src-1.97.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-07-16/rust-src-1.97.1.tar.xz",
+          "version": "1.97.1",
+          "xz_hash": "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b"
+        },
+        {
+          "member": "rust-src-1.98.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-09-03/rust-src-1.98.1.tar.xz",
+          "version": "1.98.1",
+          "xz_hash": "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c"
+        },
+        {
+          "member": "rust-src-1.99.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-10-01/rust-src-1.99.0.tar.xz",
+          "version": "1.99.0",
+          "xz_hash": "3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa"
+        },
+        {
+          "member": "rust-src-1.99.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-10-15/rust-src-1.99.1.tar.xz",
+          "version": "1.99.1",
+          "xz_hash": "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d"
+        },
+        {
+          "member": "rust-src-1.100.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-11-12/rust-src-1.100.0.tar.xz",
+          "version": "1.100.0",
+          "xz_hash": "107afa7819b500c573b21a160b08f1a20bc2dfd99550717e1ffbbdb09da7ec6e"
+        },
+        {
+          "member": "rust-src-1.100.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/libm/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-11-27/rust-src-1.100.1.tar.xz",
+          "version": "1.100.1",
+          "xz_hash": "7fa2b6310c255785f6567c5745b38a7c75070703f777d0c8c53a867019b31128"
+        }
+      ]
+    },
+    "text_of": [
+      "Apache-2.0",
+      "MIT"
+    ],
+    "toolchains": [
+      {
+        "commit": "ded5c06cf21d2b93bffd5d884aa6e96934ee4234",
+        "rust_std_component": {
+          "sha256": "ea619984fcb8e24b05dbd568d599b8e10d904435ab458dfba6469e03e0fd69aa",
+          "url": "https://static.rust-lang.org/dist/2025-12-11/rust-std-1.92.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.92.0"
+      },
+      {
+        "commit": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+        "rust_std_component": {
+          "sha256": "9b30089b0f767cb91b2190ffec55a9beeb2a21a1405d8da0f664d7e09d08e6d8",
+          "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.95.0"
+      },
+      {
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "rust_std_component": {
+          "sha256": "439c4f71060b913e00db3a2e01340b2da0aa49978b843e36871f3250267c63f8",
+          "url": "https://static.rust-lang.org/dist/2026-05-28/rust-std-1.96.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.96.0"
+      },
+      {
+        "commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+        "rust_std_component": {
+          "sha256": "a4895f5c6995e83cab8687e46b14324592398049def71ce75ca308c981cf200d",
+          "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.97.1"
+      },
+      {
+        "commit": "48a229ceaefd4985c50990b14116b6d856af0985",
+        "rust_std_component": {
+          "sha256": "2de831ef563ce772519a4d18ba2659f0f7428d497ef66dad24b5a35e8f8cd177",
+          "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.98.1"
+      },
+      {
+        "commit": "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+        "rust_std_component": {
+          "sha256": "a7c6de8aa21e7c31163a7656295b321bb85f5dce55ed8ea95ac9ac561202bb5b",
+          "url": "https://static.rust-lang.org/dist/2026-10-01/rust-std-1.99.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.99.0"
+      },
+      {
+        "commit": "58cf8f9c35b355199727627d07ae34a4e2846d67",
+        "rust_std_component": {
+          "sha256": "fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031",
+          "url": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.99.1"
+      },
+      {
+        "commit": "0ef1bc386059596dada8fb65b50425aab2ea637a",
+        "rust_std_component": {
+          "sha256": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+          "url": "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.100.0"
+      },
+      {
+        "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+        "rust_std_component": {
+          "sha256": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84",
+          "url": "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.100.1"
+      }
+    ],
+    "version": "0.1.160"
+  },
+  {
     "component": "libm",
     "inside": [
       "venv/lib/python3.12/site-packages/cbor2/_cbor2.cpython-312-darwin.so"
@@ -36033,6 +36201,38 @@
       "MIT"
     ],
     "version": "0.1.1"
+  },
+  {
+    "component": "Public Suffix List (in Tcl 9.0.5's cookiejar)",
+    "file": "LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz"
+    ],
+    "kind": "upstream",
+    "licence": "MPL-2.0",
+    "mpl_source_form": "the file itself (public_suffix_list.dat.gz); its header names MPL-2.0 and its URL",
+    "note": "byte-equal to option-ext 0.2.0's LICENSE.txt, so the two share one stored file",
+    "notice": false,
+    "notice_table": "MPL",
+    "path": "crates/option-ext-0.2.0/LICENSE.txt",
+    "pin": "d55ac0cfb7319178f9a0fa26a12a5d259a553226",
+    "pin_path": "main of github.com/publicsuffix/list on 18 Dec 2026",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+    "size": 16727,
+    "source": {
+      "kind": "upstream",
+      "sha256": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+      "url": "https://raw.githubusercontent.com/publicsuffix/list/d55ac0cfb7319178f9a0fa26a12a5d259a553226/LICENSE"
+    },
+    "text_of": [
+      "MPL-2.0"
+    ],
+    "version": "as shipped in Tcl 9.0.5 (the list states no version)",
+    "version_from": "lib/tcl9.0/cookiejar0.2/public_suffix_list.dat.gz is the file of the Tcl 9.0.5 sources; its header names MPL-2.0 and its URL; the MPL-2.0 text does not depend on the list's version"
   },
   {
     "built": true,
@@ -45041,6 +45241,69 @@
     "version": "3.2.1"
   },
   {
+    "component": "libjpeg-turbo (in torchvision)",
+    "file": "README.ijg",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.8.3.2.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "IJG",
+    "notice": false,
+    "path": "native/libjpeg-turbo-3.2.1/README.ijg",
+    "pin": "af9c1c268520a29adf98cad5138dafe612b3d318",
+    "pin_tag": "3.1.3",
+    "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+    "size": 12799,
+    "source": {
+      "kind": "upstream",
+      "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/af9c1c268520a29adf98cad5138dafe612b3d318/README.ijg"
+    },
+    "text_of": [
+      "IJG"
+    ],
+    "version": "3.1.3",
+    "version_from": "as above",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
+    "component": "OpenSSL (in libpython)",
+    "file": "LICENSE.txt",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "Tag file and tarball member byte-equal. No NOTICE file in the tarball root (only AUTHORS.md, LICENSE.txt).",
+    "notice": false,
+    "path": "native/openssl-4.1.1/LICENSE.txt",
+    "pin": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+    "pin_tag": "openssl-3.5.10",
+    "pin_tag_object": "777d7e2866af4d21e9b1080c696ba5422b953d4f",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+    "size": 10175,
+    "source": {
+      "kind": "upstream",
+      "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a",
+      "tarball": {
+        "member": "openssl-3.5.10/LICENSE.txt",
+        "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+        "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/openssl/openssl/938b2b47eb2a7c2d12fd0f23aa14b560249883ca/LICENSE.txt"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "3.5.10",
+    "version_from": "libpython strings \"OpenSSL 3.5.10 1 Dec 2026\" and \"3.5.10\"; pbs downloads.json openssl-3.5 pins 3.5.10"
+  },
+  {
     "component": "openssl",
     "inside": [
       "venv/lib/python3.12/site-packages/cv2/.dylibs/libcrypto.4.dylib",
@@ -49569,6 +49832,174 @@
     "version": "0.0.0"
   },
   {
+    "component": "compiler_builtins",
+    "file": "library/compiler-builtins/LICENSE.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/blake3/blake3.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/cbor2/_cbor2.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+      "venv/lib/python3.12/site-packages/jiter/jiter.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/llguidance/_lib.abi3.so",
+      "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so",
+      "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/rignore/rignore.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/rpds/rpds.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/safetensors/_safetensors_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+      "venv/lib/python3.12/site-packages/watchfiles/_rust_notify.abi3.so"
+    ],
+    "kind": "rust-std",
+    "licence": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+    "link_caveat": "may be linked; not provable in stripped modules",
+    "listed_by": "in the target's rust-std component (rust-std 1.92.0, 1.95.0, 1.96.0, 1.97.1, 1.98.1, 1.99.0, 1.99.1, 1.100.0, 1.100.1, aarch64-apple-darwin)",
+    "path": "rust/compiler-builtins-LICENSE.txt.ab6eec6caf0f",
+    "sha256": "ab6eec6caf0fa5775e411c7a8bc6a45c4ef2956b0980b157ab74fc5cd62a928b",
+    "source": {
+      "kind": "rust-src-tarball",
+      "repository": "https://github.com/rust-lang/rust",
+      "tarballs": [
+        {
+          "member": "rust-src-1.92.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2025-12-11/rust-src-1.92.0.tar.xz",
+          "version": "1.92.0",
+          "xz_hash": "333d45eeb76f210966dc5c1440b535dea5876ed0162f9286273c85e7a1e3cb29"
+        },
+        {
+          "member": "rust-src-1.95.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-04-16/rust-src-1.95.0.tar.xz",
+          "version": "1.95.0",
+          "xz_hash": "67b09138c8db96afc4bbfc69ea771ac9a091fd777698acb43f6dfd9fb7dea363"
+        },
+        {
+          "member": "rust-src-1.96.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-05-28/rust-src-1.96.0.tar.xz",
+          "version": "1.96.0",
+          "xz_hash": "7875f9f4b91455ac25e2ea0e0f1cb3d7d16c309ef0720778538d20ed0e9b818b"
+        },
+        {
+          "member": "rust-src-1.97.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-07-16/rust-src-1.97.1.tar.xz",
+          "version": "1.97.1",
+          "xz_hash": "e9a1e616d04c6845895c827a178b9227f7c7199f3f4a80af81ab3aff7b80156b"
+        },
+        {
+          "member": "rust-src-1.98.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-09-03/rust-src-1.98.1.tar.xz",
+          "version": "1.98.1",
+          "xz_hash": "5c846ebcebcc7e2e0777a4cdaa12051691593f16a7e94edbae5e6241cc62d98c"
+        },
+        {
+          "member": "rust-src-1.99.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-10-01/rust-src-1.99.0.tar.xz",
+          "version": "1.99.0",
+          "xz_hash": "3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa"
+        },
+        {
+          "member": "rust-src-1.99.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-10-15/rust-src-1.99.1.tar.xz",
+          "version": "1.99.1",
+          "xz_hash": "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d"
+        },
+        {
+          "member": "rust-src-1.100.0/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-11-12/rust-src-1.100.0.tar.xz",
+          "version": "1.100.0",
+          "xz_hash": "107afa7819b500c573b21a160b08f1a20bc2dfd99550717e1ffbbdb09da7ec6e"
+        },
+        {
+          "member": "rust-src-1.100.1/rust-src/lib/rustlib/src/rust/library/compiler-builtins/LICENSE.txt",
+          "url": "https://static.rust-lang.org/dist/2026-11-27/rust-src-1.100.1.tar.xz",
+          "version": "1.100.1",
+          "xz_hash": "7fa2b6310c255785f6567c5745b38a7c75070703f777d0c8c53a867019b31128"
+        }
+      ]
+    },
+    "text_of": [
+      "Apache-2.0",
+      "MIT"
+    ],
+    "toolchains": [
+      {
+        "commit": "ded5c06cf21d2b93bffd5d884aa6e96934ee4234",
+        "rust_std_component": {
+          "sha256": "ea619984fcb8e24b05dbd568d599b8e10d904435ab458dfba6469e03e0fd69aa",
+          "url": "https://static.rust-lang.org/dist/2025-12-11/rust-std-1.92.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.92.0"
+      },
+      {
+        "commit": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+        "rust_std_component": {
+          "sha256": "9b30089b0f767cb91b2190ffec55a9beeb2a21a1405d8da0f664d7e09d08e6d8",
+          "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.95.0"
+      },
+      {
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "rust_std_component": {
+          "sha256": "439c4f71060b913e00db3a2e01340b2da0aa49978b843e36871f3250267c63f8",
+          "url": "https://static.rust-lang.org/dist/2026-05-28/rust-std-1.96.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.96.0"
+      },
+      {
+        "commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+        "rust_std_component": {
+          "sha256": "a4895f5c6995e83cab8687e46b14324592398049def71ce75ca308c981cf200d",
+          "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.97.1"
+      },
+      {
+        "commit": "48a229ceaefd4985c50990b14116b6d856af0985",
+        "rust_std_component": {
+          "sha256": "2de831ef563ce772519a4d18ba2659f0f7428d497ef66dad24b5a35e8f8cd177",
+          "url": "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.98.1"
+      },
+      {
+        "commit": "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4",
+        "rust_std_component": {
+          "sha256": "a7c6de8aa21e7c31163a7656295b321bb85f5dce55ed8ea95ac9ac561202bb5b",
+          "url": "https://static.rust-lang.org/dist/2026-10-01/rust-std-1.99.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.99.0"
+      },
+      {
+        "commit": "58cf8f9c35b355199727627d07ae34a4e2846d67",
+        "rust_std_component": {
+          "sha256": "fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031",
+          "url": "https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.99.1"
+      },
+      {
+        "commit": "0ef1bc386059596dada8fb65b50425aab2ea637a",
+        "rust_std_component": {
+          "sha256": "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
+          "url": "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.100.0"
+      },
+      {
+        "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+        "rust_std_component": {
+          "sha256": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84",
+          "url": "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz"
+        },
+        "version": "1.100.1"
+      }
+    ],
+    "version": "0.1.160"
+  },
+  {
     "component": "GPL-2.0",
     "inside": [
       "venv/lib/python3.12/site-packages/lark/__pyinstaller/hook-lark.py",
@@ -49701,6 +50132,33 @@
     "wheel": "grpcio 1.86.0"
   },
   {
+    "component": "ALAC (in libsndfile)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "libsndfile's src/ALAC files carry the Apache-2.0 header (Copyright 2011 Apple Inc.; 2012-2015 Erik de Castro Lopo). The alac repo also holds codec/APPLE_LICENSE.txt (APSL 2.0), but every codec source file there carries the Apache-2.0 header and none names the APSL",
+    "notice": false,
+    "path": "upstream/alac-in-libsndfile-not-determined/LICENSE",
+    "pin": "c38887c5c5e64a4b31108733bd79ca9b2496d987",
+    "pin_path": "master of github.com/macosforge/alac, the repo's last commit (2016-05-11); the repo has no NOTICE file",
+    "sha256": "a337314dd82d26791112c1e5a85725b2eb92f5b7e6f9102fa4eaa2903f77518f",
+    "size": 9112,
+    "source": {
+      "kind": "upstream",
+      "sha256": "a337314dd82d26791112c1e5a85725b2eb92f5b7e6f9102fa4eaa2903f77518f",
+      "url": "https://raw.githubusercontent.com/macosforge/alac/c38887c5c5e64a4b31108733bd79ca9b2496d987/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "not determined",
+    "version_from": "libsndfile's copy names no source commit; LICENSE has one commit in the alac repository's history (2b3810237b71d58aa249168748c600afdc82a8e4, 2011-10-26, the initial check-in), so the text is the same at every commit",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
     "component": "BoringSSL fiat (in grpcio)",
     "file": "third_party/fiat/LICENSE",
     "inside": [
@@ -49755,6 +50213,45 @@
     "wheel": "grpcio 1.86.0"
   },
   {
+    "component": "bzip2 (in _bz2)",
+    "file": "LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_bz2.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "bzip2-1.0.6",
+    "no_git_reason": "bzip2 is released as tarballs at sourceware.org; no git repository is the source",
+    "note": "the licence of bzip2 and libbzip2 1.0.8 (SPDX bzip2-1.0.6 is the same text)",
+    "notice": false,
+    "path": "upstream/bzip2-in-bz2-1.0.8/LICENSE",
+    "pin": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+    "size": 1896,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3",
+      "tarball": {
+        "member": "bzip2-1.0.8/LICENSE",
+        "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+        "size": 810029,
+        "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+      },
+      "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+    },
+    "text_of": [
+      "BSD-2-Clause",
+      "bzip2-1.0.6"
+    ],
+    "version": "1.0.8",
+    "version_from": "_bz2.so string \"1.0.8, 13-Jul-2019\"; pbs pin bzip2 1.0.8"
+  },
+  {
     "component": "c-ares (in grpcio)",
     "file": "LICENSE.md",
     "inside": [
@@ -49779,6 +50276,80 @@
     "version": "1.34.9",
     "version_from": "ares_version.h ARES_VERSION_STR at the pin; the binary holds the string 1.34.9",
     "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "cexpf Metal kernel (in libmlx and mlx.metallib)",
+    "cut": {
+      "file_sha256": "88b6e15a52a5800d98d9bc6da840ca5cf70bf572fda136409580c1f17b1e0aab",
+      "file_size": 3639,
+      "from_line": 1,
+      "to_line": 16
+    },
+    "file": "mlx/backend/metal/kernels/cexpf.h",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+      "venv/lib/python3.12/site-packages/mlx/lib/mlx.metallib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "licence_form": "notice",
+    "note": "mlx.metallib was not examined; listed because the kernels are compiled into it",
+    "notice": false,
+    "path": "upstream/cexpf-metal-kernel-in-libmlx-and-mlx.metallib-not-determined/mlx/backend/metal/kernels/cexpf.h",
+    "pin": "cfc675e9e59cb6ee29a647cf8fe87ef844eff879",
+    "pin_tag": "v0.32.5",
+    "sha256": "2af824b1b76dda33e0e4f2c3df51b842e36c94405619c16bad58787bf475b101",
+    "size": 675,
+    "source": {
+      "kind": "upstream",
+      "sha256": "2af824b1b76dda33e0e4f2c3df51b842e36c94405619c16bad58787bf475b101",
+      "url": "https://raw.githubusercontent.com/ml-explore/mlx/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/mlx/backend/metal/kernels/cexpf.h"
+    },
+    "text_of": [],
+    "version": "not determined",
+    "version_from": "libmlx.dylib contains \"Copyright 2008-2013 NVIDIA Corporation ... Forked from https://github.com/NVIDIA/cccl/blob/main/thrust/thrust/detail/complex/cexpf.h\" (#line 1 \"mlx/backend/metal/kernels/cexpf.h\")",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "CPython incorporated software (in libpython)",
+    "cut": {
+      "file_sha256": "341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5",
+      "file_size": 54130,
+      "from_line": 298,
+      "to_line": 1105
+    },
+    "file": "Doc/license.rst",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-CPython-incorporated-software",
+    "note": "acknowledgements and licences of the code CPython carries itself (dtoa, SipHash, Mersenne Twister and others); its copies of the OpenSSL, expat, libffi and libmpdec texts may be older: the per-library entries are the texts that apply",
+    "notice": false,
+    "path": "upstream/cpython-incorporated-software-in-libpython-3.12.16/Doc/license.rst",
+    "pin": "2c2462afc5d978d31f3d073001fc202d269917ff",
+    "pin_path": "lines 298-1105 of Doc/license.rst: the section 'Licenses and Acknowledgements for Incorporated Software' to the end of the file",
+    "pin_tag": "v3.12.16",
+    "pin_tag_object": "0faab99157caf193e238b566bb207aeda2b47afa",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "d4f3b2147ce2d4b6a4671b208523669923778b9a3f609aab753c41d34540698a",
+    "size": 38036,
+    "source": {
+      "kind": "upstream",
+      "sha256": "d4f3b2147ce2d4b6a4671b208523669923778b9a3f609aab753c41d34540698a",
+      "url": "https://raw.githubusercontent.com/python/cpython/2c2462afc5d978d31f3d073001fc202d269917ff/Doc/license.rst"
+    },
+    "text_of": [
+      "Apache-2.0",
+      "MIT",
+      "BSD-3-Clause",
+      "Zlib"
+    ],
+    "version": "3.12.16",
+    "version_from": "libpython string \"3.12.16\"; pbs downloads.json cpython-3.12"
   },
   {
     "component": "darts-clone (in sentencepiece)",
@@ -49814,6 +50385,34 @@
     "wheel": "sentencepiece 0.2.3"
   },
   {
+    "component": "DLPack (in libtorch_cpu and libtorch_python)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+      "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "torch's dlpack.h is not byte-equal to include/dlpack/dlpack.h at v1.3 (small comment differences in the diff), so \"v1.3\" is the header's own version macro, not a proven copy of the tag. Header-only, copied into torch (not a submodule).",
+    "notice": false,
+    "path": "upstream/dlpack-in-libtorch-cpu-and-libtorch-python-1.3/LICENSE",
+    "pin": "84d107bf416c6bab9ae68ad285876600d230490d",
+    "pin_tag": "v1.3",
+    "sha256": "3e8f6bc39276a586d60c8c5aaece2ff989262181cf2b3d2a128db58f97a9300c",
+    "size": 11345,
+    "source": {
+      "kind": "upstream",
+      "sha256": "3e8f6bc39276a586d60c8c5aaece2ff989262181cf2b3d2a128db58f97a9300c",
+      "url": "https://raw.githubusercontent.com/dmlc/dlpack/84d107bf416c6bab9ae68ad285876600d230490d/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "1.3",
+    "version_from": "the macros in torch's aten/src/ATen/dlpack.h (a modified copy; comments differ from the tag)",
+    "wheel": "torch 2.16.0.dev20261130"
+  },
+  {
     "component": "envoy data-plane-api (in grpcio)",
     "file": "LICENSE",
     "inside": [
@@ -49838,6 +50437,190 @@
     "version": "commit 005c18a923f166a793a1c227171398dab883cc5d",
     "version_from": "no release stated",
     "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "expat (in pyexpat)",
+    "file": "expat/COPYING",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/pyexpat.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "Git file and tarball member byte-equal.",
+    "notice": false,
+    "path": "upstream/expat-in-pyexpat-2.11.0/expat/COPYING",
+    "pin": "bbdb35e85b68284cb20ad8876c56e9b80175babb",
+    "pin_tag": "R_2_11_0",
+    "pin_tag_object": "7fcb907a10f5adb983ea07bf4329f3e2e4d0bd98",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+    "size": 1144,
+    "source": {
+      "kind": "upstream",
+      "sha256": "31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87",
+      "tarball": {
+        "member": "expat-2.11.0/COPYING",
+        "sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
+        "url": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/libexpat/libexpat/bbdb35e85b68284cb20ad8876c56e9b80175babb/expat/COPYING"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "2.11.0",
+    "version_from": "pyexpat.so string \"expat_2.11.0\"; pbs pin expat 2.11.0"
+  },
+  {
+    "component": "expm1f Metal kernel (in libmlx and mlx.metallib)",
+    "cut": {
+      "file_sha256": "69999ff7906d20d2688373b6b83b54cec708a26054f6da022910ce39ba1b11d2",
+      "file_size": 3312,
+      "from_line": 7,
+      "to_line": 32
+    },
+    "file": "mlx/backend/metal/kernels/expm1f.h",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+      "venv/lib/python3.12/site-packages/mlx/lib/mlx.metallib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-2-Clause",
+    "note": "mlx.metallib was not examined; listed because the kernels are compiled into it",
+    "notice": false,
+    "path": "upstream/expm1f-metal-kernel-in-libmlx-and-mlx.metallib-not-determined/mlx/backend/metal/kernels/expm1f.h",
+    "pin": "cfc675e9e59cb6ee29a647cf8fe87ef844eff879",
+    "pin_tag": "v0.32.5",
+    "sha256": "7d0eccfbd1392776c1567465df15650da73875e2d1a9324443e69c0041d0dea2",
+    "size": 1431,
+    "source": {
+      "kind": "upstream",
+      "sha256": "7d0eccfbd1392776c1567465df15650da73875e2d1a9324443e69c0041d0dea2",
+      "url": "https://raw.githubusercontent.com/ml-explore/mlx/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/mlx/backend/metal/kernels/expm1f.h"
+    },
+    "text_of": [
+      "BSD-2-Clause"
+    ],
+    "version": "not determined",
+    "version_from": "libmlx.dylib contains the JIT source text \"// Original license copied below: // Copyright (c) 2015-2023 Norbert Juffa\" (strings; #line 1 \"mlx/backend/metal/kernels/expm1f.h\")",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "FLAC (in libsndfile)",
+    "file": "COPYING.Xiph",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "the tarball is the 15 Dec local copy of the release (collect does not read downloads.xiph.org); byte-equal to the file at the tag commit",
+    "notice": false,
+    "path": "upstream/flac-in-libsndfile-1.4.3/COPYING.Xiph",
+    "pin": "28e4f0528c76b296c561e922ba67d43751990599",
+    "pin_tag": "1.4.3",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "12600ea1a7affcbf469bd0d8b2cd725e4167114a2ee834b88f5d2857bfd7ddbf",
+    "size": 1509,
+    "source": {
+      "kind": "upstream",
+      "sha256": "12600ea1a7affcbf469bd0d8b2cd725e4167114a2ee834b88f5d2857bfd7ddbf",
+      "tarball": {
+        "member": "flac-1.4.3/COPYING.Xiph",
+        "sha256": "6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70",
+        "url": "https://downloads.xiph.org/releases/flac/flac-1.4.3.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/xiph/flac/28e4f0528c76b296c561e922ba67d43751990599/COPYING.Xiph"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "1.4.3",
+    "version_from": "dylib string \"reference libFLAC 1.4.3 20230623\" and \"1.4.3\"; build script FLACVERSION=1.4.3",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "fmt (in libmlx)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "notice": false,
+    "path": "upstream/fmt-in-libmlx-12.1.0/LICENSE",
+    "pin": "407c905e45ad75fc29bf0f9bb7c5c2fd3475976f",
+    "pin_tag": "12.1.0",
+    "sha256": "07580f2a3b35709ce703d523f447b242f6dfec7582a8c0df102c7fa2849375f8",
+    "size": 1431,
+    "source": {
+      "kind": "upstream",
+      "sha256": "07580f2a3b35709ce703d523f447b242f6dfec7582a8c0df102c7fa2849375f8",
+      "url": "https://raw.githubusercontent.com/fmtlib/fmt/407c905e45ad75fc29bf0f9bb7c5c2fd3475976f/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "12.1.0",
+    "version_from": "symbols in namespace fmt::v12 (e.g. _ZN3fmt3v126...); mlx CMakeLists GIT_TAG 12.1.0 (FMT_VERSION itself is not stored as a string)",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "FP16 (in libmlx's gguflib)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "FP16's LICENSE last changed in ba1d31f5eed2eb4a69e4dea3870a68c7c95f998f (2019-08-29); gguf-tools added fp16.c in bd4ecbda94c5108712a238e276252819b384f4cb (2023-12-27), so the text is the one gguflib's copy came under",
+    "notice": false,
+    "path": "upstream/fp16-in-libmlx-s-gguflib-not-determined/LICENSE",
+    "pin": "782eea126dc5c755827be751a099eb01826175cf",
+    "pin_path": "HEAD of Maratyszcza/FP16 on 18 Dec 2026; mlx does not pin it",
+    "sha256": "17e4f539024be2749ee729d1e2f01d24cef12ece8c9bf18e91a4349be29c80bf",
+    "size": 1157,
+    "source": {
+      "kind": "upstream",
+      "sha256": "17e4f539024be2749ee729d1e2f01d24cef12ece8c9bf18e91a4349be29c80bf",
+      "url": "https://raw.githubusercontent.com/Maratyszcza/FP16/782eea126dc5c755827be751a099eb01826175cf/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "not determined",
+    "version_from": "comment in fp16.c at the gguf-tools pin; compiled in as part of gguflib",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "gguflib (in libmlx)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "gguflib.h says \"GGUF enums / structures are partially adapted [from] the official GGUF implementation ... ggerganov/ggml\" (MIT; no text carried). fp16.c says \"originally from Maratyszcza/FP16 ... MIT licensed\" (text below).",
+    "notice": false,
+    "path": "upstream/gguflib-in-libmlx-commit-8fa6eb65236618e28fd7710a0fba565f7faa1848/LICENSE",
+    "pin": "8fa6eb65236618e28fd7710a0fba565f7faa1848",
+    "pin_path": "GIT_TAG of antirez/gguf-tools in mlx/io/CMakeLists.txt at mlx v0.32.5",
+    "sha256": "7cce16d2bf2e2ce6a7d70b5ecd5fb43c6409a97aa0750ff75c11823e6e8c9d05",
+    "size": 1072,
+    "source": {
+      "kind": "upstream",
+      "sha256": "7cce16d2bf2e2ce6a7d70b5ecd5fb43c6409a97aa0750ff75c11823e6e8c9d05",
+      "url": "https://raw.githubusercontent.com/antirez/gguf-tools/8fa6eb65236618e28fd7710a0fba565f7faa1848/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "commit 8fa6eb65236618e28fd7710a0fba565f7faa1848",
+    "version_from": "libmlx.dylib: 61 gguf_/gguflib symbols and \"[load_gguf]\" strings; mlx/io/CMakeLists.txt GIT_TAG 8fa6eb65236618e28fd7710a0fba565f7faa1848",
+    "wheel": "mlx-metal 0.32.5"
   },
   {
     "component": "gRPC (in grpcio)",
@@ -49894,6 +50677,568 @@
     "wheel": "grpcio 1.86.0"
   },
   {
+    "component": "GSM 06.10 codec (in libsndfile)",
+    "file": "src/GSM610/COPYRIGHT",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-GSM610-TU-Berlin",
+    "note": "the notice of the GSM 06.10 code (Jutta Degener and Carsten Bormann, Technische Universitaet Berlin); shipped whole. libsndfile's G72x code (symbols g721_*) has no licence file.",
+    "notice": false,
+    "path": "upstream/gsm-06.10-codec-in-libsndfile-1.2.2/src/GSM610/COPYRIGHT",
+    "pin": "72f6af15e8f85157bd622ed45b979025828b7001",
+    "pin_tag": "1.2.2",
+    "pin_tag_object": "2bb834e1920c55325309d374e70bf1583d8f8321",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "1bbe7119b1bcd1489e0f36cb95b8902f7f0ceec9a2f3a67394bc9f4709a4e0a7",
+    "size": 690,
+    "source": {
+      "kind": "upstream",
+      "sha256": "1bbe7119b1bcd1489e0f36cb95b8902f7f0ceec9a2f3a67394bc9f4709a4e0a7",
+      "tarball": {
+        "member": "libsndfile-1.2.2/src/GSM610/COPYRIGHT",
+        "sha256": "3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e",
+        "url": "https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/libsndfile/libsndfile/72f6af15e8f85157bd622ed45b979025828b7001/src/GSM610/COPYRIGHT"
+    },
+    "text_of": [],
+    "version": "1.2.2",
+    "version_from": "symbols _gsm610_* in the dylib",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "HACL* (Apache-2.0, in the hash modules)",
+    "file": "LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_md5.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha1.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha2.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha3.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "Upstream README: \"All the code in this repository is released under an Apache 2.0 license. The generated C code from HACL* is also released under an MIT license.\" The C code CPython ships is the generated code (MIT).",
+    "notice": false,
+    "path": "upstream/hacl-apache-2.0-in-the-hash-modules-commit-bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/LICENSE",
+    "pin": "bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0",
+    "pin_path": "expected_hacl_star_rev in Modules/_hacl/refresh.sh (line 25) of CPython v3.12.16",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851",
+    "size": 11356,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851",
+      "url": "https://raw.githubusercontent.com/hacl-star/hacl-star/bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0",
+    "version_from": "Modules/_hacl/refresh.sh line 25 expected_hacl_star_rev (CPython v3.12.16); _sha2.so has python_hashlib_Hacl_Hash_SHA2_* symbols"
+  },
+  {
+    "component": "HACL* generated C code (MIT, in the hash modules)",
+    "file": "dist/LICENSE.txt",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_md5.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha1.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha2.cpython-312-darwin.so",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sha3.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "Byte-equal (except one trailing newline: upstream 1207 B, CPython header 1206 B) to the comment block at the top of every file in CPython v3.12.16 Modules/_hacl/Hacl_*.c/.h (9 files checked, header sha256 912ad428ca5f4b181100446204776c71c53552a265e13413d769ef6671204993). CPython has no separate licence file for HACL* (Modules/_hacl/LICENSE.txt: 404).",
+    "notice": false,
+    "path": "upstream/hacl-generated-c-code-mit-in-the-hash-modules-commit-bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/dist/LICENSE.txt",
+    "pin": "bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0",
+    "pin_path": "expected_hacl_star_rev in Modules/_hacl/refresh.sh (line 25) of CPython v3.12.16",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "998ce04fb8ad9dedb0bc1b44938f8c3dcf1089780fa105ce1c8c30fb5554d78c",
+    "size": 1207,
+    "source": {
+      "kind": "upstream",
+      "sha256": "998ce04fb8ad9dedb0bc1b44938f8c3dcf1089780fa105ce1c8c30fb5554d78c",
+      "url": "https://raw.githubusercontent.com/hacl-star/hacl-star/bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/dist/LICENSE.txt"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "commit bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0",
+    "version_from": "as above"
+  },
+  {
+    "chosen": "BSD-3-Clause",
+    "component": "Intel ITT API (in libtorch_cpu and libomp)",
+    "file": "LICENSES/BSD-3-Clause.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+      "venv/lib/python3.12/site-packages/torch/lib/libomp.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "GPL-2.0-only OR BSD-3-Clause",
+    "note": "byte-equal to LLVM's openmp/runtime/src/thirdparty/ittnotify/LICENSE.txt at llvmorg-19.1.7, 21.1.8 and 23.1.0; which copy libtorch_cpu's ___itt_ symbols come from (ittapi or oneDNN's ittnotify) is not shown; oneDNN's ittnotify LICENSE.BSD is in torch's own folder",
+    "notice": false,
+    "path": "upstream/intel-itt-api-in-libtorch-cpu-and-libomp-not-determined/LICENSES/BSD-3-Clause.txt",
+    "pin": "0c57540822deb5dae43bef6c1cc9b3be4772a033",
+    "pin_path": "torch's third_party/ittapi gitlink at torch commit af1d942f; libomp says ITT-API-Version 3.20.1",
+    "sha256": "cf48cdd9ed87c2031b68fb1b9f4cfb55d00dcf815b21a30bf8304aa1e5e6f76a",
+    "size": 1485,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cf48cdd9ed87c2031b68fb1b9f4cfb55d00dcf815b21a30bf8304aa1e5e6f76a",
+      "url": "https://raw.githubusercontent.com/intel/ittapi/0c57540822deb5dae43bef6c1cc9b3be4772a033/LICENSES/BSD-3-Clause.txt"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "not determined",
+    "version_from": "bytes: 331 ___itt_/__itt_ symbols in libtorch_cpu incl. ___itt__ittapi_global; torch has third_party/ittapi submodule; oneDNN carries its own older ittnotify copy (covered by torch ideep/mkl-dnn/third_party/ittnotify/LICENSE.BSD, Copyright 2011); libomp.dylib: the string ITT-API-Version 3.20.1 (20180723) and 67 __itt symbols",
+    "wheel": "torch 2.16.0.dev20261130"
+  },
+  {
+    "component": "itcl (in Tcl)",
+    "file": "pkgs/itcl4.3.9/license.terms",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/itcl4.3.9/"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-itcl-license.terms",
+    "no_git_reason": "Tcl and Tk are developed in fossil (core.tcl-lang.org), not git; the release tarball is the source",
+    "note": "license.terms of itcl 4.3.9: the rewritten [incr Tcl] is under BSD or public domain at your choice, plus the Lucent Technologies terms of the original; shipped whole",
+    "notice": false,
+    "path": "upstream/itcl-in-tcl-4.3.9/pkgs/itcl4.3.9/license.terms",
+    "pin": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "b61edfaeead97546bc62b1f205b046f2e440b83bfc517bc0932b93bc3d505865",
+    "size": 2503,
+    "source": {
+      "kind": "upstream",
+      "sha256": "b61edfaeead97546bc62b1f205b046f2e440b83bfc517bc0932b93bc3d505865",
+      "tarball": {
+        "member": "tcl9.0.5/pkgs/itcl4.3.9/license.terms",
+        "sha256": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+        "size": 12007306,
+        "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+    },
+    "text_of": [
+      "TCL"
+    ],
+    "version": "4.3.9",
+    "version_from": "folder lib/itcl4.3.9, dylib strings \"4.3.9\"; shipped inside tcl9.0.5-src pkgs/itcl4.3.9"
+  },
+  {
+    "component": "KleidiAI (in libtorch_cpu)",
+    "file": "LICENSES/Apache-2.0.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "all 610 files under kai/ carry SPDX Apache-2.0; LICENSES/BSD-3-Clause.txt is used only by a test dependency (googletest); the repo has no NOTICE",
+    "notice": false,
+    "path": "upstream/kleidiai-in-libtorch-cpu-commit-f68e4fee-cmake-project-version-1.31.0-not-released-at-that-commit-the-bytes-state-none/LICENSES/Apache-2.0.txt",
+    "pin": "f68e4feebff1599632cdd900d1acf3ba9808aece",
+    "pin_path": "torch's third_party/kleidiai submodule gitlink at torch commit af1d942f8f63bd38a2970291979fcce6850c9cc5",
+    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+    "size": 10280,
+    "source": {
+      "kind": "upstream",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
+      "url": "https://raw.githubusercontent.com/ARM-software/kleidiai/f68e4feebff1599632cdd900d1acf3ba9808aece/LICENSES/Apache-2.0.txt"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit f68e4fee (CMake project version 1.31.0, not released at that commit; the bytes state none)",
+    "version_from": "pin = torch third_party/kleidiai gitlink at torch commit af1d942f (contents API); bytes: 93 defined kai_* C symbols (e.g. kai_get_dst_offset_matmul_clamp_bf16_qai8dxp4x8_qsi4cxp8x8_8x8_neon_i8mm), no version string",
+    "wheel": "torch 2.16.0.dev20261130"
+  },
+  {
+    "component": "LAME (in libsndfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LGPL-2.0-or-later",
+    "no_git_reason": "LAME is released as tarballs at SourceForge (project lame); no git repository is the source (and no published checksum was found)",
+    "note": "Per-file copyright lines (e.g. \"Copyright (c) 1999-2000 Mark Taylor ... Robert Hegemann\") are in the source file headers (libmp3lame/lame.c), not in a separate file.",
+    "notice": false,
+    "path": "upstream/lame-in-libsndfile-3.100/COPYING",
+    "pin": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd",
+    "size": 25284,
+    "source": {
+      "kind": "upstream",
+      "sha256": "bfe4a52dc4645385f356a8e83cc54216a293e3b6f1cb4f79f5fc0277abf937fd",
+      "tarball": {
+        "member": "lame-3.100/COPYING",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+    },
+    "text_of": [
+      "LGPL-2.0"
+    ],
+    "version": "3.100",
+    "version_from": "dylib strings \"3.100\" and \"LAME3.100\", \"http://lame.sf.net\"; script LAMEVERSION=3.100",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "LAME (in libsndfile)",
+    "explains": "LGPL-2.0",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LGPL-2.0-or-later",
+    "no_git_reason": "LAME is released as tarballs at SourceForge (project lame); no git repository is the source (and no published checksum was found)",
+    "note": "usage statement: LAME may be used commercially under the restrictions of the LGPL (see COPYING)",
+    "notice": false,
+    "path": "upstream/lame-in-libsndfile-3.100/LICENSE",
+    "pin": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4",
+    "size": 487,
+    "source": {
+      "kind": "upstream",
+      "sha256": "7a40cbd8818c57e5285e83c772a459a996d1662c824a879836b97b473c07cae4",
+      "tarball": {
+        "member": "lame-3.100/LICENSE",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+    },
+    "text_of": [],
+    "version": "3.100",
+    "version_from": "dylib strings \"3.100\" and \"LAME3.100\", \"http://lame.sf.net\"; script LAMEVERSION=3.100",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "LAME (in libsndfile)",
+    "explains": "LGPL-2.0",
+    "file": "README",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LGPL-2.0-or-later",
+    "no_git_reason": "LAME is released as tarballs at SourceForge (project lame); no git repository is the source (and no published checksum was found)",
+    "note": "README: 'distributed under the GNU LIBRARY GENERAL PUBLIC LICENSE (LGPL), version 2'; names Mike Cheng and Mark Taylor",
+    "notice": false,
+    "path": "upstream/lame-in-libsndfile-3.100/README",
+    "pin": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "687ad59451fddafba33340222a5c5820a99b62249d69b25a3667b396bd623d10",
+    "size": 1715,
+    "source": {
+      "kind": "upstream",
+      "sha256": "687ad59451fddafba33340222a5c5820a99b62249d69b25a3667b396bd623d10",
+      "tarball": {
+        "member": "lame-3.100/README",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+    },
+    "text_of": [],
+    "version": "3.100",
+    "version_from": "dylib strings \"3.100\" and \"LAME3.100\", \"http://lame.sf.net\"; script LAMEVERSION=3.100",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "LAME (in libsndfile)",
+    "file": "doc/html/contributors.html",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-LAME-contributors",
+    "no_git_reason": "LAME is released as tarballs at SourceForge (project lame); no git repository is the source (and no published checksum was found)",
+    "note": "list of the contributors of LAME; not a licence text",
+    "notice": false,
+    "path": "upstream/lame-in-libsndfile-3.100/doc/html/contributors.html",
+    "pin": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "d95de6177a11d8e9626ef1ce5a6aaa1903155b617674bb427c53146fe32d2693",
+    "size": 5808,
+    "source": {
+      "kind": "upstream",
+      "sha256": "d95de6177a11d8e9626ef1ce5a6aaa1903155b617674bb427c53146fe32d2693",
+      "tarball": {
+        "member": "lame-3.100/doc/html/contributors.html",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+    },
+    "text_of": [],
+    "version": "3.100",
+    "version_from": "dylib strings \"3.100\" and \"LAME3.100\", \"http://lame.sf.net\"; script LAMEVERSION=3.100",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "LAME (in libsndfile)",
+    "file": "mpglib/AUTHORS",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-LAME-mpglib-AUTHORS",
+    "no_git_reason": "LAME is released as tarballs at SourceForge (project lame); no git repository is the source (and no published checksum was found)",
+    "note": "authors of the mpglib decoder part of LAME; not a licence text",
+    "notice": false,
+    "path": "upstream/lame-in-libsndfile-3.100/mpglib/AUTHORS",
+    "pin": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "d8ecf9556aafa8c653796d6be3dc43deea374257680e21c30109a5c3c4484263",
+    "size": 604,
+    "source": {
+      "kind": "upstream",
+      "sha256": "d8ecf9556aafa8c653796d6be3dc43deea374257680e21c30109a5c3c4484263",
+      "tarball": {
+        "member": "lame-3.100/mpglib/AUTHORS",
+        "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+        "size": 1524133,
+        "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+    },
+    "text_of": [],
+    "version": "3.100",
+    "version_from": "dylib strings \"3.100\" and \"LAME3.100\", \"http://lame.sf.net\"; script LAMEVERSION=3.100",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "libc++ (in torchaudio)",
+    "file": "libcxx/LICENSE.TXT",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchaudio/.dylibs/libc++.1.0.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0 WITH LLVM-exception",
+    "note": "libcxx/LICENSE.TXT also carries the MIT and UIUC notices for parts of libc++, as the file says; the text is byte-equal (sha256 539dd7ae...) at the nine tags of same_text_at and in the local llvm-project-23.1.4 tarball (sha256 819ecf7351f1a66f76b2d701d8942faaf5faeb324cb90c9d5b090de142434bb2); no NOTICE file under libcxx",
+    "notice": false,
+    "path": "upstream/libc++-in-torchaudio-23.1.x-patch-level-not-determined/libcxx/LICENSE.TXT",
+    "pin": "7a941dfb2877a0b8cf30323fefa85ad019e0b0f5",
+    "pin_tag": "llvmorg-23.1.4",
+    "pin_tag_object": "f2c432f21b5e6f96157b1720857b472dc487fa49",
+    "same_text_at": [
+      "llvmorg-15.0.7",
+      "llvmorg-16.0.6",
+      "llvmorg-17.0.6",
+      "llvmorg-18.1.8",
+      "llvmorg-19.1.7",
+      "llvmorg-20.1.8",
+      "llvmorg-21.1.8",
+      "llvmorg-22.1.0",
+      "llvmorg-23.1.0"
+    ],
+    "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+    "size": 16703,
+    "source": {
+      "kind": "upstream",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/7a941dfb2877a0b8cf30323fefa85ad019e0b0f5/libcxx/LICENSE.TXT"
+    },
+    "text_of": [
+      "Apache-2.0",
+      "MIT"
+    ],
+    "version": "23.1.x (patch level not determined)",
+    "version_from": "exported-symbol comparison: 1930 exported symbols of torchvision/.dylibs/libc++.1.0.dylib vs libcxx/lib/abi/arm64-apple-darwin.libcxxabi.v1.stable.exceptions.nonew.abilist: LLVM 23.1.0 = 23.1.4 list leaves 1 dylib-only symbol (___muloti4, compiler-rt); 22.1.0 leaves 6, 21.1.8 15, 20.1.8 17, 19.1.7 44, 18.1.8 48, 17.0.6 51. torchaudio copy has the identical export set (sha256 differs only by its install-name path)",
+    "wheel": "torchaudio 2.11.0.dev20261130"
+  },
+  {
+    "component": "libc++ (in torchvision)",
+    "file": "libcxx/LICENSE.TXT",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libc++.1.0.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0 WITH LLVM-exception",
+    "note": "libcxx/LICENSE.TXT also carries the MIT and UIUC notices for parts of libc++, as the file says; the text is byte-equal (sha256 539dd7ae...) at the nine tags of same_text_at and in the local llvm-project-23.1.4 tarball (sha256 819ecf7351f1a66f76b2d701d8942faaf5faeb324cb90c9d5b090de142434bb2); no NOTICE file under libcxx",
+    "notice": false,
+    "path": "upstream/libc++-in-torchaudio-23.1.x-patch-level-not-determined/libcxx/LICENSE.TXT",
+    "pin": "7a941dfb2877a0b8cf30323fefa85ad019e0b0f5",
+    "pin_tag": "llvmorg-23.1.4",
+    "pin_tag_object": "f2c432f21b5e6f96157b1720857b472dc487fa49",
+    "same_text_at": [
+      "llvmorg-15.0.7",
+      "llvmorg-16.0.6",
+      "llvmorg-17.0.6",
+      "llvmorg-18.1.8",
+      "llvmorg-19.1.7",
+      "llvmorg-20.1.8",
+      "llvmorg-21.1.8",
+      "llvmorg-22.1.0",
+      "llvmorg-23.1.0"
+    ],
+    "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+    "size": 16703,
+    "source": {
+      "kind": "upstream",
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/7a941dfb2877a0b8cf30323fefa85ad019e0b0f5/libcxx/LICENSE.TXT"
+    },
+    "text_of": [
+      "Apache-2.0",
+      "MIT"
+    ],
+    "version": "23.1.x (patch level not determined)",
+    "version_from": "exported-symbol comparison: 1930 exported symbols of torchvision/.dylibs/libc++.1.0.dylib vs libcxx/lib/abi/arm64-apple-darwin.libcxxabi.v1.stable.exceptions.nonew.abilist: LLVM 23.1.0 = 23.1.4 list leaves 1 dylib-only symbol (___muloti4, compiler-rt); 22.1.0 leaves 6, 21.1.8 15, 20.1.8 17, 19.1.7 44, 18.1.8 48, 17.0.6 51. torchaudio copy has the identical export set (sha256 differs only by its install-name path)",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
+    "component": "libffi (in _ctypes)",
+    "file": "LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_ctypes.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "Git file and tarball member byte-equal. LICENSE-BUILDTOOLS (autotools etc.) is a build-tool text, not shipped code.",
+    "notice": false,
+    "path": "upstream/libffi-in-ctypes-3.8.3/LICENSE",
+    "pin": "0051b11c99779f8aa9ea912919c8421dea3e7a24",
+    "pin_tag": "v3.8.3",
+    "pin_tag_object": "423365e0f7db3a8fc7477ab072ad4a1e89681db5",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c",
+    "size": 1132,
+    "source": {
+      "kind": "upstream",
+      "sha256": "17b64dc60f3b6897a60f971e288b973f655c2edcdf08b25f3c3dd5549857881c",
+      "tarball": {
+        "member": "libffi-3.8.3/LICENSE",
+        "sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+        "url": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/libffi/libffi/0051b11c99779f8aa9ea912919c8421dea3e7a24/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "3.8.3",
+    "version_from": "_ctypes.so cstring \"3.8.3\" (not attributable by symbol: CPython 3.12 does not reference FFI_VERSION_STRING; libffi symbols ffi_prep_cif etc. are in the file); pbs pin libffi 3.8.3 agrees"
+  },
+  {
+    "component": "libjpeg-turbo (in torchvision)",
+    "file": "LICENSE.md",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.8.3.2.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-libjpeg-turbo-LICENSE.md",
+    "note": "LICENSE.md of libjpeg-turbo states the IJG licence, the Modified BSD licence (BSD-3-Clause) and the zlib licence for different files; shipped whole",
+    "notice": false,
+    "path": "upstream/libjpeg-turbo-in-torchvision-3.1.3/LICENSE.md",
+    "pin": "af9c1c268520a29adf98cad5138dafe612b3d318",
+    "pin_tag": "3.1.3",
+    "sha256": "2189dc45a8fe96204069f8124caa53a148dfdc193f50f584c6ca7849a6072872",
+    "size": 5620,
+    "source": {
+      "kind": "upstream",
+      "sha256": "2189dc45a8fe96204069f8124caa53a148dfdc193f50f584c6ca7849a6072872",
+      "url": "https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/af9c1c268520a29adf98cad5138dafe612b3d318/LICENSE.md"
+    },
+    "text_of": [
+      "BSD-3-Clause",
+      "IJG"
+    ],
+    "version": "3.1.3",
+    "version_from": "libjpeg.8.3.2.dylib string \"libjpeg-turbo version 3.1.3 (build 20260106)\"",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
+    "component": "libogg (in libsndfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "Byte-equal (1466 B, sha256 d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814) at v1.3.4 (commit bada45718453ac27b56773ae663f7e65112f6a6e), v1.3.5 and v1.3.6 (commit be05b13e98b048f0b5a0f5fa8ce514d56db5f822).",
+    "notice": false,
+    "path": "upstream/libogg-in-libsndfile-1.3.5-build-script-not-in-the-bytes/COPYING",
+    "pin": "e1774cd77f471443541596e09078e78fdc342e4f",
+    "pin_path": "OGGVERSION=1.3.5 of mac_build.sh at libsndfile-binaries tag 1.2.2",
+    "pin_tag": "v1.3.5",
+    "pin_tag_object": "65b355cc20171010ecabf245e7b339aeab8ddbb9",
+    "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814",
+    "size": 1466,
+    "source": {
+      "kind": "upstream",
+      "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814",
+      "url": "https://raw.githubusercontent.com/xiph/ogg/e1774cd77f471443541596e09078e78fdc342e4f/COPYING"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "1.3.5 (build script; not in the bytes)",
+    "version_from": "bytes: ogg_* symbols (90) and string \"libogg reports a hole\" only, no version; script mac_build.sh OGGVERSION=1.3.5",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "libpng (in torchvision)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "libpng-2.0",
+    "notice": false,
+    "path": "upstream/libpng-in-torchvision-1.6.56/LICENSE",
+    "pin": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
+    "pin_tag": "v1.6.56",
+    "pin_tag_object": "07c0685a5db02bbf2ad275c3fdb18c69988168be",
+    "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+    "size": 5345,
+    "source": {
+      "kind": "upstream",
+      "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+      "url": "https://raw.githubusercontent.com/pnggroup/libpng/d5515b5b8be3901aac04e5bd8bd5c89f287bcd33/LICENSE"
+    },
+    "text_of": [
+      "libpng-2.0"
+    ],
+    "version": "1.6.56",
+    "version_from": "libpng16.16.dylib string \"libpng version 1.6.56\"",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
     "component": "libsais (in sentencepiece)",
     "file": "LICENSE",
     "inside": [
@@ -49925,6 +51270,205 @@
     "version": "2.10.4",
     "version_from": "LIBSAIS_VERSION_STRING in third_party/libsais/libsais.h of sentencepiece v0.2.3",
     "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "libsndfile (in soundfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LGPL-2.1-or-later",
+    "note": "Byte-equal to the wheel file _soundfile_data/COPYING (sha256 ad01ea5cd2755f6048383c8d54c88459cd6fcb17757c5c8892f8c5ea060f6140).",
+    "notice": false,
+    "path": "upstream/libsndfile-in-soundfile-1.2.2/COPYING",
+    "pin": "72f6af15e8f85157bd622ed45b979025828b7001",
+    "pin_tag": "1.2.2",
+    "pin_tag_object": "2bb834e1920c55325309d374e70bf1583d8f8321",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "ad01ea5cd2755f6048383c8d54c88459cd6fcb17757c5c8892f8c5ea060f6140",
+    "size": 26518,
+    "source": {
+      "kind": "upstream",
+      "sha256": "ad01ea5cd2755f6048383c8d54c88459cd6fcb17757c5c8892f8c5ea060f6140",
+      "tarball": {
+        "member": "libsndfile-1.2.2/COPYING",
+        "sha256": "3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e",
+        "url": "https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/libsndfile/libsndfile/72f6af15e8f85157bd622ed45b979025828b7001/COPYING"
+    },
+    "text_of": [
+      "LGPL-2.1"
+    ],
+    "version": "1.2.2",
+    "version_from": "dylib strings \"libsndfile-1.2.2\"; build script SNDFILE_VERSION=1.2.2",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "libtommath (in libtcl9.0)",
+    "file": "libtommath/LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Unlicense",
+    "no_git_reason": "Tcl and Tk are developed in fossil (core.tcl-lang.org), not git; the release tarball is the source",
+    "note": "the file is called The LibTom license and has the words of the Unlicense",
+    "notice": false,
+    "path": "upstream/libtommath-in-libtcl9.0-bundled-with-tcl-9.0.5-own-version-not-determined/libtommath/LICENSE",
+    "pin": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "2fa64b163659f41965c9815882a8296d3d03ff546b76153e11445f9bdecf955a",
+    "size": 1257,
+    "source": {
+      "kind": "upstream",
+      "sha256": "2fa64b163659f41965c9815882a8296d3d03ff546b76153e11445f9bdecf955a",
+      "tarball": {
+        "member": "tcl9.0.5/libtommath/LICENSE",
+        "sha256": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+        "size": 12007306,
+        "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+    },
+    "text_of": [
+      "Unlicense"
+    ],
+    "version": "bundled with Tcl 9.0.5 (own version not determined)",
+    "version_from": "libtcl9.0.dylib: 71 mp_* symbols; libtommath/ is a folder in the Tcl source"
+  },
+  {
+    "component": "libuuid (in _uuid)",
+    "explains": "BSD-3-Clause",
+    "file": "COPYING",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "no_git_reason": "libuuid is released as tarballs at SourceForge (project libuuid); python-build-standalone pins the tarball",
+    "note": "COPYING of libuuid 1.0.3 is a pointer: 'the terms of the Modified BSD License; the complete text is in the Documentation/licenses/COPYING.BSD-3 file'. The tarball has no such file; the licence terms are in the header of each source file (for example gen_uuid.c, lines 6-30, Theodore Ts'o)",
+    "notice": false,
+    "path": "upstream/libuuid-in-uuid-1.0.3/COPYING",
+    "pin": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "18a4a3931b5b703202793f7ec14b07639dd6b502162049f66250aa6445032ae3",
+    "size": 214,
+    "source": {
+      "kind": "upstream",
+      "sha256": "18a4a3931b5b703202793f7ec14b07639dd6b502162049f66250aa6445032ae3",
+      "tarball": {
+        "member": "libuuid-1.0.3/COPYING",
+        "sha256": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
+        "size": 318256,
+        "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz"
+    },
+    "text_of": [],
+    "version": "1.0.3",
+    "version_from": "no version in _uuid's bytes; python-build-standalone 20261211 downloads.json pins uuid 1.0.3; _uuid defines libuuid's uuid_generate_time and random_get_fd and holds the path /var/lib/libuuid/clock.txt"
+  },
+  {
+    "component": "libvorbis (in libsndfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "the tarball is the 15 Dec local copy of the release (collect does not read downloads.xiph.org); byte-equal to the file at the tag commit",
+    "notice": false,
+    "path": "upstream/libvorbis-in-libsndfile-1.3.7/COPYING",
+    "pin": "0657aee69dec8508a0011f47f3b69d7538e9d262",
+    "pin_tag": "v1.3.7",
+    "pin_tag_object": "0c55fa38933fd4bdb7db7c298b27e7bf2f2c5e98",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a",
+    "size": 1470,
+    "source": {
+      "kind": "upstream",
+      "sha256": "ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a",
+      "tarball": {
+        "member": "libvorbis-1.3.7/COPYING",
+        "sha256": "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b",
+        "url": "https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/xiph/vorbis/0657aee69dec8508a0011f47f3b69d7538e9d262/COPYING"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "1.3.7",
+    "version_from": "nm -a OSO entries .../libvorbis-1.3.7/lib/.libs/libvorbis.a(...) (19 objects) and libvorbisenc.a; script VORBISVERSION=1.3.7",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "libwebp and libsharpyuv (in torchvision)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libwebp.7.2.0.dylib",
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libsharpyuv.0.1.2.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "COPYING byte-equal at v1.4.0, v1.5.0 and v1.6.0 (sha256 5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf).",
+    "notice": false,
+    "path": "upstream/libwebp-and-libsharpyuv-in-torchvision-1.6.0/COPYING",
+    "pin": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+    "pin_tag": "v1.6.0",
+    "pin_tag_object": "b7e29b9d75bd31422b00c2a446d49d7af06c328d",
+    "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf",
+    "size": 1496,
+    "source": {
+      "kind": "upstream",
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf",
+      "url": "https://raw.githubusercontent.com/webmproject/libwebp/4fa21912338357f89e4fd51cf2368325b59e9bd9/COPYING"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "1.6.0",
+    "version_from": "libwebp.7.2.0.dylib: WebPGetDecoderVersion and WebPGetEncoderVersion (otool -tV) return 0x010600 = 1.6.0 (source: DEC_MAJ/MIN/REV_VERSION 1/6/0 in src/dec/vp8i_dec.h at v1.6.0); libsharpyuv.0.1.2.dylib SharpYuvGetVersion returns 0x00040002 = 0.4.2 = SHARPYUV_VERSION at v1.6.0. DIFFERS from the brief: the version IS in the bytes",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
+    "component": "libwebp and libsharpyuv (in torchvision)",
+    "file": "PATENTS",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libwebp.7.2.0.dylib",
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libsharpyuv.0.1.2.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-WebM-patent-grant",
+    "note": "the additional IP rights grant (PATENTS) of libwebp; shipped whole",
+    "notice": false,
+    "path": "upstream/libwebp-and-libsharpyuv-in-torchvision-1.6.0/PATENTS",
+    "pin": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+    "pin_tag": "v1.6.0",
+    "pin_tag_object": "b7e29b9d75bd31422b00c2a446d49d7af06c328d",
+    "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
+    "size": 1436,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
+      "url": "https://raw.githubusercontent.com/webmproject/libwebp/4fa21912338357f89e4fd51cf2368325b59e9bd9/PATENTS"
+    },
+    "text_of": [],
+    "version": "1.6.0",
+    "version_from": "as above",
+    "wheel": "torchvision 0.30.0.dev20261130"
   },
   {
     "component": "libX11 (in opencv-python cv2)",
@@ -49999,6 +51543,302 @@
     "version": "not determined",
     "version_from": "libXdmcp.6.dylib states no version (Mach-O version 7.0.0 is the libtool version of the soname); the text is the same in libXdmcp 1.1.3, 1.1.4 and 1.1.5: COPYING is byte-equal (sha256 8a3c3f35b0dbcb60a4e242b9e4394a352a65bb27deb2938ea1e2e62a626e16e9) in libXdmcp-1.1.3.tar.bz2 (sha256 20523b44aaa513e17c009e873ad7bbc301507a3224c232610ce2e099011c6529), libXdmcp-1.1.4.tar.xz (sha256 2dce5cc317f8f0b484ec347d87d81d552cdbebb178bd13c5d8193b6b7cd6ad00) and libXdmcp-1.1.5.tar.xz; the text is taken from 1.1.5",
     "wheel": "opencv-python 5.1.0.95"
+  },
+  {
+    "component": "metal-cpp (in libmlx)",
+    "downloaded": "2026-12-18",
+    "file": "metal-cpp/LICENSE.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "no_git_reason": "Apple publishes metal-cpp as a zip at a URL; there is no git source",
+    "note": "not pinned by mlx",
+    "notice": false,
+    "path": "upstream/metal-cpp-in-libmlx-metal-cpp-26/metal-cpp/LICENSE.txt",
+    "pin": "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "f4e92c7fe2aa066e294c0da9d08683dc9fb741ee6e6debbfad99a0c96e07c1f2",
+    "size": 11344,
+    "source": {
+      "kind": "upstream",
+      "sha256": "f4e92c7fe2aa066e294c0da9d08683dc9fb741ee6e6debbfad99a0c96e07c1f2",
+      "tarball": {
+        "member": "metal-cpp/LICENSE.txt",
+        "sha256": "4df3c078b9aadcb516212e9cb03004cbc5ce9a3e9c068fa3144d021db585a3a4",
+        "size": 260405,
+        "url": "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip"
+      },
+      "url": "https://developer.apple.com/metal/cpp/files/metal-cpp_26.zip"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "metal-cpp_26",
+    "version_from": "the file name in mlx's CMakeLists (METAL_CPP_URL); the version of the archive's content cannot be read from the bytes; libmlx.dylib has 1888 MTL/NS symbols (the headers inline into the library); the zip holds the headers, LICENSE.txt and README.md (no NOTICE)",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "mlx (libmlx)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "notice": false,
+    "path": "upstream/mlx-libmlx-0.32.5/LICENSE",
+    "pin": "cfc675e9e59cb6ee29a647cf8fe87ef844eff879",
+    "pin_tag": "v0.32.5",
+    "sha256": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01",
+    "size": 1066,
+    "source": {
+      "kind": "upstream",
+      "sha256": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01",
+      "url": "https://raw.githubusercontent.com/ml-explore/mlx/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "0.32.5",
+    "version_from": "runtime manifest and wheel version; pins read from CMakeLists.txt at the tag",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "mpdecimal (in _decimal)",
+    "file": "COPYRIGHT.txt",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_decimal.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-2-Clause",
+    "no_git_reason": "mpdecimal is released as tarballs at bytereef.org; no git repository is the source",
+    "notice": false,
+    "path": "upstream/mpdecimal-in-decimal-4.0.0/COPYRIGHT.txt",
+    "pin": "942445c3245b22730fd41a67a7c5c231d11cb1b9936b9c0f76334fb7d0b4468c",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "2713324211652ce4a60e6e21e54f9dc3004299e591b0933a352f1a89c5fb53c2",
+    "size": 1285,
+    "source": {
+      "kind": "upstream",
+      "sha256": "2713324211652ce4a60e6e21e54f9dc3004299e591b0933a352f1a89c5fb53c2",
+      "tarball": {
+        "member": "mpdecimal-4.0.0/COPYRIGHT.txt",
+        "sha256": "942445c3245b22730fd41a67a7c5c231d11cb1b9936b9c0f76334fb7d0b4468c",
+        "size": 315325,
+        "url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.0.tar.gz"
+      },
+      "url": "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.0.tar.gz"
+    },
+    "text_of": [
+      "BSD-2-Clause"
+    ],
+    "version": "4.0.0",
+    "version_from": "_decimal.so string \"4.0.0\" next to CLAMP_* strings and symbol __libmpdec_version__; pbs pin mpdecimal 4.0.0"
+  },
+  {
+    "component": "mpg123 (in libsndfile)",
+    "file": "AUTHORS",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-mpg123-AUTHORS",
+    "no_git_reason": "mpg123 is released as tarballs at mpg123.org; no git repository is the source (and no published checksum was found)",
+    "note": "list of the contributors of mpg123; not a licence text",
+    "notice": false,
+    "path": "upstream/mpg123-in-libsndfile-1.32.3/AUTHORS",
+    "pin": "2d9913a57d4ee8f497a182c6e82582602409782a4fb481e989feebf4435867b4",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "bfa5dab0ed3b3ea7a9c76961fcf76df5a5d8e5107cb05d31cf6c5880919b89e5",
+    "size": 9263,
+    "source": {
+      "kind": "upstream",
+      "sha256": "bfa5dab0ed3b3ea7a9c76961fcf76df5a5d8e5107cb05d31cf6c5880919b89e5",
+      "tarball": {
+        "member": "mpg123-1.32.3/AUTHORS",
+        "sha256": "2d9913a57d4ee8f497a182c6e82582602409782a4fb481e989feebf4435867b4",
+        "size": 1111054,
+        "url": "https://mpg123.org/download/mpg123-1.32.3.tar.bz2"
+      },
+      "url": "https://mpg123.org/download/mpg123-1.32.3.tar.bz2"
+    },
+    "text_of": [],
+    "version": "1.32.3",
+    "version_from": "as above",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "mpg123 (in libsndfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LGPL-2.1",
+    "no_git_reason": "mpg123 is released as tarballs at mpg123.org; no git repository is the source (and no published checksum was found)",
+    "note": "COPYING opens with the copyright statement \"Copyright (c) 1995-2020 by Michael Hipp and others, free software under the terms of the LGPL v2.1\", then LGPL 2.1 text. AUTHORS lists the contributors.",
+    "notice": false,
+    "path": "upstream/mpg123-in-libsndfile-1.32.3/COPYING",
+    "pin": "2d9913a57d4ee8f497a182c6e82582602409782a4fb481e989feebf4435867b4",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "sha256": "c22482728a634a8dfdb4ff72a96d4c1ed64cd8f3e79335c401751ac591609366",
+    "size": 40718,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c22482728a634a8dfdb4ff72a96d4c1ed64cd8f3e79335c401751ac591609366",
+      "tarball": {
+        "member": "mpg123-1.32.3/COPYING",
+        "sha256": "2d9913a57d4ee8f497a182c6e82582602409782a4fb481e989feebf4435867b4",
+        "size": 1111054,
+        "url": "https://mpg123.org/download/mpg123-1.32.3.tar.bz2"
+      },
+      "url": "https://mpg123.org/download/mpg123-1.32.3.tar.bz2"
+    },
+    "text_of": [
+      "GPL-2.0",
+      "LGPL-2.1"
+    ],
+    "version": "1.32.3",
+    "version_from": "dylib string \"1.32.3\" and source paths [src/libmpg123/parse.c...]; script MPG123VERSION=1.32.3",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "nlohmann/json (in libmlx and libjaccl)",
+    "file": "LICENSE.MIT",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+      "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "Git and tarball byte-equal. The release asset also ships single_include/nlohmann/json.hpp (the part compiled in).",
+    "notice": false,
+    "path": "upstream/nlohmann-json-in-libmlx-and-libjaccl-3.11.3/LICENSE.MIT",
+    "pin": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+    "pin_tag": "v3.11.3",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14",
+    "size": 1076,
+    "source": {
+      "kind": "upstream",
+      "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14",
+      "tarball": {
+        "member": "json/LICENSE.MIT",
+        "sha256": "d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d",
+        "url": "https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/nlohmann/json/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03/LICENSE.MIT"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "3.11.3",
+    "version_from": "libmlx.dylib and libjaccl.dylib symbols in namespace nlohmann::json_abi_v3_11_3 (223 / 142 symbols); mlx CMakeLists: URL .../v3.11.3/json.tar.xz",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "Opus (in libsndfile)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "the tarball is the 15 Dec local copy of the release (collect does not read downloads.xiph.org); byte-equal to the file at the tag commit",
+    "notice": false,
+    "path": "upstream/opus-in-libsndfile-1.4/COPYING",
+    "pin": "82ac57d9f1aaf575800cf17373348e45b7ce6c0d",
+    "pin_tag": "v1.4",
+    "pin_tag_object": "ae8e6c1aec8afee0efda5cc50fb5cb1cab705e9f",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "8338ce8d922bb4416ce3dd1e5680173332435e3f0755007ac7801ccd674fe682",
+    "size": 1928,
+    "source": {
+      "kind": "upstream",
+      "sha256": "8338ce8d922bb4416ce3dd1e5680173332435e3f0755007ac7801ccd674fe682",
+      "tarball": {
+        "member": "opus-1.4/COPYING",
+        "sha256": "c9b32b4253be5ae63d1ff16eea06b94b5f0f2951b7a02aceef58e3a3ce49c51f",
+        "url": "https://downloads.xiph.org/releases/opus/opus-1.4.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/xiph/opus/82ac57d9f1aaf575800cf17373348e45b7ce6c0d/COPYING"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "1.4",
+    "version_from": "dylib string \"libopus 1.4\"; script OPUSVERSION=1.4",
+    "wheel": "soundfile 0.14.0"
+  },
+  {
+    "component": "pocketfft (in libmlx)",
+    "cut": {
+      "file_sha256": "0eaea21304bf324639ff11022ee63faf48a8fab64afe5c3c2d1efefbe1d7dfa6",
+      "file_size": 110508,
+      "from_line": 1,
+      "to_line": 37
+    },
+    "file": "mlx/3rdparty/pocketfft.h",
+    "inside": [
+      "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "GAP in mlx's LICENSE. Lines 1-37 are the licence comment block at the top of the file (up to its first */); Copyright Max-Planck-Society 2010-2022, Peter Bell 2019-2020, Matteo Frigo/MIT 2003, 2007-14",
+    "notice": false,
+    "path": "upstream/pocketfft-in-libmlx-not-determined-the-copy-in-mlx-0.32.5/mlx/3rdparty/pocketfft.h",
+    "pin": "cfc675e9e59cb6ee29a647cf8fe87ef844eff879",
+    "pin_tag": "v0.32.5",
+    "sha256": "46810eb31419fe6f675d585633b08b871175ef50bfe6d54e808bc7d98277d565",
+    "size": 1760,
+    "source": {
+      "kind": "upstream",
+      "sha256": "46810eb31419fe6f675d585633b08b871175ef50bfe6d54e808bc7d98277d565",
+      "url": "https://raw.githubusercontent.com/ml-explore/mlx/cfc675e9e59cb6ee29a647cf8fe87ef844eff879/mlx/3rdparty/pocketfft.h"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "not determined (the copy in mlx 0.32.5)",
+    "version_from": "libmlx.dylib: 240 symbols with \"pocketfft\"; file is in the tag tree; mlx LICENSE does not name it",
+    "wheel": "mlx-metal 0.32.5"
+  },
+  {
+    "component": "PortAudio",
+    "file": "LICENSE.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/_sounddevice_data/portaudio-binaries/libportaudio.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "note": "byte-equal to the 15 Dec local copy (sha256 47efbf42c77c19a05d22e627d42873e991ec0c1357219c0d74ce6a2948cb2def)",
+    "notice": false,
+    "path": "upstream/portaudio-19.7.0/LICENSE.txt",
+    "pin": "147dd722548358763a8b649b3e4b41dfffbcfbb6",
+    "pin_tag": "v19.7.0",
+    "sha256": "ec52a1952d701f94e5135719a47376da4ee0b4a0201f1cafb49f61db6480ac3d",
+    "size": 3524,
+    "source": {
+      "kind": "upstream",
+      "sha256": "ec52a1952d701f94e5135719a47376da4ee0b4a0201f1cafb49f61db6480ac3d",
+      "url": "https://raw.githubusercontent.com/PortAudio/portaudio/147dd722548358763a8b649b3e4b41dfffbcfbb6/LICENSE.txt"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "19.7.0",
+    "version_from": "dylib string \"PortAudio V19.7.0-devel, revision unknown\"; git blob of the file (cd510cdd12f68cf7e2af017f863d01e519b3ad11) equals spatialaudio/portaudio-binaries HEAD blob last changed in commit bf2681cd2c6c88c2ad83341049b2420d805d5353 (14 Nov 2025) whose build-libs.yml checks out PortAudio/portaudio ref v19.7.0",
+    "wheel": "sounddevice 0.5.6"
   },
   {
     "component": "protobuf-lite (in sentencepiece)",
@@ -50088,6 +51928,120 @@
     "wheel": "grpcio 1.86.0"
   },
   {
+    "component": "Tcl",
+    "file": "license.terms",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/tcl9.0/"
+    ],
+    "kind": "upstream",
+    "licence": "TCL",
+    "no_git_reason": "Tcl and Tk are developed in fossil (core.tcl-lang.org), not git; the release tarball is the source",
+    "notice": false,
+    "path": "upstream/tcl-9.0.5/license.terms",
+    "pin": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16",
+    "size": 2255,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c0a69a2bfd757361ec7e6143973b103c90409316b49e9c88db26ad6388e79f16",
+      "tarball": {
+        "member": "tcl9.0.5/license.terms",
+        "sha256": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+        "size": 12007306,
+        "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+    },
+    "text_of": [
+      "TCL"
+    ],
+    "version": "9.0.5",
+    "version_from": "libtcl9.0.dylib strings \"9.0.5\"; lib/tcl9.0 dir; pbs pin tcl 9.0.5"
+  },
+  {
+    "component": "thread (in Tcl)",
+    "file": "pkgs/thread3.0.7/license.terms",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/thread3.0.7/"
+    ],
+    "kind": "upstream",
+    "licence": "TCL",
+    "no_git_reason": "Tcl and Tk are developed in fossil (core.tcl-lang.org), not git; the release tarball is the source",
+    "notice": false,
+    "path": "upstream/thread-in-tcl-3.0.7/pkgs/thread3.0.7/license.terms",
+    "pin": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "0a03981c40f7813ce6ddbdfce9882020bcfd696ea044b21ef07619ed9b86abae",
+    "size": 2231,
+    "source": {
+      "kind": "upstream",
+      "sha256": "0a03981c40f7813ce6ddbdfce9882020bcfd696ea044b21ef07619ed9b86abae",
+      "tarball": {
+        "member": "tcl9.0.5/pkgs/thread3.0.7/license.terms",
+        "sha256": "30976086a2aa577dca715736085d089ba32b4171f4fdac1798e115cf1b4e678d",
+        "size": 12007306,
+        "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz"
+    },
+    "text_of": [
+      "TCL"
+    ],
+    "version": "3.0.7",
+    "version_from": "folder lib/thread3.0.7, dylib strings \"3.0.7\"; shipped inside tcl9.0.5-src pkgs/thread3.0.7"
+  },
+  {
+    "component": "Tk",
+    "file": "license.terms",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9tk9.0.dylib",
+      "python/cpython-3.12.16-macos-aarch64-none/lib/tk9.0/"
+    ],
+    "kind": "upstream",
+    "licence": "TCL",
+    "no_git_reason": "Tcl and Tk are developed in fossil (core.tcl-lang.org), not git; the release tarball is the source",
+    "note": "Differs from Tcl text in two places (names Apple Inc.; DFARs number).",
+    "notice": false,
+    "path": "upstream/tk-9.0.5/license.terms",
+    "pin": "89034276e316d4b0df9c94f3e7437e574d574751fc74880fc8bf0fffed69c629",
+    "pin_kind": "tarball",
+    "read_from": "tarball",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "sha256": "2cde822b93ca16ae535c954b7dfe658b4ad10df2a193628d1b358f1765e8b198",
+    "size": 2267,
+    "source": {
+      "kind": "upstream",
+      "sha256": "2cde822b93ca16ae535c954b7dfe658b4ad10df2a193628d1b358f1765e8b198",
+      "tarball": {
+        "member": "tk9.0.5/license.terms",
+        "sha256": "89034276e316d4b0df9c94f3e7437e574d574751fc74880fc8bf0fffed69c629",
+        "size": 4706815,
+        "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tk9.0.5-src.tar.gz"
+      },
+      "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tk9.0.5-src.tar.gz"
+    },
+    "text_of": [
+      "TCL"
+    ],
+    "version": "9.0.5",
+    "version_from": "libtcl9tk9.0.dylib strings \"9.0.5\"; pbs pin tk 9.0.5"
+  },
+  {
     "component": "utf8_range (in grpcio)",
     "file": "LICENSE",
     "inside": [
@@ -50148,6 +52102,39 @@
     "wheel": "sentencepiece 0.2.3"
   },
   {
+    "component": "Xbyak_aarch64 (in oneDNN 3.14.1, in libtorch_cpu)",
+    "cut": {
+      "file_sha256": "2387e4bd60d03deaaa739630759ec4fea0427a2c6771698bb99b490b9e1792c9",
+      "file_size": 53414,
+      "from_line": 303,
+      "to_line": 497
+    },
+    "file": "THIRD-PARTY-PROGRAMS",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "item 6 of oneDNN's THIRD-PARTY-PROGRAMS, 'Xbyak_aarch64 (third_party/xbyak_aarch64/) Copyright 2019-2020 FUJITSU LIMITED', up to its END OF TERMS AND CONDITIONS; oneDNN has no separate licence file for it at that commit",
+    "notice": false,
+    "path": "upstream/xbyak-aarch64-in-onednn-3.14.1-in-libtorch-cpu-vendored-in-onednn-3.14.1-own-version-not-determined/THIRD-PARTY-PROGRAMS",
+    "pin": "a190d4ab9b001e930d91a9c323089602b6c3d730",
+    "pin_path": "oneDNN's commit, read from the dnnl_version() data in libtorch_cpu (version 3.14.1)",
+    "sha256": "8b7a8e1ff2d5aeb6be43cfe9c7cc95d45392fc0c5b7c9d5590c1de6db687f703",
+    "size": 10812,
+    "source": {
+      "kind": "upstream",
+      "sha256": "8b7a8e1ff2d5aeb6be43cfe9c7cc95d45392fc0c5b7c9d5590c1de6db687f703",
+      "url": "https://raw.githubusercontent.com/uxlfoundation/oneDNN/a190d4ab9b001e930d91a9c323089602b6c3d730/THIRD-PARTY-PROGRAMS"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "vendored in oneDNN 3.14.1; own version not determined",
+    "version_from": "bytes: 7482 Xbyak_aarch64::CodeGenerator symbols and N13Xbyak_aarch649AllocatorE etc. (libtorch_cpu); oneDNN 3.14.1 and its full commit read from dnnl_version() struct in libtorch_cpu (major 3, minor 14, patch 1, hash string a190d4ab...); CMakeLists PROJECT_VERSION \"3.14.1\" at that commit",
+    "wheel": "torch 2.16.0.dev20261130"
+  },
+  {
     "component": "xxHash (in grpcio)",
     "file": "LICENSE",
     "inside": [
@@ -50182,6 +52169,42 @@
     "wheel": "grpcio 1.86.0"
   },
   {
+    "component": "xz / liblzma (in _lzma)",
+    "explains": "0BSD",
+    "file": "COPYING",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_lzma.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "0BSD",
+    "note": "COPYING is the explaining file: it says liblzma is under 0BSD and which parts of the package have other licences.",
+    "notice": false,
+    "path": "upstream/xz-liblzma-in-lzma-5.8.5/COPYING",
+    "pin": "4ff438ec456af147cd881dc2e168c7d555ef5b51",
+    "pin_tag": "v5.8.5",
+    "pin_tag_object": "80e7533bc96c65e7918d5ba09bb46c2d2d9e7c77",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+    "size": 3119,
+    "source": {
+      "kind": "upstream",
+      "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+      "tarball": {
+        "member": "xz-5.8.5/COPYING",
+        "sha256": "7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789",
+        "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/4ff438ec456af147cd881dc2e168c7d555ef5b51/COPYING"
+    },
+    "text_of": [],
+    "version": "5.8.5",
+    "version_from": "as above"
+  },
+  {
     "component": "xz / liblzma (in opencv-python cv2)",
     "explains": "0BSD",
     "file": "COPYING",
@@ -50192,7 +52215,7 @@
     "licence": "0BSD",
     "note": "COPYING is the explaining file: it says liblzma is under 0BSD and which parts of the package have other licences.",
     "notice": false,
-    "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING",
+    "path": "upstream/xz-liblzma-in-lzma-5.8.5/COPYING",
     "pin": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
     "pin_tag": "v5.8.4",
     "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
@@ -50216,6 +52239,43 @@
     "wheel": "opencv-python 5.1.0.95"
   },
   {
+    "component": "xz / liblzma (in _lzma)",
+    "file": "COPYING.0BSD",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_lzma.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "0BSD",
+    "note": "Git and tarball byte-equal. COPYING (3119 B, 616a3ad2...) also byte-equal; the GPL/LGPL files cover xz tools, not liblzma.",
+    "notice": false,
+    "path": "upstream/xz-liblzma-in-lzma-5.8.5/COPYING.0BSD",
+    "pin": "4ff438ec456af147cd881dc2e168c7d555ef5b51",
+    "pin_tag": "v5.8.5",
+    "pin_tag_object": "80e7533bc96c65e7918d5ba09bb46c2d2d9e7c77",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+    "size": 607,
+    "source": {
+      "kind": "upstream",
+      "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+      "tarball": {
+        "member": "xz-5.8.5/COPYING.0BSD",
+        "sha256": "7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789",
+        "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/4ff438ec456af147cd881dc2e168c7d555ef5b51/COPYING.0BSD"
+    },
+    "text_of": [
+      "0BSD"
+    ],
+    "version": "5.8.5",
+    "version_from": "_lzma.so string \"5.8.5\" (data of lzma_version_string); pbs pin xz 5.8.5"
+  },
+  {
     "component": "xz / liblzma (in opencv-python cv2)",
     "file": "COPYING.0BSD",
     "inside": [
@@ -50224,7 +52284,7 @@
     "kind": "upstream",
     "licence": "0BSD",
     "notice": false,
-    "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING.0BSD",
+    "path": "upstream/xz-liblzma-in-lzma-5.8.5/COPYING.0BSD",
     "pin": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
     "pin_tag": "v5.8.4",
     "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
@@ -50258,7 +52318,7 @@
     "kind": "upstream",
     "licence": "Zlib",
     "notice": false,
-    "path": "upstream/zlib-in-grpcio-1.3.2/LICENSE",
+    "path": "upstream/zlib-1.4-in-libtcl9.0-1.4/LICENSE",
     "pin": "da607da739fa6047df13e66a2af6b8bec7c2a498",
     "pin_path": "third_party/zlib (submodule of grpc v1.86.0)",
     "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
@@ -50274,5 +52334,70 @@
     "version": "1.3.2",
     "version_from": "zlib.h ZLIB_VERSION at the pin; the binary holds 'deflate 1.3.2'",
     "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "zlib (in torchvision)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/torchvision/.dylibs/libz.1.3.2.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Zlib",
+    "note": "Byte-equal to the zlib 1.4 LICENSE (1002 B, e32ff4e00d9d9493...).",
+    "notice": false,
+    "path": "upstream/zlib-1.4-in-libtcl9.0-1.4/LICENSE",
+    "pin": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+    "pin_tag": "v1.3.2",
+    "pin_tag_object": "216c70c020aa53f0c40920d155f808b6b59c9acb",
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "size": 1002,
+    "source": {
+      "kind": "upstream",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+      "url": "https://raw.githubusercontent.com/madler/zlib/da607da739fa6047df13e66a2af6b8bec7c2a498/LICENSE"
+    },
+    "text_of": [
+      "Zlib"
+    ],
+    "version": "1.3.2",
+    "version_from": "libz.1.3.2.dylib strings \" deflate 1.3.2 Copyright 1995-2026 Jean-loup Gailly and Mark Adler\"",
+    "wheel": "torchvision 0.30.0.dev20261130"
+  },
+  {
+    "component": "zlib 1.4 (in libtcl9.0)",
+    "file": "LICENSE",
+    "inside": [
+      "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "Zlib",
+    "note": "NOT in the brief list. Only libtcl9.0.dylib carries it; the zlib module of CPython links /usr/lib/libz.1.dylib (system).",
+    "notice": false,
+    "path": "upstream/zlib-1.4-in-libtcl9.0-1.4/LICENSE",
+    "pin": "99623ef7097352da7993ba614161fd6a311e046e",
+    "pin_tag": "v1.4",
+    "pin_tag_object": "dd9d5c2d62b52e8acb0e678de5768087eedce914",
+    "runtime_part": {
+      "name": "cpython",
+      "version": "3.12.16"
+    },
+    "same_bytes_as_tarball_member": true,
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "size": 1002,
+    "source": {
+      "kind": "upstream",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+      "tarball": {
+        "member": "zlib-1.4/LICENSE",
+        "sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+        "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz"
+      },
+      "url": "https://raw.githubusercontent.com/madler/zlib/99623ef7097352da7993ba614161fd6a311e046e/LICENSE"
+    },
+    "text_of": [
+      "Zlib"
+    ],
+    "version": "1.4",
+    "version_from": "libtcl9.0.dylib string \" deflate 1.4 Copyright 1995-2026 Jean-loup Gailly and Mark Adler\"; pbs pin zlib 1.4"
   }
 ]
