@@ -42597,6 +42597,44 @@
     "wheel": "sentencepiece 0.2.3"
   },
   {
+    "component": "libX11 (in opencv-python cv2)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/cv2/.dylibs/libX11.6.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "LicenseRef-libX11-COPYING",
+    "note": "COPYING of libX11 collects many MIT- and X11-style notices of the files of the package, one after the other; it has no single SPDX identifier and ships whole.",
+    "notice": false,
+    "path": "upstream/libx11-in-opencv-python-cv2-1.8.14/COPYING",
+    "pin": "ebb8a58549ddde50aa2e742b3b256557f451053d173be8dbfc2e8ac078eee1d6",
+    "pin_commit": "the commit of the tag libX11-1.8.14 (gitlab.freedesktop.org/xorg/lib/libx11) is not read: that host is not on the host list; the sha256 of the release tarball is the pin",
+    "pin_tag": "libX11-1.8.14",
+    "read_from": "tarball",
+    "sha256": "eda0c2ed1cae0280c7fe79762eaad8ad31c044afc64e71e92ef2c6f3cd7bc395",
+    "size": 45013,
+    "source": {
+      "kind": "upstream",
+      "sha256": "eda0c2ed1cae0280c7fe79762eaad8ad31c044afc64e71e92ef2c6f3cd7bc395",
+      "tarball": {
+        "member": "libX11-1.8.14/COPYING",
+        "sha256": "ebb8a58549ddde50aa2e742b3b256557f451053d173be8dbfc2e8ac078eee1d6",
+        "size": 3223041,
+        "url": "https://xorg.freedesktop.org/archive/individual/lib/libX11-1.8.14.tar.gz"
+      },
+      "url": "https://xorg.freedesktop.org/archive/individual/lib/libX11-1.8.14.tar.gz"
+    },
+    "text_of": [
+      "MIT",
+      "ISC",
+      "BSD-2-Clause",
+      "MIT-open-group"
+    ],
+    "version": "1.8.14",
+    "version_from": "libX11.6.dylib holds /opt/homebrew/Cellar/libx11/1.8.14/ paths in its bytes (share/X11/XErrorDB, share/X11/XKeysymDB, lib/X11/locale): it is Homebrew's libx11 1.8.14; the text is COPYING of the libX11-1.8.14 release tarball, Homebrew's libx11 pin",
+    "wheel": "opencv-python 5.1.0.95"
+  },
+  {
     "component": "libXdmcp (in opencv-python cv2)",
     "file": "COPYING",
     "inside": [

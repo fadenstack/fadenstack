@@ -385,9 +385,9 @@ def upstream_problems_of(runtime: Path, entries: list[dict] | None = None) -> li
     return tp.upstream_problems(runtime, COMMITTED, committed() if entries is None else entries, UPSTREAM)
 
 
-def test_the_committed_input_has_27_texts_with_full_pins_and_allowed_hosts() -> None:
+def test_the_committed_input_has_28_texts_with_full_pins_and_allowed_hosts() -> None:
     document = spec()
-    assert len(document["texts"]) == 27
+    assert len(document["texts"]) == 28
     for text in document["texts"]:
         assert tp.COMMIT.fullmatch(text["pin"]) or text.get("pin_commit")
         assert "pin_commit_unavailable" not in text
@@ -399,14 +399,14 @@ def test_the_committed_input_has_27_texts_with_full_pins_and_allowed_hosts() -> 
         assert text["url"].startswith("https://") and host in tp.ALLOWED_HOSTS, text["url"]
         assert (text["notice"] is True) == (text["file"].upper().startswith("NOTICE")), text["file"]
     assert "xorg.freedesktop.org" in tp.ALLOWED_HOSTS
-    xorg = [t for t in document["texts"] if "xorg" in t["url"]]
+    xorg = [t for t in document["texts"] if "xorg" in t["url"] and "libXdmcp" in t["url"]]
     assert len(xorg) == 1 and xorg[0]["version"] == "not determined" and xorg[0]["sha256"].startswith("8a3c3f35")
     assert xorg[0]["tarball"]["sha256"].startswith("d8a52228") and "1.1.4.tar.xz" in xorg[0]["version_from"]
 
 
-def test_the_committed_index_has_the_27_upstream_entries_and_cover_is_clean(tmp_path) -> None:
+def test_the_committed_index_has_the_28_upstream_entries_and_cover_is_clean(tmp_path) -> None:
     entries = [e for e in committed() if e["kind"] == "upstream"]
-    assert len(entries) == 27 and all(e["source"]["kind"] == "upstream" and e["source"]["url"] for e in entries)
+    assert len(entries) == 28 and all(e["source"]["kind"] == "upstream" and e["source"]["url"] for e in entries)
     assert all(e["path"].startswith(("upstream/", "crates/")) for e in entries)
     assert upstream_problems_of(fake_runtime(tmp_path)) == []
 
@@ -465,11 +465,28 @@ def test_a_dylib_that_is_neither_a_part_nor_open_fails_cover(tmp_path) -> None:
     assert any("libnew.1.dylib is neither a part nor open" in p for p in upstream_problems_of(runtime))
 
 
-def test_libx11_is_the_one_dylib_that_the_wheel_does_not_name() -> None:
+def test_libx11_has_its_text_and_nothing_is_open() -> None:
     cv2 = spec()["compiled_in"]["opencv-python 5.1.0.95"]
-    assert [item["part"] for item in cv2["open"]] == ["libX11.6.dylib"]
+    assert cv2["open"] == []
     named = {part["part"] for part in cv2["parts"]}
-    assert len(named) + 1 == 16 and "libXdmcp.6.dylib" in named and "liblzma.5.dylib" in named
+    assert len(named) == 16 and {"libX11.6.dylib", "libXdmcp.6.dylib", "liblzma.5.dylib"} <= named
+    x11 = next(t for t in spec()["texts"] if t["component"].startswith("libX11 "))
+    assert x11["licence"] == "LicenseRef-libX11-COPYING" and x11["note"] and x11["version"] == "1.8.14" and x11["size"] == 45013
+    assert x11["sha256"] == "eda0c2ed1cae0280c7fe79762eaad8ad31c044afc64e71e92ef2c6f3cd7bc395"
+    assert x11["tarball"]["sha256"] == x11["pin"] == "ebb8a58549ddde50aa2e742b3b256557f451053d173be8dbfc2e8ac078eee1d6"
+    assert x11["pin_commit"] and "Cellar/libx11/1.8.14" in x11["version_from"]
+
+
+def test_a_licenceref_text_needs_its_note_and_a_tarball_pin_needs_the_tarball(tmp_path) -> None:
+    data = b"many notices\n"
+    tar = {"url": "https://xorg.freedesktop.org/a.tar.gz", "sha256": "c" * 64, "size": 3, "member": "a/COPYING"}
+    good = _text(data, licence="LicenseRef-x-COPYING", note="many notices", pin="c" * 64, pin_commit="no commit read", read_from="tarball", tarball=tar)
+    assert tp.upstream_words_ok(good, data) and not tp.upstream_words_ok(dict(good, note=""), data)
+    assert tp.pin_problems("x", good) == []
+    assert tp.pin_problems("x", dict(good, pin="d" * 64))
+    assert tp.pin_problems("x", {k: v for k, v in good.items() if k != "pin_commit"})
+    assert tp.pin_problems("x", dict(good, pin="a" * 40))  # pin_commit goes with a tarball pin only
+    assert tp.commit_problems("x", good) == []
 
 
 def test_the_compiled_in_lists_name_the_parts_of_the_brief() -> None:

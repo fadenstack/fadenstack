@@ -37,7 +37,7 @@ Step E5f: every upstream text has a full 40-character commit as ``pin`` (a text 
 tarball's sha256 with ``pin_commit`` saying why there is no commit); no null pin.
 
 Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com and xorg.freedesktop.org (the
-libXdmcp release tarball), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
+libXdmcp and libX11 release tarballs), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
 and never extracted.
 """
 
@@ -1600,7 +1600,7 @@ def pin_problems(label: str, item: dict) -> list[str]:
     the commit is absent. ``pin_tree``, when there, is a full 40-character git tree."""
     problems: list[str] = []
     pin = item.get("pin")
-    tarball = item.get("tarball")
+    tarball = item.get("tarball") or (item.get("source") or {}).get("tarball")  # the input has it, the index entry's source
     if isinstance(pin, str) and COMMIT.fullmatch(pin):
         if "pin_commit" in item:
             problems.append(f"{label}: pin_commit is only for a pin that is a tarball sha256")
@@ -1634,6 +1634,8 @@ def upstream_words_ok(item: dict, data: bytes) -> bool:
     header (``licence_form`` "notice") has the licence's notice words; any other text is identified as the licence."""
     if item.get("explains") or item.get("notice"):
         return True
+    if str(item.get("licence", "")).startswith("LicenseRef-"):  # a file that collects many notices: shipped whole, said in its note
+        return isinstance(item.get("note"), str) and bool(item["note"])
     if item.get("licence_form") == "notice":
         squashed = _squash(data.decode("utf-8", "replace"))
         return all(word in squashed for word in NOTICE_FORM_WORDS.get(base_id(item["licence"]), ("\0",)))
