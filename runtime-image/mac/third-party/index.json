@@ -18847,7 +18847,7 @@
         "module": "llguidance-1.7.6",
         "no_default_features": false,
         "path_note": "<sdist> replaces the folder the sdist was unpacked in",
-        "reason": "other workspace member",
+        "reason": "build-dependency only",
         "sdist": {
           "filename": "llguidance-1.7.6.tar.gz",
           "pypi_json": "https://pypi.org/pypi/llguidance/1.7.6/json",
@@ -31909,7 +31909,7 @@
         "module": "llguidance-1.7.6",
         "no_default_features": false,
         "path_note": "<sdist> replaces the folder the sdist was unpacked in",
-        "reason": "other workspace member",
+        "reason": "dev-dependency only",
         "sdist": {
           "filename": "llguidance-1.7.6.tar.gz",
           "pypi_json": "https://pypi.org/pypi/llguidance/1.7.6/json",
@@ -36232,7 +36232,7 @@
         "module": "llguidance-1.7.6",
         "no_default_features": false,
         "path_note": "<sdist> replaces the folder the sdist was unpacked in",
-        "reason": "other workspace member",
+        "reason": "dev-dependency only",
         "sdist": {
           "filename": "llguidance-1.7.6.tar.gz",
           "pypi_json": "https://pypi.org/pypi/llguidance/1.7.6/json",
@@ -41175,7 +41175,7 @@
         "module": "llguidance-1.7.6",
         "no_default_features": false,
         "path_note": "<sdist> replaces the folder the sdist was unpacked in",
-        "reason": "other workspace member",
+        "reason": "dev-dependency only",
         "sdist": {
           "filename": "llguidance-1.7.6.tar.gz",
           "pypi_json": "https://pypi.org/pypi/llguidance/1.7.6/json",
@@ -41333,7 +41333,7 @@
         "module": "llguidance-1.7.6",
         "no_default_features": false,
         "path_note": "<sdist> replaces the folder the sdist was unpacked in",
-        "reason": "other workspace member",
+        "reason": "dev-dependency only",
         "sdist": {
           "filename": "llguidance-1.7.6.tar.gz",
           "pypi_json": "https://pypi.org/pypi/llguidance/1.7.6/json",
@@ -41668,6 +41668,20 @@
     },
     "text_of": [],
     "version": "0.2.14"
+  },
+  {
+    "component": "crate_proofs",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: the record of the cargo runs",
+    "path": "proofs/proofs.json",
+    "sha256": "5101a563136735e551d8768e3a2f723d6e5e15f283a8dd4b434b6522650e8cef",
+    "source": {
+      "kind": "proofs-record",
+      "runner": "runtime-image/mac/crate_proofs.py"
+    },
+    "text_of": [],
+    "version": "1"
   },
   {
     "component": "pydantic_core",
