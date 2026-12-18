@@ -19073,6 +19073,33 @@
     "version": "0.2.2"
   },
   {
+    "component": "cncf/xds with udpa (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "grpc v1.86.0 has no udpa submodule; the udpa/annotations protos come from this repository.",
+    "notice": false,
+    "path": "crates/ciborium-0.2.2/LICENSE",
+    "pin": "ee656c7534f5d7dc23d44dd611689568f72017a6",
+    "pin_path": "third_party/xds (submodule of grpc v1.86.0)",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "size": 11357,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "url": "https://raw.githubusercontent.com/cncf/xds/ee656c7534f5d7dc23d44dd611689568f72017a6/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit ee656c7534f5d7dc23d44dd611689568f72017a6",
+    "version_from": "no release stated",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
     "component": "crc-fast",
     "inside": [
       "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so"
@@ -19131,6 +19158,32 @@
       "Apache-2.0"
     ],
     "version": "0.1.10"
+  },
+  {
+    "component": "googleapis (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "crates/ciborium-0.2.2/LICENSE",
+    "pin": "2193a2bfcecb92b92aad7a4d81baa428cafd7dfd",
+    "pin_path": "third_party/googleapis (submodule of grpc v1.86.0)",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "size": 11357,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "url": "https://raw.githubusercontent.com/googleapis/googleapis/2193a2bfcecb92b92aad7a4d81baa428cafd7dfd/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit 2193a2bfcecb92b92aad7a4d81baa428cafd7dfd",
+    "version_from": "no release stated",
+    "wheel": "grpcio 1.86.0"
   },
   {
     "component": "hf-xet",
@@ -22390,6 +22443,60 @@
     "version": "0.2.9"
   },
   {
+    "component": "SentencePiece",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "crates/encode_unicode-1.0.0/LICENSE-APACHE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v0.2.3",
+    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "size": 11358,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "0.2.3",
+    "version_from": "VERSION.txt at the tag v0.2.3 of google/sentencepiece; the wheel is sentencepiece 0.2.3",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "cel-spec (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "crates/encode_unicode-1.0.0/LICENSE-APACHE",
+    "pin": "9f069b3ee58b02d6f6736c5ebd6587075c1a1b22",
+    "pin_path": "third_party/cel-spec (submodule of grpc v1.86.0)",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "size": 11358,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "url": "https://raw.githubusercontent.com/google/cel-spec/9f069b3ee58b02d6f6736c5ebd6587075c1a1b22/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit 9f069b3ee58b02d6f6736c5ebd6587075c1a1b22",
+    "version_from": "no release stated",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
     "component": "encode_unicode",
     "inside": [
       "venv/lib/python3.12/site-packages/llguidance/_lib.abi3.so",
@@ -22430,6 +22537,34 @@
       "Apache-2.0"
     ],
     "version": "0.8.35"
+  },
+  {
+    "component": "flatbuffers (in sentencepiece)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "crates/encode_unicode-1.0.0/LICENSE-APACHE",
+    "pin": "03fffb25e2d777462b719cb4964249c30b19d58f",
+    "pin_path": "the commit of the annotated tag (CMake FetchContent, not vendored)",
+    "pin_tag": "v25.12.19-2026-02-06-03fffb2",
+    "pin_tag_object": "95fda8c23e6e30ebd975892b5fad01efa53e039c",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "size": 11358,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "url": "https://raw.githubusercontent.com/google/flatbuffers/03fffb25e2d777462b719cb4964249c30b19d58f/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "25.12.19",
+    "version_from": "FLATBUFFERS_VERSION_* of the tag v25.12.19-2026-02-06-03fffb2 (FetchContent)",
+    "wheel": "sentencepiece 0.2.3"
   },
   {
     "component": "iri-string",
@@ -22533,6 +22668,32 @@
       "Apache-2.0"
     ],
     "version": "0.3.1"
+  },
+  {
+    "component": "protoc-gen-validate (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "crates/encode_unicode-1.0.0/LICENSE-APACHE",
+    "pin": "7b06248484ceeaa947e93ca2747eccf336a88ecc",
+    "pin_path": "third_party/protoc-gen-validate (submodule of grpc v1.86.0)",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "size": 11358,
+    "source": {
+      "kind": "upstream",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "url": "https://raw.githubusercontent.com/envoyproxy/protoc-gen-validate/7b06248484ceeaa947e93ca2747eccf336a88ecc/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit 7b06248484ceeaa947e93ca2747eccf336a88ecc",
+    "version_from": "no release stated",
+    "wheel": "grpcio 1.86.0"
   },
   {
     "component": "static_assertions",
@@ -42122,5 +42283,635 @@
       "GPL-3.0"
     ],
     "version": "3.0"
+  },
+  {
+    "component": "abseil-cpp (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "upstream/abseil-cpp-in-grpcio-lts-20260526/LICENSE",
+    "pin": "5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a",
+    "pin_path": "third_party/abseil-cpp (submodule of grpc v1.86.0)",
+    "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+    "size": 11361,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+      "url": "https://raw.githubusercontent.com/abseil/abseil-cpp/5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "LTS 20260526",
+    "version_from": "options.h at the pin: ABSL_OPTION_INLINE_NAMESPACE_NAME lts_20260526; the binary's symbols are absl::lts_20260526",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "abseil-cpp (in sentencepiece)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "upstream/abseil-cpp-in-grpcio-lts-20260526/LICENSE",
+    "pin": "2065f4ded0558c6f89fee67c8e5228feb4eb960e",
+    "pin_path": "the commit of the tag 20260817.0 (CMake FetchContent, not vendored)",
+    "pin_tag": "20260817.0",
+    "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+    "size": 11361,
+    "source": {
+      "kind": "upstream",
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+      "url": "https://raw.githubusercontent.com/abseil/abseil-cpp/2065f4ded0558c6f89fee67c8e5228feb4eb960e/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "20260817.0",
+    "version_from": "GIT_TAG 20260817.0 in CMakeLists.txt of sentencepiece v0.2.3 (FetchContent); the binary's symbols are absl::lts_20260817",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "address_sorting (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "WIDE Project copyright.",
+    "notice": false,
+    "path": "upstream/address-sorting-in-grpcio-grpc-1.86.0-git-tree-c367f0dc0d6f6a51ee7b11acac5f80d851c56065/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v1.86.0",
+    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "sha256": "be1227afc73a4d58af895a0f95eb21f67697e0a6a0c5b1a3e17436280e9158a6",
+    "size": 1492,
+    "source": {
+      "kind": "upstream",
+      "sha256": "be1227afc73a4d58af895a0f95eb21f67697e0a6a0c5b1a3e17436280e9158a6",
+      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/address_sorting/LICENSE"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "vendored": {
+      "path": "third_party/address_sorting",
+      "repository": "https://github.com/grpc/grpc",
+      "tag": "v1.86.0",
+      "tree": "c367f0dc0d6f6a51ee7b11acac5f80d851c56065"
+    },
+    "version": "grpc 1.86.0, git tree c367f0dc0d6f6a51ee7b11acac5f80d851c56065",
+    "version_from": "vendored in the grpc tree at third_party/address_sorting, no release stated",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "BoringSSL fiat (in grpcio)",
+    "file": "third_party/fiat/LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "licence_form": "notice",
+    "note": "The file is the Apache-2.0 licence notice of the fiat-crypto authors, not the full Apache-2.0 text (which is BoringSSL's LICENSE above).",
+    "notice": false,
+    "path": "upstream/boringssl-fiat-in-grpcio-commit-427ec40cc8edc545253289232e885708c409e5ea/third_party/fiat/LICENSE",
+    "pin": "427ec40cc8edc545253289232e885708c409e5ea",
+    "pin_path": "third_party/boringssl-with-bazel (submodule of grpc v1.86.0)",
+    "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f",
+    "size": 638,
+    "source": {
+      "kind": "upstream",
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f",
+      "url": "https://raw.githubusercontent.com/google/boringssl/427ec40cc8edc545253289232e885708c409e5ea/third_party/fiat/LICENSE"
+    },
+    "text_of": [],
+    "version": "commit 427ec40cc8edc545253289232e885708c409e5ea",
+    "version_from": "BoringSSL states no release",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "BoringSSL (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "note": "The file is Apache-2.0 plus the licences of other parts of BoringSSL; its Go-licence part covers test code that is not compiled in.",
+    "notice": false,
+    "path": "upstream/boringssl-in-grpcio-commit-427ec40cc8edc545253289232e885708c409e5ea/LICENSE",
+    "pin": "427ec40cc8edc545253289232e885708c409e5ea",
+    "pin_path": "third_party/boringssl-with-bazel (submodule of grpc v1.86.0)",
+    "sha256": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f",
+    "size": 13115,
+    "source": {
+      "kind": "upstream",
+      "sha256": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f",
+      "url": "https://raw.githubusercontent.com/google/boringssl/427ec40cc8edc545253289232e885708c409e5ea/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0",
+      "BSD-3-Clause"
+    ],
+    "version": "commit 427ec40cc8edc545253289232e885708c409e5ea",
+    "version_from": "BoringSSL states no release",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "c-ares (in grpcio)",
+    "file": "LICENSE.md",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "notice": false,
+    "path": "upstream/c-ares-in-grpcio-1.34.9/LICENSE.md",
+    "pin": "bc91829cce983a35ec01f5dbc05465858a3df469",
+    "pin_path": "third_party/cares/cares (submodule of grpc v1.86.0)",
+    "sha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807",
+    "size": 1211,
+    "source": {
+      "kind": "upstream",
+      "sha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807",
+      "url": "https://raw.githubusercontent.com/c-ares/c-ares/bc91829cce983a35ec01f5dbc05465858a3df469/LICENSE.md"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "1.34.9",
+    "version_from": "ares_version.h ARES_VERSION_STR at the pin; the binary holds the string 1.34.9",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "darts-clone (in sentencepiece)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "notice": false,
+    "path": "upstream/darts-clone-in-sentencepiece-sentencepiece-0.2.3-git-tree-663fe548ca35ed0826e119a494121b027101932f/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v0.2.3",
+    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "sha256": "155f59997298ee336602c49f9c1110f268ac394ca2197eb02647a3555935ad52",
+    "size": 1481,
+    "source": {
+      "kind": "upstream",
+      "sha256": "155f59997298ee336602c49f9c1110f268ac394ca2197eb02647a3555935ad52",
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/third_party/darts_clone/LICENSE"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "vendored": {
+      "path": "third_party/darts_clone",
+      "repository": "https://github.com/google/sentencepiece",
+      "tag": "v0.2.3",
+      "tree": "663fe548ca35ed0826e119a494121b027101932f"
+    },
+    "version": "sentencepiece 0.2.3, git tree 663fe548ca35ed0826e119a494121b027101932f",
+    "version_from": "a copy in third_party/darts_clone of sentencepiece v0.2.3; states no release",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "envoy data-plane-api (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "upstream/envoy-data-plane-api-in-grpcio-commit-005c18a923f166a793a1c227171398dab883cc5d/LICENSE",
+    "pin": "005c18a923f166a793a1c227171398dab883cc5d",
+    "pin_path": "third_party/envoy-api (submodule of grpc v1.86.0)",
+    "sha256": "58a365fe99e6a28ca903dad980080f109a18ccad888db1a010ce0ada20f90042",
+    "size": 11358,
+    "source": {
+      "kind": "upstream",
+      "sha256": "58a365fe99e6a28ca903dad980080f109a18ccad888db1a010ce0ada20f90042",
+      "url": "https://raw.githubusercontent.com/envoyproxy/data-plane-api/005c18a923f166a793a1c227171398dab883cc5d/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "commit 005c18a923f166a793a1c227171398dab883cc5d",
+    "version_from": "no release stated",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "gRPC (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "upstream/grpc-in-grpcio-1.86.0/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v1.86.0",
+    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "sha256": "58c86a3f2b5cca0ebdf9ed3e7f4e6dc38e3b38796d8c3dc92064c62a4e39d0dd",
+    "size": 30191,
+    "source": {
+      "kind": "upstream",
+      "sha256": "58c86a3f2b5cca0ebdf9ed3e7f4e6dc38e3b38796d8c3dc92064c62a4e39d0dd",
+      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0",
+      "BSD-3-Clause",
+      "MPL-2.0"
+    ],
+    "version": "1.86.0",
+    "version_from": "the wheel and sdist are grpcio 1.86.0; the tag v1.86.0 of grpc/grpc",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "gRPC (in grpcio)",
+    "file": "NOTICE.txt",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": true,
+    "path": "upstream/grpc-in-grpcio-1.86.0/NOTICE.txt",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v1.86.0",
+    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "sha256": "693ff28ec216d5112ac1bbfe64ef539005867d1c7bd427b57d579683293b947f",
+    "size": 554,
+    "source": {
+      "kind": "upstream",
+      "sha256": "693ff28ec216d5112ac1bbfe64ef539005867d1c7bd427b57d579683293b947f",
+      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/NOTICE.txt"
+    },
+    "text_of": [],
+    "version": "1.86.0",
+    "version_from": "the wheel and sdist are grpcio 1.86.0; the tag v1.86.0 of grpc/grpc",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "libsais (in sentencepiece)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Apache-2.0",
+    "notice": false,
+    "path": "upstream/libsais-in-sentencepiece-2.10.4/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v0.2.3",
+    "pin_tree": "eafd99cf3b8bfa5101c2c5f42aab2cc39947938d",
+    "sha256": "e38f5960984c2350dba530a89395789c0ea6039a1b551511b478b94dec1d5dfa",
+    "size": 10757,
+    "source": {
+      "kind": "upstream",
+      "sha256": "e38f5960984c2350dba530a89395789c0ea6039a1b551511b478b94dec1d5dfa",
+      "url": "https://raw.githubusercontent.com/google/sentencepiece/v0.2.3/third_party/libsais/LICENSE"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "vendored": {
+      "path": "third_party/libsais",
+      "repository": "https://github.com/google/sentencepiece",
+      "tag": "v0.2.3",
+      "tree": "b86b70fb1d0c53a1babf467606ce86ec5de1e622"
+    },
+    "version": "2.10.4",
+    "version_from": "LIBSAIS_VERSION_STRING in third_party/libsais/libsais.h of sentencepiece v0.2.3",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "libXdmcp (in opencv-python cv2)",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/cv2/.dylibs/libXdmcp.6.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "MIT-open-group",
+    "notice": false,
+    "path": "upstream/libxdmcp-in-opencv-python-cv2-not-determined/COPYING",
+    "pin": "1192d3bc407348ff316bd3bffc791b3ac73f591b",
+    "pin_path": "the commit of the tag libXdmcp-1.1.5 (gitlab.freedesktop.org/xorg/lib/libxdmcp); the text is read from the release tarball",
+    "pin_tag": "libXdmcp-1.1.5",
+    "pin_tag_object": "b63480979aee1728d7e77050de96df304eb8b40d",
+    "read_from": "tarball",
+    "sha256": "8a3c3f35b0dbcb60a4e242b9e4394a352a65bb27deb2938ea1e2e62a626e16e9",
+    "size": 1178,
+    "source": {
+      "kind": "upstream",
+      "sha256": "8a3c3f35b0dbcb60a4e242b9e4394a352a65bb27deb2938ea1e2e62a626e16e9",
+      "tarball": {
+        "member": "libXdmcp-1.1.5/COPYING",
+        "sha256": "d8a5222828c3adab70adf69a5583f1d32eb5ece04304f7f8392b6a353aa2228c",
+        "size": 297596,
+        "url": "https://xorg.freedesktop.org/archive/individual/lib/libXdmcp-1.1.5.tar.xz"
+      },
+      "url": "https://xorg.freedesktop.org/archive/individual/lib/libXdmcp-1.1.5.tar.xz"
+    },
+    "text_of": [
+      "MIT-open-group"
+    ],
+    "version": "not determined",
+    "version_from": "libXdmcp.6.dylib states no version (Mach-O version 7.0.0 is the libtool version of the soname); the text is the same in libXdmcp 1.1.3, 1.1.4 and 1.1.5: COPYING is byte-equal (sha256 8a3c3f35b0dbcb60a4e242b9e4394a352a65bb27deb2938ea1e2e62a626e16e9) in libXdmcp-1.1.3.tar.bz2 (sha256 20523b44aaa513e17c009e873ad7bbc301507a3224c232610ce2e099011c6529), libXdmcp-1.1.4.tar.xz (sha256 2dce5cc317f8f0b484ec347d87d81d552cdbebb178bd13c5d8193b6b7cd6ad00) and libXdmcp-1.1.5.tar.xz; the text is taken from 1.1.5",
+    "wheel": "opencv-python 5.1.0.95"
+  },
+  {
+    "component": "protobuf-lite (in sentencepiece)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "notice": false,
+    "path": "upstream/protobuf-lite-in-sentencepiece-v36.2/LICENSE",
+    "pin": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+    "pin_path": "the commit of the annotated tag v36.2 (CMake FetchContent, not vendored)",
+    "pin_tag": "v36.2",
+    "pin_tag_object": "424e1b0a184baa5a3c75061a1febd5f60a0a3707",
+    "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+    "size": 1732,
+    "source": {
+      "kind": "upstream",
+      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+      "url": "https://raw.githubusercontent.com/protocolbuffers/protobuf/2c74169b34066ceb8ddb6b882fcb3fb32d737a55/LICENSE"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "v36.2",
+    "version_from": "GIT_TAG v36.2 in CMakeLists.txt of sentencepiece v0.2.3 (FetchContent)",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "upb (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "note": "third_party/upb of grpc has no LICENSE file; its sources say 'BSD-style license that can be found in the LICENSE file', which is the protobuf LICENSE at the pin.",
+    "notice": false,
+    "path": "upstream/protobuf-lite-in-sentencepiece-v36.2/LICENSE",
+    "pin": "35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03",
+    "pin_path": "LICENSE of the protobuf submodule (third_party/protobuf of grpc v1.86.0)",
+    "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+    "size": 1732,
+    "source": {
+      "kind": "upstream",
+      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+      "url": "https://raw.githubusercontent.com/protocolbuffers/protobuf/35cd01f9fe9afbeea38cc7b979a3b6bfcde82c03/LICENSE"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "vendored": {
+      "path": "third_party/upb",
+      "repository": "https://github.com/grpc/grpc",
+      "tag": "v1.86.0",
+      "tree": "21b30be1bbc325ec8248839450db8da7280ddf02"
+    },
+    "version": "grpc 1.86.0, git tree 21b30be1bbc325ec8248839450db8da7280ddf02",
+    "version_from": "upb is vendored in the grpc tree at third_party/upb and states no release",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "RE2 (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-3-Clause",
+    "notice": false,
+    "path": "upstream/re2-in-grpcio-commit-0c5616df9c0aaa44c9440d87422012423d91c7d1/LICENSE",
+    "pin": "0c5616df9c0aaa44c9440d87422012423d91c7d1",
+    "pin_path": "third_party/re2 (submodule of grpc v1.86.0)",
+    "sha256": "6040cda75d90b1738292a631d89934c411ef7ffd543c4d6a1b7edfc8edf29449",
+    "size": 1558,
+    "source": {
+      "kind": "upstream",
+      "sha256": "6040cda75d90b1738292a631d89934c411ef7ffd543c4d6a1b7edfc8edf29449",
+      "url": "https://raw.githubusercontent.com/google/re2/0c5616df9c0aaa44c9440d87422012423d91c7d1/LICENSE"
+    },
+    "text_of": [
+      "BSD-3-Clause"
+    ],
+    "version": "commit 0c5616df9c0aaa44c9440d87422012423d91c7d1",
+    "version_from": "RE2 states no release",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "utf8_range (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "notice": false,
+    "path": "upstream/utf8-range-in-grpcio-grpc-1.86.0-git-tree-7715c71e84aa3796261326da5b7253dff181506b/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v1.86.0",
+    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
+    "size": 1091,
+    "source": {
+      "kind": "upstream",
+      "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
+      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/utf8_range/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "vendored": {
+      "path": "third_party/utf8_range",
+      "repository": "https://github.com/grpc/grpc",
+      "tag": "v1.86.0",
+      "tree": "7715c71e84aa3796261326da5b7253dff181506b"
+    },
+    "version": "grpc 1.86.0, git tree 7715c71e84aa3796261326da5b7253dff181506b",
+    "version_from": "vendored in the grpc tree at third_party/utf8_range, no release stated",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "utf8_range (in protobuf-lite, in sentencepiece)",
+    "file": "third_party/utf8_range/LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "MIT",
+    "notice": false,
+    "path": "upstream/utf8-range-in-grpcio-grpc-1.86.0-git-tree-7715c71e84aa3796261326da5b7253dff181506b/LICENSE",
+    "pin": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+    "pin_path": "third_party/utf8_range of protobuf at the commit of v36.2",
+    "pin_tag": "v36.2",
+    "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
+    "size": 1091,
+    "source": {
+      "kind": "upstream",
+      "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074",
+      "url": "https://raw.githubusercontent.com/protocolbuffers/protobuf/2c74169b34066ceb8ddb6b882fcb3fb32d737a55/third_party/utf8_range/LICENSE"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "v36.2",
+    "version_from": "third_party/utf8_range of protobuf v36.2",
+    "wheel": "sentencepiece 0.2.3"
+  },
+  {
+    "component": "xxHash (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "BSD-2-Clause",
+    "note": "The file covers the xxHash library part (BSD-2-Clause).",
+    "notice": false,
+    "path": "upstream/xxhash-in-grpcio-0.8.1/LICENSE",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v1.86.0",
+    "pin_tree": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+    "sha256": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
+    "size": 1389,
+    "source": {
+      "kind": "upstream",
+      "sha256": "553d0035773ddd1590045f8fdc3a4c6ead31e36336721aeca8421e88ed1c9f80",
+      "url": "https://raw.githubusercontent.com/grpc/grpc/v1.86.0/third_party/xxhash/LICENSE"
+    },
+    "text_of": [
+      "BSD-2-Clause"
+    ],
+    "vendored": {
+      "path": "third_party/xxhash",
+      "repository": "https://github.com/grpc/grpc",
+      "tag": "v1.86.0",
+      "tree": "3ec8745db9b1265334277e2793f8297de8be75e7"
+    },
+    "version": "0.8.1",
+    "version_from": "XXH_VERSION_MAJOR, MINOR and RELEASE in third_party/xxhash/xxhash.h of grpc v1.86.0",
+    "wheel": "grpcio 1.86.0"
+  },
+  {
+    "component": "xz / liblzma (in opencv-python cv2)",
+    "explains": "0BSD",
+    "file": "COPYING",
+    "inside": [
+      "venv/lib/python3.12/site-packages/cv2/.dylibs/liblzma.5.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "0BSD",
+    "note": "COPYING is the explaining file: it says liblzma is under 0BSD and which parts of the package have other licences.",
+    "notice": false,
+    "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v5.8.4",
+    "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+    "size": 3119,
+    "source": {
+      "kind": "upstream",
+      "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
+      "tarball": {
+        "member": "xz-5.8.4/COPYING",
+        "sha256": "4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b",
+        "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/v5.8.4/COPYING"
+    },
+    "text_of": [],
+    "version": "5.8.4",
+    "version_from": "liblzma.5.dylib: lzma_version_string() returns 5.8.4 and lzma_version_number() is 50080042",
+    "wheel": "opencv-python 5.1.0.95"
+  },
+  {
+    "component": "xz / liblzma (in opencv-python cv2)",
+    "file": "COPYING.0BSD",
+    "inside": [
+      "venv/lib/python3.12/site-packages/cv2/.dylibs/liblzma.5.dylib"
+    ],
+    "kind": "upstream",
+    "licence": "0BSD",
+    "notice": false,
+    "path": "upstream/xz-liblzma-in-opencv-python-cv2-5.8.4/COPYING.0BSD",
+    "pin": null,
+    "pin_commit_unavailable": "raw.githubusercontent.com names no commit for a tag and api.github.com is not on the host list; the text is read at the tag",
+    "pin_tag": "v5.8.4",
+    "pin_tag_object": "9151b328e76bbc468aa64f85c741886b6227cec1",
+    "same_bytes_as_tarball_member": true,
+    "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+    "size": 607,
+    "source": {
+      "kind": "upstream",
+      "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
+      "tarball": {
+        "member": "xz-5.8.4/COPYING.0BSD",
+        "sha256": "4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b",
+        "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.xz"
+      },
+      "url": "https://raw.githubusercontent.com/tukaani-project/xz/v5.8.4/COPYING.0BSD"
+    },
+    "text_of": [
+      "0BSD"
+    ],
+    "version": "5.8.4",
+    "version_from": "liblzma.5.dylib: lzma_version_string() returns 5.8.4 and lzma_version_number() is 50080042",
+    "wheel": "opencv-python 5.1.0.95"
+  },
+  {
+    "component": "zlib (in grpcio)",
+    "file": "LICENSE",
+    "inside": [
+      "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+    ],
+    "kind": "upstream",
+    "licence": "Zlib",
+    "notice": false,
+    "path": "upstream/zlib-in-grpcio-1.3.2/LICENSE",
+    "pin": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+    "pin_path": "third_party/zlib (submodule of grpc v1.86.0)",
+    "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "size": 1002,
+    "source": {
+      "kind": "upstream",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+      "url": "https://raw.githubusercontent.com/madler/zlib/da607da739fa6047df13e66a2af6b8bec7c2a498/LICENSE"
+    },
+    "text_of": [
+      "Zlib"
+    ],
+    "version": "1.3.2",
+    "version_from": "zlib.h ZLIB_VERSION at the pin; the binary holds 'deflate 1.3.2'",
+    "wheel": "grpcio 1.86.0"
   }
 ]

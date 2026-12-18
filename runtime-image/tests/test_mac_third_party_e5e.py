@@ -340,3 +340,228 @@ def test_the_committed_lock_is_the_one_the_record_hashes_and_proof_entries_name_
     assert "no Cargo.lock" not in json.dumps(module["cargo_lock"]) and module["cargo_lock"]["updates"]
     lock = [e for e in committed() if e["path"] == "proofs/tiktoken-0.14.0/Cargo.lock"]
     assert lock and lock[0]["source"]["command"] == module["cargo_lock"]["made_by"]
+
+
+# -- fixes 5 and 6: upstream texts and the compiled-in list per wheel ------------------------------------------------------------
+
+UPSTREAM = MAC / "upstream-texts.json"
+SITE = "venv/lib/python3.12/site-packages"
+
+
+def spec() -> dict:
+    return json.loads(UPSTREAM.read_text())
+
+
+def fake_runtime(tmp_path: Path, *, grpcio: str = "1.86.0") -> Path:
+    """A tree with the dist-infos, the binaries and the dylibs the committed upstream-texts.json names."""
+    runtime = tmp_path / "runtime"
+    site = runtime / SITE
+    document = spec()
+    for wheel, item in document["compiled_in"].items():
+        name, version = wheel.split(" ")
+        info = site / f"{name.replace('-', '_')}-{version if name != 'grpcio' else grpcio}.dist-info"
+        info.mkdir(parents=True, exist_ok=True)
+        (info / "METADATA").write_text("x")
+        files = {item["binary"]} | {part["binary"] for part in item["parts"] if "binary" in part} | {o["binary"] for o in item.get("open", [])}
+        for relative in files:
+            if relative.endswith(".dylibs"):
+                (runtime / relative).mkdir(parents=True, exist_ok=True)
+            else:
+                (runtime / relative).parent.mkdir(parents=True, exist_ok=True)
+                (runtime / relative).write_bytes(b"x")
+        for part in item["parts"]:
+            if part["text"].startswith("wheel:"):
+                target = site / part["text"][len("wheel:"):].replace("grpcio-1.86.0", f"grpcio-{grpcio}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(target.read_text() + f"\n{part['named_as']}\n" if target.exists() else f"{part['named_as']}\n")
+    for text in document["texts"]:
+        for relative in text["inside"]:
+            (runtime / relative).parent.mkdir(parents=True, exist_ok=True)
+            (runtime / relative).write_bytes(b"x")
+    return runtime
+
+
+def upstream_problems_of(runtime: Path, entries: list[dict] | None = None) -> list[str]:
+    return tp.upstream_problems(runtime, COMMITTED, committed() if entries is None else entries, UPSTREAM)
+
+
+def test_the_committed_input_has_27_texts_with_full_pins_and_allowed_hosts() -> None:
+    document = spec()
+    assert len(document["texts"]) == 27
+    for text in document["texts"]:
+        assert text["pin"] is None or tp.COMMIT.fullmatch(text["pin"])
+        if text["pin"] is None:
+            assert text["pin_tag"] and text["pin_commit_unavailable"]
+        host = text["url"].split("/")[2]
+        assert text["url"].startswith("https://") and host in tp.ALLOWED_HOSTS, text["url"]
+        assert (text["notice"] is True) == (text["file"].upper().startswith("NOTICE")), text["file"]
+    assert "xorg.freedesktop.org" in tp.ALLOWED_HOSTS
+    xorg = [t for t in document["texts"] if "xorg" in t["url"]]
+    assert len(xorg) == 1 and xorg[0]["version"] == "not determined" and xorg[0]["sha256"].startswith("8a3c3f35")
+    assert xorg[0]["tarball"]["sha256"].startswith("d8a52228") and "1.1.4.tar.xz" in xorg[0]["version_from"]
+
+
+def test_the_committed_index_has_the_27_upstream_entries_and_cover_is_clean(tmp_path) -> None:
+    entries = [e for e in committed() if e["kind"] == "upstream"]
+    assert len(entries) == 27 and all(e["source"]["kind"] == "upstream" and e["source"]["url"] for e in entries)
+    assert all(e["path"].startswith(("upstream/", "crates/")) for e in entries)
+    assert upstream_problems_of(fake_runtime(tmp_path)) == []
+
+
+def test_the_licences_the_brief_names() -> None:
+    by = {(e["component"], e["file"]): e for e in committed() if e["kind"] == "upstream"}
+    assert by[("BoringSSL (in grpcio)", "LICENSE")]["licence"] == "Apache-2.0" and "test code" in by[("BoringSSL (in grpcio)", "LICENSE")]["note"]
+    assert by[("BoringSSL fiat (in grpcio)", "third_party/fiat/LICENSE")]["licence"] == "Apache-2.0"
+    assert by[("libXdmcp (in opencv-python cv2)", "COPYING")]["licence"] == "MIT-open-group"
+    assert by[("xz / liblzma (in opencv-python cv2)", "COPYING.0BSD")]["licence"] == "0BSD"
+    assert "0BSD" in by[("xz / liblzma (in opencv-python cv2)", "COPYING.0BSD")]["text_of"]
+    copying = by[("xz / liblzma (in opencv-python cv2)", "COPYING")]
+    assert copying["explains"] == "0BSD" and copying["same_bytes_as_tarball_member"] is True
+    assert copying["source"]["tarball"]["url"].endswith("v5.8.4/xz-5.8.4.tar.xz") and copying["source"]["tarball"]["member"] == "xz-5.8.4/COPYING"
+
+
+def test_a_changed_byte_of_an_upstream_text_is_found_by_check(tmp_path) -> None:
+    folder = tmp_path / "copy"
+    shutil.copytree(COMMITTED, folder)
+    entry = next(e for e in committed() if e["kind"] == "upstream" and e["component"].startswith("c-ares"))
+    target = folder / entry["path"]
+    target.write_bytes(target.read_bytes() + b" ")
+    assert any(entry["path"] in p and "sha256 differs" in p for p in tp.check(folder))
+
+
+def test_a_grpcio_dist_info_of_another_version_stops_cover(tmp_path) -> None:
+    problems = upstream_problems_of(fake_runtime(tmp_path, grpcio="1.87.0"))
+    assert any("upstream texts are for grpcio 1.86.0, the tree has grpcio 1.87.0" in p for p in problems)
+    assert sum("upstream texts are for grpcio 1.86.0" in p for p in problems) >= 2
+
+
+def test_an_upstream_entry_whose_inside_is_not_in_the_tree_fails_cover(tmp_path) -> None:
+    runtime = fake_runtime(tmp_path)
+    (runtime / SITE / "grpc/_cython/cygrpc.cpython-312-darwin.so").unlink()
+    assert any("cygrpc" in p and "is not in the tree" in p for p in upstream_problems_of(runtime))
+
+
+def test_an_upstream_part_of_compiled_in_without_its_entry_fails_cover(tmp_path) -> None:
+    runtime = fake_runtime(tmp_path)
+    entries = [e for e in committed() if not (e["kind"] == "upstream" and e["component"] == "zlib (in grpcio)")]
+    problems = upstream_problems_of(runtime, entries)
+    assert any("zlib" in p and "no upstream entry" in p for p in problems)
+
+
+def test_a_named_as_string_missing_from_the_wheel_file_fails_cover(tmp_path) -> None:
+    runtime = fake_runtime(tmp_path)
+    target = runtime / SITE / "opencv_python-5.1.0.95.dist-info/LICENSE-3RD-PARTY.txt"
+    target.write_text(target.read_text().replace("libdav1d", "libdav2d"))
+    problems = upstream_problems_of(runtime)
+    assert any("libdav1d.7.dylib" in p and "does not contain 'libdav1d'" in p for p in problems)
+
+
+def test_a_dylib_that_is_neither_a_part_nor_open_fails_cover(tmp_path) -> None:
+    runtime = fake_runtime(tmp_path)
+    (runtime / SITE / "cv2/.dylibs/libnew.1.dylib").write_bytes(b"x")
+    assert any("libnew.1.dylib is neither a part nor open" in p for p in upstream_problems_of(runtime))
+
+
+def test_libx11_is_the_one_dylib_that_the_wheel_does_not_name() -> None:
+    cv2 = spec()["compiled_in"]["opencv-python 5.1.0.95"]
+    assert [item["part"] for item in cv2["open"]] == ["libX11.6.dylib"]
+    named = {part["part"] for part in cv2["parts"]}
+    assert len(named) + 1 == 16 and "libXdmcp.6.dylib" in named and "liblzma.5.dylib" in named
+
+
+def test_the_compiled_in_lists_name_the_parts_of_the_brief() -> None:
+    grpc = {p["part"] for p in spec()["compiled_in"]["grpcio 1.86.0"]["parts"]}
+    assert grpc >= {"abseil", "BoringSSL", "BoringSSL fiat", "c-ares", "re2", "zlib", "upb", "utf8_range", "address_sorting", "xxHash",
+                    "envoy data-plane-api", "cncf/xds with udpa", "googleapis", "protoc-gen-validate", "cel-spec", "gRPC", "gRPC NOTICE"}
+    xxhash = next(p for p in spec()["compiled_in"]["grpcio 1.86.0"]["parts"] if p["part"] == "xxHash")
+    assert "xxhash_inline.h" in xxhash["checked_by"] and "ring_hash.cc" in xxhash["checked_by"] and "xds_resolver.cc" in xxhash["checked_by"]
+    assert {p["part"] for p in spec()["compiled_in"]["grpcio 1.86.0"]["not_compiled_in"]} >= {"protobuf C++", "opencensus-proto"}
+    sp = spec()["compiled_in"]["sentencepiece 0.2.3"]
+    assert {p["part"] for p in sp["parts"]} == {"sentencepiece", "abseil", "protobuf-lite", "utf8_range", "darts_clone", "libsais", "flatbuffers"}
+    assert {p["part"] for p in sp["not_compiled_in"]} == {"esaxx", "rapidhash"}
+
+
+def _input(tmp_path: Path, texts: list[dict]) -> Path:
+    path = tmp_path / "upstream-texts.json"
+    path.write_text(json.dumps({"texts": texts, "compiled_in": {}}))
+    return path
+
+
+def _text(data: bytes, **kw) -> dict:
+    text = {"wheel": "w 1.0", "inside": ["venv/x.so"], "component": "Lib (in w)", "version": "1.0", "version_from": "test", "licence": "MIT",
+            "file": "LICENSE", "url": "https://raw.githubusercontent.com/o/r/" + "a" * 40 + "/LICENSE", "size": len(data),
+            "sha256": tp.sha256_bytes(data), "notice": False, "pin": "a" * 40}
+    text.update(kw)
+    return text
+
+
+def _run_upstream(tmp_path: Path, texts: list[dict], answers: dict) -> tuple[list[tuple[dict, bytes]], list[str]]:
+    found, unresolved = [], []
+    tp._collect_upstream(lambda url: answers.get(url), _input(tmp_path, texts), lambda entry, data: found.append((entry, data)), unresolved)
+    return found, unresolved
+
+
+def test_collect_fetches_each_url_checks_size_and_sha256_and_names_the_path(tmp_path) -> None:
+    text = _text(MIT)
+    found, _ = _run_upstream(tmp_path, [text], {text["url"]: MIT})
+    entry = found[0][0]
+    assert entry["path"] == "upstream/lib-in-w-1.0/LICENSE" and entry["kind"] == "upstream" and entry["text_of"] == ["MIT"]
+    assert entry["source"] == {"kind": "upstream", "url": text["url"], "sha256": tp.sha256_bytes(MIT)} and entry["pin"] == "a" * 40
+
+
+def test_a_wrong_sha256_or_size_in_the_input_stops_collect(tmp_path) -> None:
+    text = _text(MIT, sha256="0" * 64)
+    with pytest.raises(tp.ThirdPartyError, match="not those of upstream-texts.json"):
+        _run_upstream(tmp_path, [text], {text["url"]: MIT})
+    text = _text(MIT, size=5)
+    with pytest.raises(tp.ThirdPartyError, match="not those of upstream-texts.json"):
+        _run_upstream(tmp_path, [text], {text["url"]: MIT})
+    with pytest.raises(tp.ThirdPartyError, match="is not there"):
+        _run_upstream(tmp_path, [text], {})
+
+
+def test_the_words_of_a_text_must_be_its_licence(tmp_path) -> None:
+    text = _text(APACHE, licence="MIT")
+    with pytest.raises(tp.ThirdPartyError, match="the words of the text are"):
+        _run_upstream(tmp_path, [text], {text["url"]: APACHE})
+
+
+def test_a_text_read_from_a_tarball_checks_the_tarball_then_the_member(tmp_path) -> None:
+    archive = tmp_path / "x.tar.xz"
+    base.tar_gz("lib-1.0", {"COPYING": MIT}, archive, "w:xz")
+    blob = archive.read_bytes()
+    url = "https://xorg.freedesktop.org/archive/individual/lib/lib-1.0.tar.xz"
+    tarball = {"url": url, "size": len(blob), "sha256": tp.sha256_bytes(blob), "member": "lib-1.0/COPYING"}
+    text = _text(MIT, url=url, file="COPYING", read_from="tarball", tarball=tarball)
+    found, _ = _run_upstream(tmp_path, [text], {url: blob})
+    assert found[0][1] == MIT and found[0][0]["source"]["tarball"] == tarball
+    bad = _text(MIT, url=url, file="COPYING", read_from="tarball", tarball={**tarball, "sha256": "0" * 64})
+    with pytest.raises(tp.ThirdPartyError, match="the tarball is not the one"):
+        _run_upstream(tmp_path, [bad], {url: blob})
+    other = _text(BSD3, url=url, file="COPYING", read_from="tarball", tarball=tarball, licence="BSD-3-Clause")
+    with pytest.raises(tp.ThirdPartyError, match="not those of upstream-texts.json"):
+        _run_upstream(tmp_path, [other], {url: blob})
+    missing = _text(MIT, url=url, file="COPYING", read_from="tarball", tarball={**tarball, "member": "lib-1.0/NOPE"})
+    with pytest.raises(tp.ThirdPartyError, match="has no member"):
+        _run_upstream(tmp_path, [missing], {url: blob})
+
+
+@pytest.mark.parametrize("pin", ["94877ac", "G" * 40, "a" * 39, 5])
+def test_a_pin_that_is_not_a_full_commit_stops_the_input(tmp_path, pin) -> None:
+    text = _text(MIT, pin=pin)
+    with pytest.raises(tp.ThirdPartyError, match="pin"):
+        tp.load_upstream(_input(tmp_path, [text]))
+
+
+def test_a_null_pin_needs_the_tag_and_the_reason(tmp_path) -> None:
+    with pytest.raises(tp.ThirdPartyError, match="null with pin_tag"):
+        tp.load_upstream(_input(tmp_path, [_text(MIT, pin=None)]))
+    tp.load_upstream(_input(tmp_path, [_text(MIT, pin=None, pin_tag="v1", pin_commit_unavailable="no commit for a tag")]))
+
+
+def test_the_xorg_host_is_https_without_a_redirect() -> None:
+    with pytest.raises(tp.ThirdPartyError, match="may be read"):
+        tp.http_fetch("http://xorg.freedesktop.org/archive/individual/lib/libXdmcp-1.1.5.tar.xz")
+    with pytest.raises(tp.ThirdPartyError, match="may be read"):
+        tp.http_fetch("https://www.x.org/releases/individual/lib/libXdmcp-1.1.5.tar.xz")
+    assert tp._NoRedirect().redirect_request() is None
