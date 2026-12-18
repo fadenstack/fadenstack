@@ -3731,9 +3731,9 @@
       "open_refused": "Laufende Modelle laufen weiter. Neue Modelle und Änderungen werden erst angewendet, wenn das behoben ist oder ein offener Listener erlaubt wird.",
       "open_allowed": "Ein offener Listener ist erlaubt: Hier gestartete Modelle antworten ohne gegenseitiges TLS im Netzwerk.",
       "open_listener": "Offenen Listener erlauben",
-      "open_listener_help": "Serve lauscht dann auf allen Schnittstellen über unverschlüsseltes HTTP. Ein- und Ausschalten wird im Audit-Log festgehalten.",
+      "open_listener_help": "Serve lauscht dann über unverschlüsseltes HTTP auf allen Schnittstellen oder nur auf der Adresse, die der Cluster festlegt. Ein- und Ausschalten wird im Audit-Log festgehalten.",
       "open_superuser_only": "Nur ein Superuser kann einen offenen Listener erlauben.",
-      "open_warning": "Wer den Serving-Port dieses Clusters erreicht, kann dann seine Modelle ohne Anmeldung nutzen, ohne die Richtlinien, Limits und Aufzeichnungen des Gateways. Erlauben Sie das nur in einem geschlossenen Netzwerk, hinter einer Firewall, die nur den Server durchlässt.",
+      "open_warning": "Wer den Serving-Port auf den Rechnern dieses Clusters erreicht, kann dann seine Modelle ohne Anmeldung nutzen, ohne die Richtlinien, Limits und Aufzeichnungen des Gateways. Die Antworten umgehen auch die Prüfungen und Belege des Gateways zur KI-Kennzeichnung, und ein Aufrufer kann das Text-Wasserzeichen in der Anfrage ausschalten. Erlauben Sie das nur in einem geschlossenen Netzwerk, hinter einer Firewall, die nur den Server durchlässt.",
       "open_confirm": "Erlauben"
     },
     "ray_tls": {

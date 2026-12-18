@@ -3729,9 +3729,9 @@
       "open_refused": "Models already running keep running. New ones, and changes to them, are not applied until this is fixed or an open listener is allowed.",
       "open_allowed": "An open listener is allowed: models started here answer on the network without mutual TLS.",
       "open_listener": "Allow an open listener",
-      "open_listener_help": "Serve then listens on every interface over plain HTTP. Turning it on or off is recorded in the audit log.",
+      "open_listener_help": "Serve then listens over plain HTTP on every interface, or only on the address the cluster pins. Turning it on or off is recorded in the audit log.",
       "open_superuser_only": "Only a superuser can allow an open listener.",
-      "open_warning": "Anyone who reaches this cluster's serving port can then use its models without signing in, and without the gateway's policies, limits and records. Allow it only on a closed network, behind a firewall that lets only the server through.",
+      "open_warning": "Anyone who reaches the serving port on this cluster's machines can then use its models without signing in, and without the gateway's policies, limits and records. Their answers also skip the gateway's AI-marking checks and receipts, and a caller can switch the text watermark off in the request. Allow it only on a closed network, behind a firewall that lets only the server through.",
       "open_confirm": "Allow"
     },
     "ray_tls": {

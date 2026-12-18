@@ -3731,9 +3731,9 @@
       "open_refused": "Los modelos que ya se ejecutan siguen funcionando. Los nuevos, y sus cambios, no se aplican hasta que se corrija esto o se permita un listener abierto.",
       "open_allowed": "Se permite un listener abierto: los modelos iniciados aquí responden en la red sin TLS mutuo.",
       "open_listener": "Permitir un listener abierto",
-      "open_listener_help": "Serve escucha entonces en todas las interfaces por HTTP sin cifrar. Activarlo o desactivarlo queda registrado en el registro de auditoría.",
+      "open_listener_help": "Serve escucha entonces por HTTP sin cifrar en todas las interfaces, o solo en la dirección que fija el clúster. Activarlo o desactivarlo queda registrado en el registro de auditoría.",
       "open_superuser_only": "Solo un superusuario puede permitir un listener abierto.",
-      "open_warning": "Cualquiera que llegue al puerto de servicio de este clúster podrá usar sus modelos sin iniciar sesión, y sin las políticas, los límites ni los registros de la pasarela. Permítelo solo en una red cerrada, detrás de un cortafuegos que solo deje pasar al servidor.",
+      "open_warning": "Cualquiera que llegue al puerto de servicio en las máquinas de este clúster podrá usar sus modelos sin iniciar sesión, y sin las políticas, los límites ni los registros de la pasarela. Sus respuestas también se saltan las comprobaciones y los recibos de marcado de IA de la pasarela, y quien llama puede desactivar la marca de agua del texto en la solicitud. Permítelo solo en una red cerrada, detrás de un cortafuegos que solo deje pasar al servidor.",
       "open_confirm": "Permitir"
     },
     "ray_tls": {

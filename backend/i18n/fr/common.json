@@ -3731,9 +3731,9 @@
       "open_refused": "Les modèles déjà en cours continuent de tourner. Les nouveaux, et leurs modifications, ne sont pas appliqués tant que ce point n'est pas corrigé ou qu'un écouteur ouvert n'est pas autorisé.",
       "open_allowed": "Un écouteur ouvert est autorisé : les modèles démarrés ici répondent sur le réseau sans TLS mutuel.",
       "open_listener": "Autoriser un écouteur ouvert",
-      "open_listener_help": "Serve écoute alors sur toutes les interfaces en HTTP non chiffré. L'activation et la désactivation sont consignées dans le journal d'audit.",
+      "open_listener_help": "Serve écoute alors en HTTP non chiffré sur toutes les interfaces, ou seulement sur l'adresse que le cluster fixe. L'activation et la désactivation sont consignées dans le journal d'audit.",
       "open_superuser_only": "Seul un superutilisateur peut autoriser un écouteur ouvert.",
-      "open_warning": "Toute personne qui atteint le port de service de ce cluster peut alors utiliser ses modèles sans se connecter, et sans les règles, limites et enregistrements de la passerelle. Ne l'autorisez que sur un réseau fermé, derrière un pare-feu qui ne laisse passer que le serveur.",
+      "open_warning": "Toute personne qui atteint le port de service sur les machines de ce cluster peut alors utiliser ses modèles sans se connecter, et sans les règles, limites et enregistrements de la passerelle. Ses réponses échappent aussi aux contrôles et aux reçus de marquage IA de la passerelle, et l'appelant peut désactiver le filigrane du texte dans la requête. Ne l'autorisez que sur un réseau fermé, derrière un pare-feu qui ne laisse passer que le serveur.",
       "open_confirm": "Autoriser"
     },
     "ray_tls": {
