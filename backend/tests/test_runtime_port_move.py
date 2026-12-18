@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -27,8 +28,10 @@ from faden_backend.db.models.llm import (
     ProviderType,
     RuntimeStatus,
 )
+from faden_backend.services import runtime_settings_notice
 from faden_backend.services.docker.client import resolve_binds
-from faden_backend.services.llm import port_bind, port_move
+from faden_backend.services.llm import port_bind, port_move, runtime_guard
+from faden_backend.services.llm.service import LLMService
 
 IMAGE = {"Id": "sha256:vllm", "Config": {"Cmd": ["serve"], "Env": ["PATH=/usr/bin"], "Labels": {}}}
 
@@ -118,12 +121,12 @@ async def _runtime(dbsession: AsyncSession, container_ref: str | None, **fields:
         license_ack_required=False, tags=[], status=ModelStatus.AVAILABLE,
     )
     values: dict[str, Any] = {
-        "status": RuntimeStatus.RUNNING, "desired_state": "running", "execution_target": "local", **fields,
+        "status": RuntimeStatus.RUNNING, "desired_state": "running", "execution_target": "local",
+        "provider_config": {}, "generic_config": {}, **fields,
     }
     runtime = LLMRuntime(
         id=uuid.uuid4(), name=f"rt-{uuid.uuid4().hex[:6]}", provider_id=provider.id, model_id=model.id,
-        openai_compat=True, container_ref=container_ref, endpoint_url="http://127.0.0.1:18000",
-        provider_config={}, generic_config={}, **values,
+        openai_compat=True, container_ref=container_ref, endpoint_url="http://127.0.0.1:18000", **values,
     )
     dbsession.add(runtime)
     await dbsession.flush()
@@ -160,6 +163,37 @@ async def test_a_running_engine_on_the_network_runs_again_on_loopback(dbsession:
     assert (runtime.status, runtime.endpoint_url) == (RuntimeStatus.STARTING, "http://127.0.0.1:18000")
     [event] = await _events(dbsession, runtime)
     assert event.result == AuditResult.ALLOW and json.loads(event.metadata_json)["ports"] == ["*:18000"]
+
+
+async def test_one_whose_settings_would_not_start_today_is_named_and_stays_held(dbsession: AsyncSession) -> None:
+    """Made again as it ran; the event says so, the notice names it, and its next start is checked."""
+    docker = _Docker()
+    held = await _runtime(dbsession, docker.add("faden-rt-f", "", running=True),
+                          provider_config={"image": "registry.example/vllm:custom"})
+    plain = await _runtime(dbsession, docker.add("faden-rt-g", "", running=True))
+    moved = {m.runtime_id: m for m in await port_move.move_runtime_ports(dbsession, docker)}
+    assert moved[str(held.id)].guard_refuses and not moved[str(plain.id)].guard_refuses
+    assert [m.error for m in moved.values()] == [None, None]
+    [event] = await _events(dbsession, held)
+    assert json.loads(event.metadata_json)["guard_refuses_start"] is True
+    [other] = await _events(dbsession, plain)
+    assert "guard_refuses_start" not in json.loads(other.metadata_json)
+
+    [notice] = await runtime_settings_notice.notices(dbsession)
+    assert (notice.code, notice.severity) == ("runtime_settings_unapproved", "warning")
+    names = str(notice.params["names"]).split(runtime_settings_notice.SEPARATOR)
+    assert held.name in names and plain.name not in names
+    assert "registry.example" not in str(notice.params)  # names only, no setting or value
+    await dbsession.refresh(held)
+    with pytest.raises(runtime_guard.RuntimeStartRefused):
+        LLMService._check_start(held)  # noqa: SLF001 - the start, restart and save path's own check
+
+
+def test_the_runtime_notice_has_a_text_in_every_language() -> None:
+    root = Path(__file__).resolve().parents[2]
+    for lang in ("en", "de", "fr", "es", "zh"):
+        texts = json.loads((root / "backend" / "i18n" / lang / "common.json").read_text(encoding="utf-8"))
+        assert "{{names}}" in texts["notices"][runtime_settings_notice.CODE], lang
 
 
 async def test_a_stopped_one_is_made_again_and_stays_stopped(dbsession: AsyncSession) -> None:

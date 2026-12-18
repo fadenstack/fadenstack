@@ -5365,6 +5365,7 @@
     "usage_purge_pending_other": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "pii_off_cloud": "PII 已关闭：发往云端模型的请求将携带未脱敏的个人数据（PII 最后一次开启于 {{date}}）。请重新开启 PII 模块：faden module enable pii。",
     "budget_threshold": "预算 {{name}} 在当前周期（{{period}}）已用掉额度的 {{threshold}} %。",
+    "runtime_settings_unapproved": "以下运行时的设置使其无法再次启动：{{names}}。正在运行的运行时会继续使用这些设置运行，直到管理员处理。管理员必须检查并保存每个运行时，或移除这些设置；尝试启动时会列出这些设置。",
     "deployment_settings_unapproved": "以下部署中只有管理员可以设定的设置尚未获得管理员批准：{{names}}。正在运行的部署会保留这些设置，直到管理员处理。在管理员检查并保存之前，或在移除这些设置之前，这些部署都不会再次启动。"
   },
   "sign_ins": {

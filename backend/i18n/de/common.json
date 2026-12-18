@@ -5365,6 +5365,7 @@
     "usage_purge_pending_other": "Einträge im Anfrageprotokoll, die älter als {{days}} Tage sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "pii_off_cloud": "PII ist aus: Anfragen an Cloud-Modelle gehen mit unmaskierten personenbezogenen Daten hinaus (PII war zuletzt am {{date}} an). Schalten Sie das PII-Modul wieder ein: faden module enable pii.",
     "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht.",
+    "runtime_settings_unapproved": "Diese Runtimes haben Einstellungen, mit denen sie nicht wieder starten: {{names}}. Eine laufende Runtime läuft damit weiter, bis ein Administrator handelt. Ein Administrator muss jede prüfen und speichern oder diese Einstellungen entfernen; ein Startversuch nennt sie.",
     "deployment_settings_unapproved": "Kein Administrator hat diese Einstellungen der Bereitstellungen freigegeben, die nur ein Administrator setzen darf: {{names}}. Eine laufende Bereitstellung behält sie, bis ein Administrator handelt. Keine startet wieder, bevor ein Administrator sie prüft und speichert oder die Einstellungen entfernt werden."
   },
   "sign_ins": {

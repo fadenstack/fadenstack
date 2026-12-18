@@ -29,7 +29,12 @@ from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User
-from faden_backend.services import deployment_settings_notice, pii_off_notice, tenant_restrictions
+from faden_backend.services import (
+    deployment_settings_notice,
+    pii_off_notice,
+    runtime_settings_notice,
+    tenant_restrictions,
+)
 from faden_backend.services.extensions import AdminNoticeSource, registry
 from faden_backend.services.usage import notices as usage_notices
 from faden_backend.web.api.admin.dependencies import require_superuser
@@ -63,6 +68,7 @@ async def admin_notices(
         purge,
         pii_off,
         deployment_settings_notice.notices,
+        runtime_settings_notice.notices,
         *registry.admin_notices,
     ]
     for source in sources:

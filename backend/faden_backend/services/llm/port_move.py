@@ -15,7 +15,9 @@ is an audit event (``llm.runtime.port_moved``), and so is each failure.
 
 A running container is made again with the command it runs, whether or not
 its settings would start today (``runtime_guard``): it runs nothing it did not
-run before. ASVS 5.0 V12.3.1.
+run before. Its audit event then says so (``guard_refuses_start``), the
+administrators' notice keeps naming it (``services/runtime_settings_notice.py``),
+and its next start, restart or save is checked as before. ASVS 5.0 V12.3.1.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.llm import LLMRuntime, RuntimeStatus
 from faden_backend.services.docker import recreate
-from faden_backend.services.llm import port_bind
+from faden_backend.services.llm import port_bind, runtime_guard
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +53,8 @@ class Moved:
     ports: list[str]
     container_id: str | None = None
     error: str | None = None
+    #: Its settings would not start today: it runs on with them, made again as it ran.
+    guard_refuses: bool = False
 
 
 def loopback_ports(ports: dict[str, list[dict[str, str]]]) -> dict[str, list[dict[str, str]]]:
@@ -96,6 +100,7 @@ async def _record(session: AsyncSession, runtime: LLMRuntime, moved: Moved) -> N
             "ports": moved.ports,
             **({"container": moved.container_id[:12]} if moved.container_id else {}),
             **({"error": moved.error} if moved.error else {}),
+            **({"guard_refuses_start": True} if moved.guard_refuses else {}),
         }),
     )
 
@@ -132,6 +137,10 @@ async def move_runtime_ports(session: AsyncSession, docker: Any) -> list[Moved]:
         if not ports:
             continue
         moved = Moved(runtime_id=str(runtime.id), ports=ports)
+        try:
+            runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
+        except runtime_guard.RuntimeStartRefused:
+            moved.guard_refuses = True
         try:
             new = await move_container(docker, raw)
         except Exception as exc:  # the others are still moved; this one says why
