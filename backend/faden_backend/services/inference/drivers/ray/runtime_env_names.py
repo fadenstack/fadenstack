@@ -107,7 +107,8 @@ SETTABLE: dict[str, Rule] = {
     "GLOO_SOCKET_IFNAME": Rule("network interface torch's Gloo uses", _DEVICES),
     # vLLM.
     "VLLM_WSL2_ENABLE_PIN_MEMORY": Rule("allow pinned memory on WSL2", _SWITCH),
-    "VLLM_LOGGING_LEVEL": Rule("vLLM log level", r"(DEBUG|INFO|WARNING|ERROR|CRITICAL)"),
+    # No DEBUG: vLLM's debug lines can carry request detail, and logs hold no personal data.
+    "VLLM_LOGGING_LEVEL": Rule("vLLM log level", r"(INFO|WARNING|ERROR|CRITICAL)"),
     "VLLM_LOG_STATS_INTERVAL": Rule("seconds between vLLM's statistics lines", _DECIMAL),
     "VLLM_ENGINE_ITERATION_TIMEOUT_S": Rule("seconds one engine step may take", _WHOLE, 1, 86400),
     "VLLM_ALLOW_LONG_MAX_MODEL_LEN": Rule("allow a context longer than the model's own", _SWITCH),
