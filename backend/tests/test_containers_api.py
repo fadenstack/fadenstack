@@ -378,6 +378,28 @@ async def test_a_runtime_container_starts_here_only_as_its_runtime_would(
             getattr(docker, action).assert_not_awaited()
 
 
+@pytest.mark.parametrize("action", ["start", "restart"])
+async def test_a_runtime_container_made_on_the_network_does_not_start_here(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User, action: str,
+) -> None:
+    """The runtime's own start refuses it (port_bind.py), and so does this list: a failed save can leave one."""
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    for host_ip, refused in (("", True), ("0.0.0.0", True), ("127.0.0.1", False)):  # noqa: S104 - the case under test
+        cid = uuid.uuid4().hex * 2
+        docker = await _runtime_container(dbsession, {}, cid=cid)
+        raw = docker.inspect_container.return_value
+        raw["HostConfig"] = {"PortBindings": {"8000/tcp": [{"HostIp": host_ip, "HostPort": "18000"}]}}
+        fastapi_app.dependency_overrides[get_docker] = _returns(docker)
+        resp = await client.post(fastapi_app.url_path_for("container_lifecycle", container_id=cid, action=action))
+        if refused:
+            assert resp.status_code == status.HTTP_409_CONFLICT, resp.text
+            assert "Save the runtime once" in resp.json()["detail"]
+            getattr(docker, action).assert_not_awaited()
+        else:
+            assert resp.status_code == status.HTTP_204_NO_CONTENT, resp.text
+            getattr(docker, action).assert_awaited_once_with(cid)
+
+
 async def test_a_runtime_container_without_its_runtime_does_not_start_here(
     fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User,
 ) -> None:
