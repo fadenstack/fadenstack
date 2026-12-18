@@ -942,14 +942,71 @@ def strip_rpaths(runtime: Path, report: Path, site: Path | None = None) -> list[
     return results
 
 
+def is_executable(path: Path) -> bool:
+    """Whether every slice of the file is a program (MH_EXECUTE), not a library or a bundle."""
+    kinds = []
+    lines = otool("-hv", path).splitlines()
+    for line in lines:
+        fields = line.split()
+        if fields and fields[0].startswith("MH_") and len(fields) > 4:
+            kinds.append(fields[4])
+    return bool(kinds) and all(kind == "EXECUTE" for kind in kinds)
+
+
+RELATIVE_PREFIXES = ("@loader_path", "@executable_path")
+
+
+def relative_target_stays(name: str, path: Path, runtime: Path) -> bool:
+    """A name made from ``@loader_path`` or ``@executable_path`` leads to a place inside the runtime.
+
+    The rest of the name is joined to the real folder of the file itself and the result is resolved (links
+    followed, ``..`` applied); it is compared with the real runtime root. A folder that is a link can lead out
+    without any ``..``. A name that does not start with one of the two is not judged here.
+    """
+    for prefix in RELATIVE_PREFIXES:
+        if name == prefix or name.startswith(prefix + "/"):
+            rest = name.removeprefix(prefix).lstrip("/")
+            target = Path(os.path.realpath(os.path.join(os.path.realpath(path.parent), rest)))
+            return target.is_relative_to(Path(os.path.realpath(runtime)))
+    return True
+
+
+
+def symlink_problems(runtime: Path) -> Iterator[str]:
+    """Links in the runtime with an absolute target, or whose target (joined to the link's folder) is outside it."""
+    root = Path(os.path.realpath(runtime))
+    for folder, names, files in os.walk(runtime, followlinks=False):
+        for name in [*names, *files]:
+            link = Path(folder) / name
+            if not link.is_symlink():
+                continue
+            target = os.readlink(link)
+            if os.path.isabs(target):
+                yield f"{link}: the link has an absolute target {target}"
+                continue
+            joined = os.path.realpath(os.path.join(os.path.realpath(link.parent), target))
+            if not Path(joined).is_relative_to(root):
+                yield f"{link}: the link leads out of the runtime ({target})"
+
+
 def check_tree(runtime: Path) -> None:
     if not runtime.is_dir():
         raise SystemExit(f"{runtime}: expected a runtime directory")
+    for problem in symlink_problems(runtime):
+        raise SystemExit(problem)
     for path in sorted(runtime.rglob("*")):
         if path.is_symlink() or not path.is_file() or not is_mach_o(path):
             continue
         for rpath in outside_rpaths(path):
             raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath}")
+        executable = None
+        for rpath in dylib_rpaths(path):
+            if rpath.startswith("@executable_path"):
+                executable = is_executable(path) if executable is None else executable
+                if not executable:
+                    raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath} (the file is not a program)")
+            if not relative_target_stays(rpath, path, runtime):
+                raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath} (it leads out of the runtime)")
         for _, dependencies in dylib_loads(path):
             for dependency in dependencies:
                 if not allowed_load(dependency, path, runtime):
@@ -961,11 +1018,11 @@ def allowed_load(dependency: str, path: Path, runtime: Path) -> bool:
         return False
     if dependency.startswith("/"):
         return ".." not in Path(dependency).parts
-    if dependency.startswith("@loader_path/"):
-        relative = dependency.removeprefix("@loader_path/")
-        target = Path(os.path.normpath(path.parent / relative))
-        return target.is_relative_to(Path(os.path.normpath(runtime)))
-    return True
+    if dependency.startswith("@rpath/"):
+        return ".." not in Path(dependency).parts  # without "..", it is found in the search paths, which are checked
+    if dependency.startswith("@executable_path/") and not is_executable(path):
+        return False  # only a program has a folder of its own to start from
+    return relative_target_stays(dependency, path, runtime)
 
 
 def main() -> None:

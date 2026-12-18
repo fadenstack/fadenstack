@@ -465,7 +465,7 @@ def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeyp
         result = ""
         second_path = forbidden or "@loader_path/libok.dylib"
         for arch, dependencies in (
-            ("x86_64", ("/System/Library/example", "@executable_path/libok.dylib")),
+            ("x86_64", ("/System/Library/example", "@loader_path/libok.dylib")),
             ("arm64", (second_path, "@rpath/libok.dylib")),
         ):
             result += f"{file} (architecture {arch}):\n"
@@ -1759,7 +1759,7 @@ def test_strip_rpaths_removes_the_outside_paths_and_keeps_the_rest(tmp_path):
 
     swaps = load_module("native_swaps")
     runtime, site = _tree_with_record(tmp_path)
-    kept = ["/usr/lib", "@loader_path/lib", "@executable_path/../lib", "/System/Library/Frameworks"]
+    kept = ["/usr/lib", "@loader_path/lib", "@loader_path/../lib", "/System/Library/Frameworks"]
     target = site / "pkg" / "ext.dylib"
     shutil.copyfile(_clang_dylib(tmp_path, "built", [OUTSIDE[0], kept[0], OUTSIDE[1], kept[1], OUTSIDE[2], *kept[2:]]), target)
     untouched = site / "pkg" / "plain.dylib"
@@ -1865,3 +1865,220 @@ def test_strip_rpaths_command_runs_on_a_tree_given_on_the_command_line(tmp_path)
                    check=True, capture_output=True)
     [entry] = json.loads(report.read_text())
     assert list(entry["files"]) == ["venv/lib/python3.12/site-packages/pkg/ext.dylib"]
+
+
+def _linked_dylib(tmp_path, name, install_name, how):
+    """A dylib that loads a small library whose install name is *install_name*, with the load command kind *how*."""
+    source = tmp_path / "one.c"
+    source.write_text("int one(void) { return 1; }\n")
+    library = tmp_path / f"lib{name}-dep.dylib"
+    subprocess.run(["clang", "-arch", "arm64", "-dynamiclib", "-install_name", install_name, "-o", str(library), str(source)], check=True)
+    flag = {"plain": [str(library)], "weak": [f"-Wl,-weak_library,{library}"],
+            "reexport": [f"-Wl,-reexport_library,{library}"], "upward": [f"-Wl,-upward_library,{library}"]}[how]
+    target = tmp_path / name
+    subprocess.run(["clang", "-arch", "arm64", "-dynamiclib", "-o", str(target), str(tmp_path / "one.c"), *flag], check=True)
+    return target
+
+
+LOAD_KINDS = [("plain", "LC_LOAD_DYLIB"), ("weak", "LC_LOAD_WEAK_DYLIB"), ("reexport", "LC_REEXPORT_DYLIB"), ("upward", "LC_LOAD_UPWARD_DYLIB")]
+
+
+@pytest.mark.parametrize("how, command", LOAD_KINDS)
+def test_check_tree_refuses_an_absolute_load_outside_the_system_for_each_kind_of_load_command(tmp_path, how, command):
+    swaps = load_module("native_swaps")
+    outside = f"/private/tmp/faden-load-{tmp_path.name}-{how}/libdep.dylib"
+    fixture = _linked_dylib(tmp_path, f"outside-{how}", outside, how)
+    assert command in swaps.otool("-l", fixture)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    shutil.copyfile(fixture, runtime / "loads.dylib")
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{runtime / 'loads.dylib'}: disallowed Mach-O dependency {outside}" in str(refusal.value)
+
+
+@pytest.mark.parametrize("how, command", LOAD_KINDS)
+def test_check_tree_lets_an_at_rpath_load_pass_for_each_kind_of_load_command(tmp_path, how, command):
+    swaps = load_module("native_swaps")
+    fixture = _linked_dylib(tmp_path, f"inside-{how}", "@rpath/libdep.dylib", how)
+    assert command in swaps.otool("-l", fixture)
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    shutil.copyfile(fixture, runtime / "loads.dylib")
+    swaps.check_tree(runtime)
+
+
+def _clang_program(tmp_path, name, rpaths):
+    source = tmp_path / "main.c"
+    source.write_text("int main(void) { return 0; }\n")
+    target = tmp_path / name
+    subprocess.run(["clang", "-arch", "arm64", "-o", str(target), str(source), *[f"-Wl,-rpath,{r}" for r in rpaths]], check=True)
+    return target
+
+
+def test_check_tree_lets_a_climbing_loader_path_that_stays_inside_the_runtime_pass(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "a" / "b").mkdir(parents=True)
+    shutil.copyfile(_clang_dylib(tmp_path, "up", ["@loader_path/../..", "@loader_path/../../a/b/.."]), runtime / "a" / "b" / "up.dylib")
+    swaps.check_tree(runtime)
+
+
+def test_check_tree_stops_a_climbing_loader_path_that_leaves_the_runtime(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "a" / "b").mkdir(parents=True)
+    bad = runtime / "a" / "b" / "up.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "up", ["@loader_path/../../.."]), bad)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{bad}: disallowed Mach-O library search path @loader_path/../../.." in str(refusal.value)
+
+
+@pytest.mark.parametrize("name", ["@loader_path/lnk", "@loader_path/lnk/x.dylib", "@executable_path/lnk"])
+def test_a_symlinked_folder_that_leads_out_is_caught_without_dots_in_a_search_path_and_in_a_load(tmp_path, name):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "a").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (runtime / "a" / "lnk").symlink_to(tmp_path / "elsewhere")
+    assert not swaps.relative_target_stays(name, runtime / "a" / "up.dylib", runtime)
+    (runtime / "a" / "inside").mkdir()
+    (runtime / "a" / "lnk2").symlink_to("inside")
+    assert swaps.relative_target_stays(name.replace("lnk", "lnk2"), runtime / "a" / "up.dylib", runtime)
+
+
+def test_check_tree_stops_a_search_path_through_a_symlinked_folder_that_leads_out(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    shutil.copyfile(_clang_dylib(tmp_path, "viaLink", ["@loader_path/lnk"]), runtime / "up.dylib")
+    swaps.check_tree(runtime)
+    (runtime / "lnk").symlink_to("inside")
+    (runtime / "inside").mkdir()
+    swaps.check_tree(runtime)
+    (runtime / "lnk").unlink()
+    (runtime / "lnk").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(SystemExit):
+        swaps.check_tree(runtime)
+
+
+def test_check_tree_stops_a_loader_path_load_that_climbs_out_of_the_runtime(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "a").mkdir(parents=True)
+    bad = runtime / "a" / "loads.dylib"
+    shutil.copyfile(_linked_dylib(tmp_path, "climb", "@loader_path/../../x/dep.dylib", "plain"), bad)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{bad}: disallowed Mach-O dependency @loader_path/../../x/dep.dylib" in str(refusal.value)
+    good = runtime / "a" / "ok.dylib"
+    bad.unlink()
+    shutil.copyfile(_linked_dylib(tmp_path, "stay", "@loader_path/../b/dep.dylib", "plain"), good)
+    swaps.check_tree(runtime)
+
+
+def test_check_tree_stops_a_symlink_with_an_absolute_target(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "bin" / "python").symlink_to("/usr/bin/true")
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert "absolute target /usr/bin/true" in str(refusal.value)
+
+
+def test_check_tree_stops_a_relative_symlink_that_leads_out_even_when_it_dangles(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "bin" / "python").symlink_to("../../nowhere/python")
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert "leads out of the runtime" in str(refusal.value)
+
+
+def test_check_tree_lets_relative_symlinks_that_stay_inside_pass_also_when_they_dangle(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "lib").mkdir()
+    (runtime / "bin" / "python3.12").symlink_to("python")
+    (runtime / "bin" / "python").symlink_to("../lib")
+    (runtime / "bin" / "later").symlink_to("../lib/not-yet-there")
+    swaps.check_tree(runtime)
+
+
+def test_check_tree_stops_an_executable_path_search_path_in_a_library(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    bad = runtime / "lib.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "lib", ["@executable_path/../lib"]), bad)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{bad}: disallowed Mach-O library search path @executable_path/../lib" in str(refusal.value)
+
+
+def test_check_tree_lets_an_executable_path_search_path_pass_in_a_program_inside_the_runtime(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    shutil.copyfile(_clang_program(tmp_path, "prog", ["@executable_path/../lib"]), runtime / "bin" / "prog")
+    swaps.check_tree(runtime)
+
+
+def test_check_tree_stops_an_executable_path_search_path_in_a_program_that_leaves_the_runtime(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    shutil.copyfile(_clang_program(tmp_path, "prog", ["@executable_path/../../lib"]), runtime / "bin" / "prog")
+    with pytest.raises(SystemExit):
+        swaps.check_tree(runtime)
+
+
+def _linked_program(tmp_path, name, install_name):
+    library = tmp_path / f"lib{name}-dep.dylib"
+    (tmp_path / "one.c").write_text("int one(void) { return 1; }\n")
+    subprocess.run(["clang", "-arch", "arm64", "-dynamiclib", "-install_name", install_name, "-o", str(library), str(tmp_path / "one.c")], check=True)
+    (tmp_path / "main.c").write_text("int one(void);\nint main(void) { return one(); }\n")
+    target = tmp_path / name
+    subprocess.run(["clang", "-arch", "arm64", "-o", str(target), str(tmp_path / "main.c"), str(library)], check=True)
+    return target
+
+
+def test_check_tree_stops_an_executable_path_load_in_a_library(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    bad = runtime / "bin" / "loads.dylib"
+    shutil.copyfile(_linked_dylib(tmp_path, "exec-load", "@executable_path/../lib/dep.dylib", "plain"), bad)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{bad}: disallowed Mach-O dependency @executable_path/../lib/dep.dylib" in str(refusal.value)
+
+
+def test_check_tree_lets_an_executable_path_load_pass_in_a_program_and_stops_one_that_leaves_the_runtime(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    program = runtime / "bin" / "prog"
+    shutil.copyfile(_linked_program(tmp_path, "stays", "@executable_path/../lib/dep.dylib"), program)
+    swaps.check_tree(runtime)
+    shutil.copyfile(_linked_program(tmp_path, "leaves", "@executable_path/../../x/dep.dylib"), program)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert "disallowed Mach-O dependency @executable_path/../../x/dep.dylib" in str(refusal.value)
+
+
+def test_check_tree_stops_an_rpath_load_with_dots_and_lets_one_without_pass(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    shutil.copyfile(_linked_dylib(tmp_path, "rp-ok", "@rpath/x.dylib", "plain"), runtime / "loads.dylib")
+    swaps.check_tree(runtime)
+    shutil.copyfile(_linked_dylib(tmp_path, "rp-dots", "@rpath/../x.dylib", "plain"), runtime / "loads.dylib")
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert "disallowed Mach-O dependency @rpath/../x.dylib" in str(refusal.value)
