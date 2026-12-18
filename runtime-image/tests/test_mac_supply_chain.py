@@ -3177,3 +3177,209 @@ def test_vex_stamp_does_not_read_a_hex_token_that_the_phrase_does_not_name(tmp_p
     statement = _with_text(_statement("CVE-2026-3000"), action_statement=text)
 
     assert _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement).returncode == 0
+
+
+# -- E4j: a RUSTSEC "unmaintained" notice needs no statement --------------------------------------------------
+
+NOTICE_LINE = "{id} unmaintained {name} {version} not covered, RUSTSEC unmaintained notice: no statement needed, list it in the release record"
+CRATE_FILE = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
+
+
+def _notice(vid: str = "RUSTSEC-2024-0384", name: str = "instant", version: str = "0.1.13", *, informational: object = "unmaintained",
+            purl: str | None = None, group: dict | None = None) -> dict:
+    entry = {"package": {"ecosystem": "crates.io", "name": name}, "database_specific": {"informational": informational}}
+    return {
+        "package": {"name": name, "version": version,
+                    "purl": purl or f"pkg:cargo/{name}@{version}?file_name={CRATE_FILE.replace('/', '%2F')}"},
+        "vulnerabilities": [{"id": vid, "affected": [entry]}],
+        "groups": [group or {"ids": [vid]}],
+    }
+
+
+def _unmaintained_gate(tmp_path: Path, *packages: dict, statements: list[dict] | None = None,
+                       list_file: Path | None = None) -> subprocess.CompletedProcess:
+    vex = _write_json(tmp_path / "openvex.json", {"statements": statements or []})
+    report = _write_json(tmp_path / "scan.json", {"results": [{"packages": list(packages)}]})
+    extra = ["--unmaintained-list", list_file] if list_file is not None else []
+    return _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path), *extra)
+
+
+@pytest.mark.parametrize("group", [None, {"ids": ["RUSTSEC-2024-0384"], "max_severity": ""}, {"ids": ["RUSTSEC-2024-0384"], "aliases": []}])
+def test_gate_passes_a_rustsec_unmaintained_notice_and_prints_it_as_such(tmp_path: Path, group: dict | None) -> None:
+    result = _unmaintained_gate(tmp_path, _notice(group=group))
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [NOTICE_LINE.format(id="RUSTSEC-2024-0384", name="instant", version="0.1.13")]
+
+
+@pytest.mark.parametrize("informational", ["unsound", "notice", "", "Unmaintained", None, 7, ["unmaintained"]])
+def test_gate_blocks_a_rustsec_notice_that_is_not_unmaintained(tmp_path: Path, informational: object) -> None:
+    result = _unmaintained_gate(tmp_path, _notice(informational=informational))
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"]
+
+
+def test_gate_lets_a_statement_cover_an_unsound_notice(tmp_path: Path) -> None:
+    purl = f"pkg:cargo/instant@0.1.13?file_name={CRATE_FILE.replace('/', '%2F')}"
+    statement = _covered_by_vex("RUSTSEC-2024-0384", purl)
+
+    result = _unmaintained_gate(tmp_path, _notice(informational="unsound"), statements=[statement])
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 covered (osv-scanner)"]
+
+
+def test_gate_blocks_an_unmaintained_notice_grouped_with_an_alias_that_has_a_severity(tmp_path: Path) -> None:
+    package = _notice(group={"ids": ["RUSTSEC-2024-0384", "GHSA-xxxx-xxxx-xxxx"]})
+    package["vulnerabilities"].append({"id": "GHSA-xxxx-xxxx-xxxx", "database_specific": {"severity": "High"}})
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 High instant 0.1.13 not covered (osv-scanner)"]
+
+
+def test_gate_blocks_an_unmaintained_notice_grouped_with_an_alias_that_has_no_severity(tmp_path: Path) -> None:
+    package = _notice(group={"ids": ["RUSTSEC-2024-0384", "GHSA-xxxx-xxxx-xxxx"]})
+    package["vulnerabilities"].append({"id": "GHSA-xxxx-xxxx-xxxx"})
+
+    assert _unmaintained_gate(tmp_path, package).returncode == 1
+
+
+def test_gate_blocks_an_unmaintained_notice_whose_alias_record_carries_a_severity(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["aliases"] = ["GHSA-xxxx-xxxx-xxxx"]
+    package["vulnerabilities"].append({"id": "GHSA-xxxx-xxxx-xxxx", "database_specific": {"severity": "Low"}})
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[0] == "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"
+
+
+@pytest.mark.parametrize(
+    ("carrier", "line", "code"),
+    [
+        ({"database_specific": {"severity": "High"}}, "RUSTSEC-2024-0384 High instant 0.1.13 not covered (osv-scanner)", 1),
+        ({"database_specific": {"severity": "Low"}}, "RUSTSEC-2024-0384 Low instant 0.1.13 not covered (osv-scanner)", 0),
+        ({"severity": [{"type": "CVSS_V3", "score": "x"}]}, "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)", 1),
+    ],
+)
+def test_an_unmaintained_notice_that_carries_a_severity_itself_is_a_finding_of_that_severity(
+    tmp_path: Path, carrier: dict, line: str, code: int,
+) -> None:
+    package = _notice()
+    package["vulnerabilities"][0].update(carrier)
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert (result.returncode, result.stdout.splitlines()) == (code, [line])
+
+
+def test_gate_blocks_an_unmaintained_notice_whose_group_has_a_score(tmp_path: Path) -> None:
+    assert _unmaintained_gate(tmp_path, _notice(group={"ids": ["RUSTSEC-2024-0384"], "max_severity": "5.0"})).returncode == 0
+    assert _unmaintained_gate(tmp_path, _notice(group={"ids": ["RUSTSEC-2024-0384"], "max_severity": "9.1"})).returncode == 1
+
+
+def test_gate_blocks_a_notice_that_is_flagged_unmaintained_on_another_packages_entry_only(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["affected"] = [
+        {"package": {"ecosystem": "crates.io", "name": "other"}, "database_specific": {"informational": "unmaintained"}},
+        {"package": {"ecosystem": "crates.io", "name": "instant"}, "database_specific": {}},
+    ]
+
+    assert _unmaintained_gate(tmp_path, package).returncode == 1
+
+
+def test_gate_blocks_a_notice_with_one_affected_entry_of_the_package_that_is_not_unmaintained(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["affected"].append(
+        {"package": {"ecosystem": "crates.io", "name": "instant"}, "database_specific": {"informational": "unsound"}})
+
+    assert _unmaintained_gate(tmp_path, package).returncode == 1
+
+
+@pytest.mark.parametrize("affected", ["missing", None, [], "text", [None], [{"database_specific": {"informational": "unmaintained"}}]])
+def test_gate_blocks_a_notice_without_a_usable_affected_entry(tmp_path: Path, affected: object) -> None:
+    package = _notice()
+    if affected == "missing":
+        del package["vulnerabilities"][0]["affected"]
+    else:
+        package["vulnerabilities"][0]["affected"] = affected
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1 and "unmaintained instant" not in result.stdout
+
+
+@pytest.mark.parametrize("vid", ["GHSA-xxxx-xxxx-xxxx", "OSV-2024-1", "rustsec-2024-1", "XRUSTSEC-2024-1"])
+def test_gate_blocks_an_unmaintained_notice_whose_id_is_not_a_rustsec_id(tmp_path: Path, vid: str) -> None:
+    assert _unmaintained_gate(tmp_path, _notice(vid)).returncode == 1
+
+
+def test_gate_blocks_a_group_when_one_member_is_not_a_rustsec_unmaintained_notice(tmp_path: Path) -> None:
+    package = _notice(group={"ids": ["RUSTSEC-2024-0384", "RUSTSEC-2024-0385"]})
+    package["vulnerabilities"].append(
+        {"id": "RUSTSEC-2024-0385", "affected": [{"package": {"name": "instant"}, "database_specific": {"informational": "unsound"}}]})
+
+    assert _unmaintained_gate(tmp_path, package).returncode == 1
+
+
+def test_gate_does_not_exempt_a_known_issue(tmp_path: Path) -> None:
+    known = [{"id": "RUSTSEC-2024-0384", "library": "instant", "version": "0.1.13", "purl": "pkg:cargo/instant@0.1.13",
+              "severity": "High", "source": "x", "reason": "y", "aliases": [], "fixed": "1.0"}]
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    report = _write_json(tmp_path / "scan.json", {"results": []})
+
+    result = _run("gate", report, "--vex", vex, "--digests", _digests(tmp_path), "--known", _write_json(tmp_path / "known.json", known))
+
+    assert result.returncode == 1 and "unmaintained" not in result.stdout
+
+
+def test_unmaintained_list_holds_exactly_the_exempt_lines_and_refuses_an_existing_file(tmp_path: Path) -> None:
+    other = _notice("RUSTSEC-2025-0001", "paste", "1.0.15", purl="pkg:cargo/paste@1.0.15")
+    unsound = _notice("RUSTSEC-2025-0002", "bad", "2.0.0", informational="unsound")
+    out = tmp_path / "unmaintained.json"
+
+    result = _unmaintained_gate(tmp_path, _notice(), other, unsound, list_file=out)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [
+        NOTICE_LINE.format(id="RUSTSEC-2024-0384", name="instant", version="0.1.13"),
+        NOTICE_LINE.format(id="RUSTSEC-2025-0001", name="paste", version="1.0.15"),
+        "RUSTSEC-2025-0002 Unknown bad 2.0.0 not covered (osv-scanner)",
+    ]
+    assert json.loads(out.read_text(encoding="utf-8")) == [
+        {"id": "RUSTSEC-2024-0384", "crate": "instant", "version": "0.1.13", "file": CRATE_FILE},
+        {"id": "RUSTSEC-2025-0001", "crate": "paste", "version": "1.0.15", "file": None},
+    ]
+
+    before = out.read_text(encoding="utf-8")
+    again = _unmaintained_gate(tmp_path, _notice(), list_file=out)
+
+    assert again.returncode == 1 and again.stdout == "" and "unmaintained.json exists" in again.stderr
+    assert out.read_text(encoding="utf-8") == before
+
+
+def test_unmaintained_list_is_an_empty_list_without_exempt_findings_and_not_written_over_a_link(tmp_path: Path) -> None:
+    out = tmp_path / "unmaintained.json"
+
+    assert _unmaintained_gate(tmp_path, _finding("Low"), list_file=out).returncode == 0
+    assert json.loads(out.read_text(encoding="utf-8")) == []
+
+    link = tmp_path / "link.json"
+    link.symlink_to(tmp_path / "target-does-not-exist.json")
+    result = _unmaintained_gate(tmp_path, _notice(), list_file=link)
+    assert result.returncode == 1 and not (tmp_path / "target-does-not-exist.json").exists()
+
+
+def test_a_covered_unmaintained_notice_is_printed_as_covered_and_not_listed(tmp_path: Path) -> None:
+    purl = f"pkg:cargo/instant@0.1.13?file_name={CRATE_FILE.replace('/', '%2F')}"
+    out = tmp_path / "unmaintained.json"
+
+    result = _unmaintained_gate(tmp_path, _notice(), statements=[_covered_by_vex("RUSTSEC-2024-0384", purl)], list_file=out)
+
+    assert result.returncode == 0
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 covered (osv-scanner)"]
+    assert json.loads(out.read_text(encoding="utf-8")) == []

@@ -169,6 +169,34 @@ def _has_fix(record: dict, report: str) -> bool:
     return found
 
 
+def _carries_severity(record: dict) -> bool:
+    return bool(record.get("severity")) or "severity" in (record.get("database_specific") or {})
+
+
+def _is_unmaintained_notice(group: dict, members: list[dict], alias_records: list[dict], package: str) -> bool:
+    """A RUSTSEC notice that the crate is unmaintained: every member id starts with RUSTSEC-, each member's affected entry
+    of this package says database_specific.informational == "unmaintained", and no member, alias record or group score
+    carries a severity. Anything else (unsound, another value, no affected entry) is a finding."""
+    if not members or group.get("max_severity") not in (None, ""):
+        return False
+    if any(_carries_severity(record) for record in [*members, *alias_records]):
+        return False
+    for record in members:
+        affected = record.get("affected")
+        if not str(record.get("id", "")).startswith("RUSTSEC-") or not isinstance(affected, list):
+            return False
+        mine = [
+            entry for entry in affected
+            if isinstance(entry, dict) and isinstance(entry.get("package"), dict) and entry["package"].get("name") == package
+        ]
+        if not mine or not all(
+            isinstance(entry.get("database_specific"), dict) and entry["database_specific"].get("informational") == "unmaintained"
+            for entry in mine
+        ):
+            return False
+    return True
+
+
 def _scan_findings(reports: list[Path]) -> list[dict]:
     findings = []
     documents = [(report, _read_json(report)) for report in reports]
@@ -195,8 +223,13 @@ def _scan_findings(reports: list[Path]) -> list[dict]:
                     members = [records[vid] for vid in ids if vid in records]
                     finding_ids = set(ids) | set(group.get("aliases") or [])
                     finding_ids.update(alias for record in members for alias in record.get("aliases") or [])
+                    alias_records = [
+                        record for vid, record in records.items()
+                        if vid in finding_ids and vid not in ids
+                    ]
                     findings.append({
                         "source": source,
+                        "unmaintained": _is_unmaintained_notice(group, members, alias_records, package["name"]),
                         "name": package["name"],
                         "version": package["version"],
                         "purls": purls,
@@ -209,16 +242,40 @@ def _scan_findings(reports: list[Path]) -> list[dict]:
     return findings
 
 
-def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> int:
+def _purl_file_name(purls: set[str]) -> str | None:
+    for purl in sorted(purls):
+        query = purl.split("?", 1)[1] if "?" in purl else ""
+        for item in query.split("&"):
+            key, _, value = item.partition("=")
+            if key == "file_name":
+                return unquote(value)
+    return None
+
+
+def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None, unmaintained_list: Path | None = None) -> int:
+    if unmaintained_list is not None and (unmaintained_list.exists() or unmaintained_list.is_symlink()):
+        print(f"{unmaintained_list.name} exists; it is not overwritten", file=sys.stderr)
+        return 1
     product_id = _product_id(_read_digest(digests))
     paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
     statements = [statement for path in paths for statement in _read_json(path)["statements"]]
     findings = _scan_findings(reports) + (_known_findings(known) if known is not None else [])
     blocked = False
+    exempt = []
     for finding in findings:
         covered = any(
             _covers(statement, finding["finding_ids"], finding["purls"], product_id) for statement in statements
         )
+        if finding.get("unmaintained") and not covered:
+            print(
+                f"{finding['ids'][0]} unmaintained {finding['name']} {finding['version']} not covered, "
+                "RUSTSEC unmaintained notice: no statement needed, list it in the release record"
+            )
+            exempt.append({
+                "id": finding["ids"][0], "crate": finding["name"], "version": finding["version"],
+                "file": _purl_file_name(finding["purls"]),
+            })
+            continue
         coverage = "covered" if covered else "not covered, fix known" if finding["fix_known"] else "not covered"
         severity = finding["severity"]
         print(f"{finding['ids'][0]} {severity} {finding['name']} {finding['version']} {coverage} ({finding['source']})")
@@ -226,6 +283,13 @@ def _gate(reports: list[Path], vex: Path, digests: Path, known: Path | None) -> 
             print(finding["recheck"])
         if not covered and (finding["fix_known"] or severity.casefold() not in {"negligible", "low", "medium"}):
             blocked = True
+    if unmaintained_list is not None:
+        try:
+            with unmaintained_list.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(exempt, indent=2, ensure_ascii=False) + "\n")
+        except FileExistsError:
+            print(f"{unmaintained_list.name} exists; it is not overwritten", file=sys.stderr)
+            return 1
     return int(blocked)
 
 
@@ -2007,6 +2071,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     gate.add_argument("--vex", type=Path, required=True)
     gate.add_argument("--digests", type=Path, required=True, help="digests.json with the image's manifest_digest")
     gate.add_argument("--known", type=Path, help="known issues that the scan does not report")
+    gate.add_argument("--unmaintained-list", type=Path, default=None, help="write the RUSTSEC unmaintained notices that need no statement as a JSON list (refuses an existing file)")
     check_sbom = commands.add_parser("check-sbom", help="check the SBOM against the runtime lock")
     check_sbom.add_argument("sbom", type=Path)
     check_sbom.add_argument("lock", type=Path)
@@ -2075,7 +2140,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
             print(exc, file=sys.stderr)
             return 1
     try:
-        return _gate(args.reports, args.vex, args.digests, args.known)
+        return _gate(args.reports, args.vex, args.digests, args.known, args.unmaintained_list)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
