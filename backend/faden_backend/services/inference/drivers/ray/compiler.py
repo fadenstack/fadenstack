@@ -135,12 +135,37 @@ class DeploymentValidationError(ValueError):
     """Raised when an InferenceDeploymentSpec is unsupported or invalid for Ray."""
 
 
+#: Ray Serve LLM takes a ``model_source`` that is a store address (``s3://``,
+#: ``gs://``, ``abfss://``, ``azure://``, or a ``pyarrow-`` one) as a cloud
+#: store, and downloads the model from it with its own file-system clients:
+#: outside the model store, the server's Hub token and its download checks.
+#: Fadenstack loads a model from the machine's model store or the Hugging Face
+#: Hub, so any address with a scheme is refused, whoever saved the deployment
+#: (ASVS 5.0 V13.2.4).
+_STORE_PREFIX = "pyarrow-"
+
+
+def is_store_address(source: str | None) -> bool:
+    """Whether *source* names a store by address rather than a Hub repo or a local path."""
+    text = (source or "").strip().lower()
+    return "://" in text or text.startswith(_STORE_PREFIX)
+
+
+def _refuse_store_address(source: str | None, what: str) -> None:
+    if is_store_address(source):
+        raise DeploymentValidationError(
+            f"{what} {source!r} is a store address. A model is loaded from the machine's model store or "
+            "from the Hugging Face Hub by its repository id (owner/name), not from an address."
+        )
+
+
 def validate_spec(spec: InferenceDeploymentSpecV1Alpha1) -> None:
     """Validate that the spec is supported by the Ray driver.
 
     Raises:
         DeploymentValidationError: if any unsupported field or invalid combination is detected.
     """
+    _refuse_store_address(spec.artifacts.root_path, "artifacts.root_path")
     engine_name = (spec.engine.name or "").strip().lower()
     if engine_name not in _SUPPORTED_ENGINE_NAMES:
         raise DeploymentValidationError(
@@ -215,7 +240,8 @@ def resolve_artifact(
 
     1. spec ``artifacts.source == "local_path"``  → the spec's ``root_path``;
     2. spec ``artifacts.source == "remote"``      → the spec's ``root_path``
-       (a remote URI) when present, else the model's HF repo id;
+       (a Hub repo id; a store address is refused, see ``is_store_address``)
+       when present, else the model's HF repo id;
     3. spec ``artifacts.source == "sync"`` (default) → the per-node
        ``ModelAvailability.root_path`` when the artifact is known-ready, else
        the model's HF repo id (the engine falls back to a download).
@@ -734,6 +760,9 @@ def compile_spec(
         Ray types, so it can be embedded in a control-plane command payload.
     """
     validate_spec(spec)
+    # The source the engine gets, however it was resolved: the spec's path, the
+    # node's synced copy, or the model record's repo id or name.
+    _refuse_store_address(artifact.model_source, "model source")
     if is_image_spec(spec):
         return _compile_image(
             spec=spec, artifact=artifact, desired_state=desired_state,
