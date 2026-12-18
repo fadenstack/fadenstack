@@ -86,6 +86,29 @@ für jedes einen eigenen Eintrag an, mit demselben Schlüssel.
 Die Liste **Provider** zeigt auch die Modelle, die Ihre Cluster bereitstellen (**Ziel**: **Cluster**). Diese
 werden auf der Seite ihrer Bereitstellung verwaltet, nicht hier (siehe [Deployments](deployments.md)).
 
+## Runtimes mit dem Ziel „Lokaler Docker“ oder auf einer Maschine {#runtimes-on-local-docker-or-a-machine}
+
+Fadenstack kann ein Modell auch in einem Container ausführen, mit dem Ziel **Lokaler Docker** oder auf einer
+angebundenen Maschine. Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
+
+- ein Image außerhalb der Image-Liste der Konsole (**Benutzerdefiniertes Image…**);
+- ein eigener Befehl, auf einer Maschine;
+- ein Modellpfad außerhalb des Modellspeichers;
+- Engine-Einstellungen, die auch bei Bereitstellungen nur Administratoren zustehen, etwa das Ausführen des eigenen
+  Codes des Modells oder Plugins.
+
+Flags in **Weitere Flags als Text** zählen so, wie vLLM sie liest, Kurzformen eingeschlossen. Unklare Wörter gelten
+als Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash oder
+die Ladeformate `ipc_cache` und `modelexpress` setzen.
+
+Hat ein Administrator gespeichert, können andere den Rest ändern und die Runtime starten, neu starten oder
+aktualisieren, soweit ihre Rechte reichen. Über die API erhalten sie Fehler 403, wenn sie eine Einstellung nur für
+Administratoren hinzufügen oder ändern.
+
+Nach dem Upgrade auf 0.7.4 läuft eine zuvor gespeicherte Runtime mit solchen Einstellungen weiter. Bis ein
+Administrator sie erneut speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Eine
+Runtime mit einer Einstellung, die niemand setzen darf, startet erst wieder, wenn sie ohne diese gespeichert ist.
+
 ## Was die Organisation verlässt {#what-leaves-the-organisation}
 
 Eine Anfrage, die ein externer Provider beantwortet, wird an diesen Provider gesendet – über das Internet,

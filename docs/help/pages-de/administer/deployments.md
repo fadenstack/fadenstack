@@ -170,7 +170,7 @@ Grund für den Vorschlag.
 | **Durchsatz** | **Gleichzeitige Anfragen**, **Gemeinsame Prompt-Anfänge wiederverwenden**, **Lange Prompts aufteilen**. |
 | **Was es kann** | **Tool-Aufrufe** und das zugehörige **Format**, **Denken getrennt anzeigen**, **Embeddings bereitstellen**. Ohne Tool-Aufrufe antwortet das Modell nur mit Text, und die im Chat angebotenen Tools (MCP-Tools, die Wissensdatenbank) werden nicht genutzt. |
 | **Kompatibilität** | **Graph-Erfassung überspringen**, **Eigenen Code des Modells ausführen**. Schalten Sie Letzteres nur für Herausgeber ein, denen Sie vertrauen: Es führt Python-Code aus dem Repository des Modells auf Ihren Maschinen aus. |
-| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. |
+| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. Die Ladeformate `ipc_cache` und `modelexpress` werden abgelehnt. |
 | Eine Vorschau | Die Einstellungen, als vLLM-Flags dargestellt. |
 
 ??? info "Warnungen und der Speicheranteil"

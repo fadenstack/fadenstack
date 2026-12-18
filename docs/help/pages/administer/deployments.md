@@ -157,7 +157,7 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **Throughput** | **Requests at once**, **Reuse shared prompt starts**, **Split long prompts**. |
 | **What it can do** | **Tool calling** and its **Format**, **Show its thinking separately**, **Serve embeddings**. Without tool calling the model answers in text only, and the tools offered in the chat (MCP tools, the knowledge base) are not used. |
 | **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. |
-| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. |
+| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. The load formats `ipc_cache` and `modelexpress` are refused. |
 | A preview | The settings, shown as vLLM flags. |
 
 ??? info "Warnings and the memory share"
