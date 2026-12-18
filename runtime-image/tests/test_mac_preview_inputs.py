@@ -1050,8 +1050,9 @@ def test_a_link_inside_a_removed_folder_is_removed_as_a_link_and_not_followed(tm
 
 
 def test_the_fixed_list_names_exactly_the_packages_the_brief_removes() -> None:
-    assert [e["library"] for e in swaps.REMOVALS] == ["vllm-rs", "torchcodec", "orjson", "pillow-jpeg2000"]
-    paths = [p for e in swaps.REMOVALS for p in e["paths"]]
+    site_removals = [e for e in swaps.REMOVALS if e.get("root") != "python"]
+    assert [e["library"] for e in site_removals] == ["vllm-rs", "torchcodec", "orjson", "pillow-jpeg2000"]
+    paths = [p for e in site_removals for p in e["paths"]]
     assert paths == ["vllm/vllm-rs", "torchcodec", "torchcodec-*.dist-info", "orjson", "orjson-*.dist-info",
                      "PIL/Jpeg2KImagePlugin.py", "PIL/__pycache__/Jpeg2KImagePlugin.*.pyc"]
 
@@ -1191,7 +1192,10 @@ def _record_for(site: Path, tmp: Path) -> Path:
 def _run_smoke(site: Path, record: Path) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     return subprocess.run(
-        [sys.executable, "-I", "-B", str(MAC / "smoke_inputs.py"), "--site", str(site), "--record", str(record),
+        # The built tree has no ``_uuid`` (native_swaps.py remove); this interpreter has it, so it is blocked the same way.
+        [sys.executable, "-I", "-B", "-c",
+         "import runpy, sys; sys.modules['_uuid'] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
+         str(MAC / "smoke_inputs.py"), "--site", str(site), "--record", str(record),
          "--inputs-patches", str(record.parent / "patches")],
         capture_output=True, text=True, env=env, timeout=120,
     )
@@ -1203,6 +1207,7 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
         "ok  torchcodec and orjson are not installed",
+        "ok  _uuid is not importable and uuid1 and uuid4 work without it",
         "ok  every audio and video loader and decoder refuses",
         "ok  Pillow refuses JPEG 2000 and opens a PNG",
         "ok  the patch records match the tree",

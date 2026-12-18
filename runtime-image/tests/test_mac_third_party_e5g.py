@@ -318,7 +318,7 @@ def test_the_new_fingerprints_know_their_texts() -> None:
 
 def test_every_committed_text_has_a_full_pin_or_a_tarball_pin_and_an_allowed_https_host() -> None:
     document = spec()
-    assert len(document["texts"]) == 82
+    assert len(document["texts"]) == 81
     for text in document["texts"]:
         assert tp.pin_problems(text["component"], text) == [], text["component"]
         host = text["url"].split("/")[2]
@@ -363,15 +363,6 @@ def test_libcxx_fp16_metal_cpp_and_the_other_pins_of_the_brief() -> None:
         item = text_of(name)
         assert item["inside"][-1].endswith("mlx/lib/mlx.metallib") and item["note"] == "mlx.metallib was not examined; listed because the kernels are compiled into it"
         assert item["cut"]["file_sha256"] and tp.upstream_words_ok(item, (COMMITTED / entry_of(name)["path"]).read_bytes())
-
-
-def test_the_libuuid_text_is_what_the_tarball_holds_and_the_entry_says_it_is_a_pointer() -> None:
-    uuid = text_of("libuuid (in _uuid)")
-    assert uuid["tarball"]["sha256"] == "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644" and uuid["tarball"]["size"] == 318256
-    assert uuid["tarball"]["member"] == "libuuid-1.0.3/COPYING" and uuid["licence"] == "BSD-3-Clause" and uuid["explains"] == "BSD-3-Clause"
-    assert uuid["inside"] == [f"{PY}/lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so"]
-    assert "pointer" in uuid["note"] and "COPYING.BSD-3" in uuid["note"] and uuid["version"] == "1.0.3"
-    assert uuid["version_from"].startswith("no version in _uuid's bytes; python-build-standalone 20261211 downloads.json pins uuid 1.0.3")
 
 
 def test_the_public_suffix_list_has_the_mpl_text_and_shares_its_file_with_option_ext() -> None:
@@ -472,7 +463,7 @@ def test_the_committed_upstream_entries_and_compiled_in_lists_pass_cover(tmp_pat
 
 def test_the_committed_index_has_the_new_counts() -> None:
     entries = upstream_entries()
-    assert len(entries) == 82
+    assert len(entries) == 81
     assert all(e["source"]["kind"] == "upstream" and e["source"]["url"] for e in entries)
     assert all(e["path"].startswith(("upstream/", "crates/", "native/")) for e in entries)
 
@@ -555,13 +546,13 @@ def _list(tmp_path: Path, change) -> list[str]:
 
 def test_a_compiled_in_part_without_a_text_fails_cover(tmp_path) -> None:
     def drop(document):
-        document["texts"] = [t for t in document["texts"] if t["component"] != "libuuid (in _uuid)"]
-    problems = problems_of(fake_runtime(tmp_path), [e for e in committed() if e["component"] != "libuuid (in _uuid)"], with_input(tmp_path, drop))
-    assert any("libuuid" in p and "the index has no upstream entry" in p for p in problems)
+        document["texts"] = [t for t in document["texts"] if t["component"] != "bzip2 (in _bz2)"]
+    problems = problems_of(fake_runtime(tmp_path), [e for e in committed() if e["component"] != "bzip2 (in _bz2)"], with_input(tmp_path, drop))
+    assert any("bzip2" in p and "the index has no upstream entry" in p for p in problems)
 
     def invent(document):
-        document["compiled_in"]["cpython 3.12.16 _uuid.cpython-312-darwin.so"]["parts"].append(
-            {"part": "invented", "component": "Invented (in _uuid)", "text": "upstream", "checked_by": "x"})
+        document["compiled_in"]["cpython 3.12.16 _bz2.cpython-312-darwin.so"]["parts"].append(
+            {"part": "invented", "component": "Invented (in _bz2)", "text": "upstream", "checked_by": "x"})
     assert any("Invented" in p and "the index has no upstream entry" in p for p in _list(tmp_path / "i", invent))
 
 
@@ -601,7 +592,7 @@ def test_the_compiled_in_lists_of_the_brief_name_their_parts() -> None:
     names = {key: {p["part"] for p in item["parts"]} for key, item in lists.items()}
     assert {"OpenSSL", "CPython incorporated software"} == names["cpython 3.12.16 libpython3.12.dylib"]
     assert {"Tcl", "zlib", "libtommath"} == names["cpython 3.12.16 libtcl9.0.dylib"] and {"Tk"} == names["cpython 3.12.16 libtcl9tk9.0.dylib"]
-    for key in ("pyexpat", "_ctypes", "_decimal", "_bz2", "_lzma", "_uuid", "_sqlite3", "_sha2", "_md5", "_sha1", "_sha3"):
+    for key in ("pyexpat", "_ctypes", "_decimal", "_bz2", "_lzma", "_sqlite3", "_sha2", "_md5", "_sha1", "_sha3"):
         assert f"cpython 3.12.16 {key}.cpython-312-darwin.so" in lists
     sqlite = lists["cpython 3.12.16 _sqlite3.cpython-312-darwin.so"]["parts"][0]
     assert sqlite["text"] == "none" and "public domain" in sqlite["why"]
@@ -628,3 +619,24 @@ def test_the_compiled_in_lists_of_the_brief_name_their_parts() -> None:
                               "DLPack (in libtorch_cpu and libtorch_python)"}
     omp = [p for p in torch["parts"] if p["binary"].endswith("libomp.dylib")]
     assert {p["part"] for p in omp} == {"LLVM OpenMP runtime", "Intel ITT API"} and any(p["text"].endswith("third_party/llvm-openmp/LICENSE.txt") for p in omp)
+
+
+def test_a_text_from_an_ignored_folder_is_stored_flat() -> None:
+    assert tp.stored_name("dist/LICENSE.txt") == "dist-LICENSE.txt"
+    assert tp.stored_name("expat/COPYING") == "expat/COPYING" and tp.stored_name("COPYING") == "COPYING"
+    hacl = [e for e in committed() if e.get("file") == "dist/LICENSE.txt"]
+    assert hacl and all(e["path"].endswith("/dist-LICENSE.txt") or "/dist/" not in e["path"] for e in hacl)
+
+
+def test_no_path_of_the_committed_index_is_git_ignored_or_untracked() -> None:
+    import shutil
+    import subprocess
+    top = subprocess.run(["git", "-C", str(MAC), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False) if shutil.which("git") else None
+    if top is None or top.returncode != 0:
+        pytest.skip("no git checkout here: nothing to ask git about")
+    root = Path(top.stdout.strip())
+    paths = sorted({(COMMITTED / e["path"]).relative_to(root).as_posix() for e in committed() if e.get("path")})
+    ignored = subprocess.run(["git", "-C", str(root), "check-ignore", "--stdin"], input="\n".join(paths), capture_output=True, text=True, check=False)
+    assert ignored.stdout.split() == [], f"git ignores {ignored.stdout.split()[:5]}"
+    tracked = set(subprocess.run(["git", "-C", str(root), "ls-files", "--", COMMITTED.relative_to(root).as_posix()], capture_output=True, text=True, check=True).stdout.split("\n"))
+    assert [p for p in paths if p not in tracked][:5] == []

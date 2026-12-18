@@ -2142,6 +2142,14 @@ def read_archive_member(data: bytes, url: str, member: str, label: str) -> bytes
     return read_tar_member(data, member, label)
 
 
+IGNORED_SEGMENTS = ("dist", "build")  # .gitignore keeps such folders out of a commit, so a text from one is stored flat
+
+
+def stored_name(file: str) -> str:
+    """The path of an upstream text below its folder: the upstream name, flat when a segment of it is one git ignores."""
+    return file.replace("/", "-") if any(part in IGNORED_SEGMENTS for part in file.split("/")) else file
+
+
 def _collect_upstream(fetch: Fetch, upstream: Path, add, unresolved: list[str]) -> None:
     document = load_upstream(upstream)
     for text in document["texts"]:
@@ -2169,7 +2177,7 @@ def _collect_upstream(fetch: Fetch, upstream: Path, add, unresolved: list[str]) 
         if tarball is not None:
             source["tarball"] = tarball
         extra = {key: text[key] for key in UPSTREAM_PIN_KEYS if key in text and key != "licence"}
-        path = f"upstream/{slug(text['component'])}-{slug(text['version'])}/{text['file']}"
+        path = f"upstream/{slug(text['component'])}-{slug(text['version'])}/{stored_name(text['file'])}"
         entry = _entry(path, text["component"], text["version"], "upstream", text["licence"], data, list(text["inside"]), source, **extra)
         entry["text_of"] = upstream_text_of(data)
         add(entry, data)

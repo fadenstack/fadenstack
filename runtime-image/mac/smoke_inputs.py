@@ -6,6 +6,7 @@
 It checks the built tree, not the patch files:
 
 * torchcodec and orjson cannot be imported;
+* CPython's _uuid cannot be imported, and uuid.uuid1() and uuid.uuid4() still work (versions 1 and 4);
 * every audio and video loader and decoder raises the fixed refusal text;
 * Pillow no longer opens a JPEG 2000 image (UnidentifiedImageError) and still opens a PNG;
 * the files named in the patch records have the sha256 the records give;
@@ -121,6 +122,27 @@ def removed_packages() -> list[str]:
         except ImportError:
             continue
         problems.append(f"import {name} worked ({getattr(module, '__file__', '?')}); it must not be installed")
+    return problems
+
+
+def uuid_fallback() -> list[str]:
+    """``_uuid`` is not in the image (it statically links LGPL code); uuid.py must fall back to pure Python."""
+    try:
+        module = importlib.import_module("_uuid")
+    except ImportError:
+        pass
+    else:
+        return [f"import _uuid worked ({getattr(module, '__file__', '?')}); the build removes it"]
+    import uuid
+    problems = []
+    for name, version in (("uuid1", 1), ("uuid4", 4)):
+        try:
+            got = getattr(uuid, name)().version
+        except Exception as error:  # noqa: BLE001 - any failure is the finding
+            problems.append(f"uuid.{name}() failed without _uuid: {error!r}")
+            continue
+        if got != version:
+            problems.append(f"uuid.{name}().version is {got}, not {version}")
     return problems
 
 
@@ -407,6 +429,7 @@ def records(site: Path, record: Path) -> list[str]:
 
 CHECKS = (
     ("torchcodec and orjson are not installed", lambda args: removed_packages()),
+    ("_uuid is not importable and uuid1 and uuid4 work without it", lambda args: uuid_fallback()),
     ("every audio and video loader and decoder refuses", lambda args: refusals()),
     ("Pillow refuses JPEG 2000 and opens a PNG", lambda args: images(args.site)),
     ("the patch records match the tree", lambda args: records(args.site, args.record)),

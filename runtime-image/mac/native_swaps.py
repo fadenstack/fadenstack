@@ -196,6 +196,14 @@ REMOVALS = (
         "reason": "the engine accepts text and images only; JPEG 2000 images are not decoded",
         "undo_when": "a release accepts JPEG 2000 and takes the upstream fixes first",
     },
+    {
+        "library": "cpython-_uuid",
+        "root": "python",
+        "paths": ("lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so",),
+        "reason": ("statically links randutils.c of libuuid 1.0.3 (GNU Lesser General Public License); "
+                   "uuid.py falls back to pure Python without it (uuid.py lines 580-588 in CPython 3.12.16)"),
+        "undo_when": "the licence text of randutils.c is in the licence folder and the image may carry it",
+    },
 )
 
 
@@ -218,41 +226,47 @@ def _file_hashes(site: Path, target: Path) -> dict[str, str]:
     return hashes
 
 
-def remove_unwanted(site: Path) -> list[dict]:
+def remove_unwanted(site: Path, python_root: Path | None = None) -> list[dict]:
     """Remove the files of ``REMOVALS`` and their RECORD lines; return one record for each.
 
-    Every path is checked to lie inside the site (links resolved) before anything is deleted,
+    Every path is checked to lie inside its root (links resolved) before anything is deleted,
     and a path that does not is refused. A path that is already absent is logged, not an error.
+    The root is the site, or, for an entry with ``"root": "python"``, the interpreter's folder
+    (``python_root``; such an entry is skipped when none is given).
     """
     plan = []
     for entry in REMOVALS:
+        root = python_root if entry.get("root") == "python" else site
+        if root is None:
+            print(f"{entry['library']}: no interpreter folder given, skipped")
+            continue
         targets = []
         for pattern in entry["paths"]:
             if pattern.startswith("/") or ".." in Path(pattern).parts:
-                raise SystemExit(f"{entry['library']}: {pattern} is not a path inside the site")
-            for target in sorted(site.glob(pattern)):
-                if not _inside(site, target):
-                    raise SystemExit(f"{entry['library']}: {target} resolves outside {site}; nothing was removed")
+                raise SystemExit(f"{entry['library']}: {pattern} is not a path inside {root}")
+            for target in sorted(root.glob(pattern)):
+                if not _inside(root, target):
+                    raise SystemExit(f"{entry['library']}: {target} resolves outside {root}; nothing was removed")
                 targets.append(target)
-            if not any(site.glob(pattern)):
+            if not any(root.glob(pattern)):
                 print(f"{pattern} is already absent")
-        plan.append((entry, targets))
+        plan.append((entry, root, targets))
     results = []
-    for entry, targets in plan:
+    for entry, root, targets in plan:
         files = {}
         names = []
         for target in targets:
-            files.update(_file_hashes(site, target))
-            names.append(target.relative_to(site).as_posix())
+            files.update(_file_hashes(root, target))
+            names.append(target.relative_to(root).as_posix())
         for target in targets:
             if target.is_dir() and not target.is_symlink():
                 shutil.rmtree(target)
             else:
                 target.unlink()
-            print(f"removed {target.relative_to(site).as_posix()}")
+            print(f"removed {target.relative_to(root).as_posix()}")
         gone = tuple(names)
         records = []
-        for record in sorted(site.glob("*.dist-info/RECORD")):
+        for record in sorted(site.glob("*.dist-info/RECORD")) if root == site else []:
             records.extend(update_records_of(site, record, gone))
         results.append(
             {
@@ -289,9 +303,9 @@ def update_records_of(site: Path, record: Path, gone: tuple[str, ...]) -> list[s
     return [record.relative_to(site).as_posix()]
 
 
-def remove_and_record(site: Path, report: Path) -> None:
+def remove_and_record(site: Path, report: Path, python_root: Path | None = None) -> None:
     """The build step: ``remove_unwanted`` and append the records to the swap report."""
-    results = remove_unwanted(site)
+    results = remove_unwanted(site, python_root)
     existing = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
     report.write_text(json.dumps(existing + results, indent=2) + "\n", encoding="utf-8")
 
@@ -870,6 +884,7 @@ def main() -> None:
     remove = commands.add_parser("remove")
     remove.add_argument("site", type=Path)
     remove.add_argument("report", type=Path)
+    remove.add_argument("python_root", type=Path, nargs="?", default=None)
     tree = commands.add_parser("check-tree")
     tree.add_argument("runtime", type=Path)
     swap = commands.add_parser("apply")
@@ -885,7 +900,7 @@ def main() -> None:
         check_tree(args.runtime)
         return
     if args.command == "remove":
-        remove_and_record(args.site, args.report)
+        remove_and_record(args.site, args.report, args.python_root)
         return
     pins = json.loads(Path(__file__).with_name("deps.json").read_text(encoding="utf-8"))
     if args.command == "build-libjpeg":

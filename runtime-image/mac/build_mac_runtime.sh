@@ -34,8 +34,8 @@
 # capability.
 #
 # The same tool applies the text-and-images-only sets (patches/inputs/) to vllm and
-# vllm-metal after the watermark patch; the build first removes torchcodec, orjson and
-# Pillow's JPEG 2000 plugin (native_swaps.py remove) and smoke_inputs.py checks the tree.
+# vllm-metal after the watermark patch; the build first removes torchcodec, orjson,
+# Pillow's JPEG 2000 plugin and CPython's _uuid (native_swaps.py remove) and smoke_inputs.py checks the tree.
 # Its record is $OUT/inputs-patch.json.
 #
 # Never pushes. The release workflow pushes the OCI tar it produces.
@@ -149,8 +149,8 @@ SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()[
 echo "== replace native libraries"
 "$PY" -I -B "$HERE/native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"
 
-echo "== remove vllm-rs, torchcodec, orjson and the Pillow JPEG 2000 plugin"
-"$PY" -I -B "$HERE/native_swaps.py" remove "$SITE" "$OUT/native-swaps.json"
+echo "== remove vllm-rs, torchcodec, orjson, the Pillow JPEG 2000 plugin and CPython's _uuid"
+"$PY" -I -B "$HERE/native_swaps.py" remove "$SITE" "$OUT/native-swaps.json" "$RT/python/cpython-$PYTHON_VERSION-macos-aarch64-none"
 
 echo "== Mach-O dependencies"
 "$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"
