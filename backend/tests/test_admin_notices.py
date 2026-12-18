@@ -12,6 +12,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
+from faden_backend.db.dao.groups_dao import GroupDAO
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.groups import Group, GroupRole, UserGroup
@@ -270,6 +271,50 @@ async def test_a_review_stands_until_the_role_is_given_again(
         update(GroupRole).where(GroupRole.group_id == team.id).values(created_at=func.now() + text("interval '3 minutes'")),
     )
     assert (await client.get(notices)).json() == [told]
+
+
+
+async def test_editing_a_group_or_a_persons_roles_keeps_a_review(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Saving a group's members or roles, or a person's roles, rewrites only what changed: a review stands."""
+    monkeypatch.setattr(registry, "admin_notices", [])
+    boss = await _holder(dbsession, "boss", role=False, superuser=True)
+    amy = await _holder(dbsession, "amy")
+    member = await _holder(dbsession, "member", role=False)
+    team = await _team_with_admin_role(dbsession, member)
+    fastapi_app.dependency_overrides[current_active_user] = lambda: boss
+    notices = fastapi_app.url_path_for("admin_notices")
+    review = fastapi_app.url_path_for("review_admin_role_without_right")
+    names = ", ".join(sorted([amy.email, member.email]))
+    assert (await client.post(review, json={"names": names})).status_code == status.HTTP_204_NO_CONTENT
+    # The review is later than every grant so far (a later request).
+    await dbsession.execute(
+        update(AuditEvent).where(AuditEvent.action == "user.admin_role.reviewed")
+        .values(time=func.now() + text("interval '1 minute'")),
+    )
+    assert (await client.get(notices)).json() == []
+
+    rbac = RbacDAO(dbsession)
+    groups = GroupDAO(dbsession)
+    admin_role = await rbac.get_role_by_name("admin")
+    viewer = await rbac.get_role_by_name("viewer")
+    assert admin_role is not None and viewer is not None
+    newcomer = await _holder(dbsession, "newcomer", role=False)
+    await groups.set_group_members(team.id, [member.id, newcomer.id])
+    await groups.update_group(team.id, None, None, [admin_role.id, viewer.id])
+    await rbac.set_user_roles(amy.id, [admin_role.id, viewer.id])
+    await dbsession.flush()
+
+    # Only the newcomer is new on the notice; amy and member keep their review.
+    assert (await client.get(notices)).json() == [
+        {"code": "admin_role_without_right", "severity": "warning", "params": {"names": newcomer.email}},
+    ]
+    await groups.set_group_members(team.id, [member.id])
+    await rbac.set_user_roles(amy.id, [viewer.id])
+    await dbsession.flush()
+    assert (await client.get(notices)).json() == []
+    assert {r.name for r in await rbac.get_user_roles(amy.id)} == {"viewer"}
 
 
 async def test_the_grant_time_migration_upgrades_and_downgrades(dbsession: AsyncSession) -> None:

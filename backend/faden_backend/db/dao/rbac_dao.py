@@ -405,11 +405,21 @@ class RbacDAO:
         )
 
     async def set_user_roles(self, user_id: uuid.UUID, role_ids: list[uuid.UUID]) -> None:
-        """Replace all role assignments for a user."""
+        """Replace all role assignments for a user.
+
+        Only what changed is written: a role the user keeps keeps its row and its created_at, which the
+        admin-role notice compares reviews with (``services/admin_role_notice.py``).
+        """
         unique_role_ids = list(dict.fromkeys(role_ids))
-        await self.session.execute(delete(UserRole).where(UserRole.user_id == user_id))
-        for role_id in unique_role_ids:
-            self.session.add(UserRole(user_id=user_id, role_id=role_id))
+        await self.session.execute(
+            delete(UserRole).where(UserRole.user_id == user_id, UserRole.role_id.not_in(unique_role_ids)),
+        )
+        if unique_role_ids:
+            await self.session.execute(
+                pg_insert(UserRole)
+                .values([{"user_id": user_id, "role_id": role_id} for role_id in unique_role_ids])
+                .on_conflict_do_nothing(),
+            )
 
     # ------------------------------------------------------------------
     # Permission checks
