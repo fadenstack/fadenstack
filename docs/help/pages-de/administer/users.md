@@ -62,8 +62,8 @@ Eine eingeschränkte Sammlung zeigt ein Schloss neben ihrem Namen.
 2. Geben Sie unter **Konto** die E-Mail-Adresse der Person und ein erstes Passwort mit mindestens 8 Zeichen ein.
 3. Lassen Sie unter **Zugriff** den Schalter **Superuser** aus, es sei denn, die Person verwaltet Fadenstack mit
    Ihnen.
-4. Lassen Sie **Rollen** leer für Personen, die nur chatten: Sie erhalten `default_user`. Für eine Rolle tippen Sie
-   einen Teil ihres Namens und wählen sie aus der Liste.
+4. Für Personen, die nur chatten, lassen Sie **Rollen** leer. Diese Personen erhalten dann `default_user`. Für eine
+   Rolle tippen Sie einen Teil ihres Namens und wählen sie aus der Liste.
 5. Wählen Sie unter **Gruppen** die Gruppen der Person und ihre **Nutzungsgruppe**, wenn Sie Nutzung pro Gruppe
    zählen.
 6. Wählen Sie **Benutzer erstellen**.
@@ -103,7 +103,7 @@ Wenn keine integrierte Rolle passt, erstellen Sie eine:
    für Personen, die Skills mit der ganzen Organisation teilen dürfen.
 3. Speichern Sie die Rolle und weisen Sie sie Personen oder einer Gruppe zu.
 
-Was eine Rolle erlaubt, sehen Sie, wenn Sie ihre Zeile unter **Rollen** mit dem Pfeil an ihrem Anfang aufklappen.
+Was eine Rolle erlaubt, sehen Sie auf der Seite **Rollen**: Klappen Sie ihre Zeile mit dem Pfeil am Zeilenanfang auf.
 
 Wenn Sie eine Rolle löschen, verlieren alle sie, die sie haben; der Dialog nennt, wie viele Personen das sind.
 
@@ -126,8 +126,8 @@ einen Namen, wählen Sie unter **Rollen** ihre Rollen und speichern Sie sie. Wä
 wählen Sie die Personen und dann **Hinzufügen**.
 
 Die Spalte **Mitglieder** zählt die Mitglieder. Unter der Zahl steht, wie viele Personen die Gruppe als
-Nutzungsgruppe haben, falls es welche gibt. Der Dialog **Mitglieder** zeigt die, die keine Mitglieder sind, unter
-**Nutzung hier gezählt, keine Mitglieder**. **Als Mitglied hinzufügen** gibt einer von ihnen die Rollen der Gruppe.
+Nutzungsgruppe haben, falls es welche gibt. Personen, die keine Mitglieder sind, zeigt der Dialog **Mitglieder**
+unter **Nutzung hier gezählt, keine Mitglieder**. **Als Mitglied hinzufügen** gibt einer von ihnen die Rollen der Gruppe.
 
 Wenn Sie jemanden aus einer Gruppe entfernen, verliert die Person die Rollen der Gruppe, und mit der Gruppe
 geteilte Skills erreichen ihre Chats sofort nicht mehr. Der Eintritt in eine Gruppe oder der Austritt meldet die

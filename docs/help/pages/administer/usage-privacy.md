@@ -23,10 +23,9 @@ As installed, and until you change a setting:
 - **No page lists requests by person.** **Cost Observability** and **LLM Calls** never show who sent a request,
   and do not find requests by person. **LLM Calls** shows no session, conversation, device or project of a
   request either, and finds none by them: each would lead to one person.
-- **An agent's figures show however few people used it.** Its **Activity** tab shows requests, errors, tokens,
-  users and conversations, by day, and names nobody. The minimum group size does not apply there: with one or two
-  users, the counts are about them. Only those who see the agent's other activity see them (see
-  [Agents and add-ins](agents.md)).
+- **An agent's figures show however few people used it.** Its **Activity** tab shows its counts by day, without
+  names. If only one or two people used the agent, the counts are about them.
+- **Everyone who may see the agent's details sees them** (see [Agents and add-ins](agents.md)).
 - **Everyone sees their own**, under **My usage**, and can download it.
 - **Nothing ranks or compares people**: no top users, no leaderboards, no scores.
 - **Person-level figures are kept per day at most, for 90 days.** The request log they come from is kept for 90

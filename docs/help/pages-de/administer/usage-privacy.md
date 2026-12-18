@@ -3,7 +3,7 @@
 Nutzungszahlen sagen, wer welches Modell wie viel und wann genutzt hat. Im Betrieb sind das Daten über
 Beschäftigte. Von Haus aus sieht jede Person ihre eigenen Nutzungszahlen, und die Seite **Nutzung** zeigt
 Administratoren Zahlen für Gruppen von mindestens fünf Personen. Die Ausnahme ist der Reiter **Aktivität** eines
-Agenten: Er zeigt die Zahlen dieses Agenten ohne Namen, wie wenige Personen ihn auch genutzt haben. Diese Seite beschreibt, was
+Agenten: Er zeigt die Zahlen dieses Agenten ohne Namen, auch wenn nur wenige Personen ihn genutzt haben. Diese Seite beschreibt, was
 gespeichert wird, wer es sieht, wie lange es aufbewahrt wird und was jede Einstellung ändert, damit Sie mit Ihrem
 Datenschutzbeauftragten und, wo es einen gibt, Ihrem Betriebsrat entscheiden können.
 
@@ -26,10 +26,9 @@ Nach der Installation, und solange Sie keine Einstellung ändern:
   Anfrage gesendet hat, und finden Anfragen nicht nach Person. **LLM-Aufrufe** zeigt auch keine Sitzung,
   Unterhaltung, kein Gerät und kein Projekt einer Anfrage und findet keine danach: Jedes davon würde zu einer
   Person führen.
-- **Die Zahlen eines Agenten erscheinen, wie wenige Personen ihn auch genutzt haben.** Sein Reiter **Aktivität**
-  zeigt Anfragen, Fehler, Tokens, Benutzer und Unterhaltungen nach Tag und nennt niemanden. Die Mindestgruppengröße
-  gilt dort nicht: Bei ein oder zwei Benutzern betreffen die Zahlen diese Personen. Sie sieht nur, wer auch die
-  übrige Aktivität des Agenten sieht (siehe [Agenten und Add-ins](agents.md)).
+- **Die Zahlen eines Agenten erscheinen auch bei wenigen Personen.** Sein Reiter **Aktivität** zeigt sie nach Tag,
+  ohne Namen. Haben nur eine oder zwei Personen den Agenten genutzt, betreffen die Zahlen diese Personen.
+- **Diese Zahlen sieht jeder, der die Details des Agenten sehen darf** (siehe [Agenten und Add-ins](agents.md)).
 - **Jede Person sieht ihre eigenen**, unter **Meine Nutzung**, und kann sie herunterladen.
 - **Nichts stellt Personen in eine Rangfolge oder vergleicht sie**: keine Top-Benutzer, keine Bestenlisten,
   keine Punktwerte.
