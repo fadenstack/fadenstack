@@ -1770,7 +1770,7 @@ def test_sbom_native_marks_every_pinned_entry_of_the_reviewed_inventory_below_fu
             assert identity["confidence"] < 1 and identity["methods"][0]["technique"] == "source-code-analysis"
         else:
             assert identity["methods"][0]["technique"] in {"binary-analysis", "other"}
-    assert seen == pinned and len(pinned) == 37
+    assert seen == pinned and len(pinned) == 15  # 37 before E5h took the 21 pyarrow pins and the fastar pin out
 
 
 def test_sbom_native_prefers_the_binary_check_when_an_entry_has_both(tmp_path: Path) -> None:

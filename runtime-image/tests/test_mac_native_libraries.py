@@ -1188,11 +1188,7 @@ def test_the_false_boringssl_copy_in_libarrow_flight_is_gone() -> None:
     assert [item["static_in"] for item in inventory if item["name"] == "BoringSSL"] == [
         ["venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"],
     ]
-    assert any(
-        item["name"] == "OpenSSL" and item["version"] == "3.6.5" and item["static_in"] == [
-            "venv/lib/python3.12/site-packages/pyarrow/libarrow_flight.2600.dylib"]
-        for item in inventory
-    )
+    assert not any("pyarrow" in json.dumps(item) for item in inventory)
 
 
 def test_a_pin_fails_when_the_file_holds_two_different_values(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1681,34 +1677,8 @@ def test_a_build_path_in_a_file_that_is_not_a_mach_o_is_not_looked_at(tmp_path: 
 
 SITE = "venv/lib/python3.12/site-packages/"
 # (file under site-packages, name, version): the libraries found in each file, from the E4c2 tree (strings, build
-# paths and `nm -m` of the defined symbols) and the pyarrow 26.0.1 source chain (vcpkg 61d7eaeb).
+# paths and `nm -m` of the defined symbols). The pyarrow and fastar entries left with the two packages (step E5h).
 STATIC_COPIES = [
-    *[("pyarrow/libarrow.2600.dylib", name, version) for name, version in [
-        ("protobuf", "7.36.2"), ("abseil", "20260107.1"), ("google-cloud-cpp", "2.37.0"), ("opentelemetry-cpp", "1.29.0"),
-        ("curl", "8.23.0"), ("nanoarrow", "0.9.0"), ("zstd", "1.5.7"), ("lz4", "1.10.0"), ("snappy", "1.2.2"),
-        ("bzip2", "1.0.8"), ("libxml2", "2.15.4"), ("uriparser", "1.0.2"), ("Apache ORC", "2.2.2"), ("simdjson", "5.0.5"),
-        ("RapidJSON", "2025-02-26"), ("nlohmann-json", "3.12.0"), ("crc32c", "1.1.2"), ("mimalloc", "3.4.1"),
-        ("azure-core-cpp", "1.16.4"), ("azure-identity-cpp", "1.13.3"), ("azure-storage-common-cpp", "12.15.0"),
-        ("azure-storage-blobs-cpp", "12.19.1"), ("azure-storage-files-datalake-cpp", "12.17.0"),
-    ]],
-    ("pyarrow/libarrow_compute.2600.dylib", "re2", "2025-11-05"),
-    ("pyarrow/libarrow_compute.2600.dylib", "abseil", "20260107.1"),
-    ("pyarrow/libarrow_compute.2600.dylib", "utf8proc", "2.12.0"),
-    ("pyarrow/libarrow_flight.2600.dylib", "gRPC", "1.81.1"),
-    ("pyarrow/libarrow_flight.2600.dylib", "protobuf", "7.36.2"),
-    ("pyarrow/libarrow_flight.2600.dylib", "re2", "2025-11-05"),
-    ("pyarrow/libarrow_flight.2600.dylib", "abseil", "20260107.1"),
-    ("pyarrow/libarrow_flight.2600.dylib", "c-ares", "1.34.9"),
-    ("pyarrow/libarrow_substrait.2600.dylib", "protobuf", "7.36.2"),
-    ("pyarrow/libarrow_substrait.2600.dylib", "abseil", "20260107.1"),
-    *[("pyarrow/libarrow_s3.2600.dylib", name, version) for name, version in [
-        ("aws-sdk-cpp", "1.11.900"), ("aws-crt-cpp", "0.44.1"), ("aws-c-common", "1.0.3"), ("aws-c-io", "1.1.0"),
-        ("aws-c-http", "1.1.1"), ("aws-c-auth", "1.0.1"), ("aws-c-cal", "1.0.0"), ("aws-c-compression", "1.0.0"),
-        ("aws-c-event-stream", "1.0.0"), ("aws-c-mqtt", "1.1.2"), ("aws-c-s3", "1.3.1"), ("aws-c-sdkutils", "1.0.0"),
-        ("aws-checksums", "1.0.1"), ("s2n-tls", "1.7.6"),
-    ]],
-    ("pyarrow/libparquet.2600.dylib", "Apache Thrift", "0.25.0"),
-    ("pyarrow/libparquet.2600.dylib", "simdjson", "5.0.5"),
     ("grpc/_cython/cygrpc.cpython-312-darwin.so", "gRPC", "1.86.0"),
     ("grpc/_cython/cygrpc.cpython-312-darwin.so", "abseil", "20260526.0"),
     ("grpc/_cython/cygrpc.cpython-312-darwin.so", "c-ares", "1.34.9"),
@@ -1716,8 +1686,7 @@ STATIC_COPIES = [
     ("grpc/_cython/cygrpc.cpython-312-darwin.so", "upb", "not determined"),
     ("sentencepiece/_sentencepiece.cpython-312-darwin.so", "abseil", "20260817.0"),
     ("sentencepiece/_sentencepiece.cpython-312-darwin.so", "protobuf", "7.36.2"),
-    # found by the sweep outside the pyarrow, grpcio and sentencepiece lists
-    ("fastar/fastar.cpython-312-darwin.so", "zstd", "1.5.7"),
+    # found by the sweep outside the grpcio and sentencepiece lists
     ("mlx/lib/libmlx.dylib", "nlohmann-json", "3.11.3"),
     ("mlx/lib/libjaccl.dylib", "nlohmann-json", "3.11.3"),
     ("torch/lib/libtorch_cpu.dylib", "nlohmann-json", "3.12.0"),
@@ -1738,24 +1707,13 @@ def test_the_reviewed_inventory_lists_each_library_compiled_into_the_files_of_th
 
     assert set(STATIC_COPIES) <= found
     assert (TCL, "zlib", "1.4") in found
-    assert len(STATIC_COPIES) == len(set(STATIC_COPIES)) == 61
+    assert len(STATIC_COPIES) == len(set(STATIC_COPIES)) == 11
 
 
 def test_every_new_static_entry_names_its_ports_and_proofs() -> None:
     by_key = {(i["static_in"][0].removeprefix(SITE), i["name"], i["version"]): i for i in _reviewed() if len(i.get("static_in", [])) == 1}
-    ports = {
-        "protobuf": "protobuf", "abseil": "abseil", "google-cloud-cpp": "google-cloud-cpp", "opentelemetry-cpp": "opentelemetry-cpp",
-        "curl": "curl", "nanoarrow": "nanoarrow", "re2": "re2", "utf8proc": "utf8proc", "gRPC": "grpc", "c-ares": "c-ares",
-        "s2n-tls": "s2n", "Apache Thrift": "thrift", "Apache ORC": "orc", "RapidJSON": "rapidjson",
-    }
     for (file, name, version) in STATIC_COPIES:
         entry = by_key[(file, name, version)]
-        if file.startswith("pyarrow/") and name in ports:
-            assert entry["vcpkg_port"] == ports[name], (file, name)
-        if file.startswith("pyarrow/") and name.startswith(("aws-", "azure-")):
-            assert entry["vcpkg_port"] == name, (file, name)
-        if file.startswith("pyarrow/") and name == "mimalloc":
-            assert "vcpkg_port" not in entry
         if file.startswith("sentencepiece/"):
             assert entry["cmake_dep"] == {"abseil": "abseil-cpp", "protobuf": "protobuf"}[name]
         if version == "not determined":
@@ -1767,29 +1725,11 @@ def test_every_new_static_entry_names_its_ports_and_proofs() -> None:
         assert not any(field in entry for field in ("files", "bazel_external")), (file, name)
 
 
-def test_the_flight_copy_of_c_ares_is_pinned_and_proved_by_its_defined_functions() -> None:
-    (entry,) = [i for i in _reviewed() if i["name"] == "c-ares" and i["static_in"][0].endswith("libarrow_flight.2600.dylib")]
-
-    assert entry["version"] == "1.34.9" and entry["vcpkg_port"] == "c-ares"
-    assert entry["presence_check"]["file"] == entry["bundled_check"]["file"] == entry["static_in"][0]
-    assert entry["presence_check"]["defined_symbol"] == "^_ares_init_options$" and "pattern" not in entry["presence_check"]
-    assert "cares" in entry["bundled_check"]["must_not_link"]
-    assert "ports/c-ares" in entry["version_pin"]["source"] and "61d7eaeb094a6acbc23d9c2e54de9208175fda47" in entry["version_pin"]["source"]
-
-
-def test_the_pyarrow_pins_read_the_arrow_commit_from_the_binary_and_the_version_from_the_dist_info() -> None:
-    pins = [i for i in _reviewed() if "version_pin" in i and i["shipped_by"] == "pyarrow"]
-
-    assert len(pins) >= 20
-    for entry in pins:
-        checks = {check["file"].removeprefix(SITE): check for check in entry["version_pin"]["checks"]}
-        assert checks["pyarrow-26.0.1.dist-info/METADATA"]["expected"] == "26.0.1", entry["name"]
-        assert any(
-            check["file"] == SITE + "pyarrow/libarrow.2600.dylib" and check["expected"] == "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
-            for check in entry["version_pin"]["checks"]
-        ), entry["name"]
-        assert "9e5d6978e9acf372cc989aaaf94e863fe8582c90" in entry["version_pin"]["source"], entry["name"]
-        assert "61d7eaeb094a6acbc23d9c2e54de9208175fda47" in entry["version_pin"]["source"] or entry["name"] == "mimalloc"
+def test_no_entry_is_shipped_by_one_of_the_twelve_packages_the_runtime_leaves_out() -> None:
+    left_out = {p["name"] for p in json.loads((MAC / "left-out-packages.json").read_text(encoding="utf-8"))["packages"]}
+    for item in _reviewed():
+        assert not set(item["shipped_by"].replace(" and ", ",").split(",")) & left_out, item["name"]
+        assert "pyarrow/" not in json.dumps(item) and "fastar/" not in json.dumps(item), item["name"]
 
 
 def test_every_pin_that_reads_an_installed_projects_version_equals_the_pin_of_the_lock() -> None:
@@ -1799,7 +1739,7 @@ def test_every_pin_that_reads_an_installed_projects_version_equals_the_pin_of_th
         if pin:
             lock[supply_chain._package_name(pin[0])] = pin[1]
     version_files = {
-        "torch/version.py": "torch", "grpc/_grpcio_metadata.py": "grpcio", "pyarrow/_generated_version.py": "pyarrow",
+        "torch/version.py": "torch", "grpc/_grpcio_metadata.py": "grpcio",
         "sentencepiece/_version.py": "sentencepiece",
     }
     seen = {}
@@ -1817,35 +1757,18 @@ def test_every_pin_that_reads_an_installed_projects_version_equals_the_pin_of_th
             seen[project] = check["expected"]
 
     assert seen == {
-        "pyarrow": "26.0.1", "grpcio": "1.86.0", "opencv-python": "5.1.0.95", "torch": "2.16.0.dev20261130",
+        "grpcio": "1.86.0", "opencv-python": "5.1.0.95", "torch": "2.16.0.dev20261130",
         "sentencepiece": "0.2.3", "mlx-metal": "0.32.5",
-        "fastar": "0.12.0", "tokenizers": "0.23.3", "outlines-core": "0.2.14", "hf-xet": "1.8.2", "kernels": "0.19.1",
+        "tokenizers": "0.23.3", "outlines-core": "0.2.14", "hf-xet": "1.8.2", "kernels": "0.19.1",
     }
 
 
-def test_the_pyarrow_entry_names_the_code_vendored_in_arrow() -> None:
-    (entry,) = [i for i in _reviewed() if i["name"] == "pyarrow" and i["version"] == "26.0.1"]
-
-    assert {"double-conversion", "fast_float", "xxhash", "date", "pcg"} <= set(entry["vendored"])
-    assert set(entry["vendored"]) >= {"musl", "portable-snippets", "safeint", "utfcpp", "whereami", "base64.cpp", "ProducerConsumerQueue.h"}
-    assert entry["vendored"] == sorted(entry["vendored"], key=str.casefold)
-
-
-def test_the_entries_for_upb_and_fastar_say_what_is_not_determined() -> None:
+def test_the_entries_for_upb_and_harmony_zstd_say_what_is_not_determined() -> None:
     by_name = {(i["name"], i["shipped_by"]): i for i in _reviewed() if i["name"] in {"upb", "zstd"} and i["version"] == "not determined"}
 
     assert "protobuf's C runtime" in by_name[("upb", "grpcio")]["version_source"] and "third_party/upb/upb" in by_name[("upb", "grpcio")]["version_source"]
     assert by_name[("upb", "grpcio")]["osv"]["none"].strip()
     assert "zstd-safe 8.2.0" in by_name[("zstd", "openai-harmony")]["version_source"]
-
-
-def test_the_libxml2_entry_pins_the_version_number_that_arrow_prints_for_its_entity_depth() -> None:
-    (entry,) = [i for i in _reviewed() if i["name"] == "libxml2"]
-
-    assert entry["version"] == "2.15.4"
-    assert [(c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"][:1]] == [
-        (r"\x00(21504)\x00Maximum entity nesting depth exceeded", "21504")
-    ]
 
 
 @pytest.mark.parametrize("pack", [_fat, _fat64])
@@ -1989,14 +1912,10 @@ def test_a_presence_check_by_defined_symbol_needs_a_text(tmp_path: Path, capsys:
 # libraries whose presence is proved by a symbol that the file defines, by file: every other pinned entry proves it by a
 # text of its own (a message, a version string, a build path).
 SYMBOL_PRESENCE = {
-    ("BoringSSL", "cygrpc.cpython-312-darwin.so"), ("snappy", "libarrow.2600.dylib"), ("libxml2", "libarrow.2600.dylib"),
-    ("uriparser", "libarrow.2600.dylib"), ("simdjson", "libarrow.2600.dylib"), ("RapidJSON", "libarrow.2600.dylib"),
-    ("nlohmann-json", "libarrow.2600.dylib"), ("crc32c", "libarrow.2600.dylib"), ("azure-storage-common-cpp", "libarrow.2600.dylib"),
-    ("c-ares", "libarrow_flight.2600.dylib"), ("aws-c-compression", "libarrow_s3.2600.dylib"),
-    ("aws-checksums", "libarrow_s3.2600.dylib"), ("Apache Thrift", "libparquet.2600.dylib"), ("simdjson", "libparquet.2600.dylib"),
+    ("BoringSSL", "cygrpc.cpython-312-darwin.so"),
     ("nlohmann-json", "libmlx.dylib"), ("nlohmann-json", "libjaccl.dylib"), ("nlohmann-json", "libtorch_cpu.dylib"),
     ("nlohmann-json", "libtorch_python.dylib"),
-    ("zstd", "fastar.cpython-312-darwin.so"), ("Oniguruma", "tokenizers.abi3.so"), ("AWS-LC", "_rust.abi3.so"),
+    ("Oniguruma", "tokenizers.abi3.so"), ("AWS-LC", "_rust.abi3.so"),
 }
 
 
@@ -2011,7 +1930,7 @@ def test_the_presence_of_a_library_known_by_its_symbols_is_proved_by_a_defined_s
 
     assert by_symbol == SYMBOL_PRESENCE
     assert by_text.isdisjoint(SYMBOL_PRESENCE)
-    assert {name for name, _file in by_text} >= {"mimalloc", "azure-core-cpp", "azure-storage-files-datalake-cpp", "libwebp"}
+    assert {name for name, _file in by_text} >= {"libwebp"}
 
 
 # -- Rust crates: cargo registry paths ----------------------------------------------------------
@@ -2602,7 +2521,6 @@ def test_the_new_symbol_labels_find_a_defined_symbol_and_not_an_imported_or_othe
 RUST_TOOLCHAINS = {
     "ded5c06cf21d2b93bffd5d884aa6e96934ee4234": "1.92.0",
     "59807616e1fa2540724bfbac14d7976d7e4a3860": "1.95.0",
-    "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96": "1.96.0",
     "8bab26f4f68e0e26f0bb7960be334d5b520ea452": "1.97.1",
     "48a229ceaefd4985c50990b14116b6d856af0985": "1.98.1",
     "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4": "1.99.0",
@@ -2618,29 +2536,10 @@ def _entry_of(name: str, module: str) -> dict:
     return entry
 
 
-def test_the_toolchain_table_maps_the_nine_rustc_commits_of_the_tree_to_their_release_tags() -> None:
+def test_the_toolchain_table_maps_the_eight_rustc_commits_of_the_tree_to_their_release_tags() -> None:
     document = json.loads((MAC / "native-libraries.json").read_text(encoding="utf-8"))
 
     assert document["rust_toolchains"] == RUST_TOOLCHAINS
-
-
-def test_the_fastar_zstd_entry_is_version_1_5_7_with_the_osv_tag_of_the_pyarrow_copy() -> None:
-    entry = _entry_of("zstd", "fastar/")
-
-    assert [i["version"] for i in _reviewed() if i["name"] == "zstd" and i["shipped_by"] == "fastar"] == ["1.5.7"]
-    assert entry["osv"] == {
-        "ecosystem": "GIT", "repo": "https://github.com/facebook/zstd", "tag": "v1.5.7",
-        "tag_commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99", "marker_tag": "v1.4.8", "marker_id": "OSV-2022-15",
-    }
-    checks = {(c["file"].removeprefix(SITE), c["pattern"], c["expected"]) for c in entry["version_pin"]["checks"]}
-    assert checks == {
-        ("fastar-0.12.0.dist-info/METADATA", "(?m)^Version: (\\S+)$", "0.12.0"),
-        ("fastar/fastar.cpython-312-darwin.so", "registry/src/[^/]+/zstd-safe-(7\\.2\\.4)/", "7.2.4"),
-    }
-    assert entry["presence_check"] == {"file": entry["static_in"][0], "defined_symbol": "^_ZSTD_"}
-    assert entry["bundled_check"]["must_not_link"] == "libzstd"
-    for text in ("v0.12.0", "c11fea7bda54d51b32d28be54b5799e53c770ab3", "zstd-sys 2.0.16+zstd.1.5.7", "zstd-safe 7.2.4", "zstd 0.13.3"):
-        assert text in entry["version_pin"]["source"], text
 
 
 def test_the_harmony_zstd_entry_stays_not_determined() -> None:

@@ -6,6 +6,8 @@
 It checks the built tree, not the patch files:
 
 * torchcodec and orjson cannot be imported;
+* none of the packages in left-out-packages.json is in the tree: no dist-info, no top-level import name of it in
+  site-packages, no script of it in the venv's bin folder (from the file and from the RECORD of a dist-info that is there);
 * CPython's _uuid cannot be imported, and uuid.uuid1() and uuid.uuid4() still work (versions 1 and 4);
 * every audio and video loader and decoder raises the fixed refusal text;
 * Pillow no longer opens a JPEG 2000 image (UnidentifiedImageError) and still opens a PNG;
@@ -41,6 +43,7 @@ import inspect
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import types
@@ -122,6 +125,50 @@ def removed_packages() -> list[str]:
         except ImportError:
             continue
         problems.append(f"import {name} worked ({getattr(module, '__file__', '?')}); it must not be installed")
+    return problems
+
+
+LEFT_OUT = Path(__file__).resolve().parent / "left-out-packages.json"
+
+
+def _normalised(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def left_out_packages(site: Path, listing: Path = LEFT_OUT) -> list[str]:
+    """No package of *listing* is in the tree: dist-info, top-level import names, venv/bin scripts."""
+    packages = json.loads(listing.read_text(encoding="utf-8"))["packages"]
+    wanted = {_normalised(p["name"]): p for p in packages}
+    bin_dir = site.parents[2] / "bin"
+    top = {p["name"]: set(p["top_level"]) for p in packages}
+    scripts = {p["name"]: set(p["scripts"]) for p in packages}
+    problems = []
+    for info in sorted(site.glob("*.dist-info")):
+        name = info.name[: -len(".dist-info")].rsplit("-", 1)[0]
+        package = wanted.get(_normalised(name))
+        if package is None:
+            continue
+        problems.append(f"{info.name} is in the tree; {package['name']} must not be installed")
+        try:
+            rows = (info / "RECORD").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for row in rows:
+            path = row.rsplit(",", 2)[0] if row.count(",") >= 2 else row
+            parts = path.split("/")
+            if parts[:3] == ["..", "..", ".."] and len(parts) == 5 and parts[3] == "bin":
+                scripts[package["name"]].add(parts[4])
+            elif parts[0] != ".." and not parts[0].endswith(".dist-info") and len(parts) > 1:
+                top[package["name"]].add(parts[0])
+    for package in packages:
+        name = package["name"]
+        for entry in sorted(top[name]):
+            hit = [c for c in (site / entry, site / f"{entry}.py") if c.exists()] or list(site.glob(f"{entry}.*.so"))
+            if hit:
+                problems.append(f"{hit[0].name} is in site-packages; it belongs to {name}, which must not be installed")
+        for script in sorted(scripts[name]):
+            if (bin_dir / script).exists() or (bin_dir / script).is_symlink():
+                problems.append(f"bin/{script} is in the venv; it belongs to {name}, which must not be installed")
     return problems
 
 
@@ -429,6 +476,7 @@ def records(site: Path, record: Path) -> list[str]:
 
 CHECKS = (
     ("torchcodec and orjson are not installed", lambda args: removed_packages()),
+    ("none of the packages in left-out-packages.json is in the tree", lambda args: left_out_packages(args.site)),
     ("_uuid is not importable and uuid1 and uuid4 work without it", lambda args: uuid_fallback()),
     ("every audio and video loader and decoder refuses", lambda args: refusals()),
     ("Pillow refuses JPEG 2000 and opens a PNG", lambda args: images(args.site)),

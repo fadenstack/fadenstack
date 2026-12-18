@@ -1207,6 +1207,7 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [
         "ok  torchcodec and orjson are not installed",
+        "ok  none of the packages in left-out-packages.json is in the tree",
         "ok  _uuid is not importable and uuid1 and uuid4 work without it",
         "ok  every audio and video loader and decoder refuses",
         "ok  Pillow refuses JPEG 2000 and opens a PNG",
