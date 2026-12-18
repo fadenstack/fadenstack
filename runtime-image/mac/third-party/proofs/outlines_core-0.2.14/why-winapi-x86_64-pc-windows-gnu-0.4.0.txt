@@ -1,0 +1,45 @@
+winapi-x86_64-pc-windows-gnu v0.4.0
+└── winapi-x86_64-pc-windows-gnu feature "default"
+    └── winapi v0.3.9
+        ├── winapi feature "default"
+        │   └── socks v0.3.4
+        │       └── socks feature "default"
+        │           └── ureq v2.12.1
+        │               ├── ureq feature "default"
+        │               │   └── hf-hub v0.4.1
+        │               │       ├── hf-hub feature "reqwest"
+        │               │       │   └── hf-hub feature "rustls-tls"
+        │               │       │       └── outlines-core v0.2.14 (<sdist>)
+        │               │       │           ├── outlines-core feature "default" (command-line)
+        │               │       │           ├── outlines-core feature "hf-hub" (command-line)
+        │               │       │           │   └── outlines-core feature "hugginface-hub" (command-line)
+        │               │       │           │       └── outlines-core feature "default" (command-line)
+        │               │       │           ├── outlines-core feature "hugginface-hub" (command-line) (*)
+        │               │       │           ├── outlines-core feature "pyo3" (command-line)
+        │               │       │           │   └── outlines-core feature "python-bindings" (command-line)
+        │               │       │           ├── outlines-core feature "python-bindings" (command-line)
+        │               │       │           └── outlines-core feature "serde-pyobject" (command-line)
+        │               │       │               └── outlines-core feature "python-bindings" (command-line)
+        │               │       │       └── tokenizers feature "rustls-tls"
+        │               │       │           └── outlines-core feature "hugginface-hub" (command-line) (*)
+        │               │       ├── hf-hub feature "rustls-tls" (*)
+        │               │       └── hf-hub feature "ureq"
+        │               │           ├── outlines-core v0.2.14 (<sdist>) (*)
+        │               │           └── tokenizers v0.22.2
+        │               │               ├── tokenizers feature "hf-hub"
+        │               │               │   └── tokenizers feature "http"
+        │               │               │       └── outlines-core feature "hugginface-hub" (command-line) (*)
+        │               │               ├── tokenizers feature "http" (*)
+        │               │               ├── tokenizers feature "onig"
+        │               │               │   └── outlines-core v0.2.14 (<sdist>) (*)
+        │               │               └── tokenizers feature "rustls-tls" (*)
+        │               ├── ureq feature "gzip"
+        │               │   └── ureq feature "default" (*)
+        │               ├── ureq feature "json"
+        │               │   └── hf-hub v0.4.1 (*)
+        │               ├── ureq feature "socks-proxy"
+        │               │   └── hf-hub v0.4.1 (*)
+        │               └── ureq feature "tls"
+        │                   └── ureq feature "default" (*)
+        └── winapi feature "winsock2"
+            └── socks v0.3.4 (*)

@@ -1,0 +1,52 @@
+option-ext v0.2.0
+└── option-ext feature "default"
+    └── dirs-sys v0.5.0
+        └── dirs-sys feature "default"
+            └── dirs v6.0.0
+                └── dirs feature "default"
+                    └── hf-hub v0.4.3
+                        ├── hf-hub feature "default"
+                        │   └── toktrie_hf_downloader v1.7.6 (<sdist>/toktrie_hf_downloader)
+                        │       └── toktrie_hf_downloader feature "default" (command-line)
+                        │           ├── json_stats v0.1.0 (<sdist>/json_stats)
+                        │           │   └── json_stats feature "default" (command-line)
+                        │           ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils)
+                        │           │   └── llg_test_utils feature "default" (command-line)
+                        │           │       ├── json_schema_test_suite v0.1.0 (<sdist>/json_schema_test_suite)
+                        │           │       │   └── json_schema_test_suite feature "default" (command-line)
+                        │           │       └── json_stats v0.1.0 (<sdist>/json_stats) (*)
+                        │           │       [dev-dependencies]
+                        │           │       └── llguidance v1.7.6 (<sdist>/parser)
+                        │           │           ├── llguidance feature "ahash" (command-line)
+                        │           │           │   └── llguidance feature "default" (command-line)
+                        │           │           │       ├── json_stats v0.1.0 (<sdist>/json_stats) (*)
+                        │           │           │       ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils) (*)
+                        │           │           │       ├── llguidance_py v1.7.6 (<sdist>/python_ext)
+                        │           │           │       │   └── llguidance_py feature "default" (command-line)
+                        │           │           │       └── sample_parser v0.1.0 (<sdist>/sample_parser)
+                        │           │           │           └── sample_parser feature "default" (command-line)
+                        │           │           ├── llguidance feature "default" (command-line) (*)
+                        │           │           ├── llguidance feature "generate-header" (command-line)
+                        │           │           ├── llguidance feature "jsonschema_validation" (command-line)
+                        │           │           ├── llguidance feature "lark" (command-line)
+                        │           │           │   └── llguidance feature "default" (command-line) (*)
+                        │           │           ├── llguidance feature "logging" (command-line)
+                        │           │           ├── llguidance feature "rayon" (command-line)
+                        │           │           │   └── llguidance feature "default" (command-line) (*)
+                        │           │           ├── llguidance feature "referencing" (command-line)
+                        │           │           │   └── llguidance feature "default" (command-line) (*)
+                        │           │           └── llguidance feature "wasm" (command-line)
+                        │           └── sample_parser v0.1.0 (<sdist>/sample_parser) (*)
+                        │           [dev-dependencies]
+                        │           └── llguidance v1.7.6 (<sdist>/parser) (*)
+                        ├── hf-hub feature "default-tls"
+                        │   └── hf-hub feature "default" (*)
+                        ├── hf-hub feature "native-tls"
+                        │   └── hf-hub feature "default-tls" (*)
+                        ├── hf-hub feature "reqwest"
+                        │   └── hf-hub feature "tokio"
+                        │       ├── hf-hub feature "default" (*)
+                        │       └── hf-hub feature "tokio" (*)
+                        ├── hf-hub feature "tokio" (*)
+                        └── hf-hub feature "ureq"
+                            └── hf-hub feature "default" (*)

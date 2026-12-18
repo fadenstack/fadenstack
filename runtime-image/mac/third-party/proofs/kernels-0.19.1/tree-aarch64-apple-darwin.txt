@@ -1,0 +1,643 @@
+kernels-python v0.19.1 (<sdist>/kernels)
+eyre v0.6.14
+indenter v0.3.4
+once_cell v1.21.4
+kernels-common v0.19.1 (<sdist>/kernels-common)
+base64 v0.22.1
+digest v0.11.2
+block-buffer v0.12.0
+hybrid-array v0.4.11
+typenum v1.20.0
+const-oid v0.10.2
+crypto-common v0.2.1
+hybrid-array v0.4.11 (*)
+eyre v0.6.14 (*)
+hf-hub v1.1.0 (https://github.com/huggingface/hf-hub?rev=fda205e21db9be05bc0de80c73f82eca75d620a2#fda205e2)
+base64 v0.22.1
+bon v3.9.1
+bon-macros v3.9.1 (proc-macro)
+darling v0.23.0
+darling_core v0.23.0
+ident_case v1.0.1
+proc-macro2 v1.0.106
+unicode-ident v1.0.24
+quote v1.0.45
+proc-macro2 v1.0.106 (*)
+strsim v0.11.1
+syn v2.0.117
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+unicode-ident v1.0.24
+darling_macro v0.23.0 (proc-macro)
+darling_core v0.23.0 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+ident_case v1.0.1
+prettyplease v0.2.37
+proc-macro2 v1.0.106 (*)
+syn v2.0.117 (*)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+rustversion v1.0.22 (proc-macro)
+syn v2.0.117 (*)
+rustversion v1.0.22 (proc-macro)
+bytes v1.11.1
+futures v0.3.32
+futures-channel v0.3.32
+futures-core v0.3.32
+futures-sink v0.3.32
+futures-core v0.3.32
+futures-executor v0.3.32
+futures-core v0.3.32
+futures-task v0.3.32
+futures-util v0.3.32
+futures-channel v0.3.32 (*)
+futures-core v0.3.32
+futures-io v0.3.32
+futures-macro v0.3.32 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+futures-sink v0.3.32
+futures-task v0.3.32
+memchr v2.8.0
+pin-project-lite v0.2.17
+slab v0.4.12
+futures-io v0.3.32
+futures-sink v0.3.32
+futures-task v0.3.32
+futures-util v0.3.32 (*)
+globset v0.4.20
+aho-corasick v1.1.4
+memchr v2.8.0
+bstr v1.12.1
+memchr v2.8.0
+regex-automata v0.4.18
+aho-corasick v1.1.4 (*)
+memchr v2.8.0
+regex-syntax v0.8.10
+log v0.4.29
+regex-automata v0.4.18 (*)
+regex-syntax v0.8.10
+hf-xet v1.6.0
+anyhow v1.0.104
+async-trait v0.1.89 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+bytes v1.11.1
+http v1.4.0
+bytes v1.11.1
+itoa v1.0.18
+more-asserts v0.3.1
+serde v1.0.228
+serde_core v1.0.228
+serde_derive v1.0.228 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+serde_json v1.0.149
+itoa v1.0.18
+memchr v2.8.0
+serde_core v1.0.228
+zmij v1.0.21
+thiserror v2.0.18
+thiserror-impl v2.0.18 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+tokio v1.52.1
+bytes v1.11.1
+libc v0.2.186
+mio v1.2.0
+libc v0.2.186
+pin-project-lite v0.2.17
+socket2 v0.6.3
+libc v0.2.186
+tokio-macros v2.7.0 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+tokio-util v0.7.18
+bytes v1.11.1
+futures-core v0.3.32
+futures-sink v0.3.32
+pin-project-lite v0.2.17
+tokio v1.52.1 (*)
+tracing v0.1.44
+pin-project-lite v0.2.17
+tracing-attributes v0.1.31 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+tracing-core v0.1.36
+once_cell v1.21.4
+uuid v1.23.1
+getrandom v0.4.2
+cfg-if v1.0.4
+libc v0.2.186
+rand_core v0.10.1
+xet-client v1.6.0
+anyhow v1.0.104
+async-trait v0.1.89 (proc-macro) (*)
+base64 v0.22.1
+bytes v1.11.1
+crc32fast v1.5.0
+cfg-if v1.0.4
+futures v0.3.32 (*)
+http v1.4.0 (*)
+hyper v1.9.0
+atomic-waker v1.1.2
+bytes v1.11.1
+futures-channel v0.3.32 (*)
+futures-core v0.3.32
+h2 v0.4.13
+atomic-waker v1.1.2
+bytes v1.11.1
+fnv v1.0.7
+futures-core v0.3.32
+futures-sink v0.3.32
+http v1.4.0 (*)
+indexmap v2.14.0
+equivalent v1.0.2
+hashbrown v0.17.0
+slab v0.4.12
+tokio v1.52.1 (*)
+tokio-util v0.7.18 (*)
+tracing v0.1.44 (*)
+http v1.4.0 (*)
+http-body v1.0.1
+bytes v1.11.1
+http v1.4.0 (*)
+httparse v1.10.1
+itoa v1.0.18
+pin-project-lite v0.2.17
+smallvec v1.15.1
+tokio v1.52.1 (*)
+want v0.3.1
+try-lock v0.2.5
+more-asserts v0.3.1
+rand v0.10.1
+chacha20 v0.10.0
+cfg-if v1.0.4
+rand_core v0.10.1
+getrandom v0.4.2 (*)
+rand_core v0.10.1
+redb v3.1.3
+reqwest v0.13.3
+base64 v0.22.1
+bytes v1.11.1
+encoding_rs v0.8.35
+cfg-if v1.0.4
+futures-core v0.3.32
+futures-util v0.3.32 (*)
+h2 v0.4.13 (*)
+http v1.4.0 (*)
+http-body v1.0.1 (*)
+http-body-util v0.1.3
+bytes v1.11.1
+futures-core v0.3.32
+http v1.4.0 (*)
+http-body v1.0.1 (*)
+pin-project-lite v0.2.17
+hyper v1.9.0 (*)
+hyper-rustls v0.27.9
+http v1.4.0 (*)
+hyper v1.9.0 (*)
+hyper-util v0.1.20
+base64 v0.22.1
+bytes v1.11.1
+futures-channel v0.3.32 (*)
+futures-util v0.3.32 (*)
+http v1.4.0 (*)
+http-body v1.0.1 (*)
+hyper v1.9.0 (*)
+ipnet v2.12.0
+libc v0.2.186
+percent-encoding v2.3.2
+pin-project-lite v0.2.17
+socket2 v0.6.3 (*)
+system-configuration v0.7.0
+bitflags v2.11.1
+core-foundation v0.9.4
+core-foundation-sys v0.8.7
+libc v0.2.186
+system-configuration-sys v0.6.0
+core-foundation-sys v0.8.7
+libc v0.2.186
+tokio v1.52.1 (*)
+tower-service v0.3.3
+tracing v0.1.44 (*)
+rustls v0.23.40
+aws-lc-rs v1.18.1
+aws-lc-sys v0.45.0
+zeroize v1.9.2
+once_cell v1.21.4
+rustls-pki-types v1.14.1
+zeroize v1.9.2
+rustls-webpki v0.103.16
+aws-lc-rs v1.18.1 (*)
+rustls-pki-types v1.14.1 (*)
+untrusted v0.9.0
+subtle v2.6.1
+zeroize v1.9.2
+tokio v1.52.1 (*)
+tokio-rustls v0.26.4
+rustls v0.23.40 (*)
+tokio v1.52.1 (*)
+tower-service v0.3.3
+hyper-util v0.1.20 (*)
+log v0.4.29
+mime v0.3.17
+mime_guess v2.0.5
+mime v0.3.17
+unicase v2.9.0
+percent-encoding v2.3.2
+pin-project-lite v0.2.17
+rustls v0.23.40 (*)
+rustls-pki-types v1.14.1 (*)
+rustls-platform-verifier v0.7.0
+core-foundation v0.10.1
+core-foundation-sys v0.8.7
+libc v0.2.186
+core-foundation-sys v0.8.7
+log v0.4.29
+rustls v0.23.40 (*)
+security-framework v3.7.0
+bitflags v2.11.1
+core-foundation v0.10.1 (*)
+core-foundation-sys v0.8.7
+libc v0.2.186
+security-framework-sys v2.17.0
+core-foundation-sys v0.8.7
+libc v0.2.186
+security-framework-sys v2.17.0 (*)
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+serde_urlencoded v0.7.1
+form_urlencoded v1.2.2
+percent-encoding v2.3.2
+itoa v1.0.18
+ryu v1.0.23
+serde v1.0.228 (*)
+sync_wrapper v1.0.2
+futures-core v0.3.32
+tokio v1.52.1 (*)
+tokio-rustls v0.26.4 (*)
+tokio-util v0.7.18 (*)
+tower v0.5.3
+futures-core v0.3.32
+futures-util v0.3.32 (*)
+pin-project-lite v0.2.17
+sync_wrapper v1.0.2 (*)
+tokio v1.52.1 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+tower-http v0.6.11
+bitflags v2.11.1
+bytes v1.11.1
+futures-util v0.3.32 (*)
+http v1.4.0 (*)
+http-body v1.0.1 (*)
+pin-project-lite v0.2.17
+tower v0.5.3 (*)
+tower-layer v0.3.3
+tower-service v0.3.3
+url v2.5.8
+form_urlencoded v1.2.2 (*)
+idna v1.1.0
+idna_adapter v1.2.2
+icu_normalizer v2.2.0
+icu_collections v2.2.0
+displaydoc v0.2.5 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+potential_utf v0.1.5
+zerovec v0.11.6
+yoke v0.8.2
+stable_deref_trait v1.2.1
+yoke-derive v0.8.2 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+synstructure v0.13.2
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+zerofrom v0.1.7
+zerofrom-derive v0.1.7 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+synstructure v0.13.2 (*)
+zerofrom v0.1.7 (*)
+zerovec-derive v0.11.3 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+utf8_iter v1.0.4
+yoke v0.8.2 (*)
+zerofrom v0.1.7 (*)
+zerovec v0.11.6 (*)
+icu_normalizer_data v2.2.0
+icu_provider v2.2.0
+displaydoc v0.2.5 (proc-macro) (*)
+icu_locale_core v2.2.0
+displaydoc v0.2.5 (proc-macro) (*)
+litemap v0.8.2
+tinystr v0.8.3
+displaydoc v0.2.5 (proc-macro) (*)
+zerovec v0.11.6 (*)
+writeable v0.6.3
+zerovec v0.11.6 (*)
+writeable v0.6.3
+yoke v0.8.2 (*)
+zerofrom v0.1.7 (*)
+zerotrie v0.2.4
+displaydoc v0.2.5 (proc-macro) (*)
+yoke v0.8.2 (*)
+zerofrom v0.1.7 (*)
+zerovec v0.11.6 (*)
+smallvec v1.15.1
+zerovec v0.11.6 (*)
+icu_properties v2.2.0
+icu_collections v2.2.0 (*)
+icu_locale_core v2.2.0 (*)
+icu_properties_data v2.2.0
+icu_provider v2.2.0 (*)
+zerotrie v0.2.4 (*)
+zerovec v0.11.6 (*)
+smallvec v1.15.1
+utf8_iter v1.0.4
+percent-encoding v2.3.2
+serde v1.0.228 (*)
+serde_derive v1.0.228 (proc-macro) (*)
+tower-service v0.3.3
+url v2.5.8 (*)
+reqwest-middleware v0.5.1
+anyhow v1.0.104
+async-trait v0.1.89 (proc-macro) (*)
+http v1.4.0 (*)
+reqwest v0.13.3 (*)
+thiserror v2.0.18 (*)
+tower-service v0.3.3
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+serde_repr v0.1.20 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+statrs v0.18.0
+approx v0.5.1
+num-traits v0.2.19
+num-traits v0.2.19
+tempfile v3.27.0
+fastrand v2.4.1
+getrandom v0.4.2 (*)
+once_cell v1.21.4
+rustix v1.1.4
+bitflags v2.11.1
+errno v0.3.14
+libc v0.2.186
+libc v0.2.186
+thiserror v2.0.18 (*)
+tokio v1.52.1 (*)
+tokio-retry v0.3.1
+pin-project-lite v0.2.17
+rand v0.10.1 (*)
+tokio v1.52.1 (*)
+tracing v0.1.44 (*)
+url v2.5.8 (*)
+urlencoding v2.1.3
+xet-core-structures v1.6.0
+async-trait v0.1.89 (proc-macro) (*)
+base64 v0.22.1
+blake3 v1.8.5
+arrayref v0.3.9
+arrayvec v0.7.6
+cfg-if v1.0.4
+constant_time_eq v0.4.2
+bytemuck v1.25.0
+bytes v1.11.1
+countio v0.3.0
+futures-io v0.3.32
+futures v0.3.32 (*)
+futures-util v0.3.32 (*)
+heapify v0.2.0
+itertools v0.14.0
+either v1.15.0
+lz4_flex v0.13.0
+twox-hash v2.1.2
+more-asserts v0.3.1
+rand v0.10.1 (*)
+regex v1.12.3
+aho-corasick v1.1.4 (*)
+memchr v2.8.0
+regex-automata v0.4.18 (*)
+regex-syntax v0.8.10
+safe-transmute v0.11.3
+serde v1.0.228 (*)
+static_assertions v1.1.0
+thiserror v2.0.18 (*)
+tokio v1.52.1 (*)
+tokio-util v0.7.18 (*)
+tracing v0.1.44 (*)
+uuid v1.23.1 (*)
+xet-runtime v1.6.0
+anyhow v1.0.104
+async-trait v0.1.89 (proc-macro) (*)
+bytes v1.11.1
+chrono v0.4.44
+iana-time-zone v0.1.65
+core-foundation-sys v0.8.7
+num-traits v0.2.19
+colored v3.1.1
+const-str v1.1.0
+ctor v1.0.13
+link-section v0.19.3
+linktime-proc-macro v0.2.3 (proc-macro)
+dirs v6.0.0
+dirs-sys v0.5.0
+libc v0.2.186
+option-ext v0.2.0
+futures v0.3.32 (*)
+git-version v0.3.9
+git-version-macro v0.3.9 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+humantime v2.3.0
+konst v0.4.3
+const_panic v0.2.15
+typewit v1.15.2
+konst_proc_macros v0.4.1 (proc-macro)
+typewit v1.15.2
+libc v0.2.186
+more-asserts v0.3.1
+oneshot v0.1.13
+pin-project v1.1.11
+pin-project-internal v1.1.11 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+rand v0.10.1 (*)
+reqwest v0.13.3 (*)
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+shellexpand v3.1.2
+bstr v1.12.1 (*)
+dirs v6.0.0 (*)
+os_str_bytes v6.6.1
+memchr v2.8.0
+sysinfo v0.38.4
+libc v0.2.186
+memchr v2.8.0
+objc2-core-foundation v0.3.2
+bitflags v2.11.1
+objc2-io-kit v0.3.2
+libc v0.2.186
+objc2-core-foundation v0.3.2 (*)
+thiserror v2.0.18 (*)
+tokio v1.52.1 (*)
+tokio-util v0.7.18 (*)
+tracing v0.1.44 (*)
+tracing-appender v0.2.5
+crossbeam-channel v0.5.15
+crossbeam-utils v0.8.21
+symlink v0.1.0
+thiserror v2.0.18 (*)
+time v0.3.47
+deranged v0.5.8
+powerfmt v0.2.0
+itoa v1.0.18
+num-conv v0.2.1
+powerfmt v0.2.0
+time-core v0.1.8
+tracing-subscriber v0.3.23
+matchers v0.2.0
+regex-automata v0.4.18 (*)
+nu-ansi-term v0.50.3
+once_cell v1.21.4
+regex-automata v0.4.18 (*)
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+sharded-slab v0.1.7
+lazy_static v1.5.0
+smallvec v1.15.1
+thread_local v1.1.9
+cfg-if v1.0.4
+tracing v0.1.44 (*)
+tracing-core v0.1.36 (*)
+tracing-log v0.2.0
+log v0.4.29
+once_cell v1.21.4
+tracing-core v0.1.36 (*)
+tracing-serde v0.2.0
+serde v1.0.228 (*)
+tracing-core v0.1.36 (*)
+tracing-subscriber v0.3.23 (*)
+whoami v2.1.2
+libc v0.2.186
+objc2-system-configuration v0.3.2
+objc2-core-foundation v0.3.2 (*)
+xet-runtime v1.6.0 (*)
+xet-core-structures v1.6.0 (*)
+xet-data v1.6.0
+anyhow v1.0.104
+async-trait v0.1.89 (proc-macro) (*)
+bytes v1.11.1
+chrono v0.4.44 (*)
+gearhash v0.1.4
+http v1.4.0 (*)
+itertools v0.14.0 (*)
+more-asserts v0.3.1
+rand v0.10.1 (*)
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+sha2 v0.11.0
+cfg-if v1.0.4
+cpufeatures v0.3.0
+libc v0.2.186
+digest v0.11.2 (*)
+tempfile v3.27.0 (*)
+thiserror v2.0.18 (*)
+tokio v1.52.1 (*)
+tokio-util v0.7.18 (*)
+tracing v0.1.44 (*)
+url v2.5.8 (*)
+uuid v1.23.1 (*)
+xet-client v1.6.0 (*)
+xet-core-structures v1.6.0 (*)
+xet-runtime v1.6.0 (*)
+xet-runtime v1.6.0 (*)
+hyper v1.9.0 (*)
+pathdiff v0.2.3
+percent-encoding v2.3.2
+reqwest v0.13.3 (*)
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+sha2 v0.11.0 (*)
+thiserror v2.0.18 (*)
+tokio v1.52.1 (*)
+tokio-retry v0.3.1 (*)
+tokio-util v0.7.18 (*)
+tower-http v0.6.11 (*)
+tracing v0.1.44 (*)
+url v2.5.8 (*)
+itertools v0.13.0
+either v1.15.0
+monostate v0.1.18
+monostate-impl v0.1.18 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+serde_core v1.0.228
+regex v1.12.3 (*)
+serde v1.0.228 (*)
+serde-value v0.7.0
+ordered-float v2.10.1
+num-traits v0.2.19
+serde v1.0.228 (*)
+serde_json v1.0.149 (*)
+sha2 v0.11.0 (*)
+tempfile v3.27.0 (*)
+thiserror v1.0.69
+thiserror-impl v1.0.69 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+toml v0.8.23
+serde v1.0.228 (*)
+serde_spanned v0.6.9
+serde v1.0.228 (*)
+toml_datetime v0.6.11
+serde v1.0.228 (*)
+toml_edit v0.22.27
+indexmap v2.14.0 (*)
+serde v1.0.228 (*)
+serde_spanned v0.6.9 (*)
+toml_datetime v0.6.11 (*)
+toml_write v0.1.2
+winnow v0.7.15
+url v2.5.8 (*)
+walkdir v2.5.0
+same-file v1.0.6
+pyo3 v0.30.1
+libc v0.2.186
+once_cell v1.21.4
+pyo3-ffi v0.30.1
+libc v0.2.186
+pyo3-macros v0.30.1 (proc-macro)
+proc-macro2 v1.0.106 (*)
+pyo3-macros-backend v0.30.1
+heck v0.5.0
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v3.0.3
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+unicode-ident v1.0.24
+quote v1.0.45 (*)
+syn v3.0.3 (*)
+serde_json v1.0.149 (*)

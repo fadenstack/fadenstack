@@ -1,0 +1,192 @@
+r-efi v5.3.0
+├── getrandom v0.3.3
+│   └── tempfile v3.20.0
+│       ├── tempfile feature "default"
+│       │   ├── cbindgen v0.29.2
+│       │   │   ├── cbindgen feature "clap"
+│       │   │   │   └── cbindgen feature "default"
+│       │   │   │       [build-dependencies]
+│       │   │   │       └── llguidance v1.7.6 (<sdist>/parser)
+│       │   │   │           ├── llguidance feature "ahash" (command-line)
+│       │   │   │           │   └── llguidance feature "default" (command-line)
+│       │   │   │           │       ├── json_stats v0.1.0 (<sdist>/json_stats)
+│       │   │   │           │       │   └── json_stats feature "default" (command-line)
+│       │   │   │           │       ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils)
+│       │   │   │           │       │   └── llg_test_utils feature "default" (command-line)
+│       │   │   │           │       │       ├── json_schema_test_suite v0.1.0 (<sdist>/json_schema_test_suite)
+│       │   │   │           │       │       │   └── json_schema_test_suite feature "default" (command-line)
+│       │   │   │           │       │       └── json_stats v0.1.0 (<sdist>/json_stats) (*)
+│       │   │   │           │       │       [dev-dependencies]
+│       │   │   │           │       │       └── llguidance v1.7.6 (<sdist>/parser) (*)
+│       │   │   │           │       ├── llguidance_py v1.7.6 (<sdist>/python_ext)
+│       │   │   │           │       │   └── llguidance_py feature "default" (command-line)
+│       │   │   │           │       └── sample_parser v0.1.0 (<sdist>/sample_parser)
+│       │   │   │           │           └── sample_parser feature "default" (command-line)
+│       │   │   │           ├── llguidance feature "default" (command-line) (*)
+│       │   │   │           ├── llguidance feature "generate-header" (command-line)
+│       │   │   │           ├── llguidance feature "jsonschema_validation" (command-line)
+│       │   │   │           ├── llguidance feature "lark" (command-line)
+│       │   │   │           │   └── llguidance feature "default" (command-line) (*)
+│       │   │   │           ├── llguidance feature "logging" (command-line)
+│       │   │   │           ├── llguidance feature "rayon" (command-line)
+│       │   │   │           │   └── llguidance feature "default" (command-line) (*)
+│       │   │   │           ├── llguidance feature "referencing" (command-line)
+│       │   │   │           │   └── llguidance feature "default" (command-line) (*)
+│       │   │   │           └── llguidance feature "wasm" (command-line)
+│       │   │   └── cbindgen feature "default" (*)
+│       │   └── native-tls v0.2.14
+│       │       └── native-tls feature "default"
+│       │           ├── hf-hub v0.4.3
+│       │           │   ├── hf-hub feature "default"
+│       │           │   │   └── toktrie_hf_downloader v1.7.6 (<sdist>/toktrie_hf_downloader)
+│       │           │   │       └── toktrie_hf_downloader feature "default" (command-line)
+│       │           │   │           ├── json_stats v0.1.0 (<sdist>/json_stats) (*)
+│       │           │   │           ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils) (*)
+│       │           │   │           └── sample_parser v0.1.0 (<sdist>/sample_parser) (*)
+│       │           │   │           [dev-dependencies]
+│       │           │   │           └── llguidance v1.7.6 (<sdist>/parser) (*)
+│       │           │   ├── hf-hub feature "default-tls"
+│       │           │   │   └── hf-hub feature "default" (*)
+│       │           │   ├── hf-hub feature "native-tls"
+│       │           │   │   └── hf-hub feature "default-tls" (*)
+│       │           │   ├── hf-hub feature "reqwest"
+│       │           │   │   └── hf-hub feature "tokio"
+│       │           │   │       ├── hf-hub feature "default" (*)
+│       │           │   │       └── hf-hub feature "tokio" (*)
+│       │           │   ├── hf-hub feature "tokio" (*)
+│       │           │   └── hf-hub feature "ureq"
+│       │           │       └── hf-hub feature "default" (*)
+│       │           ├── hyper-tls v0.6.0
+│       │           │   └── hyper-tls feature "default"
+│       │           │       └── reqwest v0.12.22
+│       │           │           ├── reqwest feature "__tls"
+│       │           │           │   └── reqwest feature "default-tls"
+│       │           │           │       └── reqwest feature "default"
+│       │           │           │           └── hf-hub feature "native-tls" (*)
+│       │           │           ├── reqwest feature "blocking"
+│       │           │           │   └── jsonschema v0.29.1
+│       │           │           │       └── llguidance v1.7.6 (<sdist>/parser) (*)
+│       │           │           │       ├── jsonschema feature "default"
+│       │           │           │       │   └── json_stats v0.1.0 (<sdist>/json_stats) (*)
+│       │           │           │       ├── jsonschema feature "reqwest"
+│       │           │           │       │   └── jsonschema feature "resolve-http"
+│       │           │           │       │       └── jsonschema feature "default" (*)
+│       │           │           │       ├── jsonschema feature "resolve-file"
+│       │           │           │       │   └── jsonschema feature "default" (*)
+│       │           │           │       └── jsonschema feature "resolve-http" (*)
+│       │           │           ├── reqwest feature "charset"
+│       │           │           │   ├── reqwest feature "default" (*)
+│       │           │           │   └── hf-hub feature "tokio" (*)
+│       │           │           ├── reqwest feature "default" (*)
+│       │           │           ├── reqwest feature "default-tls" (*)
+│       │           │           ├── reqwest feature "h2"
+│       │           │           │   └── reqwest feature "http2"
+│       │           │           │       ├── reqwest feature "default" (*)
+│       │           │           │       └── hf-hub feature "tokio" (*)
+│       │           │           ├── reqwest feature "http2" (*)
+│       │           │           ├── reqwest feature "json"
+│       │           │           │   ├── hf-hub v0.4.3 (*)
+│       │           │           │   └── jsonschema v0.29.1 (*)
+│       │           │           ├── reqwest feature "macos-system-configuration"
+│       │           │           │   └── hf-hub feature "tokio" (*)
+│       │           │           ├── reqwest feature "stream"
+│       │           │           │   └── hf-hub v0.4.3 (*)
+│       │           │           └── reqwest feature "system-proxy"
+│       │           │               ├── reqwest feature "default" (*)
+│       │           │               └── reqwest feature "macos-system-configuration" (*)
+│       │           ├── reqwest v0.12.22 (*)
+│       │           ├── tokio-native-tls v0.3.1
+│       │           │   └── tokio-native-tls feature "default"
+│       │           │       ├── hyper-tls v0.6.0 (*)
+│       │           │       └── reqwest v0.12.22 (*)
+│       │           └── ureq v2.12.1
+│       │               ├── ureq feature "default"
+│       │               │   └── hf-hub v0.4.3 (*)
+│       │               ├── ureq feature "gzip"
+│       │               │   └── ureq feature "default" (*)
+│       │               ├── ureq feature "json"
+│       │               │   └── hf-hub v0.4.3 (*)
+│       │               ├── ureq feature "native-tls"
+│       │               │   └── hf-hub feature "native-tls" (*)
+│       │               ├── ureq feature "socks-proxy"
+│       │               │   └── hf-hub v0.4.3 (*)
+│       │               └── ureq feature "tls"
+│       │                   └── ureq feature "default" (*)
+│       └── tempfile feature "getrandom"
+│           └── tempfile feature "default" (*)
+└── getrandom v0.3.3
+    ├── getrandom feature "default"
+    │   ├── ahash v0.8.12
+    │   │   ├── ahash feature "default"
+    │   │   │   ├── derivre v0.3.12
+    │   │   │   │   ├── derivre feature "ahash"
+    │   │   │   │   │   └── llguidance feature "ahash" (command-line) (*)
+    │   │   │   │   └── derivre feature "compress"
+    │   │   │   │       └── llguidance v1.7.6 (<sdist>/parser) (*)
+    │   │   │   ├── json_stats v0.1.0 (<sdist>/json_stats) (*)
+    │   │   │   ├── jsonschema v0.29.1 (*)
+    │   │   │   ├── referencing v0.29.1
+    │   │   │   │   └── referencing feature "default"
+    │   │   │   │       ├── jsonschema v0.29.1 (*)
+    │   │   │   │       └── llguidance v1.7.6 (<sdist>/parser) (*)
+    │   │   │   └── tokenizers v0.21.2
+    │   │   │       ├── tokenizers feature "fancy-regex"
+    │   │   │       │   └── toktrie_hf_tokenizers v1.7.6 (<sdist>/toktrie_hf_tokenizers)
+    │   │   │       │       └── toktrie_hf_tokenizers feature "default" (command-line)
+    │   │   │       │           ├── json_stats v0.1.0 (<sdist>/json_stats) (*)
+    │   │   │       │           ├── llguidance_py v1.7.6 (<sdist>/python_ext) (*)
+    │   │   │       │           ├── sample_parser v0.1.0 (<sdist>/sample_parser) (*)
+    │   │   │       │           └── toktrie_hf_downloader v1.7.6 (<sdist>/toktrie_hf_downloader) (*)
+    │   │   │       │   └── tokenizers feature "unstable_wasm"
+    │   │   │       │       └── toktrie_hf_tokenizers v1.7.6 (<sdist>/toktrie_hf_tokenizers) (*)
+    │   │   │       └── tokenizers feature "unstable_wasm" (*)
+    │   │   ├── ahash feature "getrandom"
+    │   │   │   └── ahash feature "runtime-rng"
+    │   │   │       └── ahash feature "default" (*)
+    │   │   ├── ahash feature "runtime-rng" (*)
+    │   │   ├── ahash feature "serde"
+    │   │   │   ├── jsonschema v0.29.1 (*)
+    │   │   │   ├── referencing v0.29.1 (*)
+    │   │   │   └── tokenizers v0.21.2 (*)
+    │   │   └── ahash feature "std"
+    │   │       └── ahash feature "default" (*)
+    │   ├── rand_core v0.9.3
+    │   │   └── rand v0.9.4
+    │   │       ├── rand feature "alloc"
+    │   │       │   └── rand feature "std"
+    │   │       │       ├── rand feature "default"
+    │   │       │       │   ├── hf-hub v0.4.3 (*)
+    │   │       │       │   ├── json_stats v0.1.0 (<sdist>/json_stats) (*)
+    │   │       │       │   ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils) (*)
+    │   │       │       │   ├── sample_parser v0.1.0 (<sdist>/sample_parser) (*)
+    │   │       │       │   └── tokenizers v0.21.2 (*)
+    │   │       │       │   [dev-dependencies]
+    │   │       │       │   └── llguidance v1.7.6 (<sdist>/parser) (*)
+    │   │       │       └── rand feature "thread_rng"
+    │   │       │           └── rand feature "default" (*)
+    │   │       ├── rand feature "default" (*)
+    │   │       ├── rand feature "os_rng"
+    │   │       │   ├── rand feature "default" (*)
+    │   │       │   └── rand feature "thread_rng" (*)
+    │   │       ├── rand feature "small_rng"
+    │   │       │   └── rand feature "default" (*)
+    │   │       ├── rand feature "std" (*)
+    │   │       ├── rand feature "std_rng"
+    │   │       │   ├── rand feature "default" (*)
+    │   │       │   └── rand feature "thread_rng" (*)
+    │   │       └── rand feature "thread_rng" (*)
+    │   │   ├── rand_core feature "default"
+    │   │   │   └── rand_chacha v0.9.0
+    │   │   │       └── rand v0.9.4 (*)
+    │   │   │       └── rand_chacha feature "std"
+    │   │   │           └── rand feature "std" (*)
+    │   │   ├── rand_core feature "os_rng"
+    │   │   │   └── rand feature "os_rng" (*)
+    │   │   └── rand_core feature "std"
+    │   │       ├── rand feature "std" (*)
+    │   │       └── rand_chacha feature "std" (*)
+    │   └── tokenizers v0.21.2 (*)
+    ├── getrandom feature "std"
+    │   └── rand_core feature "std" (*)
+    └── getrandom feature "wasm_js"
+        └── tokenizers feature "unstable_wasm" (*)
