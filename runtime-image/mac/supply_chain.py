@@ -173,13 +173,21 @@ def _carries_severity(record: dict) -> bool:
     return bool(record.get("severity")) or "severity" in (record.get("database_specific") or {})
 
 
-def _is_unmaintained_notice(group: dict, members: list[dict], alias_records: list[dict], package: str) -> bool:
+def _is_unmaintained_notice(
+    group: dict, ids: list[str], finding_ids: set[str], entry_records: dict[str, dict], all_records: dict[str, list[dict]],
+    package: str,
+) -> bool:
     """A RUSTSEC notice that the crate is unmaintained: every member id starts with RUSTSEC-, each member's affected entry
     of this package says database_specific.informational == "unmaintained", and no member, alias record or group score
-    carries a severity. Anything else (unsound, another value, no affected entry) is a finding."""
-    if not members or group.get("max_severity") not in (None, ""):
+    carries a severity (the records of every report given count). Anything else (unsound, another value, no affected entry) is a finding."""
+    # Every id of the group and every alias of the finding needs a record that is examined here; a record that the
+    # reports do not hold cannot be shown to be free of a severity, so the finding is not exempt.
+    if not ids or group.get("max_severity") not in (None, ""):
         return False
-    if any(_carries_severity(record) for record in [*members, *alias_records]):
+    if any(vid not in entry_records for vid in ids) or any(vid not in all_records for vid in finding_ids):
+        return False
+    members = [entry_records[vid] for vid in ids]
+    if any(_carries_severity(record) for vid in finding_ids for record in all_records[vid]):
         return False
     for record in members:
         affected = record.get("affected")
@@ -201,6 +209,12 @@ def _scan_findings(reports: list[Path]) -> list[dict]:
     findings = []
     documents = [(report, _read_json(report)) for report in reports]
     # A fix named in any report counts for the same finding in every report the gate is given.
+    all_records: dict[str, list[dict]] = {}
+    for _, document in documents:
+        for result in document["results"]:
+            for entry in result["packages"]:
+                for record in entry.get("vulnerabilities") or []:
+                    all_records.setdefault(record["id"], []).append(record)
     fixed_ids = {
         record["id"]
         for report, document in documents
@@ -223,13 +237,10 @@ def _scan_findings(reports: list[Path]) -> list[dict]:
                     members = [records[vid] for vid in ids if vid in records]
                     finding_ids = set(ids) | set(group.get("aliases") or [])
                     finding_ids.update(alias for record in members for alias in record.get("aliases") or [])
-                    alias_records = [
-                        record for vid, record in records.items()
-                        if vid in finding_ids and vid not in ids
-                    ]
                     findings.append({
                         "source": source,
-                        "unmaintained": _is_unmaintained_notice(group, members, alias_records, package["name"]),
+                        "unmaintained": finding_ids.isdisjoint(fixed_ids)
+                        and _is_unmaintained_notice(group, ids, finding_ids, records, all_records, package["name"]),
                         "name": package["name"],
                         "version": package["version"],
                         "purls": purls,

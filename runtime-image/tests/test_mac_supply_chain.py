@@ -3383,3 +3383,59 @@ def test_a_covered_unmaintained_notice_is_printed_as_covered_and_not_listed(tmp_
     assert result.returncode == 0
     assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 covered (osv-scanner)"]
     assert json.loads(out.read_text(encoding="utf-8")) == []
+
+
+# -- E4j: the unmaintained exemption fails closed on a known fix and on records that the gate does not hold ------
+
+def test_gate_blocks_an_unmaintained_notice_whose_affected_range_has_a_fixed_version(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["affected"][0]["ranges"] = [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.0.0"}]}]
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered, fix known (osv-scanner)"]
+
+
+def test_gate_blocks_an_unmaintained_notice_whose_fix_is_in_another_report(tmp_path: Path) -> None:
+    fixed = _notice("RUSTSEC-2024-0384", "instant", "0.2.0")
+    fixed["vulnerabilities"][0]["affected"][0]["ranges"] = [{"type": "SEMVER", "events": [{"fixed": "1.0.0"}]}]
+    vex = _write_json(tmp_path / "openvex.json", {"statements": []})
+    reports = [_write_json(tmp_path / "a.json", {"results": [{"packages": [_notice()]}]}),
+               _write_json(tmp_path / "b.json", {"results": [{"packages": [fixed]}]})]
+
+    result = _run("gate", *reports, "--vex", vex, "--digests", _digests(tmp_path))
+
+    assert result.returncode == 1
+    assert "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered, fix known (osv-scanner)" in result.stdout.splitlines()
+
+
+def test_gate_blocks_an_unmaintained_group_with_an_id_that_has_no_record(tmp_path: Path) -> None:
+    result = _unmaintained_gate(tmp_path, _notice(group={"ids": ["RUSTSEC-2024-0384", "RUSTSEC-2024-0999"]}))
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"]
+
+
+def test_gate_blocks_an_unmaintained_notice_with_an_alias_that_has_no_record(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["aliases"] = ["CVE-2024-1111"]
+
+    assert _unmaintained_gate(tmp_path, package).returncode == 1
+
+
+def test_gate_sees_the_severity_of_an_alias_record_that_sits_under_another_package(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["aliases"] = ["GHSA-xxxx-xxxx-xxxx"]
+    elsewhere = _finding("High")  # GHSA-xxxx-xxxx-xxxx under the package "example"
+
+    result = _unmaintained_gate(tmp_path, package, elsewhere)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[0] == "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"
+
+
+def test_gate_still_exempts_a_notice_with_no_fix_and_no_alias(tmp_path: Path) -> None:
+    result = _unmaintained_gate(tmp_path, _notice(), _notice("RUSTSEC-2025-0001", "paste", "1.0.15"))
+
+    assert result.returncode == 0 and result.stdout.count("RUSTSEC unmaintained notice") == 2
