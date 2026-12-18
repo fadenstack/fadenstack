@@ -175,6 +175,9 @@ cluster restart, until an administrator saves it or the settings are removed. If
 settings, the save is refused and names them. A notice in the console lists each such deployment with its settings. A
 model that Fadenstack took over from a running cluster is treated the same way.
 
+Before a save in the console records new approvals, the console names the settings and saves only after
+**Approve and save**.
+
 ??? info "Warnings and the memory share"
     Warnings appear before a setting that will not start: a conversation longer than the model supports or
     than fits in memory, a memory share above 95 %, a tool format with tool calling off, or the model's own

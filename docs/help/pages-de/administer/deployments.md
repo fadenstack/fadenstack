@@ -191,6 +191,9 @@ jemand anderes sie mit diesen Einstellungen, wird das abgelehnt, und die Meldung
 nennt jede solche Bereitstellung mit ihren Einstellungen. Für ein Modell, das Fadenstack von einem laufenden Cluster
 übernommen hat, gilt dasselbe.
 
+Führt ein Speichern in der Konsole zu neuen Freigaben, nennt die Konsole vorher die betroffenen Einstellungen und
+speichert erst nach **Freigeben und speichern**.
+
 ??? info "Warnungen und der Speicheranteil"
     Vor einer Einstellung, mit der das Modell nicht starten wird, erscheinen Warnungen: eine Unterhaltung, die
     länger ist, als das Modell unterstützt oder als in den Speicher passt, ein Speicheranteil über 95 %, ein
