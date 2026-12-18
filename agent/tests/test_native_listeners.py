@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import os
 import socket
 import sys
 import time
+import uuid
 from types import SimpleNamespace
 
 import psutil
 import pytest
 
-from faden_agent.native import listeners, manager as manager_module
+from faden_agent.native import NativeError, listeners, manager as manager_module, proc as procs
 from tests.test_native_worker_folders import Setup, lan_address, real_sandbox, setup  # noqa: F401 - the fixture
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX native worker")
@@ -292,3 +295,316 @@ async def test_the_first_look_is_at_the_start_and_the_next_ones_are_at_most_half
     assert looks and looks[0][0] - started < INTERVAL
     gaps = [b[0] - a[0] for a, b in zip(looks, looks[1:])]
     assert len(looks) >= 5 and max(gaps) <= INTERVAL, gaps
+
+
+# ── every other process of the service account ────────────────────
+
+ME = os.getuid()
+GROUP = os.getpgrp()
+
+
+class Other:
+    """A process as the finder sees it, with nothing real behind it."""
+
+    def __init__(self, pid: int, *, conns=(), uid: int = ME, created: float = 1000.0, name: str = "nc",
+                 exe: str = "/usr/bin/nc", error: Exception | None = None, running: bool = True) -> None:
+        self.pid, self._conns, self._uid, self._created = pid, list(conns), uid, created
+        self._name, self._exe, self._error, self.running = name, exe, error, running
+        self.killed = False
+
+    def uids(self):
+        return SimpleNamespace(real=self._uid)
+
+    def create_time(self) -> float:
+        return self._created
+
+    def name(self) -> str:
+        return self._name
+
+    def exe(self) -> str:
+        if self._exe is None:
+            raise psutil.AccessDenied(pid=self.pid)
+        return self._exe
+
+    def status(self) -> str:
+        return psutil.STATUS_RUNNING
+
+    def is_running(self) -> bool:
+        return self.running
+
+    def net_connections(self, kind: str = "inet"):
+        if self._error is not None:
+            raise self._error
+        return self._conns
+
+
+def find(others, *, families=(), ports=(8123,), group_of=lambda pid: 77777) -> list[listeners.Outside]:
+    return listeners.outside_families(ME, set(families), set(ports), processes=lambda: others, own_group=GROUP, me=1,
+                                      pgid=group_of)
+
+
+def test_a_detached_process_off_loopback_is_found_with_its_name_and_path() -> None:
+    found = find([Other(5000, conns=[conn("tcp", "0.0.0.0", 5000)])])
+    assert [(o.pid, o.name, o.exe, o.kind, o.address, o.port) for o in found] == [(5000, "nc", "/usr/bin/nc", "tcp", "0.0.0.0", 5000)]
+    assert found[0].describe() == "process 5000 (nc, /usr/bin/nc) listened on 0.0.0.0:5000 (tcp), an address other than 127.0.0.1"
+
+
+def test_a_name_or_path_that_cannot_be_read_is_unknown() -> None:
+    found = find([Other(5000, conns=[conn("udp", "::", 5000)], exe=None)])
+    assert found[0].exe == "unknown" and "(nc, unknown)" in found[0].describe() and "[::]:5000" in found[0].describe()
+
+
+def test_daemons_with_no_internet_sockets_cause_nothing() -> None:
+    daemons = [Other(pid, conns=[], name=name) for pid, name in ((300, "distnoted"), (301, "cfprefsd"), (302, "lsd"), (303, "secd"))]
+    assert find(daemons) == []
+
+
+def test_a_listener_on_loopback_in_the_allowed_ports_causes_nothing_and_another_live_engines_port_is_allowed() -> None:
+    assert find([Other(5000, conns=[conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000)])]) == []
+    assert find([Other(5000, conns=[conn("tcp", "127.0.0.1", 8222)])], ports=(8123, 8222)) == []
+    assert len(find([Other(5000, conns=[conn("tcp", "127.0.0.1", 8222)])], ports=(8123,))) == 1
+
+
+def test_the_agents_own_group_and_the_agent_and_other_users_and_engine_families_are_never_looked_at() -> None:
+    wide = [conn("tcp", "0.0.0.0", 5000)]
+    never = Other(5001, error=AssertionError("its sockets must not be read"))
+    others = [Other(5000, conns=wide), Other(5002, conns=wide, uid=ME + 1), Other(5003, conns=wide), Other(1, conns=wide),
+              Other(5004, conns=wide)]
+    found = find(others + [never], families={5003}, group_of=lambda pid: GROUP if pid in (5000, 5001) else 77777)
+    assert [o.pid for o in found] == [5004]
+
+
+def test_sockets_that_cannot_be_read_are_reported_for_a_process_that_is_running() -> None:
+    found = find([Other(5000, error=psutil.AccessDenied(pid=5000)), Other(5001, error=psutil.NoSuchProcess(5001), running=False)])
+    assert [o.pid for o in found] == [5000] and found[0].unreadable and "could not be read" in found[0].describe()
+
+
+def test_a_normal_user_run_does_not_use_the_finder() -> None:
+    assert listeners.runs_as_service_account() is False  # this run is not the service account
+
+
+def entry(pid: int = 5000, **kw) -> listeners.Outside:
+    return listeners.Outside(pid, 1000.0, "nc", "/usr/bin/nc", "tcp", "0.0.0.0", 5000, **kw)
+
+
+def ending(process: Other, found: listeners.Outside, **kw) -> tuple[str, list[int]]:
+    sent: list[int] = []
+
+    def kill(proc) -> None:
+        sent.append(proc.pid)
+
+    result = listeners.end_outside(found, ME, lookup=lambda pid: process, kill=kill, own_group=GROUP, me=1,
+                                   pgid=kw.get("pgid", lambda pid: 77777))
+    return result, sent
+
+
+def test_the_kill_is_sent_only_for_a_verified_outside_process() -> None:
+    assert ending(Other(5000), entry()) == ("sent", [5000])
+
+
+@pytest.mark.parametrize(("process", "found", "options"), [
+    (Other(5000), entry(), {"pgid": lambda pid: GROUP}),
+    (Other(5000, created=2000.0), entry(), {}),
+    (Other(5000, uid=ME + 1), entry(), {}),
+    (Other(5000), entry(unreadable="AccessDenied"), {}),
+    (Other(1), entry(1), {}),
+])
+def test_the_kill_is_never_sent_for_the_agents_group_a_changed_pid_another_user_unreadable_or_pid_1(
+    process: Other, found: listeners.Outside, options: dict
+) -> None:
+    result, sent = ending(process, found, **options)
+    assert sent == [] and result.startswith("not sent")
+
+
+def test_a_process_that_is_gone_is_not_killed() -> None:
+    def lookup(pid: int):
+        raise psutil.NoSuchProcess(pid)
+
+    sent: list[int] = []
+    assert listeners.end_outside(entry(), ME, lookup=lookup, kill=lambda p: sent.append(p.pid), own_group=GROUP, me=1) == "not sent: already gone"
+    assert sent == []
+
+
+class Account:
+    """What the manager asks of the account's other processes, with fakes in place of the real ones."""
+
+    def __init__(self, manager, found: list[listeners.Outside] | None = None, gone: bool = True) -> None:
+        self.found, self.gone, self.scans, self.ends = list(found or []), gone, 0, []
+        manager._outside_finder = self.finder
+        manager._outside_end = self.end
+        manager._outside_still = lambda e: not self.gone
+
+    def finder(self, uid, families, ports):
+        assert uid == ME
+        self.scans += 1
+        return list(self.found)
+
+    def end(self, found, uid):
+        self.ends.append(found.pid)
+        return "sent"
+
+
+@pytest.mark.asyncio
+async def test_the_engines_are_stopped_with_the_process_named_and_it_is_ended(
+    setup: Setup, caplog: pytest.LogCaptureFixture  # noqa: F811
+) -> None:
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager)
+    await setup.run(manager, deployment_id)
+    account.found = [entry()]
+    with caplog.at_level(logging.ERROR, logger=manager_module.log.name):
+        async with asyncio.timeout(15):
+            while (record := manager._record(deployment_id))["stopped_at"] is None:  # noqa: SLF001
+                await asyncio.sleep(0.05)
+    reason = record["last_error"]
+    assert record["state"] == "failed" and record["stopped_by"] == "listener"
+    for part in ("pid" if False else "process 5000", "nc", "/usr/bin/nc", "0.0.0.0:5000", "kill: sent", "another process of this account"):
+        assert part in reason, part
+    assert account.ends == [5000]
+    status = await manager.native_worker_status({"deployment_id": deployment_id})
+    assert status["refused"] == "network_listener" and status["last_error"] == reason
+    assert record["outside_process"]["kill"] == "sent" and record["outside_process"]["exe"] == "/usr/bin/nc"
+    assert any("Outside process 5000 (nc, /usr/bin/nc)" in r.getMessage() and "kill sent" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("gone", "said"), [(True, "ended"), (False, "still running")])
+async def test_the_next_pass_records_whether_the_ended_process_is_gone(setup: Setup, gone: bool, said: str) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager, gone=gone)
+    await setup.run(manager, deployment_id)
+    account.found = [entry()]
+    async with asyncio.timeout(15):
+        while (record := manager._record(deployment_id))["stopped_at"] is None:  # noqa: SLF001
+            await asyncio.sleep(0.05)
+    assert record["outside_process"]["afterwards"] is None
+    manager._outside_confirm()  # noqa: SLF001 - what the next pass does first
+    after = manager._record(deployment_id)["outside_process"]  # noqa: SLF001
+    assert after["kill"] == "sent" and after["afterwards"] == said
+    # Starts stay refused while it is still running (the finder still lists it), and are allowed once it is gone.
+    if not gone:
+        with pytest.raises(NativeError, match="End that process"):
+            await manager.start_native_worker(setup.payload(deployment_id, generation=2))
+    else:
+        account.found = []
+        (setup.snapshot / "script.txt").write_text("")
+        assert (await manager.start_native_worker(setup.payload(deployment_id, generation=2)))["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_start_is_refused_while_a_listener_outside_exists_and_allowed_once_it_is_gone(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager, [entry()], gone=False)
+    (setup.snapshot / "script.txt").write_text("")
+    with pytest.raises(NativeError) as refused:
+        await manager.start_native_worker(setup.payload(deployment_id))
+    assert refused.value.error_code == "network_listener"
+    text = str(refused.value)
+    for part in ("process 5000", "nc", "/usr/bin/nc", "0.0.0.0:5000", "End that process before starting the deployment again"):
+        assert part in text, part
+    assert not setup.paths.worker_record(deployment_id).exists()
+    account.found = []
+    assert (await manager.start_native_worker(setup.payload(deployment_id)))["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_start_goes_ahead_when_the_process_it_ended_is_gone(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager, [entry()], gone=True)
+
+    def end(found, uid):
+        account.found = []  # ending it removes it from the account's listeners
+        account.ends.append(found.pid)
+        return "sent"
+
+    manager._outside_end = end
+    (setup.snapshot / "script.txt").write_text("")
+    assert (await manager.start_native_worker(setup.payload(deployment_id)))["ok"] is True
+    assert account.ends == [5000]
+
+
+@pytest.mark.asyncio
+async def test_a_start_is_refused_for_a_process_whose_sockets_cannot_be_read_and_it_is_not_ended(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    unreadable = listeners.Outside(5000, 1000.0, "x", "unknown", unreadable="AccessDenied")
+    Account(manager, [unreadable], gone=False)
+    manager._outside_end = lambda found, uid: listeners.end_outside(found, uid, lookup=lambda pid: pytest.fail("looked up"))  # noqa: SLF001
+    with pytest.raises(NativeError, match="could not be read"):
+        await manager.start_native_worker(setup.payload(deployment_id))
+
+
+@pytest.mark.asyncio
+async def test_a_normal_user_run_never_calls_the_finder(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(), setup.deployment()
+    assert manager._outside_check is False  # noqa: SLF001
+    calls: list[int] = []
+    manager._outside_finder = lambda *a, **k: calls.append(1) or []
+    manager.listener_check_interval_s = INTERVAL
+    await setup.run(manager, deployment_id)
+    await asyncio.sleep(2 * INTERVAL)
+    assert (await manager.native_worker_status({"deployment_id": deployment_id}))["state"] == "ready"
+    assert calls == []
+
+
+HELPER = """
+import os, socket, sys, time
+sock = socket.socket()
+sock.bind(("0.0.0.0", 0))
+sock.listen()
+with open(os.path.join(sys.argv[2], "helper.pid"), "w") as out:
+    out.write(str(os.getpid()))
+time.sleep(300)
+"""
+
+
+@real_sandbox
+@pytest.mark.asyncio
+async def test_a_helper_that_left_the_family_is_found_by_the_finder_and_ended(setup: Setup) -> None:  # noqa: F811
+    token = f"faden-helper-{uuid.uuid4().hex}"
+    manager, deployment_id = setup.manager(sandbox=True, poll_interval=0.5), setup.deployment()
+    await setup.run(manager, deployment_id, f'''
+import sys
+tmp = os.environ["TMPDIR"].rstrip("/")
+if os.fork() == 0:
+    os.setsid()
+    if os.fork() == 0:
+        os.execv("/usr/bin/env", ["env", "-i", sys.executable, "-c", {HELPER!r}, {token!r}, tmp])
+    os._exit(0)
+''')
+    helper_pid = created = None
+    try:
+        pid_file = setup.paths.tmp(deployment_id) / "helper.pid"
+        async with asyncio.timeout(20):
+            while not (pid_file.exists() and pid_file.read_text()):
+                await asyncio.sleep(0.05)
+        helper_pid = int(pid_file.read_text())
+        helper = psutil.Process(helper_pid)
+        created = helper.create_time()
+        assert token in helper.cmdline() and not helper.environ().get(procs.MARKER_ENV)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        family = procs.collect(record, manager._leader(record))  # noqa: SLF001
+        assert helper_pid not in {p.pid for p in family}, "the record's own search finds it"
+        # Read-only look at every process of this user; only the helper's entry goes on.
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        mine = [o for o in everything if o.pid == helper_pid]
+        assert len(mine) == 1 and mine[0].address == "0.0.0.0" and mine[0].kind == "tcp" and token not in mine[0].describe()
+        assert mine[0].name and mine[0].exe != "unknown"
+        # The real end-and-stop, for that entry only.
+        await manager._outside_act(mine)  # noqa: SLF001
+        async with asyncio.timeout(20):
+            while psutil.pid_exists(helper_pid) and psutil.Process(helper_pid).status() != psutil.STATUS_ZOMBIE:
+                await asyncio.sleep(0.05)
+        record = manager._record(deployment_id)  # noqa: SLF001
+        assert record["state"] == "failed" and record["stopped_by"] == "listener" and record["stopped_at"] is not None
+        assert f"process {helper_pid}" in record["last_error"] and "kill: sent" in record["last_error"]
+        status = await manager.native_worker_status({"deployment_id": deployment_id})
+        assert status["refused"] == "network_listener"
+        manager._outside_confirm()  # noqa: SLF001
+        assert manager._record(deployment_id)["outside_process"]["afterwards"] == "ended"  # noqa: SLF001
+    finally:
+        # Only the helper this test made, by the pid it wrote, while it is still that process.
+        if helper_pid is not None and psutil.pid_exists(helper_pid):
+            with contextlib.suppress(psutil.Error):
+                proc = psutil.Process(helper_pid)
+                if abs(proc.create_time() - created) < 0.05 and token in proc.cmdline():
+                    proc.kill()

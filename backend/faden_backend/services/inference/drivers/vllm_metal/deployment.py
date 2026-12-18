@@ -342,6 +342,7 @@ class VllmMetalDeploymentManager:
             await self._engine_down(
                 deployment, native, commands, node, f"did not start: {start.error}",
                 refused=start.error_code == REFUSED_START_CODE,
+                listener=start.error_code == STOPPED_FOR_LISTENER_FLAG,
             )
             return
         if not start.done:
@@ -504,7 +505,14 @@ class VllmMetalDeploymentManager:
     @staticmethod
     def _gave_up_message(restarts: dict[str, Any]) -> str:
         if restarts.get("listener"):
-            said = str(restarts.get("last_error") or "").removeprefix("failed: ").removeprefix("stopped: ")
+            said = str(restarts.get("last_error") or "")
+            for prefix in ("did not start: ", "failed: ", "stopped: "):
+                said = said.removeprefix(prefix)
+            said = said.rstrip(". ")
+            ends = "End that process before you start the deployment again."
+            if "End that process" in said:  # the agent's sentence already says what to do
+                said = said.replace(" End that process before starting the deployment again", "").rstrip(". ")
+                return f"{said[:1].upper()}{said[1:]}. Not starting it again. {ends}"
             return (
                 f"{said[:1].upper()}{said[1:]}. Not starting it again. "
                 "Check the model and the runtime before you start the deployment again."

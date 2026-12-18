@@ -776,10 +776,13 @@ async def test_an_engine_the_agent_stopped_for_its_listener_is_given_up_after_it
     script.steps["start"] = StepOutcome("done", {"pid": 1})
     script.status = {"state": "starting"}
     await _passes(ctx, dep, 1)
-    assert _starts(script) == 1 and dep.phase != DeploymentPhase.FAILED.value
+    assert dep.phase != DeploymentPhase.FAILED.value
     script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
-    await _passes(ctx, dep, 4)
-    assert _starts(script) == 1 and dep.phase == DeploymentPhase.FAILED.value
+    await _passes(ctx, dep, 1)
+    assert dep.phase == DeploymentPhase.FAILED.value
+    starts = _starts(script)
+    await _passes(ctx, dep, 4)  # given up: no start from here on
+    assert _starts(script) == starts and dep.phase == DeploymentPhase.FAILED.value
 
 
 async def test_after_a_listener_stop_a_new_generation_starts_once_more(dbsession: AsyncSession, script: Script) -> None:
@@ -793,6 +796,23 @@ async def test_after_a_listener_stop_a_new_generation_starts_once_more(dbsession
     dep.generation += 1
     await _passes(ctx, dep, 1)
     assert _starts(script) == 2
+
+
+async def test_a_start_the_agent_refused_for_an_outside_listener_is_not_tried_again(
+    dbsession: AsyncSession, script: Script
+) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    sentence = (
+        "no engine is started: process 4242 (nc, /usr/bin/nc) listened on 0.0.0.0:5000 (tcp), an address other "
+        "than 127.0.0.1. End that process before starting the deployment again."
+    )
+    script.steps["start"] = StepOutcome("failed", {}, sentence, "network_listener")
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert _starts(script) == 1 and dep.phase == DeploymentPhase.FAILED.value
+    assert dep.phase_message.startswith("No engine is started: process 4242 (nc, /usr/bin/nc)")
+    assert dep.phase_message.count("End that process") == 1 and "Not starting it again" in dep.phase_message
+    assert ".." not in dep.phase_message and "Starting it again in" not in dep.phase_message
 
 
 async def test_an_engine_that_failed_without_the_flag_is_still_restarted(dbsession: AsyncSession, script: Script) -> None:

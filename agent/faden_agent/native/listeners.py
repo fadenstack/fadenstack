@@ -11,13 +11,24 @@ either) together with a port that is the engine's own or in the range the
 system picks from. Every TCP socket that is listening and every bound UDP
 socket counts. Anything else, and any socket that cannot be read, is a reason
 to stop the engine.
+
+Processes of the engine are found by the record (``proc.collect``). A helper
+that left the engine's family (a new session, an environment without the
+engine's marker) is in no record; when the agent runs as the Mac service
+account, ``outside_families`` looks at every other process of that account as
+well, and ``end_outside`` ends one that listens where it may not. In a
+development run as a normal user, neither is called (``runs_as_service_account``
+is false): the account's processes there are the developer's own.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import os
+import pwd
 import socket
-from collections.abc import Iterable
+import sys
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
 import psutil
@@ -57,8 +68,9 @@ def is_loopback(address: str) -> bool:
     return ip.is_loopback
 
 
-def port_allowed(port: int, own_port: int) -> bool:
-    return port == own_port or FIRST_PICKED_PORT <= port <= LAST_PICKED_PORT
+def port_allowed(port: int, own_port: int | Collection[int]) -> bool:
+    own = {own_port} if isinstance(own_port, int) else set(own_port)
+    return port in own or FIRST_PICKED_PORT <= port <= LAST_PICKED_PORT
 
 
 def listening(proc: psutil.Process) -> list[Listener]:
@@ -85,7 +97,7 @@ def listening(proc: psutil.Process) -> list[Listener]:
     return found
 
 
-def violation(processes: Iterable[psutil.Process], own_port: int) -> str | None:
+def violation(processes: Iterable[psutil.Process], own_port: int | Collection[int]) -> str | None:
     """Why the engine may not go on, or ``None``. Sockets that cannot be read count against it."""
     for proc in processes:
         try:
@@ -98,3 +110,139 @@ def violation(processes: Iterable[psutil.Process], own_port: int) -> str | None:
             if not port_allowed(item.port, own_port):
                 return f"listened on {item} ({item.kind}), a port it may not use"
     return None
+
+
+# ── every other process of the service account ────────────────────
+
+
+def runs_as_service_account() -> bool:
+    """Whether the agent runs as the Mac service account (not in a development run)."""
+    if sys.platform != "darwin":
+        return False
+    from faden_agent.darwin_service import SERVICE_USER  # noqa: PLC0415
+
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name == SERVICE_USER
+    except KeyError:
+        return False
+
+
+@dataclass(frozen=True)
+class Outside:
+    """A process of the account that is in no engine's family, with a listener it may not have or sockets that cannot be read."""
+
+    pid: int
+    created: float
+    name: str
+    exe: str
+    kind: str = ""  # "tcp" or "udp"; empty when the sockets could not be read
+    address: str = ""
+    port: int = 0
+    unreadable: str = ""  # why, when the sockets could not be read
+
+    @property
+    def where(self) -> str:
+        host = f"[{self.address}]" if ":" in self.address else self.address
+        return f"{host}:{self.port}"
+
+    def describe(self) -> str:
+        who = f"process {self.pid} ({self.name}, {self.exe})"
+        if self.unreadable:
+            return f"{who}, whose sockets could not be read ({self.unreadable})"
+        why = "an address other than 127.0.0.1" if not is_loopback(self.address) else "a port it may not use"
+        return f"{who} listened on {self.where} ({self.kind}), {why}"
+
+
+def _text(call: Callable[[], str]) -> str:
+    try:
+        return call() or "unknown"
+    except (psutil.Error, OSError):
+        return "unknown"
+
+
+def outside_families(
+    uid: int,
+    families: Collection[int],
+    own_ports: Collection[int],
+    *,
+    processes: Callable[[], Iterable[psutil.Process]] = psutil.process_iter,
+    own_group: int | None = None,
+    me: int | None = None,
+    pgid: Callable[[int], int | None] = procs._pgid,  # noqa: SLF001
+) -> list[Outside]:
+    """Every process of *uid* outside the engines' *families* (pids) and the agent's own group that listens where it may not.
+
+    Read-only: it sends no signal. A process whose sockets cannot be read is listed too.
+    """
+    own_group = os.getpgrp() if own_group is None else own_group
+    me = os.getpid() if me is None else me
+    found: list[Outside] = []
+    for proc in processes():
+        try:
+            if proc.pid <= 1 or proc.pid == me or proc.pid in families or proc.uids().real != uid:
+                continue
+            if pgid(proc.pid) == own_group:
+                continue
+            created = proc.create_time()
+        except (psutil.Error, OSError):
+            continue
+        if not procs.alive(proc):
+            continue
+        name, exe = _text(proc.name), _text(proc.exe)
+        try:
+            sockets = listening(proc)
+        except Unreadable as exc:
+            found.append(Outside(proc.pid, created, name, exe, unreadable=str(exc)))
+            continue
+        for item in sockets:
+            if not is_loopback(item.address) or not port_allowed(item.port, own_ports):
+                found.append(Outside(proc.pid, created, name, exe, item.kind, item.address, item.port))
+                break
+    return found
+
+
+def end_outside(
+    entry: Outside,
+    uid: int,
+    *,
+    lookup: Callable[[int], psutil.Process] = psutil.Process,
+    kill: Callable[[psutil.Process], None] = lambda proc: proc.kill(),
+    own_group: int | None = None,
+    me: int | None = None,
+    pgid: Callable[[int], int | None] = procs._pgid,  # noqa: SLF001
+) -> str:
+    """SIGKILL the process *entry* names, only if it is still that process; returns what happened.
+
+    Not sent for sockets that could not be read, for pid 1 or below, the agent itself or its group, a pid that
+    now has another creation time, or another user.
+    """
+    own_group = os.getpgrp() if own_group is None else own_group
+    me = os.getpid() if me is None else me
+    if entry.unreadable:
+        return "not sent: its sockets could not be read, so it is not known to listen"
+    if entry.pid <= 1 or entry.pid == me:
+        return "not sent: not a process to end"
+    try:
+        proc = lookup(entry.pid)
+        if abs(proc.create_time() - entry.created) > procs.FAMILY_TOLERANCE_S:
+            return "not sent: the pid now belongs to another process"
+        if proc.uids().real != uid:
+            return "not sent: it belongs to another user"
+        if pgid(entry.pid) == own_group:
+            return "not sent: it is in the agent's own process group"
+        kill(proc)
+    except psutil.NoSuchProcess:
+        return "not sent: already gone"
+    except (psutil.Error, OSError) as exc:
+        return f"failed: {type(exc).__name__}"
+    return "sent"
+
+
+def still_running(entry: Outside, *, lookup: Callable[[int], psutil.Process] = psutil.Process) -> bool:
+    try:
+        proc = lookup(entry.pid)
+        return abs(proc.create_time() - entry.created) <= procs.FAMILY_TOLERANCE_S and procs.alive(proc)
+    except psutil.NoSuchProcess:
+        return False
+    except (psutil.Error, OSError):
+        return True  # not known to be gone

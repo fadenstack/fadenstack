@@ -92,6 +92,7 @@ class NativeRuntimeManager:
         sandbox: bool = True,
         sandbox_deny: list[Path] | None = None,
         sandbox_config_error: str | None = None,
+        outside_check: bool | None = None,
     ) -> None:
         self.paths = paths
         self._fetch_tar = fetch_tar
@@ -116,6 +117,15 @@ class NativeRuntimeManager:
             paths.root.parent, Path("/Library/Fadenstack"),
         ]
         self._handles: dict[str, _Handle] = {}
+        #: Look at every other process of the account too, and end one that listens where it may not:
+        #: only as the Mac service account (in a development run those are the developer's own).
+        self._outside_check = listeners.runs_as_service_account() if outside_check is None else bool(outside_check)
+        self._outside_finder = listeners.outside_families
+        self._outside_end = listeners.end_outside
+        self._outside_still = listeners.still_running
+        self._outside_mutex = asyncio.Lock()
+        #: Processes ended and not yet seen gone: (what was found, what was recorded about it).
+        self._outside_pending: list[tuple[listeners.Outside, dict[str, Any]]] = []
         self._last_found = 0
         self._lock = asyncio.Lock()
         self._stage_locks: dict[str, asyncio.Lock] = {}
@@ -371,6 +381,10 @@ class NativeRuntimeManager:
                 )
             if any(r.get("port") == spec.port for r in live) or not workers.port_free(spec.port):
                 raise NativeError(f"port {spec.port} on 127.0.0.1 is in use", code="port_in_use")
+            if self._outside_check:
+                refusal = await asyncio.to_thread(self._outside_gate, spec.port)
+                if refusal is not None:
+                    raise NativeError(refusal, code="network_listener")
             if runtime is None:
                 raise NativeError(f"runtime {spec.bundle_id} is not staged", code="not_staged")
             if stamp is None:
@@ -494,18 +508,106 @@ class NativeRuntimeManager:
         found = procs.collect(record, leader)
         return listeners.violation(found, int(record["port"]))
 
-    async def _stop_for_listener(self, deployment_id: str, handle: _Handle, record: dict[str, Any], why: str) -> None:
+    async def _stop_for_listener(
+        self, deployment_id: str, handle: _Handle | None, record: dict[str, Any], reason: str,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         async with self._lock:
             if self._handles.get(deployment_id) is not handle:
                 return
-            reason = f"stopped by the agent: the engine {why}"
-            record.update(state="failed", stopped_by="listener", last_error=reason)
+            record = self._record(deployment_id) or record
+            if record.get("state") not in LIVE:
+                return  # stopped meanwhile, by another look
+            record.update(state="failed", stopped_by="listener", last_error=reason, **(extra or {}))
             self._save(record)  # before stopping: a status asked meanwhile says why
             log.error("Native worker %s %s", deployment_id, reason)
             await self._stop_record(record, grace_s=self.cleanup_grace_s)
             remove_key(self.paths.watermark_key(deployment_id))
             record.update(stopped_at=time.time())
             self._save(record)
+
+    # ── processes of the account outside every engine ─────────────
+
+    def _live_records(self) -> list[dict[str, Any]]:
+        return [r for r in self._records() if r.get("state") in LIVE]
+
+    def _outside_scan(self, extra_port: int | None = None) -> list[listeners.Outside]:
+        families: set[int] = set()
+        ports: set[int] = set() if extra_port is None else {extra_port}
+        for record in self._live_records():
+            families.update(p.pid for p in procs.collect(record, self._leader(record)))
+            ports.add(int(record["port"]))
+        return self._outside_finder(os.getuid(), families, ports)
+
+    def _outside_end_all(self, found: list[listeners.Outside], deployments: list[str]) -> list[dict[str, Any]]:
+        """End the ones that listen where they may not (never one whose sockets could not be read)."""
+        infos = []
+        for entry in found:
+            result = self._outside_end(entry, os.getuid())
+            info = {"pid": entry.pid, "name": entry.name, "exe": entry.exe,
+                    "address": entry.where if not entry.unreadable else None, "kind": entry.kind or None,
+                    "unreadable": entry.unreadable or None, "kill": result, "afterwards": None}
+            log.error("Outside process %s (%s, %s) %s: kill %s", entry.pid, entry.name, entry.exe,
+                      f"listened on {entry.where} ({entry.kind})" if not entry.unreadable
+                      else f"has sockets that could not be read ({entry.unreadable})", result)
+            if result == "sent":
+                self._outside_pending.append((entry, {**info, "deployments": list(deployments)}))
+            infos.append(info)
+        return infos
+
+    def _outside_confirm(self) -> None:
+        """The pass after a kill says whether the process is gone, next to the kill result."""
+        keep = []
+        for entry, info in self._outside_pending:
+            info["afterwards"] = "still running" if self._outside_still(entry) else "ended"
+            log.error("Outside process %s (%s): kill %s, afterwards %s", entry.pid, entry.name, info["kill"], info["afterwards"])
+            for deployment_id in info["deployments"]:
+                record = self._record(deployment_id)
+                if record is not None and (record.get("outside_process") or {}).get("pid") == entry.pid:
+                    record["outside_process"] = {k: v for k, v in info.items() if k != "deployments"}
+                    self._save(record)
+            if info["afterwards"] == "still running":
+                keep.append((entry, info))
+        self._outside_pending = keep
+
+    def _outside_gate(self, port: int) -> str | None:
+        """Before a start: why none may begin while a process of the account listens where it may not, or None."""
+        self._outside_confirm()
+        found = self._outside_scan(port)
+        if not found:
+            return None
+        self._outside_end_all(found, [])
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and any(self._outside_still(e) for e in found if not e.unreadable):
+            time.sleep(0.1)
+        left = self._outside_scan(port)
+        if not left:
+            return None
+        return (f"no engine is started: {left[0].describe()}"
+                f"{f' (and {len(left) - 1} more)' if len(left) > 1 else ''}. "
+                "End that process before starting the deployment again.")
+
+    async def _outside_pass(self) -> bool:
+        """One look at the account's other processes; True when it stopped the engines."""
+        async with self._outside_mutex:
+            await asyncio.to_thread(self._outside_confirm)
+            found = await asyncio.to_thread(self._outside_scan)
+            if not found:
+                return False
+            await self._outside_act(found)
+            return True
+
+    async def _outside_act(self, found: list[listeners.Outside]) -> None:
+        """End the processes found that listen where they may not, and stop every live engine."""
+        live = await asyncio.to_thread(self._live_records)
+        infos = await asyncio.to_thread(self._outside_end_all, found, [r["deployment_id"] for r in live])
+        first, info = found[0], infos[0]
+        reason = (f"stopped by the agent: another process of this account, {first.describe()}"
+                  f"{f' (and {len(found) - 1} more)' if len(found) > 1 else ''}; kill: {info['kill']}")
+        for record in live:
+            deployment_id = record["deployment_id"]
+            await self._stop_for_listener(deployment_id, self._handles.get(deployment_id), record, reason,
+                                          {"outside_process": info})
 
     async def _watcher(self, deployment_id: str, handle: _Handle) -> None:
         last_listener_check = float("-inf")
@@ -541,8 +643,18 @@ class NativeRuntimeManager:
                 except Exception as exc:  # noqa: BLE001 - what cannot be checked is not allowed to run
                     why = f"could not be checked ({type(exc).__name__}: {exc})"
                 if why is not None:
-                    await self._stop_for_listener(deployment_id, handle, record, why)
+                    await self._stop_for_listener(deployment_id, handle, record, f"stopped by the agent: the engine {why}")
                     return
+                if self._outside_check:
+                    try:
+                        if await self._outside_pass():
+                            return
+                    except Exception as exc:  # noqa: BLE001 - what cannot be checked is not allowed to run
+                        log.exception("The look at the account's other processes failed")
+                        await self._stop_for_listener(
+                            deployment_id, handle, record,
+                            f"stopped by the agent: the account's other processes could not be checked ({type(exc).__name__}: {exc})")
+                        return
             if record["state"] == "starting":
                 if await self._probe_ready(int(record["port"]), record["served_model_name"]):
                     record.update(state="ready", ready_at=time.time())
