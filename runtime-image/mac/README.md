@@ -165,10 +165,9 @@ check. An entry with `"osv": {"none": "<why>"}` clears a reviewed hit. Files up
 to 5 MB, and libraries that leave no version string, are not scanned.
 
 Not scanned as static copies: Rust crates built into wheels (for example
-`tokenizers`, `safetensors`, `pydantic-core`, `cryptography`, `orjson`,
-`tiktoken`, `hf-xet`, `jiter`, `rpds-py`, `fastar`, `outlines-core`,
-`llguidance`, `xgrammar`, `watchfiles`). This check does not scan their crates; the
-wheels are listed by name only.
+`tokenizers`, `safetensors`, `pydantic-core`, `cryptography`, `tiktoken`,
+`hf-xet`, `jiter`, `rpds-py`, `outlines-core`, `llguidance`, `watchfiles`).
+This check does not scan their crates; the wheels are listed by name only.
 
 ## The text-watermark patch on vllm-metal
 The runtime ships the official vllm-metal wheel and no native code of its own. vLLM's
