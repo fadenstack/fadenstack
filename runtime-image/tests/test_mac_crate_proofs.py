@@ -51,6 +51,10 @@ def test_the_exact_file_of_pydantic_core_passes_and_is_recorded(tmp_path) -> Non
     ('[target.x86_64-apple-darwin]\nlinker = "/tmp/x"\n', "target.x86_64-apple-darwin.linker"),
     ('[target.x86_64-apple-darwin]\nrunner = "/tmp/x"\n', "runner"),
     ('[build]\nrustflags = ["--cfg", "x"]\n', "--cfg"),
+    ('[build]\nrustflags = ["-C", "target-feature=+x"]\n', "target-feature"),
+    ('[build]\nrustflags = ["-Ctarget-cpu=native"]\n', "target-cpu"),
+    ('[build]\nrustflags = ["--target", "x86_64-apple-darwin"]\n', "--target"),
+    ('[target.x86_64-apple-darwin]\nrustflags = ["-C", "target-feature=+x"]\n', "target-feature"),
     ('[build]\nrustflags = ["--cfg=x"]\n', "--cfg"),
     ('[target.\'cfg(unix)\']\nrustflags = ["--cfg", "x"]\n', "--cfg"),
     ('[build]\nrustflags = "-C x"\n', "list of strings"),
@@ -135,12 +139,13 @@ def test_cargo_runs_by_its_absolute_path_with_a_clean_env(tmp_path, monkeypatch)
     env = seen["env"]
     assert set(env) == {"PATH", "HOME", "CARGO_HOME", "RUSTUP_HOME", "RUSTC", "CARGO_BUILD_RUSTC", "RUSTC_WRAPPER",
                         "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
-                        "CARGO_HTTP_USER_AGENT"}
+                        "CARGO_ENCODED_RUSTFLAGS", "CARGO_HTTP_USER_AGENT"}
     for name in ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"):
         assert env[name] == ""
     assert env["RUSTC"] == env["CARGO_BUILD_RUSTC"] == str(toolchain / "bin/rustc")
     assert env["PATH"] == f"{toolchain / 'bin'}:/usr/bin:/bin"
-    assert not any("RUSTFLAGS" in name for name in env)
+    assert env["CARGO_ENCODED_RUSTFLAGS"] == ""
+    assert set(name for name in env if "RUSTFLAGS" in name) == {"CARGO_ENCODED_RUSTFLAGS"}
 
 
 def test_rustup_home_is_an_empty_folder_and_a_file_in_it_stops_the_run(tmp_path, monkeypatch) -> None:

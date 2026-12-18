@@ -20,13 +20,16 @@ usage:
 Cargo configs in an sdist are data. Before any cargo call every ``.cargo/config`` and ``.cargo/config.toml`` under the
 unpacked sdist, in each parent folder of the manifest folder and in each folder above the unpack folder is read with
 tomllib; a symlinked ``.cargo`` folder or config file, or any key other than ``build.rustflags`` and
-``target.<spec>.rustflags`` (a list of strings, none starting with ``--cfg``), stops the run with the file and the key.
-The path and sha256 of each config that passes is recorded as ``cargo_config``.
+``target.<spec>.rustflags`` (a list of strings that, joined with spaces, has no ``--cfg``, ``target-feature``,
+``target-cpu`` or ``--target``), stops the run with the file and the key. The path and sha256 of each config that passes
+is recorded as ``cargo_config``. The rustflags of an sdist are checked and then not used (CARGO_ENCODED_RUSTFLAGS is
+empty and outranks them), because ``cargo tree`` only needs the target cfg, and the refused flags are the ones that
+would change it.
 
 Cargo runs by its absolute path with a clean env, nothing inherited: PATH=<toolchain>/bin:/usr/bin:/bin, HOME below the
 work folder, CARGO_HOME, RUSTUP_HOME (an empty folder, checked before each call), RUSTC and CARGO_BUILD_RUSTC (the
 toolchain's rustc), RUSTC_WRAPPER, RUSTC_WORKSPACE_WRAPPER, CARGO_BUILD_RUSTC_WRAPPER and
-CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER empty, CARGO_HTTP_USER_AGENT=osv-triage; no RUSTFLAGS. A ``rust-toolchain`` file of an
+CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER and CARGO_ENCODED_RUSTFLAGS empty, CARGO_HTTP_USER_AGENT=osv-triage; no RUSTFLAGS. A ``rust-toolchain`` file of an
 sdist is ignored: there is no rustup proxy and RUSTUP_HOME is empty. Paths of the unpack folders print as ``<sdist>``.
 """
 
@@ -65,12 +68,18 @@ class ProofError(Exception):
 CONFIG_NAMES = ("config", "config.toml")
 
 
+REFUSED_FLAGS = ("--cfg", "target-feature", "target-cpu", "--target")
+
+
 def _rustflags(value: object, where: str) -> None:
+    """A list of strings, judged as a whole (joined with spaces: ``["-C", "target-feature=+x"]`` counts like
+    ``-C target-feature=+x``); it may not change the target cfg that ``cargo tree`` reads."""
     if not isinstance(value, list) or not all(isinstance(flag, str) for flag in value):
         raise ProofError(f"{where}: rustflags must be a list of strings")
-    for flag in value:
-        if flag.startswith("--cfg"):
-            raise ProofError(f"{where}: rustflags has {flag!r}; --cfg is not allowed")
+    joined = " ".join(value)
+    for refused in REFUSED_FLAGS:
+        if refused in joined:
+            raise ProofError(f"{where}: rustflags has {refused!r} ({joined!r}); the tree would not match the wheel")
 
 
 def check_config(path: Path) -> None:
@@ -141,7 +150,7 @@ class Runner:
         self.env = {"PATH": f"{toolchain / 'bin'}:/usr/bin:/bin", "HOME": str(work / "home"), "CARGO_HOME": str(cargo_home),
                     "RUSTUP_HOME": str(self.rustup_home), "RUSTC": rustc, "CARGO_BUILD_RUSTC": rustc,
                     "RUSTC_WRAPPER": "", "RUSTC_WORKSPACE_WRAPPER": "", "CARGO_BUILD_RUSTC_WRAPPER": "",
-                    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "", "CARGO_HTTP_USER_AGENT": "osv-triage"}
+                    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "", "CARGO_ENCODED_RUSTFLAGS": "", "CARGO_HTTP_USER_AGENT": "osv-triage"}
         self.offline = offline
 
     def run(self, command: list[str], cwd: Path) -> subprocess.CompletedProcess:
