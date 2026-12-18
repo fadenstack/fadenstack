@@ -100,6 +100,73 @@ def test_readline_fails_even_though_debian_has_a_copyright_file_for_it() -> None
         binary_notices._fail_on_problems(found)
 
 
+@pytest.mark.parametrize(("library", "package"), [("libuuid.so.1", "libuuid1"), ("libgdbm.so.6", "libgdbm6")])
+def test_gpl_and_lgpl_libraries_fail_the_build(library: str, package: str) -> None:
+    found = classify([library], owner=lambda name: package)
+    assert found.forbidden == [f"{library} (from {package})"]
+    with pytest.raises(SystemExit, match="must not be bundled"):
+        binary_notices._fail_on_problems(found)
+
+
+def test_a_package_nobody_reviewed_fails_the_build() -> None:
+    found = classify(["libgnutls.so.30"], owner=lambda name: "libgnutls30t64")
+    assert found.unreviewed == ["libgnutls.so.30 (from libgnutls30t64)"]
+    with pytest.raises(SystemExit, match="not reviewed for GPL or LGPL code"):
+        binary_notices._fail_on_problems(found)
+
+
+def test_ubuntus_renamed_openssl_package_passes() -> None:
+    found = classify(["libssl.so.3"], owner=lambda name: "libssl3t64")
+    assert found.packages == {"libssl3t64": ["libssl.so.3"]}
+    assert not found.unreviewed and not found.forbidden
+
+
+def test_the_workflow_excludes_the_uuid_helper() -> None:
+    workflow = SCRIPT.parents[1] / ".github" / "workflows" / "cli-release.yml"
+    text = workflow.read_text(encoding="utf-8")
+    command = text.split("pyinstaller --onefile", 1)[1].split('"$ENTRY"', 1)[0]
+    assert "--exclude-module _uuid" in command
+
+
+def test_common_licence_names_come_from_the_paths_a_copyright_file_names() -> None:
+    text = (
+        " '/usr/share/common-licenses/GPL-2'.\n"
+        " See /usr/share/common-licenses/LGPL-2.1.\n"
+        " \u2018/usr/share/common-licenses/LGPL\u2019 and /usr/share/common-licenses/Apache-2.0\n"
+    )
+    assert binary_notices.common_licences(text) == {"GPL-2", "LGPL-2.1", "LGPL", "Apache-2.0"}
+
+
+def test_linux_notices_carry_the_texts_the_copyright_files_point_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = tmp_path / "doc"
+    common = tmp_path / "common-licenses"
+    (doc / "libssl3").mkdir(parents=True)
+    (doc / "libssl3" / "copyright").write_text(
+        "License: Apache-2.0\n On Debian systems, see /usr/share/common-licenses/Apache-2.0.\n",
+        encoding="utf-8",
+    )
+    (doc / "zlib1g").mkdir()
+    zlib_text = "License: Zlib\n The zlib text, quoted in full.\n"
+    (doc / "zlib1g" / "copyright").write_text(zlib_text, encoding="utf-8")
+    common.mkdir()
+    (common / "Apache-2.0").write_text("Apache License, Version 2.0, the full text\n", encoding="utf-8")
+    monkeypatch.setattr(binary_notices, "DEBIAN_DOC", doc)
+    monkeypatch.setattr(binary_notices, "COMMON_ROOT", common)
+    monkeypatch.setattr(binary_notices, "_debian_version", lambda package: "1.0")
+
+    found = binary_notices.classify(LINUX, owner=DEBIAN.get)
+    text = "".join(binary_notices.blocks(found))
+    heading = "--- Apache-2.0 (/usr/share/common-licenses) ---\n\n"
+    assert heading + "Apache License, Version 2.0, the full text" in text
+    assert text.count("Apache License, Version 2.0, the full text") == 1
+
+    (common / "Apache-2.0").unlink()
+    with pytest.raises(SystemExit, match=re.escape("common-licenses/Apache-2.0")):
+        binary_notices.blocks(found)
+
+
 def test_every_text_a_rule_names_exists_and_says_where_it_is_from() -> None:
     wanted = {licence for _, licence in binary_notices._LIBRARY_LICENCES}
     wanted |= {licence for rules in binary_notices._STATIC.values() for _, licence in rules}

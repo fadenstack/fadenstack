@@ -22,7 +22,10 @@ NOTICES inside the binary. BINARY is read, not run, so it can be any platform's.
 Where the text comes from:
 
 - Linux: the Debian package that owns the library (``dpkg -S``), whose
-  ``/usr/share/doc/<package>/copyright`` the build machine has installed.
+  ``/usr/share/doc/<package>/copyright`` the build machine has installed, and
+  the texts in ``/usr/share/common-licenses`` that the copyright file points
+  to. Only packages in REVIEWED pass: any other stops the build until someone
+  has read its copyright file for GPL or LGPL code.
 - macOS and Windows: the build machine has no such database, so the texts are
   tracked files in ``release/licenses/``, each starting with its source URL.
   A bundled library that no rule here maps to one of them fails the build.
@@ -43,8 +46,31 @@ HEADING = "4. Native libraries"
 # Libraries whose licence a binary under Apache-2.0 should not carry unasked.
 # libreadline (GPL-3.0-or-later) once got into the agent through the standard
 # library's own imports; the CLI build excludes readline for the same reason.
+# Debian's and Ubuntu's libuuid carry util-linux's lib/randutils.c, which is
+# LGPL; the CLI build excludes _uuid, the module that loads it.
 # Fails even when the library has a copyright file: this needs a human.
-FORBIDDEN = re.compile(r"^(libreadline|libgdbm)", re.IGNORECASE)
+FORBIDDEN = re.compile(r"^(libreadline|libhistory|libgdbm|libuuid)", re.IGNORECASE)
+
+# The Debian and Ubuntu packages whose copyright files were read for the
+# binary: OpenSSL (Apache-2.0), zlib, xz, bzip2, SQLite, libffi, expat,
+# mpdecimal and ncurses are not GPL or LGPL; libgcc-s1 and libstdc++6 are
+# GPL-3.0-or-later with the GCC Runtime Library Exception, which permits
+# shipping them with a program. A GPL or LGPL library would need its source
+# offered with the binary, so it is excluded instead of added here.
+REVIEWED = re.compile(
+    r"^(libssl3(t64)?|zlib1g|liblzma5|libbz2-1\.0|libsqlite3-0|libffi8|libexpat1|libmpdec3"
+    r"|libncursesw6|libtinfo6|libgcc-s1|libstdc\+\+6)$"
+)
+
+# Debian's copyright files often name a licence and point to its full text in
+# /usr/share/common-licenses instead of quoting it. A machine that is not
+# Debian has no such folder, so the texts they point to go into the notices.
+COMMON_LICENSES = "/usr/share/common-licenses"
+_COMMON_LICENCE = re.compile(re.escape(COMMON_LICENSES) + r"/([A-Za-z0-9][A-Za-z0-9.+_-]*[A-Za-z0-9+])")
+
+# Where the build machine keeps the copyright files and the common licences.
+DEBIAN_DOC = Path("/usr/share/doc")
+COMMON_ROOT = Path(COMMON_LICENSES)
 
 # Files that are Python itself (the CPython licence is part 2 of the notices).
 _PYTHON = re.compile(r"^(libpython[\d.]*\.(so[.\d]*|dylib)|python\d*\.dll|Python)$")
@@ -97,9 +123,11 @@ class Bundled:
     licences: dict[str, list[str]] = field(default_factory=dict)
     # Debian package -> libraries from it.
     packages: dict[str, list[str]] = field(default_factory=dict)
-    # Libraries nothing maps to a text, and libraries that must not be there.
+    # Libraries nothing maps to a text, libraries that must not be there, and
+    # Debian packages nobody has read the copyright file of.
     unmapped: list[str] = field(default_factory=list)
     forbidden: list[str] = field(default_factory=list)
+    unreviewed: list[str] = field(default_factory=list)
 
 
 def platform_of(binary_names: list[str]) -> str:
@@ -159,6 +187,8 @@ def classify(names: list[str], owner=dpkg_owner, platform: str | None = None) ->
                 found.unmapped.append(f"{name} (no Debian package owns it)")
             elif FORBIDDEN.match(package):
                 found.forbidden.append(f"{name} (from {package})")
+            elif not REVIEWED.match(package):
+                found.unreviewed.append(f"{name} (from {package})")
             else:
                 found.packages.setdefault(package, []).append(name)
             continue
@@ -194,6 +224,28 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").rstrip() + "\n"
 
 
+def common_licences(copyright_text: str) -> set[str]:
+    """The names of the /usr/share/common-licenses texts a copyright file points to."""
+    return set(_COMMON_LICENCE.findall(copyright_text))
+
+
+def common_licence_blocks(names: set[str]) -> list[str]:
+    """Each text once, headed by the names that point to it (LGPL is a link to LGPL-3)."""
+    by_file: dict[Path, set[str]] = {}
+    for name in sorted(names):
+        path = COMMON_ROOT / name
+        if not path.is_file():
+            raise SystemExit(
+                f"A Debian copyright file points to {COMMON_LICENSES}/{name}, which this machine lacks"
+            )
+        by_file.setdefault(path.resolve(), set()).add(name)
+    out = []
+    for target, aliases in sorted(by_file.items(), key=lambda item: min(item[1])):
+        label = ", ".join(sorted(aliases | {target.name}))
+        out.append(f"--- {label} ({COMMON_LICENSES}) ---\n\n{_read(target)}")
+    return out
+
+
 def _debian_version(package: str) -> str:
     return subprocess.run(
         ["dpkg-query", "--show", "--showformat=${Version}", package],
@@ -206,12 +258,16 @@ def _debian_version(package: str) -> str:
 def blocks(found: Bundled) -> list[str]:
     """The text of each licence, headed by what needs it. Order is stable."""
     out = []
+    referred: set[str] = set()
     for package in sorted(found.packages):
-        copyright_file = Path("/usr/share/doc", package, "copyright")
+        copyright_file = DEBIAN_DOC / package / "copyright"
         if not copyright_file.is_file():
             raise SystemExit(f"{package} has no copyright file at {copyright_file}")
         files = ", ".join(sorted(found.packages[package]))
-        out.append(f"--- {package} {_debian_version(package)} ({files}) ---\n\n{_read(copyright_file)}")
+        copyright_text = _read(copyright_file)
+        out.append(f"--- {package} {_debian_version(package)} ({files}) ---\n\n{copyright_text}")
+        referred |= common_licences(copyright_text)
+    out += common_licence_blocks(referred)
     for licence in sorted(found.licences):
         needs = ", ".join(sorted(set(found.licences[licence])))
         out.append(f"--- {licence} ({needs}) ---\n\n{_read(LICENSES / f'{licence}.txt')}")
@@ -221,20 +277,23 @@ def blocks(found: Bundled) -> list[str]:
 def _fail_on_problems(found: Bundled) -> None:
     problems = [f"must not be bundled: {item}" for item in found.forbidden]
     problems += [f"has no licence text: {item}" for item in found.unmapped]
+    problems += [f"not reviewed for GPL or LGPL code: {item}" for item in found.unreviewed]
     if problems:
         sys.exit(
             "The binary bundles native libraries the notices cannot cover:\n  "
             + "\n  ".join(problems)
             + "\nExclude the module that pulls one in, or map it to a text: a rule in"
             "\nrelease/binary_notices.py and the text in release/licenses/<name>.txt"
-            "\n(Linux: the Debian package needs a copyright file)."
+            "\n(Linux: the Debian package needs a copyright file, and REVIEWED its name"
+            "\nonce that file shows no GPL or LGPL code in the library)."
         )
 
 
 def intro(found: Bundled) -> str:
     where = (
         "Shared libraries from the Debian-based build environment, which Python's\n"
-        "extension modules link against. Their Debian copyright files follow."
+        "extension modules link against. Their Debian copyright files follow, then\n"
+        f"the texts in {COMMON_LICENSES} that those files point to."
         if found.platform == "linux"
         else "Libraries from the Python distribution the executable was built with, as\n"
         "shared libraries or linked into its extension modules. Their licences follow."
@@ -252,6 +311,7 @@ def report(found: Bundled) -> str:
     lines += [f"  {lic}: {', '.join(sorted(set(why)))}" for lic, why in sorted(found.licences.items())]
     lines += [f"  FORBIDDEN {item}" for item in found.forbidden]
     lines += [f"  UNMAPPED {item}" for item in found.unmapped]
+    lines += [f"  UNREVIEWED {item}" for item in found.unreviewed]
     return "\n".join(lines)
 
 

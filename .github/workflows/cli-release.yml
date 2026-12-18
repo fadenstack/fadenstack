@@ -391,10 +391,12 @@ jobs:
             # readline: only the interactive console's line editing, and it would
             # bundle libreadline, which is GPL-3.0-or-later. setuptools: PyInstaller's
             # own dependency, which the CLI does not use and the notices do not list.
+            # _uuid: the uuid module's C helper; on Linux it loads libuuid, whose
+            # lib/randutils.c is LGPL. uuid4() still reads os.urandom without it.
             pyinstaller --onefile --clean --name "${{ matrix.name }}" \
               --collect-submodules faden_cli --collect-data faden_cli \
               --add-data "THIRD-PARTY-NOTICES.txt:." \
-              --exclude-module readline --exclude-module rlcompleter \
+              --exclude-module readline --exclude-module rlcompleter --exclude-module _uuid \
               --exclude-module setuptools --exclude-module _distutils_hack --exclude-module pkg_resources \
               "$ENTRY"
           }
