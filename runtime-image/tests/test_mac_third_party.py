@@ -123,6 +123,7 @@ CRATES = {
     ("ringy", "0.1.0"): ("Apache-2.0 AND ISC", {"LICENSE-APACHE": APACHE, "LICENSE-ISC": ISC}),
     ("zstd-sys", "2.1.2+zstd.1.5.7"): ("MIT/Apache-2.0", {
         "LICENSE": MIT, "zstd/LICENSE": BSD3, "zstd/COPYING": GPL2, "zstd/lib.c": b"int x;",
+        "zstd/lib/zstd.h": b"#define ZSTD_VERSION_MAJOR    1\n#define ZSTD_VERSION_MINOR    5\n#define ZSTD_VERSION_RELEASE  7\n",
     }),
 }
 
@@ -374,7 +375,9 @@ def test_collect_reports_a_sys_crate_with_c_sources_and_no_licence_beside_them(w
 
 
 def test_a_sys_crate_with_c_sources_that_has_a_licence_beside_them_gets_a_bundled_entry(world, monkeypatch) -> None:
-    files = {"LICENSE": MIT, "bundledlib/code.c": b"int y;", "bundledlib/COPYING": BSD3}
+    files = {"LICENSE": MIT, "bundledlib/code.c": b"int y;", "bundledlib/COPYING": BSD3,
+             "bundledlib/version.h": b'#define FOO_VERSION "2.3.4"\n'}
+    monkeypatch.setitem(tp.BUNDLED, "foo-sys", {"header": "bundledlib/version.h", "string_macro": "FOO_VERSION"})
     world["net"].add_crate("foo-sys", "1.0.0", crate_archive("foo-sys", "1.0.0", files, "MIT"))
     out, entries, unresolved = run_collect(world, monkeypatch, crates=[("foo-sys", "1.0.0")])
     assert unresolved == []

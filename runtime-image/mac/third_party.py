@@ -76,11 +76,30 @@ SWAPS = {
 #: -sys crates whose bundled C library the index must carry, whatever a crate's data says.
 REQUIRED_BUNDLED = {"zstd-sys": "zstd", "onig_sys": "oniguruma", "aws-lc-sys": "aws-lc"}
 #: What is known about the library inside a -sys crate. ``licence`` None: the crate's own expression.
+#: ``header``: the member of the -sys crate's archive that states the C library's own version. ``pins``: a library
+#: that states no release (oniguruma): per -sys crate version, the commit of the crate (``.cargo_vcs_info.json``) and
+#: the commit of the library's submodule below it, which is what the crate bundles.
 BUNDLED = {
-    "zstd-sys": {"licence": "BSD-3-Clause OR GPL-2.0-only", "option": "BSD-3-Clause"},
-    "onig_sys": {"licence": "BSD-2-Clause"},
-    "aws-lc-sys": {"licence": None},
+    "zstd-sys": {"licence": "BSD-3-Clause OR GPL-2.0-only", "option": "BSD-3-Clause", "header": "zstd/lib/zstd.h",
+                 "number_macros": ("ZSTD_VERSION_MAJOR", "ZSTD_VERSION_MINOR", "ZSTD_VERSION_RELEASE")},
+    "onig_sys": {
+        "licence": "BSD-2-Clause", "repository": "https://github.com/rust-onig/rust-onig",
+        "crate_repositories": ("https://github.com/iwillspeak/rust-onig", "https://github.com/rust-onig/rust-onig"), "submodule": "onig_sys/oniguruma",
+        "pins": {
+            "69.9.1": {"crate_commit": "ed05d7ac1a1a138c6d9c46b451b9d9bea0fbe0b1",
+                       "c_version": "commit 94877ac5901c30cc7022f4f464da393b04cd3375"},
+            "69.9.3": {"crate_commit": "3572dd210e9bbfbf056c12f3a65bfcc9fede7866",
+                       "c_version": "commit 94877ac5901c30cc7022f4f464da393b04cd3375"},
+        },
+    },
+    "aws-lc-sys": {"licence": None, "header": "aws-lc/include/openssl/base.h", "string_macro": "AWSLC_VERSION_NUMBER_STRING"},
 }
+#: A crate whose expression is an OR with a GPL-family option: the licence taken (the crate ships that text).
+CHOSEN = {"self_cell": "Apache-2.0"}
+#: A module without a cargo tree proof (cryptography's ``_rust.abi3.so``) counts as built; said in its own fields.
+TREATED_AS_BUILT_WHY = "no cargo tree proof for this module"
+GPL_FAMILY = re.compile(r"(A|L)?GPL(-|$)")
+COMMIT = re.compile(r"[0-9a-f]{40}")
 #: Directories of a crate whose C files are not a bundled library.
 NOT_LIBRARY_DIRS = {".", "src", "tests", "test", "examples", "benches", "bench", "build", "builder", "fuzz"}
 ORIGIN_REQUIRED = {"esaxx-rs"}
@@ -292,12 +311,13 @@ def is_licence_name(relative: str) -> bool:
     return bool(LICENCE_FILE.match(name)) and not name.lower().endswith(NOT_A_TEXT)
 
 
-def read_crate(data: bytes, name: str, version: str, scan_copyright: bool = False) -> dict:
+def read_crate(data: bytes, name: str, version: str, scan_copyright: bool = False, headers: tuple[str, ...] = ()) -> dict:
     """What the index needs of one crate archive, read without extracting: ``toml`` (Cargo.toml), ``vcs``
     (.cargo_vcs_info.json or None), ``texts`` (root licence files and the license-file: path -> bytes),
     ``c_dirs`` ({dir: {path: bytes}} for the directories with C or C++ sources of a -sys crate) and ``c_files`` (the
     paths of every C or C++ file), ``members`` (every file path) and, with *scan_copyright*, ``copyright_lines``
-    ([path, line] of every copyright line of any file)."""
+    ([path, line] of every copyright line of any file) and ``headers`` ({path: bytes} of the members named in *headers*,
+    each of which must exist)."""
     root = f"{name}-{version}"
     label = root
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -348,13 +368,18 @@ def read_crate(data: bytes, name: str, version: str, scan_copyright: bool = Fals
                     handle = tar.extractfile(members[path])
                     text = (handle.read() if handle else b"").decode("utf-8", "replace")
                     copyright_lines += [[path, line.strip()] for line in text.splitlines() if COPYRIGHT_LINE.search(line)]
+        header_data: dict[str, bytes] = {}
+        for path in headers:
+            if path not in members:
+                raise ThirdPartyError(f"{label}: {path} is not in the archive (it states the C library's version)")
+            header_data[path] = _read(tar, members[path], label)
         extra = {}
         if name in ORIGIN_REQUIRED:
             for path in members:
                 if path in ("README.md", "Cargo.toml") or path.endswith((".cpp", ".hxx", ".hpp", ".h")):
                     extra[path] = _read(tar, members[path], label) if members[path].size <= 4_000_000 else b""
     return {"toml": manifest, "vcs": vcs, "texts": texts, "c_dirs": c_dirs, "c_files": c_files, "extra": extra,
-            "members": sorted(members), "copyright_lines": copyright_lines}
+            "members": sorted(members), "copyright_lines": copyright_lines, "headers": header_data}
 
 
 def read_member(path: Path, root: str, names: tuple[str, ...]) -> dict[str, bytes]:
@@ -471,6 +496,124 @@ def covered(expression: str, have: set[str], loose: bool) -> bool:
 def missing_ids(expression: str, have: set[str]) -> list[str]:
     """The ids of an AND expression that no text names (for the message)."""
     return [identifier for identifier in expression_ids(expression) if identifier not in have]
+
+
+def gpl_options(expression: str) -> list[list[str]]:
+    """For each OR of the expression that has a GPL, LGPL or AGPL option: the ids (without ``-only`` and ``+``) of all its
+    options. ``Apache-2.0 OR GPL-2.0-only`` gives [["Apache-2.0", "GPL-2.0"]]; ``MIT AND Zlib`` gives []."""
+    found: list[list[str]] = []
+
+    def walk(node) -> None:
+        if node[0] == "id":
+            return
+        if node[0] == "or":
+            options = [base_id(child[1]) if child[0] == "id" else None for child in node[1]]
+            if any(option and GPL_FAMILY.match(option) for option in options):
+                found.append([option if option else " + ".join(expression_ids_of(child)) for option, child in zip(options, node[1])])
+        for child in node[1]:
+            walk(child)
+    walk(parse_expression(expression))
+    return found
+
+
+def expression_ids_of(node) -> list[str]:
+    if node[0] == "id":
+        return [base_id(node[1])]
+    return [identifier for child in node[1] for identifier in expression_ids_of(child)]
+
+
+def choice_problems(label: str, expression: str, entries: list[dict], have: set[str]) -> list[str]:
+    """An expression with a GPL-family option needs ``chosen`` (or ``option``) on every entry: one of the options of that
+    OR, whose text the entries ship."""
+    nodes = gpl_options(expression)
+    if not nodes:
+        return []
+    values = {entry.get("chosen") or entry.get("option") for entry in entries}
+    if len(values) != 1 or not isinstance(next(iter(values)), str):
+        return [f"{label}: {expression!r} has a GPL-family option and the entries name no single chosen licence"]
+    chosen = next(iter(values))
+    problems = []
+    for options in nodes:
+        if base_id(chosen) not in options:
+            problems.append(f"{label}: the chosen licence {chosen!r} is not an option of {expression!r}")
+    if not problems and base_id(chosen) not in have:
+        problems.append(f"{label}: ships no text of the chosen licence {chosen}")
+    return problems
+
+
+def c_version_of(name: str, version: str, info: dict, package: dict) -> tuple[str, str]:
+    """The C library's own version of a -sys crate (``c_version``) and where it was read (``c_version_from``). aws-lc and
+    zstd: the header of the crate archive. oniguruma states no release: the commit of its submodule, pinned in BUNDLED
+    per crate version, and only for the crate commit that the pin names. Anything else stops collect."""
+    known = BUNDLED.get(name)
+    if known is None:
+        raise ThirdPartyError(f"{name} {version}: bundles C sources and BUNDLED does not say where their version is stated")
+    if "string_macro" in known:
+        text = info["headers"][known["header"]].decode("utf-8", "replace")
+        macro = known["string_macro"]
+        found = re.search(rf'^[ \t]*#[ \t]*define[ \t]+{macro}[ \t]+"([0-9]+\.[0-9]+\.[0-9]+)"', text, re.M)
+        if not found:
+            raise ThirdPartyError(f"{name} {version}: {known['header']} has no {macro}")
+        return found[1], f"{name}-{version}.crate {known['header']} {macro}"
+    if "number_macros" in known:
+        text = info["headers"][known["header"]].decode("utf-8", "replace")
+        parts = []
+        for macro in known["number_macros"]:
+            found = re.search(rf"^[ \t]*#[ \t]*define[ \t]+{macro}[ \t]+([0-9]+)[ \t]*$", text, re.M)
+            if not found:
+                raise ThirdPartyError(f"{name} {version}: {known['header']} has no {macro}")
+            parts.append(found[1])
+        return ".".join(parts), f"{name}-{version}.crate {known['header']} {', '.join(known['number_macros'])}"
+    pin = known.get("pins", {}).get(version)
+    if pin is None:
+        raise ThirdPartyError(f"{name} {version}: no submodule commit of its C library is pinned in BUNDLED for this version")
+    commit = ((info["vcs"] or {}).get("git") or {}).get("sha1")
+    if commit != pin["crate_commit"] or package.get("repository") not in known["crate_repositories"]:
+        raise ThirdPartyError(f"{name} {version}: the crate's commit {commit!r} and repository {package.get('repository')!r} are not "
+                              f"{pin['crate_commit']} in {' or '.join(known['crate_repositories'])}, which the pinned submodule commit belongs to")
+    return pin["c_version"], (f"the rust-onig repository {known['repository']} (Cargo.toml: {package.get('repository')}, the same repository under its old or new owner), the crate's "
+                              f"VCS commit {commit} (.cargo_vcs_info.json), submodule {known['submodule']}; the crate states no release")
+
+
+def c_version_problems(name: str, version: str, texts: list[dict]) -> list[str]:
+    problems = []
+    for entry in texts:
+        label = f"{name} {version}: {entry.get('path')}"
+        value, source = entry.get("c_version"), entry.get("c_version_from")
+        if not isinstance(value, str) or not value or not isinstance(source, str) or not source:
+            problems.append(f"{label}: c_version and c_version_from are both required")
+            continue
+        known = BUNDLED.get(name, {})
+        if "pins" in known:
+            pin = known["pins"].get(version)
+            if pin is None or value != pin["c_version"]:
+                problems.append(f"{label}: c_version {value!r} is not the pinned submodule commit {(pin or {}).get('c_version')!r} "
+                                f"(a release number such as the header's is not used: the crates state none)")
+        elif not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
+            problems.append(f"{label}: c_version {value!r} is not a release number")
+        elif name == "zstd-sys" and not version.endswith(f"+zstd.{value}"):
+            problems.append(f"{label}: c_version {value!r} is not the +zstd.<version> of the crate version")
+    return problems
+
+
+def commit_problems(label: str, value: object) -> list[str]:
+    """Every ``commit`` and ``pin`` anywhere in an entry holds a full 40-character commit (or is absent), and a
+    ``c_version`` of the form ``commit <sha>`` too."""
+    problems: list[str] = []
+
+    def walk(item: object, path: str) -> None:
+        if isinstance(item, dict):
+            for key, inner in item.items():
+                if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner):
+                    problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
+                if key == "c_version" and isinstance(inner, str) and inner.startswith("commit ") and not COMMIT.fullmatch(inner[7:]):
+                    problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
+                walk(inner, f"{path}{key}.")
+        elif isinstance(item, list):
+            for number, inner in enumerate(item):
+                walk(inner, f"{path}{number}.")
+    walk(value, "")
+    return problems
 
 
 def _squash(text: str) -> str:
@@ -855,8 +998,8 @@ def fetch_repository_texts(fetch: Fetch, repository: str, commit: str, directory
                            skip: set[str] = frozenset()) -> list[dict]:
     """The licence files of a repository at a commit for each licence of the expression: ``{name, url, data, ids}``.
     The crate's own directory first, then the root; a file counts when its words are that licence's."""
-    if not re.fullmatch(r"[0-9a-f]{7,64}", commit):
-        raise ThirdPartyError(f"{commit}: not a commit")
+    if not COMMIT.fullmatch(commit):
+        raise ThirdPartyError(f"{commit}: not a full 40-character commit")
     found: list[dict] = []
     seen: set[str] = set()
     directories = [directory.strip("/")] if directory.strip("/") else []
@@ -1093,7 +1236,8 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             _collect_git_crate(fetch, name, version, where, add, unresolved)
             continue
         data, digest = fetch_crate(fetch, name, version)
-        info = read_crate(data, name, version, scan_copyright=(name in OBJC2_GROUP))
+        info = read_crate(data, name, version, scan_copyright=(name in OBJC2_GROUP),
+                          headers=(BUNDLED[name]["header"],) if "header" in BUNDLED.get(name, {}) else ())
         package = info["toml"]["package"]
         expression = package.get("license")
         if not expression:
@@ -1105,6 +1249,13 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         common = {"bundles_c": bundles or None, "origin": origin}
         if proof:
             common.update({"built": proof["built"], "built_proof": proof["built_proof"]})
+        if gpl_options(expression) and not (proof and not proof["built"]):
+            if name not in CHOSEN:
+                unresolved.append(f"{name} {version}: {expression!r} has a GPL-family option and CHOSEN names no licence")
+            else:
+                common["chosen"] = CHOSEN[name]
+                if not proof:
+                    common.update({"treated_as_built": True, "why": TREATED_AS_BUILT_WHY})
         if name in ORIGIN_REQUIRED:
             blocks, missing = _esaxx_blocks(info["extra"])
             unresolved += [f"{name} {version}: {line}" for line in missing]
@@ -1165,13 +1316,15 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             if not texts:
                 unresolved.append(f"{name} {version}: C sources in {directory}/ but no licence file beside them")
                 continue
+            c_version = c_version_of(name, version, info, package)
             identified = [i for text in texts.values() for i in identify(text)]
             derived = " AND ".join(dict.fromkeys(identified)) or expression
             licence = known["licence"] or expression if "licence" in known else derived
             for path, text in texts.items():
                 add(_entry(f"crates/{name}-{version}/{path}", directory, version, "bundled-c", licence, text,
                            where["files"], {**archive, "member": f"{name}-{version}/{path}"},
-                           bundled_in=f"{name} {version}", option=known.get("option")), text)
+                           bundled_in=f"{name} {version}", option=known.get("option"), c_version=c_version[0],
+                           c_version_from=c_version[1]), text)
     _collect_swaps(runtime, site, deps, swaps_dir, add)
     _collect_gpl(runtime, site, gcc_dir, add)
     if document:
@@ -1504,6 +1657,11 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
                                 f"which no text of the index is")
         except ThirdPartyError as error:
             problems.append(f"{name} {version}: {error}")
+        if mine[0].get("built") is not False:
+            problems += choice_problems(f"{name} {version}", expression, mine, have)
+            if gpl_options(expression) and "built" not in mine[0] and not all(
+                    entry.get("treated_as_built") is True and isinstance(entry.get("why"), str) and entry["why"] for entry in mine):
+                problems.append(f"{name} {version}: has no cargo tree proof, so it needs treated_as_built and why")
         libraries = set(mine[0].get("bundles_c") or [])
         if name in REQUIRED_BUNDLED:
             libraries.add(REQUIRED_BUNDLED[name])
@@ -1516,6 +1674,8 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
                 problems.append(f"{name} {version}: the zstd entry does not name the option BSD-3-Clause")
             licence = texts[0]["licence"]
             have_c = {identifier for entry in texts for identifier in entry["text_of"]}
+            problems += choice_problems(f"{name} {version} {library}", licence, texts, have_c)
+            problems += c_version_problems(name, version, texts)
             if not covered(licence, have_c, any(not entry["text_of"] for entry in texts)):
                 problems.append(f"{name} {version}: {library} is {licence!r}; its texts name {sorted(have_c)}")
         if name in ORIGIN_REQUIRED and not all(
@@ -1532,6 +1692,8 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
             source = entry["source"]
             if source.get("no_text_in_archive") and not (source.get("commit") and source.get("url") and entry["sha256"]):
                 problems.append(f"{name} {version}: a text taken from a repository must name url and commit")
+    for entry in entries:
+        problems += commit_problems(str(entry.get("path")), entry)
     pins = json.loads(deps.read_text(encoding="utf-8"))["sources"]
     for key, (component, names, licence) in SWAPS.items():
         pin = pins[key]

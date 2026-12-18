@@ -13091,6 +13091,8 @@
   },
   {
     "bundled_in": "aws-lc-sys 0.35.0",
+    "c_version": "1.66.0",
+    "c_version_from": "aws-lc-sys-0.35.0.crate aws-lc/include/openssl/base.h AWSLC_VERSION_NUMBER_STRING",
     "component": "aws-lc",
     "inside": [
       "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
@@ -13116,6 +13118,8 @@
   },
   {
     "bundled_in": "aws-lc-sys 0.35.0",
+    "c_version": "1.66.0",
+    "c_version_from": "aws-lc-sys-0.35.0.crate aws-lc/include/openssl/base.h AWSLC_VERSION_NUMBER_STRING",
     "component": "aws-lc",
     "inside": [
       "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
@@ -13137,6 +13141,8 @@
   },
   {
     "bundled_in": "aws-lc-sys 0.45.0",
+    "c_version": "5.7.0",
+    "c_version_from": "aws-lc-sys-0.45.0.crate aws-lc/include/openssl/base.h AWSLC_VERSION_NUMBER_STRING",
     "component": "aws-lc",
     "inside": [
       "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
@@ -13186,6 +13192,8 @@
   },
   {
     "bundled_in": "aws-lc-sys 0.45.0",
+    "c_version": "5.7.0",
+    "c_version_from": "aws-lc-sys-0.45.0.crate aws-lc/include/openssl/base.h AWSLC_VERSION_NUMBER_STRING",
     "component": "aws-lc",
     "inside": [
       "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
@@ -19308,6 +19316,7 @@
     "version": "0.7.0"
   },
   {
+    "chosen": "Apache-2.0",
     "component": "self_cell",
     "inside": [
       "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
@@ -19325,7 +19334,9 @@
     "text_of": [
       "Apache-2.0"
     ],
-    "version": "1.3.0"
+    "treated_as_built": true,
+    "version": "1.3.0",
+    "why": "no cargo tree proof for this module"
   },
   {
     "component": "spm_precompiled",
@@ -31580,6 +31591,8 @@
   },
   {
     "bundled_in": "onig_sys 69.9.1",
+    "c_version": "commit 94877ac5901c30cc7022f4f464da393b04cd3375",
+    "c_version_from": "the rust-onig repository https://github.com/rust-onig/rust-onig (Cargo.toml: https://github.com/iwillspeak/rust-onig, the same repository under its old or new owner), the crate's VCS commit ed05d7ac1a1a138c6d9c46b451b9d9bea0fbe0b1 (.cargo_vcs_info.json), submodule onig_sys/oniguruma; the crate states no release",
     "component": "oniguruma",
     "inside": [
       "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
@@ -31601,6 +31614,8 @@
   },
   {
     "bundled_in": "onig_sys 69.9.3",
+    "c_version": "commit 94877ac5901c30cc7022f4f464da393b04cd3375",
+    "c_version_from": "the rust-onig repository https://github.com/rust-onig/rust-onig (Cargo.toml: https://github.com/rust-onig/rust-onig, the same repository under its old or new owner), the crate's VCS commit 3572dd210e9bbfbf056c12f3a65bfcc9fede7866 (.cargo_vcs_info.json), submodule onig_sys/oniguruma; the crate states no release",
     "component": "oniguruma",
     "inside": [
       "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
@@ -35696,6 +35711,7 @@
     "version": "2.17.0"
   },
   {
+    "chosen": "Apache-2.0",
     "component": "self_cell",
     "inside": [
       "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
@@ -35713,10 +35729,14 @@
     "text_of": [
       "GPL-2.0"
     ],
-    "version": "1.3.0"
+    "treated_as_built": true,
+    "version": "1.3.0",
+    "why": "no cargo tree proof for this module"
   },
   {
     "bundled_in": "zstd-sys 2.0.16+zstd.1.5.7",
+    "c_version": "1.5.7",
+    "c_version_from": "zstd-sys-2.0.16+zstd.1.5.7.crate zstd/lib/zstd.h ZSTD_VERSION_MAJOR, ZSTD_VERSION_MINOR, ZSTD_VERSION_RELEASE",
     "component": "zstd",
     "inside": [
       "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so"
@@ -35739,6 +35759,8 @@
   },
   {
     "bundled_in": "zstd-sys 2.1.2+zstd.1.5.7",
+    "c_version": "1.5.7",
+    "c_version_from": "zstd-sys-2.1.2+zstd.1.5.7.crate zstd/lib/zstd.h ZSTD_VERSION_MAJOR, ZSTD_VERSION_MINOR, ZSTD_VERSION_RELEASE",
     "component": "zstd",
     "inside": [
       "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so"
@@ -40516,6 +40538,8 @@
   },
   {
     "bundled_in": "zstd-sys 2.0.16+zstd.1.5.7",
+    "c_version": "1.5.7",
+    "c_version_from": "zstd-sys-2.0.16+zstd.1.5.7.crate zstd/lib/zstd.h ZSTD_VERSION_MAJOR, ZSTD_VERSION_MINOR, ZSTD_VERSION_RELEASE",
     "component": "zstd",
     "inside": [
       "venv/lib/python3.12/site-packages/fastar/fastar.cpython-312-darwin.so"
@@ -40538,6 +40562,8 @@
   },
   {
     "bundled_in": "zstd-sys 2.1.2+zstd.1.5.7",
+    "c_version": "1.5.7",
+    "c_version_from": "zstd-sys-2.1.2+zstd.1.5.7.crate zstd/lib/zstd.h ZSTD_VERSION_MAJOR, ZSTD_VERSION_MINOR, ZSTD_VERSION_RELEASE",
     "component": "zstd",
     "inside": [
       "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so"
