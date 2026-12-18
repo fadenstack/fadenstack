@@ -261,17 +261,18 @@ shield icon) in the person's row:
 - **Make administrator** or **Remove administrator right** for that person.
 - **Hand over**: the right (administrator or auditor) moves from this person to the one you choose, in one
   step. The person who had it loses it and is signed out.
-- **Remove administrator right**, and **Hand over** of the administrator right, also take the built-in role `admin`
-  from the person who loses the right. To keep it, tick **Keep the admin role**.
+- **Remove administrator right** and **Hand over** also take the role `admin` from the person who loses the right, if
+  they hold it directly. To keep it, tick **Keep the admin role**.
 
-Each change needs a reason of at least 10 characters. It is recorded in the audit log with both names and the
-reason, and with whether the role `admin` was taken or kept. The last administrator keeps the right.
+Each change needs a reason of at least 10 characters. The audit log records it and whether the role `admin` was taken
+or kept. The last administrator keeps the right.
 
-Without the administrator right, the role `admin` still opens the console's **Usage** and **Logs** pages, with the
-audit log. Through the API, it gives every permission but one. Administrators see
-a notice at the top of the console that lists accounts with the role but without the right. Check each one under
-**Access Control → Users**, and take the role where it is not needed. Then select **Reviewed** in the notice. The
-audit log records who reviewed the accounts, and they leave the notice.
+Without the right, the role `admin` still opens the console's **Usage** and **Logs** pages, with the audit log.
+Through the API, it gives every permission but one. A role `admin` held through a group stays when the right goes. A
+notice in the console lists accounts with the role, directly or through a group, but without the right. Where the role
+is not needed, take it under **Access Control → Users**. For a group, **Edit Group** under **Access Control → Groups**
+takes it from all its members. Then select **Reviewed** in the notice. The accounts leave it until the role is given
+again, and the audit log records who reviewed them.
 
 If nobody can sign in as an administrator any more, someone with access to the server makes an account
 administrator again (recorded too):

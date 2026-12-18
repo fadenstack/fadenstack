@@ -282,19 +282,19 @@ Zeile der Person **Rechte** (das Schild-Symbol):
 - **Zum Administrator machen** oder **Administratorrecht entziehen** für diese Person.
 - **Übergeben**: Das Recht (Administrator oder Prüfer) geht in einem Schritt von dieser Person an die Person,
   die Sie wählen. Wer es hatte, verliert es und wird abgemeldet.
-- **Administratorrecht entziehen** und **Übergeben** des Administratorrechts nehmen der Person, die das Recht
-  verliert, auch die eingebaute Rolle `admin`. Soll sie die Rolle behalten, kreuzen Sie **Rolle admin behalten** an.
+- **Administratorrecht entziehen** und **Übergeben** nehmen der Person, die das Recht verliert, auch die Rolle
+  `admin`, wenn sie sie direkt hat. Soll sie sie behalten, kreuzen Sie **Rolle admin behalten** an.
 
-Jede Änderung braucht eine Begründung von mindestens 10 Zeichen. Sie wird mit beiden Namen und der Begründung im
-Audit-Protokoll festgehalten, ebenso, ob die Rolle `admin` entzogen oder behalten wurde. Der letzte Administrator
-behält das Recht.
+Jede Änderung braucht eine Begründung von mindestens 10 Zeichen. Das Audit-Protokoll hält sie fest und ob die Rolle
+`admin` entzogen oder behalten wurde. Der letzte Administrator behält das Recht.
 
-Ohne das Administratorrecht öffnet die Rolle `admin` in der Konsole weiterhin die Seiten **Nutzung** und **Logs**,
-mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine.
-Administratoren sehen oben in der Konsole einen Hinweis, der Konten mit der Rolle, aber ohne das Recht auflistet.
-Prüfen Sie jedes Konto unter **Zugriffskontrolle → Benutzer** und entziehen Sie die Rolle, wo sie nicht nötig ist.
-Wählen Sie danach im Hinweis **Geprüft**. Das Audit-Protokoll hält fest, wer die Konten geprüft hat, und sie
-verschwinden aus dem Hinweis.
+Ohne das Administratorrecht öffnet die Rolle `admin` in der Konsole weiterhin die Seiten **Nutzung** und **Logs**, mit
+dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Die Rolle `admin` über eine Gruppe bleibt,
+wenn das Recht geht. In der Konsole listet ein Hinweis Konten mit der Rolle auf, direkt oder über eine Gruppe, aber
+ohne das Recht. Wo die Rolle nicht nötig ist, entziehen Sie sie unter **Zugriffskontrolle → Benutzer**. Bei einer
+Gruppe entziehen Sie sie mit **Gruppe bearbeiten** unter **Zugriffskontrolle → Gruppen** allen Mitgliedern zugleich.
+Wählen Sie danach im Hinweis **Geprüft**. Die Konten verschwinden aus dem Hinweis, bis sie die Rolle erneut erhalten,
+und das Audit-Protokoll hält fest, wer sie geprüft hat.
 
 Kann sich niemand mehr als Administrator anmelden, macht jemand mit Zugang zum Server ein Konto wieder zum
 Administrator (auch das wird festgehalten):
