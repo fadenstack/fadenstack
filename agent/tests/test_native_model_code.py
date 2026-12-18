@@ -109,6 +109,14 @@ def test_model_file_at_the_top_level_of_the_top_level_config_json_is_refused(sto
     assert "config.json: model_file" in str(err)
 
 
+def test_model_file_is_found_whatever_the_case_of_the_file_name(store) -> None:
+    # A Mac's file system finds config.json under any case, so the name is compared in lower case.
+    root, snap = store
+    (snap / "config.json").unlink()
+    (snap / "CONFIG.JSON").write_text(json.dumps({"model_type": "bert", "model_file": "my_model"}))
+    assert "CONFIG.JSON: model_file" in str(_refused(snap, root))
+
+
 def test_model_file_is_refused_in_a_top_level_config_json_linked_inside_the_store(store) -> None:
     root, snap = store
     blob = snap.parent.parent / "blobs" / "h2"
@@ -128,11 +136,12 @@ def test_model_file_in_a_config_json_linked_out_of_the_store_is_refused_as_a_lin
     assert "a link out of the model store" in str(_refused(snap, root))
 
 
-def test_model_file_over_the_size_limit_is_not_read(store, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_top_level_config_json_too_large_to_check_is_refused(store, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fails closed: a model_file key in a skipped top-level config.json would be left to the engine.
     root, snap = store
     monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 32)
-    (snap / "config.json").write_text(json.dumps({"pad": "x" * 64, "model_file": "m"}))
-    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+    (snap / "config.json").write_text(json.dumps({"pad": "x" * 64}))
+    assert "config.json is larger than 32 bytes" in str(_refused(snap, root))
 
 
 @pytest.mark.parametrize(

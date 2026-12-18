@@ -219,6 +219,13 @@ def _config_json_code_key(path: Path, *, top_level: bool) -> str | None:
     return None
 
 
+def _larger_than_checked(path: Path) -> bool:
+    try:
+        return path.stat().st_size > MODEL_CODE_JSON_MAX_BYTES
+    except OSError:
+        return False
+
+
 def refuse_model_code(snapshot: Path, model_root: Path) -> None:
     """Refuse a snapshot folder that brings code (ASVS 5.0 V2.2.1: the payload is validated before it is acted on).
 
@@ -227,7 +234,9 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
     - a JSON file whose name ends in ``config.json`` holds the key ``auto_map`` anywhere in its object tree
       (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them), or
     - the snapshot's top-level ``config.json`` has the top-level key ``model_file`` (a custom architecture module
-      that the engine's model loader imports from the folder when remote code is trusted).
+      that the engine's model loader imports from the folder when remote code is trusted), or
+    - the top-level ``config.json`` (name compared in lower case) is too large to check: a skipped file there would
+      leave ``model_file`` to the engine, while a skipped ``auto_map`` elsewhere is still refused by the engine guard.
     A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
     The first offending file in sorted order is named, relative to the snapshot.
     """
@@ -257,7 +266,14 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
                                 f"model files bring code ({rel}): a link out of the model store; {_MODEL_CODE_REASON}",
                                 code="model_code",
                             )
-                    key = _config_json_code_key(Path(entry.path), top_level=entry.name == "config.json" and folder == snapshot)
+                    top = name == "config.json" and folder == snapshot
+                    if top and _larger_than_checked(Path(entry.path)):
+                        raise NativeError(
+                            f"model files cannot be checked for code ({rel} is larger than {MODEL_CODE_JSON_MAX_BYTES} "
+                            f"bytes): {_MODEL_CODE_REASON}",
+                            code="model_code",
+                        )
+                    key = _config_json_code_key(Path(entry.path), top_level=top)
                     if key is not None:
                         raise NativeError(f"model files bring code ({rel}: {key}): {_MODEL_CODE_REASON}", code="model_code")
             else:
