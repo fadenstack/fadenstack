@@ -1,11 +1,16 @@
 """Fixture-based checks of the Mac runtime release commands."""
 
+import hashlib
+import importlib.util
+import io
 import json
 import os
 import shlex
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -2074,3 +2079,743 @@ def test_gate_accepts_a_record_without_affected_ranges_or_events(tmp_path: Path)
 
     assert _gate_reports(tmp_path, {"results": [{"packages": [finding]}]}).returncode == 0
 
+
+# -- the crate lists of the Rust modules: bytes, the wheel's own SBOM, the sdist's Cargo.lock ------------------
+
+SITE = "venv/lib/python3.12/site-packages"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+GIT_REF = "git+https://github.com/example/hub?rev=fda205e21db9be05bc0de80c73f82eca75d620a2#1.1.0"
+PATH_REF = "path+file:///Users/runner/work/kernels/kernels-common#0.19.1"
+REGISTRY_PATHS_ONLY = "crate list from registry paths in the binary; no lock file upstream; a lower bound"
+SBOM_PATH = f"{SITE}/alpha-1.0.dist-info/sboms/alpha.cyclonedx.json"
+GAMMA_SO = "gamma/_gamma.abi3.so"
+
+
+def _cargo(name: str, version: str, *, scope: str | None = "required", ref: str | None = None, purl: str | None = None) -> dict:
+    component = {
+        "type": "library", "bom-ref": ref or f"{CRATES_IO}#{name}@{version}", "name": name, "version": version,
+        "purl": purl or f"pkg:cargo/{name}@{version}",
+    }
+    if scope is not None:
+        component["scope"] = scope
+    return component
+
+
+def _cdx(*components: dict, tool: str = "cargo-cyclonedx") -> dict:
+    return {
+        "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+        "metadata": {"tools": [{"vendor": "CycloneDX", "name": tool, "version": "0.5.9"}]},
+        "components": list(components),
+    }
+
+
+def _dist(runtime: Path, dist: str, version: str, files: dict[str, bytes], sboms: dict[str, object] | None = None,
+          *, record: bool = True) -> None:
+    """A dist-info with METADATA, RECORD and SBOMs, and its Mach-O files (names relative to site-packages)."""
+    site = runtime / SITE
+    info = site / f"{dist}-{version}.dist-info"
+    (info / "sboms").mkdir(parents=True, exist_ok=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n\nbody\n", encoding="utf-8")
+    rows = [f"{info.name}/METADATA,,"]
+    for relative, content in files.items():
+        (site / relative).parent.mkdir(parents=True, exist_ok=True)
+        (site / relative).write_bytes(MACHO_MAGIC + content)
+        rows.append(f"{relative},sha256=x,1")
+    for name, document in (sboms or {}).items():
+        (info / "sboms" / name).write_text(document if isinstance(document, str) else json.dumps(document), encoding="utf-8")
+        rows.append(f"{info.name}/sboms/{name},,")
+    if record:
+        (info / "RECORD").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _lock_entry(dist: str, version: str, crates: list[tuple[str, str]], first_party: list[tuple[str, str]] = ()) -> dict:
+    return {
+        "dist": dist, "version": version,
+        "source": {"sdist": f"{dist}-{version}.tar.gz", "sha256": "ab" * 32, "lock": f"{dist}-{version}/Cargo.lock"},
+        "crates": [list(item) for item in crates], "first_party": [list(item) for item in first_party],
+    }
+
+
+def _paths_only_entry(dist: str, version: str) -> dict:
+    return {
+        "dist": dist, "version": version,
+        "source": {"registry_paths_only": REGISTRY_PATHS_ONLY, "sdist": f"{dist}-{version}.tar.gz", "sha256": "cd" * 32,
+                   "cargo_toml": f"{dist}-{version}/Cargo.toml"},
+        "dependencies": [["pyo3", "0.29.2"]],
+    }
+
+
+def _sbom_native(tmp_path: Path, runtime: Path, entries: list[dict] | None = None) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    rust_crates = _write_json(tmp_path / "rust-crates.json", entries or [])
+    sbom = _sbom_with(tmp_path, metadata_purl=None)
+    listing = _write_json(tmp_path / "native.json", {"libraries": []})
+    result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path),
+                  "--runtime", runtime, "--rust-crates", rust_crates)
+    return result, json.loads(sbom.read_text(encoding="utf-8"))["components"]
+
+
+def _crates_of(components: list[dict], file: str | None = None) -> list[tuple[str, str]]:
+    return [
+        (item["name"], item["version"]) for item in components
+        if item["purl"].startswith("pkg:cargo/") and (file is None or item["evidence"]["occurrences"][0]["location"] == file)
+    ]
+
+
+def _methods(component: dict) -> list[str]:
+    return [method["value"] for method in component["evidence"]["identity"][0]["methods"]]
+
+
+def _alpha(tmp_path: Path, *components: dict, bytes_: bytes = b"", extra: dict[str, bytes] | None = None) -> Path:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": bytes_, **(extra or {})}, {"alpha.cyclonedx.json": _cdx(*components)})
+    return runtime
+
+
+def test_wheel_sbom_crates_join_the_sbom_with_excluded_skipped_and_required_taken(tmp_path: Path) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), _cargo("trybuild", "1.0.1", scope="excluded"))
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+    assert components[0]["purl"] == f"pkg:cargo/serde@1.0.200?file_name={ALPHA_Q}"
+
+
+@pytest.mark.parametrize("scope", ["optional", None])
+def test_wheel_sbom_crates_of_scope_optional_or_without_a_scope_count(tmp_path: Path, scope: str | None) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200", scope=scope))
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+    assert f"scope {scope or 'not set'})" in _methods(components[0])[0]
+
+
+def test_a_cyclonedx_file_without_cargo_components_adds_nothing(tmp_path: Path) -> None:
+    other = {"type": "library", "name": "libjpeg-turbo", "version": "3.2.0", "purl": "pkg:generic/libjpeg-turbo@3.2.0"}
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"a.cdx.json": _cdx(other), "b.cdx.json": _cdx()})
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert components == []
+
+
+def test_path_and_git_crates_are_in_the_sbom_with_their_source_kind_from_the_bom_ref(tmp_path: Path) -> None:
+    runtime = _alpha(
+        tmp_path, _cargo("serde", "1.0.200"), _cargo("alpha-common", "0.19.1", ref=PATH_REF), _cargo("hub", "1.1.0", ref=GIT_REF),
+    )
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("alpha-common", "0.19.1"), ("hub", "1.1.0"), ("serde", "1.0.200")]
+
+
+@pytest.mark.parametrize("ref", ["registry-less", None, "http+https://example.com#x@1", ""])
+def test_a_cargo_component_with_another_source_kind_fails_and_names_the_file(tmp_path: Path, ref: str | None) -> None:
+    component = _cargo("serde", "1.0.200")
+    if ref is None:
+        del component["bom-ref"]
+    else:
+        component["bom-ref"] = ref
+    runtime = _alpha(tmp_path, component)
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert SBOM_PATH in result.stderr and "serde 1.0.200" in result.stderr
+
+
+@pytest.mark.parametrize("broken", [{"version": None}, {"version": ""}, {"name": None}, {"name": ""}])
+def test_a_cargo_component_without_a_name_or_a_version_fails_and_names_the_file(tmp_path: Path, broken: dict) -> None:
+    component = {**_cargo("serde", "1.0.200"), **broken}
+    for key in [key for key, value in broken.items() if value is None]:
+        del component[key]
+    runtime = _alpha(tmp_path, component)
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert SBOM_PATH in result.stderr and "no name or no version" in result.stderr
+
+
+def test_a_component_without_a_version_in_an_excluded_scope_still_fails_only_when_taken(tmp_path: Path) -> None:
+    broken = {**_cargo("trybuild", "1"), "scope": "excluded"}
+    del broken["version"]
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), broken)
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+
+
+def test_an_sbom_that_is_not_json_fails_and_names_the_file(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"alpha.cyclonedx.json": "{not json"})
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert SBOM_PATH in result.stderr and "JSON" in result.stderr
+
+
+@pytest.mark.parametrize("document", [{"bomFormat": "SPDX", "components": []}, {"components": []}, [], "text"])
+def test_an_sbom_that_is_not_cyclonedx_fails_and_names_the_file(tmp_path: Path, document: object) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"alpha.cyclonedx.json": json.dumps(document)})
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert SBOM_PATH in result.stderr and "CycloneDX" in result.stderr
+
+
+def test_the_sbom_crates_go_to_every_mach_o_of_the_dist_and_to_no_other_file(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b"", "alpha/_second.so": b"", "alpha/data.txt": b"text"},
+          {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"))})
+    _dist(runtime, "beta", "2.0", {"beta/_beta.abi3.so": REGISTRY + b"tiny-2.0.0/a.rs"},
+          {"beta.cyclonedx.json": _cdx(_cargo("tiny", "2.0.0"))})
+    (runtime / SITE / "stray.so").write_bytes(MACHO_MAGIC)
+    (runtime / SITE / "alpha" / "data.txt").write_bytes(b"text, no Mach-O magic")
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components, f"{SITE}/alpha/_alpha.abi3.so") == [("serde", "1.0.200")]
+    assert _crates_of(components, f"{SITE}/alpha/_second.so") == [("serde", "1.0.200")]
+    assert _crates_of(components, f"{SITE}/beta/_beta.abi3.so") == [("tiny", "2.0.0")]
+    assert len(_crates_of(components)) == 3
+
+
+def test_a_dist_with_cargo_components_but_no_mach_o_in_its_record_fails_and_names_it(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/notes.txt": b"x"}, {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"))})
+    (runtime / SITE / "alpha" / "notes.txt").write_bytes(b"plain text, no magic")
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert "alpha-1.0.dist-info" in result.stderr and "no Mach-O" in result.stderr
+
+
+def test_a_mach_o_that_the_record_does_not_list_gets_no_sbom_crate(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"))})
+    (runtime / SITE / "alpha" / "_unlisted.so").write_bytes(MACHO_MAGIC)
+
+    _, components = _sbom_native(tmp_path, runtime)
+
+    assert _crates_of(components, f"{SITE}/alpha/_unlisted.so") == []
+
+
+def test_a_mach_o_with_registry_paths_whose_dist_has_neither_a_wheel_sbom_nor_an_entry_fails_and_names_it(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert f"{SITE}/alpha/_alpha.abi3.so" in result.stderr and "alpha" in result.stderr
+    assert "neither a wheel SBOM" in result.stderr
+
+
+def test_a_dist_with_no_crate_list_and_no_registry_paths_is_fine(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b"plain"})
+
+    result, components = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert components == []
+
+
+def test_a_lock_entry_gives_its_crates_to_the_mach_o_of_its_dist(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+    entry = _lock_entry("alpha", "1.0", [("serde", "1.0.200"), ("tiny", "2.0.0")], [("alpha-core", "1.0.0")])
+
+    result, components = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200"), ("tiny", "2.0.0")]
+    lock = f"Cargo.lock alpha-1.0/Cargo.lock in alpha-1.0.tar.gz (sha256 {'ab' * 32})"
+    assert _methods(components[0]) == ["cargo registry path in the bytes", lock]
+    assert _methods(components[1]) == [lock]
+
+
+def test_an_entry_names_the_dist_in_any_spelling_of_its_name(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "oss_harmony", "1.0", {"oss_harmony/_x.so": b""})
+    entry = _lock_entry("oss-harmony", "1.0", [("serde", "1.0.200")])
+
+    result, components = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+
+
+def test_an_entry_whose_version_differs_from_the_installed_dist_info_fails(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.1", {"alpha/_alpha.abi3.so": b""})
+
+    result, _ = _sbom_native(tmp_path, runtime, [_lock_entry("alpha", "1.0", [("serde", "1.0.200")])])
+
+    assert result.returncode == 1
+    assert "alpha" in result.stderr and "1.0" in result.stderr and "1.1" in result.stderr
+
+
+def test_an_entry_for_a_dist_that_is_not_installed_is_ignored(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""})
+
+    result, components = _sbom_native(tmp_path, runtime, [_lock_entry("gamma", "9.9", [("serde", "1.0.200")])])
+
+    assert result.returncode == 0, result.stderr
+    assert components == []
+
+
+def test_a_dist_with_an_entry_but_no_mach_o_in_its_record_fails(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {})
+
+    result, _ = _sbom_native(tmp_path, runtime, [_lock_entry("alpha", "1.0", [("serde", "1.0.200")])])
+
+    assert result.returncode == 1
+    assert "alpha-1.0.dist-info" in result.stderr
+
+
+@pytest.mark.parametrize("entry", [_lock_entry("alpha", "1.0", [("tiny", "2.0.0")])], ids=["lock"])
+def test_a_crate_that_the_bytes_show_and_the_lock_does_not_list_fails_naming_file_crate_and_list(tmp_path: Path, entry: dict) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    result, _ = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 1
+    assert f"{SITE}/alpha/_alpha.abi3.so" in result.stderr and "serde 1.0.200" in result.stderr
+    assert "Cargo.lock alpha-1.0/Cargo.lock in alpha-1.0.tar.gz" in result.stderr
+
+
+def test_a_crate_that_the_bytes_show_and_the_wheel_sbom_does_not_list_fails_naming_file_crate_and_list(tmp_path: Path) -> None:
+    runtime = _alpha(tmp_path, _cargo("tiny", "2.0.0"), bytes_=REGISTRY + b"serde-1.0.200/src/lib.rs")
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1
+    assert f"{SITE}/alpha/_alpha.abi3.so" in result.stderr and "serde 1.0.200" in result.stderr
+    assert f"wheel SBOM {SBOM_PATH}" in result.stderr
+
+
+def test_a_crate_that_the_bytes_show_in_another_version_than_the_list_fails(tmp_path: Path) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.199"), bytes_=REGISTRY + b"serde-1.0.200/src/lib.rs")
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1 and "serde 1.0.200" in result.stderr
+
+
+def test_a_crate_that_the_bytes_show_but_the_sbom_marks_excluded_fails(tmp_path: Path) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200", scope="excluded"), _cargo("tiny", "2.0.0"),
+                     bytes_=REGISTRY + b"serde-1.0.200/src/lib.rs")
+
+    result, _ = _sbom_native(tmp_path, runtime)
+
+    assert result.returncode == 1 and "serde 1.0.200" in result.stderr
+
+
+def test_a_module_with_registry_paths_only_is_exempt_from_the_listed_check(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    result, components = _sbom_native(tmp_path, runtime, [_paths_only_entry("alpha", "1.0")])
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+    assert _methods(components[0]) == ["cargo registry path in the bytes"]
+
+
+def test_a_paths_only_entry_whose_version_differs_from_the_installed_dist_info_fails(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.1", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    result, _ = _sbom_native(tmp_path, runtime, [_paths_only_entry("alpha", "1.0")])
+
+    assert result.returncode == 1
+
+
+def test_the_evidence_names_every_source_that_gave_a_crate(tmp_path: Path) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), _cargo("tiny", "2.0.0"), bytes_=REGISTRY + b"serde-1.0.200/src/lib.rs")
+    entry = _lock_entry("alpha", "1.0", [("serde", "1.0.200")])
+
+    result, components = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 0, result.stderr
+    serde, tiny = components
+    assert _methods(serde) == [
+        "cargo registry path in the bytes",
+        f"wheel SBOM {SBOM_PATH} (cargo-cyclonedx, scope required)",
+        f"Cargo.lock alpha-1.0/Cargo.lock in alpha-1.0.tar.gz (sha256 {'ab' * 32})",
+    ]
+    assert [method["technique"] for method in serde["evidence"]["identity"][0]["methods"]] == [
+        "binary-analysis", "manifest-analysis", "manifest-analysis",
+    ]
+    assert _methods(tiny) == [f"wheel SBOM {SBOM_PATH} (cargo-cyclonedx, scope required)"]
+
+
+def test_a_version_with_build_metadata_round_trips_through_every_source(tmp_path: Path) -> None:
+    version = "2.0.16+zstd.1.5.7"
+    runtime = _alpha(tmp_path, _cargo("zstd-sys", version), bytes_=REGISTRY + f"zstd-sys-{version}/zstd/lib.c".encode())
+
+    result, components = _sbom_native(tmp_path, runtime, [_lock_entry("alpha", "1.0", [("zstd-sys", version)])])
+
+    assert result.returncode == 0, result.stderr
+    assert len(components) == 1 and components[0]["version"] == version
+    assert components[0]["purl"] == f"pkg:cargo/zstd-sys@2.0.16%2Bzstd.1.5.7?file_name={ALPHA_Q}"
+    assert unquote(components[0]["purl"].split("@", 1)[1].split("?", 1)[0]) == version
+    assert len(_methods(components[0])) == 3
+
+
+def test_a_lock_version_with_build_metadata_reaches_the_sbom_whole(tmp_path: Path) -> None:
+    version = "2.0.16+zstd.1.5.7"
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""})
+
+    _, components = _sbom_native(tmp_path, runtime, [_lock_entry("alpha", "1.0", [("zstd-sys", version)])])
+
+    assert components[0]["purl"] == f"pkg:cargo/zstd-sys@2.0.16%2Bzstd.1.5.7?file_name={ALPHA_Q}"
+
+
+def test_the_sbom_without_a_dist_info_for_a_file_keeps_the_bytes_only_crates(tmp_path: Path) -> None:
+    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    assert result.returncode == 0, result.stderr
+    assert _methods(components[0]) == ["cargo registry path in the bytes"]
+
+
+def _module(name: str = "mac_supply_chain_e4i"):
+    spec = importlib.util.spec_from_file_location(name, MAC / "supply_chain.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_collect_crates_returns_the_union_in_its_old_shape_and_the_companion_gives_each_triples_sources(tmp_path: Path) -> None:
+    supply_chain = _module()
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), _cargo("tiny", "2.0.0"), bytes_=REGISTRY + b"serde-1.0.200/src/lib.rs")
+    rust_crates = _write_json(tmp_path / "rust-crates.json", [_lock_entry("alpha", "1.0", [("serde", "1.0.200"), ("zed", "3.0.0")])])
+
+    triples = supply_chain.collect_crates(runtime, rust_crates)
+    sources = supply_chain.collect_crate_sources(runtime, rust_crates)
+
+    file = f"{SITE}/alpha/_alpha.abi3.so"
+    assert triples == [(file, "serde", "1.0.200"), (file, "tiny", "2.0.0"), (file, "zed", "3.0.0")]
+    assert list(sources) == sorted(sources) == triples
+    assert [[item["kind"] for item in sources[triple]] for triple in triples] == [["bytes", "sbom", "lock"], ["sbom"], ["lock"]]
+
+
+def test_collect_crates_without_a_dist_info_is_what_the_bytes_show(tmp_path: Path) -> None:
+    supply_chain = _module()
+    runtime = _tree(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    assert supply_chain.collect_crates(runtime) == [(ALPHA, "serde", "1.0.200")]
+
+
+# -- the scan queries each registry crate version once and leaves path and git crates unqueried -------------
+
+class _CrateOSV:
+    def __init__(self) -> None:
+        self.queries: list[tuple[str, str]] = []
+
+    def __call__(self, request, *, timeout):
+        assert request.full_url == "https://api.osv.dev/v1/querybatch"
+        queries = json.loads(request.data)["queries"]
+        self.queries += [(item["package"]["name"], item["version"]) for item in queries]
+        return io.BytesIO(json.dumps({"results": [{} for _ in queries]}).encode())
+
+
+def _scan_crates(tmp_path: Path, runtime: Path, entries: list[dict] | None = None, capsys=None) -> tuple[int, dict, _CrateOSV]:
+    supply_chain = _module()
+    opener = _CrateOSV()
+    inventory = _write_json(tmp_path / "native.json", {"libraries": []})
+    rust_crates = _write_json(tmp_path / "rust-crates.json", entries or [])
+    output = tmp_path / "native-osv.json"
+    code = supply_chain.main(["native-scan", str(inventory), str(output), "--runtime", str(runtime), "--rust-crates", str(rust_crates)],
+                             opener=opener)
+    return code, json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}, opener
+
+
+def test_the_scan_queries_every_distinct_registry_crate_version_of_the_three_sources_once(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs", "alpha/_two.so": b""},
+          {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"), _cargo("tiny", "2.0.0"), _cargo("skip", "1.0.0", scope="excluded"))})
+    _dist(runtime, "beta", "1.0", {"beta/_beta.abi3.so": b""})
+    entry = _lock_entry("beta", "1.0", [("serde", "1.0.200"), ("zed", "3.0.0")])
+
+    code, report, opener = _scan_crates(tmp_path, runtime, [entry])
+
+    assert code == 0
+    assert opener.queries == [("serde", "1.0.200"), ("tiny", "2.0.0"), ("zed", "3.0.0")]
+    assert report["unscanned"] == []
+
+
+def test_the_scan_leaves_path_and_git_crates_unqueried_and_lists_them_as_unscanned_with_their_source(tmp_path: Path, capsys) -> None:
+    runtime = _alpha(
+        tmp_path, _cargo("serde", "1.0.200"), _cargo("alpha-common", "0.19.1", ref=PATH_REF), _cargo("hub", "1.1.0", ref=GIT_REF),
+    )
+
+    code, report, opener = _scan_crates(tmp_path, runtime)
+
+    assert code == 0
+    assert opener.queries == [("serde", "1.0.200")]
+    file = f"{SITE}/alpha/_alpha.abi3.so"
+    assert [(item["name"], item["version"], item["file"], item["source"]) for item in report["unscanned"]] == [
+        ("alpha-common", "0.19.1", file, PATH_REF), ("hub", "1.1.0", file, GIT_REF),
+    ]
+    assert "rev=fda205e21db9be05bc0de80c73f82eca75d620a2" in report["unscanned"][1]["source"]
+    assert "https://github.com/example/hub" in report["unscanned"][1]["source"]
+    assert all(item["reason"] for item in report["unscanned"])
+
+
+def test_the_summary_line_gives_the_counts_per_source(tmp_path: Path, capsys) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"},
+          {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"), _cargo("tiny", "2.0.0"), _cargo("alpha-common", "0.19.1", ref=PATH_REF))})
+    _dist(runtime, "beta", "1.0", {"beta/_beta.abi3.so": b""})
+    entry = _lock_entry("beta", "1.0", [("serde", "1.0.200"), ("zed", "3.0.0")])
+
+    code, _, _ = _scan_crates(tmp_path, runtime, [entry])
+
+    assert code == 0
+    line = next(item for item in capsys.readouterr().out.splitlines() if item.startswith("Rust crates:"))
+    assert line == (
+        "Rust crates: 4 copies of 3 crate versions queried, 0 advisories; "
+        "copies by source: registry paths in the bytes 1, wheel SBOMs 3, Cargo.lock files 2; not queried (path or git): 1"
+    )
+
+
+def test_the_scan_fails_for_a_file_whose_dist_has_no_crate_list(tmp_path: Path, capsys) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": REGISTRY + b"serde-1.0.200/src/lib.rs"})
+
+    code, _, opener = _scan_crates(tmp_path, runtime)
+
+    assert code == 1
+    assert opener.queries == []
+    assert f"{SITE}/alpha/_alpha.abi3.so" in capsys.readouterr().err
+
+
+# -- lock-crates reads the entry from the tarball --------------------------------------------------
+
+LOCK_TEXT = """version = 4
+
+[[package]]
+name = "zeta"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa"
+
+[[package]]
+name = "alpha-core"
+version = "1.0.0"
+dependencies = ["zeta"]
+
+[[package]]
+name = "zstd-sys"
+version = "2.0.16+zstd.1.5.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "serde"
+version = "1.0.200"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+"""
+TOML_TEXT = """[package]
+name = "alpha"
+
+[dependencies]
+pyo3 = { version = "0.29.2", optional = true, features = ["macros"] }
+regex = "1.13.1"
+"""
+
+
+def _sdist(tmp_path: Path, members: dict[str, str], name: str = "alpha-1.0.tar.gz") -> tuple[Path, str]:
+    path = tmp_path / "sdists" / name
+    path.parent.mkdir(exist_ok=True)
+    with tarfile.open(path, "w:gz") as archive:
+        for member, text in members.items():
+            data = text.encode()
+            info = tarfile.TarInfo(member)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_lock_crates_prints_the_registry_crates_sorted_and_the_workspace_crates_as_first_party(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/Cargo.lock")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "dist": "alpha", "version": "1.0",
+        "source": {"sdist": "alpha-1.0.tar.gz", "sha256": sha, "lock": "alpha-1.0/Cargo.lock"},
+        "crates": [["serde", "1.0.200"], ["zeta", "0.1.0"], ["zstd-sys", "2.0.16+zstd.1.5.7"]],
+        "first_party": [["alpha-core", "1.0.0"]],
+    }
+
+
+def test_lock_crates_takes_the_dist_name_and_version_from_the_sdist_name(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"x/Cargo.lock": LOCK_TEXT}, name="outlines_core-0.2.14.tar.gz")
+
+    entry = json.loads(_run("lock-crates", sdist, "--sha256", sha, "--lock", "x/Cargo.lock").stdout)
+
+    assert (entry["dist"], entry["version"]) == ("outlines_core", "0.2.14")
+
+
+def test_lock_crates_refuses_a_wrong_sha256(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT})
+
+    result = _run("lock-crates", sdist, "--sha256", "0" * 64, "--lock", "alpha-1.0/Cargo.lock")
+
+    assert result.returncode == 1 and result.stdout == ""
+    assert sha in result.stderr and "SHA-256" in result.stderr
+
+
+@pytest.mark.parametrize("sha", ["", "ABC", "0" * 63, "A" * 64])
+def test_lock_crates_refuses_a_sha256_that_is_not_64_lowercase_hexadecimal_characters(tmp_path: Path, sha: str) -> None:
+    sdist, _ = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/Cargo.lock")
+
+    assert result.returncode != 0 and result.stdout == ""
+
+
+def test_lock_crates_refuses_a_missing_member(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/rust/Cargo.lock")
+
+    assert result.returncode == 1 and result.stdout == ""
+    assert "alpha-1.0/rust/Cargo.lock" in result.stderr
+
+
+def test_lock_crates_reads_the_member_and_extracts_nothing(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT, "alpha-1.0/extra.txt": "x", "../escape.txt": "x"})
+    work = tmp_path / "work"
+    work.mkdir()
+
+    result = subprocess.run([sys.executable, "-I", "-B", str(MAC / "supply_chain.py"), "lock-crates", str(sdist), "--sha256", sha,
+                             "--lock", "alpha-1.0/Cargo.lock"], cwd=work, capture_output=True, text=True, check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert list(work.iterdir()) == [] and sorted(p.name for p in tmp_path.iterdir()) == ["sdists", "work"]
+    assert sorted(p.name for p in sdist.parent.iterdir()) == ["alpha-1.0.tar.gz"]
+
+
+@pytest.mark.parametrize("source", ['source = "git+https://github.com/example/hub?rev=abc#abc"', 'source = "path+file:///x"'])
+def test_lock_crates_refuses_a_package_from_neither_a_registry_nor_the_workspace(tmp_path: Path, source: str) -> None:
+    text = f'version = 4\n\n[[package]]\nname = "hub"\nversion = "1.1.0"\n{source}\n'
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": text})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/Cargo.lock")
+
+    assert result.returncode == 1 and "hub 1.1.0" in result.stderr
+
+
+def test_lock_crates_refuses_text_that_is_not_a_lock(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": "not = [toml"})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/Cargo.lock")
+
+    assert result.returncode == 1 and "Cargo.lock" in result.stderr
+
+
+def test_lock_crates_without_a_lock_file_prints_the_dependency_requirements_and_the_reason(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.toml": TOML_TEXT})
+
+    result = _run("lock-crates", sdist, "--sha256", sha, "--cargo-toml", "alpha-1.0/Cargo.toml")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "dist": "alpha", "version": "1.0",
+        "source": {"registry_paths_only": REGISTRY_PATHS_ONLY, "sdist": "alpha-1.0.tar.gz", "sha256": sha,
+                   "cargo_toml": "alpha-1.0/Cargo.toml"},
+        "dependencies": [["pyo3", "0.29.2"], ["regex", "1.13.1"]],
+    }
+
+
+def test_lock_crates_needs_exactly_one_of_lock_and_cargo_toml(tmp_path: Path) -> None:
+    sdist, sha = _sdist(tmp_path, {"alpha-1.0/Cargo.lock": LOCK_TEXT, "alpha-1.0/Cargo.toml": TOML_TEXT})
+
+    neither = _run("lock-crates", sdist, "--sha256", sha)
+    both = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/Cargo.lock", "--cargo-toml", "alpha-1.0/Cargo.toml")
+
+    assert neither.returncode == 1 and both.returncode == 1
+
+
+# -- the committed rust-crates.json ------------------------------------------------------------------
+
+RUST_CRATES = MAC / "rust-crates.json"
+SDISTS = Path("/Users/Shared/faden-build-mac-preview/sources/rust-locks")
+
+
+def test_the_committed_crate_lists_name_the_four_dists_without_a_wheel_sbom() -> None:
+    entries = json.loads(RUST_CRATES.read_text(encoding="utf-8"))
+
+    assert [(item["dist"], item["version"]) for item in entries] == [
+        ("cbor2", "6.3.0"), ("llguidance", "1.7.6"), ("outlines_core", "0.2.14"), ("tiktoken", "0.14.0"),
+    ]
+    for item in entries[:3]:
+        assert item["source"]["lock"].endswith("Cargo.lock") and len(item["source"]["sha256"]) == 64
+        assert item["crates"] == sorted(item["crates"]) and item["crates"]
+        assert all(len(pair) == 2 for pair in [*item["crates"], *item["first_party"]])
+    tiktoken = entries[3]
+    assert tiktoken["source"]["registry_paths_only"] == REGISTRY_PATHS_ONLY
+    assert tiktoken["source"]["sdist"] == "tiktoken-0.14.0.tar.gz" and len(tiktoken["source"]["sha256"]) == 64
+    assert {name for name, _ in tiktoken["dependencies"]} >= {"pyo3", "fancy-regex", "regex", "rustc-hash", "bstr"}
+    assert "crates" not in tiktoken
+    supply_chain = _module()
+    assert sorted(supply_chain._read_rust_crates(RUST_CRATES)) == ["cbor2", "llguidance", "outlines-core", "tiktoken"]
+
+
+@pytest.mark.skipif(not (SDISTS / "cbor2-6.3.0.tar.gz").is_file(), reason="the cbor2 sdist is not on this machine")
+def test_the_committed_cbor2_entry_equals_what_lock_crates_reads_from_the_sdist() -> None:
+    committed = next(item for item in json.loads(RUST_CRATES.read_text(encoding="utf-8")) if item["dist"] == "cbor2")
+
+    result = _run("lock-crates", SDISTS / "cbor2-6.3.0.tar.gz", "--sha256", committed["source"]["sha256"],
+                  "--lock", committed["source"]["lock"])
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == committed
+
+
+@pytest.mark.parametrize("change", [
+    lambda entry: entry["source"].pop("sha256"), lambda entry: entry["source"].update(sha256="xyz"),
+    lambda entry: entry.pop("crates"), lambda entry: entry.update(crates=[["serde"]]), lambda entry: entry.update(version=""),
+    lambda entry: entry["source"].pop("lock"),
+])
+def test_a_malformed_crate_list_entry_is_refused_with_its_dist(tmp_path: Path, change) -> None:
+    entry = _lock_entry("alpha", "1.0", [("serde", "1.0.200")])
+    change(entry)
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""})
+
+    result, _ = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 1 and "rust-crates.json" in result.stderr
+
+
+def test_a_paths_only_entry_must_carry_the_reason_word_for_word(tmp_path: Path) -> None:
+    entry = _paths_only_entry("alpha", "1.0")
+    entry["source"]["registry_paths_only"] = "a lower bound"
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""})
+
+    result, _ = _sbom_native(tmp_path, runtime, [entry])
+
+    assert result.returncode == 1 and "word for word" in result.stderr

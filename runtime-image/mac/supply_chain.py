@@ -2,6 +2,7 @@
 """Check release artifacts for the Mac runtime."""
 
 import argparse
+import csv
 import hashlib
 import json
 import mmap
@@ -10,6 +11,8 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
+import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -264,13 +267,21 @@ def _crate_purl(file: str, crate: str, version: str) -> str:
     return f"pkg:cargo/{quote(crate, safe='')}@{quote(version, safe='')}?file_name={quote(file, safe='')}"
 
 
-def _crate_component(file: str, crate: str, version: str) -> dict:
+def _crate_component(file: str, crate: str, version: str, sources: list[dict] | None = None) -> dict:
+    """The crate's component for one file. Its identity names every source that gave it (the bytes' registry path, the
+    wheel's SBOM, the sdist's Cargo.lock); without a list of sources it is the registry path in the bytes."""
     purl = _crate_purl(file, crate, version)
+    methods, seen = [], set()
+    for source in sources or [{"kind": "bytes", "text": BYTES_METHOD}]:
+        if source["text"] not in seen:
+            seen.add(source["text"])
+            technique = "binary-analysis" if source["kind"] == "bytes" else "manifest-analysis"
+            methods.append({"technique": technique, "confidence": 1.0, "value": source["text"]})
     return {
         "type": "library", "name": crate, "version": version, "purl": purl, "bom-ref": purl,
         "evidence": {
             "occurrences": [{"location": file}],
-            "identity": [_binary_identity(version, "cargo registry path in the bytes")],
+            "identity": [{"field": "version", "concludedValue": version, "confidence": 1.0, "methods": methods}],
         },
     }
 
@@ -294,7 +305,7 @@ def _binary_identity(version: str, value: str) -> dict:
     }
 
 
-def _sbom_native(inventory: Path, sbom: Path, digests: Path, runtime: Path | None = None) -> int:
+def _sbom_native(inventory: Path, sbom: Path, digests: Path, runtime: Path | None = None, rust_crates: Path | None = None) -> int:
     digest = _read_digest(digests)
     document = _read_json(sbom)
     product_id = _product_id(digest)
@@ -307,7 +318,10 @@ def _sbom_native(inventory: Path, sbom: Path, digests: Path, runtime: Path | Non
     rust = []
     if runtime is not None:
         rust = [
-            *(_crate_component(file, crate, version) for file, crate, version in collect_crates(runtime)),
+            *(
+                _crate_component(file, crate, version, sources)
+                for (file, crate, version), sources in sorted(collect_crate_sources(runtime, rust_crates).items())
+            ),
             *(_rust_std_component(*item) for item in _rust_std(runtime, _rust_toolchains(listed))),
         ]
     for library in listed["libraries"]:
@@ -830,26 +844,52 @@ def _crate_ids(opener, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], se
     return found
 
 
-def _scan_crates(runtime: Path, opener) -> list[dict]:
-    """One OSV query for each distinct (crate, version) of the runtime tree; a finding is reported once for each
-    copy (file), under that copy's purl."""
-    copies = collect_crates(runtime)
+def _crate_origin(sources: list[dict]) -> str:
+    """registry when any source says so (the bytes always do), else the wheel SBOM's own kind (path or git)."""
+    origins = {source["origin"] for source in sources}
+    return "registry" if "registry" in origins else sorted(origins)[0]
+
+
+def _unscanned_crate(file: str, crate: str, version: str, sources: list[dict]) -> dict:
+    ref = next(source["ref"] for source in sources if source["ref"])
+    kind = _crate_origin(sources)
+    reason = (
+        "path crate: the wheel's own code, not a crates.io crate" if kind == "path"
+        else "git dependency: not a crates.io crate, no OSV query by version"
+    )
+    return {"name": crate, "version": version, "file": file, "source": ref, "reason": reason}
+
+
+def _scan_crates(runtime: Path, opener, rust_crates: Path | None = None) -> tuple[list[dict], list[dict]]:
+    """One OSV query for each distinct registry (crate, version) of the runtime tree; a finding is reported once for
+    each copy (file), under that copy's purl. Path and git crates are not queried; they are returned as unscanned."""
+    found = collect_crate_sources(runtime, rust_crates)
+    copies = sorted(key for key, sources in found.items() if _crate_origin(sources) == "registry")
+    unscanned = [_unscanned_crate(*key, found[key]) for key in sorted(found) if _crate_origin(found[key]) != "registry"]
     pairs = sorted({(crate, version) for _, crate, version in copies})
     ids = _crate_ids(opener, pairs)
     records = {
         vid: _osv_records(opener, {"version": {vid}})[0] for vid in sorted(set().union(*ids.values()))
     }
-    print(f"Rust crates: {len(copies)} copies of {len(pairs)} crate versions queried, {len(records)} advisories")
+    by_source = {
+        label: sum(any(source["kind"] == kind for source in sources) for sources in found.values())
+        for kind, label in (("bytes", "registry paths in the bytes"), ("sbom", "wheel SBOMs"), ("lock", "Cargo.lock files"))
+    }
+    print(
+        f"Rust crates: {len(copies)} copies of {len(pairs)} crate versions queried, {len(records)} advisories; "
+        f"copies by source: {', '.join(f'{label} {count}' for label, count in by_source.items())}; "
+        f"not queried (path or git): {len(unscanned)}"
+    )
     return [
         _native_result(
             {"name": crate, "version": version, "ecosystem": "crates.io", "purl": _crate_purl(file, crate, version)},
             [records[vid] for vid in sorted(ids[(crate, version)])],
         )
         for file, crate, version in copies if ids[(crate, version)]
-    ]
+    ], unscanned
 
 
-def _native_scan(inventory: Path, output: Path, opener, runtime: Path | None = None) -> int:
+def _native_scan(inventory: Path, output: Path, opener, runtime: Path | None = None, rust_crates: Path | None = None) -> int:
     output.unlink(missing_ok=True)
     results, assumptions, unscanned = [], [], []
     for library in _read_json(inventory)["libraries"]:
@@ -876,7 +916,9 @@ def _native_scan(inventory: Path, output: Path, opener, runtime: Path | None = N
             return 1
     if runtime is not None:
         try:
-            results.extend(_scan_crates(runtime, opener))
+            crate_results, crate_unscanned = _scan_crates(runtime, opener, rust_crates)
+            results.extend(crate_results)
+            unscanned.extend(crate_unscanned)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             print(f"Rust crates: {exc}", file=sys.stderr)
             return 1
@@ -1131,13 +1173,342 @@ def _file_crates(path: Path) -> set[tuple[str, str]]:
     return found
 
 
-def collect_crates(runtime: Path) -> list[tuple[str, str, str]]:
-    """The (file, crate, version) of every Rust crate whose cargo registry path is in a Mach-O of the runtime tree.
-    The file is relative to the runtime root. One line per file and crate version, sorted."""
-    return sorted(
-        (relative, crate, version)
-        for path, relative in _mach_o_files(runtime) for crate, version in _file_crates(path)
-    )
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+# -- the crate lists of the Rust modules: bytes, the wheel's own SBOM, the sdist's Cargo.lock ----------------------
+
+RUST_CRATES = Path(__file__).resolve().parent / "rust-crates.json"
+REGISTRY_PATHS_ONLY = "crate list from registry paths in the binary; no lock file upstream; a lower bound"
+BYTES_METHOD = "cargo registry path in the bytes"
+HEX64 = re.compile(r"[0-9a-f]{64}")
+SDIST_NAME = re.compile(r"(.+)-([0-9][^-]*)\.tar\.gz")
+LOCK_SIZE_LIMIT = 16 * 1024 * 1024
+SOURCE_ORDER = {"bytes": 0, "sbom": 1, "lock": 2}
+
+
+def _pair_list(value: object, what: str) -> list[tuple[str, str]]:
+    if not isinstance(value, list) or not all(
+        isinstance(item, list) and len(item) == 2 and all(isinstance(part, str) and part for part in item)
+        for item in value
+    ):
+        raise ValueError(f"{what} must be a list of [name, version] pairs")
+    return [(item[0], item[1]) for item in value]
+
+
+def _sdist_member(sdist: Path, sha256: str, member: str) -> bytes:
+    """One member of a tarball, read in memory (nothing is extracted), after the tarball's SHA-256 is checked."""
+    if not HEX64.fullmatch(sha256):
+        raise ValueError("--sha256 must be 64 lowercase hexadecimal characters")
+    actual = _file_sha256(sdist)
+    if actual != sha256:
+        raise ValueError(f"{sdist.name}: the SHA-256 is {actual}, not {sha256}")
+    with tarfile.open(sdist, "r:gz") as archive:
+        try:
+            info = archive.getmember(member)
+        except KeyError:
+            raise ValueError(f"{sdist.name}: has no member {member}") from None
+        handle = archive.extractfile(info) if info.isfile() else None
+        if handle is None or info.size > LOCK_SIZE_LIMIT:
+            raise ValueError(f"{sdist.name}: {member} is not a plain file of a usable size")
+        return handle.read()
+
+
+def _lock_packages(data: bytes, what: str) -> tuple[list[list[str]], list[list[str]]]:
+    """The registry crates of a Cargo.lock as sorted [name, version], and the packages without a source (the
+    workspace's own crates) the same way. Any other source is refused."""
+    try:
+        packages = tomllib.loads(data.decode("utf-8")).get("package")
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f"{what}: cannot be read as a Cargo.lock: {error}") from None
+    if not isinstance(packages, list) or not packages:
+        raise ValueError(f"{what}: has no [[package]] items")
+    registry, first_party = set(), set()
+    for package in packages:
+        name, version, source = (package.get(key) for key in ("name", "version", "source")) if isinstance(package, dict) else (None,) * 3
+        if not isinstance(name, str) or not isinstance(version, str) or not name or not version:
+            raise ValueError(f"{what}: a package has no name or no version")
+        if source is None:
+            first_party.add((name, version))
+        elif isinstance(source, str) and source.startswith("registry+"):
+            registry.add((name, version))
+        else:
+            raise ValueError(f"{what}: {name} {version} comes from {source!r}, which is neither a registry nor the workspace")
+    return [list(item) for item in sorted(registry)], [list(item) for item in sorted(first_party)]
+
+
+def _cargo_dependencies(data: bytes, what: str) -> list[list[str]]:
+    """[name, requirement] of every [dependencies] item of a Cargo.toml, in the file's order."""
+    try:
+        table = tomllib.loads(data.decode("utf-8")).get("dependencies")
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f"{what}: cannot be read as a Cargo.toml: {error}") from None
+    if not isinstance(table, dict) or not table:
+        raise ValueError(f"{what}: has no [dependencies]")
+    found = []
+    for name, value in table.items():
+        requirement = value if isinstance(value, str) else value.get("version") if isinstance(value, dict) else None
+        if not isinstance(requirement, str) or not requirement:
+            raise ValueError(f"{what}: dependency {name} names no version requirement")
+        found.append([name, requirement])
+    return found
+
+
+def _lock_crates(sdist: Path, sha256: str, lock: str | None, cargo_toml: str | None) -> dict:
+    """The rust-crates.json entry of one sdist: the lock's crates, or (no lock upstream) the dependency requirements."""
+    named = SDIST_NAME.fullmatch(sdist.name)
+    if named is None:
+        raise ValueError(f"{sdist.name}: expected <name>-<version>.tar.gz")
+    if (lock is None) == (cargo_toml is None):
+        raise ValueError("give --lock or --cargo-toml, one of them")
+    entry = {"dist": named[1], "version": named[2]}
+    if lock is not None:
+        registry, first_party = _lock_packages(_sdist_member(sdist, sha256, lock), f"{sdist.name}: {lock}")
+        return {**entry, "source": {"sdist": sdist.name, "sha256": sha256, "lock": lock},
+                "crates": registry, "first_party": first_party}
+    dependencies = _cargo_dependencies(_sdist_member(sdist, sha256, cargo_toml), f"{sdist.name}: {cargo_toml}")
+    return {**entry, "source": {"registry_paths_only": REGISTRY_PATHS_ONLY, "sdist": sdist.name, "sha256": sha256,
+                                "cargo_toml": cargo_toml},
+            "dependencies": dependencies}
+
+
+def _lock_crates_command(sdist: Path, sha256: str, lock: str | None, cargo_toml: str | None) -> int:
+    print(json.dumps(_lock_crates(sdist, sha256, lock, cargo_toml), indent=2))
+    return 0
+
+
+def _read_rust_crates(path: Path) -> dict[str, dict]:
+    """rust-crates.json: one entry per dist, by the dist's normalised name. Every field is checked."""
+    name = path.name
+    entries = _read_json(path)
+    if not isinstance(entries, list):
+        raise ValueError(f"{name}: expected a list of entries")
+    found: dict[str, dict] = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(key), str) and entry[key] for key in ("dist", "version")):
+            raise ValueError(f"{name}: every entry needs dist and version")
+        label = f"{name}: {entry['dist']}"
+        source = entry.get("source")
+        if not isinstance(source, dict):
+            raise ValueError(f"{label} needs a source")
+        if not isinstance(source.get("sdist"), str) or not HEX64.fullmatch(str(source.get("sha256"))):
+            raise ValueError(f"{label}: source needs sdist and a sha256 (64 lowercase hexadecimal characters)")
+        if "registry_paths_only" in source:
+            if source["registry_paths_only"] != REGISTRY_PATHS_ONLY or not isinstance(source.get("cargo_toml"), str):
+                raise ValueError(f"{label}: registry_paths_only must carry the reason word for word, and cargo_toml")
+            _pair_list(entry.get("dependencies"), f"{label}: dependencies")
+        elif isinstance(source.get("lock"), str):
+            _pair_list(entry.get("crates"), f"{label}: crates")
+            _pair_list(entry.get("first_party"), f"{label}: first_party")
+        else:
+            raise ValueError(f"{label}: source needs lock or registry_paths_only")
+        key = _package_name(entry["dist"])
+        if key in found:
+            raise ValueError(f"{label} is listed twice")
+        found[key] = entry
+    return found
+
+
+def _dist_version(info: Path) -> str:
+    try:
+        lines = (info / "METADATA").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        raise ValueError(f"{info.name}: cannot read METADATA") from None
+    for line in lines:
+        if not line.strip():
+            break
+        if line.lower().startswith("version:") and line[8:].strip():
+            return line[8:].strip()
+    raise ValueError(f"{info.name}: METADATA has no Version")
+
+
+def _record_files(info: Path) -> list[str]:
+    """The paths of a dist-info's RECORD that stay inside the site-packages folder, relative to it."""
+    try:
+        rows = list(csv.reader((info / "RECORD").read_text(encoding="utf-8").splitlines()))
+    except (OSError, UnicodeDecodeError, csv.Error):
+        return []
+    found = []
+    for row in rows:
+        if row and row[0] and not row[0].startswith("/") and ".." not in Path(row[0]).parts:
+            found.append(row[0])
+    return found
+
+
+def _wheel_sbom_crates(runtime: Path, info: Path) -> list[dict]:
+    """The cargo components of every SBOM in the dist-info's sboms folder: one dict per SBOM file that has any.
+    A file that is not JSON or not CycloneDX fails; scope excluded is skipped; a component without a name or a version
+    fails; the source kind is read from the bom-ref (registry, path or git)."""
+    found = []
+    for path in sorted((info / "sboms").glob("*.json")):
+        relative = path.relative_to(runtime).as_posix()
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ValueError(f"{relative}: cannot be read as JSON: {error}") from None
+        if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+            raise ValueError(f"{relative}: is not a CycloneDX SBOM")
+        components = document.get("components") or []
+        if not isinstance(components, list):
+            raise ValueError(f"{relative}: components must be a list")
+        tools = (document.get("metadata") or {}).get("tools") or []
+        tools = tools.get("components") or [] if isinstance(tools, dict) else tools
+        names = sorted({tool["name"] for tool in tools if isinstance(tool, dict) and isinstance(tool.get("name"), str)})
+        crates = []
+        for component in components:
+            if not isinstance(component, dict) or not str(component.get("purl", "")).startswith("pkg:cargo/"):
+                continue
+            if component.get("scope") == "excluded":
+                continue
+            name, version, ref = (component.get(key) for key in ("name", "version", "bom-ref"))
+            if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
+                raise ValueError(f"{relative}: cargo component {component.get('purl')} has no name or no version")
+            origin = next((kind for kind in ("registry", "path", "git") if isinstance(ref, str) and ref.startswith(kind + "+")), None)
+            if origin is None:
+                raise ValueError(f"{relative}: {name} {version} has the bom-ref {ref!r}, which is not registry+, path+ or git+")
+            crates.append({"name": name, "version": version, "origin": origin, "ref": ref, "scope": component.get("scope")})
+        if crates:
+            found.append({"path": relative, "sha256": _file_sha256(path), "tool": ", ".join(names) or "an unnamed generator",
+                          "crates": crates})
+    return found
+
+
+def _sbom_text(sbom: dict, scope: str | None) -> str:
+    return f"wheel SBOM {sbom['path']} ({sbom['tool']}, scope {scope or 'not set'})"
+
+
+def _lock_text(source: dict) -> str:
+    return f"Cargo.lock {source['lock']} in {source['sdist']} (sha256 {source['sha256']})"
+
+
+def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
+    """What the three sources say about the crates of every Rust module of the tree.
+    ``sources``: {(file, crate, version): [source, ...]} in the order bytes, wheel SBOM, Cargo.lock; a source is a dict
+    with kind, text, origin (registry, path or git) and ref.
+    ``modules``: {file: {dist, version, kind, source, ...}} for the files that a dist-info's RECORD lists and whose dist
+    has a wheel SBOM with cargo components or an entry of rust-crates.json.
+    Fails for a file with registry paths whose dist has neither, for an entry whose version is not the installed one,
+    for a dist with a list but no Mach-O file, and for a crate that the bytes show and the list does not."""
+    entries = _read_rust_crates(rust_crates or RUST_CRATES)
+    machos = {relative: path for path, relative in _mach_o_files(runtime)}
+    shown = {relative: _file_crates(path) for relative, path in machos.items()}
+    sites = sorted(runtime.glob("venv/lib/python*/site-packages"))
+    if len(sites) > 1:
+        raise ValueError(f"{runtime.name}: expected one venv/lib/python*/site-packages folder")
+    site = sites[0] if sites else None
+    sources: dict[tuple[str, str, str], list[dict]] = {}
+    modules: dict[str, dict] = {}
+    owned: set[str] = set()
+    infos = sorted(site.glob("*.dist-info")) if site is not None else []
+    seen = set()
+    for info in infos:
+        dist = info.name.removesuffix(".dist-info").rsplit("-", 1)[0]
+        key = _package_name(dist)
+        seen.add(key)
+        files = sorted(
+            relative for name in _record_files(info)
+            if (relative := (site / name).relative_to(runtime).as_posix()) in machos
+        )
+        owned.update(files)
+        sboms = _wheel_sbom_crates(runtime, info)
+        entry = entries.get(key)
+        if entry is not None and _dist_version(info) != entry["version"]:
+            raise ValueError(
+                f"{entry['dist']}: rust-crates.json says version {entry['version']}, the installed dist-info is {_dist_version(info)}"
+            )
+        if not sboms and entry is None:
+            bare = [file for file in files if shown[file]]
+            if bare:
+                raise ValueError(
+                    f"{bare[0]}: the bytes show cargo registry paths, but {dist} has neither a wheel SBOM with cargo "
+                    "components nor an entry in rust-crates.json"
+                )
+            continue
+        if not files:
+            raise ValueError(f"{info.name}: has a crate list but its RECORD lists no Mach-O file")
+        version = _dist_version(info)
+        listed: dict[tuple[str, str], list[dict]] = {}
+        names = []
+        for sbom in sboms:
+            names.append(f"wheel SBOM {sbom['path']}")
+            for crate in sbom["crates"]:
+                listed.setdefault((crate["name"], crate["version"]), []).append({
+                    "kind": "sbom", "text": _sbom_text(sbom, crate["scope"]), "origin": crate["origin"], "ref": crate["ref"],
+                })
+        lock_paths_only = entry is not None and "registry_paths_only" in entry["source"]
+        if entry is not None and not lock_paths_only:
+            names.append(f"Cargo.lock {entry['source']['lock']} in {entry['source']['sdist']}")
+            for crate in entry["crates"]:
+                listed.setdefault(tuple(crate), []).append({
+                    "kind": "lock", "text": _lock_text(entry["source"]), "origin": "registry", "ref": None,
+                })
+        for file in files:
+            exempt = lock_paths_only and not sboms
+            gaps = [] if exempt else sorted(crate for crate in shown[file] if crate not in listed)
+            if gaps:
+                crate, crate_version = gaps[0]
+                raise ValueError(
+                    f"{file}: the bytes show {crate} {crate_version}, which the crate list of {dist} "
+                    f"({', '.join(names)}) does not hold"
+                )
+            for pair in shown[file]:
+                sources.setdefault((file, *pair), []).append({"kind": "bytes", "text": BYTES_METHOD, "origin": "registry", "ref": None})
+            for pair, found in listed.items():
+                sources.setdefault((file, *pair), []).extend(found)
+            modules[file] = _module_source(dist, version, sboms, entry)
+    for relative, crates in shown.items():
+        if relative not in owned:
+            for pair in crates:
+                sources.setdefault((relative, *pair), []).append({"kind": "bytes", "text": BYTES_METHOD, "origin": "registry", "ref": None})
+    return {"sources": {key: sorted(value, key=lambda item: SOURCE_ORDER[item["kind"]]) for key, value in sources.items()},
+            "modules": modules, "shown": {file: bool(crates) for file, crates in shown.items()}}
+
+
+def _module_source(dist: str, version: str, sboms: list[dict], entry: dict | None) -> dict:
+    """How the crate list of a module file is sourced, for the release record."""
+    parts = [f"wheel SBOM {sbom['path']} sha256 {sbom['sha256']}" for sbom in sboms]
+    source = {"dist": dist, "version": version}
+    if entry is not None and "registry_paths_only" in entry["source"]:
+        parts.append(entry["source"]["registry_paths_only"])
+    elif entry is not None:
+        lock = entry["source"]
+        parts.append(f"Cargo.lock {lock['lock']} in {lock['sdist']} sha256 {lock['sha256']}")
+    kinds = [kind for kind, present in (("wheel-sbom", bool(sboms)),
+                                         ("cargo-lock", entry is not None and "lock" in entry["source"]),
+                                         ("registry-paths-only", entry is not None and "registry_paths_only" in entry["source"])) if present]
+    source.update({"kind": "+".join(kinds), "source": "; ".join(parts)})
+    if entry is not None:
+        source.update({"sdist": entry["source"]["sdist"], "sha256": entry["source"]["sha256"]})
+    return source
+
+
+def collect_crate_sources(runtime: Path, rust_crates: Path | None = None) -> dict[tuple[str, str, str], list[dict]]:
+    """Each (file, crate, version) of the runtime tree with the sources that gave it: the cargo registry paths in the
+    file's bytes, the wheel's own SBOM, the Cargo.lock of the sdist (each a dict of kind, text, origin and ref)."""
+    return _crate_data(runtime, rust_crates)["sources"]
+
+
+def collect_crates(runtime: Path, rust_crates: Path | None = None) -> list[tuple[str, str, str]]:
+    """The (file, crate, version) of every Rust crate of a Mach-O of the runtime tree, from the union of the cargo
+    registry paths in its bytes, the wheel's own SBOM and the Cargo.lock of the sdist (see collect_crate_sources). The
+    file is relative to the runtime root. One line per file and crate version, sorted."""
+    return sorted(collect_crate_sources(runtime, rust_crates))
+
+
+def crate_sources(runtime: Path, rust_crates: Path | None = None) -> list[dict]:
+    """One entry per Rust module file (a Mach-O with crates) for the release record: file, dist, version, kind, source.
+    A module file without a source fails."""
+    data = _crate_data(runtime, rust_crates)
+    files = sorted({file for file, _, _ in data["sources"]})
+    missing = [file for file in files if file not in data["modules"]]
+    if missing:
+        raise ValueError(f"{missing[0]}: has crates but no crate list source (no dist-info lists it with a wheel SBOM or a rust-crates.json entry)")
+    return [{"file": file, **data["modules"][file]} for file in files]
 
 
 def _file_rustc_commits(path: Path) -> set[str]:
@@ -1579,6 +1950,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     native_scan.add_argument("inventory", type=Path)
     native_scan.add_argument("output", type=Path)
     native_scan.add_argument("--runtime", type=Path, default=None, help="the unpacked runtime tree: its Rust crates are queried too")
+    native_scan.add_argument("--rust-crates", type=Path, default=None, help="the crate lists of the dists without a wheel SBOM (default: rust-crates.json next to this tool)")
     native_cover = commands.add_parser("native-cover", help="check the runtime against the native library inventory")
     native_cover.add_argument("inventory", type=Path)
     native_cover.add_argument("runtime_dir", type=Path)
@@ -1587,6 +1959,12 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     sbom_native.add_argument("--sbom", type=Path, required=True)
     sbom_native.add_argument("--digests", type=Path, required=True)
     sbom_native.add_argument("--runtime", type=Path, default=None, help="the unpacked runtime tree: its Rust crates and toolchains join the SBOM")
+    sbom_native.add_argument("--rust-crates", type=Path, default=None, help="the crate lists of the dists without a wheel SBOM (default: rust-crates.json next to this tool)")
+    lock_crates = commands.add_parser("lock-crates", help="print the rust-crates.json entry of an sdist, read from its tarball")
+    lock_crates.add_argument("sdist", type=Path)
+    lock_crates.add_argument("--sha256", required=True, help="the sdist's SHA-256 (64 lowercase hexadecimal characters)")
+    lock_crates.add_argument("--lock", default=None, help="the Cargo.lock's path inside the tarball")
+    lock_crates.add_argument("--cargo-toml", default=None, help="for an sdist without a Cargo.lock: the Cargo.toml's path inside the tarball")
     stamp = commands.add_parser("vex-stamp", help="write the OpenVEX statements for this image's digest")
     stamp.add_argument("--digests", type=Path, required=True)
     stamp.add_argument("--sbom", type=Path, required=True)
@@ -1607,13 +1985,15 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     if args.command == "osv-scan":
         return _osv_scan(args.osv_scanner, args.sbom, args.output)
     if args.command == "native-scan":
-        return _native_scan(args.inventory, args.output, opener, args.runtime)
+        return _native_scan(args.inventory, args.output, opener, args.runtime, args.rust_crates)
     if args.command == "native-cover":
         return _native_cover(args.inventory, args.runtime_dir)
-    if args.command in {"sbom-native", "vex-stamp", "vex-record"}:
+    if args.command in {"sbom-native", "vex-stamp", "vex-record", "lock-crates"}:
         try:
             if args.command == "sbom-native":
-                return _sbom_native(args.inventory, args.sbom, args.digests, args.runtime)
+                return _sbom_native(args.inventory, args.sbom, args.digests, args.runtime, args.rust_crates)
+            if args.command == "lock-crates":
+                return _lock_crates_command(args.sdist, args.sha256, args.lock, args.cargo_toml)
             if args.command == "vex-record":
                 return _vex_record(args.shipped, args.vex, args.check)
             return _vex_stamp(args.digests, args.sbom, args.vex, args.out, args.commit)
