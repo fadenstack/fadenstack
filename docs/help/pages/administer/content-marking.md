@@ -120,10 +120,13 @@ these answers by their receipt.
 
 ## The runtime decides
 
-Whether a chat model watermarks its answers depends on its cluster's runtime. On a cluster's **Runtime** card, a
-runtime with vLLM 0.30 or later has the watermark: for GB10 machines that is the runtime with vLLM 0.31, and the
-x86_64 runtime with vLLM 0.31 is meant to have it too, but this has not been measured there. The GB10 runtime with
-vLLM 0.29 and the x86_64 one with vLLM 0.26 have none.
+On a cluster, whether a chat model watermarks its answers depends on the cluster's runtime. On a cluster's
+**Runtime** card, a runtime with vLLM 0.30 or later has the watermark: for GB10 machines that is the runtime with
+vLLM 0.31, and the x86_64 runtime with vLLM 0.31 is meant to have it too, but this has not been measured there. The
+GB10 runtime with vLLM 0.29 and the x86_64 one with vLLM 0.26 have none.
+
+A model that runs on **Local Docker** or **vLLM on this machine** has no watermark, whatever vLLM version it uses. To
+have its answers watermarked, [host it on a cluster](deployments.md#host-a-model) whose runtime has the watermark.
 
 - A model picks up the watermark the next time it starts. Switching a cluster's runtime restarts the cluster and
   its models (see [Clusters](../operate/clusters.md#runtime)).
@@ -149,8 +152,8 @@ marked by Fadenstack itself; embeddings and reranking are not affected.
 For a model that is refused, an administrator chooses one of these, on the provider's card in the **Data
 Residency Map**, under **Content marking**:
 
-- **Run it on a runtime with the watermark** (see [The runtime decides](#the-runtime-decides)). Nothing needs to
-  be set.
+- **Run it on a cluster whose runtime has the watermark** (see [The runtime decides](#the-runtime-decides)). Nothing
+  needs to be set.
 - **The provider marks its models' text itself**: for a remote API, with a link to where the provider says so
   and the date you read it. The receipts of its answers then say that the provider marked them. Check it for
   the models you use: Anthropic marks its newer models, OpenAI only when an account switches it on, and no
