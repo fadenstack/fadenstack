@@ -3015,7 +3015,7 @@
    "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
    "size": 10280,
    "url": "https://raw.githubusercontent.com/ARM-software/kleidiai/f68e4feebff1599632cdd900d1acf3ba9808aece/LICENSES/Apache-2.0.txt",
-   "version": "commit f68e4fee (CMake project version 1.31.0, not released at that commit; the bytes state none)",
+   "version": "commit f68e4feebff1599632cdd900d1acf3ba9808aece (CMake project version 1.31.0, not released at that commit; the bytes state none)",
    "version_from": "pin = torch third_party/kleidiai gitlink at torch commit af1d942f (contents API); bytes: 93 defined kai_* C symbols (e.g. kai_get_dst_offset_matmul_clamp_bf16_qai8dxp4x8_qsi4cxp8x8_8x8_neon_i8mm), no version string",
    "wheel": "torch 2.16.0.dev20261130"
   },

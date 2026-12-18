@@ -92,10 +92,10 @@ def test_the_tree_packages_are_read_with_their_origin() -> None:
     assert found[1]["dir"] == "alloc"
 
 
-def test_the_committed_proofs_hold_together_for_nine_toolchains() -> None:
+def test_the_committed_proofs_hold_together_for_eight_toolchains() -> None:
     doc = document()
     assert tp.rust_std_problems(doc) == []
-    assert sorted(doc["versions"], key=tp._version_key) == ["1.92.0", "1.95.0", "1.96.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"]
+    assert sorted(doc["versions"], key=tp._version_key) == ["1.92.0", "1.95.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"]
     for version, item in doc["versions"].items():
         assert item["environment"]["RUSTC_BOOTSTRAP"] == "1" and item["cargo"]["version"].startswith(f"cargo {version} (")
         assert len(item["kept"]) == 20 and item["rust_std"]["sha256"] == item["rust_std"]["xz_hash"]
@@ -162,4 +162,7 @@ def test_the_std_entries_in_the_index_use_the_component_wording_and_never_the_wo
     assert registry and all(t["rust_std_component"]["url"].startswith("https://static.rust-lang.org/dist/")
                             and len(t["rust_std_component"]["sha256"]) == 64 for e in registry for t in e["toolchains"])
     llvm = [e for e in entries if e["kind"] == "rust-std" and "WITH LLVM-exception" in e["licence"] and e["file"] in tp.RUST_TEXT_FILES]
-    assert llvm and all(e["no_text_reason"] == "LLVM exception: no notice duty for object form" for e in llvm)
+    # E5h: the reason sits on the compiler-rt part (llvm_exception_part), not on the MIT and Apache texts that ship.
+    assert llvm and all("no_text_reason" not in e and e["llvm_exception_part"] == {
+        "part": "compiler-rt", "licence": "Apache-2.0 WITH LLVM-exception", "no_text_reason": "LLVM exception: no notice duty for object form"}
+                        for e in llvm)

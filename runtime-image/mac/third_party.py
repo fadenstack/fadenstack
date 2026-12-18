@@ -1150,6 +1150,23 @@ STD_REASON = "all features of std, limited to the crates whose rlib ships in the
 STD_TREE_COMMAND = (f"cargo tree --locked --offline -p std --target {STD_TARGET} -e normal --all-features --prefix none --format {{p}}")
 STD_FETCH_COMMAND = "cargo fetch --locked"
 LLVM_REASON = "LLVM exception: no notice duty for object form"
+#: compiler_builtins' licence is ``MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)``. The exception covers only the
+#: compiler-rt part, which has no text in the folder; the MIT and (MIT OR Apache-2.0) parts ship their texts. The reason sits in
+#: ``llvm_exception_part`` of the three Rust text entries and never in ``no_text_reason`` of a text that ships.
+LLVM_EXCEPTION_PART = {"part": "compiler-rt", "licence": "Apache-2.0 WITH LLVM-exception", "no_text_reason": LLVM_REASON}
+LLVM_WHOLE = "Apache-2.0 WITH LLVM-exception"
+
+
+def llvm_fields(crate: str, licence: str) -> dict:
+    """The LLVM-exception fields of a Rust text entry: a crate whose whole licence is the exception needs no text of it; in a
+    longer expression only the part under the exception does, and only compiler_builtins' part is known (compiler-rt)."""
+    if "WITH LLVM-exception" not in licence:
+        return {}
+    if licence.strip() == LLVM_WHOLE:
+        return {"no_text_reason": LLVM_REASON, "llvm_exception_part": LLVM_WHOLE}
+    if crate != COMPILER_BUILTINS:
+        raise ThirdPartyError(f"{crate}: {licence!r} has an LLVM exception on one part; which part has no text is not known")
+    return {"llvm_exception_part": dict(LLVM_EXCEPTION_PART)}
 #: compiler_builtins also has the texts of its own repository (library/compiler-builtins/), read from each toolchain's rust-src tarball.
 COMPILER_BUILTINS = "compiler_builtins"
 COMPILER_BUILTINS_TEXTS = ("library/compiler-builtins/LICENSE.txt", "library/compiler-builtins/libm/LICENSE.txt")
@@ -1374,7 +1391,7 @@ def _collect_rust_texts(fetch: Fetch, document: dict, runtime: Path, paths: dict
             have = [t for t in info["toolchains"] if by_version[t["version"]][name] == digest]
             if not have:
                 continue
-            extra = {"no_text_reason": LLVM_REASON, "llvm_exception_part": "Apache-2.0 WITH LLVM-exception"} if "WITH LLVM-exception" in licence else {}
+            extra = llvm_fields(crate, licence)
             files = sorted({f for t in have for v, c, fs in std_toolchains(document, runtime) if v == t["version"] for f in fs})
             add(_entry(f"rust/{name}.{digest[:12]}", crate, crate_version, "rust-std", licence, item["data"], files,
                        {"kind": "repository", "repository": RUST_REPOSITORY, "urls": [u for u in item["urls"] if any(t["commit"] in u for t in have)]},
@@ -1434,6 +1451,8 @@ def _compiler_builtins_problems(entries: list[dict], document: dict, paths: dict
                 entry = mine[0]
                 if entry.get("link_caveat") != LINK_CAVEAT:
                     problems.append(f"{crate} {crate_version}: the entry of {relative} needs link_caveat {LINK_CAVEAT!r}")
+                if "no_text_reason" in entry or "llvm_exception_part" in entry:
+                    problems.append(f"{crate} {crate_version}: the text {relative} ships; it carries no no_text_reason or llvm_exception_part")
                 if entry.get("listed_by") != std_listed_by([t["version"] for t in entry["toolchains"]]):
                     problems.append(f"{crate} {crate_version}: listed_by of {relative} is not 'in the target's rust-std component (...)'")
                 if {"version": version, "url": source["url"], "xz_hash": source["xz_hash"],
@@ -1472,8 +1491,11 @@ def rust_std_cover_problems(runtime: Path, folder: Path, entries: list[dict], do
                 text = next((t for t in texts if t.get("file") == name and {"version": version, "commit": commit} in (t.get("toolchains") or [])), None)
                 if text is not None and mine[0]["sha256"] != text["sha256"]:
                     problems.append(f"{crate} {crate_version}: the text {name} of toolchain {version} is not Rust's text at its commit")
-                if "WITH LLVM-exception" in licence and mine[0].get("no_text_reason") != LLVM_REASON:
-                    problems.append(f"{crate} {crate_version}: {licence!r} needs no_text_reason {LLVM_REASON!r}")
+                if "WITH LLVM-exception" in licence:
+                    want = llvm_fields(crate, licence)
+                    if (mine[0].get("no_text_reason"), mine[0].get("llvm_exception_part")) != (want.get("no_text_reason"), want["llvm_exception_part"]):
+                        where = "no_text_reason on the part under the exception only (llvm_exception_part)" if "no_text_reason" not in want else f"no_text_reason {LLVM_REASON!r}"
+                        problems.append(f"{crate} {crate_version}: {name} of {licence!r} needs {where}, not on a text that ships")
     problems += _compiler_builtins_problems(entries, document, paths)
     for (name, version), info in sorted(registry.items()):
         mine = [e for e in entries if e.get("kind") == "crate" and (e.get("component"), e.get("version")) == (name, version)]

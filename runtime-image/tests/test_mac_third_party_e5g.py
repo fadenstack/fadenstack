@@ -386,7 +386,7 @@ def test_alac_and_the_intel_itt_texts_of_the_brief() -> None:
     assert xbyak["cut"]["from_line"] == 303 and xbyak["cut"]["to_line"] == 497 and xbyak["size"] == 10812 and xbyak["pin"] == "a190d4ab9b001e930d91a9c323089602b6c3d730"
     assert xbyak["sha256"] == "8b7a8e1ff2d5aeb6be43cfe9c7cc95d45392fc0c5b7c9d5590c1de6db687f703"
     kleidi = text_of("KleidiAI (in libtorch_cpu)")
-    assert kleidi["pin"] == "f68e4feebff1599632cdd900d1acf3ba9808aece" and kleidi["sha256"].startswith("074e6e32") and "610 files under kai/" in kleidi["note"]
+    assert kleidi["pin"] == "f68e4feebff1599632cdd900d1acf3ba9808aece" and kleidi["version"].startswith("commit f68e4feebff1599632cdd900d1acf3ba9808aece (") and kleidi["sha256"].startswith("074e6e32") and "610 files under kai/" in kleidi["note"]
     dlpack = text_of("DLPack (in libtorch_cpu and libtorch_python)")
     assert dlpack["pin"] == "84d107bf416c6bab9ae68ad285876600d230490d" and dlpack["size"] == 11345 and "modified copy" in dlpack["version_from"]
     assert all(t["wheel"] == "torch 2.16.0.dev20261130" for t in (xbyak, kleidi, dlpack))
@@ -398,7 +398,7 @@ def _cb() -> list[dict]:
     return [e for e in committed() if e["kind"] == "rust-std" and e["component"] == "compiler_builtins" and e["file"] in tp.COMPILER_BUILTINS_TEXTS]
 
 
-def test_compiler_builtins_has_its_two_texts_for_all_nine_toolchains_and_compliances_words() -> None:
+def test_compiler_builtins_has_its_two_texts_for_all_eight_toolchains_and_compliances_words() -> None:
     found = _cb()
     assert {e["file"] for e in found} == set(tp.COMPILER_BUILTINS_TEXTS)
     sizes = {e["file"]: e for e in found}
@@ -409,7 +409,7 @@ def test_compiler_builtins_has_its_two_texts_for_all_nine_toolchains_and_complia
     for entry in found:
         assert entry["link_caveat"] == "may be linked; not provable in stripped modules"
         assert entry["listed_by"].startswith("in the target's rust-std component (rust-std 1.92.0, ") and "linked" not in entry["listed_by"]
-        assert [t["version"] for t in entry["toolchains"]] == ["1.92.0", "1.95.0", "1.96.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"]
+        assert [t["version"] for t in entry["toolchains"]] == ["1.92.0", "1.95.0", "1.97.1", "1.98.1", "1.99.0", "1.99.1", "1.100.0", "1.100.1"]
         assert all(t["url"].startswith("https://static.rust-lang.org/dist/") and len(t["xz_hash"]) == 64 for t in entry["source"]["tarballs"])
         assert tp.commit_problems("x", entry) == []
 

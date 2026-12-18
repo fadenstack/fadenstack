@@ -125,7 +125,7 @@ def test_collect_writes_chosen_for_a_gpl_or_crate_and_stops_for_one_it_does_not_
 def test_the_committed_bundled_c_entries_carry_the_c_library_version() -> None:
     found = {(e["component"], e["version"]): e["c_version"] for e in committed() if e["kind"] == "bundled-c"}
     assert found == {("aws-lc", "0.35.0"): "1.66.0", ("aws-lc", "0.45.0"): "5.7.0",
-                     ("zstd", "2.0.16+zstd.1.5.7"): "1.5.7", ("zstd", "2.1.2+zstd.1.5.7"): "1.5.7",
+                     ("zstd", "2.1.2+zstd.1.5.7"): "1.5.7",
                      ("oniguruma", "69.9.1"): "commit 94877ac5901c30cc7022f4f464da393b04cd3375",
                      ("oniguruma", "69.9.3"): "commit 94877ac5901c30cc7022f4f464da393b04cd3375"}
     assert all(e["c_version_from"] and e["bundled_in"].split(" ")[1] == e["version"] for e in committed() if e["kind"] == "bundled-c")
