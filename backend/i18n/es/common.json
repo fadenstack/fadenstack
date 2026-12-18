@@ -5339,7 +5339,8 @@
     "title": "¿Aprobar ajustes que solo un administrador puede definir?",
     "message": "Al guardar, aprueba en su nombre los valores de estos ajustes. El registro de auditoría lo anota y, después, el despliegue puede ejecutarse con ellos:",
     "confirm": "Aprobar y guardar",
-    "not_confirmed": "No se ha guardado: los ajustes no se aprobaron."
+    "not_confirmed": "No se ha guardado: los ajustes no se aprobaron.",
+    "value_hidden": "(valor no mostrado, porque puede ser secreto)"
   },
   "notices": {
     "licence_expiring_one": "La licencia Enterprise caduca en {{count}} día, el {{date}}. Hay que renovarla para conservar las funciones Enterprise.",

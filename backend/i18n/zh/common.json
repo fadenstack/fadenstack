@@ -5339,7 +5339,8 @@
     "title": "批准只有管理员可以设定的设置？",
     "message": "此次保存将以您的名义批准这些设置的值。审计日志会记录此操作，之后部署可以使用这些值运行：",
     "confirm": "批准并保存",
-    "not_confirmed": "未保存：这些设置未获批准。"
+    "not_confirmed": "未保存：这些设置未获批准。",
+    "value_hidden": "（未显示值，因为它可能是机密）"
   },
   "notices": {
     "licence_expiring_one": "Enterprise 许可证将在 {{count}} 天后（{{date}}）到期。请续订以继续使用 Enterprise 功能。",

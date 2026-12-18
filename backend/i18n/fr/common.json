@@ -5339,7 +5339,8 @@
     "title": "Approuver des paramètres que seul un administrateur peut définir ?",
     "message": "Cet enregistrement approuve en votre nom les valeurs de ces paramètres. Le journal d'audit le consigne, puis le déploiement peut s'exécuter avec ces valeurs :",
     "confirm": "Approuver et enregistrer",
-    "not_confirmed": "Non enregistré : les paramètres n'ont pas été approuvés."
+    "not_confirmed": "Non enregistré : les paramètres n'ont pas été approuvés.",
+    "value_hidden": "(valeur non affichée, car elle peut être secrète)"
   },
   "notices": {
     "licence_expiring_one": "La licence Enterprise expire dans {{count}} jour, le {{date}}. Renouvelez-la pour garder les fonctions Enterprise.",

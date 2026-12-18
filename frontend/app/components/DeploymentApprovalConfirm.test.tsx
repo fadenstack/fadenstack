@@ -2,7 +2,7 @@
  * Before an administrator's save approves settings only an administrator may set, the console names them
  * and asks (DeploymentApprovalConfirm.tsx, lib/engine/approval.ts); a no means the save does not go ahead.
  */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { inferenceApi } from "~/api/inference";
@@ -11,7 +11,11 @@ import { ApprovalNotConfirmed, confirmApproval } from "~/lib/engine/approval";
 import { DeploymentApprovalConfirm } from "./DeploymentApprovalConfirm";
 
 const fetchMock = vi.fn();
-const HELD = ["engine.config.allowed_local_media_path", "engine.config.trust_remote_code"];
+const HELD = [
+  { name: "engine.config.allowed_local_media_path", value: "/models/media" },
+  { name: "engine.config.hf_token", value: null },
+  { name: "engine.config.trust_remote_code", value: "true" },
+];
 const SPEC = { api_version: "inference.fadenstack.com/v1alpha1", engine: { name: "vllm", config: {} } };
 
 function answer(body: unknown, status = 200) {
@@ -28,7 +32,7 @@ afterEach(() => {
 });
 
 describe("an administrator's save that approves settings", () => {
-  it("names the settings, and saves only after the administrator approves", async () => {
+  it("names the settings with their values, and saves only after the administrator approves", async () => {
     render(<DeploymentApprovalConfirm isSuperuser />);
     fetchMock.mockImplementation(async (url: string) =>
       String(url).endsWith("/deployments/approval-preview") ? answer({ settings: HELD }) : answer({ id: "d1" }),
@@ -37,8 +41,12 @@ describe("an administrator's save that approves settings", () => {
     const save = inferenceApi.updateDeployment("d1", { spec: SPEC }).then(() => { saved = true; });
 
     const list = await screen.findByTestId("deployment-approval-settings");
-    expect(list).toHaveTextContent("engine.config.allowed_local_media_path");
-    expect(list).toHaveTextContent("engine.config.trust_remote_code");
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("engine.config.allowed_local_media_path/models/media");
+    // A setting that may be a secret shows no value, and says so.
+    expect(rows[1]).toHaveTextContent("engine.config.hf_token (value not shown, as it may be a secret)");
+    expect(rows[2]).toHaveTextContent("engine.config.trust_remote_codetrue");
     expect(screen.getByText("Approve settings only an administrator may set?")).toBeInTheDocument();
     const preview = JSON.parse(String(fetchMock.mock.calls[0][1].body));
     expect(preview).toEqual({ spec: SPEC, deployment_id: "d1" });

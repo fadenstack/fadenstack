@@ -5337,9 +5337,10 @@
   },
   "deployment_approval": {
     "title": "Einstellungen freigeben, die nur ein Administrator setzen darf?",
-    "message": "Dieses Speichern gibt die Werte dieser Einstellungen in Ihrem Namen frei. Das Audit-Protokoll hält es fest, und das Deployment darf danach mit ihnen laufen:",
+    "message": "Dieses Speichern gibt die Werte dieser Einstellungen in Ihrem Namen frei. Das Audit-Protokoll hält es fest, und die Bereitstellung darf danach mit ihnen laufen:",
     "confirm": "Freigeben und speichern",
-    "not_confirmed": "Nicht gespeichert: Die Einstellungen wurden nicht freigegeben."
+    "not_confirmed": "Nicht gespeichert: Die Einstellungen wurden nicht freigegeben.",
+    "value_hidden": "(Wert nicht angezeigt, da er geheim sein kann)"
   },
   "notices": {
     "licence_expiring_one": "Die Enterprise-Lizenz läuft in {{count}} Tag ab, am {{date}}. Verlängern Sie sie, um die Enterprise-Funktionen zu behalten.",

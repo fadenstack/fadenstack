@@ -41,6 +41,7 @@ from faden_backend.web.api.inference.control_planes import _map_inference_error
 from faden_backend.web.api.inference.schema import (
     ApprovalPreviewDTO,
     ApprovalPreviewRequest,
+    ApprovalPreviewSetting,
     DeploymentCreate,
     DeploymentDTO,
     DeploymentUpdate,
@@ -100,10 +101,11 @@ async def preview_approval(
     _user: User = Depends(require_permission(_DEP, "read")),
     service: DeploymentService = Depends(),
 ) -> ApprovalPreviewDTO:
-    """The settings an administrator's save of ``spec`` would approve; nothing is saved.
+    """The settings an administrator's save of ``spec`` would approve, with their values; nothing is saved.
 
     Those only a superuser may set whose value the deployment's approval does
-    not already cover (``engine_guard.to_approve``). The console names them
+    not already cover (``engine_guard.to_approve``). The console names them,
+    each value shown as the admin notice shows it (``engine_guard.shown_values``),
     before an administrator confirms the save.
     """
     previous = None
@@ -112,7 +114,11 @@ async def preview_approval(
             previous = dict((await service.get(body.deployment_id)).spec_json or {})
         except InferenceError as exc:
             raise _map_inference_error(exc) from exc
-    return ApprovalPreviewDTO(settings=engine_guard.to_approve(body.spec, previous))
+    names = engine_guard.to_approve(body.spec, previous)
+    shown = engine_guard.shown_values(body.spec, names)
+    return ApprovalPreviewDTO(
+        settings=[ApprovalPreviewSetting(name=name, value=shown[name]) for name in names],
+    )
 
 
 @router.get("/{deployment_id}", response_model=DeploymentDTO)

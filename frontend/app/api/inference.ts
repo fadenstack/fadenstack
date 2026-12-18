@@ -14,7 +14,7 @@
 // pages render the same cards, so they must agree on the shape, and
 // duplicating it is how they would stop agreeing.
 import type { RuntimeMonitoring } from "~/api/llm";
-import { confirmApproval } from "~/lib/engine/approval";
+import { confirmApproval, type ApprovalSetting } from "~/lib/engine/approval";
 
 const BASE = "/api/inference";
 
@@ -1013,9 +1013,9 @@ export const inferenceApi = {
     });
   },
 
-  /** The settings an administrator's save of *spec* would approve (nothing is saved). */
+  /** The settings an administrator's save of *spec* would approve, with their values (nothing is saved). */
   async approvalPreview(spec: Record<string, unknown>, deploymentId?: string) {
-    const answer = await request<{ settings: string[] }>("/deployments/approval-preview", {
+    const answer = await request<{ settings: ApprovalSetting[] }>("/deployments/approval-preview", {
       method: "POST",
       body: JSON.stringify({ spec, deployment_id: deploymentId ?? null }),
     });

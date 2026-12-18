@@ -798,7 +798,10 @@ async def test_the_preview_names_what_an_administrators_save_would_approve(
 
     new = await client.post(f"{API}/deployments/approval-preview", json={"spec": held})
     assert new.status_code == 200, new.text
-    assert new.json() == {"settings": ["engine.config.allowed_local_media_path", "engine.config.trust_remote_code"]}
+    assert new.json() == {"settings": [
+        {"name": "engine.config.allowed_local_media_path", "value": "/models/media"},
+        {"name": "engine.config.trust_remote_code", "value": "true"},
+    ]}
 
     created = await client.post(f"{API}/deployments", json={
         "environment_id": str(env.id), "model_id": str(model_id), "name": f"dep-{uuid.uuid4().hex[:8]}", "spec": held,
@@ -809,7 +812,7 @@ async def test_the_preview_names_what_an_administrators_save_would_approve(
     async def preview(spec: dict) -> list[str]:
         answer = await client.post(f"{API}/deployments/approval-preview", json={"spec": spec, "deployment_id": dep_id})
         assert answer.status_code == 200, answer.text
-        return answer.json()["settings"]
+        return [setting["name"] for setting in answer.json()["settings"]]
 
     assert await preview(_spec(trust_remote_code=True, allowed_local_media_path="/models/media", max_model_len=2048)) == []
     changed = _spec(trust_remote_code=True, allowed_local_media_path="/models/other")
@@ -822,6 +825,12 @@ async def test_the_preview_names_what_an_administrators_save_would_approve(
         f"{API}/deployments/approval-preview", json={"spec": held, "deployment_id": str(uuid.uuid4())},
     )
     assert missing.status_code == 404
+
+    # A value is shown as the notice shows it: secrets inside it hidden.
+    secret = _spec(model_loader_extra_config={"endpoint": "https://user:pw@store.example/m", "auth_token": "abc"})
+    shown = (await client.post(f"{API}/deployments/approval-preview", json={"spec": secret})).json()["settings"]
+    assert len(shown) == 1 and shown[0]["name"] == "engine.config.model_loader_extra_config"
+    assert json.loads(shown[0]["value"]) == {"auth_token": "***", "endpoint": "https://***@store.example/m"}
 
 
 async def test_the_preview_needs_the_right_to_read_deployments(

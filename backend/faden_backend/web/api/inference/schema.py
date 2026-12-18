@@ -297,10 +297,20 @@ class ApprovalPreviewRequest(BaseModel):
     deployment_id: uuid.UUID | None = None
 
 
-class ApprovalPreviewDTO(BaseModel):
-    """The settings an administrator's save of the spec would approve, by name."""
+class ApprovalPreviewSetting(BaseModel):
+    """One setting a save would approve, with its value as the console may show it."""
 
-    settings: list[str]
+    name: str
+    value: str | None = Field(
+        None,
+        description="The value as text, secrets inside it hidden; null when the setting may be a secret.",
+    )
+
+
+class ApprovalPreviewDTO(BaseModel):
+    """The settings an administrator's save of the spec would approve."""
+
+    settings: list[ApprovalPreviewSetting]
 
 
 class DeploymentUpdate(BaseModel):

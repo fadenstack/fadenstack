@@ -5337,7 +5337,8 @@
     "title": "Approve settings only an administrator may set?",
     "message": "This save approves the values of these settings in your name. The audit log records it, and the deployment may then run with them:",
     "confirm": "Approve and save",
-    "not_confirmed": "Not saved: the settings were not approved."
+    "not_confirmed": "Not saved: the settings were not approved.",
+    "value_hidden": "(value not shown, as it may be a secret)"
   },
   "notices": {
     "licence_expiring_one": "The Enterprise licence expires in {{count}} day, on {{date}}. Renew it to keep the Enterprise features.",

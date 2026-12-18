@@ -573,12 +573,22 @@ def _without_secrets(value: Any) -> Any:
 
 def unapproved_settings(spec: Mapping[str, Any]) -> dict[str, str | None]:
     """:func:`unapproved` with each value as text; ``None`` for a setting whose value may be a secret."""
+    return shown_values(spec, unapproved(spec))
+
+
+def shown_values(spec: Mapping[str, Any], names: Iterable[str]) -> dict[str, str | None]:
+    """Each of *names* (as :func:`held` names them) with its value in *spec*, as a notice may show it.
+
+    ``None`` for a setting whose name suggests a secret. Inside a value, the
+    user part of an address and keys that may hold a secret show as ``***``;
+    a long value is cut.
+    """
     values: dict[str, Any] = {
         f"engine.config.{_norm(key)}": value for key, value in engine_settings(spec).items()
     }
     values["artifacts.root_path"] = (spec.get("artifacts") or {}).get("root_path")
     shown: dict[str, str | None] = {}
-    for name in unapproved(spec):
+    for name in names:
         if _SECRET_NAME.search(name):
             shown[name] = None
             continue

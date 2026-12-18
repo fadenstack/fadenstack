@@ -12,8 +12,14 @@
  */
 import i18n from "i18next";
 
+/** A setting a save would approve; ``value`` is null when it may be a secret (the server hides it). */
+export interface ApprovalSetting {
+  name: string;
+  value: string | null;
+}
+
 /** Shows the settings and answers whether the administrator approves them. */
-export type ApprovalConfirmer = (settings: string[]) => Promise<boolean>;
+export type ApprovalConfirmer = (settings: ApprovalSetting[]) => Promise<boolean>;
 
 let confirmer: ApprovalConfirmer | null = null;
 
@@ -32,7 +38,7 @@ export class ApprovalNotConfirmed extends Error {
 }
 
 /** Ask, when a save would approve settings; throws {@link ApprovalNotConfirmed} when the answer is no. */
-export async function confirmApproval(preview: () => Promise<string[]>): Promise<void> {
+export async function confirmApproval(preview: () => Promise<ApprovalSetting[]>): Promise<void> {
   const ask = confirmer;
   if (!ask) return;
   const settings = await preview();
