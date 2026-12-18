@@ -163,6 +163,24 @@ def test_a_saved_spec_keeps_only_the_names_the_list_accepts() -> None:
     compiler.validate_spec(compiler.parse_inference_deployment_spec(clean))
 
 
+def test_diffusers_trust_remote_kernels_is_refused_by_name() -> None:
+    """Pinned by name: no save takes it, and a start drops it."""
+    name = "DIFFUSERS_TRUST_REMOTE_KERNELS"
+    env = {name: "1"}
+    assert runtime_env_names.refused(env) == [name]
+    with pytest.raises(EnvironmentConfigRefused, match=name):
+        check_environment_config({"node_env_vars": env}, machine_addresses=MACHINES)
+    spec = good_spec(extensions={"env_vars": env, "ray": {"runtime_env": {"env_vars": {**env, "NCCL_DEBUG": "WARN"}}}})
+    with pytest.raises(compiler.DeploymentValidationError, match=name):
+        compiler.validate_spec(compiler.parse_inference_deployment_spec(spec))
+    # A start drops it and keeps the listed names.
+    clean, dropped = env_drops.allowed_spec(spec)
+    assert dropped == [name]
+    assert clean["extensions"]["env_vars"] == {}
+    assert clean["extensions"]["ray"]["runtime_env"]["env_vars"] == {"NCCL_DEBUG": "WARN"}
+    compiler.validate_spec(compiler.parse_inference_deployment_spec(clean))
+
+
 async def _dropped_events(dbsession: AsyncSession, target_id: str) -> list[AuditEvent]:
     rows = await dbsession.execute(
         select(AuditEvent).where(AuditEvent.action == env_drops.ACTION, AuditEvent.target_id == target_id)

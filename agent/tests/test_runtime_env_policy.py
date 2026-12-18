@@ -59,6 +59,18 @@ def test_refused_names_are_left_out_and_logged_without_values(caplog: pytest.Log
     assert "hf_secret_value" not in logged and "203.0.113.9" not in logged
 
 
+def test_diffusers_trust_remote_kernels_is_dropped_by_name(caplog: pytest.LogCaptureFixture) -> None:
+    """Pinned by name: neither the runtime container nor the host start takes it."""
+    name = "DIFFUSERS_TRUST_REMOTE_KERNELS"
+    assert refused({name: "1"}, AGENT_ACCEPTS) == [name]
+    with caplog.at_level(logging.WARNING, logger="faden_agent.ray.env_policy"):
+        assert runtime_env({name: "1"} | FINE, where="test") == FINE
+    assert name in " ".join(r.getMessage() for r in caplog.records)
+    host = object.__new__(RayManager)
+    host._token_file = Path("/t")
+    assert name not in host.start_env({name: "1"} | FINE)
+
+
 def test_a_value_outside_its_rule_is_left_out() -> None:
     assert runtime_env({"NCCL_SOCKET_IFNAME": "eth0;id", "NCCL_DEBUG": "WARN"}, where="test") == {"NCCL_DEBUG": "WARN"}
     assert refused({"RAY_USAGE_STATS_ENABLED": "1"}, AGENT_ACCEPTS) == ["RAY_USAGE_STATS_ENABLED"]
