@@ -36,7 +36,7 @@ real_sandbox = pytest.mark.skipif(
 BUNDLE = "faden-native-vllm-metal"
 STATE = "made-up-state"
 
-#: Runs the model folder's script.py in the engine before the fake serves. What it says goes to the log.
+#: Runs the model folder's script.txt in the engine before the fake serves. What it says goes to the log.
 SCRIPTED = '''
 import os, sys
 def say(name, do):
@@ -46,7 +46,7 @@ def say(name, do):
         print("SAID", name, "= refused:", exc.strerror, flush=True)
 say("HOME", lambda: os.environ["HOME"])
 say("TMPDIR", lambda: os.environ["TMPDIR"].rstrip("/"))
-exec(open(os.path.join(sys.argv[2], "script.py")).read())
+exec(open(os.path.join(sys.argv[2], "script.txt")).read())
 '''
 
 
@@ -84,7 +84,7 @@ class Setup:
 
     async def run(self, manager: NativeRuntimeManager, deployment_id: str, script: str = "", **overrides) -> dict[str, str]:
         """Start the worker, wait until it serves or is gone; returns what its script said."""
-        (self.snapshot / "script.py").write_text(script)
+        (self.snapshot / "script.txt").write_text(script)
         await manager.start_native_worker(self.payload(deployment_id, **overrides))
         async with asyncio.timeout(30):
             while (await manager.native_worker_status({"deployment_id": deployment_id}))["state"] == "starting":
@@ -446,7 +446,7 @@ async def test_a_worker_with_the_earlier_shared_home_is_kept_and_the_next_start_
 
     first = setup.manager()
     payload = setup.payload(deployment_id)
-    (setup.snapshot / "script.py").write_text("")
+    (setup.snapshot / "script.txt").write_text("")
     with monkeypatch.context() as patch:
         patch.setattr(subprocess, "Popen", as_an_earlier_agent)
         started = await first.start_native_worker(payload)

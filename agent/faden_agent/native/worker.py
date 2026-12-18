@@ -181,7 +181,80 @@ def check_snapshot(path: Any, model_root: Path) -> Path:
         raise NativeError(f"model.snapshot_path {text} is outside the model store {model_root}")
     if not real.is_dir() or not (real / "config.json").is_file():
         raise NativeError(f"model.snapshot_path {text} is not a model snapshot (no config.json)", code="model_missing")
+    refuse_model_code(real, root)
     return real
+
+
+#: JSON files larger than this are not read by ``refuse_model_code`` (a model's config files are a few kilobytes).
+MODEL_CODE_JSON_MAX_BYTES = 4 << 20
+_MODEL_CODE_REASON = "running a repository's own code is not offered on a Mac"
+
+
+def _has_auto_map(document: Any) -> bool:
+    """True when the key ``auto_map`` is anywhere in a parsed JSON value (no recursion)."""
+    todo = [document]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            if "auto_map" in node:
+                return True
+            todo.extend(node.values())
+        elif isinstance(node, list):
+            todo.extend(node)
+    return False
+
+
+def _config_json_has_auto_map(path: Path) -> bool:
+    try:
+        if path.stat().st_size > MODEL_CODE_JSON_MAX_BYTES:
+            return False
+        return _has_auto_map(json.loads(path.read_bytes()))
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def refuse_model_code(snapshot: Path, model_root: Path) -> None:
+    """Refuse a snapshot folder that brings code (ASVS 5.0 V2.2.1: the payload is validated before it is acted on).
+
+    The Mac does not offer ``trust_remote_code`` (metal_policy.py), so a folder is refused when
+    - any file or link below it has a name ending in ``.py`` or ``.pyc`` (links are judged by their names, not followed), or
+    - a JSON file whose name ends in ``config.json`` holds the key ``auto_map`` anywhere in its object tree
+      (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them).
+    A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
+    The first offending file in sorted order is named, relative to the snapshot.
+    """
+    stack = [snapshot]
+    while stack:
+        folder = stack.pop()
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError as exc:
+            raise NativeError(f"model snapshot cannot be read: {exc.strerror}", code="model_missing") from exc
+        subfolders = []
+        for entry in entries:
+            rel = Path(entry.path).relative_to(snapshot)
+            name = entry.name.lower()
+            link = entry.is_symlink()
+            if not entry.is_dir(follow_symlinks=False) or link:
+                if name.endswith((".py", ".pyc")):
+                    raise NativeError(f"model files bring code ({rel}): {_MODEL_CODE_REASON}", code="model_code")
+                if name.endswith("config.json"):
+                    if link:
+                        try:
+                            target = Path(entry.path).resolve(strict=True)
+                        except (OSError, RuntimeError):
+                            continue
+                        if target != model_root and model_root not in target.parents:
+                            raise NativeError(
+                                f"model files bring code ({rel}): a link out of the model store; {_MODEL_CODE_REASON}",
+                                code="model_code",
+                            )
+                    if _config_json_has_auto_map(Path(entry.path)):
+                        raise NativeError(f"model files bring code ({rel}: auto_map): {_MODEL_CODE_REASON}", code="model_code")
+            else:
+                subfolders.append(Path(entry.path))
+        # Depth first in name order, so "the first offending file" is the same on every run.
+        stack.extend(reversed(subfolders))
 
 
 def port_free(port: int, host: str = "127.0.0.1") -> bool:

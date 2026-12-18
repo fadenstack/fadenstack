@@ -1,0 +1,155 @@
+"""A snapshot folder that brings code is refused at start (ASVS 5.0 V2.2.1), on a Mac, without a switch."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from faden_agent.native import NativeError
+from faden_agent.native import worker as workers
+
+REASON = "running a repository's own code is not offered on a Mac"
+
+
+@pytest.fixture()
+def store(tmp_path: Path) -> tuple[Path, Path]:
+    root = tmp_path / "models"
+    snap = root / "hub" / "models--org--tiny" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text('{"model_type": "bert"}')
+    return root, snap
+
+
+def _refused(snap: Path, root: Path) -> NativeError:
+    with pytest.raises(NativeError) as err:
+        workers.check_snapshot(str(snap), root)
+    assert err.value.error_code == "model_code"
+    assert REASON in str(err.value)
+    return err.value
+
+
+def test_a_clean_snapshot_passes(store) -> None:
+    root, snap = store
+    (snap / "tokenizer_config.json").write_text('{"tokenizer_class": "BertTokenizer", "added": {"a": [1, 2]}}')
+    (snap / "tokenizer.json").write_text('{"auto_map": "not a config file, not read"}')
+    (snap / "model.safetensors").write_bytes(b"\0" * 16)
+    (snap / "sub").mkdir()
+    (snap / "sub" / "notes.txt").write_text("x.py")
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_a_python_file_at_the_top_level_is_refused_and_named(store) -> None:
+    root, snap = store
+    (snap / "modeling_x.py").write_text("print(1)\n")
+    assert "modeling_x.py" in str(_refused(snap, root))
+
+
+def test_a_nested_python_file_is_refused_and_named_relative_to_the_snapshot(store) -> None:
+    root, snap = store
+    (snap / "a" / "b").mkdir(parents=True)
+    (snap / "a" / "b" / "tok.py").write_text("")
+    assert "a/b/tok.py" in str(_refused(snap, root))
+    assert str(snap) not in str(_refused(snap, root))
+
+
+def test_a_link_named_x_py_is_refused_by_its_name_and_not_followed(store, tmp_path: Path) -> None:
+    root, snap = store
+    (snap / "x.py").symlink_to(tmp_path / "does-not-exist")
+    assert "x.py" in str(_refused(snap, root))
+
+
+def test_a_link_to_a_folder_named_x_py_is_refused_without_listing_the_folder(store, tmp_path: Path) -> None:
+    root, snap = store
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (snap / "x.py").symlink_to(elsewhere)
+    assert "x.py" in str(_refused(snap, root))
+
+
+def test_a_pyc_file_is_refused(store) -> None:
+    root, snap = store
+    (snap / "__pycache__").mkdir()
+    (snap / "__pycache__" / "m.cpython-312.pyc").write_bytes(b"\0")
+    assert "__pycache__/m.cpython-312.pyc" in str(_refused(snap, root))
+
+
+def test_the_extension_is_read_without_regard_to_case(store) -> None:
+    root, snap = store
+    (snap / "Tok.PY").write_text("")
+    assert "Tok.PY" in str(_refused(snap, root))
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["config.json", "tokenizer_config.json", "processor_config.json", "preprocessor_config.json", "sub/config.json",
+     "sub/deeper/generation_config.json"],
+)
+def test_auto_map_in_a_config_json_is_refused(store, name: str) -> None:
+    root, snap = store
+    path = snap / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document = {"model_type": "bert", "auto_map": {"AutoConfig": "cfg.Config"}}
+    path.write_text(json.dumps(document))
+    err = _refused(snap, root)
+    assert name in str(err) and "auto_map" in str(err)
+
+
+def test_auto_map_anywhere_in_the_object_tree_is_refused(store) -> None:
+    root, snap = store
+    (snap / "config.json").write_text(json.dumps({"a": [{"b": {"auto_map": {}}}]}))
+    assert "config.json" in str(_refused(snap, root))
+
+
+def test_a_config_json_that_is_linked_inside_the_store_is_read(store) -> None:
+    root, snap = store
+    blob = snap.parent.parent / "blobs" / "h1"
+    blob.parent.mkdir()
+    blob.write_text('{"auto_map": {}}')
+    (snap / "tokenizer_config.json").symlink_to(Path("../../blobs/h1"))
+    assert "tokenizer_config.json" in str(_refused(snap, root))
+
+
+def test_a_config_json_linked_out_of_the_store_is_refused(store, tmp_path: Path) -> None:
+    root, snap = store
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    (snap / "tokenizer_config.json").symlink_to(outside)
+    assert "tokenizer_config.json" in str(_refused(snap, root))
+
+
+def test_a_config_json_over_the_size_limit_is_not_read(store, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, snap = store
+    monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 32)
+    (snap / "tokenizer_config.json").write_text(json.dumps({"pad": "x" * 64, "auto_map": {}}))
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_the_size_limit_is_four_mebibytes() -> None:
+    assert workers.MODEL_CODE_JSON_MAX_BYTES == 4 << 20
+
+
+def test_a_config_json_that_is_not_json_is_left_to_the_engine(store) -> None:
+    root, snap = store
+    (snap / "tokenizer_config.json").write_text("{not json")
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_the_first_file_in_name_order_is_named(store) -> None:
+    root, snap = store
+    (snap / "b.py").write_text("")
+    (snap / "a.py").write_text("")
+    assert "a.py" in str(_refused(snap, root))
+
+
+def test_parse_spec_refuses_a_snapshot_with_code(store) -> None:
+    root, snap = store
+    (snap / "tok.py").write_text("")
+    payload = {
+        "deployment_id": "d1", "generation": 1, "bundle_id": "b1", "model": {"name": "m", "snapshot_path": str(snap)},
+        "served_model_name": "m", "port": 20000, "gpu_memory_utilization": 0.5,
+    }
+    with pytest.raises(NativeError) as err:
+        workers.parse_spec(payload, model_root=root)
+    assert err.value.error_code == "model_code"
