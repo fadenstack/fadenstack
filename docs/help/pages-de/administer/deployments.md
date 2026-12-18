@@ -173,9 +173,23 @@ Grund für den Vorschlag.
 | **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. Die Ladeformate `ipc_cache` und `modelexpress` werden abgelehnt. |
 | Eine Vorschau | Die Einstellungen, als vLLM-Flags dargestellt. |
 
-Engine-Einstellungen, die jeden Prompt in das Log der Engine schreiben, darf nur ein Administrator setzen, etwa das
-Protokollieren von Anfragen oder die Log-Stufe DEBUG. Das Log enthält dann personenbezogene Daten. Weder die
-[Aufbewahrungsfrist des Anfrageprotokolls](usage-privacy.md#retention-and-erasure) noch der Export der Daten einer Person erfasst es.
+Wer eine Bereitstellung bearbeiten darf, kann die Einstellungen setzen, die die Engine abstimmen, etwa Speicher,
+Batching, Parallelisierung und Quantisierung. Dasselbe gilt für Einstellungen, deren Wert der Server prüft. Jede
+andere Einstellung braucht einen Administrator (Superuser), und die Konsole sperrt sie für alle anderen. Das gilt auch
+für Einstellungen, die eine spätere vLLM-Version hinzufügt, bis sie geprüft sind. Ebenso gilt es für die
+Einstellungen, die jeden Prompt in das Log der Engine schreiben, etwa das Protokollieren von Anfragen oder die
+Log-Stufe DEBUG. Das Log enthält dann personenbezogene Daten. Weder die [Aufbewahrungsfrist des
+Anfrageprotokolls](usage-privacy.md#retention-and-erasure) noch der Export der Daten einer Person erfasst es.
+
+Speichert ein Administrator eine Bereitstellung, hält der Server für jede Einstellung, die nur Administratoren setzen
+dürfen, eine Freigabe fest. Sie gilt für genau diesen Wert und hält fest, wer gespeichert hat und wann. Andere können
+die Bereitstellung dann speichern und eine solche Einstellung entfernen, aber keine hinzufügen oder ändern. Nach dem
+Upgrade auf 0.7.4 hat eine zuvor gespeicherte Bereitstellung mit solchen Einstellungen keine Freigabe. Bedient sie
+Anfragen, tut sie das weiter, als **Eingeschränkt**. Sie startet und übernimmt nichts mehr, auch nicht nach einem
+Stopp oder Neustart des Clusters, bis ein Administrator sie speichert oder die Einstellungen entfernt sind. Speichert
+jemand anderes sie mit diesen Einstellungen, wird das abgelehnt, und die Meldung nennt sie. Ein Hinweis in der Konsole
+nennt jede solche Bereitstellung mit ihren Einstellungen. Für ein Modell, das Fadenstack von einem laufenden Cluster
+übernommen hat, gilt dasselbe.
 
 ??? info "Warnungen und der Speicheranteil"
     Vor einer Einstellung, mit der das Modell nicht starten wird, erscheinen Warnungen: eine Unterhaltung, die

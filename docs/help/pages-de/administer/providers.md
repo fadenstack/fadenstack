@@ -94,11 +94,11 @@ angebundenen Maschine. Ab 0.7.4 speichert nur ein Administrator (Superuser) dies
 - ein Image außerhalb der Image-Liste der Konsole (**Benutzerdefiniertes Image…**);
 - ein eigener Befehl, auf einer Maschine;
 - ein Modellpfad außerhalb des Modellspeichers;
-- Engine-Einstellungen, die auch bei Bereitstellungen nur Administratoren zustehen, etwa das Ausführen des eigenen
-  Codes des Modells oder Plugins.
+- jede Engine-Einstellung, die die Engine nicht abstimmt, außer der Server prüft ihren Wert, wie bei
+  [Bereitstellungen](deployments.md#engine-settings).
 
-Flags in **Weitere Flags als Text** zählen so, wie vLLM sie liest, Kurzformen eingeschlossen. Unklare Wörter gelten
-als Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash oder
+Flags in **Weitere Flags als Text** zählen so, wie vLLM sie liest. Gekürzte Flags und unklare Wörter gelten als
+Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash oder
 die Ladeformate `ipc_cache` und `modelexpress` setzen.
 
 Hat ein Administrator gespeichert, können andere den Rest ändern und die Runtime starten, neu starten oder
