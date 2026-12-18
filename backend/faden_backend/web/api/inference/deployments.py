@@ -84,6 +84,7 @@ async def create_deployment(
             spec=body.spec,
             description=body.description,
             allow_guarded=bool(_user.is_superuser),
+            approved_by=str(_user.id),
         )
     except InferenceError as exc:
         raise _map_inference_error(exc)
@@ -114,7 +115,9 @@ async def update_deployment(
     """Patch a deployment. Omitted fields are left unchanged; a new ``spec`` is a full replacement."""
     kwargs = body.model_dump(exclude_unset=True)
     try:
-        dep = await service.update(deployment_id, allow_guarded=bool(_user.is_superuser), **kwargs)
+        dep = await service.update(
+            deployment_id, allow_guarded=bool(_user.is_superuser), approved_by=str(_user.id), **kwargs,
+        )
     except InferenceError as exc:
         raise _map_inference_error(exc)
     return _dto_from_dep(dep)

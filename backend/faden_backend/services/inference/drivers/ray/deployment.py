@@ -108,6 +108,7 @@ from faden_backend.services.inference.drivers.ray.schemas import (
     check_environment_config,
 )
 from faden_backend.services import machine_tls
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.provenance import watermark
 from faden_backend.settings import settings
 
@@ -1043,6 +1044,17 @@ class RayDeploymentManager:
 
         run_result: dict[str, Any] = {}
         if need_apply:
+            missing = engine_guard.unapproved(facts.spec_data or {})
+            if missing:
+                # Settings only a superuser may set that no superuser's save
+                # approved (saved before the stamp, or taken over as it ran):
+                # no start and no re-apply until one saves it (ASVS 5.0 V8.3.1).
+                # A look that applies nothing goes on (``_observe``: degraded).
+                self._observe(
+                    deployment, DeploymentPhase.FAILED, str(engine_guard.EngineSettingsUnapproved(missing)),
+                    False, observed={"reconciled": False, "reason": "unapproved", "unapproved": missing},
+                )
+                return
             # Applied anyway, so with the current watermark key (the copies
             # start again in any case).
             current = self._compile(facts)
@@ -2291,6 +2303,21 @@ class RayDeploymentManager:
         payload = dict(observed or {})
         payload.setdefault("reconciled", bool(reconciled))
         payload.setdefault("driver", "ray")
+        if phase == DeploymentPhase.RUNNING:
+            # Serving with settings only a superuser may set that none approved
+            # (saved before the stamp): it goes on serving, and says why it
+            # would not start again (``engine_guard.approve_spec``).
+            spec = deployment.spec_json if isinstance(deployment.spec_json, dict) else {}
+            missing = engine_guard.unapproved(spec)
+            if missing:
+                phase = DeploymentPhase.DEGRADED
+                phase_message = (
+                    "Serving, but no administrator has approved these settings, which only an "
+                    "administrator may set: " + ", ".join(missing) + ". It does not start again until an "
+                    "administrator saves it, or the settings are removed."
+                    + (f" ({phase_message})" if phase_message else "")
+                )
+                payload["unapproved"] = missing
         observed_status = dict(deployment.observed_status_json or {})
         observed_status["observation"] = payload
         if config_hash:

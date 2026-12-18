@@ -5357,7 +5357,8 @@
     "usage_purge_pending_one": "Einträge im Anfrageprotokoll, die älter als {{days}} Tag sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "usage_purge_pending_other": "Einträge im Anfrageprotokoll, die älter als {{days}} Tage sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "pii_off_cloud": "PII ist aus: Anfragen an Cloud-Modelle gehen mit unmaskierten personenbezogenen Daten hinaus (PII war zuletzt am {{date}} an). Schalten Sie das PII-Modul wieder ein: faden module enable pii.",
-    "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht."
+    "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht.",
+    "deployment_settings_unapproved": "Kein Administrator hat diese Einstellungen der Deployments freigegeben, die nur ein Administrator setzen darf: {{names}}. Ein laufendes Deployment behält sie, bis ein Administrator handelt. Keines startet wieder, bevor ein Administrator es prüft und speichert oder die Einstellungen entfernt werden."
   },
   "sign_ins": {
     "title": "Verknüpfte Anmeldungen",

@@ -5355,7 +5355,8 @@
     "usage_purge_pending_one": "Request records older than {{days}} day will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "usage_purge_pending_other": "Request records older than {{days}} days will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "pii_off_cloud": "PII is off: requests to cloud models go out with personal data unmasked (PII was last on {{date}}). Switch the PII module on again: faden module enable pii.",
-    "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}."
+    "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}.",
+    "deployment_settings_unapproved": "No administrator has approved these deployments' settings, which only an administrator may set: {{names}}. A running deployment keeps them until an administrator acts. None starts again until an administrator checks and saves it, or the settings are removed."
   },
   "sign_ins": {
     "title": "Linked sign-ins",

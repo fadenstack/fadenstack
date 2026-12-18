@@ -327,7 +327,11 @@ async def test_after_the_takeover_the_reconciler_restarts_nothing(
     issued = [c["command_type"] for c in control.issued]
     assert NodeCommandType.RUN_SERVE_APP.value not in issued, issued
     assert NodeCommandType.SYNC_MODEL.value not in issued, issued
-    assert dep.phase == DeploymentPhase.RUNNING.value, dep.phase_message
+    # It runs with settings only a superuser may set (a revision, a model
+    # outside the store), and a takeover approves nothing: it serves on, and
+    # says so, until a superuser saves it (engine_guard.approve_spec).
+    assert dep.phase == DeploymentPhase.DEGRADED.value, dep.phase_message
+    assert dep.observed_status_json["observation"]["unapproved"] == ["artifacts.root_path", "engine.config.revision"]
     endpoints = await EndpointDAO(dbsession).list_for_deployment(dep.id)
     assert [(e.name, e.status) for e in endpoints] == [("openai", EndpointStatus.PUBLISHED.value)]
     assert endpoints[0].address.endswith(f":8000/{APP}"), endpoints[0].address

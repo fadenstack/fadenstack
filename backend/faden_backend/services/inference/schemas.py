@@ -35,6 +35,13 @@ class EngineSpec(BaseModel):
         default_factory=dict,
         description="Engine-specific kwargs (vLLM's engine_kwargs; for diffusers the picture settings).",
     )
+    superuser_approval: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Written by the server: the settings only an administrator may set that an administrator's save "
+            "approved, by whom and when. One sent with a save is dropped."
+        ),
+    )
 
 
 class AutoscaleSpec(BaseModel):

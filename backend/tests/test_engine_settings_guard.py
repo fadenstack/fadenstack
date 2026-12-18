@@ -576,3 +576,198 @@ def test_a_picture_models_own_settings_are_open() -> None:
     engine_guard.check_spec(good_spec(engine={"name": "diffusers", "config": picture}))
     with pytest.raises(engine_guard.EngineSettingsRefused):
         engine_guard.check_spec(good_spec(engine={"name": "vllm", "config": {"size": "1024x1024"}}))
+
+
+# ── the stamp: what a superuser approved (ASVS 5.0 V8.3.1) ──────────────
+
+
+def _stamped(**engine: Any) -> dict:
+    spec = _spec(**engine)
+    engine_guard.approve_spec(spec, previous=None, superuser=True, by="su-1")
+    return spec
+
+
+def test_a_superusers_save_stamps_what_only_a_superuser_may_set() -> None:
+    spec = _spec(trust_remote_code=True, max_model_len=4096)
+    approved = engine_guard.approve_spec(spec, previous=None, superuser=True, by="su-1")
+    assert approved == ["engine.config.trust_remote_code"]
+    stamp = spec["engine"][engine_guard.APPROVAL]
+    assert stamp["by"] == "su-1"
+    assert list(stamp["settings"]) == ["engine.config.trust_remote_code"]
+    assert engine_guard.unapproved(spec) == []
+
+
+def test_nothing_to_approve_leaves_no_stamp() -> None:
+    spec = _spec(max_model_len=4096)
+    spec["engine"][engine_guard.APPROVAL] = {"settings": {}, "by": "someone"}
+    assert engine_guard.approve_spec(spec, previous=None, superuser=True, by="su-1") == []
+    assert engine_guard.APPROVAL not in spec["engine"]
+
+
+def test_an_operator_keeps_the_stamp_of_what_stays() -> None:
+    before = _stamped(trust_remote_code=True, max_model_len=1024)
+    after = _spec(trust_remote_code=True, max_model_len=2048)
+    assert engine_guard.approve_spec(after, previous=before, superuser=False, by="op-1") == []
+    assert after["engine"][engine_guard.APPROVAL]["by"] == "su-1"
+    assert engine_guard.unapproved(after) == []
+
+
+def test_an_operator_may_remove_an_approved_setting() -> None:
+    before = _stamped(trust_remote_code=True)
+    after = _spec(max_model_len=2048)
+    assert engine_guard.approve_spec(after, previous=before, superuser=False, by="op-1") == []
+    assert engine_guard.APPROVAL not in after["engine"]
+
+
+def test_an_operator_cannot_change_an_approved_setting() -> None:
+    before = _stamped(allowed_local_media_path="/models/media")
+    with pytest.raises(engine_guard.EngineSettingsRefused):
+        engine_guard.approve_spec(
+            _spec(allowed_local_media_path="/"), previous=before, superuser=False, by="op-1",
+        )
+
+
+def test_an_operator_cannot_keep_a_setting_no_superuser_approved() -> None:
+    before = _spec(trust_remote_code=True)  # saved before the stamp existed
+    with pytest.raises(engine_guard.EngineSettingsUnapproved) as refused:
+        engine_guard.approve_spec(_spec(trust_remote_code=True), previous=before, superuser=False, by="op-1")
+    assert refused.value.reasons == ["engine.config.trust_remote_code"]
+    assert "removed" in str(refused.value)
+
+
+def test_a_stamp_sent_with_a_save_counts_for_nothing() -> None:
+    before = _spec(trust_remote_code=True)
+    forged = _stamped(trust_remote_code=True)  # a stamp that matches, copied into the request
+    with pytest.raises(engine_guard.EngineSettingsUnapproved):
+        engine_guard.approve_spec(forged, previous=before, superuser=False, by="op-1")
+
+
+def test_a_value_changed_after_the_approval_is_unapproved() -> None:
+    spec = _stamped(allowed_local_media_path="/models/media")
+    spec["engine"]["config"]["allowed_local_media_path"] = "/"
+    assert engine_guard.unapproved(spec) == ["engine.config.allowed_local_media_path"]
+
+
+def test_a_model_outside_the_store_needs_the_stamp_too() -> None:
+    spec = good_spec(artifacts={"source": "local_path", "root_path": "/srv/other/model"})
+    assert engine_guard.unapproved(spec) == ["artifacts.root_path"]
+    engine_guard.approve_spec(spec, previous=None, superuser=True, by="su-1")
+    assert engine_guard.unapproved(spec) == []
+
+
+def test_a_picture_model_needs_no_stamp() -> None:
+    spec = good_spec(engine={"name": "diffusers", "config": {"size": "1024x1024", "guidance_scale": 4.0}})
+    assert engine_guard.held(spec) == {}
+
+
+def test_the_notice_shows_each_value_but_not_a_secret() -> None:
+    spec = _spec(trust_remote_code=True, hf_token="hf_secret", allowed_local_media_path="/srv")
+    assert engine_guard.unapproved_settings(spec) == {
+        "engine.config.allowed_local_media_path": "/srv",
+        "engine.config.hf_token": None,
+        "engine.config.trust_remote_code": "true",
+    }
+
+
+async def _superuser(dbsession: AsyncSession, fastapi_app: FastAPI) -> User:
+    user = User(
+        email=f"su-{uuid.uuid4().hex}@test.local", hashed_password="x",
+        is_verified=True, is_active=True, is_superuser=True,
+    )
+    dbsession.add(user)
+    await dbsession.flush()
+    fastapi_app.dependency_overrides[current_active_user] = lambda: user
+    return user
+
+
+async def _approvals(dbsession: AsyncSession, deployment_id: str) -> list[Any]:
+    from sqlalchemy import select
+
+    from faden_backend.db.models.containers import AuditEvent
+    from faden_backend.services.inference.service import SETTINGS_APPROVED
+
+    rows = await dbsession.scalars(
+        select(AuditEvent).where(AuditEvent.action == SETTINGS_APPROVED, AuditEvent.target_id == deployment_id),
+    )
+    return list(rows)
+
+
+async def test_a_superusers_approval_is_recorded_and_an_operator_keeps_it(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession
+) -> None:
+    superuser = await _superuser(dbsession, fastapi_app)
+    env = await _cluster(dbsession, "stamp-audit")
+    model_id = await make_model(dbsession)
+    created = await client.post(f"{API}/deployments", json={
+        "environment_id": str(env.id), "model_id": str(model_id), "name": f"dep-{uuid.uuid4().hex[:8]}",
+        "spec": _spec(trust_remote_code=True, max_model_len=1024),
+    })
+    assert created.status_code == 201, created.text
+    dep_id = created.json()["id"]
+    stamp = created.json()["spec"]["engine"][engine_guard.APPROVAL]
+    assert stamp["by"] == str(superuser.id)
+    events = await _approvals(dbsession, dep_id)
+    assert [(e.actor_id, json.loads(e.metadata_json)) for e in events] == [
+        (superuser.id, {"settings": ["engine.config.trust_remote_code"]}),
+    ]
+
+    await _operator(dbsession, fastapi_app)
+    kept = await client.patch(f"{API}/deployments/{dep_id}", json={"spec": _spec(trust_remote_code=True, max_model_len=2048)})
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["spec"]["engine"][engine_guard.APPROVAL]["by"] == str(superuser.id)
+    assert len(await _approvals(dbsession, dep_id)) == 1, "an operator's save approves nothing"
+
+
+async def test_an_operator_cannot_save_a_deployment_no_superuser_approved(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession
+) -> None:
+    from faden_backend.db.models.inference import InferenceDeployment
+
+    await _operator(dbsession, fastapi_app)
+    env = await _cluster(dbsession, "stamp-legacy")
+    model_id = await make_model(dbsession)
+    created = await client.post(f"{API}/deployments", json={
+        "environment_id": str(env.id), "model_id": str(model_id), "name": f"dep-{uuid.uuid4().hex[:8]}",
+        "spec": _spec(max_model_len=1024),
+    })
+    assert created.status_code == 201, created.text
+    dep_id = created.json()["id"]
+    row = await dbsession.get(InferenceDeployment, uuid.UUID(dep_id))
+    row.spec_json = _spec(trust_remote_code=True, max_model_len=1024)  # as saved before the stamp existed
+    await dbsession.flush()
+
+    refused = await client.patch(f"{API}/deployments/{dep_id}", json={"spec": _spec(trust_remote_code=True, max_model_len=1024)})
+    assert refused.status_code == 403, refused.text
+    assert "engine.config.trust_remote_code" in refused.json()["detail"]
+    removed = await client.patch(f"{API}/deployments/{dep_id}", json={"spec": _spec(max_model_len=1024)})
+    assert removed.status_code == 200, removed.text
+
+
+async def test_the_notice_names_each_deployment_no_superuser_approved(dbsession: AsyncSession) -> None:
+    from faden_backend.db.models.inference import InferenceDeployment
+    from faden_backend.services import deployment_settings_notice
+
+    env = await _cluster(dbsession, "stamp-notice")
+    model_id = await make_model(dbsession)
+    legacy = f"legacy-{uuid.uuid4().hex[:8]}"
+    approved = f"approved-{uuid.uuid4().hex[:8]}"
+    dbsession.add(InferenceDeployment(
+        environment_id=env.id, model_id=model_id, name=legacy, spec_json=_spec(trust_remote_code=True, hf_token="hf_x"),
+    ))
+    dbsession.add(InferenceDeployment(
+        environment_id=env.id, model_id=model_id, name=approved, spec_json=_stamped(trust_remote_code=True),
+    ))
+    await dbsession.flush()
+
+    found = await deployment_settings_notice.notices(dbsession)
+    assert [(n.code, n.severity) for n in found] == [("deployment_settings_unapproved", "warning")]
+    names = str(found[0].params["names"])
+    assert f"{legacy} (engine.config.hf_token; engine.config.trust_remote_code: true)" in names
+    assert approved not in names
+    assert "hf_x" not in names
+
+
+def test_the_notice_has_a_text_in_every_language() -> None:
+    for lang in ("en", "de", "fr", "es", "zh"):
+        texts = json.loads((REPO_ROOT / "backend" / "i18n" / lang / "common.json").read_text(encoding="utf-8"))
+        assert "{{names}}" in texts["notices"]["deployment_settings_unapproved"], lang

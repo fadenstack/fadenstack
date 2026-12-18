@@ -24,16 +24,25 @@ were already there: the console sends the whole spec back, and refusing the
 unchanged part would make the deployment uneditable.
 
 This runs where the deployment is saved (``DeploymentService``), because the
-reconciler that compiles it has no user. It does not run at compile time: a
-deployment saved before this check keeps running as it was.
+reconciler that compiles it has no user. A superuser's save stamps what only a
+superuser may set (``APPROVAL``: a digest of each such setting, by whom, when).
+A save by anyone else keeps the stamp of what stays unchanged, and may remove
+what it covers, but adds and changes nothing. The reconciler applies a
+deployment only when the stamp covers every such setting as it stands
+(``unapproved``), so one saved before the stamp existed does not start again
+until a superuser saves it (ASVS 5.0 V8.3.1). Every save goes through
+:func:`approve_spec`, which drops a stamp the request carries: only the server
+writes one.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import posixpath
 import re
 from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from faden_backend.settings import settings
@@ -86,6 +95,9 @@ CODE_SETTINGS: dict[str, str] = {
         "(EU AI Act Art. 50(2)); the installation's own key is used otherwise, never one in the deployment"
     ),
 }
+
+#: Where a superuser's save keeps its stamp in a deployment's spec: ``engine.superuser_approval``.
+APPROVAL = "superuser_approval"
 
 #: Settings that take a model reference or a file. A repository id is fine for an
 #: operator; a path or a URL is only fine inside the model store.
@@ -486,6 +498,19 @@ class EngineSettingsRefused(Exception):
         )
 
 
+class EngineSettingsUnapproved(EngineSettingsRefused):
+    """The deployment holds settings only a superuser may set, and no superuser approved them as they are."""
+
+    def __init__(self, names: list[str]) -> None:
+        self.reasons = names
+        Exception.__init__(
+            self,
+            "No administrator (superuser) has approved these settings of the deployment, which only an "
+            "administrator may set: " + ", ".join(names) + ". It does not start again until an administrator "
+            "saves it, or the settings are removed.",
+        )
+
+
 def engine_settings(spec: Mapping[str, Any]) -> dict[str, Any]:
     """``engine.config`` of *spec* as this guard reads it: a picture model's own settings are not vLLM's."""
     engine = spec.get("engine") or {}
@@ -493,6 +518,88 @@ def engine_settings(spec: Mapping[str, Any]) -> dict[str, Any]:
     if str(engine.get("name") or "").strip().lower() == _PICTURE_ENGINE:
         config = {key: value for key, value in config.items() if key not in _PICTURE_SETTINGS}
     return config
+
+
+def _digest(value: Any) -> str:
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def held(spec: Mapping[str, Any]) -> dict[str, str]:
+    """What only a superuser may set in *spec*, each with a digest of its value; empty when nothing."""
+    out = {
+        f"engine.config.{_norm(key)}": _digest(value)
+        for key, value in engine_settings(spec).items() if problems(key, value)
+    }
+    artifacts = spec.get("artifacts") or {}
+    if artifact_problems(artifacts):
+        out["artifacts.root_path"] = _digest(artifacts.get("root_path"))
+    return out
+
+
+def _approved(spec: Mapping[str, Any] | None) -> dict[str, Any]:
+    stamp = ((spec or {}).get("engine") or {}).get(APPROVAL)
+    return dict(stamp) if isinstance(stamp, Mapping) and isinstance(stamp.get("settings"), Mapping) else {}
+
+
+def unapproved(spec: Mapping[str, Any]) -> list[str]:
+    """The settings of *spec* only a superuser may set that no superuser's save approved as they stand."""
+    approved = _approved(spec).get("settings") or {}
+    return sorted(name for name, digest in held(spec).items() if approved.get(name) != digest)
+
+
+#: A setting whose value a notice leaves out, as it may be a secret.
+_SECRET_NAME = re.compile(r"token|secret|passw|api_?key|credential|private", re.IGNORECASE)
+_SHOWN_LENGTH = 200
+
+
+def unapproved_settings(spec: Mapping[str, Any]) -> dict[str, str | None]:
+    """:func:`unapproved` with each value as text; ``None`` for a setting whose value may be a secret."""
+    values: dict[str, Any] = {
+        f"engine.config.{_norm(key)}": value for key, value in engine_settings(spec).items()
+    }
+    values["artifacts.root_path"] = (spec.get("artifacts") or {}).get("root_path")
+    shown: dict[str, str | None] = {}
+    for name in unapproved(spec):
+        if _SECRET_NAME.search(name):
+            shown[name] = None
+            continue
+        value = values.get(name)
+        text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
+        shown[name] = text if len(text) <= _SHOWN_LENGTH else text[: _SHOWN_LENGTH - 1] + "\u2026"
+    return shown
+
+
+def approve_spec(
+    spec: dict[str, Any], *, previous: Mapping[str, Any] | None, superuser: bool, by: str,
+) -> list[str]:
+    """Stamp *spec* in place with what it needs, or refuse the save; return what a superuser approved.
+
+    A superuser's save stamps every setting only a superuser may set. Anyone
+    else's save keeps the stamp of what stays as a superuser approved it, and
+    may remove such settings; it raises :class:`EngineSettingsRefused` when it
+    adds or changes one, and :class:`EngineSettingsUnapproved` when it keeps
+    one no superuser approved (one saved before the stamp existed).
+    """
+    engine = spec.get("engine")
+    if isinstance(engine, dict):
+        engine.pop(APPROVAL, None)  # only the server writes one
+    now = held(spec)
+    if not now:
+        return []
+    engine = spec.setdefault("engine", {})
+    if superuser:
+        when = datetime.now(UTC).isoformat(timespec="seconds")
+        engine[APPROVAL] = {"settings": now, "by": by, "at": when}
+        return sorted(now)
+    check_spec(spec, previous=previous)
+    before = _approved(previous)
+    approved = before.get("settings") or {}
+    missing = sorted(name for name, digest in now.items() if approved.get(name) != digest)
+    if missing:
+        raise EngineSettingsUnapproved(missing)
+    engine[APPROVAL] = {**before, "settings": now}
+    return []
 
 
 def check_spec(spec: Mapping[str, Any], *, previous: Mapping[str, Any] | None = None) -> None:

@@ -5357,7 +5357,8 @@
     "usage_purge_pending_one": "Los registros de solicitudes de más de {{days}} día se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "usage_purge_pending_other": "Los registros de solicitudes de más de {{days}} días se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "pii_off_cloud": "PII está desactivado: las solicitudes a modelos en la nube salen con los datos personales sin enmascarar (PII estuvo activo por última vez el {{date}}). Vuelva a activar el módulo PII: faden module enable pii.",
-    "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}})."
+    "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}}).",
+    "deployment_settings_unapproved": "Ningún administrador ha aprobado estos ajustes de los despliegues, que solo un administrador puede definir: {{names}}. Un despliegue en ejecución los conserva hasta que un administrador actúe. Ninguno vuelve a arrancar hasta que un administrador lo revise y lo guarde, o se quiten esos ajustes."
   },
   "sign_ins": {
     "title": "Inicios de sesión vinculados",

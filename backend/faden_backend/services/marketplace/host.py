@@ -115,7 +115,12 @@ def _image_spec(request: HostRequest, engine: dict[str, Any], gpus: float) -> di
 
 
 async def host(
-    session: Any, llm_service: Any, request: HostRequest, *, allow_guarded: bool = False,
+    session: Any,
+    llm_service: Any,
+    request: HostRequest,
+    *,
+    allow_guarded: bool = False,
+    approved_by: str = "",
 ) -> dict[str, Any]:
     """Keep (or reuse) the model, create the deployment; return both ids and what happened.
 
@@ -131,7 +136,7 @@ async def host(
     spec = build_spec(request)
     # A picture model while image generation is off: refused before anything is downloaded.
     refuse_new_pictures(spec)
-    DeploymentService._guard_spec(spec, previous=None, allow_guarded=allow_guarded)
+    DeploymentService._guard_spec(spec, previous=None, allow_guarded=allow_guarded, approved_by=approved_by)
 
     model_dao = ModelDAO(session)
     kept = await model_dao.find_by_repo(request.repo_id, request.revision)
@@ -149,6 +154,7 @@ async def host(
         name=request.name.strip() or deployment_name(request.repo_id),
         spec=spec,
         allow_guarded=allow_guarded,
+        approved_by=approved_by,
     )
     return {
         "deployment_id": str(deployment.id),

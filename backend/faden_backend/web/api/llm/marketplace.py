@@ -463,7 +463,7 @@ async def host_model(
             vision=await _sees_pictures(session, body.repo_id.strip()),
             images="images" in capabilities,
             machine=(body.machine or "").strip() or None,
-        ), allow_guarded=bool(_can_deploy.is_superuser))
+        ), allow_guarded=bool(_can_deploy.is_superuser), approved_by=str(_can_deploy.id))
     except HostError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except ImagesDisabledError as exc:
