@@ -271,7 +271,7 @@ Nothing is downloaded. The build stops when the check fails or did not run.
 **Hand check.** A `--manual-check` file is a JSON object with these fields:
 - `subject`, `versions` and `result`;
 - `date`: YYYY-MM-DD, not in the future;
-- `by`: a role, never a name or an e-mail address;
+- `by`: a role (a team or a job), not a name or an e-mail address;
 - `sources`: https URLs.
 
 Together, the checks with subject `rust-std` must name every rust-std version found in the tree. Otherwise there is no
