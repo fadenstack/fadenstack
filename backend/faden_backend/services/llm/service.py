@@ -40,6 +40,8 @@ from faden_backend.db.models.node_control import InfraNode, NodeCommandType, Nod
 from faden_backend.services.docker.client import DockerService
 from faden_backend.services.llm.base import ContainerSpec
 from faden_backend.services.llm.gateway_sync import GatewaySyncService, _normalize_base_url
+from faden_backend.services.llm.hub_repo import REFUSED as HUB_REPO_REFUSED
+from faden_backend.services.llm.hub_repo import is_hub_repo_id
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
@@ -297,6 +299,9 @@ class LLMService:
         there is nothing to fetch), one already downloading is joined, and a
         failed one is retried in place.
         """
+        # Every caller checks the id first; this is the last line, before any record exists.
+        if not is_hub_repo_id(hf_repo_id):
+            raise ValueError(HUB_REPO_REFUSED)
         existing = await model_dao.find_by_repo(hf_repo_id, hf_revision)
         if existing is not None and existing.status == ModelStatus.AVAILABLE:
             return existing, None
