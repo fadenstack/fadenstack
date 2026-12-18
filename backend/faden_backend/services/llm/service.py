@@ -162,6 +162,31 @@ class LLMService:
         public = int(config.get("host_port") or config.get("container_port") or 8000)
         return {"public_port": public, "internal_port": machine_tls.internal_port(public)}
 
+    @classmethod
+    def _required_model_tls(cls, node: Any, provider_config: dict[str, Any] | None) -> dict[str, int]:
+        """The model-TLS ports for an engine on a machine; refused where the proxy cannot be used.
+
+        Without them the agent publishes the engine on every address, and the
+        engine asks no credential of a caller (port_bind.py, ASVS 5.0 V12.3.1).
+        """
+        tls = cls._model_tls_request(node, provider_config)
+        if tls is not None:
+            return tls
+        if node is None:
+            reason = "no_machine"
+        elif not settings.machine_tls_enabled:
+            reason = "switched_off"
+        else:
+            reason = "agent"
+        raise port_bind.MachineTlsRequired(reason)
+
+    async def _runtime_model_tls(
+        self, session: Any, runtime: LLMRuntime, provider_config: dict[str, Any] | None,
+    ) -> dict[str, int]:
+        """:meth:`_required_model_tls` for the machine *runtime* is assigned to."""
+        node = await session.get(InfraNode, runtime.assigned_node_id) if runtime.assigned_node_id else None
+        return self._required_model_tls(node, provider_config)
+
     async def _build_node_deploy_payload(
         self,
         runtime: LLMRuntime,
@@ -185,10 +210,8 @@ class LLMService:
             ipc_mode = "host"
         model_source = prov_config.get("model_source") or "sync_from_server"
         image_source = prov_config.get("image_source") or "pull_from_registry"
-        node = await session.get(InfraNode, runtime.assigned_node_id) if runtime.assigned_node_id else None
-        tls = self._model_tls_request(node, prov_config)
         return {
-            **({"model_tls": tls} if tls else {}),
+            "model_tls": await self._runtime_model_tls(session, runtime, prov_config),
             "runtime_id": str(runtime.id),
             "runtime_name": runtime.name,
             "container_name": self._node_container_name(runtime.name),
@@ -603,12 +626,12 @@ class LLMService:
             if not ipc_mode and gpu_request and provider.type.value in ("vllm", "tgi"):
                 ipc_mode = "host"
 
-            tls_request = self._model_tls_request(selected_node, provider_config)
+            tls_request = self._required_model_tls(selected_node, provider_config)
             command = await node_service.issue_command(
                 node_id=selected_node.id,
                 command_type=NodeCommandType.DEPLOY_WORKLOAD.value,
                 payload={
-                    **({"model_tls": tls_request} if tls_request else {}),
+                    "model_tls": tls_request,
                     "runtime_id": str(runtime.id),
                     "runtime_name": runtime.name,
                     "container_name": self._node_container_name(runtime.name),
@@ -1016,6 +1039,9 @@ class LLMService:
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.UPDATE_WORKLOAD.value,
                 payload={
+                    # The agent makes the container anew from this payload: it names
+                    # the proxy as a deploy does, or the engine came back on every address.
+                    "model_tls": await self._runtime_model_tls(runtime_dao.session, runtime, prov_config),
                     "runtime_id": str(runtime.id),
                     "runtime_name": runtime.name,
                     "container_name": self._node_container_name(runtime.name),

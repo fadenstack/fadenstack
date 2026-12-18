@@ -1,4 +1,4 @@
-"""Where a runtime on this server's Docker publishes its port: on this machine's loopback address only.
+"""Where a runtime publishes the engine's port: only where a caller cannot reach it without a credential.
 
 The engines Fadenstack starts here (vLLM) ask no credential of a caller: vLLM's
 ``--api-key`` guards the ``/v1`` paths alone, and its other routes answer
@@ -11,11 +11,19 @@ A container made before keeps the port it was made with until it is made
 again. Starting it as it is would open the network port again, so a start or a
 restart of such a container is refused (:class:`RuntimePortRefused`), and a save
 of the runtime makes it anew.
+
+On a joined machine the engine listens on the loopback address and the
+machine's model-TLS proxy serves the published port with mutual TLS. Where the
+proxy cannot be used -- model traffic TLS switched off, or an agent that cannot
+run it -- a deploy, start, restart or save is refused
+(:class:`MachineTlsRequired`, ``LLMService._required_model_tls``) instead of
+publishing the engine on every address. ASVS 5.0 V12.3.1.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from faden_backend.services.llm.runtime_guard import RuntimeStartRefused
@@ -60,4 +68,25 @@ class RuntimePortRefused(RuntimeStartRefused):
             "This runtime's container publishes the model's port on the network (" + ", ".join(ports)
             + "), and the engine asks no credential there. Save the runtime once: that makes its container"
             " again, on this machine's loopback address.",
+        )
+
+
+class MachineTlsRequired(RuntimeStartRefused):
+    """An engine on a machine would serve without the model-TLS proxy; the message says why."""
+
+    #: Why the proxy cannot be used.
+    REASONS = MappingProxyType({
+        "switched_off": (
+            "Model traffic TLS is switched off on this server (FADEN_BACKEND_MACHINE_TLS_ENABLED=false)."
+        ),
+        "agent": "This machine's agent does not run the model-TLS proxy. Update the agent first.",
+        "no_machine": "The runtime has no machine.",
+    })
+
+    def __init__(self, reason: str) -> None:
+        self.reasons = [reason]
+        Exception.__init__(
+            self,
+            "A model on a machine runs only behind the machine's model-TLS proxy, as the engine asks no"
+            " credential of a caller. " + self.REASONS.get(reason, reason),
         )
