@@ -38,12 +38,12 @@ from faden_backend.db.models.llm import (
 )
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType, NodeHealthStatus
 from faden_backend.services.docker.client import DockerService
-from faden_backend.services.inference import engine_guard
 from faden_backend.services.llm.base import ContainerSpec
 from faden_backend.services.llm.gateway_sync import GatewaySyncService, _normalize_base_url
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
+from faden_backend.services.llm import runtime_guard
 from faden_backend.services.llm.provider_keys import seal_provider_key
 from faden_backend.services.llm.scanner import scan_model_directory
 from faden_backend.services.nodes import NodeControlService
@@ -57,10 +57,8 @@ _WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf", ".ckpt", ".m
 
 
 def _refuse_engine_values(provider_config: dict[str, Any] | None) -> None:
-    """Refuse engine values nobody may choose, superusers included (``engine_guard.REFUSED_VALUES``)."""
-    config = provider_config or {}
-    reasons = engine_guard.refused_settings(config.get("engine_args") or {})
-    reasons += engine_guard.split_refused_arguments(config.get("extra_args") or [])[1]
+    """Refuse engine values nobody may choose, superusers included (``runtime_guard.refused``)."""
+    reasons = runtime_guard.refused(provider_config)
     if reasons:
         raise ValueError("Refused engine setting: " + "; ".join(reasons))
 
@@ -199,7 +197,7 @@ class LLMService:
             "model": model.hf_repo_id or "" if model else "",
             "model_id": str(runtime.model_id),
             "generic_config": runtime.generic_config or {},
-            "provider_config": prov_config,
+            "provider_config": runtime_guard.for_machine(prov_config),
             "openai_compat": runtime.openai_compat,
             "model_sync": self._build_model_sync_payload(
                 model, source=model_source,
@@ -509,13 +507,27 @@ class LLMService:
         placement_hints: dict[str, Any] | None = None,
         model_source: str | None = None,
         image_source: str | None = None,
+        superuser: bool = False,
+        approved_by: str = "",
     ) -> LLMRuntime:
-        """Create a runtime, validate compatibility, and start the container."""
+        """Create a runtime, validate compatibility, and start the container.
+
+        *superuser* says whether the person saving it holds the administrator
+        right; *approved_by* is their id, kept with what only they may set
+        (``runtime_guard.approve``).
+        """
         _refuse_engine_values(provider_config)
         # Fetch references
         provider = await provider_dao.get(provider_id)
         if provider is None:
             raise ValueError(f"Provider {provider_id} not found")
+        # What only a superuser may set needs a superuser's save (ASVS 5.0 V8.2.1).
+        # A remote endpoint runs no container, so its settings start nothing.
+        if provider.target != ProviderTarget.REMOTE_ENDPOINT:
+            provider_config = runtime_guard.approve(
+                provider_config, generic_config, previous=None, superuser=superuser, by=approved_by,
+            )
+
         model = await model_dao.get(model_id)
         if model is None:
             raise ValueError(f"Model {model_id} not found")
@@ -604,7 +616,7 @@ class LLMService:
                     "provider_type": provider.type.value,
                     "model_id": str(model.id),
                     "generic_config": generic_config or {},
-                    "provider_config": provider_config or {},
+                    "provider_config": runtime_guard.for_machine(provider_config),
                     "openai_compat": openai_compat,
                     "placement_hints": placement_hints or {},
                     "model": model.hf_repo_id or "",
@@ -695,6 +707,12 @@ class LLMService:
 
         return runtime
 
+    @staticmethod
+    def _check_start(runtime: LLMRuntime) -> None:
+        """Refuse a container whose superuser-only settings no superuser approved (ASVS 5.0 V8.3.1)."""
+        if runtime.execution_target == "node" or runtime.container_ref:
+            runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
+
     async def start_runtime(
         self,
         runtime_dao: RuntimeDAO,
@@ -704,6 +722,7 @@ class LLMService:
         runtime = await runtime_dao.get(runtime_id)
         if runtime is None:
             raise ValueError(f"Runtime {runtime_id} not found")
+        self._check_start(runtime)
 
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
@@ -850,6 +869,7 @@ class LLMService:
         runtime = await runtime_dao.get(runtime_id)
         if runtime is None:
             raise ValueError(f"Runtime {runtime_id} not found")
+        self._check_start(runtime)
 
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
@@ -878,6 +898,35 @@ class LLMService:
         await runtime_dao.set_status(runtime_id, RuntimeStatus.STARTING)
         return runtime
 
+    @staticmethod
+    def _approved_update(
+        runtime: LLMRuntime,
+        provider: LLMProvider | None,
+        provider_config: Any,
+        generic_config: Any,
+        *,
+        superuser: bool,
+        approved_by: str,
+    ) -> Any:
+        """The ``provider_config`` an update writes (``...``: as it is), checked against the runtime's own.
+
+        What only a superuser may set needs a superuser's save (ASVS 5.0 V8.2.1);
+        a remote endpoint runs no container, so its settings start nothing.
+        """
+        if provider is None or provider.target == ProviderTarget.REMOTE_ENDPOINT:
+            return provider_config
+        approved = runtime_guard.approve(
+            runtime.provider_config if provider_config is ... else provider_config,
+            runtime.generic_config if generic_config is ... else generic_config,
+            previous=runtime.provider_config,
+            previous_generic=runtime.generic_config,
+            superuser=superuser,
+            by=approved_by,
+        )
+        if provider_config is not ... or approved != runtime.provider_config:
+            return approved
+        return provider_config
+
     async def update_and_restart_runtime(
         self,
         runtime_dao: RuntimeDAO,
@@ -892,13 +941,26 @@ class LLMService:
         openai_compat: bool | None = None,
         target_node_id: uuid.UUID | None = None,
         placement_hints: dict[str, Any] | None = None,
+        superuser: bool = False,
+        approved_by: str = "",
     ) -> LLMRuntime:
-        """Update runtime config, tear down the old container, and start a new one."""
+        """Update runtime config, tear down the old container, and start a new one.
+
+        *superuser* and *approved_by* as for :meth:`create_runtime`.
+        """
         if provider_config is not ...:
             _refuse_engine_values(provider_config)
         runtime = await runtime_dao.get(runtime_id)
         if runtime is None:
             raise ValueError(f"Runtime {runtime_id} not found")
+        provider_config = self._approved_update(
+            runtime,
+            await provider_dao.get(runtime.provider_id),
+            provider_config,
+            generic_config,
+            superuser=superuser,
+            approved_by=approved_by,
+        )
 
         # Update DB fields
         runtime = await runtime_dao.update_config(
@@ -948,7 +1010,7 @@ class LLMService:
                     "provider_type": provider.type.value,
                     "model_id": str(runtime.model_id),
                     "generic_config": runtime.generic_config or {},
-                    "provider_config": prov_config,
+                    "provider_config": runtime_guard.for_machine(prov_config),
                     "model": model.hf_repo_id or "" if model else "",
                     "openai_compat": runtime.openai_compat,
                     "placement_hints": placement_hints or {},

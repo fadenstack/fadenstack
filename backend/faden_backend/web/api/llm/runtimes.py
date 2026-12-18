@@ -20,6 +20,7 @@ from faden_backend.services.docker.client import DockerService
 from faden_backend.services.llm.monitoring import (
     get_monitoring_provisioner,
 )
+from faden_backend.services.llm import runtime_guard
 from faden_backend.services.llm.service import LLMService
 from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.settings import settings
@@ -145,7 +146,13 @@ async def create_runtime(
             placement_hints=body.placement_hints,
             model_source=body.model_source,
             image_source=body.image_source,
+            superuser=user.is_superuser,
+            approved_by=str(user.id),
         )
+    except runtime_guard.RuntimeSettingsRefused as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except runtime_guard.RuntimeStartRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -194,6 +201,8 @@ async def start_runtime(
     """Start a stopped runtime."""
     try:
         runtime = await llm_service.start_runtime(runtime_dao, runtime_id)
+    except runtime_guard.RuntimeStartRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit_action(
@@ -244,6 +253,8 @@ async def restart_runtime(
     """Restart a runtime."""
     try:
         runtime = await llm_service.restart_runtime(runtime_dao, runtime_id)
+    except runtime_guard.RuntimeStartRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit_action(
@@ -308,7 +319,13 @@ async def update_runtime(
             openai_compat=body.openai_compat,
             target_node_id=body.target_node_id,
             placement_hints=body.placement_hints,
+            superuser=user.is_superuser,
+            approved_by=str(user.id),
         )
+    except runtime_guard.RuntimeSettingsRefused as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except runtime_guard.RuntimeStartRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:

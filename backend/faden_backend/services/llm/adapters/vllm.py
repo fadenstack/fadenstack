@@ -17,7 +17,7 @@ from faden_backend.db.models.llm import (
 )
 from faden_backend.services.gpu.detector import detect_gpus
 from faden_backend.services.gpu.types import GpuVendor
-from faden_backend.services.inference import engine_guard
+from faden_backend.services.llm import runtime_guard
 from faden_backend.services.llm.base import (
     CompatResult,
     ContainerSpec,
@@ -102,7 +102,8 @@ class VLLMAdapter(ProviderAdapter):
         (CUDA vs ROCm) and Docker passthrough mechanism automatically.
         """
         gc: dict[str, Any] = runtime.generic_config or {}
-        pc: dict[str, Any] = runtime.provider_config or {}
+        # Without what nobody may set and without the approval stamp (runtime_guard.for_machine).
+        pc: dict[str, Any] = runtime_guard.for_machine(runtime.provider_config)
 
         # ── GPU vendor detection & image selection ────────────────────
         inventory = detect_gpus()
@@ -192,9 +193,9 @@ class VLLMAdapter(ProviderAdapter):
         is_legacy_image = image == _VLLM_LEGACY_IMAGE
         _LEGACY_ONLY_FLAGS = {"task"}  # --task removed after v0.7.x
 
-        # Values nobody may choose (engine_guard.REFUSED_VALUES), saved before the
+        # Values nobody may choose (runtime_guard.refused), saved before the
         # save refused them, are left out: the engine starts on its default.
-        engine_args: dict[str, Any] = engine_guard.without_refused(pc.get("engine_args") or {})
+        engine_args: dict[str, Any] = dict(pc.get("engine_args") or {})
         if engine_args:
             existing = {c.lstrip("-") for c in cmd if c.startswith("--")}
             for flag, value in engine_args.items():
@@ -218,7 +219,7 @@ class VLLMAdapter(ProviderAdapter):
 
         # Provider overlay → extra args (raw passthrough)
         if extra_args := pc.get("extra_args"):
-            cmd += engine_guard.split_refused_arguments(extra_args)[0]
+            cmd += [str(arg) for arg in extra_args]
 
         # Host port — pick from config or let Docker assign
         host_port = str(gc.get("host_port", "0"))
