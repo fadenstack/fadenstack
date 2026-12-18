@@ -40,9 +40,21 @@ component) gives every kept registry crate its texts (``listed_by`` "in the targ
 component's url and sha256), Rust's own texts at each commit (kind ``rust-text``) and the kept path crates (kind ``rust-std``)
 that point to them; cover checks every Rust module's toolchain, the ``/rust/deps`` strings of the bytes and the proofs.
 
-Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com, static.rust-lang.org (crate_proofs.py rust-std
-only) and xorg.freedesktop.org (the libXdmcp and libX11 release tarballs), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
-and never extracted.
+Step E5g: the upstream texts of every part compiled into the Mac runtime that had none. A part of CPython's own folder (not a wheel) is an
+entry of ``runtime_part`` {name, version} (cover checks the folder ``python/cpython-<version>-macos-aarch64-none``). A source without git has
+``pin_kind`` "tarball": ``pin`` is the archive's sha256, ``tarball`` the archive, and ``no_git_reason`` says why; collect fetches the archive,
+checks its sha256 and reads the member (a tarball or a zip). A text that is part of a file has ``cut`` {from_line, to_line, file_sha256,
+file_size}: collect fetches the file, checks it and keeps those lines (``sed -n 'from,top'``). An MPL-2.0 entry has ``mpl_source_form`` and
+``notice_table``; an OR with a GPL-family option has ``chosen``. compiler_builtins has the two texts of its repository, read from each
+toolchain's rust-src tarball, with Compliance's words in ``link_caveat``. In ``compiled_in``, a list is for one binary (a file, or a folder
+whose every file is a part, open or ``empty`` with its why); its owner is the wheel (its key, or ``wheel``) or a ``runtime_part``; a part's
+text is ``upstream``, ``wheel:<path>`` with ``named_as``, or ``none`` with ``why``.
+
+Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com, static.rust-lang.org (the rust-std proofs and the
+rust-src tarballs), xorg.freedesktop.org (the libXdmcp and libX11 release tarballs), www.bytereef.org (mpdecimal), sourceware.org (bzip2),
+mpg123.org (mpg123), developer.apple.com (the metal-cpp zip) and downloads.sourceforge.net (Tcl, Tk, LAME, libuuid; its one redirect, to a
+``*.dl.sourceforge.net`` mirror, is the only redirect followed, and the sha256 is checked after it), with the User-Agent ``osv-triage`` and
+nothing else. Downloaded archives are untrusted data: they are read with tarfile or zipfile, member by member, and never extracted.
 """
 
 import argparse
@@ -54,6 +66,7 @@ import sys
 import tarfile
 import time
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import Callable
 from urllib.error import HTTPError
@@ -67,7 +80,11 @@ import supply_chain  # noqa: E402  (the crate list of a runtime tree)
 THIRD_PARTY = HERE / "third-party"
 DEPS = HERE / "deps.json"
 USER_AGENT = "osv-triage"
-ALLOWED_HOSTS = ("static.crates.io", "index.crates.io", "raw.githubusercontent.com", "xorg.freedesktop.org", "static.rust-lang.org")
+ALLOWED_HOSTS = ("static.crates.io", "index.crates.io", "raw.githubusercontent.com", "xorg.freedesktop.org", "static.rust-lang.org",
+                 "www.bytereef.org", "sourceware.org", "mpg123.org", "developer.apple.com", "downloads.sourceforge.net")
+#: The one host that may redirect, and only to a mirror of its own (https, no port, no user information).
+REDIRECT_HOST = "downloads.sourceforge.net"
+MIRROR_SUFFIX = ".dl.sourceforge.net"
 UPSTREAM = HERE / "upstream-texts.json"
 INDEX = "index.json"
 MAX_FOLDER = 20_000_000
@@ -184,12 +201,28 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _MirrorRedirect(_NoRedirect):
+    """Follows one redirect: from downloads.sourceforge.net to an https ``*.dl.sourceforge.net`` mirror. Any other redirect, and a
+    redirect of the mirror itself, is refused (the opener then raises HTTPError)."""
+
+    def redirect_request(self, req=None, fp=None, code=None, msg=None, headers=None, newurl=None):
+        if req is None or newurl is None:
+            return None
+        here, there = urlsplit(req.full_url), urlsplit(newurl)
+        if (here.hostname == REDIRECT_HOST and there.scheme == "https" and there.hostname
+                and there.hostname.endswith(MIRROR_SUFFIX) and there.hostname != MIRROR_SUFFIX[1:]
+                and "@" not in there.netloc and ":" not in there.netloc and code in (301, 302, 303, 307, 308)):
+            return Request(newurl, headers={"User-Agent": USER_AGENT})
+        return None
+
+
 def http_fetch(url: str) -> "bytes | None":
-    """GET *url* (https, one of the three hosts, the User-Agent and nothing else). None for a 404."""
+    """GET *url* (https, one of the hosts of ALLOWED_HOSTS, the User-Agent and nothing else). None for a 404. Only
+    downloads.sourceforge.net may redirect (to its own mirror); the answer's sha256 is checked by the caller."""
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS or "@" in parts.netloc or ":" in parts.netloc:
         raise ThirdPartyError(f"{url}: only https://{', https://'.join(ALLOWED_HOSTS)} may be read")
-    opener = build_opener(_NoRedirect)
+    opener = build_opener(_MirrorRedirect if parts.hostname == REDIRECT_HOST else _NoRedirect)
     last = None
     for attempt in range(4):
         try:
@@ -625,6 +658,8 @@ def commit_problems(label: str, value: object) -> list[str]:
     def walk(item: object, path: str) -> None:
         if isinstance(item, dict):
             for key, inner in item.items():
+                if key == "pin" and item.get("pin_kind") == "tarball":
+                    continue  # the archive's sha256; pin_problems checks it
                 if key in ("commit", "pin", "sha1") and isinstance(inner, str) and not COMMIT.fullmatch(inner):
                     problems.append(f"{label}: {path}{key} is {inner!r}, not a full 40-character commit")
                 if key == "c_version" and isinstance(inner, str) and inner.startswith("commit ") and not COMMIT.fullmatch(inner[7:]):
@@ -663,6 +698,10 @@ FINGERPRINTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "CDLA-Permissive-2.0": (("community data license agreement permissive version 2 0",), ()),
     "OpenSSL": (("openssl license", "original ssleay license"), ()),
     "IJG": (("independent jpeg group",), ()),
+    "LGPL-2.0": (("gnu library general public license version 2 june 1991",), ()),
+    "bzip2-1.0.6": (("this program bzip2 the associated library libbzip2", "the origin of this software must not be misrepresented"), ()),
+    "libpng-2.0": (("png reference library license version 2",), ()),
+    "TCL": (("the authors hereby grant permission to use copy modify distribute and license this software and its documentation for any purpose",), ()),
     "MIT-open-group": (("shall not be used in advertising or otherwise to promote the sale", "the open group"), ()),
     "GPL-2.0": (("gnu general public license version 2 june 1991",), ()),
     "GPL-3.0": (("gnu general public license version 3 29 june 2007",), ()),
@@ -1111,6 +1150,11 @@ STD_REASON = "all features of std, limited to the crates whose rlib ships in the
 STD_TREE_COMMAND = (f"cargo tree --locked --offline -p std --target {STD_TARGET} -e normal --all-features --prefix none --format {{p}}")
 STD_FETCH_COMMAND = "cargo fetch --locked"
 LLVM_REASON = "LLVM exception: no notice duty for object form"
+#: compiler_builtins also has the texts of its own repository (library/compiler-builtins/), read from each toolchain's rust-src tarball.
+COMPILER_BUILTINS = "compiler_builtins"
+COMPILER_BUILTINS_TEXTS = ("library/compiler-builtins/LICENSE.txt", "library/compiler-builtins/libm/LICENSE.txt")
+LINK_CAVEAT = "may be linked; not provable in stripped modules"
+RUST_SRC_MEMBER = "rust-src-{version}/rust-src/lib/rustlib/src/rust/{relative}"
 RUST_DEPS = re.compile(rb"/rust/deps/([A-Za-z0-9_.+-]+)")
 STD_RLIB = re.compile(r"/lib/rustlib/aarch64-apple-darwin/lib/lib([A-Za-z0-9_]+)-[0-9a-f]{16}\.rlib$")
 
@@ -1337,6 +1381,67 @@ def _collect_rust_texts(fetch: Fetch, document: dict, runtime: Path, paths: dict
                        file=name, toolchains=have, listed_by=std_listed_by([t["version"] for t in have]), **extra), item["data"])
 
 
+def _collect_compiler_builtins(fetch: Fetch, document: dict, runtime: Path, paths: dict, add) -> None:
+    """The two licence texts of compiler-builtins' repository (library/compiler-builtins/LICENSE.txt and libm/LICENSE.txt), read member
+    by member from each toolchain's rust-src tarball (url and xz_hash of the signed channel manifest; nothing is extracted). On Apple
+    targets compiler-builtins compiles some libm functions, and for a stripped module it cannot be shown whether that code survives
+    linking: the entries say so in ``link_caveat``."""
+    files_of = {version: files for version, _, files in std_toolchains(document, runtime)}
+    for (crate, crate_version, licence), info in sorted(paths.items()):
+        if crate != COMPILER_BUILTINS:
+            continue
+        found: dict[tuple[str, str], dict] = {}
+        for toolchain in info["toolchains"]:
+            version = toolchain["version"]
+            source = document["versions"][version]["rust_src"]
+            archive = fetch(source["url"])
+            if archive is None:
+                raise ThirdPartyError(f"{source['url']}: is not there")
+            if sha256_bytes(archive) != source["xz_hash"] or len(archive) != source["size"]:
+                raise ThirdPartyError(f"{source['url']}: is not the tarball of the signed manifest (sha256 {sha256_bytes(archive)}, {len(archive)} bytes)")
+            for relative in COMPILER_BUILTINS_TEXTS:
+                member = RUST_SRC_MEMBER.format(version=version, relative=relative)
+                data = read_tar_member(archive, member, f"rust-src {version}")
+                item = found.setdefault((relative, sha256_bytes(data)), {"data": data, "toolchains": [], "files": set(), "tarballs": []})
+                item["toolchains"].append(toolchain)
+                item["files"] |= set(files_of[version])
+                item["tarballs"].append({"version": version, "url": source["url"], "xz_hash": source["xz_hash"], "member": member})
+        for (relative, digest), item in sorted(found.items()):
+            name = relative.removeprefix("library/").replace("/", "-")
+            toolchains = sorted(item["toolchains"], key=lambda t: _version_key(t["version"]))
+            add(_entry(f"rust/{name}.{digest[:12]}", crate, crate_version, "rust-std", licence, item["data"], sorted(item["files"]),
+                       {"kind": "rust-src-tarball", "repository": RUST_REPOSITORY, "tarballs": sorted(item["tarballs"], key=lambda t: _version_key(t["version"]))},
+                       file=relative, toolchains=toolchains, listed_by=std_listed_by([t["version"] for t in toolchains]),
+                       link_caveat=LINK_CAVEAT), item["data"])
+
+
+def _compiler_builtins_problems(entries: list[dict], document: dict, paths: dict) -> list[str]:
+    """Every toolchain that keeps compiler_builtins has both texts of its repository, each with the words of Compliance and the
+    tarball (url, xz_hash) of that toolchain's signed manifest."""
+    problems: list[str] = []
+    for (crate, crate_version, _), info in sorted(paths.items()):
+        if crate != COMPILER_BUILTINS:
+            continue
+        for toolchain in info["toolchains"]:
+            version = toolchain["version"]
+            source = document["versions"][version]["rust_src"]
+            for relative in COMPILER_BUILTINS_TEXTS:
+                mine = [e for e in entries if e.get("kind") == "rust-std" and (e.get("component"), e.get("version"), e.get("file")) == (crate, crate_version, relative)
+                        and any(t.get("version") == version for t in e.get("toolchains") or [])]
+                if len(mine) != 1:
+                    problems.append(f"{crate} {crate_version}: {len(mine)} rust-std entries for {relative} in the toolchain {version}, not one")
+                    continue
+                entry = mine[0]
+                if entry.get("link_caveat") != LINK_CAVEAT:
+                    problems.append(f"{crate} {crate_version}: the entry of {relative} needs link_caveat {LINK_CAVEAT!r}")
+                if entry.get("listed_by") != std_listed_by([t["version"] for t in entry["toolchains"]]):
+                    problems.append(f"{crate} {crate_version}: listed_by of {relative} is not 'in the target's rust-std component (...)'")
+                if {"version": version, "url": source["url"], "xz_hash": source["xz_hash"],
+                    "member": RUST_SRC_MEMBER.format(version=version, relative=relative)} not in (entry.get("source") or {}).get("tarballs", []):
+                    problems.append(f"{crate} {crate_version}: the entry of {relative} does not name the rust-src tarball of {version} (url, xz_hash)")
+    return problems
+
+
 def rust_std_cover_problems(runtime: Path, folder: Path, entries: list[dict], document: dict) -> list[str]:
     """The index against the std proofs: Rust's texts per commit, the path crates, the registry crates' toolchains, the proof
     files, and the ``/rust/deps`` strings of the modules."""
@@ -1369,6 +1474,7 @@ def rust_std_cover_problems(runtime: Path, folder: Path, entries: list[dict], do
                     problems.append(f"{crate} {crate_version}: the text {name} of toolchain {version} is not Rust's text at its commit")
                 if "WITH LLVM-exception" in licence and mine[0].get("no_text_reason") != LLVM_REASON:
                     problems.append(f"{crate} {crate_version}: {licence!r} needs no_text_reason {LLVM_REASON!r}")
+    problems += _compiler_builtins_problems(entries, document, paths)
     for (name, version), info in sorted(registry.items()):
         mine = [e for e in entries if e.get("kind") == "crate" and (e.get("component"), e.get("version")) == (name, version)]
         for entry in mine:
@@ -1746,6 +1852,7 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             add(entry, data)
     if std_document:
         _collect_rust_texts(fetch, std_document, runtime, std_paths, add)
+        _collect_compiler_builtins(fetch, std_document, runtime, std_paths, add)
         for entry, data in std_proof_entries(std_document):
             add(entry, data)
     canonical_paths(entries)
@@ -1848,9 +1955,14 @@ def _collect_gpl(runtime: Path, site: str, gcc_dir: Path | None, add) -> None:
 
 # -- upstream texts of parts compiled into three wheels (step E5e) ----------------------------------------------------------
 UPSTREAM_PIN_KEYS = ("licence_form", "pin", "pin_tag", "pin_tag_object", "pin_tree", "pin_path", "note", "explains",
-                     "vendored", "same_bytes_as_tarball_member", "read_from", "version_from", "notice", "size", "file", "wheel")
-UPSTREAM_REQUIRED = {"wheel": str, "inside": list, "component": str, "version": str, "version_from": str, "licence": str,
+                     "vendored", "same_bytes_as_tarball_member", "read_from", "version_from", "notice", "size", "file", "wheel",
+                     "runtime_part", "pin_kind", "no_git_reason", "downloaded", "cut", "mpl_source_form", "notice_table", "chosen",
+                     "same_text_at")
+UPSTREAM_REQUIRED = {"inside": list, "component": str, "version": str, "version_from": str, "licence": str,
                      "file": str, "url": str, "size": int, "sha256": str, "notice": bool}
+#: Parts of the runtime tree that are not wheels: name -> (folder below the tree root, the folder's name with the version).
+RUNTIME_PARTS = {"cpython": ("python", "cpython-{version}-macos-aarch64-none")}
+MPL_TABLE = "MPL"
 
 
 def slug(text: str) -> str:
@@ -1872,6 +1984,8 @@ def load_upstream(path: Path) -> dict:
         bad = [key for key, kind in UPSTREAM_REQUIRED.items() if not isinstance(text.get(key), kind)]
         if bad:
             raise ThirdPartyError(f"{where}: {', '.join(bad)} missing or of the wrong type")
+        if (owner_of(text) is None) or (isinstance(text.get("wheel"), str) and "runtime_part" in text):
+            raise ThirdPartyError(f"{where}: needs a wheel or a runtime_part (name and version), not both")
         if not SHA256.fullmatch(text["sha256"]) or not all(isinstance(item, str) for item in text["inside"]):
             raise ThirdPartyError(f"{where}: sha256 or inside is not usable")
         problems = pin_problems(where, text)
@@ -1884,15 +1998,73 @@ def load_upstream(path: Path) -> dict:
             raise ThirdPartyError(f"{where}: tarball needs url, sha256 and member")
         if text.get("read_from") == "tarball" and (tarball is None or not isinstance(tarball.get("size"), int)):
             raise ThirdPartyError(f"{where}: a text read from a tarball names the tarball with its size")
+        if text.get("pin_kind") == "tarball" and text.get("read_from") != "tarball":
+            raise ThirdPartyError(f"{where}: a tarball pin means the text is read from the tarball")
+        problems = cut_problems(where, text.get("cut"))
+        if problems:
+            raise ThirdPartyError("; ".join(problems))
+    for key, item in document["compiled_in"].items():
+        if not isinstance(item, dict) or owner_of(item or {}) is None and " " not in key:
+            raise ThirdPartyError(f"{path.name} compiled_in[{key!r}]: an object, named as a wheel ('name version') or with a wheel or runtime_part")
     return document
 
 
+def owner_of(item: dict) -> "tuple[str, str] | None":
+    """The wheel (``("wheel", "name version")``) or the runtime part (``("runtime_part", "name version")``) an upstream text or a
+    compiled-in list belongs to; None when it names neither."""
+    if isinstance(item.get("wheel"), str) and " " in item["wheel"]:
+        return ("wheel", item["wheel"])
+    part = item.get("runtime_part")
+    if isinstance(part, dict) and isinstance(part.get("name"), str) and isinstance(part.get("version"), str) and part["name"] and part["version"]:
+        return ("runtime_part", f"{part['name']} {part['version']}")
+    return None
+
+
+def cut_problems(label: str, cut: object) -> list[str]:
+    """``cut`` is {from_line, to_line, file_sha256, file_size}: lines from..to (1-based, both included, as ``sed -n 'from,top'``) of
+    a file that has that sha256 and size."""
+    if cut is None:
+        return []
+    if not (isinstance(cut, dict) and set(cut) == {"from_line", "to_line", "file_sha256", "file_size"}
+            and all(isinstance(cut[key], int) and not isinstance(cut[key], bool) for key in ("from_line", "to_line", "file_size"))
+            and isinstance(cut["file_sha256"], str) and SHA256.fullmatch(cut["file_sha256"])
+            and 1 <= cut["from_line"] <= cut["to_line"] and cut["file_size"] > 0):
+        return [f"{label}: cut needs from_line <= to_line, file_sha256 and file_size"]
+    return []
+
+
+def sed_lines(data: bytes) -> list[bytes]:
+    """The lines of *data* as ``sed`` counts them: each ends with its newline, the last one may have none."""
+    parts = data.split(b"\n")
+    last = parts.pop()
+    return [part + b"\n" for part in parts] + ([last] if last else [])
+
+
+def apply_cut(data: bytes, cut: dict, label: str) -> bytes:
+    """Lines ``from_line``..``to_line`` of *data*, which must be the file the cut names (size and sha256)."""
+    if len(data) != cut["file_size"] or sha256_bytes(data) != cut["file_sha256"]:
+        raise ThirdPartyError(f"{label}: the file is not the one of the cut (size {len(data)}, sha256 {sha256_bytes(data)})")
+    lines = sed_lines(data)
+    if cut["to_line"] > len(lines):
+        raise ThirdPartyError(f"{label}: the cut ends at line {cut['to_line']}, the file has {len(lines)} lines")
+    return b"".join(lines[cut["from_line"] - 1:cut["to_line"]])
+
+
 def pin_problems(label: str, item: dict) -> list[str]:
-    """``pin`` is a full 40-character commit; no null, no tag-only entry. ``pin_tree``, when there, is a full 40-character git
-    tree."""
+    """``pin`` is a full 40-character commit; no null, no tag-only entry. A source without git has ``pin_kind`` "tarball": ``pin`` is
+    then the archive's sha256 (the ``tarball`` has it too) and ``no_git_reason`` says why there is no commit. ``pin_tree``, when
+    there, is a full 40-character git tree."""
     problems: list[str] = []
     pin = item.get("pin")
-    if not (isinstance(pin, str) and COMMIT.fullmatch(pin)):
+    if item.get("pin_kind") is not None:
+        tarball = item.get("tarball") or (item.get("source") or {}).get("tarball")
+        if item["pin_kind"] != "tarball":
+            problems.append(f"{label}: pin_kind {item['pin_kind']!r} is not 'tarball'")
+        elif not (isinstance(pin, str) and SHA256.fullmatch(pin) and isinstance(tarball, dict) and tarball.get("sha256") == pin):
+            problems.append(f"{label}: pin {pin!r} of a tarball pin is not the sha256 of the tarball")
+        if not (isinstance(item.get("no_git_reason"), str) and item["no_git_reason"]):
+            problems.append(f"{label}: a tarball pin needs no_git_reason")
+    elif not (isinstance(pin, str) and COMMIT.fullmatch(pin)):
         problems.append(f"{label}: pin {pin!r} is not a full 40-character commit")
     if item.get("pin_tree") is not None and not COMMIT.fullmatch(str(item["pin_tree"])):
         problems.append(f"{label}: pin_tree {item.get('pin_tree')!r} is not a full 40-character git tree")
@@ -1919,6 +2091,8 @@ def upstream_words_ok(item: dict, data: bytes) -> bool:
         return True
     if str(item.get("licence", "")).startswith("LicenseRef-"):  # a file that collects many notices: shipped whole, said in its note
         return isinstance(item.get("note"), str) and bool(item["note"])
+    if item.get("chosen"):  # an expression with a GPL-family option: the text is the chosen licence's
+        return base_id(item["chosen"]) in upstream_text_of(data)
     if item.get("licence_form") == "notice":
         squashed = _squash(data.decode("utf-8", "replace"))
         return all(word in squashed for word in NOTICE_FORM_WORDS.get(base_id(item["licence"]), ("\0",)))
@@ -1939,6 +2113,35 @@ def read_tar_member(data: bytes, member: str, label: str) -> bytes:
     raise ThirdPartyError(f"{label}: has no member {member}")
 
 
+def read_zip_member(data: bytes, member: str, label: str) -> bytes:
+    """One member of a downloaded zip archive, read in place (never extracted)."""
+    safe_relative(member, f"{label}: member")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for info in archive.infolist():
+                parts = info.filename.split("/")
+                if info.filename.startswith("/") or ".." in parts or "\\" in info.filename:
+                    raise ThirdPartyError(f"{label}: archive member {info.filename!r} is unsafe")
+            try:
+                info = archive.getinfo(member)
+            except KeyError:
+                raise ThirdPartyError(f"{label}: has no member {member}") from None
+            if info.is_dir():
+                raise ThirdPartyError(f"{label}: {member} is a folder")
+            if info.file_size > MAX_TEXT:
+                raise ThirdPartyError(f"{label}: {member} is {info.file_size} bytes, more than a licence text")
+            return archive.read(info)
+    except zipfile.BadZipFile as error:
+        raise ThirdPartyError(f"{label}: not a zip archive: {error}") from error
+
+
+def read_archive_member(data: bytes, url: str, member: str, label: str) -> bytes:
+    """A member of a tarball, or of a zip when the url ends in .zip; read in place, never extracted."""
+    if urlsplit(url).path.endswith(".zip"):
+        return read_zip_member(data, member, label)
+    return read_tar_member(data, member, label)
+
+
 def _collect_upstream(fetch: Fetch, upstream: Path, add, unresolved: list[str]) -> None:
     document = load_upstream(upstream)
     for text in document["texts"]:
@@ -1950,11 +2153,13 @@ def _collect_upstream(fetch: Fetch, upstream: Path, add, unresolved: list[str]) 
                 raise ThirdPartyError(f"{label}: {tarball['url']} is not there")
             if len(archive) != tarball["size"] or sha256_bytes(archive) != tarball["sha256"]:
                 raise ThirdPartyError(f"{label}: the tarball is not the one of upstream-texts.json (size {len(archive)}, sha256 {sha256_bytes(archive)})")
-            data = read_tar_member(archive, tarball["member"], label)
+            data = read_archive_member(archive, tarball["url"], tarball["member"], label)
         else:
             data = fetch(text["url"])
             if data is None:
                 raise ThirdPartyError(f"{label}: {text['url']} is not there")
+        if text.get("cut") is not None:
+            data = apply_cut(data, text["cut"], label)
         if len(data) != text["size"] or sha256_bytes(data) != text["sha256"]:
             raise ThirdPartyError(f"{label}: size {len(data)} and sha256 {sha256_bytes(data)} are not those of upstream-texts.json "
                                   f"({text['size']}, {text['sha256']})")
@@ -2163,46 +2368,98 @@ def wheel_version_problem(runtime: Path, wheel: str) -> "str | None":
     return f"upstream texts are for {wheel}, the tree has no dist-info of {name}"
 
 
+def owner_problem(runtime: Path, owner: "tuple[str, str]") -> "str | None":
+    """None when the tree has the wheel (its dist-info) or the runtime part (its folder) of *owner* at that version; else the sentence."""
+    kind, label = owner
+    if kind == "wheel":
+        return wheel_version_problem(runtime, label)
+    name, _, version = label.partition(" ")
+    if name not in RUNTIME_PARTS:
+        return f"upstream texts are for the runtime part {label}, which is not a known part"
+    folder, pattern = RUNTIME_PARTS[name]
+    if (runtime / folder / pattern.format(version=version)).is_dir():
+        return None
+    there = sorted(path.name for path in (runtime / folder).glob(pattern.format(version="*")) if path.is_dir()) if (runtime / folder).is_dir() else []
+    if there:
+        return f"upstream texts are for {label}, the tree has {', '.join(there)}"
+    return f"upstream texts are for {label}, the tree has no {folder}/{pattern.format(version=version)} folder"
+
+
+def _under(target: str, places: list) -> bool:
+    """Whether *target* is one of *places* or lies in a folder of them (a place that ends in / names a folder)."""
+    return any(isinstance(place, str) and (target == place.rstrip("/") or target.startswith(place.rstrip("/") + "/")) for place in places)
+
+
+def upstream_entry_problems(label: str, entry: dict, text: dict, target: Path) -> list[str]:
+    """What the rules for one upstream entry say: its fields against the input's, its cut, its licence rules."""
+    problems = pin_problems(label, entry)
+    if entry.get("cut") != text.get("cut"):
+        problems.append(f"{label}: the cut of the index is {entry.get('cut')!r}, upstream-texts.json has {text.get('cut')!r}")
+    data = target.read_bytes() if target.is_file() else None
+    if entry.get("cut") is not None and data is not None:
+        wanted = entry["cut"]["to_line"] - entry["cut"]["from_line"] + 1
+        if len(sed_lines(data)) != wanted:
+            problems.append(f"{label}: the cut is lines {entry['cut']['from_line']}-{entry['cut']['to_line']} ({wanted} lines), the stored text has {len(sed_lines(data))}")
+    if data is not None and not upstream_words_ok(entry, data):
+        problems.append(f"{label}: the words of the text are {entry.get('text_of')}, not {entry.get('licence')}")
+    licence = entry.get("licence")
+    if isinstance(licence, str) and not licence.startswith("LicenseRef-"):
+        try:
+            if MPL_ID in expression_ids(licence):
+                if not (isinstance(entry.get("mpl_source_form"), str) and entry["mpl_source_form"]) or entry.get("notice_table") != MPL_TABLE:
+                    problems.append(f"{label}: {licence} needs mpl_source_form (where the source form is) and notice_table {MPL_TABLE!r}")
+            problems += choice_problems(label, licence, [entry], set(entry.get("text_of") or []))
+        except ThirdPartyError as error:
+            problems.append(f"{label}: {error}")
+    return problems
+
+
+MPL_ID = "MPL-2.0"
+
+
 def upstream_problems(runtime: Path, folder: Path, entries: list[dict], upstream: Path) -> list[str]:
     """The upstream texts of the index against upstream-texts.json and the tree: every text of the input is in the index
-    (url, file, sha256), every entry's ``inside`` exists in the tree, the wheel's dist-info has the version named in
-    ``wheel``, the pin is a full commit, the words of the text are its licence; every part of ``compiled_in`` has its
-    text (an upstream entry of that component inside that binary, or a file of the wheel that contains the name), a
-    file of a directory binary is a part or open."""
+    (url, file, sha256, cut), every entry's ``inside`` exists in the tree, the wheel's dist-info has the version named in
+    ``wheel`` (a runtime part has its folder at its version), the pin is a full commit (or, without git, the archive's sha256),
+    the words of the text are its licence, a cut has its lines; every part of ``compiled_in`` has its text (an upstream entry of
+    that component inside that binary, or a file of the wheel that contains the name, or ``none`` and why), a file of a directory
+    binary is a part, open or empty."""
     try:
         document = load_upstream(upstream)
     except ThirdPartyError as error:
         return [str(error)]
     problems: list[str] = []
     mine = [entry for entry in entries if entry.get("kind") == "upstream"]
+    wanted = {}
     for text in document["texts"]:
-        if not any(entry.get("url", entry.get("source", {}).get("url")) == text["url"] and entry.get("file") == text["file"]
-                   and entry.get("component") == text["component"] and entry.get("sha256") == text["sha256"] for entry in mine):
+        found = [entry for entry in mine if entry.get("url", entry.get("source", {}).get("url")) == text["url"] and entry.get("file") == text["file"]
+                 and entry.get("component") == text["component"] and entry.get("sha256") == text["sha256"]]
+        if not found:
             problems.append(f"{text['component']} {text['file']}: upstream-texts.json has it and the index has no such entry")
-    site = runtime / _runtime_site(runtime)
-    wheels = set()
+        wanted[id(found[0]) if found else None] = text
+    owners = set()
     for entry in mine:
         label = f"{entry.get('component')} {entry.get('file')}"
-        wheels.add(entry.get("wheel"))
+        owner = owner_of(entry)
+        owners.add(owner)
         for path in entry.get("inside", []):
             if not (runtime / path).exists():
                 problems.append(f"{label}: {path} is not in the tree")
-        if not isinstance(entry.get("wheel"), str) or " " not in entry["wheel"]:
-            problems.append(f"{label}: no wheel")
+        if owner is None:
+            problems.append(f"{label}: no wheel and no runtime_part")
         else:
-            sentence = wheel_version_problem(runtime, entry["wheel"])
+            sentence = owner_problem(runtime, owner)
             if sentence:
                 problems.append(f"{label}: {sentence}")
-        problems += pin_problems(label, entry)
-        target = folder / str(entry.get("path"))
-        if target.is_file() and not upstream_words_ok(entry, target.read_bytes()):
-            problems.append(f"{label}: the words of the text are {entry.get('text_of')}, not {entry.get('licence')}")
-    for wheel in sorted(w for w in wheels if isinstance(w, str)):
-        if wheel not in document["compiled_in"]:
-            problems.append(f"{wheel}: has upstream texts and no compiled_in list")
-    for wheel, item in sorted(document["compiled_in"].items()):
-        where = f"{wheel} compiled_in"
-        sentence = wheel_version_problem(runtime, wheel)
+        text = wanted.get(id(entry)) or {}
+        problems += upstream_entry_problems(label, entry, text, folder / str(entry.get("path")))
+    for owner in sorted(o for o in owners if o is not None):
+        if not any((owner_of(item) or ("wheel", key)) == owner for key, item in document["compiled_in"].items()):
+            problems.append(f"{owner[1]}: has upstream texts and no compiled_in list")
+    for key, item in sorted(document["compiled_in"].items()):
+        owner = owner_of(item) or ("wheel", key)
+        where = f"{key} compiled_in"
+        sentence = owner_problem(runtime, owner)
         if sentence:
             problems.append(f"{where}: {sentence}")
             continue
@@ -2210,20 +2467,24 @@ def upstream_problems(runtime: Path, folder: Path, entries: list[dict], upstream
         if not isinstance(binary, str) or not (runtime / binary).exists():
             problems.append(f"{where}: the binary {binary!r} is not in the tree")
             continue
-        seen_binaries = set()
+        site = runtime / _runtime_site(runtime)
         for part in item.get("parts", []):
             label = f"{where}: {part.get('part')}"
             target = part.get("binary", binary)
-            seen_binaries.add(target)
             if not isinstance(target, str) or not (runtime / target).exists():
                 problems.append(f"{label}: the binary {target!r} is not in the tree")
             how = part.get("text")
             if how == "upstream":
-                found = [entry for entry in mine if entry.get("component") == part.get("component") and entry.get("wheel") == wheel
-                         and target in entry.get("inside", []) and (part.get("file") is None or entry.get("file") == part["file"])]
+                found = [entry for entry in mine if entry.get("component") == part.get("component") and owner_of(entry) == owner
+                         and _under(target, entry.get("inside", [])) and (part.get("file") is None or entry.get("file") == part["file"])]
                 if not found:
                     problems.append(f"{label}: a text of the part is 'upstream' and the index has no upstream entry of "
                                     f"{part.get('component')!r}{' ' + part['file'] if part.get('file') else ''} inside {target}")
+                elif isinstance(part.get("named_as"), str) and not any(_squash(part["named_as"]) in _squash(str(entry.get("component"))) for entry in found):
+                    problems.append(f"{label}: named_as {part['named_as']!r} is not in the name of the entry {part.get('component')!r}")
+            elif how == "none":
+                if not (isinstance(part.get("why"), str) and part["why"]):
+                    problems.append(f"{label}: text is 'none' and says no why")
             elif isinstance(how, str) and how.startswith("wheel:"):
                 relative = how[len("wheel:"):]
                 try:
@@ -2238,14 +2499,19 @@ def upstream_problems(runtime: Path, folder: Path, entries: list[dict], upstream
                 elif not isinstance(named, str) or not named or named not in text:
                     problems.append(f"{label}: {relative} does not contain {named!r}")
             else:
-                problems.append(f"{label}: text is {how!r}, neither 'upstream' nor 'wheel:<path>'")
+                problems.append(f"{label}: text is {how!r}, neither 'upstream', 'none' nor 'wheel:<path>'")
             if not part.get("checked_by"):
                 problems.append(f"{label}: no checked_by (how it is known to be compiled in)")
         for part in item.get("not_compiled_in", []):
             if not part.get("part") or not part.get("checked_by"):
                 problems.append(f"{where}: a not_compiled_in part needs part and checked_by")
+        for part in item.get("empty", []):
+            target = part.get("binary")
+            if not (isinstance(target, str) and (runtime / target).exists() and isinstance(part.get("why"), str) and part["why"]):
+                problems.append(f"{where}: an empty part needs a binary of the tree and why")
         if (runtime / binary).is_dir():
-            named = {part.get("binary") for part in item.get("parts", [])} | {part.get("binary") for part in item.get("open", [])}
+            named = ({part.get("binary") for part in item.get("parts", [])} | {part.get("binary") for part in item.get("open", [])}
+                     | {part.get("binary") for part in item.get("empty", [])})
             for file in sorted((runtime / binary).iterdir()):
                 relative = file.relative_to(runtime).as_posix()
                 if file.is_file() and relative not in named:

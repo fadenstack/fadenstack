@@ -354,33 +354,14 @@ def spec() -> dict:
     return json.loads(UPSTREAM.read_text())
 
 
+E5E_WHEELS = ("grpcio 1.86.0", "sentencepiece 0.2.3", "opencv-python 5.1.0.95")
+
+
 def fake_runtime(tmp_path: Path, *, grpcio: str = "1.86.0") -> Path:
-    """A tree with the dist-infos, the binaries and the dylibs the committed upstream-texts.json names."""
-    runtime = tmp_path / "runtime"
-    site = runtime / SITE
-    document = spec()
-    for wheel, item in document["compiled_in"].items():
-        name, version = wheel.split(" ")
-        info = site / f"{name.replace('-', '_')}-{version if name != 'grpcio' else grpcio}.dist-info"
-        info.mkdir(parents=True, exist_ok=True)
-        (info / "METADATA").write_text("x")
-        files = {item["binary"]} | {part["binary"] for part in item["parts"] if "binary" in part} | {o["binary"] for o in item.get("open", [])}
-        for relative in files:
-            if relative.endswith(".dylibs"):
-                (runtime / relative).mkdir(parents=True, exist_ok=True)
-            else:
-                (runtime / relative).parent.mkdir(parents=True, exist_ok=True)
-                (runtime / relative).write_bytes(b"x")
-        for part in item["parts"]:
-            if part["text"].startswith("wheel:"):
-                target = site / part["text"][len("wheel:"):].replace("grpcio-1.86.0", f"grpcio-{grpcio}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(target.read_text() + f"\n{part['named_as']}\n" if target.exists() else f"{part['named_as']}\n")
-    for text in document["texts"]:
-        for relative in text["inside"]:
-            (runtime / relative).parent.mkdir(parents=True, exist_ok=True)
-            (runtime / relative).write_bytes(b"x")
-    return runtime
+    """A tree with the dist-infos, the binaries and the dylibs the committed upstream-texts.json names (the E5g builder: it also
+    has the runtime part, the torch folder and the other wheels)."""
+    import test_mac_third_party_e5g as e5g
+    return e5g.fake_runtime(tmp_path, grpcio=grpcio)
 
 
 def upstream_problems_of(runtime: Path, entries: list[dict] | None = None) -> list[str]:
@@ -389,8 +370,9 @@ def upstream_problems_of(runtime: Path, entries: list[dict] | None = None) -> li
 
 def test_the_committed_input_has_28_texts_with_full_pins_and_allowed_hosts() -> None:
     document = spec()
-    assert len(document["texts"]) == 28
-    for text in document["texts"]:
+    mine = [t for t in document["texts"] if t.get("wheel") in E5E_WHEELS]
+    assert len(mine) == 28
+    for text in mine:
         assert tp.COMMIT.fullmatch(text["pin"]) or text.get("pin_commit")
         assert "pin_commit_unavailable" not in text
         if "pin_tree" in text:
@@ -407,9 +389,9 @@ def test_the_committed_input_has_28_texts_with_full_pins_and_allowed_hosts() -> 
 
 
 def test_the_committed_index_has_the_28_upstream_entries_and_cover_is_clean(tmp_path) -> None:
-    entries = [e for e in committed() if e["kind"] == "upstream"]
+    entries = [e for e in committed() if e["kind"] == "upstream" and e.get("wheel") in E5E_WHEELS]
     assert len(entries) == 28 and all(e["source"]["kind"] == "upstream" and e["source"]["url"] for e in entries)
-    assert all(e["path"].startswith(("upstream/", "crates/")) for e in entries)
+    assert all(e["path"].startswith(("upstream/", "crates/", "native/")) for e in entries)
     assert upstream_problems_of(fake_runtime(tmp_path)) == []
 
 

@@ -161,5 +161,5 @@ def test_the_std_entries_in_the_index_use_the_component_wording_and_never_the_wo
     registry = [e for e in entries if e["kind"] == "crate" and e.get("toolchains")]
     assert registry and all(t["rust_std_component"]["url"].startswith("https://static.rust-lang.org/dist/")
                             and len(t["rust_std_component"]["sha256"]) == 64 for e in registry for t in e["toolchains"])
-    llvm = [e for e in entries if e["kind"] == "rust-std" and "WITH LLVM-exception" in e["licence"]]
+    llvm = [e for e in entries if e["kind"] == "rust-std" and "WITH LLVM-exception" in e["licence"] and e["file"] in tp.RUST_TEXT_FILES]
     assert llvm and all(e["no_text_reason"] == "LLVM exception: no notice duty for object form" for e in llvm)
