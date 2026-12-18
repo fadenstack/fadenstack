@@ -50,6 +50,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from faden_backend.services.inference.drivers.ray import runtime_env_names
 from faden_backend.services.inference.schemas import (
     InferenceDeploymentSpecV1Alpha1,
     parse_inference_deployment_spec,
@@ -518,66 +519,13 @@ def _engine_kwargs(
 
 _PLACEMENT_STRATEGIES = frozenset({"PACK", "STRICT_PACK", "SPREAD", "STRICT_SPREAD"})
 
-# Env vars a (user-controlled) spec may set on replicas.  Everything else in
+# Env vars a (user-controlled) spec may set on replicas: the names in
+# ``runtime_env_names.SETTABLE``, each with a value its rule accepts, and
+# nothing else (ASVS 5.0 V2.2.1). The same list governs a cluster's
+# ``node_env_vars`` and the agent on the machine. Everything else in
 # ``runtime_env`` (pip, working_dir, py_modules, ...) installs or runs code on
-# the GPU nodes and is therefore not accepted from a spec.
-# One entry per accelerator stack, because a ROCm or Level Zero node tunes
-# through its own names -- an NVIDIA-only allow-list would silently reject
-# every knob a non-NVIDIA node has.
-_ENV_VAR_PREFIXES = (
-    "VLLM_",
-    "HF_",
-    "NCCL_",   # NVIDIA collectives
-    "CUDA_",
-    "RCCL_",   # AMD collectives
-    "HIP_",
-    "ROCR_",
-    "HSA_",
-    "ZE_",     # Intel Level Zero
-    "SYCL_",
-    "DIFFUSERS_",  # picture models' attention backend and the like
-)
-# Each stack's "which devices can I see" override, denied for the same reason
-# in every case: it would let a spec reach accelerators outside the allocation
-# the scheduler gave it.  Extending the prefixes above without extending this
-# set is what would turn a vendor addition into a hole.
-_ENV_VAR_DENYLIST = frozenset(
-    {
-        "CUDA_VISIBLE_DEVICES",
-        "HIP_VISIBLE_DEVICES",
-        "ROCR_VISIBLE_DEVICES",
-        "GPU_DEVICE_ORDINAL",
-        "ZE_AFFINITY_MASK",
-        "ONEAPI_DEVICE_SELECTOR",
-        "SYCL_DEVICE_ALLOWLIST",
-        "SYCL_DEVICE_FILTER",
-    }
-    | {
-        # Where weights and code come from, and the credential for it. An
-        # allowed prefix (HF_, VLLM_) is not an allowed setting: these point
-        # the engine at another hub (HF_ENDPOINT, which also receives the
-        # token), at a cache the spec fills (HF_MODULES_CACHE holds repository
-        # code), at node files or plugins, or put a credential in the stored
-        # spec. The server sets the ones it needs (HF_TOKEN) itself.
-        "HF_ENDPOINT",
-        "HF_HOME",
-        "HF_HUB_CACHE",
-        "HF_XET_CACHE",
-        "HF_ASSETS_CACHE",
-        "HF_MODULES_CACHE",
-        "HF_DATASETS_CACHE",
-        "HF_TOKEN",
-        "HF_TOKEN_PATH",
-        "VLLM_ALLOWED_LOCAL_MEDIA_PATH",
-        "VLLM_PLUGINS",
-        "VLLM_LOGGING_CONFIG_PATH",
-        "VLLM_TORCH_PROFILER_DIR",
-        "VLLM_CACHE_ROOT",
-        "VLLM_ASSETS_CACHE",
-        "VLLM_CONFIG_ROOT",
-        "VLLM_RPC_BASE_PATH",
-    }
-)
+# the GPU nodes and is not accepted from a spec either. The list keeps each accelerator stack's own tuning names,
+# so a ROCm or Level Zero node is not left without its knobs.
 
 
 def _ray_extension(spec: InferenceDeploymentSpecV1Alpha1) -> dict[str, Any]:
@@ -621,12 +569,14 @@ def _extension_env_vars(spec: InferenceDeploymentSpecV1Alpha1) -> dict[str, str]
                 )
             if isinstance(value, dict):
                 merged.update(value)
-    for key in merged:
-        if key in _ENV_VAR_DENYLIST or not str(key).startswith(_ENV_VAR_PREFIXES):
-            raise DeploymentValidationError(
-                f"env var {key!r} is not allowed (allowed prefixes: {', '.join(_ENV_VAR_PREFIXES)}; "
-                f"never {', '.join(sorted(_ENV_VAR_DENYLIST))})"
-            )
+    refused = runtime_env_names.refused(merged)
+    if refused:
+        raise DeploymentValidationError(
+            f"env vars {', '.join(refused)} are not allowed: a deployment may set only the tuning names on "
+            "the list, each with a number, a switch or a word the list accepts. Names that take a path, a "
+            "library, a plugin, a config file, an address, a proxy, a cache, a credential or offline mode "
+            "are refused."
+        )
     return {str(k): str(v) for k, v in merged.items()}
 
 

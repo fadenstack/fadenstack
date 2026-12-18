@@ -112,7 +112,7 @@ def test_compile_threads_revision() -> None:
 
 def test_compile_threads_runtime_env() -> None:
     spec = _base_spec(
-        extensions={"env_vars": {"VLLM_ATTENTION_BACKEND": "FLASH_ATTN"}}
+        extensions={"env_vars": {"VLLM_LOGGING_LEVEL": "INFO"}}
     )
     doc = compile_deployment(
         spec_data=spec,
@@ -122,7 +122,7 @@ def test_compile_threads_runtime_env() -> None:
     )
     llm_config = doc["llm_configs"][0]
     assert "runtime_env" in llm_config
-    assert llm_config["runtime_env"]["env_vars"] == {"VLLM_ATTENTION_BACKEND": "FLASH_ATTN"}
+    assert llm_config["runtime_env"]["env_vars"] == {"VLLM_LOGGING_LEVEL": "INFO"}
     assert llm_config["runtime_env"]["pip"] == ["transformers"]
 
 
@@ -275,19 +275,19 @@ def test_allowlisted_env_vars_reach_runtime_env() -> None:
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "value"),
     [
-        "NCCL_IB_DISABLE",       # NVIDIA collectives
-        "RCCL_MSCCL_ENABLE",     # AMD collectives
-        "HSA_OVERRIDE_GFX_VERSION",
-        "ZE_ENABLE_TRACING_LAYER",
-        "SYCL_CACHE_PERSISTENT",
+        ("NCCL_IB_DISABLE", "1"),       # NVIDIA collectives (RCCL reads the same names)
+        ("RCCL_MSCCL_ENABLE", "1"),     # AMD collectives
+        ("HSA_OVERRIDE_GFX_VERSION", "11.0.0"),
+        ("ZE_ENABLE_TRACING_LAYER", "1"),
+        ("SYCL_CACHE_PERSISTENT", "1"),
     ],
 )
-def test_each_stack_can_be_tuned_through_its_own_names(name: str) -> None:
+def test_each_stack_can_be_tuned_through_its_own_names(name: str, value: str) -> None:
     """A non-NVIDIA node has no CUDA_/NCCL_ knobs, only its own."""
-    cfg = _llm_config(extensions={"env_vars": {name: "1"}})
-    assert cfg["runtime_env"]["env_vars"] == {name: "1"}
+    cfg = _llm_config(extensions={"env_vars": {name: value}})
+    assert cfg["runtime_env"]["env_vars"] == {name: value}
 
 
 def test_strict_pack_with_multi_node_topology_is_rejected() -> None:

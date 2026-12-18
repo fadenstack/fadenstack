@@ -626,14 +626,20 @@ async def test_environment_loop_runs_all_steps(probe_env, dbsession: AsyncSessio
 
 
 async def test_no_ray_process_reports_its_usage(probe_env, dbsession: AsyncSession) -> None:
-    """Ray's usage reports are off on the head and the workers, unless the cluster's own settings switch them on.
+    """Ray's usage reports are off on the head and the workers, and a cluster's own settings cannot switch them on.
 
     ``ray start`` gets the setting on every machine, also on one without a runtime container. The dashboard, a child
-    of the head's ``ray start``, is what sends the reports.
+    of the head's ``ray start``, is what sends the reports. The names are the server's alone
+    (``runtime_env_names.SERVER_SET``): a cluster saved with them starts without them.
     """
     _cp, env, _nodes = probe_env
-    # Off also means no message that says so: the report address is none. On means Ray's own address.
-    for own, expected in (({}, ("0", "off")), ({"RAY_USAGE_STATS_ENABLED": "1"}, ("1", None))):
+    # Off also means no message that says so: the report address is none.
+    off = ("0", "off")
+    for own, expected in (
+        ({}, off),
+        ({"RAY_USAGE_STATS_ENABLED": "1"}, off),
+        ({"RAY_USAGE_STATS_REPORT_URL": "https://example.org/"}, off),
+    ):
         env.config_json = {**(env.config_json or {}), "node_env_vars": own}
         env.generation += 1
         await dbsession.flush()

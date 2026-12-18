@@ -34,11 +34,11 @@ async def test_a_new_ray_cluster_is_created_off_redis_and_the_backend(dbsession:
 async def test_ports_the_caller_chose_are_kept(dbsession: AsyncSession) -> None:
     cp = await _control_plane(dbsession, "ray")
     env = await EnvironmentService(dbsession).create(
-        control_plane_id=cp.id, name="dgx", config={"head_port": 6379, "node_env_vars": {"A": "1"}},
+        control_plane_id=cp.id, name="dgx", config={"head_port": 6379, "node_env_vars": {"NCCL_DEBUG": "WARN"}},
     )
     assert env.config_json["head_port"] == 6379
     assert env.config_json["serve_http_port"] == NEW_CLUSTER_PORTS["serve_http_port"]
-    assert env.config_json["node_env_vars"] == {"A": "1"}
+    assert env.config_json["node_env_vars"] == {"NCCL_DEBUG": "WARN"}
 
 
 def test_clusters_made_before_keep_rays_ports() -> None:

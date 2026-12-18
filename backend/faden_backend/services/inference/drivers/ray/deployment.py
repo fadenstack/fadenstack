@@ -78,6 +78,7 @@ from faden_backend.services.inference.artifacts import (
     ArtifactReadiness,
     ModelArtifactCoordinator,
 )
+from faden_backend.services.inference import env_drops
 from faden_backend.services.inference.bundles import (
     node_and_bundle_for,
     default_bundle_registry,
@@ -1511,6 +1512,11 @@ class RayDeploymentManager:
             facts.total_replicas = self._plan_total_replicas(facts.spec_data)
         except Exception as exc:  # noqa: BLE001 - malformed spec is a terminal 4xx-ish failure
             return _ResolveError(f"invalid deployment spec: {exc}", failed=True)
+        # A deployment saved before the list of env vars existed may hold a name
+        # it refuses: it starts without the name, and the administrator is told
+        # once (``env_drops.note_dropped``). Saving the spec again refuses it.
+        facts.spec_data, dropped = env_drops.allowed_spec(facts.spec_data)
+        await env_drops.note_dropped(session, deployment, target_type="inference_deployment", names=dropped)
 
         environment = await self._environment_of(session, deployment.environment_id)
         if environment is None:

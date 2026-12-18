@@ -33,7 +33,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from faden_agent.ray.env_policy import without_reserved
+from faden_agent.ray.env_policy import runtime_env
 from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, detect_runtime
 
 log = logging.getLogger(__name__)
@@ -473,10 +473,11 @@ class RayContainerRuntime:
 
         handler = self._handler(spec)
         # Neither the bundle nor the cluster's settings may name Ray's
-        # authentication or TLS: the host path strips the same names, and
+        # authentication or TLS, and only the names on the list pass
+        # (``runtime_env_names``): the host path applies the same list, and
         # ``setdefault`` below used to let whatever came first win.
-        merged_env = without_reserved(spec.env)
-        merged_env.update(without_reserved(env))
+        merged_env = runtime_env(spec.env, where="runtime container, bundle")
+        merged_env.update(runtime_env(env, where="runtime container, cluster"))
         tls_on = ray_tls is not None and ray_tls is not False
         if tls_on:
             merged_env.update(ray_tls_mod.container_env())
