@@ -156,6 +156,9 @@ echo "== replace native libraries"
 echo "== remove vllm-rs, torchcodec, orjson, the Pillow JPEG 2000 plugin and CPython's _uuid"
 "$PY" -I -B "$HERE/native_swaps.py" remove "$SITE" "$OUT/native-swaps.json" "$RT/python/cpython-$PYTHON_VERSION-macos-aarch64-none"
 
+echo "== remove library search paths outside the bundle and the system"
+"$PY" -I -B "$HERE/native_swaps.py" strip-rpaths "$RT" "$OUT/native-swaps.json" "$SITE"
+
 echo "== Mach-O dependencies"
 "$PY" -I -B "$HERE/native_swaps.py" check-tree "$RT"
 

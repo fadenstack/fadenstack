@@ -193,6 +193,7 @@ def test_build_script_uses_pinned_python_and_checks_swaps_before_patches_and_smo
         'if ! diff -u ',
         'native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"',
         'native_swaps.py" remove "$SITE" "$OUT/native-swaps.json"',
+        'native_swaps.py" strip-rpaths "$RT" "$OUT/native-swaps.json" "$SITE"',
         'native_swaps.py" check-tree "$RT"',
         'patch_mlx_lm_rlimit.py" "$SITE"',
         'vllm_metal_patch.py" apply "$SITE" "$OUT/vllm-metal-patch.json"',
@@ -1718,3 +1719,149 @@ def test_built_runtime_reports_a_dylib_load_error_as_failure(tmp_path, monkeypat
             test_built_runtime_loads_the_swapped_libraries()
     except pytest.skip.Exception as exc:
         pytest.fail(f"the library load error was skipped: {exc}")
+
+
+def _clang_dylib(tmp_path, name, rpaths, archs=("arm64",)):
+    """A small signed dylib with the given LC_RPATH entries in every slice (lipo joins two slices)."""
+    source = tmp_path / "one.c"
+    source.write_text("int one(void) { return 1; }\n")
+    parts = []
+    for arch in archs:
+        part = tmp_path / f"{name}.{arch}"
+        flags = [f"-Wl,-rpath,{rpath}" for rpath in rpaths]
+        subprocess.run(["clang", "-arch", arch, "-dynamiclib", "-o", str(part), str(source), *flags], check=True)
+        parts.append(str(part))
+    target = tmp_path / name
+    if len(parts) == 1:
+        shutil.move(parts[0], target)
+    else:
+        subprocess.run(["lipo", "-create", *parts, "-output", str(target)], check=True)
+    return target
+
+
+def _tree_with_record(tmp_path):
+    runtime = tmp_path / "runtime"
+    site = runtime / "venv" / "lib" / "python3.12" / "site-packages"
+    (site / "pkg").mkdir(parents=True)
+    (site / "pkg-1.0.dist-info").mkdir()
+    return runtime, site
+
+
+OUTSIDE = ["/tmp/zmq/lib", "/Users/runner/micromamba/envs/build/lib", "/opt/homebrew/Cellar/gcc@13/13.4.0/lib/gcc/13"]
+
+
+def _signature_verifies(path):
+    return subprocess.run(["codesign", "--verify", str(path)], capture_output=True).returncode == 0
+
+
+def test_strip_rpaths_removes_the_outside_paths_and_keeps_the_rest(tmp_path):
+    import base64
+
+    swaps = load_module("native_swaps")
+    runtime, site = _tree_with_record(tmp_path)
+    kept = ["/usr/lib", "@loader_path/lib", "@executable_path/../lib", "/System/Library/Frameworks"]
+    target = site / "pkg" / "ext.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "built", [OUTSIDE[0], kept[0], OUTSIDE[1], kept[1], OUTSIDE[2], *kept[2:]]), target)
+    untouched = site / "pkg" / "plain.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "plain", kept), untouched)
+    untouched_sha = hashlib.sha256(untouched.read_bytes()).hexdigest()
+    (site / "pkg" / "notes.txt").write_text("not a Mach-O file\n")
+    old_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+    other_sha = base64.urlsafe_b64encode(hashlib.sha256(untouched.read_bytes()).digest()).decode().rstrip("=")
+    record = site / "pkg-1.0.dist-info" / "RECORD"
+    record.write_text(
+        f"pkg/ext.dylib,sha256={base64.urlsafe_b64encode(bytes.fromhex(old_sha)).decode().rstrip('=')},{target.stat().st_size}\n"
+        f"pkg/plain.dylib,sha256={other_sha},{untouched.stat().st_size}\n"
+        "pkg-1.0.dist-info/RECORD,,\n"
+    )
+    target.chmod(0o555)
+    report = tmp_path / "out" / "native-swaps.json"
+    report.parent.mkdir()
+    report.write_text(json.dumps([{"library": "earlier"}]))
+
+    swaps.strip_rpaths(runtime, report, site)
+
+    assert swaps.dylib_rpaths(target) == kept
+    assert swaps.dylib_rpaths(untouched) == kept
+    assert hashlib.sha256(untouched.read_bytes()).hexdigest() == untouched_sha
+    assert _signature_verifies(target)
+    assert target.stat().st_mode & 0o777 == 0o555
+    new_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+    assert new_sha != old_sha
+    entries = json.loads(report.read_text())
+    assert entries[0] == {"library": "earlier"} and len(entries) == 2
+    [change] = entries[1]["files"].values()
+    assert list(entries[1]["files"]) == ["venv/lib/python3.12/site-packages/pkg/ext.dylib"]
+    assert change["rpaths_before"] == [OUTSIDE[0], kept[0], OUTSIDE[1], kept[1], OUTSIDE[2], *kept[2:]]
+    assert change["rpaths_after"] == kept
+    assert change["deleted"] == OUTSIDE
+    assert (change["old_sha256"], change["new_sha256"]) == (old_sha, new_sha)
+    assert entries[1]["records_updated"] == ["pkg-1.0.dist-info/RECORD"]
+    encoded = base64.urlsafe_b64encode(bytes.fromhex(new_sha)).decode().rstrip("=")
+    assert record.read_text() == (
+        f"pkg/ext.dylib,sha256={encoded},{target.stat().st_size}\n"
+        f"pkg/plain.dylib,sha256={other_sha},{untouched.stat().st_size}\n"
+        "pkg-1.0.dist-info/RECORD,,\n"
+    )
+    swaps.check_tree(runtime)
+    swaps.strip_rpaths(runtime, report, site)
+    assert len(json.loads(report.read_text())) == 2
+
+
+def test_strip_rpaths_clears_both_slices_of_a_universal_file(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime, site = _tree_with_record(tmp_path)
+    target = site / "pkg" / "universal.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "uni", [OUTSIDE[0], "@loader_path/."], archs=("arm64", "x86_64")), target)
+    assert swaps.dylib_rpaths(target) == [OUTSIDE[0], "@loader_path/.", OUTSIDE[0], "@loader_path/."]
+    report = tmp_path / "native-swaps.json"
+
+    swaps.strip_rpaths(runtime, report, site)
+
+    assert swaps.dylib_rpaths(target) == ["@loader_path/.", "@loader_path/."]
+    assert _signature_verifies(target)
+    assert subprocess.check_output(["lipo", "-archs", str(target)], text=True).split() == ["x86_64", "arm64"]
+    [entry] = json.loads(report.read_text())
+    assert entry["files"]["venv/lib/python3.12/site-packages/pkg/universal.dylib"]["deleted"] == [OUTSIDE[0]] * 2
+    swaps.check_tree(runtime)
+
+
+def test_check_tree_refuses_a_search_path_outside_the_bundle_and_the_system(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    ok = _clang_dylib(tmp_path, "ok", ["/usr/lib", "@loader_path/lib"])
+    shutil.copyfile(ok, runtime / "ok.dylib")
+    swaps.check_tree(runtime)
+    bad = runtime / "sub" / "bad.dylib"
+    bad.parent.mkdir()
+    shutil.copyfile(_clang_dylib(tmp_path, "bad", ["/usr/lib", OUTSIDE[0]]), bad)
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{bad}: disallowed Mach-O library search path {OUTSIDE[0]}" in str(refusal.value)
+    swaps.strip_rpaths(runtime, tmp_path / "native-swaps.json")
+    swaps.check_tree(runtime)
+
+
+@pytest.mark.parametrize("rpath, allowed", [
+    ("/usr/lib", True), ("/usr/lib/system", True), ("/System/Library/Frameworks", True),
+    ("@loader_path", True), ("@loader_path/../lib", True), ("@executable_path/../lib", True),
+    ("/usr/libexec", False), ("/usr/lib/../../tmp", False), ("/Systemx", False), ("/tmp/zmq/lib", False),
+    ("/opt/homebrew/lib", False), ("lib", False),
+])
+def test_search_path_rule(rpath, allowed):
+    assert load_module("native_swaps").allowed_rpath(rpath) is allowed
+
+
+def test_strip_rpaths_command_runs_on_a_tree_given_on_the_command_line(tmp_path):
+    runtime, site = _tree_with_record(tmp_path)
+    target = site / "pkg" / "ext.dylib"
+    shutil.copyfile(_clang_dylib(tmp_path, "built", [OUTSIDE[1]]), target)
+    report = tmp_path / "native-swaps.json"
+    subprocess.run([sys.executable, "-I", "-B", str(MAC / "native_swaps.py"), "strip-rpaths", str(runtime), str(report)],
+                   check=True, capture_output=True)
+    assert load_module("native_swaps").dylib_rpaths(target) == []
+    subprocess.run([sys.executable, "-I", "-B", str(MAC / "native_swaps.py"), "check-tree", str(runtime)],
+                   check=True, capture_output=True)
+    [entry] = json.loads(report.read_text())
+    assert list(entry["files"]) == ["venv/lib/python3.12/site-packages/pkg/ext.dylib"]

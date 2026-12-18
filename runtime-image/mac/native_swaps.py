@@ -851,12 +851,105 @@ def is_mach_o(path: Path) -> bool:
         return stream.read(4) in MACH_O_MAGIC
 
 
+ALLOWED_RPATH_PREFIXES = ("/usr/lib", "/System", "@loader_path", "@executable_path")
+
+
+def allowed_rpath(rpath: str) -> bool:
+    """A search path that stays: the system folders and the two paths relative to the file or the program."""
+    if ".." in Path(rpath).parts and rpath.startswith("/"):
+        return False
+    for prefix in ALLOWED_RPATH_PREFIXES:
+        if rpath == prefix or rpath.startswith(prefix + "/"):
+            return True
+    return False
+
+
+def outside_rpaths(path: Path) -> list[str]:
+    """The LC_RPATH entries of the file (one per slice and entry) that are not allowed."""
+    return [rpath for rpath in dylib_rpaths(path) if not allowed_rpath(rpath)]
+
+
+def runtime_mach_o_files(runtime: Path) -> Iterator[Path]:
+    for path in sorted(runtime.rglob("*")):
+        if not path.is_symlink() and path.is_file() and is_mach_o(path):
+            yield path
+
+
+def strip_file_rpaths(path: Path) -> list[str]:
+    """Delete every library search path of the file that is not allowed; sign it again; return what was deleted.
+
+    ``install_name_tool -delete_rpath`` is run once for each remaining entry (a universal file can list the same
+    path in each slice), until none is left; a run that removes nothing stops the build."""
+    deleted = []
+    mode = path.stat().st_mode
+    if not mode & stat.S_IWUSR:
+        path.chmod(mode | stat.S_IWUSR)
+    try:
+        remaining = outside_rpaths(path)
+        while remaining:
+            subprocess.run(["install_name_tool", "-delete_rpath", remaining[0], str(path)],
+                           check=True, capture_output=True)
+            after = outside_rpaths(path)
+            if len(after) >= len(remaining):
+                raise SystemExit(f"{path}: the search path {remaining[0]} is still there after deleting it")
+            deleted.extend(remaining[:len(remaining) - len(after)])
+            remaining = after
+        if deleted:
+            subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True, capture_output=True)
+            subprocess.run(["codesign", "--verify", str(path)], check=True, capture_output=True)
+    finally:
+        path.chmod(mode)
+    return deleted
+
+
+def strip_rpaths(runtime: Path, report: Path, site: Path | None = None) -> list[dict]:
+    """Delete the library search paths outside the bundle and the system from every Mach-O file of the runtime.
+
+    A file that lies in the site has its dist-info RECORD line updated, as the swaps do. The result is appended
+    to the report (the same JSON list the swaps write)."""
+    if not runtime.is_dir():
+        raise SystemExit(f"{runtime}: expected a runtime directory")
+    if site is None:
+        found = sorted(runtime.glob("venv/lib/python*/site-packages"))
+        site = found[0] if found else None
+    files = {}
+    replacements = {}
+    for path in runtime_mach_o_files(runtime):
+        before = dylib_rpaths(path)
+        if not any(not allowed_rpath(rpath) for rpath in before):
+            continue
+        old_sha256 = sha256(path)
+        deleted = strip_file_rpaths(path)
+        new_sha256 = sha256(path)
+        name = path.relative_to(runtime).as_posix()
+        files[name] = {
+            "rpaths_before": before, "rpaths_after": dylib_rpaths(path), "deleted": deleted,
+            "old_sha256": old_sha256, "new_sha256": new_sha256,
+        }
+        print(f"removed {len(deleted)} search path(s) from {name}")
+        if site is not None and _inside(site, path):
+            replacements[path.relative_to(site).as_posix()] = (new_sha256, path.stat().st_size)
+    records = update_records(site, replacements, drop=lambda name: False) if site is not None and replacements else []
+    results = []
+    if files:
+        results.append({
+            "library": "library search paths", "action": "deleted", "files": files, "records_updated": records,
+            "reason": "an absolute LC_RPATH outside the bundle and the system names a folder of the build machine",
+            "undo_when": "the wheels no longer carry such paths",
+        })
+    existing = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
+    report.write_text(json.dumps(existing + results, indent=2) + "\n", encoding="utf-8")
+    return results
+
+
 def check_tree(runtime: Path) -> None:
     if not runtime.is_dir():
         raise SystemExit(f"{runtime}: expected a runtime directory")
     for path in sorted(runtime.rglob("*")):
         if path.is_symlink() or not path.is_file() or not is_mach_o(path):
             continue
+        for rpath in outside_rpaths(path):
+            raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath}")
         for _, dependencies in dylib_loads(path):
             for dependency in dependencies:
                 if not allowed_load(dependency, path, runtime):
@@ -887,6 +980,10 @@ def main() -> None:
     remove.add_argument("python_root", type=Path, nargs="?", default=None)
     tree = commands.add_parser("check-tree")
     tree.add_argument("runtime", type=Path)
+    strip = commands.add_parser("strip-rpaths")
+    strip.add_argument("runtime", type=Path)
+    strip.add_argument("report", type=Path)
+    strip.add_argument("site", type=Path, nargs="?", default=None)
     swap = commands.add_parser("apply")
     swap.add_argument("site", type=Path)
     swap.add_argument("archives", type=Path)
@@ -898,6 +995,9 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "check-tree":
         check_tree(args.runtime)
+        return
+    if args.command == "strip-rpaths":
+        strip_rpaths(args.runtime, args.report, args.site)
         return
     if args.command == "remove":
         remove_and_record(args.site, args.report, args.python_root)
