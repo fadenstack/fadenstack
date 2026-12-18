@@ -11,22 +11,30 @@ It holds the licence texts that do not already ship in a Python package's ``*.di
 compiled into the extension modules, the C libraries bundled inside ``-sys`` crates, the three native swaps and the
 GPL texts that the LGPL and GPL rows need. The same bytes live in core at ``runtime-image/mac/third-party/``.
 
-  collect --runtime TREE --out DIR --swaps-dir DIR --gcc-dir DIR [--proofs DIR] [--cache DIR]
+  collect --runtime TREE --out DIR --swaps-dir DIR --gcc-dir DIR [--proofs DIR] [--upstream FILE] [--cache DIR]
                                                    network, run once: reads the crate list of the tree
                                                    (supply_chain.collect_crates), fetches every crate, checks its
                                                    cksum, copies the licence files byte for byte, writes index.json
   check DIR                                        offline: every file of the index exists with its sha256 and no
                                                    file is there that the index does not name
-  cover --runtime TREE DIR                         offline: every registry crate version of the tree and every swap
-                                                   has an entry; AND expressions have all their texts; the C
-                                                   libraries bundled in -sys crates and the GPL texts are present
+  cover --runtime TREE [--upstream FILE] DIR       offline: every registry crate version of the tree and every swap
+                                                   has an entry; AND expressions have all their texts; an OR with a
+                                                   GPL-family option has its chosen licence; the C libraries bundled
+                                                   in -sys crates (with their own version) and the GPL texts are
+                                                   present; the upstream texts and the compiled-in list per wheel
   copies DIR COPIES                                offline: the licence copies of the native swaps (native_swaps.py
                                                    writes them next to the build) are the files of the index
   report DIR                                       offline: counts per licence expression and the lists a reviewer
                                                    needs (copyleft, no text in the archive)
 
-Network, only through ``fetch``: static.crates.io, index.crates.io and raw.githubusercontent.com, with the User-Agent
-``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
+Step E5e: ``upstream-texts.json`` (beside deps.json) lists the licence texts of the parts compiled into three wheels (grpcio,
+sentencepiece, opencv-python) and, per wheel, which parts are compiled in; the texts are read at a pinned commit (kind
+``upstream``). A module without a Cargo.lock (tiktoken) has the crates its cargo tree lists in the index too (``listed_by``).
+Every crate or library whose expression is an OR with a GPL, LGPL or AGPL option carries ``chosen`` (or ``option``); each
+``bundled-c`` entry carries ``c_version`` and ``c_version_from``.
+
+Network, only through ``fetch``: static.crates.io, index.crates.io, raw.githubusercontent.com and xorg.freedesktop.org (the
+libXdmcp release tarball), with the User-Agent ``osv-triage`` and nothing else. Downloaded archives are untrusted data: they are read with tarfile, member by member,
 and never extracted.
 """
 
