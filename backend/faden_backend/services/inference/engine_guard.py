@@ -549,8 +549,26 @@ def unapproved(spec: Mapping[str, Any]) -> list[str]:
 
 
 #: A setting whose value a notice leaves out, as it may be a secret.
-_SECRET_NAME = re.compile(r"token|secret|passw|api_?key|credential|private", re.IGNORECASE)
+#: Inside a value, such keys show as ``***``.
+_SECRET_NAME = re.compile(r"token(?!s|izer)|secret|passw|api_?key|credential|private", re.IGNORECASE)
+#: The user and password part of an address (``https://user:pass@host``), shown as ``***``.
+_USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@")
+_HIDDEN = "***"
 _SHOWN_LENGTH = 200
+
+
+def _without_secrets(value: Any) -> Any:
+    """*value* as a notice may show it: keys that may hold a secret and the user part of addresses hidden."""
+    if isinstance(value, Mapping):
+        return {
+            key: _HIDDEN if _SECRET_NAME.search(str(key)) else _without_secrets(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_secrets(item) for item in value]
+    if isinstance(value, str):
+        return _USERINFO.sub(lambda match: match.group("scheme") + _HIDDEN + "@", value)
+    return value
 
 
 def unapproved_settings(spec: Mapping[str, Any]) -> dict[str, str | None]:
@@ -565,6 +583,10 @@ def unapproved_settings(spec: Mapping[str, Any]) -> dict[str, str | None]:
             shown[name] = None
             continue
         value = values.get(name)
+        held_object = _as_object(value)  # a JSON setting kept as text is read, so its keys are checked too
+        if isinstance(held_object, (Mapping, list)):
+            value = held_object
+        value = _without_secrets(value)
         text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, default=str)
         shown[name] = text if len(text) <= _SHOWN_LENGTH else text[: _SHOWN_LENGTH - 1] + "\u2026"
     return shown

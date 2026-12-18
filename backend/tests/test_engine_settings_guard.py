@@ -660,6 +660,21 @@ def test_a_picture_model_needs_no_stamp() -> None:
     assert engine_guard.held(spec) == {}
 
 
+def test_the_notice_hides_secrets_inside_a_value() -> None:
+    spec = _spec(
+        model_loader_extra_config={"endpoint": "https://user:pw@store.example/m", "auth_token": "abc", "n": 2},
+        speculative_config='{"model": "s3://key:sec@bucket/draft", "num_speculative_tokens": 3}',
+    )
+    shown = engine_guard.unapproved_settings(spec)
+    loader = shown["engine.config.model_loader_extra_config"]
+    assert loader is not None and "pw" not in loader and "abc" not in loader
+    assert json.loads(loader) == {"auth_token": "***", "endpoint": "https://***@store.example/m", "n": 2}
+    speculative = json.loads(str(shown["engine.config.speculative_config"]))
+    assert speculative == {"model": "s3://***@bucket/draft", "num_speculative_tokens": 3}
+    # A tokenizer or a count of tokens is no secret.
+    assert engine_guard.unapproved_settings(_spec(tokenizer_revision="v2")) == {"engine.config.tokenizer_revision": "v2"}
+
+
 def test_the_notice_shows_each_value_but_not_a_secret() -> None:
     spec = _spec(trust_remote_code=True, hf_token="hf_secret", allowed_local_media_path="/srv")
     assert engine_guard.unapproved_settings(spec) == {
