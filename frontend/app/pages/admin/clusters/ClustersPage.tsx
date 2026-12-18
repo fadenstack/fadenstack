@@ -27,6 +27,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import AddIcon from "@mui/icons-material/Add";
+import LockOpenIcon from "@mui/icons-material/LockOpen";
 import MemoryIcon from "@mui/icons-material/Memory";
 
 import { ControlPlanesDialog } from "../inference/ControlPlanesDialog";
@@ -210,6 +211,17 @@ export default function ClustersPage() {
                         <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 1 }}>
                           {cluster.status_message}
                         </Typography>
+                      )}
+                      {(cluster.open_models ?? 0) > 0 && (
+                        <Chip
+                          size="small"
+                          color="warning"
+                          variant="outlined"
+                          icon={<LockOpenIcon />}
+                          label={t("clusters.model_tls.plain", { count: cluster.open_models })}
+                          data-cluster-open-models
+                          sx={{ mt: 1 }}
+                        />
                       )}
                     </CardContent>
                   </CardActionArea>

@@ -3241,7 +3241,7 @@
     "title_label": "聊天标题",
     "writing": "正在编写回复",
     "ai_notice": "回答由人工智能生成，可能有误。请核实重要信息。",
-    "unmarked_notice": "此回答不带表明其为 AI 生成的标识：管理员允许该模型在没有标识的情况下回答。",
+    "unmarked_notice": "此回答不带表明其为 AI 生成的标识：管理员允许该模型在没有标识的情况下回答。",
     "project_files": "文件",
     "project_files_hint": "此处的文件会随本项目的每个聊天一起提供。模型会把其中的文字作为上下文来读取。",
     "project_files_add": "添加文件",
@@ -3717,12 +3717,24 @@
       "encrypted": "已加密",
       "plain": "{{count}} 个未加密",
       "encrypted_detail": "网关通过双向 TLS 访问此集群的模型：头节点机器的代理只接受网关的证书。",
-      "plain_detail": "网关通过未加密的 HTTP 访问此集群的部分模型：Serve 在模型 TLS 之前启动，并在重新启动前一直在网络上监听。",
+      "plain_detail": "网关通过未加密的 HTTP 访问此集群的部分模型：它们的 Serve 在网络上监听，前面没有模型 TLS 代理。",
       "move": "加密模型流量",
       "move_warning": "此集群上的 Serve 将重启：其模型会停止，在 TLS 之后重新加载，加载完成后再次响应——大型模型需要数分钟。",
       "move_confirm": "重启并加密",
       "moved": "Serve 已停止；{{count}} 个模型正在 TLS 之后重新加载。",
-      "update_agent": "头节点机器上的代理尚不能运行模型 TLS 代理。请在该机器上重新运行安装命令以更新它。"
+      "off": {
+        "switched_off": "此服务器已关闭模型流量 TLS。",
+        "pinned_host": "此集群固定了 Serve 的监听地址，因此 Serve 不经过模型 TLS 代理。",
+        "host_path": "Ray 运行在主节点机器的主机上，而不是运行时容器中，因此无法在 Serve 前面放置模型 TLS 代理。",
+        "agent": "主节点机器上的代理程序尚不能运行模型 TLS 代理。请在该机器上重新运行安装命令以更新它。"
+      },
+      "open_refused": "已在运行的模型会继续运行。在修复此问题或允许开放监听之前，新模型及其更改不会生效。",
+      "open_allowed": "已允许开放监听：在此启动的模型在网络上应答，不使用双向 TLS。",
+      "open_listener": "允许开放监听",
+      "open_listener_help": "Serve 随后通过未加密的 HTTP 在所有网络接口上监听。开启或关闭都会记录在审计日志中。",
+      "open_superuser_only": "只有超级用户可以允许开放监听。",
+      "open_warning": "随后任何能访问此集群服务端口的人都可以不登录就使用其模型，也不受网关的策略、限额和记录约束。仅在封闭网络中、在只放行服务器的防火墙之后允许此项。",
+      "open_confirm": "允许"
     },
     "ray_tls": {
       "title": "机器之间的流量",

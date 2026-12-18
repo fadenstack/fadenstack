@@ -26,6 +26,8 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services import machine_tls
+from faden_backend.services.inference.drivers.ray.deployment import model_tls_off_reason
+from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig, is_loopback
 from faden_backend.settings import settings
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,12 @@ async def environment_status(session: AsyncSession, environment_id: Any) -> dict
         entry = {"deployment_id": str(endpoint.deployment_id), "base_url": published.get("base_url")}
         (protected if published.get("machine_tls") else plain).append(entry)
     head_supported = bool(head is not None and machine_tls.supported(head.capabilities_json))
+    config = _config(env)
+    bundle = None
+    if head is not None:
+        from faden_backend.services.inference.bundles import node_and_bundle_for  # noqa: PLC0415
+
+        _, bundle = await node_and_bundle_for(session, head.id, driver="ray", environment=env)
     return {
         "enabled": settings.machine_tls_enabled,
         "head_supported": head_supported,
@@ -63,7 +71,45 @@ async def environment_status(session: AsyncSession, environment_id: Any) -> dict
         "protected": protected,
         "plain": plain,
         "can_move": bool(settings.machine_tls_enabled and head_supported and plain),
+        # Whether a new Serve may start on the network without the proxy, and
+        # why the proxy cannot be used here (``SERVE_LISTENER_REASONS``).
+        "open_listener_allowed": config.serve_open_listener,
+        # A loopback pin keeps Serve off the network: nothing to warn about.
+        "off_reason": None if _loopback_pin(config) else model_tls_off_reason(
+            enabled=settings.machine_tls_enabled,
+            pinned_host=config.serve_http_host,
+            runtime_bundle=bundle,
+            supported=head_supported,
+        ),
     }
+
+
+def _loopback_pin(config: RayEnvironmentConfig) -> bool:
+    return bool(config.serve_http_host and is_loopback(config.serve_http_host))
+
+
+def _config(env: InferenceEnvironment) -> RayEnvironmentConfig:
+    try:
+        return RayEnvironmentConfig.model_validate(env.config_json or {})
+    except Exception:  # a bad stored config reads as the defaults, as the driver does
+        return RayEnvironmentConfig()
+
+
+async def plain_counts(session: AsyncSession, environment_ids: list[Any]) -> dict[Any, int]:
+    """How many published models of each cluster the gateway reaches without mutual TLS."""
+    if not environment_ids:
+        return {}
+    rows = (await session.execute(
+        select(InferenceDeployment.environment_id, InferenceEndpoint.published_json)
+        .join(InferenceEndpoint, InferenceEndpoint.deployment_id == InferenceDeployment.id)
+        .where(InferenceDeployment.environment_id.in_(environment_ids))
+    )).all()
+    counts: dict[Any, int] = {}
+    for environment_id, row in rows:
+        published = row or {}
+        if published.get("base_url") and not published.get("machine_tls"):
+            counts[environment_id] = counts.get(environment_id, 0) + 1
+    return counts
 
 
 async def move(session: AsyncSession, gateway: Any, environment_id: Any) -> dict[str, Any]:

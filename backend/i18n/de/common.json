@@ -3241,7 +3241,7 @@
     "title_label": "Chat-Titel",
     "writing": "Eine Antwort wird geschrieben",
     "ai_notice": "Antworten werden von einer KI erzeugt und können falsch sein. Prüfen Sie Wichtiges.",
-    "unmarked_notice": "Diese Antwort trägt keine Kennzeichnung als KI-erzeugt: Ein Administrator hat dieses Modell ohne sie erlaubt.",
+    "unmarked_notice": "Diese Antwort trägt keine Kennzeichnung als KI-erzeugt: Ein Administrator hat dieses Modell ohne sie erlaubt.",
     "project_files": "Dateien",
     "project_files_hint": "Dateien hier gehören zu jedem Chat dieses Projekts. Das Modell liest ihren Text als Kontext.",
     "project_files_add": "Datei hinzufügen",
@@ -3717,12 +3717,24 @@
       "encrypted": "Verschlüsselt",
       "plain": "{{count}} unverschlüsselt",
       "encrypted_detail": "Das Gateway erreicht die Modelle dieses Clusters über gegenseitiges TLS: Der Proxy der Head-Maschine akzeptiert nur das Zertifikat des Gateways.",
-      "plain_detail": "Das Gateway erreicht einige Modelle dieses Clusters über unverschlüsseltes HTTP: Serve wurde vor Modell-TLS gestartet und lauscht im Netzwerk, bis es neu startet.",
+      "plain_detail": "Das Gateway erreicht einige Modelle dieses Clusters über unverschlüsseltes HTTP: Ihr Serve lauscht ohne den Modell-TLS-Proxy im Netzwerk.",
       "move": "Modellverkehr verschlüsseln",
       "move_warning": "Serve startet auf diesem Cluster neu: Die Modelle stoppen, laden hinter TLS neu und antworten wieder, sobald sie geladen sind – bei großen Modellen Minuten.",
       "move_confirm": "Neu starten und verschlüsseln",
       "moved": "Serve gestoppt; {{count}} Modell(e) laden hinter TLS neu.",
-      "update_agent": "Der Agent auf der Head-Maschine kann den Modell-TLS-Proxy noch nicht ausführen. Aktualisieren Sie ihn, indem Sie die Installationszeile auf dieser Maschine erneut ausführen."
+      "off": {
+        "switched_off": "TLS für den Modellverkehr ist auf diesem Server ausgeschaltet.",
+        "pinned_host": "Dieser Cluster legt die Adresse fest, auf der Serve lauscht. Damit bleibt Serve ohne den Modell-TLS-Proxy.",
+        "host_path": "Ray läuft auf dem Host des Head-Rechners, nicht im Runtime-Container. Darum lässt sich der Modell-TLS-Proxy nicht vor Serve setzen.",
+        "agent": "Der Agent auf dem Head-Rechner kann den Modell-TLS-Proxy noch nicht betreiben. Aktualisieren Sie ihn, indem Sie die Installationszeile auf diesem Rechner erneut ausführen."
+      },
+      "open_refused": "Laufende Modelle laufen weiter. Neue Modelle und Änderungen werden erst angewendet, wenn das behoben ist oder ein offener Listener erlaubt wird.",
+      "open_allowed": "Ein offener Listener ist erlaubt: Hier gestartete Modelle antworten ohne gegenseitiges TLS im Netzwerk.",
+      "open_listener": "Offenen Listener erlauben",
+      "open_listener_help": "Serve lauscht dann auf allen Schnittstellen über unverschlüsseltes HTTP. Ein- und Ausschalten wird im Audit-Log festgehalten.",
+      "open_superuser_only": "Nur ein Superuser kann einen offenen Listener erlauben.",
+      "open_warning": "Wer den Serving-Port dieses Clusters erreicht, kann dann seine Modelle ohne Anmeldung nutzen, ohne die Richtlinien, Limits und Aufzeichnungen des Gateways. Erlauben Sie das nur in einem geschlossenen Netzwerk, hinter einer Firewall, die nur den Server durchlässt.",
+      "open_confirm": "Erlauben"
     },
     "ray_tls": {
       "title": "Verkehr zwischen den Maschinen",

@@ -106,6 +106,7 @@ from faden_backend.services.inference.drivers.ray.schemas import (
     EnvironmentConfigRefused,
     RayEnvironmentConfig,
     check_environment_config,
+    is_loopback,
 )
 from faden_backend.services import machine_tls
 from faden_backend.services.provenance import watermark
@@ -127,6 +128,44 @@ log = logging.getLogger(__name__)
 #: on all of them.
 _WILDCARD_BIND = "0.0.0.0"  # noqa: S104 - see _serve_options
 _WILDCARD_BINDS = frozenset({_WILDCARD_BIND, "::", ""})
+
+#: Why a cluster's Serve cannot go behind the head's model-TLS proxy
+#: (``_DeploymentFacts.model_tls_off``). The console words each reason
+#: (``clusters.model_traffic.off.<reason>``); these are the deployment's message.
+SERVE_LISTENER_REASONS: dict[str, str] = {
+    "switched_off": "Model traffic TLS is switched off on this server (FADEN_BACKEND_MACHINE_TLS_ENABLED).",
+    "pinned_host": "The cluster pins serve_http_host, which keeps Serve off the model-TLS proxy.",
+    "host_path": "Ray runs on the head machine's host, not in the runtime container, so the model-TLS proxy "
+    "cannot be put in front of Serve.",
+    "agent": "The agent on the head machine cannot run the model-TLS proxy: update it (re-run the install "
+    "line on that machine).",
+}
+
+
+class ServeListenerRefusedError(Exception):
+    """Serve would listen on the network without the model-TLS proxy, and the cluster does not allow it."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(
+            f"{SERVE_LISTENER_REASONS.get(reason, reason)} Serve is not started on the network without it, "
+            "unless the cluster allows an open listener (serve_open_listener)."
+        )
+
+
+def model_tls_off_reason(
+    *, enabled: bool, pinned_host: str | None, runtime_bundle: Any, supported: bool,
+) -> str | None:
+    """Why Serve cannot go behind the model-TLS proxy, first reason first; ``None`` when it can."""
+    if not enabled:
+        return "switched_off"
+    if pinned_host:
+        return "pinned_host"
+    if runtime_bundle is None:
+        return "host_path"
+    if not supported:
+        return "agent"
+    return None
 
 # Must match the name the environment manager starts the container under.
 _RUNTIME_CONTAINER_NAME = "faden-ray-runtime"
@@ -542,6 +581,8 @@ class _DeploymentFacts:
     #: Serve goes behind the head's model-TLS proxy: the machine CA is on and
     #: the head's agent can run the proxy (``services/machine_tls``).
     model_tls: bool = False
+    #: Why not, when ``model_tls`` is off (``SERVE_LISTENER_REASONS``).
+    model_tls_off: str | None = None
     #: Ray's resource for the machine every copy is pinned to
     #: (``resources.replica.machine``), ``node:<address>``.
     node_resource: str | None = None
@@ -1043,6 +1084,25 @@ class RayDeploymentManager:
 
         run_result: dict[str, Any] = {}
         if need_apply:
+            try:
+                serve_options = self._serve_options(facts)
+            except ServeListenerRefusedError as exc:
+                # Fail closed before anything is sent: a Serve that already
+                # listens keeps doing so (it binds once), and is flagged on the
+                # cluster's page; a new one is not started on the network.
+                # Copies that serve now go on serving: nothing is restarted.
+                serving = (deployment.ready_replicas or 0) > 0
+                message = str(exc)
+                if serving:
+                    message = f"The running copies keep serving; this change is not applied. {message}"
+                self._observe(
+                    deployment,
+                    DeploymentPhase.DEGRADED if serving else DeploymentPhase.FAILED,
+                    message,
+                    False,
+                    observed={"reconciled": False, "reason": "serve_listener", "listener": exc.reason},
+                )
+                return
             # Applied anyway, so with the current watermark key (the copies
             # start again in any case).
             current = self._compile(facts)
@@ -1057,7 +1117,7 @@ class RayDeploymentManager:
                     head_node_id=facts.head_node_id,
                     app_name=app_name,
                     llm_serving_args=llm_serving_args,
-                    serve_options=self._serve_options(facts),
+                    serve_options=serve_options,
                     idem_prefix=f"inference-dep:run:{deployment.id}:{deployment.generation}",
                     runtime_bundle=facts.runtime_bundle_payload,
                 )
@@ -1540,12 +1600,13 @@ class RayDeploymentManager:
         # Behind the model-TLS proxy only where the head's agent can run it and
         # Serve runs in the runtime container (where the agent can see what it
         # binds); an operator pinning serve_http_host keeps the old way.
-        facts.model_tls = (
-            settings.machine_tls_enabled
-            and machine_tls.supported(getattr(head_row, "capabilities_json", None))
-            and facts.runtime_bundle is not None
-            and not self._environment_config(facts).serve_http_host
+        facts.model_tls_off = model_tls_off_reason(
+            enabled=settings.machine_tls_enabled,
+            pinned_host=self._environment_config(facts).serve_http_host,
+            runtime_bundle=facts.runtime_bundle,
+            supported=machine_tls.supported(getattr(head_row, "capabilities_json", None)),
         )
+        facts.model_tls = facts.model_tls_off is None
         if facts.runtime_bundle is not None:
             # The mount table as the agent will see it: the bundle's own
             # mounts plus the head's paths.  ``_resolve`` keeps it because the
@@ -1954,6 +2015,10 @@ class RayDeploymentManager:
                 "http_options": {"host": "127.0.0.1", "port": internal},
                 "model_tls": {"public_port": public, "internal_port": internal},
             }
+        # On the network without the proxy: only where the cluster allows it
+        # (ASVS 5.0 V12.3.1). A loopback pin needs no permission.
+        if (host in _WILDCARD_BINDS or not is_loopback(host)) and not cfg.serve_open_listener:
+            raise ServeListenerRefusedError(getattr(facts, "model_tls_off", None) or "switched_off")
         return {
             "proxy_location": location,
             "http_options": {"host": host, "port": int(cfg.serve_http_port)},

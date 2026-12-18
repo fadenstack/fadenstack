@@ -39,8 +39,11 @@ def test_behind_the_proxy_serve_binds_loopback_and_the_proxy_takes_the_port() ->
     assert options["model_tls"] == {"public_port": 8010, "internal_port": 28010}
 
 
-def test_without_the_proxy_nothing_changes() -> None:
-    options = _manager()._serve_options(_facts(model_tls=False))  # noqa: SLF001
+def test_without_the_proxy_serve_listens_on_the_network_only_where_the_cluster_allows_it() -> None:
+    with pytest.raises(dep.ServeListenerRefusedError):
+        _manager()._serve_options(_facts(model_tls=False))  # noqa: SLF001
+    allowed = _facts(model_tls=False, config={"serve_http_port": 8010, "serve_open_listener": True})
+    options = _manager()._serve_options(allowed)  # noqa: SLF001
     assert options["http_options"] == {"host": "0.0.0.0", "port": 8010}  # noqa: S104
     assert "model_tls" not in options
 

@@ -79,6 +79,8 @@ export interface InferenceEnvironment {
   updated_at: string;
   /** Latest progress a member machine reported while the cluster comes up. */
   progress?: EnvironmentProgress | null;
+  /** How many of its models the gateway reaches without mutual TLS; older servers omit it. */
+  open_models?: number;
 }
 
 /** One progress report from a lifecycle step on a member machine. */
@@ -601,7 +603,14 @@ export interface ModelTlsStatus {
   protected: { deployment_id: string; base_url: string }[];
   plain: { deployment_id: string; base_url: string }[];
   can_move: boolean;
+  /** A new Serve may start on the network without the proxy (``serve_open_listener``); older servers omit it. */
+  open_listener_allowed?: boolean;
+  /** Why the proxy cannot be used on this cluster; ``null`` when it can. */
+  off_reason?: ModelTlsOffReason | null;
 }
+
+/** Why a cluster's Serve cannot go behind the model-TLS proxy (``SERVE_LISTENER_REASONS``). */
+export type ModelTlsOffReason = "switched_off" | "pinned_host" | "host_path" | "agent";
 
 /** Ray's own traffic between the cluster's machines: mutual TLS on or off. */
 export interface RayTlsStatus {

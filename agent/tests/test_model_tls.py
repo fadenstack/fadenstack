@@ -166,6 +166,13 @@ def test_the_configuration_puts_tls_and_the_gateway_check_in_front_of_loopback()
     assert "[::]" not in render_conf({8010: 28010}, client_name="g", ipv6=False)
 
 
+def test_the_proxy_drops_the_cors_headers_serve_sends() -> None:
+    """Serve's model app allows any origin with credentials: no browser is told so (ASVS 5.0 V3.4.2)."""
+    conf = render_conf({8010: 28010, 8000: 28000}, client_name="fadenstack-gateway", ipv6=False)
+    for name in ("Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Access-Control-Allow-Methods"):
+        assert conf.count(f"proxy_hide_header {name};") == 2, name
+
+
 # ── the certificate ──────────────────────────────────────────────────────
 
 
