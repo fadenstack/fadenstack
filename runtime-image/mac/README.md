@@ -51,6 +51,7 @@ shape, verifies the copied files with `codesign` and updates their wheel RECORDs
 | Wheel | Replacement | Undo when |
 |---|---|---|
 | Pillow | Brotli 1.2.1, keeping `libbrotlidec.1.2.0.dylib` and `libbrotlicommon.1.2.0.dylib` | Pillow ships a wheel with Brotli >= 1.2.1 |
+| Pillow | libjpeg-turbo 3.2.1, under the same file name `libjpeg.62.4.0.dylib`. Built with the pinned CMake 4.5.1 wheel, which is unpacked outside the runtime and then deleted. Pillow still reports libjpeg-turbo 3.2.0; the release record keeps that as `pillow_reports_version` | Pillow ships a wheel with libjpeg-turbo 3.2.1 or later |
 | OpenCV | OpenSSL 4.1.1, keeping `libssl.4.dylib` and `libcrypto.4.dylib` | OpenCV ships a wheel with OpenSSL >= 4.1.1 |
 
 The swaps run during the build, before SBOM generation. The build writes
@@ -252,20 +253,46 @@ and there is **no build provenance**. A GitHub-hosted job then checks the exact 
 gates them and pushes them. If a later change signs the checked artifact, the wording becomes "checked and published
 by our workflow"; "built by CI" is not used for an image built on a workstation.
 
-**Build** (`build_mac_runtime.sh --release --out <new folder>`). The script stops before it creates anything unless
+**Build** (`build_mac_runtime.sh --release --inputs-model <local model snapshot folder> --manual-check <file> [--manual-check <file>]... --out <new folder>`).
+`--inputs-model` is the local model snapshot for the engine input check. Each `--manual-check` file is a hand check of
+the Rust standard library (see **Hand check**).
+
+The script stops before it creates anything unless:
+- `--release` comes with `--inputs-model` and at least one `--manual-check`, and `--manual-check` comes only with
+  `--release` (otherwise exit 2);
+- the hand checks are valid (`release_record.py check-manual`);
 - the source is a git checkout and `git status --porcelain` is empty (the commit id is recorded);
 - the output folder does not exist yet;
 - FileVault is on (`fdesetup status`) and `softwareupdate --list` reports no pending update.
 
-It then builds as usual and also writes, in the output folder:
-- `runtime-files.sha256`: every file of the runtime tree with its SHA-256, sorted, one line each (symbolic links as
-  `link  <path> -> <target>`). `RUNTIME-MANIFEST.json` is left out of the list because it carries the list's SHA-256
-  (`file_list_sha256`) and the `build_host` record: macOS version and build (`sw_vers`), the first line of
-  `xcrun clang --version`, the FileVault line and the update line. No user name, host name or path.
-- `release-record.json`: `commit`, `clean`, `build_script_sha256`, `pin_files` (SHA-256 of `deps.json`,
-  `requirements-lock.txt` and `native-libraries.json`, the files that pin every download), `build_host`, `tar_sha256`,
-  `digests` (the content of `digests.json`), `file_list_sha256`, `runtime_manifest_sha256` and `reproduced`
-  (`not done`; a second build at the same commit may later set `same` or `different`).
+It then builds as usual. It also runs the engine input check on the built engine with the `--inputs-model` snapshot.
+Nothing is downloaded. The build stops when the check fails or did not run.
+
+**Hand check.** A `--manual-check` file is a JSON object with these fields:
+- `subject`, `versions` and `result`;
+- `date`: YYYY-MM-DD, not in the future;
+- `by`: a role, never a name or an e-mail address;
+- `sources`: https URLs.
+
+Together, the checks with subject `rust-std` must name every rust-std version found in the tree. Otherwise there is no
+record.
+
+**What a release build writes**, in the output folder:
+- `runtime-files.sha256`: every file of the runtime tree with its SHA-256, sorted, one line each. Symbolic links
+  appear as `link  <path> -> <target>`. The list leaves out `RUNTIME-MANIFEST.json`, because that file carries:
+  - the list's SHA-256 (`file_list_sha256`);
+  - the `build_host` record: macOS version and build (`sw_vers`), the first line of `xcrun clang --version`, the
+    FileVault line and the update line. No user name, host name or path.
+- `release-record.json`, with these fields:
+  - `schema_version`, `commit`, `clean`, `build_script_sha256`, `build_host`, `tar_sha256`;
+  - `pin_files`: SHA-256 of `deps.json`, `requirements-lock.txt` and `native-libraries.json`, the files that pin
+    every download;
+  - `digests`: the content of `digests.json`;
+  - `file_list_sha256`, `runtime_manifest_sha256`, `native_swaps_sha256`, `inventory_scope`;
+  - `engine_check`: `ran`, `ok`, `started`, `switches`, `probes`, `log_limits_line`;
+  - `unscanned_native`: one line per module file and toolchain;
+  - `manual_checks`: the hand checks as given;
+  - `reproduced`: `not done`. A second build at the same commit may later set `same` or `different`.
 
 **Check and push** (`mac-runtime-release.yml`, inputs `prebuilt_tag` and `prebuilt_sha256`). With the owner's own go, upload
 `mac-runtime.oci.tar`, `digests.json`, `release-record.json` and `native-swaps.json` to a **draft** release of this
