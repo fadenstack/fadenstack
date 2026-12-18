@@ -31,6 +31,7 @@ import httpx
 import psutil
 
 from faden_agent.model_puller import _lock_for_model_dir
+from faden_agent.native import listeners
 from faden_agent.native import proc as procs
 from faden_agent.native import sandbox as sandboxing
 from faden_agent.native import stage as staging
@@ -75,6 +76,8 @@ class NativeRuntimeManager:
     cleanup_grace_s: float = 10.0
     #: ... and when a new generation replaces a running one.
     restart_grace_s: float = 30.0
+    #: A listener the engine may not have is found within this many seconds (``listeners.py``).
+    listener_check_interval_s: float = listeners.CHECK_INTERVAL_S
 
     def __init__(
         self,
@@ -487,7 +490,25 @@ class NativeRuntimeManager:
         except (httpx.HTTPError, ValueError, AttributeError):
             return False
 
+    def _listener_violation(self, record: dict[str, Any], leader: psutil.Process | None) -> str | None:
+        found = procs.collect(record, leader)
+        return listeners.violation(found, int(record["port"]))
+
+    async def _stop_for_listener(self, deployment_id: str, handle: _Handle, record: dict[str, Any], why: str) -> None:
+        async with self._lock:
+            if self._handles.get(deployment_id) is not handle:
+                return
+            reason = f"stopped by the agent: the engine {why}"
+            record.update(state="failed", stopped_by="listener", last_error=reason)
+            self._save(record)  # before stopping: a status asked meanwhile says why
+            log.error("Native worker %s %s", deployment_id, reason)
+            await self._stop_record(record, grace_s=self.cleanup_grace_s)
+            remove_key(self.paths.watermark_key(deployment_id))
+            record.update(stopped_at=time.time())
+            self._save(record)
+
     async def _watcher(self, deployment_id: str, handle: _Handle) -> None:
+        last_listener_check = float("-inf")
         while True:
             record = self._record(deployment_id)
             if not record or record.get("state") not in LIVE or self._handles.get(deployment_id) is not handle:
@@ -512,6 +533,16 @@ class NativeRuntimeManager:
                 # Kept so a descendant that leaves the group (setsid) is still stopped.
                 record["family"] = procs.trim_family([*(record.get("family") or []), *family])
                 self._save(record)
+            # Every pass that is half an interval after the last look, and the first one at once.
+            if time.monotonic() - last_listener_check >= self.listener_check_interval_s / 2:
+                last_listener_check = time.monotonic()
+                try:
+                    why = await asyncio.to_thread(self._listener_violation, record, leader)
+                except Exception as exc:  # noqa: BLE001 - what cannot be checked is not allowed to run
+                    why = f"could not be checked ({type(exc).__name__}: {exc})"
+                if why is not None:
+                    await self._stop_for_listener(deployment_id, handle, record, why)
+                    return
             if record["state"] == "starting":
                 if await self._probe_ready(int(record["port"]), record["served_model_name"]):
                     record.update(state="ready", ready_at=time.time())
@@ -531,7 +562,10 @@ class NativeRuntimeManager:
                         self._save(record)
                     return
             workers.rotate_if_big(log_path)
-            await asyncio.sleep(self._poll if record["state"] == "starting" else self._poll * 2.5)
+            await asyncio.sleep(min(
+                self._poll if record["state"] == "starting" else self._poll * 2.5,
+                self.listener_check_interval_s / 2,
+            ))
 
     async def native_worker_status(self, payload: dict[str, Any]) -> dict[str, Any]:
         deployment_id = check_id(payload.get("deployment_id"), "deployment_id")
@@ -551,7 +585,9 @@ class NativeRuntimeManager:
             out["state"] = "failed"
             out["exit_code"] = handle.popen.poll() if handle is not None and handle.popen is not None else None
             out["last_error"] = workers.last_error(Path(record["log_path"])) or "the worker exited"
-        if record.get("log_path") and workers.refused_repository_code(Path(record["log_path"])):
+        if record.get("stopped_by") == "listener":
+            out["refused"] = "network_listener"  # the agent stopped it: it listened where it may not
+        elif record.get("log_path") and workers.refused_repository_code(Path(record["log_path"])):
             out["refused"] = "repository_code"  # only then: the model's files ask to run their own code
         return out
 

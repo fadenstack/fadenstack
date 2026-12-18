@@ -60,6 +60,9 @@ RESTART_BACKOFF_SEC = 30
 #: the agent's start check code, and the flag its status answer carries when the engine refused.
 REFUSED_START_CODE = "model_code"
 REFUSED_ENGINE_FLAG = "repository_code"
+#: The flag of an engine the agent stopped for listening where it may not (an address other than
+#: 127.0.0.1, or a port it may not use). Nothing about the model changes by starting it again.
+STOPPED_FOR_LISTENER_FLAG = "network_listener"
 
 #: How long a delete waits for its machine before an operator may force it.
 FORCE_DELETE_AFTER_SEC = 300
@@ -361,6 +364,7 @@ class VllmMetalDeploymentManager:
             await self._engine_down(
                 deployment, native, commands, node, f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
                 refused=(status or {}).get("refused") == REFUSED_ENGINE_FLAG,
+                listener=(status or {}).get("refused") == STOPPED_FOR_LISTENER_FLAG,
             )
             return
         if state != "ready":
@@ -405,12 +409,15 @@ class VllmMetalDeploymentManager:
 
     async def _engine_down(
         self, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands, node: Any, reason: str,
-        *, refused: bool = False,
+        *, refused: bool = False, listener: bool = False,
     ) -> None:
         """The engine is gone: schedule a restart after a back-off, or give up after the last attempt.
 
         A *refused* one (the model's files ask to run their own code) gives up at once:
         the files stay the same, so another start would meet the same refusal.
+        So does one the agent stopped for listening where it may not (*listener*): the agent said what it
+        found, and a start by itself would only be stopped again. FAILED parks the deployment (DEGRADED would
+        keep it in the reconciler's queue, which starts it); the administrator starts it again.
         """
         commands.forget("start")
         commands.forget("route")
@@ -422,7 +429,9 @@ class VllmMetalDeploymentManager:
         restarts["last_error"] = reason
         if refused:
             restarts["refused"] = True
-        if refused or restarts["count"] > MAX_RESTARTS:
+        if listener:
+            restarts["listener"] = True
+        if refused or listener or restarts["count"] > MAX_RESTARTS:
             restarts["gave_up"] = True
             restarts.pop("next_at", None)
             native["restarts"] = restarts
@@ -494,6 +503,12 @@ class VllmMetalDeploymentManager:
 
     @staticmethod
     def _gave_up_message(restarts: dict[str, Any]) -> str:
+        if restarts.get("listener"):
+            said = str(restarts.get("last_error") or "").removeprefix("failed: ").removeprefix("stopped: ")
+            return (
+                f"{said[:1].upper()}{said[1:]}. Not starting it again. "
+                "Check the model and the runtime before you start the deployment again."
+            )
         if restarts.get("refused"):
             return (
                 f"The engine {restarts.get('last_error')}. Not starting it again: the model's files ask to run "

@@ -745,6 +745,56 @@ async def test_an_engine_that_refused_repository_code_is_not_restarted(dbsession
     assert "Starting it again" not in dep.phase_message
 
 
+_LISTENER_SENTENCE = (
+    "stopped by the agent: the engine listened on 0.0.0.0:50123 (tcp), an address other than 127.0.0.1"
+)
+
+
+async def test_an_engine_the_agent_stopped_for_its_listener_is_not_restarted(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert _starts(script) == 1
+    assert dep.phase == DeploymentPhase.FAILED.value
+    restarts = dep.observed_status_json["native"]["restarts"]
+    assert restarts["gave_up"] is True and restarts["listener"] is True and restarts["count"] == 1
+    assert dep.phase_message.startswith("Stopped by the agent: the engine listened on 0.0.0.0:50123 (tcp)")
+    assert "Not starting it again" in dep.phase_message and "Check the model and the runtime" in dep.phase_message
+    assert "Starting it again" not in dep.phase_message and "own code" not in dep.phase_message
+    assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
+
+
+async def test_an_engine_the_agent_stopped_for_its_listener_is_given_up_after_it_served(
+    dbsession: AsyncSession, script: Script
+) -> None:
+    """The first pass sees it ready, the next sees it stopped by the agent."""
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "starting"}
+    await _passes(ctx, dep, 1)
+    assert _starts(script) == 1 and dep.phase != DeploymentPhase.FAILED.value
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(ctx, dep, 4)
+    assert _starts(script) == 1 and dep.phase == DeploymentPhase.FAILED.value
+
+
+async def test_after_a_listener_stop_a_new_generation_starts_once_more(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(ctx, dep, 3)
+    assert _starts(script) == 1 and dep.phase == DeploymentPhase.FAILED.value
+    dep.generation += 1
+    await _passes(ctx, dep, 1)
+    assert _starts(script) == 2
+
+
 async def test_an_engine_that_failed_without_the_flag_is_still_restarted(dbsession: AsyncSession, script: Script) -> None:
     env, _ = await _ready_environment(dbsession)
     dep = await _deployment(dbsession, env)
