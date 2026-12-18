@@ -176,6 +176,23 @@ def test_every_text_a_rule_names_exists_and_says_where_it_is_from() -> None:
         assert len(text.splitlines()) > 5, licence
 
 
+
+#: Debian's and Ubuntu's /usr/share/common-licenses texts that the copyright files of the libraries in released
+#: binaries point to, kept for the Help's third-party page (the build itself reads the build machine's copies).
+COMMON_LICENCES = ("Apache-2.0", "Artistic", "GPL-1", "GPL-2", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3", "GFDL-1.2", "GFDL-1.3")
+
+
+def test_the_common_licence_texts_are_kept_with_their_source() -> None:
+    folder = binary_notices.LICENSES / "common-licenses"
+    assert sorted(p.stem for p in folder.glob("*.txt")) == sorted(COMMON_LICENCES)
+    for name in COMMON_LICENCES:
+        text = (folder / f"{name}.txt").read_text(encoding="utf-8")
+        first, blank, *body = text.splitlines()
+        assert first == f"Source: https://sources.debian.org/src/base-files/12.4+deb12u15/licenses/{name}/", name
+        assert blank == "", name
+        assert len(body) > 50, name
+
+
 def test_the_section_holds_each_text_and_check_notices_one_that_is_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(binary_notices, "archive_names", lambda binary: [n for n in MACOS])
     notices = tmp_path / "THIRD-PARTY-NOTICES.txt"
