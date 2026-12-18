@@ -7,6 +7,7 @@ import {
   commandLine,
   jsonProblem,
   fromContainerFields,
+  isSuperuserOnly,
   parseExtraFlags,
   toClusterConfig,
   toContainerFields,
@@ -128,3 +129,16 @@ describe("settings vLLM takes as JSON", () => {
   });
 });
 
+describe("who may set a setting", () => {
+  it("leaves the tuning settings and the checked ones to an operator", () => {
+    for (const key of ["max_model_len", "max-num-seqs", "--tokenizer-mode", "chat_template", "log_level"]) {
+      expect(isSuperuserOnly(key)).toBe(false);
+    }
+  });
+
+  it("locks everything else, a setting a newer vLLM adds included", () => {
+    for (const key of ["trust_remote_code", "max_logprobs", "revision", "a_setting_a_later_vllm_adds"]) {
+      expect(isSuperuserOnly(key)).toBe(true);
+    }
+  });
+});

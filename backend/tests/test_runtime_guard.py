@@ -77,6 +77,12 @@ OTHER_IMAGE = "registry.example/vllm:custom"
         ["--enable-log-outputs"],
         ["--uvicorn-log-level", "trace"],
         ["--no-disable-log-requests"],
+        # Off the list of tuning settings, and shortened forms of tuning flags.
+        ["--max-logprobs", "100"],
+        ["--revision", "refs/pr/1"],
+        ["-dpp", "29550"],
+        ["--max-model", "4096"],
+        ["--attention-backend", "pkg.module.Backend"],
     ],
 )
 def test_a_flag_only_a_superuser_may_set_is_found_in_every_spelling(argv: list[str]) -> None:

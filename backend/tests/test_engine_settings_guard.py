@@ -87,6 +87,17 @@ def _spec(**engine: Any) -> dict:
         ("uvicorn_log_level", "trace"),
         ("uvicorn_log_level", "DEBUG"),
         ("disable_log_requests", False),
+        # Off the list of tuning settings (deny by default).
+        ("revision", "refs/pr/1"),
+        ("device_ids", "0,1"),
+        ("max_logprobs", 100),
+        ("enable_sleep_mode", True),
+        ("a_setting_a_later_vllm_adds", 1),
+        # A tuning setting that chooses by name takes a plain name only.
+        ("attention_backend", "my_package.backends.Custom"),
+        ("tool_call_parser", "/models/parser.py"),
+        ("quantization", {"name": "awq"}),
+        ("linear_backend", ["cutlass", "pkg.module.Kernel"]),
     ],
 )
 def test_an_operator_may_not_set(key: str, value: Any) -> None:
@@ -122,6 +133,18 @@ def test_an_operator_may_not_set(key: str, value: Any) -> None:
         ("enable_log_outputs", False),
         ("uvicorn_log_level", "info"),
         ("disable_log_requests", True),
+        ("max_model_len", 8192),
+        ("tokenizer_mode", "mistral"),
+        ("model_impl", "transformers"),
+        ("attention_backend", "FLASH_ATTN"),
+        ("quantization", "compressed-tensors"),
+        ("kv_cache_dtype", "fp8_e4m3"),
+        ("spec_method", "ngram"),
+        ("spec_tokens", 3),
+        ("load_format", "safetensors"),
+        ("prefix_caching_hash_algo", "sha256_cbor"),
+        ("enable_prefix_caching", False),
+        ("served_model_name", "team/model-v1.5"),
     ],
 )
 def test_an_operator_may_set(key: str, value: Any) -> None:
@@ -502,3 +525,43 @@ def test_console_lists_the_same_superuser_only_settings():
     """The console locks these for an operator from its own copy; it must not drift from the guard."""
     listed = json.loads((REPO_ROOT / "frontend/app/lib/engine/superuserOnly.json").read_text(encoding="utf-8"))
     assert sorted(listed) == sorted(engine_guard.CODE_SETTINGS)
+
+
+# ── The allow-list ────────────────────────────────────────────────────
+
+
+def _review() -> dict[str, Any]:
+    path = REPO_ROOT / "backend/tests/fixtures/vllm_0_31_settings.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_every_vllm_0_31_setting_was_reviewed_once() -> None:
+    review = _review()
+    reviewed = [*review["open"], *review["checked"], *review["reserved"]]
+    assert len(reviewed) == len(set(reviewed)) == 312
+
+
+def test_the_tuning_settings_are_the_reviewed_open_ones() -> None:
+    assert sorted(engine_guard.TUNING_SETTINGS) == sorted(_review()["open"])
+    assert engine_guard._BY_NAME <= engine_guard.TUNING_SETTINGS  # noqa: SLF001
+
+
+def test_each_reviewed_checked_setting_has_a_rule() -> None:
+    by_runtime = {"config", "model_tag"}  # the container runtime's rules (runtime_guard)
+    for name in _review()["checked"]:
+        assert name in engine_guard.OPERATOR_SETTINGS - engine_guard.TUNING_SETTINGS or name in by_runtime, name
+
+
+@pytest.mark.parametrize("value", [True, False, 1, "x"], ids=["on", "off", "number", "text"])
+def test_each_reviewed_reserved_setting_is_a_superusers(value: Any) -> None:
+    for name in _review()["reserved"]:
+        assert name not in engine_guard.OPERATOR_SETTINGS, name
+        if value is False and name in engine_guard.SWITCHES:
+            continue  # switching it off is fine for anyone
+        assert engine_guard.problems(name, value), (name, value)
+
+
+def test_console_lists_the_settings_an_operator_may_set() -> None:
+    """The console locks every other setting for an operator; its copy must not drift from the guard."""
+    listed = json.loads((REPO_ROOT / "frontend/app/lib/engine/operatorSettings.json").read_text(encoding="utf-8"))
+    assert listed == sorted(engine_guard.OPERATOR_SETTINGS)

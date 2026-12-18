@@ -14,10 +14,14 @@ more than that:
   ``hf_token``).
 
 An operator may not set those. A superuser may, and the console says what each
-one means before it lets them. An operator who edits a deployment a superuser
-set up keeps the settings that were already there: the console sends the whole
-spec back, and refusing the unchanged part would make the deployment
-uneditable.
+one means before it lets them. The rule is an allow-list (deny by default): an
+operator may set the settings that only tune the engine (``TUNING_SETTINGS``)
+and the ones whose value this module checks. Any other setting, one a later
+vLLM adds included, is for a superuser until it is reviewed and listed.
+
+An operator who edits a deployment a superuser set up keeps the settings that
+were already there: the console sends the whole spec back, and refusing the
+unchanged part would make the deployment uneditable.
 
 This runs where the deployment is saved (``DeploymentService``), because the
 reconciler that compiles it has no user. It does not run at compile time: a
@@ -175,6 +179,90 @@ _NESTED = frozenset({
     "quantization_config", "reasoning_config", "speculative_config", "structured_outputs_config",
 })
 
+#: Settings that only tune the engine: memory, batching and scheduling, parallel
+#: sizes, kernels and backends, data types, quantization, vLLM's own parsers, the
+#: answer's format and metrics. Anyone who may edit a deployment may set them. Every
+#: other setting is a superuser's (deny by default, ASVS 5.0 V8.2.1) unless a rule
+#: above checks its value; one that a later vLLM adds stays a superuser's until it is
+#: reviewed. The review of vLLM 0.31's settings is ``tests/fixtures/vllm_0_31_settings.json``.
+#: Left out on purpose: ``revision``, ``code_revision`` and ``tokenizer_revision`` (another
+#: revision of the repository; models come from the model store) and ``device_ids``
+#: (devices other than the ones Ray gave the copy).
+TUNING_SETTINGS: frozenset[str] = frozenset({
+    "aggregate_engine_logging", "all2all_backend", "allow_deprecated_quantization",
+    "anthropic_disabled_thinking_effort", "api_server_count", "async_scheduling", "attention_backend",
+    "block_size", "chat_template_content_format", "cohere_format", "cohere_is_reasoning_model",
+    "config_format", "convert", "cp_kv_cache_interleave_size", "cpu_distributed_timeout_seconds",
+    "cpu_offload_gb", "cpu_offload_params", "cudagraph_capture_sizes", "cudagraph_metrics",
+    "data_parallel_backend", "data_parallel_external_lb", "data_parallel_hybrid_lb",
+    "data_parallel_rank", "data_parallel_size", "data_parallel_size_local", "data_parallel_start_rank",
+    "dbo_decode_token_threshold", "dbo_prefill_token_threshold", "dcp_comm_backend",
+    "dcp_kv_cache_interleave_size", "dcp_q_replicate", "decode_context_parallel_size",
+    "disable_cascade_attn", "disable_chunked_mm_input", "disable_custom_all_reduce",
+    "disable_hybrid_kv_cache_manager", "disable_log_stats", "disable_nccl_for_dp_synchronization",
+    "disable_sliding_window", "distributed_timeout_seconds", "dp_sync_interval", "dtype",
+    "enable_auto_tool_choice", "enable_batch_sharded_sampling", "enable_chunked_prefill",
+    "enable_cumem_allocator", "enable_dbo", "enable_ep_weight_filter", "enable_eplb",
+    "enable_expert_parallel", "enable_flash_late_interaction", "enable_force_include_usage",
+    "enable_lora", "enable_mamba_cache_stochastic_rounding", "enable_mamba_shared_prefix_checkpoint",
+    "enable_mfu_metrics", "enable_mixed_moe_lora_format", "enable_moe_shared_loras",
+    "enable_per_request_metrics", "enable_prefix_caching", "enable_prompt_tokens_details",
+    "enable_return_routed_experts", "enable_server_load_tracking", "enable_tower_connector_lora",
+    "enforce_eager", "exclude_tools_when_tool_choice_none", "expert_placement_strategy",
+    "fail_on_environ_validation", "fully_sharded_loras", "gdn_prefill_backend",
+    "gpu_memory_utilization", "interleave_mm_strings", "kda_decode_backend", "kda_prefill_backend",
+    "kv_cache_dtype", "kv_cache_dtype_skip_layers", "kv_cache_memory_bytes", "kv_cache_metrics",
+    "kv_cache_metrics_sample", "kv_offloading_size", "kv_sharing_fast_prefill", "language_model_only",
+    "linear_backend", "logprobs_mode", "long_prefill_token_threshold",
+    "long_prefill_token_threshold_adaptive", "lora_dtype", "lora_target_modules", "mamba_backend",
+    "mamba_block_size", "mamba_cache_dtype", "mamba_cache_mode", "mamba_cache_philox_rounds",
+    "mamba_ssm_cache_dtype", "mamba_ssu_algorithm", "max_cpu_loras", "max_cudagraph_capture_size",
+    "max_lora_cls_labels", "max_lora_rank", "max_loras", "max_model_len", "max_num_active_seqs",
+    "max_num_batched_tokens", "max_num_queued_reqs", "max_num_queued_tokens",
+    "max_num_scheduled_tokens", "max_num_seqs", "max_parallel_loading_workers",
+    "mm_device_do_normalize", "mm_encoder_attn_backend", "mm_encoder_attn_dtype",
+    "mm_encoder_fp8_scale_save_margin", "mm_encoder_only", "mm_encoder_tp_mode", "mm_hasher_algorithm",
+    "mm_ipc_gpu_memory_gb", "mm_processor_cache_gb", "mm_processor_cache_type", "mm_processor_device",
+    "mm_shm_cache_max_object_size_mb", "mm_tensor_ipc", "model_impl", "moe_backend", "nnodes",
+    "node_rank", "num_gpu_blocks_override", "numa_bind", "numa_bind_cpus", "numa_bind_nodes",
+    "offload_backend", "offload_group_size", "offload_num_in_group", "offload_params",
+    "offload_prefetch_step", "optimization_level", "per_request_spec_decode_metrics",
+    "performance_mode", "pipeline_parallel_size", "prefill_context_parallel_size",
+    "prefill_schedule_interval", "prefix_cache_retention_interval", "prefix_match_unit", "quantization",
+    "reasoning_parser", "renderer_num_workers", "replayssm_buffer_len", "response_role",
+    "return_sampling_mask", "return_tokens_as_token_ids", "runner", "safetensors_load_strategy",
+    "safetensors_prefetch_block_size", "safetensors_prefetch_num_threads", "scheduler_reserve_full_isl",
+    "scheduling_policy", "seed", "served_model_name", "shutdown_timeout", "skip_mm_profiling",
+    "sparse_indexer_topk_backend", "spec_method", "spec_tokens", "specialize_active_lora",
+    "sse_keep_alive_interval", "stream_interval", "swa_bounded_replay", "tensor_parallel_size",
+    "tokenizer_mode", "tool_call_parser", "tool_strict_level", "ubatch_size", "use_fp64_gumbel",
+    "use_replayssm", "use_tqdm_on_load", "video_pruning_method", "video_pruning_rate", "watermark",
+})
+
+#: Tuning settings that choose one of vLLM's own implementations by name: a backend,
+#: a parser, a data type. The value is a plain name, never a module path, a class or a
+#: file (ASVS 5.0 V2.2.1).
+_BY_NAME = frozenset({
+    "all2all_backend", "anthropic_disabled_thinking_effort", "attention_backend",
+    "chat_template_content_format", "cohere_format", "config_format", "convert", "data_parallel_backend",
+    "dcp_comm_backend", "dtype", "expert_placement_strategy", "gdn_prefill_backend", "kda_decode_backend",
+    "kda_prefill_backend", "kv_cache_dtype", "linear_backend", "logprobs_mode", "lora_dtype", "mamba_backend",
+    "mamba_cache_dtype", "mamba_cache_mode", "mamba_ssm_cache_dtype", "mamba_ssu_algorithm",
+    "mm_encoder_attn_backend", "mm_encoder_attn_dtype", "mm_encoder_tp_mode", "mm_hasher_algorithm",
+    "mm_processor_cache_type", "mm_tensor_ipc", "model_impl", "moe_backend", "offload_backend",
+    "optimization_level", "performance_mode", "quantization", "reasoning_parser", "runner",
+    "safetensors_load_strategy", "scheduling_policy", "sparse_indexer_topk_backend", "spec_method",
+    "tokenizer_mode", "tool_call_parser", "tool_strict_level", "video_pruning_method",
+})
+_PLAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+-]*$")
+
+#: Everything an operator may set: the tuning settings, and the settings whose value
+#: is checked (the console locks every other one for an operator).
+OPERATOR_SETTINGS: frozenset[str] = (
+    TUNING_SETTINGS | frozenset(PATH_SETTINGS) | frozenset(VALUE_SETTINGS) | frozenset(INVERTED_SWITCHES)
+    | _NESTED | frozenset(REFUSED_VALUES)
+)
+
 #: A nested key that names code to import or a file to read, whatever it is nested in.
 #: (``auto_map`` is how a model's configuration points at repository code.)
 _NESTED_CODE_KEY = re.compile(r"(_module_path|_module|_cls|_class|_plugin|_script)$|^auto_map$")
@@ -242,23 +330,47 @@ def _walk(value: Any) -> Iterable[tuple[str | None, Any]]:
 def problems(key: str, value: Any) -> list[str]:
     """What is wrong with one engine setting for an operator, as sentences; empty when nothing."""
     name = _norm(key)
-    out: list[str] = []
-    if name in CODE_SETTINGS:
-        if name in SWITCHES and value in (False, None, "false", "False", 0):
-            return []  # switching it off is always fine
-        out.append(f"{name} {CODE_SETTINGS[name]}")
-    elif name in INVERTED_SWITCHES:
-        if value is not True and str(value).strip().lower() not in ("true", "1"):
-            out.append(f"{name} {INVERTED_SWITCHES[name]}")
-    elif name in VALUE_SETTINGS:
+    if name in CODE_SETTINGS or name in INVERTED_SWITCHES:
+        return _code_problems(name, value)
+    if name in VALUE_SETTINGS:
         why = VALUE_SETTINGS[name].get(str(value).strip().lower()) if isinstance(value, str) else None
-        if why:
-            out.append(f"{name} {value.strip()} {why}")
-    elif name in PATH_SETTINGS:
-        out += _path_problems(name, value)
-    elif name in _NESTED:
-        out += _nested_problems(name, value)
-    return out
+        return [f"{name} {value.strip()} {why}"] if why else []
+    if name in PATH_SETTINGS:
+        return _path_problems(name, value)
+    if name in _NESTED:
+        return _nested_problems(name, value)
+    return _tuning_problems(name, value)
+
+
+def _code_problems(name: str, value: Any) -> list[str]:
+    """A setting of ``CODE_SETTINGS`` or ``INVERTED_SWITCHES``: a switch only when it is on."""
+    if name in INVERTED_SWITCHES:
+        on = value is True or str(value).strip().lower() in ("true", "1")
+        return [] if on else [f"{name} {INVERTED_SWITCHES[name]}"]
+    if name in SWITCHES and value in (False, None, "false", "False", 0):
+        return []  # switching it off is always fine
+    return [f"{name} {CODE_SETTINGS[name]}"]
+
+
+def _plain(leaf: Any) -> bool:
+    if leaf is None or isinstance(leaf, (bool, int, float)):
+        return True
+    return isinstance(leaf, str) and (not leaf.strip() or bool(_PLAIN_NAME.match(leaf.strip())))
+
+
+def _tuning_problems(name: str, value: Any) -> list[str]:
+    """A setting without a rule of its own: open only on the list of tuning settings (deny by default)."""
+    if name in REFUSED_VALUES:
+        return []  # its weak values are refused for everyone (``refused_settings``)
+    if name not in TUNING_SETTINGS:
+        return [f"{name} is not one of the engine's tuning settings"]
+    if name not in _BY_NAME:
+        return []
+    leaves = value if isinstance(value, list) else [value]
+    return [
+        f"{name} {leaf!r} is not a plain name: only vLLM's own choices are open to everyone"
+        for leaf in leaves if not _plain(leaf)
+    ]
 
 
 def _path_problems(name: str, value: Any) -> list[str]:

@@ -12,6 +12,7 @@
  * vLLM's own, not a hand-kept copy that drifts.
  */
 import catalogJson from "./vllmFlags.json";
+import operatorSettingsJson from "./operatorSettings.json";
 import superuserOnlyJson from "./superuserOnly.json";
 import refusedChoicesJson from "./refusedChoices.json";
 
@@ -87,8 +88,16 @@ const BY_FLAG = new Map(CATALOG.flags.map((f) => [f.flag, f]));
  */
 export const SUPERUSER_ONLY_KEYS: ReadonlySet<string> = new Set(superuserOnlyJson);
 
+/**
+ * Settings an operator may set: the ones that only tune the engine, and the ones
+ * whose value the backend checks (`engine_guard.OPERATOR_SETTINGS`, kept equal by
+ * a backend test). Every other setting is a superuser's, one a newer vLLM adds too.
+ */
+export const OPERATOR_KEYS: ReadonlySet<string> = new Set(operatorSettingsJson);
+
 export function isSuperuserOnly(key: string): boolean {
-  return SUPERUSER_ONLY_KEYS.has(key.replace(/^-+/, "").replace(/-/g, "_"));
+  const name = key.replace(/^-+/, "").replace(/-/g, "_");
+  return SUPERUSER_ONLY_KEYS.has(name) || !OPERATOR_KEYS.has(name);
 }
 
 export function flagDef(key: string): FlagDef | undefined {
