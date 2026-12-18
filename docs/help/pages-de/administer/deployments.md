@@ -170,7 +170,7 @@ Grund für den Vorschlag.
 | **Durchsatz** | **Gleichzeitige Anfragen**, **Gemeinsame Prompt-Anfänge wiederverwenden**, **Lange Prompts aufteilen**. |
 | **Was es kann** | **Tool-Aufrufe** und das zugehörige **Format**, **Denken getrennt anzeigen**, **Embeddings bereitstellen**. Ohne Tool-Aufrufe antwortet das Modell nur mit Text, und die im Chat angebotenen Tools (MCP-Tools, die Wissensdatenbank) werden nicht genutzt. |
 | **Kompatibilität** | **Graph-Erfassung überspringen**, **Eigenen Code des Modells ausführen**. Schalten Sie Letzteres nur für Herausgeber ein, denen Sie vertrauen: Es führt Python-Code aus dem Repository des Modells auf Ihren Maschinen aus. |
-| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. |
+| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. `--prefix-caching-hash-algo` bietet nur SHA-256-Hashes an. |
 | Eine Vorschau | Die Einstellungen, als vLLM-Flags dargestellt. |
 
 ??? info "Warnungen und der Speicheranteil"
@@ -221,5 +221,6 @@ Grund für den Vorschlag.
 | Die Bereitstellung wartet, während der Server das Modell herunterlädt, und zeigt dann einen Download-Fehler | Zum Beispiel bei einem zugangsbeschränkten Modell ohne Hugging-Face-Token oder einem falsch geschriebenen Repository. Beheben Sie das (siehe [Modelle](models.md#gated-models-and-the-hugging-face-token)) und wählen Sie **Erneut versuchen** unter **Modell-Marktplatz → Auf diesem Server**. Die Bereitstellung übernimmt das Modell, sobald es da ist. |
 | Sie läuft, ist aber nicht im Chat | Sie hat keinen Chat-Namen: **Im Chat** zeigt „nicht angeboten: nur Endpunkt“. Wählen Sie **Im Chat anbieten**. |
 | Antworten schlagen fehl mit **„The model did not start its reply within … s; it may be busy.“** | Das Modell war länger ausgelastet, als die Wartezeit auf die Antwort erlaubt. Fügen Sie Kopien hinzu, geben Sie jeder Kopie mehr Speicher oder erhöhen Sie die Wartezeit. |
+| **„… is not a cryptographic hash, so requests could share cached text …“** beim Speichern | Die Einstellungen enthalten einen xxHash-Wert, den der Server nicht mehr annimmt. Ein früher gespeicherter Wert ist ausgegraut. Wählen Sie unter `--prefix-caching-hash-algo` **Standard (sha256)** oder `sha256_cbor` und dann **Speichern und neu starten**. |
 
 Mehr zu Fehlern und Logs: [Fehler und Logs](../operate/failures.md).

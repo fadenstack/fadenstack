@@ -157,7 +157,7 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **Throughput** | **Requests at once**, **Reuse shared prompt starts**, **Split long prompts**. |
 | **What it can do** | **Tool calling** and its **Format**, **Show its thinking separately**, **Serve embeddings**. Without tool calling the model answers in text only, and the tools offered in the chat (MCP tools, the knowledge base) are not used. |
 | **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. |
-| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. |
+| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. `--prefix-caching-hash-algo` offers only SHA-256 hashes. |
 | A preview | The settings, shown as vLLM flags. |
 
 ??? info "Warnings and the memory share"
@@ -205,5 +205,6 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | The deployment waits while the server downloads the model, then shows a download error | For example a gated model without a Hugging Face token, or a misspelt repository. Fix it (see [Models](models.md#gated-models-and-the-hugging-face-token)) and select **Try again** under **Model marketplace → On this server**. The deployment picks the model up once it is there. |
 | It serves, but it is not in the chat | It has no chat name: **In chat** says "not offered: endpoint only". Select **Offer in chat**. |
 | Replies fail with **"The model did not start its reply within … s; it may be busy."** | The model was busy for longer than the reply wait. Add copies, give each copy more memory, or raise the wait. |
+| **"… is not a cryptographic hash, so requests could share cached text …"** when you save | The settings hold an xxHash value, which the server no longer accepts. A value saved earlier shows greyed out. Choose **Default (sha256)** or `sha256_cbor` under `--prefix-caching-hash-algo`, then **Save and restart**. |
 
 More on failures and logs: [Failures and logs](../operate/failures.md).
