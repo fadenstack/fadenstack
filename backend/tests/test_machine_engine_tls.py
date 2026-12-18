@@ -216,6 +216,16 @@ async def test_an_engine_made_without_the_proxy_does_not_start_until_saved(
     ]
 
 
+async def test_an_engine_made_without_the_proxy_still_stops(
+    client: AsyncClient, dbsession: AsyncSession, machines: _Machines,
+) -> None:
+    """Until it can be saved, an administrator can stop it: a stop runs nothing (service.py stop_runtime)."""
+    runtime = await _on_the_machine(dbsession, machines.node)
+    response = await client.post(f"{API}/{runtime.id}/stop")
+    assert response.status_code == 200, response.text
+    assert [c["command_type"] for c in machines.sent] == [NodeCommandType.STOP_WORKLOAD.value]
+
+
 async def test_a_save_takes_the_address_the_agent_answers(dbsession: AsyncSession) -> None:
     """After a save the engine is behind the proxy: the route follows, or chats went to it in plain HTTP."""
     node = await _machine(dbsession, PROXY)

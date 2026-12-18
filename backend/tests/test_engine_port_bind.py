@@ -162,6 +162,25 @@ async def test_a_container_made_with_an_open_port_does_not_start_until_it_is_sav
     assert docker.started == [response.json()["container_ref"]]
 
 
+async def test_a_container_made_with_an_open_port_still_stops(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession, docker: _FakeDocker,
+) -> None:
+    """Until it is saved, it can be stopped: a stop checks nothing and runs nothing."""
+    runtime = await _runtime_made_earlier(dbsession, docker)
+    runtime.status = RuntimeStatus.RUNNING
+    await dbsession.flush()
+    await _superuser(dbsession, fastapi_app)
+    stopped: list[str] = []
+
+    async def stop(ref: str) -> None:
+        stopped.append(ref)
+
+    docker.stop = stop  # type: ignore[method-assign]
+    response = await client.post(f"{API}/{runtime.id}/stop")
+    assert response.status_code == 200, response.text
+    assert stopped == ["c-old"]
+
+
 async def test_a_container_docker_cannot_read_does_not_start(
     client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession, docker: _FakeDocker,
     monkeypatch: pytest.MonkeyPatch,

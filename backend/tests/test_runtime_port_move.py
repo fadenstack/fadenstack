@@ -28,7 +28,8 @@ from faden_backend.db.models.llm import (
     ProviderType,
     RuntimeStatus,
 )
-from faden_backend.services import runtime_settings_notice
+from faden_backend.db.models.node_control import InfraNode, InfraNodeEvent, NodeHealthStatus
+from faden_backend.services import runtime_exposure_notice, runtime_settings_notice
 from faden_backend.services.docker.client import resolve_binds
 from faden_backend.services.llm import port_bind, port_move, runtime_guard
 from faden_backend.services.llm.service import LLMService
@@ -189,11 +190,94 @@ async def test_one_whose_settings_would_not_start_today_is_named_and_stays_held(
         LLMService._check_start(held)  # noqa: SLF001 - the start, restart and save path's own check
 
 
-def test_the_runtime_notice_has_a_text_in_every_language() -> None:
+def test_the_runtime_notices_have_a_text_in_every_language() -> None:
     root = Path(__file__).resolve().parents[2]
+    wanted = {
+        runtime_settings_notice.CODE: ["{{names}}"],
+        runtime_exposure_notice.CODE: ["{{names}}"],
+        runtime_exposure_notice.CODE_UNCHECKED: ["{{unchecked}}"],
+        runtime_exposure_notice.CODE_BOTH: ["{{names}}", "{{unchecked}}"],
+    }
     for lang in ("en", "de", "fr", "es", "zh"):
         texts = json.loads((root / "backend" / "i18n" / lang / "common.json").read_text(encoding="utf-8"))
-        assert "{{names}}" in texts["notices"][runtime_settings_notice.CODE], lang
+        for code, params in wanted.items():
+            assert all(param in texts["notices"][code] for param in params), (lang, code)
+
+
+async def test_runtimes_that_serve_on_the_network_are_named_until_saved(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed move and a machine engine made without the proxy, while they serve; and what was not checked."""
+    docker = _Docker(fail="create")
+    failed = await _runtime(dbsession, docker.add("faden-rt-h", "", running=True))
+    stopped_open = await _runtime(dbsession, docker.add("faden-rt-i", "0.0.0.0", running=False),  # noqa: S104
+                                  status=RuntimeStatus.STOPPED)
+    [moved] = [m for m in await port_move.move_runtime_ports(dbsession, docker) if m.runtime_id == str(failed.id)]
+    assert moved.error
+    docker.fail = None
+    loopback = await _runtime(dbsession, docker.add("faden-rt-j", "127.0.0.1", running=True))
+    plain = await _runtime(dbsession, None, execution_target="node", machine_tls=False)
+    plain_stopped = await _runtime(dbsession, None, execution_target="node", machine_tls=False,
+                                   status=RuntimeStatus.STOPPED)
+    proxied = await _runtime(dbsession, None, execution_target="node", machine_tls=True)
+
+    gone = await _runtime(dbsession, "c-gone")  # the database says running; Docker: no such container
+
+    [notice] = await runtime_exposure_notice.notices(dbsession, docker=docker)
+    assert (notice.code, notice.severity, list(notice.params)) == (runtime_exposure_notice.CODE, "error", ["names"])
+    names = set(str(notice.params["names"]).split(runtime_exposure_notice.SEPARATOR))
+    assert names == {failed.name, plain.name}
+    assert not names & {stopped_open.name, loopback.name, plain_stopped.name, proxied.name, gone.name}
+
+    # One Docker cannot read is named as not checked while the database says it serves; a stopped one is not.
+    unreadable = await _runtime(dbsession, "c-busy")
+    await _runtime(dbsession, "c-busy-stopped", status=RuntimeStatus.STOPPED)
+    read = docker.inspect_container
+
+    async def busy(cid: str) -> dict[str, Any]:
+        if cid.startswith("c-busy"):
+            raise DockerError(500, {"message": "daemon busy"})
+        return await read(cid)
+
+    monkeypatch.setattr(docker, "inspect_container", busy)
+    [notice] = await runtime_exposure_notice.notices(dbsession, docker=docker)
+    assert notice.code == runtime_exposure_notice.CODE_BOTH
+    assert notice.params["unchecked"] == unreadable.name
+    assert set(str(notice.params["names"]).split(runtime_exposure_notice.SEPARATOR)) == {failed.name, plain.name}
+
+    # A machine engine without the proxy in error is not checked, unless its agent last said it stopped.
+    lost = await _runtime(dbsession, None, execution_target="node", machine_tls=False, status=RuntimeStatus.ERROR)
+    reported = await _runtime(dbsession, None, execution_target="node", machine_tls=False,
+                              status=RuntimeStatus.ERROR)
+    node = InfraNode(id=uuid.uuid4(), agent_id=f"agent-{uuid.uuid4().hex}", host="gpu-a",
+                     status=NodeHealthStatus.HEALTHY.value)
+    dbsession.add(node)
+    await dbsession.flush()
+    reported.assigned_node_id = node.id
+    for kind, ts in (("workload.health.running", "2026-12-18T19:00:00+00:00"),
+                     ("workload.health.stopped", "2026-12-18T19:00:01+00:00")):
+        dbsession.add(InfraNodeEvent(node_id=node.id, event_type=kind, correlation_id=str(reported.id),
+                                     payload_json={"event_type": kind, "ts": ts}))
+    dbsession.add(InfraNodeEvent(node_id=node.id, event_type="workload.health.crash_loop",
+                                 correlation_id=str(lost.id), payload_json={"ts": "2026-12-18T19:00:02+00:00"}))
+    await dbsession.flush()
+    [notice] = await runtime_exposure_notice.notices(dbsession, docker=docker)
+    assert set(str(notice.params["unchecked"]).split(runtime_exposure_notice.SEPARATOR)) == {
+        unreadable.name, lost.name,
+    }
+    lost.status = RuntimeStatus.STOPPED
+
+    # Once saved or stopped, they leave the list; with no Docker at all, a running one is not checked.
+    plain.machine_tls = True
+    for runtime in (failed, unreadable, loopback, gone):
+        runtime.status = RuntimeStatus.STOPPED
+    await docker.stop(failed.container_ref or "")  # Docker's word counts for Local Docker, not the status
+    await dbsession.flush()
+    assert await runtime_exposure_notice.notices(dbsession, docker=docker) == []
+    loopback.status = RuntimeStatus.RUNNING
+    await dbsession.flush()
+    [notice] = await runtime_exposure_notice.notices(dbsession)
+    assert (notice.code, notice.params) == (runtime_exposure_notice.CODE_UNCHECKED, {"unchecked": loopback.name})
 
 
 async def test_a_stopped_one_is_made_again_and_stays_stopped(dbsession: AsyncSession) -> None:

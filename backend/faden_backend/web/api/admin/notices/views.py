@@ -32,6 +32,7 @@ from faden_backend.db.models.users import User
 from faden_backend.services import (
     deployment_settings_notice,
     pii_off_notice,
+    runtime_exposure_notice,
     runtime_settings_notice,
     tenant_restrictions,
 )
@@ -63,12 +64,14 @@ async def admin_notices(
     gateway = getattr(request.app.state, "llm_graph_trace_session_factory", None)
     purge = partial(usage_notices.purge_pending, gateway_sessions=gateway)
     pii_off = partial(pii_off_notice.notices, gateway_sessions=gateway)
+    exposed = partial(runtime_exposure_notice.notices, docker=getattr(request.app.state, "docker", None))
     sources: list[AdminNoticeSource] = [
         tenant_restrictions.notices,
         purge,
         pii_off,
         deployment_settings_notice.notices,
         runtime_settings_notice.notices,
+        exposed,
         *registry.admin_notices,
     ]
     for source in sources:
