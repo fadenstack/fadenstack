@@ -682,6 +682,95 @@
    },
    "version": "0.8.0",
    "why": {}
+  },
+  "tiktoken-0.14.0": {
+   "cargo_config": null,
+   "cargo_lock": {
+    "direct_full_versions": {
+     "regex": "1.13.1"
+    },
+    "file": "Cargo.lock",
+    "made_by": "cargo generate-lockfile, then --precise for the direct dependencies that state a full version and for the crates seen in the binary",
+    "pruned": null,
+    "seen_in_binary": {
+     "aho-corasick": "1.1.5",
+     "bit-set": "0.8.0",
+     "bit-vec": "0.8.0",
+     "bstr": "1.13.1",
+     "fancy-regex": "0.19.0",
+     "memchr": "2.8.3",
+     "once_cell": "1.21.4",
+     "pyo3": "0.29.2",
+     "pyo3-ffi": "0.29.2",
+     "regex-automata": "0.4.18",
+     "regex-syntax": "0.8.11"
+    },
+    "sha256": "6ea93deb0c7ac5c3e3783bba11e5946b0fb2ba2f2ecfbcf1273114d0dcf8fb1c",
+    "updates": [
+     "cargo update -p regex@1.13.2 --precise 1.13.1",
+     "cargo update -p bstr@1.14.0 --precise 1.13.1",
+     "cargo update -p fancy-regex@0.19.2 --precise 0.19.0",
+     "cargo update -p memchr@2.8.4 --precise 2.8.3",
+     "cargo update -p pyo3@0.29.3 --precise 0.29.2",
+     "cargo update -p regex-automata@0.4.19 --precise 0.4.18",
+     "cargo update -p regex-syntax@0.8.12 --precise 0.8.11"
+    ],
+    "used_sha256": "6ea93deb0c7ac5c3e3783bba11e5946b0fb2ba2f2ecfbcf1273114d0dcf8fb1c"
+   },
+   "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+   "commands": {
+    "tree-aarch64-apple-darwin-graph.txt": "cargo tree --locked --offline --target aarch64-apple-darwin -e normal --features python --format {p}",
+    "tree-aarch64-apple-darwin.txt": "cargo tree --locked --offline --target aarch64-apple-darwin -e normal --features python --prefix none --format {p}",
+    "tree-all-features.txt": "cargo tree --locked --offline --target all -e normal --all-features --prefix none --format {p}",
+    "tree-all.txt": "cargo tree --locked --offline --target all -e normal --features python --prefix none --format {p}"
+   },
+   "cwd": "<sdist>",
+   "dist": "tiktoken",
+   "features": [
+    "python"
+   ],
+   "features_from": [
+    {
+     "file": "setup.py",
+     "key": "RustExtension(\"tiktoken._tiktoken\", features=[\"python\"])",
+     "kind": "setup.py",
+     "sha256": "bea74f08e89f9fcc6ba25e0cc7e488c4a41d20a30bdef736021e5753b0c57c19"
+    },
+    {
+     "file": "Cargo.toml",
+     "key": "[features] python = [\"pyo3\"]; pyo3 default-features = false",
+     "kind": "Cargo.toml"
+    }
+   ],
+   "files": [
+    "Cargo.lock",
+    "tree-aarch64-apple-darwin-graph.txt",
+    "tree-aarch64-apple-darwin.txt",
+    "tree-all-features.txt",
+    "tree-all.txt"
+   ],
+   "lists_all_crates": true,
+   "lock_versions": {},
+   "manifest_dir": "",
+   "no_default_features": false,
+   "path_note": "<sdist> replaces the folder the sdist was unpacked in",
+   "proc_macro_only": [
+    "heck 0.5.0",
+    "proc-macro2 1.0.107",
+    "pyo3-macros 0.29.2",
+    "pyo3-macros-backend 0.29.2",
+    "quote 1.0.47",
+    "syn 2.0.119",
+    "unicode-ident 1.0.27"
+   ],
+   "sdist": {
+    "filename": "tiktoken-0.14.0.tar.gz",
+    "pypi_json": "https://pypi.org/pypi/tiktoken/0.14.0/json",
+    "sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874",
+    "url": "https://files.pythonhosted.org/packages/66/62/167a842aa0429d45f5e797354fd4343a96f6043d67d0513c675c7b8d36e6/tiktoken-0.14.0.tar.gz"
+   },
+   "version": "0.14.0",
+   "why": {}
   }
  }
 }

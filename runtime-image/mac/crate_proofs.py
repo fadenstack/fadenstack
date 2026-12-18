@@ -31,6 +31,15 @@ work folder, CARGO_HOME, RUSTUP_HOME (an empty folder, checked before each call)
 toolchain's rustc), RUSTC_WRAPPER, RUSTC_WORKSPACE_WRAPPER, CARGO_BUILD_RUSTC_WRAPPER and
 CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER and CARGO_ENCODED_RUSTFLAGS empty, CARGO_HTTP_USER_AGENT=osv-triage; no RUSTFLAGS. A ``rust-toolchain`` file of an
 sdist is ignored: there is no rustup proxy and RUSTUP_HOME is empty. Paths of the unpack folders print as ``<sdist>``.
+
+Step E5e: a module whose sdist has no Cargo.lock (tiktoken; its record says ``cargo_lock.made_by``) gets one made here, with
+``cargo generate-lockfile`` and then ``cargo update -p <name>@<resolved> --precise <version seen in the binary>`` for every
+crate version of the runtime tree that the module's bytes name (and first for the direct dependencies that state a full
+version and that the bytes do not name); the file is written to ``<out>/<module>/Cargo.lock`` with its
+sha256 in the record. A later run finds that file next to ``--record``, checks its sha256, uses it with ``--locked`` and makes
+no new lock (and needs no network). Such a module also gets ``tree-aarch64-apple-darwin-graph.txt`` (the same tree with
+the default indentation) so that the crates that only a proc-macro crate needs can be told from those that are linked in. The
+only cargo commands are cargo --version, fetch, tree, generate-lockfile and update; never build, check, run or install.
 """
 
 from __future__ import annotations
@@ -55,6 +64,8 @@ TREES = (("tree-aarch64-apple-darwin.txt", ["--target", "aarch64-apple-darwin", 
          ("tree-all.txt", ["--target", "all", "-e", "normal"], True),
          ("tree-all-features.txt", ["--target", "all", "-e", "normal", "--all-features"], False))
 TAIL = ["--prefix", "none", "--format", "{p}"]
+TREES_FILES = [file for file, _, _ in TREES]
+GRAPH_FILE = tp.GRAPH_FILE
 
 
 def sha(path: Path) -> str:
@@ -154,7 +165,10 @@ class Runner:
         self.offline = offline
 
     def run(self, command: list[str], cwd: Path) -> subprocess.CompletedProcess:
-        if command[:2] not in (["cargo", "fetch"], ["cargo", "tree"]) and command != ["cargo", "--version"]:
+        updating = (len(command) == 6 and command[:3] == ["cargo", "update", "-p"] and command[4] == "--precise"
+                    and re.fullmatch(r"[A-Za-z0-9_-]+@[0-9][0-9A-Za-z.+-]*", command[3]) and re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", command[5]))
+        if (command[:2] not in (["cargo", "fetch"], ["cargo", "tree"]) and command not in (["cargo", "--version"], ["cargo", "generate-lockfile"])
+                and not updating):
             raise ProofError(f"refused: {' '.join(command)}")  # no other cargo command
         if any(self.rustup_home.iterdir()):
             raise ProofError(f"{self.rustup_home}: RUSTUP_HOME must be empty")
@@ -171,6 +185,48 @@ def unpack(archive: Path, expected: str, key: str, target: Path) -> Path:
                 raise ProofError(f"{archive.name}: member {member.name} is not below {key}/")
         tar.extractall(target, filter="data")
     return (target / key).resolve()
+
+
+def direct_versions(manifest: Path, seen: set[str]) -> list[tuple[str, str]]:
+    """The direct dependencies of the module's Cargo.toml that state a full version (``1.13.1``, not ``2``) and that the
+    binary does not name: the lock takes that version, the one the module's author asked for, so that a newer release of
+    the crate does not need newer versions of the crates the binary does name."""
+    found = []
+    for name, spec in sorted(tomllib.loads(manifest.read_text()).get("dependencies", {}).items()):
+        requirement = spec if isinstance(spec, str) else spec.get("version", "") if isinstance(spec, dict) else ""
+        if name not in seen and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", requirement):
+            found.append((name, requirement))
+    return found
+
+
+def make_lock(runner: "Runner", root: Path, seen: list[tuple[str, str]]) -> list[str]:
+    """``cargo generate-lockfile`` (network), then ``cargo update -p <name>@<resolved> --precise <version>`` for each crate
+    version of *seen* (a list of pairs) that the lock does not have. A crate the lock has in several versions is not guessed at. Returns the
+    update commands that were run, in order."""
+    done = runner.run(["cargo", "generate-lockfile"], root)
+    if done.returncode != 0:
+        raise ProofError(f"cargo generate-lockfile: {done.stderr[-800:]}")
+    ran: list[str] = []
+    pending = list(seen)
+    while pending:
+        retry = []
+        for name, version in pending:
+            lock = tomllib.loads((root / "Cargo.lock").read_text())["package"]
+            have = sorted({package["version"] for package in lock if package["name"] == name})
+            if version in have:
+                continue
+            if len(have) != 1:
+                raise ProofError(f"cargo update: the lock has {name} in {have}, the binary names {version}: not decided here")
+            command = ["cargo", "update", "-p", f"{name}@{have[0]}", "--precise", version]
+            result = runner.run(command, root)
+            if result.returncode != 0:
+                retry.append((name, version, result.stderr[-500:]))
+            else:
+                ran.append(" ".join(command))
+        if len(retry) == len(pending):
+            raise ProofError("cargo update --precise failed: " + "; ".join(f"{n} {v}: {e.strip()}" for n, v, e in retry))
+        pending = [(n, v) for n, v, _ in retry]
+    return ran
 
 
 def main() -> int:
@@ -209,12 +265,35 @@ def run_all() -> int:
         roots = [root]
         out = args.out / key
         out.mkdir(parents=True)
-        lock_rel = spec["cargo_lock"]["path_in_sdist"].split("/", 1)[1]
         manifest = spec["manifest_dir"]
+        configs = cargo_configs(root, root / manifest)  # data of the sdist: checked before any cargo call
+        made = spec["cargo_lock"].get("made_by")
+        lock_extra: dict = {}
+        if made:
+            if manifest:
+                raise ProofError(f"{key}: a Cargo.lock that is made here must be at the root of the sdist")
+            lock_rel = "Cargo.lock"
+            if (root / lock_rel).exists():
+                raise ProofError(f"{key}: the record says the Cargo.lock is made here, and the sdist has one")
+            seen = sorted((n, v) for (n, v), where in tree.items() if any(tp.module_of(f) == dist for f in where["files"]))
+            kept = args.record.resolve().parent / key / "Cargo.lock"
+            if kept.is_file():
+                if sha(kept) != spec["cargo_lock"].get("sha256"):
+                    raise ProofError(f"{kept}: its sha256 is not the one of the record")
+                shutil.copyfile(kept, root / lock_rel)
+            else:
+                if args.offline:
+                    raise ProofError(f"{key}: no Cargo.lock next to the record, and --offline cannot make one")
+                direct = direct_versions(root / "Cargo.toml", {n for n, _ in seen})
+                lock_extra = {"seen_in_binary": {n: v for n, v in seen}, "direct_full_versions": {n: v for n, v in direct},
+                              "updates": make_lock(runner, root, direct + seen)}
+        else:
+            lock_rel = spec["cargo_lock"]["path_in_sdist"].split("/", 1)[1]
         lock_sdist = root / lock_rel
         lock_sha = sha(lock_sdist)
+        if made:
+            shutil.copyfile(lock_sdist, out / "Cargo.lock")
         pruned = None
-        configs = cargo_configs(root, root / manifest)  # data of the sdist: checked before any cargo call
         here = root
         fetch = ["cargo", "fetch", "--locked"]
         if spec["cargo_lock"].get("pruned"):
@@ -260,7 +339,14 @@ def run_all() -> int:
                 raise ProofError(f"{key}: {file}: {done.stderr[-800:]}")
             (out / file).write_text(clean(done.stdout))
             commands[file] = " ".join(command)
-        text = {file: (out / file).read_text() for file in commands}
+        if spec.get("lists_all_crates"):
+            command, done = tree_run(["--target", "aarch64-apple-darwin", "-e", "normal"] + features + ["--format", "{p}"])
+            if done.returncode != 0:
+                raise ProofError(f"{key}: {GRAPH_FILE}: {done.stderr[-800:]}")
+            (out / GRAPH_FILE).write_text(clean(done.stdout))
+            commands[GRAPH_FILE] = " ".join(command)
+            proc_macro_only = tp.graph_reach((out / GRAPH_FILE).read_text())[1]
+        text = {file: (out / file).read_text() for file in TREES_FILES}
         lock = tomllib.loads((here / lock_rel).read_text())["package"]
         versions: dict[str, set] = {}
         for package in lock:
@@ -277,8 +363,12 @@ def run_all() -> int:
                                              "lists_crate": done.returncode == 0 and tp.tree_lists(done.stdout, name, version)}
         config = config_record(root, configs)
         new = dict(spec)
-        new.update({"cargo_lock": {"path_in_sdist": spec["cargo_lock"]["path_in_sdist"], "sha256": lock_sha, "pruned": pruned,
-                                   "used_sha256": sha(here / lock_rel)},
+        cargo_lock = {"path_in_sdist": spec["cargo_lock"]["path_in_sdist"], "sha256": lock_sha, "pruned": pruned,
+                      "used_sha256": sha(here / lock_rel)} if not made else {
+            **spec["cargo_lock"], **lock_extra, "file": "Cargo.lock", "sha256": lock_sha, "used_sha256": lock_sha, "pruned": None}
+        if spec.get("lists_all_crates"):
+            new["proc_macro_only"] = proc_macro_only
+        new.update({"cargo_lock": cargo_lock,
                     "cargo_version": cargo_version, "cargo_config": config, "commands": commands, "why": whys,
                     "files": sorted(path.name for path in out.iterdir()),
                     "lock_versions": {n: sorted(vs) for n, vs in versions.items() if n in names}})

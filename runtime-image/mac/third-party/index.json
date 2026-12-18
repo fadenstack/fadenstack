@@ -531,6 +531,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/addr2line-0.24.2/LICENSE-APACHE",
     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
     "source": {
@@ -2651,6 +2652,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/addr2line-0.24.2/LICENSE-APACHE",
     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
     "source": {
@@ -2998,10 +3000,12 @@
     "component": "regex",
     "inside": [
       "venv/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so",
       "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "cargo resolution, not seen in the binary",
     "path": "crates/addr2line-0.24.2/LICENSE-APACHE",
     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
     "source": {
@@ -3067,6 +3071,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/addr2line-0.24.2/LICENSE-APACHE",
     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
     "source": {
@@ -3131,6 +3136,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/addr2line-0.24.2/LICENSE-APACHE",
     "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
     "source": {
@@ -5570,6 +5576,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/adler2-2.0.1/LICENSE-MIT",
     "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
     "source": {
@@ -7615,6 +7622,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/COPYING",
     "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
     "source": {
@@ -7890,6 +7898,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/COPYING",
     "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f",
     "source": {
@@ -8014,6 +8023,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/LICENSE-MIT",
     "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
     "source": {
@@ -8319,6 +8329,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/LICENSE-MIT",
     "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
     "source": {
@@ -8408,6 +8419,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/UNLICENSE",
     "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
     "source": {
@@ -8713,6 +8725,7 @@
     ],
     "kind": "crate",
     "licence": "Unlicense OR MIT",
+    "listed_by": "binary",
     "path": "crates/aho-corasick-1.1.3/UNLICENSE",
     "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c",
     "source": {
@@ -11031,10 +11044,12 @@
     "inside": [
       "venv/lib/python3.12/site-packages/blake3/blake3.cpython-312-darwin.so",
       "venv/lib/python3.12/site-packages/cbor2/_cbor2.cpython-312-darwin.so",
-      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so"
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "cargo resolution, not seen in the binary",
     "path": "crates/anyhow-1.0.102/LICENSE-APACHE",
     "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
     "source": {
@@ -14131,6 +14146,7 @@
     ],
     "kind": "crate",
     "licence": "Apache-2.0 OR MIT",
+    "listed_by": "binary",
     "path": "crates/bit-set-0.5.3/LICENSE-APACHE",
     "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
     "source": {
@@ -14173,6 +14189,7 @@
     ],
     "kind": "crate",
     "licence": "Apache-2.0 OR MIT",
+    "listed_by": "binary",
     "path": "crates/bit-set-0.5.3/LICENSE-APACHE",
     "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
     "source": {
@@ -14465,6 +14482,7 @@
     ],
     "kind": "crate",
     "licence": "Apache-2.0 OR MIT",
+    "listed_by": "binary",
     "path": "crates/bit-set-0.8.0/LICENSE-MIT",
     "sha256": "f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7",
     "source": {
@@ -14486,6 +14504,7 @@
     ],
     "kind": "crate",
     "licence": "Apache-2.0 OR MIT",
+    "listed_by": "binary",
     "path": "crates/bit-set-0.8.0/LICENSE-MIT",
     "sha256": "f51ac2c59a222f7476ce507ca879960e2b64ea64bb2786eefdbeb7b0b538d1b7",
     "source": {
@@ -15262,10 +15281,12 @@
     "component": "regex",
     "inside": [
       "venv/lib/python3.12/site-packages/pydantic_core/_pydantic_core.cpython-312-darwin.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so",
       "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "cargo resolution, not seen in the binary",
     "path": "crates/bitflags-1.3.2/LICENSE-MIT",
     "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
     "source": {
@@ -15331,6 +15352,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/bitflags-1.3.2/LICENSE-MIT",
     "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
     "source": {
@@ -15395,6 +15417,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/bitflags-1.3.2/LICENSE-MIT",
     "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb",
     "source": {
@@ -18291,6 +18314,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/bstr-1.12.0/COPYING",
     "sha256": "68653aaa727a2bfa31b7a751e31701ce33c49d695c12dd291a07d1c54da4c14b",
     "source": {
@@ -18352,6 +18376,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/bstr-1.12.0/LICENSE-MIT",
     "sha256": "6b7374c39a57e57fc2c38eb529c4c88340152b10f51dd5ae2d819dfa67f61715",
     "source": {
@@ -23228,6 +23253,7 @@
     ],
     "kind": "crate",
     "licence": "MIT",
+    "listed_by": "binary",
     "path": "crates/fancy-regex-0.13.0/LICENSE",
     "sha256": "3bc70e239e91272782006c638fc0452a714d384224f11f0923036b7be07cf9b5",
     "source": {
@@ -28297,10 +28323,12 @@
     "inside": [
       "venv/lib/python3.12/site-packages/blake3/blake3.cpython-312-darwin.so",
       "venv/lib/python3.12/site-packages/cbor2/_cbor2.cpython-312-darwin.so",
-      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+      "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so"
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "cargo resolution, not seen in the binary",
     "path": "crates/libc-0.2.183/LICENSE-MIT",
     "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e",
     "source": {
@@ -32533,6 +32561,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/pyo3-0.27.2/LICENSE-APACHE",
     "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9",
     "source": {
@@ -32782,6 +32811,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/pyo3-0.27.2/LICENSE-APACHE",
     "sha256": "32c76dbe0e73d79100d5ece77c158399f2e2541bc5c78548a4ba45c1cb53c5c9",
     "source": {
@@ -33287,6 +33317,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/pyo3-0.27.2/LICENSE-MIT",
     "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6",
     "source": {
@@ -33536,6 +33567,7 @@
     ],
     "kind": "crate",
     "licence": "MIT OR Apache-2.0",
+    "listed_by": "binary",
     "path": "crates/pyo3-0.27.2/LICENSE-MIT",
     "sha256": "afcbe3b2e6b37172b5a9ca869ee4c0b8cdc09316e5d4384864154482c33e5af6",
     "source": {
@@ -35064,6 +35096,27 @@
   {
     "component": "rustc-hash",
     "inside": [
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so"
+    ],
+    "kind": "crate",
+    "licence": "Apache-2.0 OR MIT",
+    "listed_by": "cargo resolution, not seen in the binary",
+    "path": "crates/rustc-hash-2.1.1/LICENSE-APACHE",
+    "sha256": "95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc",
+    "source": {
+      "kind": "crate",
+      "member": "rustc-hash-2.1.5/LICENSE-APACHE",
+      "sha256": "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf",
+      "url": "https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.5.crate"
+    },
+    "text_of": [
+      "Apache-2.0"
+    ],
+    "version": "2.1.5"
+  },
+  {
+    "component": "rustc-hash",
+    "inside": [
       "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
       "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
     ],
@@ -35121,6 +35174,27 @@
       "MIT"
     ],
     "version": "2.1.3"
+  },
+  {
+    "component": "rustc-hash",
+    "inside": [
+      "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so"
+    ],
+    "kind": "crate",
+    "licence": "Apache-2.0 OR MIT",
+    "listed_by": "cargo resolution, not seen in the binary",
+    "path": "crates/rustc-hash-2.1.1/LICENSE-MIT",
+    "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652",
+    "source": {
+      "kind": "crate",
+      "member": "rustc-hash-2.1.5/LICENSE-MIT",
+      "sha256": "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf",
+      "url": "https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.5.crate"
+    },
+    "text_of": [
+      "MIT"
+    ],
+    "version": "2.1.5"
   },
   {
     "component": "rustls-pki-types",
@@ -41701,7 +41775,7 @@
     "kind": "proof",
     "licence": "none: the record of the cargo runs",
     "path": "proofs/proofs.json",
-    "sha256": "5101a563136735e551d8768e3a2f723d6e5e15f283a8dd4b434b6522650e8cef",
+    "sha256": "c83a9d7105ff2dd80dba67dc33dc1ba0a10f89110fbfc3332e2d0f288ce1acb3",
     "source": {
       "kind": "proofs-record",
       "runner": "runtime-image/mac/crate_proofs.py"
@@ -41918,6 +41992,91 @@
     },
     "text_of": [],
     "version": "0.8.0"
+  },
+  {
+    "component": "tiktoken",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: output of cargo",
+    "path": "proofs/tiktoken-0.14.0/Cargo.lock",
+    "sha256": "6ea93deb0c7ac5c3e3783bba11e5946b0fb2ba2f2ecfbcf1273114d0dcf8fb1c",
+    "source": {
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "command": "cargo generate-lockfile, then --precise for the direct dependencies that state a full version and for the crates seen in the binary",
+      "kind": "cargo-output",
+      "module": "tiktoken-0.14.0",
+      "sdist_sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874"
+    },
+    "text_of": [],
+    "version": "0.14.0"
+  },
+  {
+    "component": "tiktoken",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: output of cargo",
+    "path": "proofs/tiktoken-0.14.0/tree-aarch64-apple-darwin-graph.txt",
+    "sha256": "c91127770885404e72010b61784914a2b7320980a78c94fa58cc94ec74d074ac",
+    "source": {
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "command": "cargo tree --locked --offline --target aarch64-apple-darwin -e normal --features python --format {p}",
+      "kind": "cargo-output",
+      "module": "tiktoken-0.14.0",
+      "sdist_sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874"
+    },
+    "text_of": [],
+    "version": "0.14.0"
+  },
+  {
+    "component": "tiktoken",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: output of cargo",
+    "path": "proofs/tiktoken-0.14.0/tree-aarch64-apple-darwin.txt",
+    "sha256": "e22480bec7af2caf5873faf4181d67bc5287b6cfd09e208571a6c39497ff61af",
+    "source": {
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "command": "cargo tree --locked --offline --target aarch64-apple-darwin -e normal --features python --prefix none --format {p}",
+      "kind": "cargo-output",
+      "module": "tiktoken-0.14.0",
+      "sdist_sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874"
+    },
+    "text_of": [],
+    "version": "0.14.0"
+  },
+  {
+    "component": "tiktoken",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: output of cargo",
+    "path": "proofs/tiktoken-0.14.0/tree-all-features.txt",
+    "sha256": "16858c901fad0a55bad9e8eaced5b94f316c18846ec04301931ff317f160bc23",
+    "source": {
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "command": "cargo tree --locked --offline --target all -e normal --all-features --prefix none --format {p}",
+      "kind": "cargo-output",
+      "module": "tiktoken-0.14.0",
+      "sdist_sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874"
+    },
+    "text_of": [],
+    "version": "0.14.0"
+  },
+  {
+    "component": "tiktoken",
+    "inside": [],
+    "kind": "proof",
+    "licence": "none: output of cargo",
+    "path": "proofs/tiktoken-0.14.0/tree-all.txt",
+    "sha256": "16858c901fad0a55bad9e8eaced5b94f316c18846ec04301931ff317f160bc23",
+    "source": {
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "command": "cargo tree --locked --offline --target all -e normal --features python --prefix none --format {p}",
+      "kind": "cargo-output",
+      "module": "tiktoken-0.14.0",
+      "sdist_sha256": "231dec90efcdccf1b565a1416107736f1e09b1a08fe736ef9d6363e626d03874"
+    },
+    "text_of": [],
+    "version": "0.14.0"
   },
   {
     "component": "GPL-2.0",

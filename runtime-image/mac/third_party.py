@@ -121,6 +121,11 @@ PROOFS_JSON = "proofs.json"
 REASONS = ("target", "feature", "build-dependency only", "dev-dependency only", "other workspace member")
 UNEXPLAINED = "not in the resolved graph of this module"
 TREE_FILES = {"aarch64": "tree-aarch64-apple-darwin.txt", "control": "tree-all.txt", "all_features": "tree-all-features.txt"}
+#: A module whose proof says ``lists_all_crates`` (tiktoken: no Cargo.lock in the sdist, the lock is made by crate_proofs.py)
+#: has every crate that its tree lists in the index, not only those the binary names.
+GRAPH_FILE = "tree-aarch64-apple-darwin-graph.txt"
+LISTED_BINARY = "binary"
+LISTED_TREE = "cargo resolution, not seen in the binary"
 OBJC2_GROUP = {"objc2", "block2", "dispatch2", "objc2-encode", "objc2-core-foundation", "objc2-foundation", "objc2-io-kit",
                "objc2-metal", "objc2-open-directory", "objc2-system-configuration"}
 OBJC2_REPOSITORY = "https://github.com/madsmtm/objc2"
@@ -862,6 +867,102 @@ def proof_reason(listed: bool, control: bool, all_features: bool, why_text: "str
     return None
 
 
+def graph_reach(text: str) -> tuple[dict[tuple[str, str], str], list[str]]:
+    """The crates that a ``cargo tree --format {p}`` output (default indentation, ``-e normal``) reaches from its first line
+    without passing a proc-macro crate: {(name, version): label}, and the ``name version`` of the other crates of the file
+    (proc-macro crates and the crates only they need: they run in the compiler and are not linked in), sorted."""
+    lines = text.splitlines()
+    graph: dict[str, set[str]] = {}
+    stack: dict[int, str] = {}
+    root = None
+    for line in lines:
+        match = _TREE_LINE.fullmatch(line)
+        if match is None or not line.strip():
+            continue
+        prefix, rest = match.groups()
+        depth = len(prefix) // 4 + 1 if line[len(prefix):] != rest else 0
+        key = rest[:-4] if rest.endswith(" (*)") else rest
+        root = root or key
+        stack[depth] = key
+        graph.setdefault(key, set())
+        if depth > 0 and depth - 1 in stack:
+            graph[stack[depth - 1]].add(key)
+    if root is None:
+        raise ThirdPartyError("the graph file is empty")
+    reached: set[str] = set()
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        for child in sorted(graph.get(node, ())):
+            if child not in reached and "(proc-macro)" not in child:
+                reached.add(child)
+                todo.append(child)
+
+    def pair(label: str) -> tuple[str, str]:
+        found = re.match(r"(\S+) v(\S+)", label)
+        if not found:
+            raise ThirdPartyError(f"{label!r}: not a crate line of cargo tree")
+        return found[1], found[2]
+    reach = {pair(label): label for label in reached}
+    others = sorted(" ".join(pair(label)) for label in graph if label != root and label not in reached
+                    and pair(label) not in reach)
+    return reach, others
+
+
+def listed_modules(document: dict, crates: dict[tuple[str, str], dict]) -> dict[str, dict]:
+    """Per module of the proofs with ``lists_all_crates``: its ``dist``, ``files`` (the runtime files of the module that
+    name a crate), ``seen`` (the crate versions its binary names), ``added`` (the other crates its aarch64 tree reaches
+    that are linked in) and ``proc_macro_only``. A crate the binary names that the tree does not list, a Cargo.lock that is
+    not the file the record hashes, or a seen version that the lock lacks stops with a ThirdPartyError."""
+    found: dict[str, dict] = {}
+    for key, module in sorted(document["modules"].items()):
+        if not module.get("lists_all_crates"):
+            continue
+        dist = module["dist"]
+        lock = module["cargo_lock"]
+        data = module["data"]
+        if not isinstance(lock.get("made_by"), str) or lock.get("file") != "Cargo.lock" or "Cargo.lock" not in data \
+                or sha256_bytes(data["Cargo.lock"]) != lock.get("sha256") or lock.get("used_sha256") != lock.get("sha256"):
+            raise ThirdPartyError(f"{key}: the record must say how Cargo.lock was made and its sha256 must be that of the file")
+        if GRAPH_FILE not in data:
+            raise ThirdPartyError(f"{key}: has no {GRAPH_FILE}")
+        features = module["features"]
+        if module["commands"].get(GRAPH_FILE) != proof_graph_command(features):
+            raise ThirdPartyError(f"{key}: the command of {GRAPH_FILE} is {module['commands'].get(GRAPH_FILE)!r}, not {proof_graph_command(features)!r}")
+        files = sorted({file for where in crates.values() for file in where["files"] if module_of(file) == dist})
+        seen = {pair for pair, where in crates.items() if any(module_of(file) == dist for file in where["files"])}
+        reach, others = graph_reach(data[GRAPH_FILE].decode("utf-8"))
+        lost = sorted(seen - set(reach))
+        if lost:
+            raise ThirdPartyError(f"{key}: the binary names {lost}, which the aarch64 cargo tree of the module does not list")
+        packages = tomllib.loads(data["Cargo.lock"].decode("utf-8"))["package"]
+        versions: dict[str, set[str]] = {}
+        for package in packages:
+            versions.setdefault(package["name"], set()).add(package["version"])
+        for name, version in sorted(seen):
+            if version not in versions.get(name, ()):
+                raise ThirdPartyError(f"{key}: the binary names {name} {version}, the Cargo.lock has {sorted(versions.get(name, ()))}")
+        if module.get("proc_macro_only") != others:
+            raise ThirdPartyError(f"{key}: proc_macro_only is {module.get('proc_macro_only')!r}, the graph file says {others!r}")
+        found[key] = {"dist": dist, "files": files, "seen": seen, "added": set(reach) - seen, "proc_macro_only": others}
+    return found
+
+
+def add_listed_crates(document: dict, crates: dict[tuple[str, str], dict]) -> dict[tuple[str, str], str]:
+    """Add the crates that the aarch64 tree of a ``lists_all_crates`` module reaches and its binary does not name to
+    *crates* (their ``files`` are the module's runtime files; a crate of another module gets the files added). Returns
+    {(name, version): listed_by} for the crates of those modules."""
+    listed: dict[tuple[str, str], str] = {}
+    for info in listed_modules(document, crates).values():
+        for pair in info["seen"]:
+            listed[pair] = LISTED_BINARY
+        for pair in info["added"]:
+            entry = crates.setdefault(pair, {"files": [], "origin": "registry", "ref": None})
+            entry["files"] = sorted(set(entry["files"]) | set(info["files"]))
+            listed[pair] = LISTED_TREE
+    return listed
+
+
 def normal_cwd(cwd: object) -> str:
     """``<sdist>/.`` and ``<sdist>`` are the same place."""
     return re.sub(r"(/\.)+$", "", cwd) if isinstance(cwd, str) else ""
@@ -876,6 +977,11 @@ def proof_commands(features: list, name: str, version: str) -> dict[str, str]:
             "control": f"cargo tree --locked --offline --target all -e normal{flags}{tail}",
             "all_features": f"cargo tree --locked --offline --target all -e normal --all-features{tail}",
             "why": f"cargo tree --locked --offline --workspace --all-features --target all -e all -i {name}@{version}"}
+
+
+def proof_graph_command(features: list) -> str:
+    flags = f" --features {','.join(features)}" if features else ""
+    return f"cargo tree --locked --offline --target aarch64-apple-darwin -e normal{flags} --format {{p}}"
 
 
 def load_proofs(proofs: Path) -> dict:
@@ -964,6 +1070,8 @@ def proof_entries(document: dict) -> list[tuple[dict, bytes]]:
     for key, module in sorted(document["modules"].items()):
         for name, data in sorted(module["data"].items()):
             command = module["commands"].get(name) or next((w["command"] for w in module["why"].values() if w["file"] == name), None)
+            if name == "Cargo.lock":
+                command = module["cargo_lock"].get("made_by")
             entry = {"path": f"proofs/{key}/{name}", "component": module["dist"], "version": module["version"], "kind": "proof",
                      "licence": "none: output of cargo", "sha256": sha256_bytes(data), "inside": [],
                      "source": {"kind": "cargo-output", "module": key, "sdist_sha256": module["sdist"]["sha256"],
@@ -1223,6 +1331,7 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
     files: dict[str, bytes] = {}
     unresolved: list[str] = []
     document = load_proofs(proofs) if proofs else None
+    listed = add_listed_crates(document, crates) if document else {}
     built = build_proofs(document, crates) if document else {}
 
     def add(entry: dict, data: bytes) -> None:
@@ -1246,7 +1355,7 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         origin = _esaxx_origin(info["extra"], info["toml"]) if name in ORIGIN_REQUIRED else None
         bundles = sorted(info["c_dirs"])
         proof = built.get((name, version))
-        common = {"bundles_c": bundles or None, "origin": origin}
+        common = {"bundles_c": bundles or None, "origin": origin, "listed_by": listed.get((name, version))}
         if proof:
             common.update({"built": proof["built"], "built_proof": proof["built_proof"]})
         if gpl_options(expression) and not (proof and not proof["built"]):
@@ -1613,6 +1722,12 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
         return [str(error)]
     entries = [entry for entry in entries if isinstance(entry, dict)]
     problems: list[str] = []
+    listed: dict[tuple[str, str], str] = {}
+    if (folder / "proofs" / PROOFS_JSON).is_file():
+        try:  # the crates that a module's cargo tree adds to those its binary names
+            listed = add_listed_crates(load_proofs(folder / "proofs"), crates)
+        except (ThirdPartyError, KeyError, ValueError, OSError) as error:
+            problems.append(f"proofs/{PROOFS_JSON}: {error}")
     by_crate: dict[tuple[str, str], list[dict]] = {}
     bundled: dict[tuple[str, str], list[dict]] = {}
     not_built: dict[tuple[str, str], list[dict]] = {}
@@ -1648,6 +1763,8 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
             if entry["inside"] != where["files"]:
                 problems.append(f"{name} {version}: the index says it is in {entry['inside']}, the tree says {where['files']}")
                 break
+        if any(entry.get("listed_by") != listed.get((name, version)) for entry in mine):
+            problems.append(f"{name} {version}: listed_by is {mine[0].get('listed_by')!r}, the proofs say {listed.get((name, version))!r}")
         expression = mine[0]["licence"]
         have = {identifier for entry in mine for identifier in entry["text_of"]}
         loose = any(not entry["text_of"] for entry in mine if entry.get("role") != "overview")

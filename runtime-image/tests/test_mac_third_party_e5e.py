@@ -26,7 +26,7 @@ def committed() -> list[dict]:
     return json.loads((COMMITTED / "index.json").read_text())
 
 
-def cover_committed(tmp_path: Path, monkeypatch, entries: list[dict], keep: set[tuple[str, str]]) -> list[str]:
+def cover_committed(tmp_path: Path, monkeypatch, entries: list[dict], keep: set[tuple[str, str]], strip: tuple[set, str] | None = None) -> list[str]:
     """cover of a copy of the committed folder whose index is *entries*; the tree has only the crates *keep* (with the
     places the index gives)."""
     folder = tmp_path / "copy"
@@ -36,7 +36,8 @@ def cover_committed(tmp_path: Path, monkeypatch, entries: list[dict], keep: set[
     places = {}
     for entry in committed():
         if (entry["component"], entry["version"]) in keep and entry["kind"] in ("crate", "not-built"):
-            places[(entry["component"], entry["version"])] = {"files": entry["inside"], "origin": "registry", "ref": None}
+            files = [f for f in entry["inside"] if not (strip and (entry["component"], entry["version"]) in strip[0] and f == strip[1])]
+            places[(entry["component"], entry["version"])] = {"files": files, "origin": "registry", "ref": None}
     monkeypatch.setattr(tp, "tree_crates", lambda runtime, rust_crates=None: places)
     return tp.cover(tmp_path, folder)
 
@@ -257,3 +258,85 @@ def test_a_short_commit_in_c_version_fails_cover(tmp_path, monkeypatch) -> None:
 def test_a_repository_text_is_only_read_at_a_full_commit() -> None:
     with pytest.raises(tp.ThirdPartyError, match="full 40-character commit"):
         tp.fetch_repository_texts(lambda url: None, "https://github.com/o/r", "94877ac", "", "MIT")
+
+
+# -- fix 3: tiktoken, the full crate list ---------------------------------------------------------------------------------
+
+TIKTOKEN = "venv/lib/python3.12/site-packages/tiktoken/_tiktoken.cpython-312-darwin.so"
+
+
+def tiktoken_seen() -> set[tuple[str, str]]:
+    return {(e["component"], e["version"]) for e in committed() if e["kind"] == "crate" and TIKTOKEN in e["inside"]
+            and e.get("listed_by") == "binary"}
+
+
+def test_graph_reach_leaves_out_the_proc_macro_crates_and_what_only_they_need() -> None:
+    text = ("root v1.0.0 (<sdist>)\n├── a v1.0.0\n│   └── c v1.0.0\n├── m v1.0.0 (proc-macro)\n│   ├── c v1.0.0 (*)\n│   └── q v2.0.0\n"
+            "└── b v2.0.0\n    └── c v1.0.0 (*)\n")
+    reach, others = tp.graph_reach(text)
+    assert sorted(reach) == [("a", "1.0.0"), ("b", "2.0.0"), ("c", "1.0.0")]
+    assert others == ["m 1.0.0", "q 2.0.0"]
+
+
+def test_the_committed_proofs_say_which_crates_the_tiktoken_tree_adds() -> None:
+    document = tp.load_proofs(COMMITTED / "proofs")
+    crates = {pair: {"files": [TIKTOKEN], "origin": "registry", "ref": None} for pair in tiktoken_seen()}
+    info = tp.listed_modules(document, crates)["tiktoken-0.14.0"]
+    assert len(info["seen"]) == 11 and info["files"] == [TIKTOKEN]
+    assert info["added"] == {("regex", "1.13.1"), ("rustc-hash", "2.1.5"), ("libc", "0.2.191")} or {n for n, _ in info["added"]} == {"regex", "rustc-hash", "libc"}
+    assert {name.split(" ")[0] for name in info["proc_macro_only"]} >= {"syn", "quote", "proc-macro2", "pyo3-macros"}
+    assert not info["added"] & {tuple(name.split(" ")) for name in info["proc_macro_only"]}
+    listed = tp.add_listed_crates(document, crates)
+    assert {pair for pair, how in listed.items() if how == tp.LISTED_TREE} == info["added"]
+
+
+def test_every_tiktoken_crate_has_listed_by_and_cover_is_clean(tmp_path, monkeypatch) -> None:
+    mine = [e for e in committed() if e["kind"] == "crate" and TIKTOKEN in e["inside"]]
+    assert {e["listed_by"] for e in mine} == {"binary", "cargo resolution, not seen in the binary"}
+    names = {(e["component"], e["version"]) for e in mine if e["listed_by"] != "binary"}
+    assert {n for n, _ in names} == {"regex", "rustc-hash", "libc"} and all(e["licence"] for e in mine)
+    keep = tiktoken_seen()
+    problems = cover_committed(tmp_path, monkeypatch, committed(), keep | names, strip=(names, TIKTOKEN))
+    assert [p for p in problems if any(name in p for name, _ in keep | names)] == []
+
+
+def test_a_tiktoken_crate_seen_in_the_bytes_whose_entry_says_another_version_fails_cover(tmp_path, monkeypatch) -> None:
+    entries = copy.deepcopy(committed())
+    for entry in entries:
+        if entry["component"] == "bstr" and entry["version"] == "1.13.1" and TIKTOKEN in entry["inside"]:
+            entry["version"] = "1.13.2"
+    keep = tiktoken_seen()
+    problems = cover_committed(tmp_path, monkeypatch, entries, keep)
+    assert of(problems, "bstr 1.13.1")
+
+
+def test_a_tree_added_crate_without_its_entry_or_with_the_wrong_listed_by_fails_cover(tmp_path, monkeypatch) -> None:
+    keep = tiktoken_seen()
+    gone = [e for e in committed() if e["component"] != "rustc-hash"]
+    assert of(cover_committed(tmp_path, monkeypatch, gone, keep), "rustc-hash")
+    entries = copy.deepcopy(committed())
+    for entry in entries:
+        if entry["component"] == "regex" and entry["version"] == "1.13.1":
+            entry["listed_by"] = "binary"
+    assert of(cover_committed(tmp_path, monkeypatch, entries, keep | {("regex", "1.13.1")}, strip=({("regex", "1.13.1")}, TIKTOKEN)), "listed_by")
+
+
+def test_a_seen_crate_that_the_lock_or_the_tree_lacks_stops_the_module(tmp_path) -> None:
+    document = tp.load_proofs(COMMITTED / "proofs")
+    crates = {pair: {"files": [TIKTOKEN], "origin": "registry", "ref": None} for pair in tiktoken_seen()}
+    crates[("bstr", "9.9.9")] = {"files": [TIKTOKEN], "origin": "registry", "ref": None}
+    with pytest.raises(tp.ThirdPartyError, match="bstr.*9.9.9"):
+        tp.listed_modules(document, crates)
+    document["modules"]["tiktoken-0.14.0"]["data"]["Cargo.lock"] += b"\n"
+    crates.pop(("bstr", "9.9.9"))
+    with pytest.raises(tp.ThirdPartyError, match="sha256 must be that of the file"):
+        tp.listed_modules(document, crates)
+
+
+def test_the_committed_lock_is_the_one_the_record_hashes_and_proof_entries_name_it() -> None:
+    document = tp.load_proofs(COMMITTED / "proofs")
+    module = document["modules"]["tiktoken-0.14.0"]
+    assert module["cargo_lock"]["sha256"] == tp.sha256_bytes((COMMITTED / "proofs/tiktoken-0.14.0/Cargo.lock").read_bytes())
+    assert "no Cargo.lock" not in json.dumps(module["cargo_lock"]) and module["cargo_lock"]["updates"]
+    lock = [e for e in committed() if e["path"] == "proofs/tiktoken-0.14.0/Cargo.lock"]
+    assert lock and lock[0]["source"]["command"] == module["cargo_lock"]["made_by"]
