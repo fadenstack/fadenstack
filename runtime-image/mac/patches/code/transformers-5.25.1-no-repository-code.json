@@ -1,0 +1,20 @@
+{
+  "name": "transformers_no_repository_code",
+  "package": "transformers",
+  "version": "5.25.1",
+  "wheel": "transformers-5.25.1-py3-none-any.whl",
+  "wheel_sha256": "9fa2d4745d7adc0162afcd0a9b520dd8eed3b1e354c44e820c637abc1c0d821c",
+  "patch": "transformers-5.25.1-no-repository-code.patch",
+  "patch_sha256": "92630a7738ad5c4df37669cfcc61b203c31adb397ba7f3df5178171ec5209128",
+  "requires": [],
+  "capabilities": {
+    "repository_code": "refused"
+  },
+  "note": "Refuses to load code from a model repository or a model folder in the installed official transformers wheel, whatever trust_remote_code says: the first statement of get_cached_module_file, get_class_in_module and get_class_from_dynamic_module in dynamic_module_utils.py raises RepositoryCodeRefused. files: path below site-packages -> sha256 before (the official wheel's file) and after the patch.",
+  "files": {
+    "transformers/dynamic_module_utils.py": {
+      "before": "71f7ed72966363ed147d27211743f853a3c11df16da8e6039bba68ee2eb3e4a8",
+      "after": "01fc636673846164939c48739d5a11094f56ff7666ce626571dcb4656ed774cf"
+    }
+  }
+}

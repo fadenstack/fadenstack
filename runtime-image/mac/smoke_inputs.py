@@ -1,7 +1,8 @@
 """Smoke check of the "text and images only" build, run with the stage venv's Python (-I -B).
 
   smoke_inputs.py --site <site-packages> --record <inputs-patch.json>
-                  [--vllm-metal-patch <vllm-metal-patch.json>] [--inputs-patches <patch set folder>]
+                  [--vllm-metal-patch <vllm-metal-patch.json>] [--code-record <code-patch.json>]
+                  [--inputs-patches <patch set folder>] [--code-patches <patch set folder>]
 
 It checks the built tree, not the patch files:
 
@@ -26,11 +27,18 @@ It checks the built tree, not the patch files:
   the variable set to a fourth value (``audio``) raises ValueError; a different set fails the build, naming
   the values. When every check passes, the set and the outcome of each value go into the vllm-metal entry of
   the record (``multimodal_modes``);
+* the transformers patch makes loading a model folder's own code fail, in a fresh interpreter with
+  ``HF_HUB_OFFLINE=1``, an empty ``HF_HOME`` and a temporary current folder: a stub folder (a model type transformers
+  knows natively, whose ``config.json`` and ``tokenizer_config.json`` carry an ``auto_map`` naming ``cfg.py`` and
+  ``tok.py``, which write a marker file when imported) makes ``AutoConfig``, ``AutoTokenizer`` and ``AutoProcessor``
+  ``.from_pretrained(folder, trust_remote_code=True)`` raise the fixed refusal; the same calls with
+  ``trust_remote_code=False`` neither import the files nor write the marker; the marker never exists; a clean stub
+  folder's config still loads;
 * the manifest check (``runtime_manifest.check_records``, the function the build's manifest step
   calls) passes on the tree against the watermark record and the inputs records.
 
-The watermark record is ``vllm-metal-patch.json`` next to the inputs record unless
-``--vllm-metal-patch`` names it.
+The watermark record is ``vllm-metal-patch.json`` and the transformers record ``code-patch.json``, each next to the
+inputs record unless ``--vllm-metal-patch`` / ``--code-record`` name it.
 
 Each failure is one line on stderr and the exit code is 1; success prints one "ok" line
 for each check.
@@ -44,12 +52,17 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import types
 from pathlib import Path
 
 REFUSAL_TEXT = "This engine accepts text and images only."
+#: What transformers' ``dynamic_module_utils`` raises (as ``RepositoryCodeRefused``) before it copies or imports a file
+#: of a model repository or a model folder.
+CODE_REFUSAL_TEXT = "Running a model repository's own code is not offered on a Mac."
 
 #: (module, qualified name) of every loader and decoder that must refuse. Each calls
 #: ``refuse_media()`` before it reads its arguments.
@@ -439,24 +452,121 @@ def write_mode_record(record: Path) -> list[str]:
     return []
 
 
-def manifest_check(site: Path, record: Path, watermark: Path | None, patches: Path | None) -> list[str]:
+#: Runs in the fresh interpreter of ``repository_code``: argv = site, stub folder, clean folder, marker file, tokenizer-only folder.
+_CODE_PROBE = r'''
+import json, os, sys
+sys.path.insert(0, sys.argv[1])
+folder, clean, marker, tokenizer_only = sys.argv[2:6]
+import transformers
+from transformers import AutoConfig, AutoProcessor, AutoTokenizer
+out = {"true": {}, "false": {}}
+cases = (
+    ("AutoConfig", AutoConfig, folder), ("AutoTokenizer", AutoTokenizer, folder), ("AutoProcessor", AutoProcessor, folder),
+    ("AutoTokenizer (auto_map in tokenizer_config.json only)", AutoTokenizer, tokenizer_only),
+    ("AutoProcessor (auto_map in tokenizer_config.json only)", AutoProcessor, tokenizer_only),
+)
+for label, trust in (("true", True), ("false", False)):
+    for name, auto, where in cases:
+        try:
+            auto.from_pretrained(where, trust_remote_code=trust)
+            out[label][name] = ["returned", ""]
+        except BaseException as error:
+            out[label][name] = [type(error).__name__, str(error)]
+try:
+    out["clean"] = AutoConfig.from_pretrained(clean).model_type
+except BaseException as error:
+    out["clean"] = "%s: %s" % (type(error).__name__, error)
+out["marker"] = os.path.exists(marker)
+print("PROBE" + json.dumps(out))
+'''
+
+
+def repository_code(site: Path) -> list[str]:
+    """``AutoConfig``, ``AutoTokenizer`` and ``AutoProcessor`` refuse a folder's own code and import none of it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        folder, clean, home, work, only = (root / name for name in ("stub", "clean", "hf-home", "cwd", "tokenizer-only"))
+        for path in (folder, clean, home, work, only):
+            path.mkdir()
+        marker = root / "marker"
+        writes = f"open({str(marker)!r}, 'a').write('imported')\n"
+        (folder / "cfg.py").write_text(writes, encoding="utf-8")
+        (folder / "tok.py").write_text(writes, encoding="utf-8")
+        (folder / "config.json").write_text(
+            json.dumps({"model_type": "bert", "auto_map": {"AutoConfig": "cfg.Config", "AutoModel": "cfg.Model"}}), encoding="utf-8")
+        (folder / "tokenizer_config.json").write_text(
+            json.dumps({"tokenizer_class": "BertTokenizer", "auto_map": {"AutoTokenizer": ["tok.Tokenizer", None], "AutoProcessor": "tok.Processor"}}),
+            encoding="utf-8")
+        (clean / "config.json").write_text(json.dumps({"model_type": "bert"}), encoding="utf-8")
+        # The same stub with no auto_map in config.json, so the tokenizer and the processor reach the code on their own.
+        (only / "tok.py").write_text(writes, encoding="utf-8")
+        (only / "config.json").write_text(json.dumps({"model_type": "bert"}), encoding="utf-8")
+        shutil.copy(folder / "tokenizer_config.json", only / "tokenizer_config.json")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(root), "HF_HUB_OFFLINE": "1", "HF_HOME": str(home)}
+        run = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", _CODE_PROBE, str(site), str(folder), str(clean), str(marker), str(only)],
+            capture_output=True, text=True, env=env, cwd=work, check=False, timeout=600,
+        )
+        lines = [line for line in run.stdout.splitlines() if line.startswith("PROBE")]
+        if not lines:
+            tail = (run.stderr.strip().splitlines() or ["no output"])[-1]
+            return [f"the probe failed ({run.returncode}): {tail}"]
+        seen = json.loads(lines[-1][len("PROBE"):])
+        problems = []
+        for name, (kind, text) in seen["true"].items():
+            if kind != "RepositoryCodeRefused" or text != CODE_REFUSAL_TEXT:
+                problems.append(f"{name}.from_pretrained(trust_remote_code=True): {kind}: {text[:120]}, not the fixed refusal")
+        for name, (kind, text) in seen["false"].items():
+            if kind == "RepositoryCodeRefused" or text == CODE_REFUSAL_TEXT:
+                problems.append(f"{name}.from_pretrained(trust_remote_code=False) raised the refusal; it must not reach the code path")
+        if seen["marker"] or marker.exists():
+            problems.append("a file of the model folder was imported (the marker file exists)")
+        if seen["clean"] != "bert":
+            problems.append(f"a clean folder's config does not load: {seen['clean']}")
+        return problems
+
+
+def manifest_check(
+    site: Path, record: Path, watermark: Path | None, patches: Path | None, code: Path | None = None, code_patches: Path | None = None,
+) -> list[str]:
     """The manifest step's own check (``runtime_manifest.check_records``) on the built tree."""
     import runtime_manifest
 
     watermark = watermark or record.parent / "vllm-metal-patch.json"
+    code = code or record.parent / "code-patch.json"
     try:
         watermark_record = json.loads(watermark.read_text(encoding="utf-8"))
         inputs_records = json.loads(record.read_text(encoding="utf-8"))
+        code_records = json.loads(code.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         return [f"cannot read the records: {error}"]
     try:
-        runtime_manifest.check_records(site, watermark_record, inputs_records, patches or runtime_manifest.INPUTS)
+        runtime_manifest.check_records(site, watermark_record, inputs_records, patches or runtime_manifest.INPUTS, code_records, code_patches or runtime_manifest.CODE)
     except SystemExit as error:
         return [str(error)]
     return []
 
 
-def records(site: Path, record: Path) -> list[str]:
+def code_records(site: Path, code: Path) -> list[str]:
+    """The transformers record: one record, for transformers, claiming ``repository_code: refused``, with its files as recorded."""
+    from vllm_metal_patch import result_problems
+
+    try:
+        entries = json.loads(code.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return [f"{code}: cannot be read: {error}"]
+    if not isinstance(entries, list) or [e.get("package") for e in entries] != ["transformers"]:
+        return [f"{code}: expected one record, for transformers"]
+    problems = []
+    for entry in entries:
+        for line in result_problems(site, entry["files"]):
+            problems.append(f"{entry['name']}: {line}")
+        if entry.get("capabilities", {}).get("repository_code") != "refused":
+            problems.append(f"{entry['name']}: the record does not claim repository_code refused")
+    return problems
+
+
+def records(site: Path, record: Path, code: Path | None = None) -> list[str]:
     from vllm_metal_patch import result_problems
 
     try:
@@ -471,7 +581,7 @@ def records(site: Path, record: Path) -> list[str]:
             problems.append(f"{entry['name']}: {line}")
         if entry.get("capabilities", {}).get("input_modalities") != "text-and-images-only":
             problems.append(f"{entry['name']}: the record does not claim text-and-images-only")
-    return problems
+    return problems + code_records(site, code or record.parent / "code-patch.json")
 
 
 CHECKS = (
@@ -480,12 +590,13 @@ CHECKS = (
     ("_uuid is not importable and uuid1 and uuid4 work without it", lambda args: uuid_fallback()),
     ("every audio and video loader and decoder refuses", lambda args: refusals()),
     ("Pillow refuses JPEG 2000 and opens a PNG", lambda args: images(args.site)),
-    ("the patch records match the tree", lambda args: records(args.site, args.record)),
+    ("the patch records match the tree", lambda args: records(args.site, args.record, args.code_record)),
+    ("loading a model folder's own code is refused by AutoConfig, AutoTokenizer and AutoProcessor", lambda args: repository_code(args.site)),
     ("importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning", lambda args: torchcodec_quiet(args.site)),
     ("the second refusal text exists and differs from the first", lambda args: second_text()),
     ("VLLM_METAL_MULTIMODAL_MODE accepts exactly auto, multimodal-native and text-only", lambda args: mode_set()),
     ("the combined image-and-video input and audio and video are refused by the tracker and the input layer", lambda args: combined_input(args.site)),
-    ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches)),
+    ("the manifest check passes on the tree", lambda args: manifest_check(args.site, args.record, args.vllm_metal_patch, args.inputs_patches, args.code_record, args.code_patches)),
 )
 
 
@@ -494,7 +605,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--vllm-metal-patch", type=Path, default=None)
+    parser.add_argument("--code-record", type=Path, default=None)
     parser.add_argument("--inputs-patches", type=Path, default=None)
+    parser.add_argument("--code-patches", type=Path, default=None)
     parser.add_argument("--outcomes", action="store_true", help="print the outcomes of the combined-input calls as JSON (used by the check itself)")
     args = parser.parse_args(argv)
     sys.path.insert(0, str(args.site))

@@ -38,6 +38,10 @@
 # Pillow's JPEG 2000 plugin and CPython's _uuid (native_swaps.py remove) and smoke_inputs.py checks the tree.
 # Its record is $OUT/inputs-patch.json.
 #
+# One more set in patches/inputs/ is for the official transformers wheel (apply-code): loading code
+# from a model repository or a model folder raises, whatever trust_remote_code says. Its record is
+# $OUT/code-patch.json; smoke_inputs.py checks it and RUNTIME-MANIFEST.json names it under ``patches``.
+#
 # Never pushes. The release workflow pushes the OCI tar it produces.
 #
 # Layout of the image layer (what the agent extracts):
@@ -98,7 +102,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
-rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/native-swaps.json"   # records come from this build
+rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/code-patch.json" "$OUT/native-swaps.json"   # records come from this build
 mkdir -p "$RT"
 # The unpacker resolves the interpreter before the stage guard.
 RT="$(cd "$RT" && pwd -P)"
@@ -173,8 +177,11 @@ echo "== patch vllm-metal (text watermark; anchor check, no fuzz, result check)"
 echo "== patch vllm and vllm-metal (text and images only; anchor check, no fuzz, result check)"
 "$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply-inputs "$SITE" "$OUT/inputs-patch.json"
 
+echo "== patch transformers (no code from a model repository or folder; anchor check, no fuzz, result check)"
+"$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply-code "$SITE" "$OUT/code-patch.json"
+
 echo "== smoke: inputs (text and images only)"
-"$RT/venv/bin/python" -I -B "$HERE/smoke_inputs.py" --site "$SITE" --record "$OUT/inputs-patch.json"
+"$RT/venv/bin/python" -I -B "$HERE/smoke_inputs.py" --site "$SITE" --record "$OUT/inputs-patch.json" --code-record "$OUT/code-patch.json"
 
 echo "== smoke"
 SMOKE="$("$RT/venv/bin/python" -I - <<'PY'
@@ -236,7 +243,7 @@ PY_REL="$(python3 -c 'import os,sys; print(os.path.relpath(os.path.realpath(sys.
 # The capabilities only from the patch steps' records (watermark, then inputs), re-checked against the tree.
 "$RT/venv/bin/python" -I -B "$HERE/runtime_manifest.py" "$RT/RUNTIME-MANIFEST.json" "$OUT/smoke.json" "$OUT/freeze.txt" \
   "$PY_REL" "$MIN_MACOS" --site "$SITE" --vllm-metal-patch "$OUT/vllm-metal-patch.json" \
-  --inputs-patch "$OUT/inputs-patch.json" \
+  --inputs-patch "$OUT/inputs-patch.json" --code-patch "$OUT/code-patch.json" \
   ${FILE_LIST_SHA:+--build-host "$OUT/build-host.json" --file-list-sha256 "$FILE_LIST_SHA"}
 
 echo "== pack"

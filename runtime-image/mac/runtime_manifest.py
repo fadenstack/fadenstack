@@ -13,8 +13,11 @@ them (the watermark set, then the inputs sets in record order): a file that a la
 changes again is checked only against that later set's sha256, and only if the later set
 was made for the earlier one (``check_records``).
 
+The transformers set (``vllm_metal_patch.py apply-code``) is named the same way, under ``patches``:
+the manifest is never written without its record, and its file is checked against the tree.
+
 Usage: python runtime_manifest.py <out.json> <smoke.json> <freeze.txt> <interpreter path> <min macOS>
-                                  --site SITE --vllm-metal-patch RECORD --inputs-patch RECORDS
+                                  --site SITE --vllm-metal-patch RECORD --inputs-patch RECORDS --code-patch RECORDS
                                   [--build-host build-host.json --file-list-sha256 HEX]
 """
 
@@ -27,10 +30,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vllm_metal_patch import INPUT_PACKAGES, INPUTS, result_problems  # noqa: E402
+from vllm_metal_patch import CODE, CODE_PACKAGES, INPUT_PACKAGES, INPUTS, result_problems  # noqa: E402
 
 #: What a patch record must carry for the manifest to name it.
 RECORD_KEYS = ("name", "wheel", "wheel_sha256", "patch", "patch_sha256", "files", "capabilities")
+#: The one value the transformers record claims.
+REPOSITORY_CODE = "refused"
 #: The one value the Mac preview ships for the input limit.
 INPUT_MODALITIES = "text-and-images-only"
 _ENTRY_KEYS = ("wheel", "wheel_sha256", "patch", "patch_sha256")
@@ -47,6 +52,8 @@ def check_records(
     patch_record: dict | None,
     inputs_records: list | None,
     inputs_patches: Path = INPUTS,
+    code_records: list | None = None,
+    code_patches: Path = CODE,
 ) -> dict[str, str]:
     """Check the tree under *site* against every record; return the expected sha256 of each file.
 
@@ -59,7 +66,9 @@ def check_records(
     4. every inputs record has its patch set under *inputs_patches*;
     5. the chain: for a file that an inputs record shares with an earlier record, the set's
        ``before`` is the earlier record's sha256 and its ``requires`` names the earlier set;
-    6. the files: each has the ``after`` of the last record that lists it.
+    6. there is a list of code records, one for each of ``CODE_PACKAGES``, each carrying ``RECORD_KEYS``, claiming
+       ``capabilities.repository_code == "refused"``, with its patch set under *code_patches*;
+    7. the files: each has the ``after`` of the last record that lists it.
     """
     if site is None:
         raise SystemExit("no site-packages folder to check the patch records against; no manifest")
@@ -79,6 +88,23 @@ def check_records(
         got = record["capabilities"].get("input_modalities")
         if got != INPUT_MODALITIES:
             raise SystemExit(f"inputs patch record {record['name']} does not claim input_modalities {INPUT_MODALITIES!r} (it has {got!r}); no manifest")
+    if not code_records:
+        raise SystemExit("no transformers patch record (the Mac preview never ships a tree that loads a model's own code); no manifest")
+    if not isinstance(code_records, list):
+        raise SystemExit("the transformers patch record is not a list of records; no manifest")
+    for record in code_records:
+        _incomplete(record, f"transformers patch record {record.get('name') if isinstance(record, dict) else record!r}")
+    if [record.get("package") for record in code_records] != list(CODE_PACKAGES):
+        raise SystemExit(f"the code patch records are for {[r.get('package') for r in code_records]}, expected one each for {list(CODE_PACKAGES)}; no manifest")
+    for record in code_records:
+        got = record["capabilities"].get("repository_code")
+        if got != REPOSITORY_CODE:
+            raise SystemExit(f"code patch record {record['name']} does not claim repository_code {REPOSITORY_CODE!r} (it has {got!r}); no manifest")
+        path = code_patches / f"{record['patch'].removesuffix('.patch')}.json"
+        if not path.is_file():
+            raise SystemExit(f"code patch record {record['name']}: its patch set {path.name} is not in {code_patches.name}/; no manifest")
+        if json.loads(path.read_text(encoding="utf-8")).get("name") != record["name"]:
+            raise SystemExit(f"{path.name} is not the set {record['name']!r}; no manifest")
     sets: dict[str, dict] = {}
     for record in inputs_records:
         path = inputs_patches / f"{record['patch'].removesuffix('.patch')}.json"
@@ -107,6 +133,11 @@ def check_records(
                 )
         for name, file in record["files"].items():
             expected[name], owner[name] = file, record["name"]
+    for record in code_records:
+        for name, file in record["files"].items():
+            if name in owner:
+                raise SystemExit(f"{record['name']} and {owner[name]} both change {name}; no manifest")
+            expected[name], owner[name] = file, record["name"]
     problems = result_problems(site, expected)
     if problems:
         raise SystemExit("the patched files changed after the patches were checked:\n  " + "\n  ".join(problems))
@@ -123,6 +154,8 @@ def build(
     patch_record: dict | None = None,
     inputs_records: list | None = None,
     inputs_patches: Path = INPUTS,
+    code_records: list | None = None,
+    code_patches: Path = CODE,
     build_host: dict | None = None,
     file_list_sha256: str | None = None,
 ) -> dict:
@@ -133,8 +166,8 @@ def build(
     capabilities: dict[str, str] = {}
     input_modalities: str | None = None
     if site is not None or patch_record is not None or inputs_records is not None:
-        check_records(site, patch_record, inputs_records, inputs_patches)
-        for record in (patch_record, *inputs_records):
+        check_records(site, patch_record, inputs_records, inputs_patches, code_records, code_patches)
+        for record in (patch_record, *inputs_records, *code_records):
             patches[record["name"]] = {k: record[k] for k in _ENTRY_KEYS}
         capabilities.update(patch_record["capabilities"])
         input_modalities = inputs_records[0]["capabilities"]["input_modalities"]
@@ -179,6 +212,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--site", type=Path, required=True)
     parser.add_argument("--vllm-metal-patch", dest="record", type=Path, required=True)
     parser.add_argument("--inputs-patch", dest="inputs", type=Path, required=True)
+    parser.add_argument("--code-patch", dest="code", type=Path, required=True)
     parser.add_argument("--build-host", type=Path, default=None, help="build-host.json of a release build")
     parser.add_argument("--file-list-sha256", default=None, help="SHA-256 of the runtime file list of a release build")
     args = parser.parse_args(argv)
@@ -190,6 +224,7 @@ def main(argv: list[str] | None = None) -> None:
         site=args.site,
         patch_record=json.loads(args.record.read_text(encoding="utf-8")),
         inputs_records=json.loads(args.inputs.read_text(encoding="utf-8")),
+        code_records=json.loads(args.code.read_text(encoding="utf-8")),
         build_host=json.loads(args.build_host.read_text(encoding="utf-8")) if args.build_host else None,
         file_list_sha256=args.file_list_sha256,
     )

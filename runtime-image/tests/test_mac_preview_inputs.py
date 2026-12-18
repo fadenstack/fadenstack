@@ -1140,7 +1140,50 @@ def good_site(tmp_path_factory, vllm_site) -> Path:
         for cls, methods in classes.items():
             lines += [f"class {cls}:"] + [f"    def {m}(self, *args, **kwargs):\n        refuse_media()" for m in methods] + [""]
         _touch(path).write_text("\n".join(lines))
+    _touch(site / "transformers/__init__.py").write_text(TRANSFORMERS_STAND_IN)
+    (site / "transformers/dynamic_module_utils.py").write_text(DYNAMIC_MODULE_STAND_IN)
     return site
+
+
+#: The part of transformers the smoke's repository-code check calls: ``Auto*.from_pretrained(folder, trust_remote_code)``
+#: reads ``config.json`` and ``tokenizer_config.json`` and, for an ``auto_map``, asks ``dynamic_module_utils`` for the
+#: file, which refuses as the patched transformers does.
+DYNAMIC_MODULE_STAND_IN = (
+    "class RepositoryCodeRefused(RuntimeError):\n    pass\n\n\n"
+    "def get_cached_module_file(folder, name):\n"
+    "    raise RepositoryCodeRefused(\"Running a model repository's own code is not offered on a Mac.\")\n"
+)
+TRANSFORMERS_STAND_IN = """
+import json, os
+from transformers import dynamic_module_utils
+
+
+class _Config:
+    model_type = "bert"
+
+
+class _Auto:
+    @classmethod
+    def from_pretrained(cls, folder, trust_remote_code=False):
+        for name in ("config.json", "tokenizer_config.json"):
+            path = os.path.join(folder, name)
+            document = json.load(open(path)) if os.path.exists(path) else {}
+            if "auto_map" in document and trust_remote_code:
+                dynamic_module_utils.get_cached_module_file(folder, "x.py")
+        return _Config()
+
+
+class AutoConfig(_Auto):
+    pass
+
+
+class AutoTokenizer(_Auto):
+    pass
+
+
+class AutoProcessor(_Auto):
+    pass
+"""
 
 
 def by_module_packages(by_module: dict[str, list[str]]) -> set[str]:
@@ -1184,6 +1227,15 @@ def _record_for(site: Path, tmp: Path) -> Path:
         "files": {f: {"before": _sha(WATERMARK_PLATFORM), "after": a} for f, a in metal_files.items()},
     }))
     (tmp / "vllm-metal-patch.json").write_text(json.dumps(watermark))
+    code_files = {"transformers/dynamic_module_utils.py": _sha((site / "transformers/dynamic_module_utils.py").read_bytes())}
+    (patches / "t.json").write_text(json.dumps({
+        "name": "transformers_no_repository_code", "requires": [],
+        "files": {f: {"before": _sha(b"# official\n"), "after": a} for f, a in code_files.items()},
+    }))
+    (tmp / "code-patch.json").write_text(json.dumps([{
+        "name": "transformers_no_repository_code", "package": "transformers", "patch": "t.patch", "files": code_files,
+        "capabilities": {"repository_code": "refused"}, **keys,
+    }]))
     path = tmp / "inputs-patch.json"
     path.write_text(json.dumps(records))
     return path
@@ -1196,7 +1248,7 @@ def _run_smoke(site: Path, record: Path) -> subprocess.CompletedProcess:
         [sys.executable, "-I", "-B", "-c",
          "import runpy, sys; sys.modules['_uuid'] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
          str(MAC / "smoke_inputs.py"), "--site", str(site), "--record", str(record),
-         "--inputs-patches", str(record.parent / "patches")],
+         "--inputs-patches", str(record.parent / "patches"), "--code-patches", str(record.parent / "patches")],
         capture_output=True, text=True, env=env, timeout=120,
     )
 
@@ -1212,12 +1264,91 @@ def test_the_smoke_passes_on_a_tree_that_is_text_and_images_only(good_site, tmp_
         "ok  every audio and video loader and decoder refuses",
         "ok  Pillow refuses JPEG 2000 and opens a PNG",
         "ok  the patch records match the tree",
+        "ok  loading a model folder's own code is refused by AutoConfig, AutoTokenizer and AutoProcessor",
         "ok  importing vllm, vllm.multimodal.image and vllm_metal logs no torchcodec warning",
         "ok  the second refusal text exists and differs from the first",
         "ok  VLLM_METAL_MULTIMODAL_MODE accepts exactly auto, multimodal-native and text-only",
         "ok  the combined image-and-video input and audio and video are refused by the tracker and the input layer",
         "ok  the manifest check passes on the tree",
     ]
+
+
+def _run_with_stand_in(good_site, tmp_path, module: str):
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / "transformers/dynamic_module_utils.py").write_text(module)
+    record = _record_for(copy_site, tmp_path)
+    return _run_smoke(copy_site, record)
+
+
+@needs_wheels
+def test_the_smoke_fails_when_loading_a_folders_code_is_not_refused(good_site, tmp_path) -> None:
+    importing = (
+        "class RepositoryCodeRefused(RuntimeError):\n    pass\n\n\n"
+        "def get_cached_module_file(folder, name):\n    pass\n"
+    )
+    stand_in = (good_site / "transformers/__init__.py").read_text()
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    (copy_site / "transformers/dynamic_module_utils.py").write_text(importing)
+    (copy_site / "transformers/__init__.py").write_text(stand_in.replace(
+        'dynamic_module_utils.get_cached_module_file(folder, "x.py")',
+        'dynamic_module_utils.get_cached_module_file(folder, "x.py"); '
+        'exec(open(os.path.join(folder, "tok.py")).read() if os.path.exists(os.path.join(folder, "tok.py")) else "")',
+    ))
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c",
+         "import runpy, sys; sys.modules['_uuid'] = None; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
+         str(MAC / "smoke_inputs.py"), "--site", str(copy_site), "--record", str(_record_for(copy_site, tmp_path)),
+         "--inputs-patches", str(tmp_path / "patches"), "--code-patches", str(tmp_path / "patches")],
+        capture_output=True, text=True, env={k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}, timeout=120,
+    )
+    assert result.returncode == 1
+    assert "AutoConfig.from_pretrained(trust_remote_code=True): returned: , not the fixed refusal" in result.stderr
+    assert "a file of the model folder was imported (the marker file exists)" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_refusal_text_is_another_one(good_site, tmp_path) -> None:
+    result = _run_with_stand_in(good_site, tmp_path, (
+        "class RepositoryCodeRefused(RuntimeError):\n    pass\n\n\n"
+        "def get_cached_module_file(folder, name):\n    raise RepositoryCodeRefused('nope')\n"
+    ))
+    assert result.returncode == 1
+    assert "AutoTokenizer.from_pretrained(trust_remote_code=True): RepositoryCodeRefused: nope, not the fixed refusal" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_flag_off_reaches_the_refusal(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    init = copy_site / "transformers/__init__.py"
+    init.write_text(init.read_text().replace(" and trust_remote_code:", ":"))
+    result = _run_smoke(copy_site, _record_for(copy_site, tmp_path))
+    assert result.returncode == 1
+    assert "trust_remote_code=False) raised the refusal; it must not reach the code path" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_tree_has_no_transformers(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    record = _record_for(copy_site, tmp_path)
+    shutil.rmtree(copy_site / "transformers")
+    result = _run_smoke(copy_site, record)
+    assert result.returncode == 1
+    assert "FAIL loading a model folder's own code is refused by AutoConfig, AutoTokenizer and AutoProcessor: the probe failed" in result.stderr
+
+
+@needs_wheels
+def test_the_smoke_fails_when_the_code_record_is_not_the_trees(good_site, tmp_path) -> None:
+    copy_site = tmp_path / "site"
+    shutil.copytree(good_site, copy_site)
+    record = _record_for(copy_site, tmp_path)
+    (copy_site / "transformers/dynamic_module_utils.py").write_text(DYNAMIC_MODULE_STAND_IN + "# edited\n")
+    result = _run_smoke(copy_site, record)
+    assert result.returncode == 1
+    assert "FAIL the patch records match the tree: transformers_no_repository_code: transformers/dynamic_module_utils.py: sha256" in result.stderr
 
 
 @needs_wheels

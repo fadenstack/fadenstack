@@ -28,15 +28,22 @@ one for the official vllm wheel and one for the vllm-metal wheel (``apply-inputs
 The vllm-metal set is made for the files as the watermark set leaves them (its set
 names that set under ``requires``), so it is applied after it.
 
+One more set, in ``patches/code/``, is for the official transformers wheel (``apply-code``):
+it makes ``dynamic_module_utils.py`` refuse to load code from a model repository or a model
+folder. transformers is a PyPI pin of ``requirements-lock.txt``, not a mirrored wheel, so its
+set must name the pinned version and one of the pinned sha256 values of that lock.
+
 Usage:
   python vllm_metal_patch.py check [--wheel WHEEL] [--vllm-wheel WHEEL]
       drift check for deps.json's pins (the watermark set and both inputs sets); with
-      --wheel / --vllm-wheel, also the anchors against that wheel's own files and a full
+      --wheel / --vllm-wheel / --transformers-wheel, also the anchors against that wheel's own files and a full
       apply in a temporary folder (run on every bump)
   python vllm_metal_patch.py apply <site-packages> <record.json>
       the build step: steps 1-4 on the installed tree, then the record
   python vllm_metal_patch.py apply-inputs <site-packages> <records.json>
       the same for the two inputs sets, after ``apply``; the file holds one record per set
+  python vllm_metal_patch.py apply-code <site-packages> <records.json>
+      the same for the transformers set; the file holds one record per set
 """
 
 from __future__ import annotations
@@ -53,11 +60,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PINS = HERE / "deps.json"
+LOCK = HERE / "requirements-lock.txt"
 PATCHES = HERE / "patches"
 INPUTS = PATCHES / "inputs"
+CODE = PATCHES / "code"
 PACKAGE = "vllm-metal"
 #: The wheels the "text and images only" sets are made for, in the order they are applied.
 INPUT_PACKAGES = ("vllm", "vllm-metal")
+#: The PyPI pins of the lock that have a patch set in ``patches/code/`` (``apply-code``).
+CODE_PACKAGES = ("transformers",)
 #: ``patch`` arguments: strip ``a/``/``b/``, no fuzz, never reverse or ask, no ``.orig`` files.
 PATCH_ARGS = ["-p1", "-F0", "-N", "-t", "--no-backup-if-mismatch"]
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -172,6 +183,43 @@ def select(pins: dict, patches: Path = PATCHES) -> dict:
         "Rebase the watermark patch onto it, regenerate watermark_kernel.py with gen_watermark_kernel.py and "
         "record a new set with its anchors",
     )
+
+
+def locked_pin(lock_text: str, package: str) -> dict:
+    """``{"version", "sha256": [...]}`` of the one ``package==version`` block of a hashed lock."""
+    found = []
+    for block in re.split(r"\n(?=\S)", lock_text):
+        head = re.match(rf"{re.escape(package)}==(\S+?)(?:\s|\\|;|$)", block)
+        if head:
+            found.append({"version": head.group(1), "sha256": re.findall(r"--hash=sha256:([0-9a-f]{64})", block)})
+    if len(found) != 1 or not found[0]["sha256"]:
+        raise SystemExit(f"requirements-lock.txt must pin {package}== exactly once, with hashes (found {len(found)})")
+    return found[0]
+
+
+def select_code(lock_text: str, patches: Path = CODE) -> list[dict]:
+    """The drift check of the sets for PyPI pins (``CODE_PACKAGES``): one complete set for each, made
+    for the pinned version and for one of the pinned sha256 values (the wheel's, not the sdist's)."""
+    chosen: list[dict] = []
+    for package in CODE_PACKAGES:
+        pin = locked_pin(lock_text, package)
+        sets = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(patches.glob("*.json"))]
+        sets = [s for s in sets if s.get("package") == package]
+        matches = [s for s in sets if s.get("version") == pin["version"] and s.get("wheel_sha256") in pin["sha256"]]
+        if not matches:
+            made_for = ", ".join(f"{s.get('version')} ({str(s.get('wheel_sha256'))[:12]}...)" for s in sets) or "none"
+            raise SystemExit(
+                f"drift: requirements-lock.txt pins {package} {pin['version']} (sha256 {', '.join(h[:12] + '...' for h in pin['sha256'])}), "
+                f"but no patch set in {patches.name}/ was made for that wheel (sets for: {made_for}). "
+                "Rebase the patch onto it and record a new set with its anchors before the pin changes."
+            )
+        if len(matches) > 1:
+            raise SystemExit(f"drift: {len(matches)} patch sets claim {package} {pin['version']}; keep one")
+        problems = set_problems(matches[0], patches)
+        if problems:
+            raise SystemExit(f"drift: patch set {matches[0].get('name')} is incomplete:\n  " + "\n  ".join(problems))
+        chosen.append(matches[0])
+    return chosen
 
 
 def select_inputs(pins: dict, patches: Path = INPUTS, watermark_patches: Path = PATCHES) -> list[dict]:
@@ -312,22 +360,32 @@ def apply_inputs(site: Path, sets: list[dict], patches: Path = INPUTS) -> list[d
     return [apply(site, patch_set, patches) for patch_set in sets]
 
 
+def apply_code(site: Path, sets: list[dict], patches: Path = CODE) -> list[dict]:
+    """Apply the sets for PyPI pins in order; one record for each."""
+    return [apply(site, patch_set, patches) for patch_set in sets]
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="drift check (and, with --wheel, the anchors against that wheel)")
     check.add_argument("--wheel", type=Path, default=None)
     check.add_argument("--vllm-wheel", type=Path, default=None)
+    check.add_argument("--transformers-wheel", type=Path, default=None)
     run = sub.add_parser("apply", help="patch an installed tree and write the record")
     run.add_argument("site", type=Path)
     run.add_argument("record", type=Path)
     inputs = sub.add_parser("apply-inputs", help="apply the text-and-images-only sets and write one record for each")
     inputs.add_argument("site", type=Path)
     inputs.add_argument("records", type=Path)
+    code = sub.add_parser("apply-code", help="apply the transformers set and write one record for each")
+    code.add_argument("site", type=Path)
+    code.add_argument("records", type=Path)
     args = parser.parse_args(argv)
     pins = json.loads(PINS.read_text(encoding="utf-8"))
     patch_set = select(pins)
     input_sets = select_inputs(pins)
+    code_sets = select_code(LOCK.read_text(encoding="utf-8"))
     if args.command == "check":
         if args.wheel is not None:
             check_wheel(args.wheel, patch_set)
@@ -338,12 +396,21 @@ def main(argv: list[str] | None = None) -> None:
         if args.vllm_wheel is not None:
             check_wheel(args.vllm_wheel, input_sets[0], INPUTS)
             print(f"ok  {args.vllm_wheel.name}: anchors match, {input_sets[0]['patch']} applies without fuzz, results match")
+        if args.transformers_wheel is not None:
+            check_wheel(args.transformers_wheel, code_sets[0], CODE)
+            print(f"ok  {args.transformers_wheel.name}: anchors match, {code_sets[0]['patch']} applies without fuzz, results match")
         print(f"ok  {PACKAGE} {patch_set['version']} ({patch_set['wheel_sha256'][:12]}...) -> {patch_set['patch']}")
-        for s in input_sets:
+        for s in (*input_sets, *code_sets):
             print(f"ok  {s['package']} {s['version']} ({s['wheel_sha256'][:12]}...) -> {s['patch']}")
         return
     if args.command == "apply-inputs":
         records = apply_inputs(args.site, input_sets)
+        args.records.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        for record in records:
+            print(f"patched {record['package']} {record['version']}: wheel {record['wheel_sha256']}, patch {record['patch_sha256']}")
+        return
+    if args.command == "apply-code":
+        records = apply_code(args.site, code_sets)
         args.records.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         for record in records:
             print(f"patched {record['package']} {record['version']}: wheel {record['wheel_sha256']}, patch {record['patch_sha256']}")

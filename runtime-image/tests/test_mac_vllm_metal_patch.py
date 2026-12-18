@@ -322,7 +322,7 @@ def test_a_record_without_its_sha256_gives_no_capability(tmp_path: Path) -> None
 
 
 def _inputs_stack(tmp_path: Path, site: Path) -> dict:
-    """Two inputs records (vllm, vllm-metal) for files of their own under *site*, with their sets in a
+    """Two inputs records (vllm, vllm-metal) and the transformers record for files of their own under *site*, with their sets in a
     folder: the keyword arguments ``build`` takes besides the watermark record."""
     folder = tmp_path / "inputs-sets"
     folder.mkdir(exist_ok=True)
@@ -339,7 +339,18 @@ def _inputs_stack(tmp_path: Path, site: Path) -> dict:
             "name": name, "requires": [], "files": {f: {"before": None, "after": a} for f, a in files.items()},
         }))
         records.append(record)
-    return {"inputs_records": records, "inputs_patches": folder}
+    text = "# transformers_no_repository_code\n"
+    (site / "transformers_no_repository_code.py").write_text(text)
+    files = {"transformers_no_repository_code.py": _sha(text.encode())}
+    code = {
+        "name": "transformers_no_repository_code", "package": "transformers", "wheel": "transformers.whl", "wheel_sha256": "a" * 64,
+        "patch": "transformers_no_repository_code.patch", "patch_sha256": "b" * 64, "files": files,
+        "capabilities": {"repository_code": "refused"},
+    }
+    (folder / "transformers_no_repository_code.json").write_text(json.dumps({
+        "name": "transformers_no_repository_code", "requires": [], "files": {f: {"before": None, "after": a} for f, a in files.items()},
+    }))
+    return {"inputs_records": records, "inputs_patches": folder, "code_records": [code], "code_patches": folder}
 
 
 def _minted(tmp_path: Path, runtime: dict) -> dict:

@@ -51,6 +51,7 @@ CONTENT = {
     "wm/platform.py": ("p\n", "p watermark\n"),
     "v/model.py": ("v\n", "v inputs\n"),
     "m/extra.py": (None, "m inputs\n"),
+    "t/dynamic.py": ("t\n", "t refused\n"),                # the transformers set
 }
 PLATFORM_LAST = "p watermark inputs\n"
 
@@ -67,7 +68,8 @@ class Stack:
         self.patches = tmp_path / "patches"
         self.patches.mkdir()
         for name, text in (("wm/only.py", "a watermark\n"), ("wm/platform.py", PLATFORM_LAST),
-                           ("v/model.py", "v inputs\n"), ("m/extra.py", "m inputs\n")):
+                           ("v/model.py", "v inputs\n"), ("m/extra.py", "m inputs\n"),
+                           ("t/dynamic.py", "t refused\n")):
             (self.site / name).parent.mkdir(parents=True, exist_ok=True)
             (self.site / name).write_text(text)
         self.watermark = self._record("vllm_metal_text_watermark", "vllm-metal", "w", {
@@ -79,6 +81,9 @@ class Stack:
                 "wm/platform.py": _sha(PLATFORM_LAST), "m/extra.py": _sha("m inputs\n"),
             }, {"input_modalities": MODALITIES}),
         ]
+        self.code = [self._record("transformers_no_repository_code", "transformers", "t", {"t/dynamic.py": _sha("t refused\n")},
+                                  {"repository_code": "refused"})]
+        self._write_set("t", "transformers_no_repository_code", [], {"t/dynamic.py": (_sha("t\n"), _sha("t refused\n"))})
         self._write_set("v", "vllm_text_and_images_only", [], {"v/model.py": (_sha("v\n"), _sha("v inputs\n"))})
         self._write_set("m", "vllm_metal_text_and_images_only", ["vllm_metal_text_watermark"], {
             "wm/platform.py": (_sha("p watermark\n"), _sha(PLATFORM_LAST)), "m/extra.py": (None, _sha("m inputs\n")),
@@ -104,12 +109,15 @@ class Stack:
         path.write_text(json.dumps(data))
 
     def check(self, **overrides) -> dict:
-        arguments = {"site": self.site, "patch_record": self.watermark, "inputs_records": self.inputs, "inputs_patches": self.patches}
+        arguments = {"site": self.site, "patch_record": self.watermark, "inputs_records": self.inputs, "inputs_patches": self.patches,
+                     "code_records": self.code, "code_patches": self.patches}
         arguments.update(overrides)
-        return manifests.check_records(arguments["site"], arguments["patch_record"], arguments["inputs_records"], arguments["inputs_patches"])
+        return manifests.check_records(arguments["site"], arguments["patch_record"], arguments["inputs_records"], arguments["inputs_patches"],
+                                       arguments["code_records"], arguments["code_patches"])
 
     def build(self, **overrides) -> dict:
-        arguments = {"site": self.site, "patch_record": self.watermark, "inputs_records": self.inputs, "inputs_patches": self.patches}
+        arguments = {"site": self.site, "patch_record": self.watermark, "inputs_records": self.inputs, "inputs_patches": self.patches,
+                     "code_records": self.code, "code_patches": self.patches}
         arguments.update(overrides)
         return manifests.build(*CALL, **arguments)
 
@@ -129,6 +137,7 @@ def test_a_tree_that_matches_the_stacked_records_passes_with_the_last_value_of_e
         "wm/platform.py": _sha(PLATFORM_LAST),  # the metal inputs set's value, not the watermark set's
         "v/model.py": _sha("v inputs\n"),
         "m/extra.py": _sha("m inputs\n"),
+        "t/dynamic.py": _sha("t refused\n"),
     }
     assert stack.build()["input_modalities"] == MODALITIES
 
@@ -261,10 +270,11 @@ def test_an_inputs_record_without_the_input_limit_fails_the_manifest(stack: Stac
 
 def test_the_patch_entries_and_the_limit_come_only_from_the_records(stack: Stack) -> None:
     manifest = stack.build()
-    for record in [stack.watermark, *stack.inputs]:
+    for record in [stack.watermark, *stack.inputs, *stack.code]:
         assert manifest["patches"][record["name"]] == {k: record[k] for k in ("wheel", "wheel_sha256", "patch", "patch_sha256")}
     assert set(manifest["patches"]) == {"mlx_lm_fd_cap_raise_only", "vllm_metal_text_watermark",
-                                        "vllm_text_and_images_only", "vllm_metal_text_and_images_only"}
+                                        "vllm_text_and_images_only", "vllm_metal_text_and_images_only",
+                                        "transformers_no_repository_code"}
     assert manifest["input_modalities"] == MODALITIES
     # `capabilities` keeps only the watermark; the limit is not in it.
     assert manifest["capabilities"] == {"text_watermark": "gumbel/philox4x32-10-v1"}
@@ -304,6 +314,7 @@ def _cli(stack: Stack, tmp_path: Path, *options: str) -> subprocess.CompletedPro
     (tmp_path / "freeze.txt").write_text("freeze")
     (tmp_path / "vllm-metal-patch.json").write_text(json.dumps(stack.watermark))
     (tmp_path / "inputs-patch.json").write_text(json.dumps(stack.inputs))
+    (tmp_path / "code-patch.json").write_text(json.dumps(stack.code))
     return subprocess.run(
         [sys.executable, "-I", "-B", str(MAC / "runtime_manifest.py"), str(tmp_path / "out.json"), str(tmp_path / "smoke.json"),
          str(tmp_path / "freeze.txt"), "python/bin/python3.12", "27.0", *options],
@@ -313,11 +324,11 @@ def _cli(stack: Stack, tmp_path: Path, *options: str) -> subprocess.CompletedPro
 
 def test_the_command_needs_the_site_and_both_records(stack: Stack, tmp_path: Path) -> None:
     full = ["--site", str(stack.site), "--vllm-metal-patch", str(tmp_path / "vllm-metal-patch.json"),
-            "--inputs-patch", str(tmp_path / "inputs-patch.json")]
+            "--inputs-patch", str(tmp_path / "inputs-patch.json"), "--code-patch", str(tmp_path / "code-patch.json")]
     # The shipped patches folder has no sets for these made-up records.
     shipped = _cli(stack, tmp_path, *full)
     assert shipped.returncode != 0 and "no manifest" in shipped.stderr
-    for drop in ("--site", "--vllm-metal-patch", "--inputs-patch"):
+    for drop in ("--site", "--vllm-metal-patch", "--inputs-patch", "--code-patch"):
         options = list(full)
         index = options.index(drop)
         del options[index:index + 2]
@@ -332,6 +343,7 @@ def test_the_build_script_passes_both_records_to_the_manifest() -> None:
     assert '--site "$SITE"' in call
     assert '--vllm-metal-patch "$OUT/vllm-metal-patch.json"' in call
     assert '--inputs-patch "$OUT/inputs-patch.json"' in call
+    assert '--code-patch "$OUT/code-patch.json"' in call
     # Both records are written before the manifest step.
     assert script.index('apply-inputs "$SITE" "$OUT/inputs-patch.json"') < script.index('runtime_manifest.py"')
 
@@ -378,5 +390,6 @@ def test_the_catalogue_entry_is_the_same_with_the_input_limit_in_the_manifest_an
     assert entry["runtime_capabilities"] == {"text_watermark": True}
     # The new patch entries travel as records like the watermark's, with the same four fields.
     records = entry["native"]["patches"]["records"]
-    assert set(records) == {"vllm_metal_text_watermark", "vllm_text_and_images_only", "vllm_metal_text_and_images_only"}
+    assert set(records) == {"vllm_metal_text_watermark", "vllm_text_and_images_only", "vllm_metal_text_and_images_only",
+                            "transformers_no_repository_code"}
     assert all(set(r) == {"wheel", "wheel_sha256", "patch", "patch_sha256"} for r in records.values())
