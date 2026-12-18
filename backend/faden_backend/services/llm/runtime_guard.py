@@ -107,7 +107,7 @@ _GUARDED = (
 )
 _NAMED = (
     _GUARDED | {CONFIG_FILE} | frozenset(engine_guard.REFUSED_VALUES) | frozenset(SERVER_SETTINGS)
-    | frozenset(engine_guard.VALUE_SETTINGS)
+    | frozenset(engine_guard.VALUE_SETTINGS) | frozenset(engine_guard.INVERTED_SWITCHES)
 )
 _NUMBER = re.compile(r"^-\d+(\.\d+)?$")
 _SWITCHES = engine_guard.SWITCHES  # switches: they take no value, and off is fine

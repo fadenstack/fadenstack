@@ -83,6 +83,10 @@ def _spec(**engine: Any) -> dict:
         ("master_addr", "10.0.0.9"),
         ("data_parallel_address", "10.0.0.9"),
         ("spec_model", "/etc/secret"),
+        ("enable_log_outputs", True),
+        ("uvicorn_log_level", "trace"),
+        ("uvicorn_log_level", "DEBUG"),
+        ("disable_log_requests", False),
     ],
 )
 def test_an_operator_may_not_set(key: str, value: Any) -> None:
@@ -115,6 +119,9 @@ def test_an_operator_may_not_set(key: str, value: Any) -> None:
         ("log_level", "WARNING"),
         ("compilation_config", {"backend": "inductor", "mode": 3}),
         ("spec_model", "Qwen/Qwen3-0.6B"),
+        ("enable_log_outputs", False),
+        ("uvicorn_log_level", "info"),
+        ("disable_log_requests", True),
     ],
 )
 def test_an_operator_may_set(key: str, value: Any) -> None:

@@ -25,6 +25,7 @@
   "log_config_file",
   "logging_config",
   "enable_log_requests",
+  "enable_log_outputs",
   "enable_trace_replay",
   "profiler_config",
   "master_addr",

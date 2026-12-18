@@ -72,6 +72,7 @@ CODE_SETTINGS: dict[str, str] = {
     # Personal data stays out of logs: vLLM's request logger writes each prompt
     # (``entrypoints/serve/utils/request_logger.py``).
     "enable_log_requests": "writes each request's prompt to the engine's log",
+    "enable_log_outputs": "writes each answer to the engine's log",
     "enable_trace_replay": "lets each request choose the tokens the model returns",
     "profiler_config": "writes profiler traces to a directory on the machine",
     "master_addr": "connects the engine's workers to the address it names",
@@ -100,7 +101,16 @@ PATH_SETTINGS: dict[str, str] = {
 }
 
 #: Settings in ``CODE_SETTINGS`` that are switches: off is fine for anyone.
-SWITCHES = frozenset({"trust_remote_code", "enable_log_requests", "enable_trace_replay"})
+SWITCHES = frozenset({
+    "trust_remote_code", "enable_log_requests", "enable_log_outputs", "enable_trace_replay",
+})
+
+#: Switches whose name says "disable": switching them off turns on what they
+#: disable. ``disable_log_requests`` is gone from vLLM 0.31, but an older engine
+#: image still reads ``--no-disable-log-requests`` as "log every prompt".
+INVERTED_SWITCHES: dict[str, str] = {
+    "disable_log_requests": "switched off writes each request's prompt to the engine's log",
+}
 
 #: Settings that only some values make superuser only, each with those values and why.
 #: DEBUG (and NOTSET, which lets it through) writes request contents, prompts
@@ -109,6 +119,10 @@ SWITCHES = frozenset({"trust_remote_code", "enable_log_requests", "enable_trace_
 VALUE_SETTINGS: dict[str, dict[str, str]] = {
     "log_level": dict.fromkeys(
         ("debug", "notset"), "writes request contents, prompts included, to the engine's log",
+    ),
+    # The API server's own log: uvicorn's trace level logs the request traffic.
+    "uvicorn_log_level": dict.fromkeys(
+        ("debug", "trace"), "writes request traffic to the server's log",
     ),
 }
 
@@ -233,19 +247,29 @@ def problems(key: str, value: Any) -> list[str]:
         if name in SWITCHES and value in (False, None, "false", "False", 0):
             return []  # switching it off is always fine
         out.append(f"{name} {CODE_SETTINGS[name]}")
+    elif name in INVERTED_SWITCHES:
+        if value is not True and str(value).strip().lower() not in ("true", "1"):
+            out.append(f"{name} {INVERTED_SWITCHES[name]}")
     elif name in VALUE_SETTINGS:
         why = VALUE_SETTINGS[name].get(str(value).strip().lower()) if isinstance(value, str) else None
         if why:
             out.append(f"{name} {value.strip()} {why}")
     elif name in PATH_SETTINGS:
-        leaves = [leaf for _, leaf in _walk(_as_object(value))] if isinstance(_as_object(value), (Mapping, list)) else [value]
-        for leaf in leaves:
-            if name == "chat_template" and isinstance(leaf, str) and ("\n" in leaf or "{%" in leaf or "{{" in leaf):
-                continue  # a template written out, not a file
-            if is_path_like(leaf) and not in_model_store(str(leaf)):
-                out.append(f"{name} ({PATH_SETTINGS[name]}) is {leaf!r}, which is outside the model store")
+        out += _path_problems(name, value)
     elif name in _NESTED:
         out += _nested_problems(name, value)
+    return out
+
+
+def _path_problems(name: str, value: Any) -> list[str]:
+    """The paths or URLs outside the model store that a model or file setting names."""
+    out: list[str] = []
+    leaves = [leaf for _, leaf in _walk(_as_object(value))] if isinstance(_as_object(value), (Mapping, list)) else [value]
+    for leaf in leaves:
+        if name == "chat_template" and isinstance(leaf, str) and ("\n" in leaf or "{%" in leaf or "{{" in leaf):
+            continue  # a template written out, not a file
+        if is_path_like(leaf) and not in_model_store(str(leaf)):
+            out.append(f"{name} ({PATH_SETTINGS[name]}) is {leaf!r}, which is outside the model store")
     return out
 
 

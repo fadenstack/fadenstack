@@ -74,6 +74,9 @@ OTHER_IMAGE = "registry.example/vllm:custom"
         ["--spec-model", "/etc/draft"],
         ["--master-addr", "10.0.0.9"],
         ["-dpa", "10.0.0.9"],
+        ["--enable-log-outputs"],
+        ["--uvicorn-log-level", "trace"],
+        ["--no-disable-log-requests"],
     ],
 )
 def test_a_flag_only_a_superuser_may_set_is_found_in_every_spelling(argv: list[str]) -> None:
