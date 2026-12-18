@@ -3686,6 +3686,83 @@ def test_vex_stamp_refuses_a_core_path_that_is_not_bound_to_a_commit(tmp_path: P
     _fails(result, tmp_path, "CVE-2026-3000: status_notes: the core path docs/a.txt is not bound to a commit")
 
 
+@pytest.mark.parametrize("written", ["./docs/a.txt", "././docs/a.txt", "./AGENTS.md", "AGENTS.md"])
+def test_vex_stamp_refuses_a_dot_slash_path_and_a_top_level_file_that_are_not_bound(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES, "AGENTS.md": "a\nb\n"})
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, f"CVE-2026-3000: status_notes: the core path {written.removeprefix('./').removeprefix('./')} is not bound to a commit")
+
+
+def test_vex_stamp_checks_a_bound_dot_slash_path_like_the_plain_path(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES}, {"docs/a.txt": LINES.replace("line 4", "changed 4")})
+
+    changed = _cited(tmp_path, f"./docs/a.txt:3-5 at core {old}", build=build, repo=repo)
+    _fails(changed, tmp_path, f"docs/a.txt:3-5: commit {old}: the lines differ between the cited commit and the build commit")
+    same = _cited(tmp_path, f"./docs/a.txt:5-8 at core {old} and ././docs/a.txt:3 at core {build}", build=build, repo=repo)
+    assert same.returncode == 0, same.stderr
+
+
+def test_vex_stamp_checks_a_bound_top_level_file(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"AGENTS.md": "one\ntwo\n"}, {"AGENTS.md": "one\nchanged\n"})
+
+    moved = _cited(tmp_path, f"AGENTS.md:2 at core {old}", build=build, repo=repo)
+    _fails(moved, tmp_path, f"AGENTS.md:2: commit {old}: the lines differ between the cited commit and the build commit")
+    kept = _cited(tmp_path, f"AGENTS.md:1 at core {old}", build=build, repo=repo)
+    assert kept.returncode == 0, kept.stderr
+
+
+def test_vex_stamp_leaves_a_bare_directory_name_as_prose(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"agent/x.py": "x\n", "backend/y.py": "y\n", "AGENTS.md": "a\n"})
+
+    result = _cited(tmp_path, "The agent and the backend are not changed; agents.md is a name.", build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("written", [
+    "/docs/a.txt", ".//docs/a.txt", "//docs/a.txt", "./docs//a.txt", "docs//a.txt", "docs/./a.txt", "./docs/./a.txt", "/AGENTS.md",
+    ".//AGENTS.md",
+])
+def test_vex_stamp_refuses_every_spelling_of_an_unbound_core_path(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES, "AGENTS.md": "a\n"})
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    name = "AGENTS.md" if "AGENTS" in written else "docs/a.txt"
+    _fails(result, tmp_path, f"CVE-2026-3000: status_notes: the core path {name} is not bound to a commit")
+
+
+@pytest.mark.parametrize("written", ["docs/../AGENTS.md", "docs/../docs/a.txt", "./docs/../x"])
+def test_vex_stamp_refuses_a_core_path_with_a_dot_dot_part(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES, "AGENTS.md": "a\n"})
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, "must not contain ..")
+
+
+def test_vex_stamp_refuses_a_slash_path_written_before_at_core(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"/docs/a.txt:2 at core {build}", build=build, repo=repo)
+
+    assert result.returncode == 1, result.stderr
+
+
+@pytest.mark.parametrize("text", [
+    "See https://github.com/x/docs/y and https://example.com/AGENTS.md.", "The file /usr/lib/x and /Library/Fadenstack are system paths.",
+    "A mix of and/or, e.g. this, i.e. that.", "The docs and AGENTS are names.",
+])
+def test_vex_stamp_leaves_urls_and_system_paths_as_prose(tmp_path: Path, text: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES, "AGENTS.md": "a\n"})
+
+    result = _cited(tmp_path, text, build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_vex_stamp_binds_nothing_by_position(tmp_path: Path) -> None:
     repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
 

@@ -501,6 +501,10 @@ def _wrong_commits(statement: dict, commit: str) -> list[str]:
 
 # A citation binds one path to one commit: "<path>[:N[-M]] at core <40 hex>" or "<path>::<name> at core <40 hex>".
 # Only the characters ` and * are removed before matching. Nothing is bound by position.
+# A token is a maximal run of letters, digits and _ . / -. Leading "/" and "./", repeated "/" and "/./" parts are dropped
+# before a path is checked, so "./agent/x.py" and "/agent/x.py" are the path "agent/x.py"; a ".." part is refused.
+# A token with a "/" whose first part is a top-level entry of the build commit, and a token without a "/" that is exactly
+# the name of a top-level file of the build commit, are core paths and must be bound. A bare directory name is prose.
 CITE_MARKUP = re.compile(r"[`*]")
 AT_CORE = re.compile(r"(?<![0-9A-Za-z])at core(?![0-9A-Za-z])", re.IGNORECASE)
 AFTER_AT_CORE = re.compile(r" ([0-9a-f]{40})(?![0-9A-Za-z])")
@@ -508,7 +512,8 @@ PATH_TEXT = r"[0-9A-Za-z_.-]+(?:/[0-9A-Za-z_.-]+)*"
 BOUND_PATH = re.compile(
     rf"(?<![0-9A-Za-z_./:-])({PATH_TEXT})(?::(\d+)(?:-(\d+))?|::([0-9A-Za-z_.\[\]-]+(?:::[0-9A-Za-z_.\[\]-]+)*))? $"
 )
-PATH_TOKEN = re.compile(r"(?<![0-9A-Za-z_./-])[0-9A-Za-z_.-]+(?:/[0-9A-Za-z_.-]+)+/?")
+PATH_TOKEN = re.compile(r"[0-9A-Za-z_./-]+")
+LEADING_DOT_SLASH = re.compile(r"^(?:\./)+")
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -521,6 +526,7 @@ class _Core:
     def __init__(self, repo: Path) -> None:
         self.repo = repo
         self._tops: dict[str, set[str]] = {}
+        self._top_files: dict[str, set[str]] = {}
         self._objects: dict[tuple[str, str], tuple[str, str] | None] = {}
 
     def has_commit(self, commit: str) -> bool:
@@ -535,6 +541,18 @@ class _Core:
             names = result.stdout.decode("utf-8", "replace").split("\0") if result.returncode == 0 else []
             self._tops[commit] = set(names) - {""}
         return self._tops[commit]
+
+    def top_files(self, commit: str) -> set[str]:
+        """The names of the top-level files (blobs) of the commit."""
+        if commit not in self._top_files:
+            result = _git(self.repo, "ls-tree", "-z", commit)
+            names: set[str] = set()
+            for entry in (result.stdout.decode("utf-8", "replace").split("\0") if result.returncode == 0 else []):
+                info, _, name = entry.partition("\t")
+                if name and info.split(" ")[1:2] == ["blob"]:
+                    names.add(name)
+            self._top_files[commit] = names
+        return self._top_files[commit]
 
     def obj(self, commit: str, path: str) -> tuple[str, str] | None:
         """The (type, object id) of the path at the commit, or None when it is not there."""
@@ -559,6 +577,7 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
     a commit without a path directly before it, a core path without a commit, and each citation that fails at its own commit."""
     problems: list[str] = []
     tops = core.top_level(build)
+    files = core.top_files(build)
     seen: set[tuple[str, tuple[int, int] | None, str | None, str]] = set()
     for key in STATEMENT_TEXTS:
         if not isinstance(statement.get(key), str):
@@ -577,6 +596,7 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
                 continue
             bound_starts.add(path_match.start(1))
             path, first, last, name = path_match.group(1), path_match.group(2), path_match.group(3), path_match.group(4)
+            path = LEADING_DOT_SLASH.sub("", path)
             lines = (int(first), int(last or first)) if first is not None else None
             if (path, lines, name, commit) in seen:
                 continue
@@ -622,8 +642,19 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
             elif old[lines[0] - 1:lines[1]] != new[lines[0] - 1:lines[1]]:
                 problems.append(f"{head}: the lines differ between the cited commit and the build commit")
         for token in PATH_TOKEN.finditer(text):
-            if token.group(0).split("/", 1)[0] in tops and token.start() not in bound_starts:
-                problems.append(f"{key}: the core path {token.group(0).rstrip('.')} is not bound to a commit (<path> at core <40 hex>)")
+            if token.start() in bound_starts:
+                continue
+            # Leading "/" and "./", repeated "/" and "/./" parts are dropped, so every spelling of a path is the same path.
+            parts = [part for part in token.group(0).split("/") if part not in ("", ".")]
+            if parts:
+                parts[-1] = parts[-1].rstrip(".") or parts[-1]
+            word = "/".join(parts)
+            if not parts or not (("/" in word and parts[0] in tops) or word in files or parts[0] in files):
+                continue
+            if ".." in parts:
+                problems.append(f"{key}: the core path {word} must not contain ..")
+            elif "/" in word or word in files:
+                problems.append(f"{key}: the core path {word} is not bound to a commit (<path> at core <40 hex>)")
     return problems
 
 
