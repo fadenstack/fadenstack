@@ -173,6 +173,10 @@ Grund für den Vorschlag.
 | **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. Die Ladeformate `ipc_cache` und `modelexpress` werden abgelehnt. |
 | Eine Vorschau | Die Einstellungen, als vLLM-Flags dargestellt. |
 
+Engine-Einstellungen, die jeden Prompt in das Log der Engine schreiben, darf nur ein Administrator setzen, etwa das
+Protokollieren von Anfragen oder die Log-Stufe DEBUG. Das Log enthält dann personenbezogene Daten. Weder die
+[Aufbewahrungsfrist des Anfrageprotokolls](usage-privacy.md#retention-and-erasure) noch der Export der Daten einer Person erfasst es.
+
 ??? info "Warnungen und der Speicheranteil"
     Vor einer Einstellung, mit der das Modell nicht starten wird, erscheinen Warnungen: eine Unterhaltung, die
     länger ist, als das Modell unterstützt oder als in den Speicher passt, ein Speicheranteil über 95 %, ein

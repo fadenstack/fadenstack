@@ -160,6 +160,10 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. The load formats `ipc_cache` and `modelexpress` are refused. |
 | A preview | The settings, shown as vLLM flags. |
 
+Only an administrator may set engine settings that write each prompt to the engine's log, such as request logging
+or the log level DEBUG. That log then holds personal data. Neither [the request log's retention](usage-privacy.md#retention-and-erasure) nor a person's
+data export covers it.
+
 ??? info "Warnings and the memory share"
     Warnings appear before a setting that will not start: a conversation longer than the model supports or
     than fits in memory, a memory share above 95 %, a tool format with tool calling off, or the model's own
