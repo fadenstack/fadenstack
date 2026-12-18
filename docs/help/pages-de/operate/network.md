@@ -10,7 +10,7 @@ die Maschinen teilen.
 |---|---|---|---|---|
 | Browser, API-Clients | Server | 443 (HTTPS), 80 (leitet auf HTTPS um) | Die Konsole, die API, das Gateway (`/v1`) | Ja, sobald HTTPS an ist |
 | GPU-Maschinen | Server | 443, oder 80, solange HTTPS aus ist | Die Verbindung des Agents: Befehle, Status, Downloads des Agents, der Runtime-Images und der Modelle, Logs | Ja, sobald HTTPS an ist |
-| Server | Head-Maschine jedes Clusters | Der Serving-Port des Clusters (standardmäßig 8010) | Jeder Prompt und jede Antwort, vom Gateway zu den Modellen | Ja, immer (gegenseitiges TLS) |
+| Server | Head-Maschine jedes Clusters | Der Serving-Port des Clusters (standardmäßig 8010) | Jeder Prompt und jede Antwort, vom Gateway zu den Modellen | Ja (gegenseitiges TLS). Nicht bei einem Cluster, der einen offenen Listener erlaubt oder vor dem Modell-TLS gestartet wurde |
 | Server | Eine Maschine mit einem vLLM, das Sie über Fadenstack routen | Der Port dieses vLLM plus 20000 | Prompts und Antworten | Ja, immer (gegenseitiges TLS) |
 | Server | Eine Maschine mit einem vLLM, das Fadenstack gefunden hat | Der eigene Port dieses vLLM | Eine Frage nach den Modellen, die es bereitstellt, bevor es geroutet wird und wenn die Konsole es auflistet | Nein |
 | Server | Cluster-Maschinen | Die Metrik-Ports von Ray | Metriken: nur Zahlen | Nein |
@@ -165,8 +165,8 @@ des Clusters erreichen (siehe [Cluster](clusters.md#add-machines-to-a-running-cl
 | Port | Auf | Für |
 |---|---|---|
 | Der Head-Port des Clusters (standardmäßig 6390) | der Head-Maschine | den Head von Ray |
-| Der Serving-Port des Clusters (standardmäßig 8010) | der Head-Maschine | die Modelle, hinter dem Proxy, der nur das Gateway durchlässt |
-| Der Serving-Port plus 20000 (standardmäßig 28010) | der Head-Maschine, nur Loopback | die Modelle selbst |
+| Der Serving-Port des Clusters (standardmäßig 8010) | der Head-Maschine | die Modelle, hinter dem Proxy, der nur das Gateway durchlässt; mit offenem Listener die Modelle selbst über unverschlüsseltes HTTP |
+| Der Serving-Port plus 20000 (standardmäßig 28010) | der Head-Maschine, nur Loopback, solange der Proxy davor steht | die Modelle selbst |
 | 8271 | jeder Maschine des Clusters, während sie das Runtime-Image weitergibt | das Runtime-Image für die anderen Maschinen |
 
 Das Dashboard von Ray lauscht nur auf der Loopback-Adresse der Head-Maschine (8265). Belegt etwas auf einer Maschine

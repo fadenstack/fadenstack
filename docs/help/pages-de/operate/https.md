@@ -11,7 +11,7 @@ einem Zertifikat, das der Server für sich selbst erstellt, oder mit Ihrem eigen
 | Browser zur Konsole und zu `/api` | Ja, sobald HTTPS an ist | Unverschlüsseltes HTTP leitet nur auf HTTPS um |
 | API-Clients zum Gateway (`/v1`) | Ja, sobald HTTPS an ist | Eine Anfrage an den HTTP-Port wird umgeleitet, Methode und Inhalt bleiben erhalten |
 | Agenten der GPU-Maschinen zum Server | Ja, sobald HTTPS an ist | Befehle, Registrierung, Downloads von Modellen und Runtime-Images, Übertragung von Logs. Ein Agent auf HTTPS fällt nie auf unverschlüsseltes HTTP zurück |
-| Gateway zu den Modellen auf den Maschinen | Ja, immer | Gegenseitiges TLS (mutual TLS): Jede Maschine akzeptiert nur das Zertifikat des Gateways. Unabhängig von HTTPS auf dem Server |
+| Gateway zu den Modellen auf den Maschinen | Ja, außer bei einem Cluster, der einen offenen Listener erlaubt oder gestartet wurde, bevor es diesen Schutz gab (siehe unten) | Gegenseitiges TLS (mutual TLS): Jede Maschine akzeptiert nur das Zertifikat des Gateways. Unabhängig von HTTPS auf dem Server |
 | Zwischen den Maschinen eines Clusters (Ray) | Wenn pro Cluster eingeschaltet | Immer mit dem Token des Clusters authentifiziert; verschlüsselt, sobald sein Schalter **Verkehr zwischen den Maschinen** an ist |
 | GPU-zu-GPU-Verkehr innerhalb eines Clusters | Nein | Er lässt sich nicht verschlüsseln. Beschränken Sie dieses Netzwerk auf die Maschinen des Clusters |
 | Container auf dem Server untereinander | Nein | Das interne Netzwerk von Docker; es verlässt den Server nicht |
@@ -160,20 +160,36 @@ Ein Agent, der das Zertifikat des Servers nicht prüfen kann, bleibt, wo er ist,
 
 ## Modellverkehr: das Gateway und die Maschinen {#model-traffic-the-gateway-and-the-machines}
 
-Jeder Prompt und jede Antwort geht zwischen dem Gateway und den Maschinen über das Netzwerk. Diese Verbindung ist
-mit gegenseitigem TLS verschlüsselt, ob HTTPS an ist oder nicht: Jede Maschine betreibt vor ihren Modellen einen
-kleinen Proxy, der nur das Zertifikat des Gateways akzeptiert, und die Modelle selbst lauschen nur auf der
-Loopback-Adresse der Maschine.
+Gegenseitiges TLS verschlüsselt Prompts und Antworten zwischen dem Gateway und den Maschinen, auch ohne HTTPS. Ein
+Proxy auf der Head-Maschine jedes Clusters akzeptiert nur das Zertifikat des Gateways. Dahinter lauschen die
+Modelle nur auf der Loopback-Adresse.
+
+Manche Cluster können den Proxy nicht nutzen. Ihre Karte **Modellverkehr** nennt den Grund:
+
+- Das TLS für den Modellverkehr ist auf dem Server ausgeschaltet.
+- Der Cluster bindet Serve an eine Nicht-Loopback-Adresse.
+- Ray läuft auf dem Host der Head-Maschine, nicht im Runtime-Container.
+- Der Agent der Head-Maschine ist zu alt.
+
+Neue Modelle und Änderungen an ihnen warten dann. Modelle, die schon antworten, antworten weiter.
+
+Ein Superuser kann auf dieser Karte trotzdem **Offenen Listener erlauben** einschalten. Serve lauscht dann über
+unverschlüsseltes HTTP auf allen Schnittstellen oder auf der festgelegten Adresse. Wer den Serving-Port auf den
+Maschinen des Clusters erreicht, kann seine Modelle ohne Anmeldung nutzen. Diese Anfragen umgehen das Gateway und
+seine Richtlinien, Limits, [Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md). Sie
+fehlen im Anfrageprotokoll und in den Zahlen unter **Nutzung**. Ein Aufrufer kann das Text-Wasserzeichen für seine
+eigene Anfrage ausschalten. Erlauben Sie das nur in einem geschlossenen Netz, hinter einer Firewall, die nur den
+Server durchlässt. Das Audit-Log zeichnet jede Änderung als `inference.serve_open_listener` auf.
 
 Darum müssen Sie sich nicht kümmern: Der Server erstellt, erneuert und wechselt die Zertifikate, und die Maschinen
 holen ihre über ihre authentifizierte Verbindung ab.
 
 ![Die Karte Modellverkehr eines Clusters mit der Anzeige Verschlüsselt](../images/operate/cluster-model-traffic.png)
 
-- Ein Cluster, der gestartet wurde, bevor es diesen Schutz gab, zeigt auf seiner Seite **Modellverkehr** mit
-  „unverschlüsselt“, und das Dashboard führt ihn auf. **Modellverkehr verschlüsseln** und dann
-  **Neu starten und verschlüsseln** verlegt seine Modelle hinter den Proxy; während sie neu laden, sind sie nicht
-  verfügbar.
+- Ein Cluster, dessen Modelle über unverschlüsseltes HTTP erreicht werden, zeigt die Zahl mit „unverschlüsselt“,
+  auf seiner Karte **Modellverkehr** und in der Clusterliste. Das Dashboard führt ihn ebenfalls auf.
+- Ein Cluster, der gestartet wurde, bevor es diesen Schutz gab, kommt mit **Modellverkehr verschlüsseln** und dann
+  **Neu starten und verschlüsseln** hinter den Proxy. Während seine Modelle neu laden, sind sie nicht verfügbar.
 - `faden tls machine-ca` zeigt diese Zertifikate. Wenn Sie ein Leck vermuten, erstellt
   `faden tls machine-ca --replace` eine neue Zertifizierungsstelle und entzieht allen früheren das Vertrauen;
   Modellanfragen schlagen etwa eine Minute lang fehl, während das Gateway und die Maschinen neue Zertifikate

@@ -11,7 +11,7 @@ makes for itself or with yours.
 | Browsers to the console and `/api` | Yes, once HTTPS is on | Plain HTTP only redirects to HTTPS |
 | API clients to the gateway (`/v1`) | Yes, once HTTPS is on | A request to the plain-HTTP port is redirected, method and body kept |
 | GPU machines' agents to the server | Yes, once HTTPS is on | Commands, enrollment, downloads of models and runtime images, log pushes. An agent on HTTPS never falls back to plain HTTP |
-| The gateway to the models on the machines | Yes, always | Mutual TLS: each machine only accepts the gateway's certificate. Independent of HTTPS on the server |
+| The gateway to the models on the machines | Yes, except on a cluster that allows an open listener or was started before this protection (see below) | Mutual TLS: each machine only accepts the gateway's certificate. Independent of HTTPS on the server |
 | Between a cluster's machines (Ray) | When switched on per cluster | Always authenticated with the cluster's token; encrypted once its **Traffic between machines** switch is on |
 | GPU-to-GPU traffic inside a cluster | No | It cannot be encrypted. Keep that network to the cluster's machines |
 | Containers on the server among themselves | No | Docker's internal network; it does not leave the server |
@@ -150,18 +150,35 @@ An agent that cannot verify the server's certificate stays where it is and says 
 
 ## Model traffic: the gateway and the machines
 
-Every prompt and every answer crosses the network between the gateway and the machines. That link is encrypted
-with mutual TLS whether or not HTTPS is on: each machine runs a small proxy in front of its models that accepts
-only the gateway's certificate, and the models themselves listen only on the machine's loopback address.
+Mutual TLS encrypts prompts and answers between the gateway and the machines, even with HTTPS off. A proxy on each
+cluster's head machine accepts only the gateway's certificate. Behind it, the models listen only on the loopback
+address.
+
+Some clusters cannot use the proxy. Their **Model traffic** card names the reason:
+
+- model traffic TLS is switched off on the server;
+- the cluster pins Serve to a non-loopback address;
+- Ray runs on the head machine's host, outside the runtime container;
+- the head machine's agent is too old.
+
+New models and changes to them then wait. Models that already serve keep serving.
+
+A superuser can still turn on **Allow an open listener** on that card. Serve then listens on every interface, or
+the pinned address, over plain HTTP. Anyone who reaches the serving port on the cluster's machines can use its
+models without signing in. These requests bypass the gateway and its policies, limits,
+[AI-marking checks and receipts](../administer/content-marking.md). The request log and **Usage** figures miss
+them. A caller can switch the text watermark off for its own request. Allow it only on a closed network, behind a
+firewall that lets only the server through. The audit log records each change as `inference.serve_open_listener`.
 
 It looks after itself: the certificates are made, renewed and rotated by the server, and the machines fetch theirs
 over their authenticated connection.
 
 ![The Model traffic card of a cluster, reading Encrypted](../images/operate/cluster-model-traffic.png)
 
-- A cluster started before this protection existed shows **Model traffic** with "not encrypted" on its page, and
-  the dashboard lists it. **Encrypt model traffic**, then **Restart and encrypt**, moves its models behind the
-  proxy; they are unavailable while they load again.
+- A cluster whose models are reached over plain HTTP shows "not encrypted" with their number, on its **Model
+  traffic** card and in the clusters list. The dashboard lists it too.
+- A cluster started before this protection existed moves behind the proxy with **Encrypt model traffic**, then
+  **Restart and encrypt**. Its models are unavailable while they load again.
 - `faden tls machine-ca` shows these certificates. If you suspect a leak, `faden tls machine-ca --replace` makes a
   new authority and distrusts every earlier one; model requests fail for about a minute while the gateway and the
   machines take new certificates.
