@@ -159,21 +159,6 @@
     "version": "3.12.16"
    }
   },
-  "cpython 3.12.16 _uuid.cpython-312-darwin.so": {
-   "binary": "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so",
-   "parts": [
-    {
-     "checked_by": "_uuid.so defines uuid_generate_time (4 symbols) and random_get_fd and holds the path /var/lib/libuuid/clock.txt; python-build-standalone 20261211 pins uuid 1.0.3",
-     "component": "libuuid (in _uuid)",
-     "part": "libuuid",
-     "text": "upstream"
-    }
-   ],
-   "runtime_part": {
-    "name": "cpython",
-    "version": "3.12.16"
-   }
-  },
   "cpython 3.12.16 itcl4.3.9": {
    "binary": "python/cpython-3.12.16-macos-aarch64-none/lib/itcl4.3.9",
    "parts": [
@@ -2259,36 +2244,6 @@
    "url": "https://downloads.sourceforge.net/project/tcl/Tcl/9.0.5/tcl9.0.5-src.tar.gz",
    "version": "3.0.7",
    "version_from": "folder lib/thread3.0.7, dylib strings \"3.0.7\"; shipped inside tcl9.0.5-src pkgs/thread3.0.7"
-  },
-  {
-   "component": "libuuid (in _uuid)",
-   "explains": "BSD-3-Clause",
-   "file": "COPYING",
-   "inside": [
-    "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so"
-   ],
-   "licence": "BSD-3-Clause",
-   "no_git_reason": "libuuid is released as tarballs at SourceForge (project libuuid); python-build-standalone pins the tarball",
-   "note": "COPYING of libuuid 1.0.3 is a pointer: 'the terms of the Modified BSD License; the complete text is in the Documentation/licenses/COPYING.BSD-3 file'. The tarball has no such file; the licence terms are in the header of each source file (for example gen_uuid.c, lines 6-30, Theodore Ts'o)",
-   "notice": false,
-   "pin": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
-   "pin_kind": "tarball",
-   "read_from": "tarball",
-   "runtime_part": {
-    "name": "cpython",
-    "version": "3.12.16"
-   },
-   "sha256": "18a4a3931b5b703202793f7ec14b07639dd6b502162049f66250aa6445032ae3",
-   "size": 214,
-   "tarball": {
-    "member": "libuuid-1.0.3/COPYING",
-    "sha256": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
-    "size": 318256,
-    "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz"
-   },
-   "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz",
-   "version": "1.0.3",
-   "version_from": "no version in _uuid's bytes; python-build-standalone 20261211 downloads.json pins uuid 1.0.3; _uuid defines libuuid's uuid_generate_time and random_get_fd and holds the path /var/lib/libuuid/clock.txt"
   },
   {
    "component": "Public Suffix List (in Tcl 9.0.5's cookiejar)",

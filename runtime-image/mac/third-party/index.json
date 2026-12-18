@@ -50754,7 +50754,7 @@
     "licence": "MIT",
     "note": "Byte-equal (except one trailing newline: upstream 1207 B, CPython header 1206 B) to the comment block at the top of every file in CPython v3.12.16 Modules/_hacl/Hacl_*.c/.h (9 files checked, header sha256 912ad428ca5f4b181100446204776c71c53552a265e13413d769ef6671204993). CPython has no separate licence file for HACL* (Modules/_hacl/LICENSE.txt: 404).",
     "notice": false,
-    "path": "upstream/hacl-generated-c-code-mit-in-the-hash-modules-commit-bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/dist/LICENSE.txt",
+    "path": "upstream/hacl-generated-c-code-mit-in-the-hash-modules-commit-bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0/dist-LICENSE.txt",
     "pin": "bb3d0dc8d9d15a5cd51094d5b69e70aa09005ff0",
     "pin_path": "expected_hacl_star_rev in Modules/_hacl/refresh.sh (line 25) of CPython v3.12.16",
     "runtime_part": {
@@ -51342,43 +51342,6 @@
     ],
     "version": "bundled with Tcl 9.0.5 (own version not determined)",
     "version_from": "libtcl9.0.dylib: 71 mp_* symbols; libtommath/ is a folder in the Tcl source"
-  },
-  {
-    "component": "libuuid (in _uuid)",
-    "explains": "BSD-3-Clause",
-    "file": "COPYING",
-    "inside": [
-      "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_uuid.cpython-312-darwin.so"
-    ],
-    "kind": "upstream",
-    "licence": "BSD-3-Clause",
-    "no_git_reason": "libuuid is released as tarballs at SourceForge (project libuuid); python-build-standalone pins the tarball",
-    "note": "COPYING of libuuid 1.0.3 is a pointer: 'the terms of the Modified BSD License; the complete text is in the Documentation/licenses/COPYING.BSD-3 file'. The tarball has no such file; the licence terms are in the header of each source file (for example gen_uuid.c, lines 6-30, Theodore Ts'o)",
-    "notice": false,
-    "path": "upstream/libuuid-in-uuid-1.0.3/COPYING",
-    "pin": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
-    "pin_kind": "tarball",
-    "read_from": "tarball",
-    "runtime_part": {
-      "name": "cpython",
-      "version": "3.12.16"
-    },
-    "sha256": "18a4a3931b5b703202793f7ec14b07639dd6b502162049f66250aa6445032ae3",
-    "size": 214,
-    "source": {
-      "kind": "upstream",
-      "sha256": "18a4a3931b5b703202793f7ec14b07639dd6b502162049f66250aa6445032ae3",
-      "tarball": {
-        "member": "libuuid-1.0.3/COPYING",
-        "sha256": "46af3275291091009ad7f1b899de3d0cea0252737550e7919d17237997db5644",
-        "size": 318256,
-        "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz"
-      },
-      "url": "https://downloads.sourceforge.net/project/libuuid/libuuid-1.0.3.tar.gz"
-    },
-    "text_of": [],
-    "version": "1.0.3",
-    "version_from": "no version in _uuid's bytes; python-build-standalone 20261211 downloads.json pins uuid 1.0.3; _uuid defines libuuid's uuid_generate_time and random_get_fd and holds the path /var/lib/libuuid/clock.txt"
   },
   {
     "component": "libvorbis (in libsndfile)",
