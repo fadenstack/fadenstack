@@ -4,6 +4,9 @@ Step E5c adds, per Rust crate of the proof list, ``built`` and ``built_proof`` (
 module and what it shows: ``proofs/<module>/``), a crate that is not built needs no text (kind ``not-built``), the objc2 group
 and hf-hub 0.4.1 get their texts (options b and a), esaxx its three licence comment blocks.
 
+From the repository, ``collect --proofs runtime-image/mac/third-party/proofs`` (with the fetch cache) rebuilds the folder: that
+folder holds proofs.json and the cargo outputs, made by ``crate_proofs.py`` (cargo fetch and cargo tree, never a build).
+
 It holds the licence texts that do not already ship in a Python package's ``*.dist-info`` directory: the Rust crates
 compiled into the extension modules, the C libraries bundled inside ``-sys`` crates, the three native swaps and the
 GPL texts that the LGPL and GPL rows need. The same bytes live in core at ``runtime-image/mac/third-party/``.
@@ -96,7 +99,7 @@ KEEP_PATH_KINDS = {"proof", "not-built"}
 
 # -- built or not (Rule A), the objc2 group (Rule B), esaxx (Rule D) ------------------------------------------------------
 PROOFS_JSON = "proofs.json"
-REASONS = ("target", "feature", "other workspace member")
+REASONS = ("target", "feature", "build-dependency only", "dev-dependency only", "other workspace member")
 UNEXPLAINED = "not in the resolved graph of this module"
 TREE_FILES = {"aarch64": "tree-aarch64-apple-darwin.txt", "control": "tree-all.txt", "all_features": "tree-all-features.txt"}
 OBJC2_GROUP = {"objc2", "block2", "dispatch2", "objc2-encode", "objc2-core-foundation", "objc2-foundation", "objc2-io-kit",
@@ -144,7 +147,7 @@ class _NoRedirect(HTTPRedirectHandler):
 def http_fetch(url: str) -> "bytes | None":
     """GET *url* (https, one of the three hosts, the User-Agent and nothing else). None for a 404."""
     parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS:
+    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS or "@" in parts.netloc or ":" in parts.netloc:
         raise ThirdPartyError(f"{url}: only https://{', https://'.join(ALLOWED_HOSTS)} may be read")
     opener = build_opener(_NoRedirect)
     last = None
@@ -194,6 +197,8 @@ def cached(fetch: Fetch, cache: Path) -> Fetch:
     def get(url: str) -> "bytes | None":
         parts = urlsplit(url)
         path = parts.path
+        if not parts.hostname or "@" in parts.netloc or ":" in parts.netloc:
+            raise ThirdPartyError(f"{url}: no plain host name")
         if "\\" in path or re.search(r"(?i)%2[ef]", path) or not path.startswith("/"):
             raise ThirdPartyError(f"{url}: the path has a backslash or an encoded dot or slash")
         if any(segment in ("", ".", "..") for segment in path[1:].split("/")):
@@ -306,9 +311,11 @@ def read_crate(data: bytes, name: str, version: str, scan_copyright: bool = Fals
             vcs = json.loads(_read(tar, members[".cargo_vcs_info.json"], label).decode("utf-8"))
             if not isinstance(vcs, dict):
                 raise ThirdPartyError(f"{label}: .cargo_vcs_info.json is not an object")
-            git = vcs.get("git")
-            if git is not None:
-                sha1 = git.get("sha1") if isinstance(git, dict) else None
+            if "git" in vcs:
+                git = vcs["git"]
+                if not isinstance(git, dict):
+                    raise ThirdPartyError(f"{label}: .cargo_vcs_info.json git is {git!r}, not an object")
+                sha1 = git.get("sha1")
                 if not isinstance(sha1, str) or not re.fullmatch(r"[0-9a-f]{40}", sha1):
                     raise ThirdPartyError(f"{label}: .cargo_vcs_info.json git.sha1 {sha1!r} is not 40 lowercase hexadecimal characters")
             safe_relative(vcs.get("path_in_vcs", ""), f"{label}: path_in_vcs", empty_ok=True)
@@ -546,7 +553,8 @@ def read_index(folder: Path) -> list[dict]:
 
 def check(folder: Path) -> list[str]:
     """Why *folder* is not what its index says (empty: it is). Every file exists with its sha256; no file is there that
-    no entry names; the array is sorted by path."""
+    no entry names; the array is sorted by path. Files of equal bytes are stored once, at the first path in sort
+    order, so an entry's ``path`` may be shared by several entries; each entry's ``source`` stays its own."""
     try:
         entries = read_index(folder)
     except ThirdPartyError as error:
@@ -635,24 +643,109 @@ def module_of(file: str) -> str:
     return file.split("site-packages/", 1)[1].split("/", 1)[0]
 
 
-def proof_reason(listed: bool, control: bool, all_features: bool, why_lists: bool) -> "str | None":
-    """Why a crate is in a module's lock but not in its aarch64 tree (None: it is listed, or not explained)."""
+_TREE_LINE = re.compile(r"((?:\u2502   |    )*)(?:(?:\u251c|\u2514)\u2500\u2500 )?(.*)")
+_MARKER = re.compile(r"\[(build|dev)-dependencies\]")
+
+
+def why_paths(text: str, name: str, version: str, cwd: str) -> "set[frozenset[str]] | None":
+    """What an inverted ``cargo tree -i name@version`` file shows about the paths from the module's own crate (the
+    node ``<some name> v<version> (<cwd>)``) to the crate: the set of {the kinds of dependency edge a path passes}
+    (``build``, ``dev``; an edge of the normal kind adds nothing). The empty set: no path reaches the module's crate.
+    None: the file does not start with the crate (it shows nothing to reason from).
+
+    ``cargo tree -i X`` always prints X on its first line, so that line proves nothing; what counts is a path from X
+    to a root, and the ``[build-dependencies]`` / ``[dev-dependencies]`` line above the group of dependents an edge
+    belongs to. A node marked ``(*)`` repeats a node printed in full elsewhere, so its dependents are taken from there."""
+    lines = text.splitlines()
+    if not lines or not re.fullmatch(rf"{re.escape(name)} v{re.escape(version)}( .*)?", lines[0]):
+        return None
+    graph: dict[str, set[tuple[str, "str | None"]]] = {}
+    stack: dict[int, str] = {}
+    kinds: dict[int, "str | None"] = {}
+    for line in lines:
+        match = _TREE_LINE.fullmatch(line)
+        if match is None:
+            continue
+        prefix, rest = match.groups()
+        marker = _MARKER.fullmatch(rest)
+        connector = line[len(prefix):] != rest
+        depth = len(prefix) // 4 + 1 if (connector or marker) else 0
+        if marker:
+            kinds[depth] = marker[1]
+            continue
+        key = rest[:-4] if rest.endswith(" (*)") else rest
+        for level in [level for level in kinds if level > depth]:
+            del kinds[level]
+        stack[depth] = key
+        graph.setdefault(key, set())
+        if depth > 0 and depth - 1 in stack:
+            graph[stack[depth - 1]].add((key, kinds.get(depth)))
+    suffix = f"({cwd})"
+    bound = {key for key in graph if re.fullmatch(rf"\S+ v\S+ {re.escape(suffix)}", key)}
+    paths: dict[str, set[frozenset[str]]] = {key: ({frozenset()} if key in bound else set()) for key in graph}
+    changed = True
+    while changed:  # dependents are children: a path ends at the module's crate; kinds are those of the edges on the way
+        changed = False
+        for parent, edges in graph.items():
+            for child, kind in edges:
+                for known in list(paths[child]):
+                    grown = known | {kind} if kind else known
+                    if grown not in paths[parent]:
+                        paths[parent].add(grown)
+                        changed = True
+    return paths[lines[0]]
+
+
+def proof_reason(listed: bool, control: bool, all_features: bool, why_text: "str | None", name: str, version: str,
+                 cwd: str) -> "str | None":
+    """Why a crate is in a module's lock but not in its aarch64 tree (None: it is listed, or not explained).
+    target: in tree-all; feature: only in tree-all-features; else from the why-file: every path from the module's
+    crate passes a build-dependency edge, or a dev-dependency edge, or no path reaches the module's crate."""
     if listed:
         return None
     if control:
         return "target"
     if all_features:
         return "feature"
-    return "other workspace member" if why_lists else None
+    paths = why_paths(why_text, name, version, cwd) if why_text is not None else None
+    if paths is None:
+        return None
+    if not paths:
+        return "other workspace member"
+    if all("build" in path for path in paths):
+        return "build-dependency only"
+    if all("dev" in path for path in paths):
+        return "dev-dependency only"
+    return None
+
+
+def normal_cwd(cwd: object) -> str:
+    """``<sdist>/.`` and ``<sdist>`` are the same place."""
+    return re.sub(r"(/\.)+$", "", cwd) if isinstance(cwd, str) else ""
+
+
+def proof_commands(features: list, name: str, version: str) -> dict[str, str]:
+    """The exact command of each proof file (rule A4 of the E5c brief). cargo tree prints the crate itself, the
+    features of the module are those of its build."""
+    flags = f" --features {','.join(features)}" if features else ""
+    tail = " --prefix none --format {p}"
+    return {"aarch64": f"cargo tree --locked --offline --target aarch64-apple-darwin -e normal{flags}{tail}",
+            "control": f"cargo tree --locked --offline --target all -e normal{flags}{tail}",
+            "all_features": f"cargo tree --locked --offline --target all -e normal --all-features{tail}",
+            "why": f"cargo tree --locked --offline --workspace --all-features --target all -e all -i {name}@{version}"}
 
 
 def load_proofs(proofs: Path) -> dict:
     """proofs.json of a proof folder (made by running cargo fetch and cargo tree on each module's sdist) with every
     file named in it read and hashed: ``modules[key]["data"]`` = {file name: bytes}."""
     try:
-        document = json.loads((proofs / PROOFS_JSON).read_text(encoding="utf-8"))
+        raw = (proofs / PROOFS_JSON).read_bytes()
+        document = json.loads(raw.decode("utf-8"))
     except (OSError, ValueError) as error:
         raise ThirdPartyError(f"{proofs}/{PROOFS_JSON}: {error}") from error
+    if not isinstance(document, dict) or not isinstance(document.get("modules"), dict):
+        raise ThirdPartyError(f"{proofs}/{PROOFS_JSON}: no modules")
+    document["raw"] = raw
     for key, module in document["modules"].items():
         safe_relative(key, "proof module")
         module["data"] = {}
@@ -687,8 +780,8 @@ def build_proofs(document: dict, crates: dict[tuple[str, str], dict]) -> dict[tu
             control = tree_lists(texts["control"], name, version)
             all_features = tree_lists(texts["all_features"], name, version)
             why = module["why"].get(f"{name} {version}")
-            why_lists = bool(why) and tree_lists(data[why["file"]].decode("utf-8"), name, version)
-            reason = proof_reason(listed, control, all_features, why_lists)
+            why_text = data[why["file"]].decode("utf-8") if why else None
+            reason = proof_reason(listed, control, all_features, why_text, name, version, normal_cwd(module["cwd"]))
             files = {role: {"path": f"proofs/{key}/{file}", "sha256": sha256_bytes(data[file])} for role, file in TREE_FILES.items()}
             if why:
                 files["why"] = {"path": f"proofs/{key}/{why['file']}", "sha256": sha256_bytes(data[why["file"]])}
@@ -734,6 +827,10 @@ def proof_entries(document: dict) -> list[tuple[dict, bytes]]:
                                 "cargo_version": module["cargo_version"], "command": command},
                      "text_of": []}
             out.append((entry, data))
+    record = {"path": f"proofs/{PROOFS_JSON}", "component": "crate_proofs", "version": "1", "kind": "proof",
+              "licence": "none: the record of the cargo runs", "sha256": sha256_bytes(document["raw"]), "inside": [],
+              "source": {"kind": "proofs-record", "runner": "runtime-image/mac/crate_proofs.py"}, "text_of": []}
+    out.append((record, document["raw"]))
     return out
 
 
@@ -1181,15 +1278,23 @@ def _collect_gpl(runtime: Path, site: str, gcc_dir: Path | None, add) -> None:
 # -- cover --------------------------------------------------------------------------------------------------------------
 
 
-def _proof_text(ref: object, folder: Path, proof_files: dict[str, str], problems: list[str], where: str) -> "str | None":
-    """The text of one proof file named by a built_proof item, refused unless the index names it with that sha256 and
-    the file in the folder has it."""
+def _proof_text(ref: object, folder: Path, proof_files: dict[str, str], problems: list[str], where: str,
+                expected: str, command: "str | None" = None, commands: "dict[str, object] | None" = None) -> "str | None":
+    """The text of one proof file named by a built_proof item, refused unless its path is *expected* (the file of the
+    item's own module and crate), the index names it with that sha256, and the file in the folder has it. With
+    *command*, the proof entry of the index must name that command."""
     if not isinstance(ref, dict) or not isinstance(ref.get("path"), str) or not isinstance(ref.get("sha256"), str):
         problems.append(f"{where}: names no file")
         return None
     path, digest = ref["path"], ref["sha256"]
+    if path != expected:
+        problems.append(f"{where}: {path} is not {expected} (a proof file of another module or crate)")
+        return None
     if proof_files.get(path) != digest:
         problems.append(f"{where}: {path} is not a proof file of the index with sha256 {digest}")
+        return None
+    if command is not None and (commands or {}).get(path) != command:
+        problems.append(f"{where}: the index gives {(commands or {}).get(path)!r} as the command of {path}, not {command!r}")
         return None
     target = folder / path
     if not target.resolve().is_relative_to(folder.resolve()) or not target.is_file():
@@ -1203,10 +1308,11 @@ def _proof_text(ref: object, folder: Path, proof_files: dict[str, str], problems
 
 
 def built_proof_problems(name: str, version: str, mine: list[dict], where: dict, folder: Path,
-                         proof_files: dict[str, str]) -> list[str]:
+                         proof_files: dict[str, str], proof_commands_of: "dict[str, object] | None" = None) -> list[str]:
     """Whether the ``built`` and ``built_proof`` of the entries of one crate version hold: every file named with its
-    sha256, ``listed`` as the aarch64 tree says, a reason for a module that does not list it, the why-file naming the
-    crate, the lock version the index's."""
+    sha256 and at ``proofs/<module>-<version>/<its fixed name>`` (the why-file ``why-<name>-<version>.txt``) of the
+    item's own module, the exact cargo command of each file, ``listed`` as the aarch64 tree says, the reason derived
+    from the files, the lock version the index's."""
     label = f"{name} {version}"
     problems: list[str] = []
     first = mine[0]
@@ -1224,28 +1330,45 @@ def built_proof_problems(name: str, version: str, mine: list[dict], where: dict,
         here = f"{label}: {item.get('module')}"
         if item.get("lock_version") != version:
             problems.append(f"{here}: the Cargo.lock version {item.get('lock_version')!r} is not {version}")
+        key = f"{item.get('dist')}-{item.get('version')}"
+        if item.get("module") != key:
+            problems.append(f"{here}: the module is not {key}")
+            continue
+        features = item.get("features")
+        if not (isinstance(features, list) and all(isinstance(feature, str) and feature for feature in features)):
+            problems.append(f"{here}: features is not a list of names")
+            continue
+        wanted = proof_commands(features, name, version)
+        for field, role in (("command", "aarch64"), ("control_command", "control"), ("all_features_command", "all_features"),
+                            ("why_command", "why")):
+            if role == "why" and "why" not in (item.get("files") or {}):
+                continue
+            if item.get(field) != wanted[role]:
+                problems.append(f"{here}: {field} is {item.get(field)!r}, not {wanted[role]!r}")
         files = item.get("files") if isinstance(item.get("files"), dict) else {}
-        texts = {role: _proof_text(files.get(role), folder, proof_files, problems, f"{here} {role}") for role in TREE_FILES}
+        texts = {role: _proof_text(files.get(role), folder, proof_files, problems, f"{here} {role}",
+                                   f"proofs/{key}/{TREE_FILES[role]}", wanted[role], proof_commands_of) for role in TREE_FILES}
         if any(text is None for text in texts.values()):
             continue
         listed = tree_lists(texts["aarch64"], name, version)
         control = tree_lists(texts["control"], name, version)
         all_features = tree_lists(texts["all_features"], name, version)
         any_listed = any_listed or listed
-        for key, value in (("listed", listed), ("control_listed", control), ("all_features_listed", all_features)):
-            if item.get(key) is not value:
-                problems.append(f"{here}: {key} is {item.get(key)!r}, the file says {value}")
+        for field, value in (("listed", listed), ("control_listed", control), ("all_features_listed", all_features)):
+            if item.get(field) is not value:
+                problems.append(f"{here}: {field} is {item.get(field)!r}, the file says {value}")
         why_text = None
         if "why" in files:
-            why_text = _proof_text(files["why"], folder, proof_files, problems, f"{here} why")
-        why_lists = why_text is not None and tree_lists(why_text, name, version)
+            why_text = _proof_text(files["why"], folder, proof_files, problems, f"{here} why",
+                                   f"proofs/{key}/why-{name}-{version}.txt", wanted["why"], proof_commands_of)
+        derived = proof_reason(listed, control, all_features, why_text, name, version, normal_cwd(item.get("cwd")))
         reason = item.get("reason")
-        if reason != proof_reason(listed, control, all_features, why_lists):
-            problems.append(f"{here}: reason {reason!r} is not what the files say ({proof_reason(listed, control, all_features, why_lists)!r})")
+        if reason != derived:
+            problems.append(f"{here}: reason {reason!r} is not what the files say ({derived!r})")
         if not built and not listed:
             if reason not in REASONS:
                 problems.append(f"{here}: not built, and the reason {reason!r} is none of {', '.join(REASONS)}")
-            if not why_lists:
+            if why_text is None or why_paths(why_text, name, version, normal_cwd(item.get("cwd"))) is None:
                 problems.append(f"{here}: the why-file does not name {label}")
         if reason == "feature" and not item.get("feature"):
             problems.append(f"{here}: a reason of 'feature' needs the feature's name")
@@ -1255,12 +1378,13 @@ def built_proof_problems(name: str, version: str, mine: list[dict], where: dict,
         if not (isinstance(lock, dict) and SHA256.fullmatch(str(lock.get("sha256")))):
             problems.append(f"{here}: no Cargo.lock sha256")
         elif lock.get("pruned"):
-            pruned = _proof_text(files.get("lock_pruned"), folder, proof_files, problems, f"{here} lock_pruned")
+            pruned = _proof_text(files.get("lock_pruned"), folder, proof_files, problems, f"{here} lock_pruned",
+                                 f"proofs/{key}/lock-pruned.txt")
             if lock["pruned"].get("added_or_changed") != 0 or pruned is None:
                 problems.append(f"{here}: the pruned Cargo.lock must come with lock-pruned.txt and no added or changed entry")
-        if not (isinstance(item.get("features"), list) and isinstance(item.get("no_default_features"), bool)
-                and item.get("features_from") and "--locked" in str(item.get("command")) and str(item.get("cargo_version", "")).startswith("cargo ")):
-            problems.append(f"{here}: features, features_from, the command or cargo --version is missing")
+        if not (isinstance(item.get("no_default_features"), bool) and item.get("features_from")
+                and str(item.get("cargo_version", "")).startswith("cargo ")):
+            problems.append(f"{here}: features_from or cargo --version is missing")
     if built is not any_listed and not problems:
         problems.append(f"{label}: built is {built}, the aarch64 trees say {any_listed}")
     return problems
@@ -1340,6 +1464,7 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
     bundled: dict[tuple[str, str], list[dict]] = {}
     not_built: dict[tuple[str, str], list[dict]] = {}
     proof_files = {entry["path"]: entry["sha256"] for entry in entries if entry.get("kind") == "proof"}
+    proof_commands_of = {entry["path"]: (entry.get("source") or {}).get("command") for entry in entries if entry.get("kind") == "proof"}
     for entry in entries:
         if entry.get("kind") == "not-built":
             not_built.setdefault((entry.get("component"), entry.get("version")), []).append(entry)
@@ -1352,14 +1477,14 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
         if not mine:
             exempt = not_built.get((name, version), [])
             if exempt and all(entry.get("built") is False for entry in exempt):
-                problems += built_proof_problems(name, version, exempt, where, folder, proof_files)
+                problems += built_proof_problems(name, version, exempt, where, folder, proof_files, proof_commands_of)
                 if exempt[0]["inside"] != where["files"]:
                     problems.append(f"{name} {version}: the index says it is in {exempt[0]['inside']}, the tree says {where['files']}")
             else:
                 problems.append(f"{name} {version}: no licence text in the index (in {', '.join(where['files'])})")
             continue
         if any("built" in entry or "built_proof" in entry for entry in mine):
-            problems += built_proof_problems(name, version, mine, where, folder, proof_files)
+            problems += built_proof_problems(name, version, mine, where, folder, proof_files, proof_commands_of)
         elif name in OBJC2_GROUP or (name, version) == HF_HUB_OLD:
             problems.append(f"{name} {version}: no built and built_proof: the crate has to be shown built or not built")
         if mine[0].get("built") is True and name in OBJC2_GROUP:

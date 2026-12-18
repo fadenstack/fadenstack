@@ -57,7 +57,7 @@
       "url": "https://static.crates.io/crates/colored/colored-3.1.1.crate",
       "sha256": "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34",
       "version": "3.1.1",
-      "note": "MPL-2.0 source of the colored crate compiled into hf_xet; the mirror keeps a copy of the source (nothing is built from it)"
+      "note": "MPL-2.0 source of the colored crate compiled into hf_xet and kernels; the mirror keeps a copy of the source (nothing is built from it)"
     },
     "option_ext_crate": {
       "file": "option-ext-0.2.0.crate",

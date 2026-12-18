@@ -56,8 +56,17 @@ def _tree(listed) -> bytes:
     return "".join(f"{name} v{version}\n" for name, version in listed).encode() + b"mod v1.0.0 (<sdist>)\n"
 
 
+OTHER = "{c} v{v}\n└── other v1.0.0 (<sdist>/other)\n"  # a why-file whose paths do not reach the module's crate
+BUILD = ("{c} v{v}\n└── {c} feature \"default\"\n    [build-dependencies]\n    └── tool v1.0.0 (<sdist>/tool)\n"
+         "        └── mod v1.0.0 (<sdist>)\n")
+DEV = ("{c} v{v}\n└── {c} feature \"default\"\n    [dev-dependencies]\n    └── tool v1.0.0 (<sdist>/tool)\n"
+       "        └── mod v1.0.0 (<sdist>)\n")
+NORMAL = "{c} v{v}\n└── tool v1.0.0 (<sdist>/tool)\n    └── mod v1.0.0 (<sdist>)\n"
+
+
 def make_proofs(tmp: Path, crates, *, aarch64=(), control=(), all_features=(), why=None, name: str = "proofs",
-                lock=None, pruned: dict | None = None, feature_names: dict | None = None) -> Path:
+                lock=None, pruned: dict | None = None, feature_names: dict | None = None,
+                why_texts: dict | None = None) -> Path:
     """A proof folder with one module ``mod`` 1.0.0: the three trees, a why-file for each listed crate that the aarch64
     tree does not list, proofs.json."""
     folder = tmp / name
@@ -68,9 +77,11 @@ def make_proofs(tmp: Path, crates, *, aarch64=(), control=(), all_features=(), w
     for crate, version in crates:
         if (crate, version) in aarch64:
             continue
-        text = f"{crate} v{version}\n└── mod v1.0.0 (<sdist>)\n" if why is None or (crate, version) in why else "nothing to print\n"
+        template = (why_texts or {}).get((crate, version), OTHER)
+        text = template.format(c=crate, v=version) if why is None or (crate, version) in why else "nothing to print\n"
         files[f"why-{crate}-{version}.txt"] = text.encode()
-        whys[f"{crate} {version}"] = {"file": f"why-{crate}-{version}.txt", "command": "cargo tree --locked ... -i", "lists_crate": True}
+        whys[f"{crate} {version}"] = {"file": f"why-{crate}-{version}.txt",
+                                      "command": tp.proof_commands([], crate, version)["why"], "lists_crate": True}
     if pruned:
         files["lock-pruned.txt"] = b"# removed entries\n"
     for file, data in files.items():
@@ -84,9 +95,7 @@ def make_proofs(tmp: Path, crates, *, aarch64=(), control=(), all_features=(), w
         "manifest_dir": ".", "features": [], "no_default_features": False,
         "features_from": [{"kind": "pyproject.toml", "key": "[tool.maturin] features"}],
         "cargo_version": "cargo 1.100.1 (test)", "cargo_config": None, "cwd": "<sdist>/.",
-        "commands": {"tree-aarch64-apple-darwin.txt": "cargo tree --locked --offline --target aarch64-apple-darwin -e normal",
-                     "tree-all.txt": "cargo tree --locked --offline --target all -e normal",
-                     "tree-all-features.txt": "cargo tree --locked --offline --target all -e normal --all-features"},
+        "commands": {file: tp.proof_commands([], "x", "1")[role] for role, file in tp.TREE_FILES.items()},
         "why": whys, "files": sorted(files), "lock_versions": lock_versions, "path_note": "<sdist> replaces the unpack folder",
     }
     if feature_names:
