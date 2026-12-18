@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """The licence folder of the Mac runtime image: ``runtime/licenses/`` (``licenses/`` in the runtime tree).
+Step E5c adds, per Rust crate of the proof list, ``built`` and ``built_proof`` (the output of ``cargo tree`` per
+module and what it shows: ``proofs/<module>/``), a crate that is not built needs no text (kind ``not-built``), the objc2 group
+and hf-hub 0.4.1 get their texts (options b and a), esaxx its three licence comment blocks.
 
 It holds the licence texts that do not already ship in a Python package's ``*.dist-info`` directory: the Rust crates
 compiled into the extension modules, the C libraries bundled inside ``-sys`` crates, the three native swaps and the
 GPL texts that the LGPL and GPL rows need. The same bytes live in core at ``runtime-image/mac/third-party/``.
 
-  collect --runtime TREE --out DIR --swaps-dir DIR --gcc-dir DIR [--cache DIR]
+  collect --runtime TREE --out DIR --swaps-dir DIR --gcc-dir DIR [--proofs DIR] [--cache DIR]
                                                    network, run once: reads the crate list of the tree
                                                    (supply_chain.collect_crates), fetches every crate, checks its
                                                    cksum, copies the licence files byte for byte, writes index.json
@@ -87,7 +90,37 @@ REQUIRED_KEYS = {
     "path": str, "component": str, "version": str, "kind": str, "licence": str, "sha256": str,
     "inside": list, "source": dict, "text_of": list,
 }
-KINDS = {"crate", "bundled-c", "native-swap", "text"}
+KINDS = {"crate", "bundled-c", "native-swap", "text", "proof", "not-built"}
+#: Kinds whose paths mean something by themselves (a proof folder per module): never merged with equal bytes.
+KEEP_PATH_KINDS = {"proof", "not-built"}
+
+# -- built or not (Rule A), the objc2 group (Rule B), esaxx (Rule D) ------------------------------------------------------
+PROOFS_JSON = "proofs.json"
+REASONS = ("target", "feature", "other workspace member")
+UNEXPLAINED = "not in the resolved graph of this module"
+TREE_FILES = {"aarch64": "tree-aarch64-apple-darwin.txt", "control": "tree-all.txt", "all_features": "tree-all-features.txt"}
+OBJC2_GROUP = {"objc2", "block2", "dispatch2", "objc2-encode", "objc2-core-foundation", "objc2-foundation", "objc2-io-kit",
+               "objc2-metal", "objc2-open-directory", "objc2-system-configuration"}
+OBJC2_REPOSITORY = "https://github.com/madsmtm/objc2"
+OVERVIEW_SHA256 = "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54"
+OVERVIEW_BYTES = 1339
+SPDX_TAG = "v3.29.0"
+SPDX_MIT_URL = f"https://raw.githubusercontent.com/spdx/license-list-data/{SPDX_TAG}/text/MIT.txt"
+NO_COPYRIGHT = "no copyright line in the crate"
+APPLE_SDK_CAVEAT = {
+    "line 9": "the crates are (usually automatically) derived from Apple SDKs",
+    "line 20": "These crates are derived from Apple SDKs shipped with Xcode.",
+}
+CAVEAT_NOTE = "the overview's caveat names no crate, so it is taken to cover this crate too."
+COPYRIGHT_LINE = re.compile(r"(?i)copyright\s*(?:\(c\)|\u00a9)\s*[0-9]{4}|copyright\s+[0-9]{4}|\u00a9\s*[0-9]{4}")
+HF_HUB_OLD = ("hf-hub", "0.4.1")
+HF_HUB_TEXT_FROM = ("hf-hub", "0.4.3")
+HF_HUB_REPOSITORY = "https://github.com/huggingface/hf-hub"
+HF_HUB_TEXT_COMMIT = "fda205e21db9be05bc0de80c73f82eca75d620a2"
+NOTICE_NAMES = ("NOTICE", "NOTICE.md", "NOTICE.txt")
+ESAXX_STATEMENT = ("esaxx by Daisuke Okanohara, with sais by Yuta Mori, vendored in esaxx-rs 0.1.10; the crate says it comes "
+                   "from sentencepiece and gives no version.")
+ESAXX_FILES = ("src/esa.hxx", "src/esaxx.cpp", "src/sais.hxx")
 
 
 class ThirdPartyError(Exception):
@@ -254,11 +287,12 @@ def is_licence_name(relative: str) -> bool:
     return bool(LICENCE_FILE.match(name)) and not name.lower().endswith(NOT_A_TEXT)
 
 
-def read_crate(data: bytes, name: str, version: str) -> dict:
+def read_crate(data: bytes, name: str, version: str, scan_copyright: bool = False) -> dict:
     """What the index needs of one crate archive, read without extracting: ``toml`` (Cargo.toml), ``vcs``
     (.cargo_vcs_info.json or None), ``texts`` (root licence files and the license-file: path -> bytes),
     ``c_dirs`` ({dir: {path: bytes}} for the directories with C or C++ sources of a -sys crate) and ``c_files`` (the
-    paths of every C or C++ file)."""
+    paths of every C or C++ file), ``members`` (every file path) and, with *scan_copyright*, ``copyright_lines``
+    ([path, line] of every copyright line of any file)."""
     root = f"{name}-{version}"
     label = root
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -300,12 +334,20 @@ def read_crate(data: bytes, name: str, version: str) -> dict:
                     if path.startswith(top + "/") and is_licence_name(path):
                         safe_relative(path, f"{label}: member {path}")
                         c_dirs[top][path] = _read(tar, members[path], label)
+        copyright_lines: list[list[str]] = []
+        if scan_copyright:
+            for path in sorted(members):
+                if members[path].size <= 2_000_000:
+                    handle = tar.extractfile(members[path])
+                    text = (handle.read() if handle else b"").decode("utf-8", "replace")
+                    copyright_lines += [[path, line.strip()] for line in text.splitlines() if COPYRIGHT_LINE.search(line)]
         extra = {}
         if name in ORIGIN_REQUIRED:
             for path in members:
                 if path in ("README.md", "Cargo.toml") or path.endswith((".cpp", ".hxx", ".hpp", ".h")):
                     extra[path] = _read(tar, members[path], label) if members[path].size <= 4_000_000 else b""
-    return {"toml": manifest, "vcs": vcs, "texts": texts, "c_dirs": c_dirs, "c_files": c_files, "extra": extra}
+    return {"toml": manifest, "vcs": vcs, "texts": texts, "c_dirs": c_dirs, "c_files": c_files, "extra": extra,
+            "members": sorted(members), "copyright_lines": copyright_lines}
 
 
 def read_member(path: Path, root: str, names: tuple[str, ...]) -> dict[str, bytes]:
@@ -472,6 +514,7 @@ def identify(text: bytes) -> list[str]:
 def canonical_paths(entries: list[dict]) -> None:
     """Identical bytes are stored once: every entry with the same sha256 points to the least path of them."""
     least: dict[str, str] = {}
+    entries = [entry for entry in entries if entry["kind"] not in KEEP_PATH_KINDS]
     for entry in entries:
         if entry["sha256"] not in least or entry["path"] < least[entry["sha256"]]:
             least[entry["sha256"]] = entry["path"]
@@ -577,6 +620,123 @@ def tree_crates(runtime: Path, rust_crates: Path | None = None) -> dict[tuple[st
     return found
 
 
+
+# -- proofs: is a crate built for aarch64-apple-darwin --------------------------------------------------------------
+
+def tree_lists(text: str, name: str, version: str) -> bool:
+    """Whether a ``cargo tree --prefix none --format {p}`` output lists the crate version."""
+    return re.search(rf"^{re.escape(name)} v{re.escape(version)}( |$)", text, re.M) is not None
+
+
+def module_of(file: str) -> str:
+    """The Python package a runtime file belongs to (the first folder below site-packages)."""
+    if "site-packages/" not in file:
+        raise ThirdPartyError(f"{file}: not below a site-packages folder")
+    return file.split("site-packages/", 1)[1].split("/", 1)[0]
+
+
+def proof_reason(listed: bool, control: bool, all_features: bool, why_lists: bool) -> "str | None":
+    """Why a crate is in a module's lock but not in its aarch64 tree (None: it is listed, or not explained)."""
+    if listed:
+        return None
+    if control:
+        return "target"
+    if all_features:
+        return "feature"
+    return "other workspace member" if why_lists else None
+
+
+def load_proofs(proofs: Path) -> dict:
+    """proofs.json of a proof folder (made by running cargo fetch and cargo tree on each module's sdist) with every
+    file named in it read and hashed: ``modules[key]["data"]`` = {file name: bytes}."""
+    try:
+        document = json.loads((proofs / PROOFS_JSON).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ThirdPartyError(f"{proofs}/{PROOFS_JSON}: {error}") from error
+    for key, module in document["modules"].items():
+        safe_relative(key, "proof module")
+        module["data"] = {}
+        for name in module["files"]:
+            safe_relative(name, f"{key}: proof file")
+            module["data"][name] = inside(proofs, proofs / key / name, name).read_bytes()
+    return document
+
+
+def build_proofs(document: dict, crates: dict[tuple[str, str], dict]) -> dict[tuple[str, str], dict]:
+    """(name, version) -> {"built", "built_proof": [item per module]} for each crate of the proof list that the tree
+    has. Stops (ThirdPartyError) when a module's Cargo.lock does not have the version of the index, or a why-file does
+    not name a crate that is not built."""
+    by_dist = {module["dist"]: key for key, module in document["modules"].items()}
+    wanted = {tuple(pair) for pair in document["crates"]}
+    result: dict[tuple[str, str], dict] = {}
+    for (name, version), where in sorted(crates.items()):
+        if (name, version) not in wanted:
+            continue
+        items = []
+        for dist in sorted({module_of(file) for file in where["files"]}):
+            if dist not in by_dist:
+                raise ThirdPartyError(f"{name} {version}: listed by {dist}, which has no proof module")
+            key = by_dist[dist]
+            module = document["modules"][key]
+            if version not in module["lock_versions"].get(name, []):
+                raise ThirdPartyError(f"{name} {version}: {key}'s Cargo.lock has {module['lock_versions'].get(name)}, "
+                                      f"not the version of the index")
+            data = module["data"]
+            texts = {role: data[file].decode("utf-8") for role, file in TREE_FILES.items()}
+            listed = tree_lists(texts["aarch64"], name, version)
+            control = tree_lists(texts["control"], name, version)
+            all_features = tree_lists(texts["all_features"], name, version)
+            why = module["why"].get(f"{name} {version}")
+            why_lists = bool(why) and tree_lists(data[why["file"]].decode("utf-8"), name, version)
+            reason = proof_reason(listed, control, all_features, why_lists)
+            files = {role: {"path": f"proofs/{key}/{file}", "sha256": sha256_bytes(data[file])} for role, file in TREE_FILES.items()}
+            if why:
+                files["why"] = {"path": f"proofs/{key}/{why['file']}", "sha256": sha256_bytes(data[why["file"]])}
+            if module["cargo_lock"].get("pruned"):
+                files["lock_pruned"] = {"path": f"proofs/{key}/{module['cargo_lock']['pruned']['file']}",
+                                        "sha256": sha256_bytes(data[module["cargo_lock"]["pruned"]["file"]])}
+            item = {"module": key, "dist": dist, "version": module["version"], "sdist": module["sdist"],
+                    "cargo_lock": module["cargo_lock"], "lock_version": version, "features": module["features"],
+                    "no_default_features": module["no_default_features"], "features_from": module["features_from"],
+                    "cargo_version": module["cargo_version"], "cargo_config": module["cargo_config"], "cwd": module["cwd"],
+                    "command": module["commands"][TREE_FILES["aarch64"]], "control_command": module["commands"][TREE_FILES["control"]],
+                    "all_features_command": module["commands"][TREE_FILES["all_features"]],
+                    "why_command": why["command"] if why else None, "files": files,
+                    "listed": listed, "control_listed": control, "all_features_listed": all_features,
+                    "reason": reason, "path_note": module["path_note"]}
+            if reason == "feature":
+                names = module.get("feature_names", {}).get(f"{name} {version}")
+                if not isinstance(names, str):
+                    raise ThirdPartyError(f"{name} {version}: {key}: a reason of 'feature' needs the feature's name")
+                item["feature"] = names
+            if not listed and reason is None:
+                item["note"] = UNEXPLAINED
+            items.append(item)
+        result[(name, version)] = {"built": any(item["listed"] for item in items), "built_proof": items}
+    for (name, version), proof in result.items():
+        if not proof["built"]:
+            for item in proof["built_proof"]:
+                if item["reason"] is None:
+                    raise ThirdPartyError(f"{name} {version}: not built, and the why-file of {item['module']} does not name it: "
+                                          f"the lock entry is unexplained")
+    return result
+
+
+def proof_entries(document: dict) -> list[tuple[dict, bytes]]:
+    """One index entry per proof file."""
+    out = []
+    for key, module in sorted(document["modules"].items()):
+        for name, data in sorted(module["data"].items()):
+            command = module["commands"].get(name) or next((w["command"] for w in module["why"].values() if w["file"] == name), None)
+            entry = {"path": f"proofs/{key}/{name}", "component": module["dist"], "version": module["version"], "kind": "proof",
+                     "licence": "none: output of cargo", "sha256": sha256_bytes(data), "inside": [],
+                     "source": {"kind": "cargo-output", "module": key, "sdist_sha256": module["sdist"]["sha256"],
+                                "cargo_version": module["cargo_version"], "command": command},
+                     "text_of": []}
+            out.append((entry, data))
+    return out
+
+
 # -- collect ----------------------------------------------------------------------------------------------------------
 
 def _candidate_names(identifier: str) -> list[str]:
@@ -648,19 +808,182 @@ def _esaxx_origin(extra: dict[str, bytes], manifest: dict) -> dict:
     return {
         "repository": found[1], "commit": None, "version": None,
         "named_by": "esaxx-rs-0.1.10/README.md: 'This code is taken from sentencepiece'; the crate names no commit and no version",
+        "statement": ESAXX_STATEMENT,
         "crate_repository": manifest["package"].get("repository"),
         "copyright_in_sources": {key: sorted(set(value)) for key, value in sorted(notices.items())},
     }
 
 
+
+def _not_built_entry(name: str, version: str, expression: str, where: dict, proof: dict, archive: dict) -> dict:
+    """The index entry of a crate that is not built and has no text: it names the aarch64 tree of its first module (a
+    file of the proof folder) and carries the proof."""
+    first = proof["built_proof"][0]["files"]["aarch64"]
+    return {"path": first["path"], "component": name, "version": version, "kind": "not-built", "licence": expression,
+            "sha256": first["sha256"], "inside": where["files"], "source": dict(archive), "text_of": [],
+            "built": proof["built"], "built_proof": proof["built_proof"]}
+
+
+def _authors(package: dict) -> list[str]:
+    """The Cargo.toml authors as names only (no e-mail address)."""
+    return [re.sub(r"\s*<[^>]*>", "", str(author)).strip() for author in package.get("authors", [])]
+
+
+def _objc2_texts(fetch: Fetch, name: str, version: str, info: dict, package: dict, archive: dict, expression: str,
+                 where: dict) -> list[tuple[dict, bytes]]:
+    """Option (b) for a crate of the objc2 group: the MIT text of the SPDX list (its copyright line only from a line
+    found in the crate or in the repository's overview), and the repository's LICENSE.md overview, byte for byte."""
+    vcs, repository = info["vcs"] or {}, package.get("repository")
+    commit = vcs.get("git", {}).get("sha1")
+    if repository != OBJC2_REPOSITORY or not commit:
+        raise ThirdPartyError(f"{name} {version}: expected {OBJC2_REPOSITORY} and a commit in .cargo_vcs_info.json")
+    overview_url = raw_url(repository, commit, "LICENSE.md")
+    overview = fetch(overview_url)
+    if overview is None:
+        raise ThirdPartyError(f"{name} {version}: {overview_url} is missing")
+    if sha256_bytes(overview) != OVERVIEW_SHA256 or len(overview) != OVERVIEW_BYTES:
+        raise ThirdPartyError(f"{name} {version}: LICENSE.md at {commit} is not the overview Compliance read (sha256 {OVERVIEW_SHA256})")
+    spdx = fetch(SPDX_MIT_URL)
+    if spdx is None:
+        raise ThirdPartyError(f"{SPDX_MIT_URL} is missing")
+    spdx_sha = sha256_bytes(spdx)
+    found = [[path, line] for path, line in info["copyright_lines"]]
+    found += [["LICENSE.md (repository)", line.strip()] for line in overview.decode("utf-8").splitlines() if COPYRIGHT_LINE.search(line)]
+    authors = _authors(package)
+    placeholder = b"Copyright (c) <year> <copyright holders>"
+    if found:
+        lines = sorted({line for _, line in found})
+        if len(lines) != 1 or placeholder not in spdx:
+            raise ThirdPartyError(f"{name} {version}: copyright lines {lines} found: decide by hand")
+        text = spdx.replace(placeholder, lines[0].encode("utf-8"))
+        copyright_value: str = lines[0]
+    else:
+        header = (f"No copyright line in {name} {version} or in its repository at {commit[:8]} (LICENSE.md); "
+                  f"Cargo.toml authors: {', '.join(authors) if authors else 'none named'}. The SPDX MIT text follows unchanged.")
+        text = header.encode("utf-8") + b"\n\n" + spdx
+        copyright_value = NO_COPYRIGHT
+    statement = f"LICENSE.md at {commit} + SPDX MIT"
+    text_source = {"kind": "repository overview + SPDX", "statement": statement,
+                   "overview": {"url": overview_url, "commit": commit, "path": "LICENSE.md", "sha256": OVERVIEW_SHA256},
+                   "spdx": {"url": SPDX_MIT_URL, "tag": SPDX_TAG, "path": "text/MIT.txt", "sha256": spdx_sha}}
+    extra = {"chosen": "MIT", "copyright": copyright_value, "authors": authors, "apple_sdk_caveat": APPLE_SDK_CAVEAT,
+             "caveat_note": CAVEAT_NOTE, "text_source": text_source,
+             "copyright_search": {"crate_files": len(info["members"]), "found": found, "repository_files": ["LICENSE.md"]}}
+    mit = _entry(f"crates/{name}-{version}/LICENSE-MIT", name, version, "crate", expression, text, where["files"],
+                 {"kind": "spdx", "url": SPDX_MIT_URL, "tag": SPDX_TAG, "path": "text/MIT.txt", "sha256": spdx_sha,
+                  "crate_url": archive["url"], "crate_sha256": archive["sha256"], "member": f"{name}-{version}/Cargo.toml"},
+                 role="licence-text", **extra)
+    over = _entry(f"crates/{name}-{version}/LICENSE.md", name, version, "crate", expression, overview, where["files"],
+                  {"kind": "repository", "url": overview_url, "commit": commit, "repository": repository, "path": "LICENSE.md",
+                   "crate_url": archive["url"], "crate_sha256": archive["sha256"]},
+                  role="overview", **extra)
+    return [(mit, text), (over, overview)]
+
+
+def _hf_hub_old_texts(fetch: Fetch, info: dict, package: dict, archive: dict, expression: str, where: dict) -> list[tuple[dict, bytes]]:
+    """Option (a) for hf-hub 0.4.1: the Apache-2.0 text of the hf-hub 0.4.3 crate, checked byte for byte against the
+    repository at the commit of the hf-hub 1.1.0 text; and the NOTICE check (crate archive and repository at the
+    commit of 0.4.1), 404s included."""
+    name, version = HF_HUB_OLD
+    other_name, other_version = HF_HUB_TEXT_FROM
+    other_data, other_digest = fetch_crate(fetch, other_name, other_version)
+    other = read_crate(other_data, other_name, other_version)
+    candidates = [path for path, text in other["texts"].items() if "Apache-2.0" in identify(text)]
+    if not candidates:
+        raise ThirdPartyError(f"{other_name} {other_version}: has no Apache-2.0 text")
+    member = sorted(candidates)[0]
+    text = other["texts"][member]
+    repository = package.get("repository")
+    if repository != HF_HUB_REPOSITORY:
+        raise ThirdPartyError(f"{name} {version}: repository {repository!r} is not {HF_HUB_REPOSITORY}")
+    same_at = None
+    for place in ("LICENSE", "hf-hub/LICENSE"):
+        url = raw_url(repository, HF_HUB_TEXT_COMMIT, place)
+        data = fetch(url)
+        if data is not None:
+            if data != text:
+                raise ThirdPartyError(f"{url}: differs from {other_name} {other_version}'s {member}")
+            same_at = {"url": url, "commit": HF_HUB_TEXT_COMMIT, "path": place, "sha256": sha256_bytes(data)}
+            break
+    if same_at is None:
+        raise ThirdPartyError(f"{repository} at {HF_HUB_TEXT_COMMIT}: no LICENSE to compare the text with")
+    commit = (info["vcs"] or {}).get("git", {}).get("sha1")
+    if not commit:
+        raise ThirdPartyError(f"{name} {version}: no commit in .cargo_vcs_info.json")
+    in_archive = [path for path in info["members"] if path.rsplit("/", 1)[-1] in NOTICE_NAMES]
+    in_repository = []
+    for notice in NOTICE_NAMES:
+        url = raw_url(repository, commit, notice)
+        data = fetch(url)
+        in_repository.append({"name": notice, "url": url, "status": 404 if data is None else 200,
+                              "sha256": None if data is None else sha256_bytes(data)})
+    notice_check = {"archive": {"names": list(NOTICE_NAMES), "found": in_archive},
+                    "repository": {"repository": repository, "commit": commit, "checked": in_repository}}
+    results = []
+    text_source = {"kind": "crate + repository", "crate": f"{other_name} {other_version}", "crate_url": crate_url(other_name, other_version),
+                   "crate_sha256": other_digest, "member": f"{other_name}-{other_version}/{member}", "sha256": sha256_bytes(text),
+                   "identical_at": same_at, "option": "a"}
+    results.append((_entry(f"crates/{name}-{version}/{member}", name, version, "crate", expression, text, where["files"],
+                           {"kind": "other-version", "url": crate_url(other_name, other_version), "sha256": other_digest,
+                            "member": f"{other_name}-{other_version}/{member}", "crate_url": archive["url"], "crate_sha256": archive["sha256"]},
+                           text_source=text_source, notice_check=notice_check, role="licence-text"), text))
+    for path in in_archive:
+        if path in info["texts"]:
+            data = info["texts"][path]
+            results.append((_entry(f"crates/{name}-{version}/{path}", name, version, "crate", expression, data, where["files"],
+                                   {**archive, "member": f"{name}-{version}/{path}"}, role="notice", notice_check=notice_check), data))
+        else:
+            raise ThirdPartyError(f"{name} {version}: {path} is a NOTICE below the crate's root: ship it by hand")
+    for notice in in_repository:
+        if notice["status"] == 200:
+            data = fetch(notice["url"])
+            results.append((_entry(f"crates/{name}-{version}/{notice['name']}", name, version, "crate", expression, data, where["files"],
+                                   {"kind": "repository", "url": notice["url"], "commit": commit, "repository": repository,
+                                    "crate_url": archive["url"], "crate_sha256": archive["sha256"], "member": notice["name"]},
+                                   role="notice", notice_check=notice_check), data))
+    return results
+
+
+def _esaxx_blocks(extra: dict[str, bytes]) -> tuple[list[tuple[str, int, int, bytes]], list[str]]:
+    """The licence comment blocks of the C++ files of esaxx-rs, byte for byte: for each copyright line the lines from
+    the nearest ``/*`` above it to the nearest ``*/`` below it. ([(path, first line, last line, bytes)], what is
+    missing), lines 1-based."""
+    blocks: list[tuple[str, int, int, bytes]] = []
+    missing: list[str] = []
+    for path in ESAXX_FILES:
+        if path not in extra:
+            missing.append(f"esaxx-rs: {path} is not in the archive")
+            continue
+        lines = extra[path].splitlines(True)
+        seen: set[tuple[int, int]] = set()
+        for number, line in enumerate(lines):
+            if b"Copyright (c)" not in line:
+                continue
+            start = next((i for i in range(number, -1, -1) if b"/*" in lines[i]), None)
+            end = next((i for i in range(number, len(lines)) if b"*/" in lines[i]), None)
+            if start is None or end is None:
+                missing.append(f"esaxx-rs {path}: the copyright line {number + 1} is not inside a comment block")
+            elif (start, end) not in seen:
+                seen.add((start, end))
+                blocks.append((path, start + 1, end + 1, b"".join(lines[start:end + 1])))
+        if not any(block[0] == path for block in blocks):
+            missing.append(f"esaxx-rs {path}: no licence comment block")
+    return blocks, missing
+
+
 def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None = None, deps: Path = DEPS,
-            swaps_dir: Path | None = None, gcc_dir: Path | None = None) -> tuple[list[dict], list[str]]:
-    """Fetch and write the licence folder. Returns the entries and the crates that no text was found for."""
+            swaps_dir: Path | None = None, gcc_dir: Path | None = None,
+            proofs: Path | None = None) -> tuple[list[dict], list[str]]:
+    """Fetch and write the licence folder. Returns the entries and the crates that no text was found for. *proofs*:
+    the folder of cargo outputs per module (proofs.json); it decides which crates are built for aarch64-apple-darwin,
+    and a crate that is not built needs no text."""
     crates = tree_crates(runtime, rust_crates)
     site = _runtime_site(runtime)
     entries: list[dict] = []
     files: dict[str, bytes] = {}
     unresolved: list[str] = []
+    document = load_proofs(proofs) if proofs else None
+    built = build_proofs(document, crates) if document else {}
 
     def add(entry: dict, data: bytes) -> None:
         entries.append(entry)
@@ -673,7 +996,7 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             _collect_git_crate(fetch, name, version, where, add, unresolved)
             continue
         data, digest = fetch_crate(fetch, name, version)
-        info = read_crate(data, name, version)
+        info = read_crate(data, name, version, scan_copyright=(name in OBJC2_GROUP))
         package = info["toml"]["package"]
         expression = package.get("license")
         if not expression:
@@ -681,7 +1004,27 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
         archive = {"kind": "crate", "url": crate_url(name, version), "sha256": digest}
         origin = _esaxx_origin(info["extra"], info["toml"]) if name in ORIGIN_REQUIRED else None
         bundles = sorted(info["c_dirs"])
+        proof = built.get((name, version))
         common = {"bundles_c": bundles or None, "origin": origin}
+        if proof:
+            common.update({"built": proof["built"], "built_proof": proof["built_proof"]})
+        if name in ORIGIN_REQUIRED:
+            blocks, missing = _esaxx_blocks(info["extra"])
+            unresolved += [f"{name} {version}: {line}" for line in missing]
+            for path, first, last, block in blocks:
+                add(_entry(f"crates/{name}-{version}/{path}.licence-lines-{first}-{last}.txt", name, version, "crate", expression, block,
+                           where["files"], {**archive, "member": f"{name}-{version}/{path}", "lines": [first, last]},
+                           role="embedded-notice", **common), block)
+        if proof and proof["built"] and name in OBJC2_GROUP:
+            for entry, text in _objc2_texts(fetch, name, version, info, package, archive, expression, where):
+                entry.update({key: value for key, value in common.items() if value is not None})
+                add(entry, text)
+            continue
+        if proof and proof["built"] and (name, version) == HF_HUB_OLD:
+            for entry, text in _hf_hub_old_texts(fetch, info, package, archive, expression, where):
+                entry.update({key: value for key, value in common.items() if value is not None})
+                add(entry, text)
+            continue
         for path, text in info["texts"].items():
             add(_entry(f"crates/{name}-{version}/{path}", name, version, "crate", expression, text, where["files"],
                        {**archive, "member": f"{name}-{version}/{path}"}, **common), text)
@@ -691,6 +1034,9 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
             # .cargo_vcs_info.json. A text that is only a pointer ("../LICENSE") does not count.
             vcs, repository = info["vcs"], package.get("repository")
             commit = (vcs or {}).get("git", {}).get("sha1")
+            if proof and not proof["built"] and not info["texts"]:
+                entries.append(_not_built_entry(name, version, expression, where, proof, archive))
+                continue
             if not commit or not repository:
                 if not info["texts"]:
                     unresolved.append(f"{name} {version}: no licence file in the archive and no .cargo_vcs_info.json")
@@ -708,11 +1054,14 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
                                item["data"], where["files"], source, **common), item["data"])
                 have |= {identifier for item in texts for identifier in item["ids"]}
                 if not texts and not info["texts"]:
+                    if proof and not proof["built"]:
+                        entries.append(_not_built_entry(name, version, expression, where, proof, archive))
+                        continue
                     unresolved.append(f"{name} {version}: no licence file in the archive or in {repository} at {commit}")
                     continue
         mine = [entry for entry in entries if entry["kind"] == "crate" and (entry["component"], entry["version"]) == (name, version)]
         have = {identifier for entry in mine for identifier in entry["text_of"]}
-        if not covered(expression, have, any(not entry["text_of"] for entry in mine)):
+        if not covered(expression, have, any(not entry["text_of"] for entry in mine if entry.get("role") != "overview")):
             unresolved.append(f"{name} {version}: {expression!r} names {', '.join(missing_ids(expression, have))}, no text of which was found")
         for directory, texts in sorted(info["c_dirs"].items()):
             known = BUNDLED.get(name, {})
@@ -728,6 +1077,9 @@ def collect(runtime: Path, out: Path, fetch: Fetch, *, rust_crates: Path | None 
                            bundled_in=f"{name} {version}", option=known.get("option")), text)
     _collect_swaps(runtime, site, deps, swaps_dir, add)
     _collect_gpl(runtime, site, gcc_dir, add)
+    if document:
+        for entry, data in proof_entries(document):
+            add(entry, data)
     canonical_paths(entries)
     stored = {entry["path"]: files[entry["sha256"]] for entry in entries}
     size = sum(len(data) for data in stored.values())
@@ -828,6 +1180,153 @@ def _collect_gpl(runtime: Path, site: str, gcc_dir: Path | None, add) -> None:
 
 # -- cover --------------------------------------------------------------------------------------------------------------
 
+
+def _proof_text(ref: object, folder: Path, proof_files: dict[str, str], problems: list[str], where: str) -> "str | None":
+    """The text of one proof file named by a built_proof item, refused unless the index names it with that sha256 and
+    the file in the folder has it."""
+    if not isinstance(ref, dict) or not isinstance(ref.get("path"), str) or not isinstance(ref.get("sha256"), str):
+        problems.append(f"{where}: names no file")
+        return None
+    path, digest = ref["path"], ref["sha256"]
+    if proof_files.get(path) != digest:
+        problems.append(f"{where}: {path} is not a proof file of the index with sha256 {digest}")
+        return None
+    target = folder / path
+    if not target.resolve().is_relative_to(folder.resolve()) or not target.is_file():
+        problems.append(f"{where}: {path} is not in the folder")
+        return None
+    data = target.read_bytes()
+    if sha256_bytes(data) != digest:
+        problems.append(f"{where}: {path} differs from its sha256")
+        return None
+    return data.decode("utf-8", "replace")
+
+
+def built_proof_problems(name: str, version: str, mine: list[dict], where: dict, folder: Path,
+                         proof_files: dict[str, str]) -> list[str]:
+    """Whether the ``built`` and ``built_proof`` of the entries of one crate version hold: every file named with its
+    sha256, ``listed`` as the aarch64 tree says, a reason for a module that does not list it, the why-file naming the
+    crate, the lock version the index's."""
+    label = f"{name} {version}"
+    problems: list[str] = []
+    first = mine[0]
+    built, items = first.get("built"), first.get("built_proof")
+    if any(entry.get("built") != built or entry.get("built_proof") != items for entry in mine[1:]):
+        problems.append(f"{label}: its entries disagree about built and built_proof")
+    if not isinstance(built, bool) or not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+        return problems + [f"{label}: built is not true or false, or built_proof is not a list of items"]
+    modules = {module_of(file) for file in where["files"]}
+    named = [item.get("dist") for item in items]
+    if sorted(named) != sorted(modules):
+        problems.append(f"{label}: built_proof has the modules {sorted(map(str, named))}, the tree has {sorted(modules)}")
+    any_listed = False
+    for item in items:
+        here = f"{label}: {item.get('module')}"
+        if item.get("lock_version") != version:
+            problems.append(f"{here}: the Cargo.lock version {item.get('lock_version')!r} is not {version}")
+        files = item.get("files") if isinstance(item.get("files"), dict) else {}
+        texts = {role: _proof_text(files.get(role), folder, proof_files, problems, f"{here} {role}") for role in TREE_FILES}
+        if any(text is None for text in texts.values()):
+            continue
+        listed = tree_lists(texts["aarch64"], name, version)
+        control = tree_lists(texts["control"], name, version)
+        all_features = tree_lists(texts["all_features"], name, version)
+        any_listed = any_listed or listed
+        for key, value in (("listed", listed), ("control_listed", control), ("all_features_listed", all_features)):
+            if item.get(key) is not value:
+                problems.append(f"{here}: {key} is {item.get(key)!r}, the file says {value}")
+        why_text = None
+        if "why" in files:
+            why_text = _proof_text(files["why"], folder, proof_files, problems, f"{here} why")
+        why_lists = why_text is not None and tree_lists(why_text, name, version)
+        reason = item.get("reason")
+        if reason != proof_reason(listed, control, all_features, why_lists):
+            problems.append(f"{here}: reason {reason!r} is not what the files say ({proof_reason(listed, control, all_features, why_lists)!r})")
+        if not built and not listed:
+            if reason not in REASONS:
+                problems.append(f"{here}: not built, and the reason {reason!r} is none of {', '.join(REASONS)}")
+            if not why_lists:
+                problems.append(f"{here}: the why-file does not name {label}")
+        if reason == "feature" and not item.get("feature"):
+            problems.append(f"{here}: a reason of 'feature' needs the feature's name")
+        sdist, lock = item.get("sdist"), item.get("cargo_lock")
+        if not (isinstance(sdist, dict) and SHA256.fullmatch(str(sdist.get("sha256"))) and str(sdist.get("url", "")).startswith("https://files.pythonhosted.org/")):
+            problems.append(f"{here}: no sdist url and sha256")
+        if not (isinstance(lock, dict) and SHA256.fullmatch(str(lock.get("sha256")))):
+            problems.append(f"{here}: no Cargo.lock sha256")
+        elif lock.get("pruned"):
+            pruned = _proof_text(files.get("lock_pruned"), folder, proof_files, problems, f"{here} lock_pruned")
+            if lock["pruned"].get("added_or_changed") != 0 or pruned is None:
+                problems.append(f"{here}: the pruned Cargo.lock must come with lock-pruned.txt and no added or changed entry")
+        if not (isinstance(item.get("features"), list) and isinstance(item.get("no_default_features"), bool)
+                and item.get("features_from") and "--locked" in str(item.get("command")) and str(item.get("cargo_version", "")).startswith("cargo ")):
+            problems.append(f"{here}: features, features_from, the command or cargo --version is missing")
+    if built is not any_listed and not problems:
+        problems.append(f"{label}: built is {built}, the aarch64 trees say {any_listed}")
+    return problems
+
+
+def _objc2_problems(name: str, version: str, mine: list[dict], folder: Path) -> list[str]:
+    label = f"{name} {version}"
+    problems = []
+    texts = [entry for entry in mine if entry.get("role") == "licence-text"]
+    overviews = [entry for entry in mine if entry.get("role") == "overview"]
+    if not overviews or any(entry.get("sha256") != OVERVIEW_SHA256 for entry in overviews):
+        problems.append(f"{label}: the repository's LICENSE.md overview is missing, or is not the one of sha256 {OVERVIEW_SHA256}")
+    if not texts:
+        return problems + [f"{label}: no MIT text (option b)"]
+    for entry in texts:
+        if entry.get("chosen") != "MIT" or "MIT" not in entry.get("text_of", []):
+            problems.append(f"{label}: the chosen licence is not MIT, or the file is not the MIT text")
+        if entry.get("apple_sdk_caveat") != APPLE_SDK_CAVEAT:
+            problems.append(f"{label}: apple_sdk_caveat is not the overview's lines 9 and 20")
+        if entry.get("caveat_note") != CAVEAT_NOTE:
+            problems.append(f"{label}: caveat_note is not the ruled sentence")
+        if not isinstance(entry.get("authors"), list):
+            problems.append(f"{label}: authors is missing")
+        source = entry.get("text_source") if isinstance(entry.get("text_source"), dict) else {}
+        commit = (source.get("overview") or {}).get("commit")
+        if source.get("statement") != f"LICENSE.md at {commit} + SPDX MIT" or not commit or not (source.get("spdx") or {}).get("tag"):
+            problems.append(f"{label}: text_source is not 'LICENSE.md at <commit> + SPDX MIT' with the SPDX tag")
+        data = (folder / entry["path"]).read_bytes() if (folder / entry["path"]).is_file() else b""
+        search = entry.get("copyright_search") if isinstance(entry.get("copyright_search"), dict) else {}
+        found = [line for _, line in search.get("found", [])]
+        if entry.get("copyright") == NO_COPYRIGHT:
+            head, _, rest = data.partition(b"\n\n")
+            if found or not head.startswith(b"No copyright line in ") or sha256_bytes(rest) != (source.get("spdx") or {}).get("sha256") \
+                    or b"<year> <copyright holders>" not in rest:
+                problems.append(f"{label}: 'no copyright line' but the file or the search says otherwise")
+        elif entry.get("copyright") not in found or entry["copyright"].encode("utf-8") not in data:
+            problems.append(f"{label}: the copyright line {entry.get('copyright')!r} was not found in the crate or its repository")
+    return problems
+
+
+def _hf_hub_problems(mine: list[dict]) -> list[str]:
+    problems = []
+    check = mine[0].get("notice_check")
+    if not isinstance(check, dict):
+        return ["hf-hub 0.4.1: the NOTICE check is not recorded"]
+    archive, repository = check.get("archive") or {}, check.get("repository") or {}
+    if archive.get("names") != list(NOTICE_NAMES) or not isinstance(archive.get("found"), list):
+        problems.append("hf-hub 0.4.1: the NOTICE check of the crate archive does not name NOTICE, NOTICE.md and NOTICE.txt")
+    checked = repository.get("checked")
+    if not (isinstance(checked, list) and [item.get("name") for item in checked] == list(NOTICE_NAMES)
+            and all(item.get("status") in (200, 404) for item in checked) and repository.get("commit")):
+        problems.append("hf-hub 0.4.1: the NOTICE check of the repository does not name the three files with their status at a commit")
+    else:
+        shipped = {entry["source"].get("member") for entry in mine if entry.get("role") == "notice"}
+        for item in checked:
+            if item["status"] == 200 and item["name"] not in shipped:
+                problems.append(f"hf-hub 0.4.1: {item['name']} exists in the repository and does not ship")
+        for found in archive.get("found", []):
+            if found.rsplit("/", 1)[-1] not in {entry["path"].rsplit("/", 1)[-1] for entry in mine if entry.get("role") == "notice"}:
+                problems.append(f"hf-hub 0.4.1: the crate archive has {found}, which must ship")
+    source = mine[0].get("text_source") if isinstance(mine[0].get("text_source"), dict) else {}
+    if not (source.get("identical_at") or {}).get("commit") or not source.get("crate_sha256"):
+        problems.append("hf-hub 0.4.1: text_source does not name the crate text and the repository commit it was compared with")
+    return problems
+
+
 def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Path = DEPS) -> list[str]:
     """Why the index does not cover *runtime* (empty: it does)."""
     try:
@@ -839,7 +1338,11 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
     problems: list[str] = []
     by_crate: dict[tuple[str, str], list[dict]] = {}
     bundled: dict[tuple[str, str], list[dict]] = {}
+    not_built: dict[tuple[str, str], list[dict]] = {}
+    proof_files = {entry["path"]: entry["sha256"] for entry in entries if entry.get("kind") == "proof"}
     for entry in entries:
+        if entry.get("kind") == "not-built":
+            not_built.setdefault((entry.get("component"), entry.get("version")), []).append(entry)
         if entry.get("kind") == "crate":
             by_crate.setdefault((entry.get("component"), entry.get("version")), []).append(entry)
         elif entry.get("kind") == "bundled-c":
@@ -847,15 +1350,29 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
     for (name, version), where in sorted(crates.items()):
         mine = by_crate.get((name, version), [])
         if not mine:
-            problems.append(f"{name} {version}: no licence text in the index (in {', '.join(where['files'])})")
+            exempt = not_built.get((name, version), [])
+            if exempt and all(entry.get("built") is False for entry in exempt):
+                problems += built_proof_problems(name, version, exempt, where, folder, proof_files)
+                if exempt[0]["inside"] != where["files"]:
+                    problems.append(f"{name} {version}: the index says it is in {exempt[0]['inside']}, the tree says {where['files']}")
+            else:
+                problems.append(f"{name} {version}: no licence text in the index (in {', '.join(where['files'])})")
             continue
+        if any("built" in entry or "built_proof" in entry for entry in mine):
+            problems += built_proof_problems(name, version, mine, where, folder, proof_files)
+        elif name in OBJC2_GROUP or (name, version) == HF_HUB_OLD:
+            problems.append(f"{name} {version}: no built and built_proof: the crate has to be shown built or not built")
+        if mine[0].get("built") is True and name in OBJC2_GROUP:
+            problems += _objc2_problems(name, version, mine, folder)
+        if mine[0].get("built") is True and (name, version) == HF_HUB_OLD:
+            problems += _hf_hub_problems(mine)
         for entry in mine:
             if entry["inside"] != where["files"]:
                 problems.append(f"{name} {version}: the index says it is in {entry['inside']}, the tree says {where['files']}")
                 break
         expression = mine[0]["licence"]
         have = {identifier for entry in mine for identifier in entry["text_of"]}
-        loose = any(not entry["text_of"] for entry in mine)
+        loose = any(not entry["text_of"] for entry in mine if entry.get("role") != "overview")
         try:
             if not covered(expression, have, loose):
                 problems.append(f"{name} {version}: {expression!r} names {', '.join(missing_ids(expression, have))}, "
@@ -879,6 +1396,13 @@ def cover(runtime: Path, folder: Path, rust_crates: Path | None = None, deps: Pa
         if name in ORIGIN_REQUIRED and not all(
                 isinstance(entry.get("origin"), dict) and entry["origin"].get("repository") for entry in mine):
             problems.append(f"{name} {version}: the entry does not record where the bundled C++ code comes from (origin)")
+        if name in ORIGIN_REQUIRED:
+            if not all(isinstance(entry.get("origin"), dict) and entry["origin"].get("statement") == ESAXX_STATEMENT for entry in mine):
+                problems.append(f"{name} {version}: origin.statement is not Compliance's sentence")
+            blocks = [entry for entry in mine if entry.get("role") == "embedded-notice"]
+            for path in ESAXX_FILES:
+                if not any(entry["source"].get("member", "").endswith("/" + path) and "MIT" in entry["text_of"] for entry in blocks):
+                    problems.append(f"{name} {version}: the MIT licence comment block of {path} is not in the index")
         for entry in mine:
             source = entry["source"]
             if source.get("no_text_in_archive") and not (source.get("commit") and source.get("url") and entry["sha256"]):
@@ -978,6 +1502,7 @@ def main(argv: list[str] | None = None) -> int:
     gather.add_argument("--rust-crates", type=Path)
     gather.add_argument("--swaps-dir", type=Path, required=True, help="the pinned source archives of the native swaps")
     gather.add_argument("--gcc-dir", type=Path, required=True, help="gcc-13.4.0.tar.xz and its sha512.sum")
+    gather.add_argument("--proofs", type=Path, help="the folder of cargo outputs per module (proofs.json): which crates are built")
     verify = commands.add_parser("check")
     verify.add_argument("folder", type=Path)
     covers = commands.add_parser("cover")
@@ -994,7 +1519,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "collect":
             fetch = cached(http_fetch, args.cache) if args.cache else http_fetch
             entries, unresolved = collect(args.runtime, args.out, fetch, rust_crates=args.rust_crates,
-                                          swaps_dir=args.swaps_dir, gcc_dir=args.gcc_dir)
+                                          swaps_dir=args.swaps_dir, gcc_dir=args.gcc_dir, proofs=args.proofs)
             print(f"{len(entries)} entries written to {args.out}")
             for line in unresolved:
                 print(f"UNRESOLVED {line}", file=sys.stderr)
