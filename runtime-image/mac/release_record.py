@@ -16,8 +16,9 @@ bytes again in the GitHub-hosted job before anything is scanned or pushed.
       engine_check_inputs.py (<out>/engine-check.json); no record when that check did not run or did not pass.
       The record lists as unscanned_native every inventory entry without OSV data (default: native-libraries.json
       next to this tool) and one line per Rust standard library copy of the runtime tree (a Mach-O file and a rustc
-      commit found in it; OSV holds no records for the Rust standard library), and states in inventory_scope what
-      the native inventory covers and that other compiled-in code may be missing.
+      commit found in it; OSV holds no records for the Rust standard library), lists as crate_sources the source of
+      the crate list of every Rust module file (the wheel's SBOM, the sdist's Cargo.lock, or the registry paths in the
+      binary), and states in inventory_scope what the native inventory covers and that other compiled-in code may be missing.
       --manual-check FILE: a JSON object {"subject", "versions", "date", "by", "sources", "result"}, the hand check
       of what OSV cannot scan; the record stores it under manual_checks. A record needs a check of subject rust-std
       for the version of every rust-std line; no record without it.
@@ -221,6 +222,17 @@ def unscanned_native(inventory: Path, runtime: Path) -> list[dict]:
     return sorted(entries, key=lambda item: (item["name"], item["version"], item["file"]))
 
 
+def crate_sources(runtime: Path, rust_crates: Path | None = None) -> list[dict]:
+    """One entry per Rust module file of the runtime tree (a Mach-O with crates): the file, its dist and version, and where
+    its crate list comes from: the wheel's own SBOM (path and SHA-256), the Cargo.lock of the sdist (member, sdist and
+    SHA-256), or, for a module without a lock file upstream, the registry paths in the binary (a lower bound), with the
+    sdist's name and SHA-256. A module file without a source fails."""
+    try:
+        return _supply_chain().crate_sources(runtime, rust_crates)
+    except ValueError as error:
+        raise SystemExit(f"crate sources: {error}") from None
+
+
 def inventory_scope() -> str:
     """What the native inventory covers, written from the label lists of the sweep (``native-cover``) so that the
     text follows the code: the record states a limit, not a complete list of the compiled-in code."""
@@ -230,7 +242,8 @@ def inventory_scope() -> str:
     return (
         f"Native inventory: dynamic libraries, plus static copies found by the labels {labels}, "
         f"by defined symbols of {symbols}, and by vcpkg, CMake _deps and Bazel external build paths; "
-        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "Rust crates found by cargo registry paths in the bytes, by the wheels' own SBOMs and by the Cargo.lock files of the "
+        "sdists (crate_sources names the source of each module; a module with registry paths only is a lower bound); "
         "the Rust standard library per toolchain, found by rustc paths in the bytes; "
         "other compiled-in code may be missing."
     )
@@ -295,7 +308,8 @@ def check_manual(inventory: Path, paths: list[Path]) -> list[dict]:
     return manual_checks(paths, set(table.values()))
 
 
-def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, *, checks: tuple[Path, ...] | list[Path] = ()) -> dict:
+def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, *, checks: tuple[Path, ...] | list[Path] = (),
+                 rust_crates: Path | None = None) -> dict:
     """The release record, from the files the build left in *out* and the native inventory."""
     source = json.loads((out / "release-source.json").read_text(encoding="utf-8"))
     host = json.loads((out / "build-host.json").read_text(encoding="utf-8"))
@@ -317,6 +331,7 @@ def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, 
     if manifest.get("build_host") != host:
         raise SystemExit("RUNTIME-MANIFEST.json does not carry the build host record; no record")
     unscanned = unscanned_native(inventory, runtime)
+    sources = crate_sources(runtime, rust_crates)
     given = manual_checks(list(checks), {item["version"] for item in unscanned if item["name"] == "rust-std"})
     record = {
         "schema_version": RECORD_VERSION,
@@ -332,6 +347,7 @@ def build_record(out: Path, runtime: Path, inventory: Path = DEFAULT_INVENTORY, 
         "runtime_manifest_sha256": sha256_file(out / MANIFEST_NAME),
         "native_swaps_sha256": sha256_file(out / "native-swaps.json"),
         "unscanned_native": unscanned,
+        "crate_sources": sources,
         "inventory_scope": inventory_scope(),
         "reproduced": "not done",
     }
@@ -456,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("out", type=Path)
     rec.add_argument("--runtime", type=Path, required=True, help="the runtime tree: its Rust standard library copies are listed as unscanned")
     rec.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY)
+    rec.add_argument("--rust-crates", type=Path, default=None, dest="rust_crates",
+                     help="the crate lists of the dists without a wheel SBOM (default: rust-crates.json next to this tool)")
     rec.add_argument("--manual-check", type=Path, action="append", default=[], dest="checks", metavar="FILE",
                      help="a JSON file with one manual check (repeatable)")
     early = sub.add_parser("check-manual")
@@ -482,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
             args.list_file.write_text(listing, encoding="utf-8")
             print(hashlib.sha256(listing.encode("utf-8")).hexdigest())
         elif args.command == "record":
-            record = build_record(args.out, args.runtime, args.inventory, checks=args.checks)
+            record = build_record(args.out, args.runtime, args.inventory, checks=args.checks, rust_crates=args.rust_crates)
             (args.out / "release-record.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         elif args.command == "check-manual":
             check_manual(args.inventory, args.checks)

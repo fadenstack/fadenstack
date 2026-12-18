@@ -298,8 +298,8 @@ def built(tmp_path) -> dict:
 def test_the_release_record_holds_every_field_from_the_builds_own_output(built) -> None:
     record = built["record"]
     assert sorted(record) == [
-        "build_host", "build_script_sha256", "clean", "commit", "digests", "engine_check", "file_list_sha256", "inventory_scope",
-        "native_swaps_sha256", "pin_files", "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
+        "build_host", "build_script_sha256", "clean", "commit", "crate_sources", "digests", "engine_check", "file_list_sha256",
+        "inventory_scope", "native_swaps_sha256", "pin_files", "reproduced", "runtime_manifest_sha256", "schema_version", "tar_sha256", "unscanned_native",
     ]
     assert record["commit"] == COMMIT and record["clean"] is True
     assert record["build_script_sha256"] == "1" * 64
@@ -1003,7 +1003,8 @@ def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_list
     assert scope.startswith("Native inventory: dynamic libraries, plus static copies found by the labels ")
     assert scope.endswith(
         ", and by vcpkg, CMake _deps and Bazel external build paths; "
-        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "Rust crates found by cargo registry paths in the bytes, by the wheels' own SBOMs and by the Cargo.lock files of the "
+        "sdists (crate_sources names the source of each module; a module with registry paths only is a lower bound); "
         "the Rust standard library per toolchain, found by rustc paths in the bytes; other compiled-in code may be missing.")
     for label in [*supply_chain.STATIC_VERSION_PATTERNS, *supply_chain.STATIC_SYMBOL_PATTERNS]:
         assert label in scope, label
@@ -1014,7 +1015,8 @@ def test_the_record_states_the_scope_of_the_native_inventory_from_the_label_list
     assert records.inventory_scope() == (
         "Native inventory: dynamic libraries, plus static copies found by the labels alpha, beta, "
         "by defined symbols of gamma, delta, and by vcpkg, CMake _deps and Bazel external build paths; "
-        "Rust crates found by cargo registry paths (a crate whose code leaves no path in the binary is not seen); "
+        "Rust crates found by cargo registry paths in the bytes, by the wheels' own SBOMs and by the Cargo.lock files of the "
+        "sdists (crate_sources names the source of each module; a module with registry paths only is a lower bound); "
         "the Rust standard library per toolchain, found by rustc paths in the bytes; "
         "other compiled-in code may be missing."
     )
@@ -1061,7 +1063,7 @@ ONE_TOOLCHAIN_EACH = {MOD_A: _std_text(RUSTC_A), MOD_B: _std_text(RUSTC_B)}
 
 
 def _record_with(built, tmp_path: Path, inventory: dict, *, files: dict[str, bytes] | None = None,
-                 checks: tuple[object, ...] = (), runtime: Path | None = None) -> int:
+                 checks: tuple[object, ...] = (), runtime: Path | None = None, rust_crates: Path | None = None) -> int:
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(inventory), encoding="utf-8")
     _pin_inventory(built, path)
@@ -1072,6 +1074,8 @@ def _record_with(built, tmp_path: Path, inventory: dict, *, files: dict[str, byt
         file = tmp_path / f"check{number}.json"
         file.write_text(check if isinstance(check, str) else json.dumps(check), encoding="utf-8")
         options += ["--manual-check", str(file)]
+    if rust_crates is not None:
+        options += ["--rust-crates", str(rust_crates)]
     return records.main(["record", str(built["out"]), "--inventory", str(path), "--runtime", str(runtime), *options])
 
 
@@ -1417,3 +1421,127 @@ def test_the_script_checks_every_given_manual_check_early_and_passes_each_one_to
     assert 'check-manual "${CHECK_ARGS[@]}" || exit 2' in commands
     record = next(line for line in commands.splitlines() if 'release_record.py" record' in line)
     assert '--runtime "$RT"' in record and '"${CHECK_ARGS[@]}"' in record
+
+
+# -- crate_sources: where the crate list of each Rust module file comes from ---------------------------------
+
+SITE = "venv/lib/python3.12/site-packages"
+INDEX_PATH = b"/work/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/"
+PATHS_ONLY = "crate list from registry paths in the binary; no lock file upstream; a lower bound"
+
+
+def _crate_dist(root: Path, dist: str, version: str, so: str, content: bytes = b"", sbom: dict | None = None) -> None:
+    site = root / SITE
+    info = site / f"{dist}-{version}.dist-info"
+    (info / "sboms").mkdir(parents=True, exist_ok=True)
+    (site / so).parent.mkdir(parents=True, exist_ok=True)
+    (site / so).write_bytes(MACHO_MAGIC + content)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n\n", encoding="utf-8")
+    rows = [f"{so},sha256=x,1"]
+    if sbom is not None:
+        (info / "sboms" / "x.cdx.json").write_text(json.dumps(sbom), encoding="utf-8")
+        rows.append(f"{info.name}/sboms/x.cdx.json,,")
+    (info / "RECORD").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _cargo_sbom(*crates: tuple[str, str]) -> dict:
+    return {"bomFormat": "CycloneDX", "specVersion": "1.5", "metadata": {"tools": [{"name": "cargo-cyclonedx"}]}, "components": [
+        {"type": "library", "name": name, "version": version, "scope": "required", "purl": f"pkg:cargo/{name}@{version}",
+         "bom-ref": f"registry+https://github.com/rust-lang/crates.io-index#{name}@{version}"} for name, version in crates]}
+
+
+def _entries(tmp_path: Path, *entries: dict) -> Path:
+    path = tmp_path / "rust-crates.json"
+    path.write_text(json.dumps(list(entries)), encoding="utf-8")
+    return path
+
+
+LOCK_ENTRY = {
+    "dist": "beta", "version": "2.0",
+    "source": {"sdist": "beta-2.0.tar.gz", "sha256": "ab" * 32, "lock": "beta-2.0/Cargo.lock"},
+    "crates": [["serde", "1.0.200"]], "first_party": [],
+}
+PATHS_ONLY_ENTRY = {
+    "dist": "gamma", "version": "3.0",
+    "source": {"registry_paths_only": PATHS_ONLY, "sdist": "gamma-3.0.tar.gz", "sha256": "cd" * 32, "cargo_toml": "gamma-3.0/Cargo.toml"},
+    "dependencies": [["pyo3", "0.29.2"]],
+}
+
+
+def _three_modules(tmp_path: Path) -> tuple[Path, Path]:
+    root = tmp_path / "crate-runtime"
+    _crate_dist(root, "alpha", "1.0", "alpha/_alpha.abi3.so", INDEX_PATH + b"serde-1.0.200/src/lib.rs", _cargo_sbom(("serde", "1.0.200")))
+    _crate_dist(root, "beta", "2.0", "beta/_beta.abi3.so", INDEX_PATH + b"serde-1.0.200/src/lib.rs")
+    _crate_dist(root, "gamma", "3.0", "gamma/_gamma.abi3.so", INDEX_PATH + b"regex-1.13.1/src/lib.rs")
+    return root, _entries(tmp_path, LOCK_ENTRY, PATHS_ONLY_ENTRY)
+
+
+def test_the_record_names_the_source_of_the_crate_list_of_every_rust_module_file(built, tmp_path: Path) -> None:
+    root, rust_crates = _three_modules(tmp_path)
+    sbom_sha = hashlib.sha256((root / SITE / "alpha-1.0.dist-info" / "sboms" / "x.cdx.json").read_bytes()).hexdigest()
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 0
+
+    assert _written(built)["crate_sources"] == [
+        {"file": f"{SITE}/alpha/_alpha.abi3.so", "dist": "alpha", "version": "1.0", "kind": "wheel-sbom",
+         "source": f"wheel SBOM {SITE}/alpha-1.0.dist-info/sboms/x.cdx.json sha256 {sbom_sha}"},
+        {"file": f"{SITE}/beta/_beta.abi3.so", "dist": "beta", "version": "2.0", "kind": "cargo-lock",
+         "source": f"Cargo.lock beta-2.0/Cargo.lock in beta-2.0.tar.gz sha256 {'ab' * 32}",
+         "sdist": "beta-2.0.tar.gz", "sha256": "ab" * 32},
+        {"file": f"{SITE}/gamma/_gamma.abi3.so", "dist": "gamma", "version": "3.0", "kind": "registry-paths-only",
+         "source": PATHS_ONLY, "sdist": "gamma-3.0.tar.gz", "sha256": "cd" * 32},
+    ]
+
+
+def test_a_runtime_without_rust_module_files_gives_an_empty_crate_sources_list(built, tmp_path: Path) -> None:
+    assert _record_with(built, tmp_path, STD_INVENTORY, checks=(CHECK,)) == 0
+
+    assert _written(built)["crate_sources"] == []
+
+
+def test_the_crate_sources_of_a_built_record_are_what_the_tool_gives_for_the_same_tree(built, tmp_path: Path) -> None:
+    import supply_chain
+
+    root, rust_crates = _three_modules(tmp_path)
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 0
+
+    assert _written(built)["crate_sources"] == supply_chain.crate_sources(root, rust_crates)
+
+
+def test_a_module_file_without_a_source_fails_the_record(built, tmp_path: Path, capsys) -> None:
+    root, rust_crates = _three_modules(tmp_path)
+    _crate_dist(root, "delta", "4.0", "delta/_delta.abi3.so", INDEX_PATH + b"serde-1.0.200/src/lib.rs")
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 1
+
+    assert f"{SITE}/delta/_delta.abi3.so" in capsys.readouterr().err
+    assert not (built["out"] / "release-record.json").exists()
+
+
+def test_a_module_file_that_no_dist_info_lists_fails_the_record(built, tmp_path: Path, capsys) -> None:
+    root, rust_crates = _three_modules(tmp_path)
+    (root / SITE / "stray").mkdir()
+    (root / SITE / "stray" / "_stray.so").write_bytes(MACHO_MAGIC + INDEX_PATH + b"serde-1.0.200/src/lib.rs")
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 1
+
+    err = capsys.readouterr().err
+    assert f"{SITE}/stray/_stray.so" in err and "no crate list source" in err
+
+
+def test_the_record_fails_for_a_crate_that_the_bytes_show_and_the_list_lacks(built, tmp_path: Path, capsys) -> None:
+    root, rust_crates = _three_modules(tmp_path)
+    (root / SITE / "beta" / "_beta.abi3.so").write_bytes(MACHO_MAGIC + INDEX_PATH + b"other-9.9.9/src/lib.rs")
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 1
+
+    assert "other 9.9.9" in capsys.readouterr().err
+
+
+def test_the_record_fails_for_an_entry_whose_version_is_not_the_installed_one(built, tmp_path: Path, capsys) -> None:
+    root, _ = _three_modules(tmp_path)
+    rust_crates = _entries(tmp_path, {**LOCK_ENTRY, "version": "2.1"}, PATHS_ONLY_ENTRY)
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 1
+
+    assert "2.1" in capsys.readouterr().err
