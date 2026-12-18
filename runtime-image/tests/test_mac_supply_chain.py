@@ -2,13 +2,16 @@
 
 import hashlib
 import importlib.util
+import atexit
 import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -23,12 +26,18 @@ OTHER_DIGEST_PRODUCT = "pkg:oci/mac-runtime-arm64@sha256:" + "cd" * 32 + "?repos
 OTHER_PRODUCT = "pkg:oci/frontend?repository_url=ghcr.io/fadenstack/frontend"
 
 
+# git reads neither the user's nor the system's configuration in these tests.
+def _git_env() -> dict[str, str]:
+    return {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _run(*args: object) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "-I", "-B", str(MAC / "supply_chain.py"), *map(str, args)],
         capture_output=True,
         text=True,
         check=False,
+        env=_git_env(),
     )
 
 
@@ -848,16 +857,52 @@ def _statement(vuln: str, product: str = MAC_PRODUCT, purls: tuple[str, ...] | N
     }
 
 
-COMMIT = "0123456789abcdef0123456789abcdef01234567"
 OTHER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
 
 
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+         "-c", "core.hooksPath=/dev/null", "-c", "init.defaultBranch=main", "-C", str(repo), *args],
+        capture_output=True, text=True, check=False, env=_git_env(),
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def _commit_files(repo: Path, files: dict[str, str | None], message: str = "step") -> str:
+    """Write the files (None deletes one), commit them and return the commit."""
+    for name, content in files.items():
+        target = repo / name
+        if content is None:
+            target.unlink()
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _new_repo(path: Path) -> Path:
+    path.mkdir(parents=True)
+    _git(path, "init", "-q")
+    return path
+
+
+_BASE_REPO = Path(tempfile.mkdtemp(prefix="e4k-base-"))
+atexit.register(shutil.rmtree, _BASE_REPO, ignore_errors=True)
+_git(_BASE_REPO, "init", "-q")
+# The build commit of the older vex-stamp tests: a real commit in a repository that holds one file.
+COMMIT = _commit_files(_BASE_REPO, {"README.md": "base\n"})
+
+
 def _stamp(
-    tmp_path: Path, sbom: Path, *statements: dict, digest: str = DIGEST, commit: str = COMMIT,
+    tmp_path: Path, sbom: Path, *statements: dict, digest: str = DIGEST, commit: str = COMMIT, repo: Path = _BASE_REPO,
 ) -> subprocess.CompletedProcess:
     vex = _write_json(tmp_path / "source.json", {"statements": list(statements)})
     return _run("vex-stamp", "--digests", _digests(tmp_path, digest), "--sbom", sbom, "--vex", vex,
-                "--out", tmp_path / "stamped.json", "--commit", commit)
+                "--out", tmp_path / "stamped.json", "--commit", commit, "--repo", repo)
 
 
 def test_sbom_native_adds_one_component_per_list_entry_and_names_the_image(tmp_path: Path) -> None:
@@ -959,7 +1004,7 @@ def test_vex_stamp_reads_every_file_of_a_directory(tmp_path: Path) -> None:
     _write_json(source / "b.json", {"statements": [_statement("CVE-2026-3001")]})
 
     result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", sbom, "--vex", source,
-                  "--out", tmp_path / "stamped.json", "--commit", COMMIT)
+                  "--out", tmp_path / "stamped.json", "--commit", COMMIT, "--repo", _BASE_REPO)
 
     assert result.returncode == 0, result.stderr
     stamped = json.loads((tmp_path / "stamped.json").read_text(encoding="utf-8"))["statements"]
@@ -1065,7 +1110,7 @@ def test_vex_stamp_needs_a_commit(tmp_path: Path) -> None:
     vex = _write_json(tmp_path / "source.json", {"statements": [_statement("CVE-2026-3000")]})
 
     result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", _sbom_with(tmp_path, OPENSSL_PURL),
-                  "--vex", vex, "--out", tmp_path / "stamped.json")
+                  "--vex", vex, "--out", tmp_path / "stamped.json", "--repo", _BASE_REPO)
 
     assert result.returncode == 2
     assert "--commit" in result.stderr
@@ -3461,3 +3506,301 @@ def test_gate_blocks_a_group_whose_second_id_has_its_record_only_under_another_p
 
     assert result.returncode == 1 and "Traceback" not in result.stderr
     assert result.stdout.splitlines()[0] == "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"
+
+
+# -- E4k: the stamp checks the code that the statements cite ------------------------------------------------------
+
+LINES = "".join(f"line {number}\n" for number in range(1, 9))
+
+
+def _cited(tmp_path: Path, text: str, *, field: str = "impact_statement", build: str | None = None, repo: Path | None = None,
+           extra: tuple[dict, ...] = ()) -> subprocess.CompletedProcess:
+    statement = _with_text(_statement("CVE-2026-3000"), **{field: text})
+    return _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), statement, *extra, commit=build or COMMIT, repo=repo or _BASE_REPO)
+
+
+def _history(tmp_path: Path, *steps: dict[str, str | None]) -> tuple[Path, list[str]]:
+    repo = _new_repo(tmp_path / "core")
+    return repo, [_commit_files(repo, files) for files in steps]
+
+
+def _fails(result: subprocess.CompletedProcess, tmp_path: Path, *parts: str) -> None:
+    assert result.returncode == 1, result.stdout + result.stderr
+    for part in parts:
+        assert part in result.stderr, result.stderr
+    assert not (tmp_path / "stamped.json").exists()
+
+
+def test_vex_stamp_passes_lines_cited_at_the_build_commit(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"docs/a.txt:2-4 at core {build} and docs/a.txt:7 at core {build}", build=build, repo=repo)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "stamped.json").is_file()
+
+
+def test_vex_stamp_passes_an_ancestor_with_the_same_file(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES, "docs/b.txt": "b\n"}, {"docs/b.txt": "changed\n"})
+
+    result = _cited(tmp_path, f"docs/a.txt at core {old}", build=build, repo=repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_vex_stamp_refuses_a_commit_that_is_not_an_ancestor_of_the_build(tmp_path: Path) -> None:
+    repo, (base, build) = _history(tmp_path, {"docs/a.txt": LINES}, {"docs/c.txt": "c\n"})
+    _git(repo, "checkout", "-q", "-b", "side", base)
+    side = _commit_files(repo, {"docs/d.txt": "d\n"})
+    _git(repo, "checkout", "-q", "main")
+
+    result = _cited(tmp_path, f"docs/a.txt at core {side}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"docs/a.txt: commit {side}: the commit is neither the build commit nor an ancestor of it")
+
+
+def test_vex_stamp_refuses_a_cited_commit_that_is_not_in_the_repository(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+    missing = "ab" * 20
+
+    result = _cited(tmp_path, f"docs/a.txt at core {missing}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"docs/a.txt: commit {missing}: the commit is not in the repository")
+
+
+def test_vex_stamp_refuses_a_build_commit_that_is_not_in_the_repository(tmp_path: Path) -> None:
+    repo, _ = _history(tmp_path, {"docs/a.txt": LINES})
+    missing = "cd" * 20
+
+    result = _cited(tmp_path, "No citation here.", build=missing, repo=repo)
+
+    _fails(result, tmp_path, f"--commit {missing} is not in the repository")
+
+
+def test_vex_stamp_refuses_a_repo_that_is_not_a_git_repository(tmp_path: Path) -> None:
+    (tmp_path / "plain").mkdir()
+
+    result = _cited(tmp_path, "No citation here.", repo=tmp_path / "plain")
+
+    _fails(result, tmp_path, "is not a git work tree or repository")
+
+
+def test_vex_stamp_needs_the_repo_option(tmp_path: Path) -> None:
+    vex = _write_json(tmp_path / "source.json", {"statements": [_statement("CVE-2026-3000")]})
+
+    result = _run("vex-stamp", "--digests", _digests(tmp_path), "--sbom", _sbom_with(tmp_path, OPENSSL_PURL),
+                  "--vex", vex, "--out", tmp_path / "stamped.json", "--commit", COMMIT)
+
+    assert result.returncode == 2
+    assert "--repo" in result.stderr
+
+
+@pytest.mark.parametrize("tail", ["abcdef012345", "abcdef0", "of the matter", "", "ABCDEF0123456789ABCDEF0123456789ABCDEF01"])
+def test_vex_stamp_refuses_an_at_core_that_is_not_followed_by_40_lowercase_hex(tmp_path: Path, tail: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"Seen docs/a.txt at core {tail}".rstrip() + ".", build=build, repo=repo)
+
+    _fails(result, tmp_path, "CVE-2026-3000: impact_statement: 'at core' is not followed by one space and 40 lowercase hexadecimal characters")
+
+
+def test_vex_stamp_refuses_a_cited_patch_file_that_changed(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"patches/x.patch": "one\n"}, {"patches/x.patch": "two\n"})
+
+    result = _cited(tmp_path, f"patches/x.patch at core {old}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"patches/x.patch: commit {old}: the file differs between the cited commit and the build commit")
+
+
+def test_vex_stamp_refuses_a_line_that_moved_and_passes_the_same_text_cited_at_the_build_commit(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES}, {"docs/a.txt": "new first line\n" + LINES})
+
+    moved = _cited(tmp_path, f"docs/a.txt:3 at core {old}", build=build, repo=repo)
+    _fails(moved, tmp_path, f"docs/a.txt:3: commit {old}: the lines differ between the cited commit and the build commit")
+    again = _cited(tmp_path, f"docs/a.txt:4 at core {build}", build=build, repo=repo)
+    assert again.returncode == 0, again.stderr
+
+
+def test_vex_stamp_checks_every_line_of_a_range(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES}, {"docs/a.txt": LINES.replace("line 4", "changed 4")})
+
+    inside = _cited(tmp_path, f"docs/a.txt:3-5 at core {old}", build=build, repo=repo)
+    _fails(inside, tmp_path, f"docs/a.txt:3-5: commit {old}: the lines differ")
+    outside = _cited(tmp_path, f"docs/a.txt:5-8 at core {old}", build=build, repo=repo)
+    assert outside.returncode == 0, outside.stderr
+
+
+def test_vex_stamp_refuses_lines_that_do_not_exist(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"docs/a.txt:7-12 at core {build}", build=build, repo=repo)
+
+    _fails(result, tmp_path, "the lines do not exist at the cited commit or at the build commit")
+
+
+@pytest.mark.parametrize("gone", ["deleted", "renamed"])
+def test_vex_stamp_refuses_a_path_that_is_missing_at_the_build_commit(tmp_path: Path, gone: str) -> None:
+    after = {"docs/a.txt": None} if gone == "deleted" else {"docs/a.txt": None, "docs/z.txt": LINES}
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES, "keep/k.txt": "k\n"}, after)
+
+    result = _cited(tmp_path, f"docs/a.txt:2 at core {old}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"docs/a.txt:2: commit {old}: the path is missing at the build commit")
+
+
+def test_vex_stamp_refuses_a_path_that_is_missing_at_the_cited_commit(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/other.txt": "o\n"}, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"docs/a.txt at core {old}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"docs/a.txt: commit {old}: the path is missing at the cited commit")
+
+
+def test_vex_stamp_checks_a_test_name_citation_by_the_blob(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"tests/t.py": "def test_x(): pass\n"}, {"tests/t.py": "def test_x(): assert 1\n"})
+
+    changed = _cited(tmp_path, f"tests/t.py::test_x at core {old}", build=build, repo=repo)
+    _fails(changed, tmp_path, f"tests/t.py::test_x: commit {old}: the file differs between the cited commit and the build commit")
+    same = _cited(tmp_path, f"tests/t.py::test_x at core {build}", build=build, repo=repo)
+    assert same.returncode == 0, same.stderr
+
+
+def test_vex_stamp_refuses_a_test_name_that_the_file_does_not_define_and_names_each_checked_test(tmp_path: Path) -> None:
+    body = "def test_x(): pass\n\nclass TestY:\n    async def test_z(self): pass\n"
+    repo, (build,) = _history(tmp_path, {"tests/t.py": body})
+
+    wrong = _cited(tmp_path, f"tests/t.py::test_nope at core {build}", build=build, repo=repo)
+    _fails(wrong, tmp_path, f"tests/t.py::test_nope: commit {build}: the file defines no def, async def or class test_nope at the cited commit")
+    right = _cited(tmp_path, f"tests/t.py::test_x at core {build}, tests/t.py::TestY::test_z at core {build}", build=build, repo=repo)
+    assert right.returncode == 0, right.stderr
+    assert right.stderr.splitlines() == [
+        f"checked tests/t.py::test_x at core {build}", f"checked tests/t.py::TestY::test_z at core {build}",
+    ]
+
+
+def test_vex_stamp_refuses_a_core_path_that_is_not_bound_to_a_commit(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, "The code in docs/a.txt:3 decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, "CVE-2026-3000: status_notes: the core path docs/a.txt is not bound to a commit")
+
+
+def test_vex_stamp_binds_nothing_by_position(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"docs/a.txt (see the note) at core {build}", build=build, repo=repo)
+
+    _fails(
+        result, tmp_path,
+        f"impact_statement: commit {build} is cited without a path directly before 'at core'",
+        "impact_statement: the core path docs/a.txt is not bound to a commit",
+    )
+
+
+@pytest.mark.parametrize("form", ["(at core {c}: docs/a.txt)", "at core {c}", "docs/a.txt, at core {c}"])
+def test_vex_stamp_refuses_a_commit_without_a_path_directly_before_it(tmp_path: Path, form: str) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, form.format(c=build), build=build, repo=repo)
+
+    _fails(result, tmp_path, f"commit {build} is cited without a path directly before 'at core'")
+
+
+def test_vex_stamp_refuses_the_old_line_wording(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"At core {build}: docs/a.txt line 3", build=build, repo=repo)
+
+    _fails(result, tmp_path, "the core path docs/a.txt is not bound to a commit")
+
+
+def test_vex_stamp_checks_each_citation_at_its_own_commit_only(tmp_path: Path) -> None:
+    repo, (first, second, build) = _history(
+        tmp_path, {"docs/one.txt": "1\n"}, {"docs/two.txt": "2\n"}, {"docs/three.txt": "3\n"},
+    )
+
+    result = _cited(tmp_path, f"docs/one.txt at core {first}; docs/two.txt at core {second}", build=build, repo=repo)
+    assert result.returncode == 0, result.stderr
+    swapped = _cited(tmp_path, f"docs/two.txt at core {first}", build=build, repo=repo)
+    _fails(swapped, tmp_path, f"docs/two.txt: commit {first}: the path is missing at the cited commit")
+
+
+def test_vex_stamp_allows_one_path_bound_to_two_commits_and_checks_each(tmp_path: Path) -> None:
+    repo, (first, second, build) = _history(
+        tmp_path, {"docs/a.txt": "1\n"}, {"docs/a.txt": "2\n"}, {"docs/a.txt": "2\n", "docs/b.txt": "b\n"},
+    )
+
+    result = _cited(tmp_path, f"docs/a.txt at core {first} and docs/a.txt at core {second}", build=build, repo=repo)
+
+    _fails(result, tmp_path, f"docs/a.txt: commit {first}: the file differs")
+    assert f"commit {second}" not in result.stderr
+
+
+def test_vex_stamp_does_not_refuse_an_upstream_path_without_a_commit(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, f"The fix is in libfoo/bar.c:12 and src/x/y.c; docs/a.txt at core {build}.", build=build, repo=repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("form", [
+    "`docs/a.txt:2-3` at core `{c}`", "**docs/a.txt:2-3** at core {c}", "`docs/a.txt:2-3 at core {c}`", "docs/a.txt:2-3 at core {c}",
+])
+def test_vex_stamp_reads_the_backtick_and_asterisk_forms_like_the_plain_form(tmp_path: Path, form: str) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES}, {"docs/a.txt": LINES.replace("line 6", "x")})
+
+    passing = _cited(tmp_path, form.format(c=old), build=build, repo=repo)
+    failing = _cited(tmp_path, form.format(c=old).replace("2-3", "5-6"), build=build, repo=repo)
+
+    assert passing.returncode == 0, passing.stderr
+    _fails(failing, tmp_path, "the lines differ")
+
+
+def test_vex_stamp_prints_every_failure_of_the_document_and_writes_no_output(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"docs/a.txt": LINES, "patches/x.patch": "1\n"}, {"patches/x.patch": "2\n"})
+    first = _with_text(_statement("CVE-2026-3000"), impact_statement=f"patches/x.patch at core {old}")
+    second = _with_text(_statement("CVE-2026-3001"), status_notes="docs/a.txt:2 is the proof.", action_statement="at core nothing")
+    (tmp_path / "stamped.json").write_text("{}")
+
+    result = _stamp(tmp_path, _sbom_with(tmp_path, OPENSSL_PURL), first, second, commit=build, repo=repo)
+
+    _fails(
+        result, tmp_path,
+        f"CVE-2026-3000: {MAC_PRODUCT}: patches/x.patch: commit {old}: the file differs",
+        "CVE-2026-3001: status_notes: the core path docs/a.txt is not bound",
+        "CVE-2026-3001: action_statement: 'at core' is not followed",
+    )
+
+
+def test_vex_stamp_does_not_check_the_citations_of_a_statement_for_another_product(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+    other = _with_text(_statement("CVE-2026-3001", OTHER_PRODUCT, None), impact_statement="docs/a.txt:2 at core nonsense")
+
+    result = _cited(tmp_path, "No citation.", build=build, repo=repo, extra=(other,))
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_an_unmaintained_notice_whose_affected_entry_carries_a_severity_blocks(tmp_path: Path) -> None:
+    package = _notice()
+    package["vulnerabilities"][0]["affected"][0]["severity"] = [{"type": "CVSS_V3", "score": "x"}]
+
+    result = _unmaintained_gate(tmp_path, package)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[0] == "RUSTSEC-2024-0384 Unknown instant 0.1.13 not covered (osv-scanner)"
+
+
+def test_the_workflow_fetches_all_history_and_stamps_against_the_checkout_and_lists_unmaintained_notices() -> None:
+    workflow = (MAC.parents[1] / ".github" / "workflows" / "mac-runtime-release.yml").read_text(encoding="utf-8")
+    build_job = workflow.split("\n  build:\n", 1)[1].split("\n  push:\n", 1)[0]
+    checkout = build_job.split("actions/checkout@", 1)[1].split("\n      - ", 1)[0]
+    assert "fetch-depth: 0" in checkout
+    stamp = build_job.split("vex-stamp", 2)[2].split("test ", 1)[0]
+    assert "--repo ." in stamp
+    gate = build_job.split('"$mac" gate', 1)[1].split("{", 1)[0]
+    assert '--unmaintained-list "$build/rustsec-unmaintained.json"' in gate
+    upload = build_job.split("Upload the stamped statements", 1)[1].split("Upload the image", 1)[0]
+    assert "openvex.stamped.json" in upload and "rustsec-unmaintained.json" in upload

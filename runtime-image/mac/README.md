@@ -148,6 +148,23 @@ id and the purl. Statements for other digests stay in the repository file and
 are not carried over. A rebuild has a new digest and goes through stamp and
 gate again.
 
+`vex-stamp` also checks the core code that statement texts cite, and needs
+`--repo <path>`: a git work tree or repository that holds the build commit
+(`--commit`) and every cited commit; the stamp fails, naming the commit, when
+one is missing. A citation binds one path to one commit, written exactly as
+`<path>[:<N>[-<M>]] at core <40 hex>` or `<path>::<name> at core <40 hex>`;
+only the characters `` ` `` and `*` are ignored. In every statement for the Mac
+product, `at core` followed by anything but 40 lowercase hex characters, a
+commit with no path directly before it, and a core path (first segment is a
+top-level entry of the build commit's tree) without a commit are refused;
+paths of upstream sources are not checked. Each citation is checked at its own
+commit only: the commit is the build commit or an ancestor of it, the path
+exists at both, and the file is the same at both (the lines, when given; for
+`::<name>`, the file must also define that `def`, `async def` or `class` at
+both, and the stamp prints each checked test on stderr). Every failure is
+printed, and no output file is written; a person fixes it with a new citation
+at the build commit.
+
 `supply_chain.py gate` needs `--digests` and covers a finding only by a
 statement for exactly that digest's product id. It also reads `--known`
 (`known-issues.json`: entries with `id`, `aliases`, `library`, `version`,

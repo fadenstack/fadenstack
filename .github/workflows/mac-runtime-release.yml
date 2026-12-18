@@ -146,6 +146,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - if: ${{ inputs.prebuilt_tag == '' }}
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
@@ -259,11 +260,12 @@ jobs:
           # The image digest goes into the SBOM and into every statement; see runtime-image/mac/README.md.
           python3 "$mac" sbom-native --list "$inventory" --sbom "$sbom" --digests "$build/digests.json" --runtime "$build/stage/runtime"
           stamp_sha="$(python3 "$mac" vex-stamp --digests "$build/digests.json" --sbom "$sbom" --commit "$commit" \
-            --vex .vex/openvex.json --out "$build/openvex.stamped.json")"
+            --repo . --vex .vex/openvex.json --out "$build/openvex.stamped.json")"
           test "$native_status" -eq 0
           python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" \
             --vex "$build/openvex.stamped.json" --digests "$build/digests.json" \
-            --known runtime-image/mac/known-issues.json
+            --known runtime-image/mac/known-issues.json \
+            --unmaintained-list "$build/rustsec-unmaintained.json"
           {
             echo "Stamped OpenVEX statements, SHA-256: $stamp_sha"
             echo "The Mac line has no artifact signature or provenance attestation; the SHA-256 identifies the file only."
@@ -274,7 +276,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac-runtime-vex-${{ inputs.tag }}
-          path: ${{ runner.temp }}/build/openvex.stamped.json
+          path: |
+            ${{ runner.temp }}/build/openvex.stamped.json
+            ${{ runner.temp }}/build/rustsec-unmaintained.json
 
       - name: Upload the image for the push
         if: ${{ inputs.push }}

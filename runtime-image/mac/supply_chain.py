@@ -170,7 +170,16 @@ def _has_fix(record: dict, report: str) -> bool:
 
 
 def _carries_severity(record: dict) -> bool:
-    return bool(record.get("severity")) or "severity" in (record.get("database_specific") or {})
+    if bool(record.get("severity")) or "severity" in (record.get("database_specific") or {}):
+        return True
+    affected = record.get("affected")
+    return isinstance(affected, list) and any(
+        isinstance(entry, dict) and (
+            bool(entry.get("severity"))
+            or "severity" in (entry["database_specific"] if isinstance(entry.get("database_specific"), dict) else {})
+        )
+        for entry in affected
+    )
 
 
 def _is_unmaintained_notice(
@@ -490,8 +499,141 @@ def _wrong_commits(statement: dict, commit: str) -> list[str]:
     return [named for named in found if named != commit]
 
 
-def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path, commit: str) -> int:
+# A citation binds one path to one commit: "<path>[:N[-M]] at core <40 hex>" or "<path>::<name> at core <40 hex>".
+# Only the characters ` and * are removed before matching. Nothing is bound by position.
+CITE_MARKUP = re.compile(r"[`*]")
+AT_CORE = re.compile(r"(?<![0-9A-Za-z])at core(?![0-9A-Za-z])", re.IGNORECASE)
+AFTER_AT_CORE = re.compile(r" ([0-9a-f]{40})(?![0-9A-Za-z])")
+PATH_TEXT = r"[0-9A-Za-z_.-]+(?:/[0-9A-Za-z_.-]+)*"
+BOUND_PATH = re.compile(
+    rf"(?<![0-9A-Za-z_./:-])({PATH_TEXT})(?::(\d+)(?:-(\d+))?|::([0-9A-Za-z_.\[\]-]+(?:::[0-9A-Za-z_.\[\]-]+)*))? $"
+)
+PATH_TOKEN = re.compile(r"(?<![0-9A-Za-z_./-])[0-9A-Za-z_.-]+(?:/[0-9A-Za-z_.-]+)+/?")
+
+
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=False)
+
+
+class _Core:
+    """Reads the repository that holds the build commit and the commits that statements cite."""
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self._tops: dict[str, set[str]] = {}
+        self._objects: dict[tuple[str, str], tuple[str, str] | None] = {}
+
+    def has_commit(self, commit: str) -> bool:
+        return _git(self.repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}").returncode == 0
+
+    def is_ancestor(self, commit: str, build: str) -> bool:
+        return _git(self.repo, "merge-base", "--is-ancestor", commit, build).returncode == 0
+
+    def top_level(self, commit: str) -> set[str]:
+        if commit not in self._tops:
+            result = _git(self.repo, "ls-tree", "--name-only", "-z", commit)
+            names = result.stdout.decode("utf-8", "replace").split("\0") if result.returncode == 0 else []
+            self._tops[commit] = set(names) - {""}
+        return self._tops[commit]
+
+    def obj(self, commit: str, path: str) -> tuple[str, str] | None:
+        """The (type, object id) of the path at the commit, or None when it is not there."""
+        key = (commit, path)
+        if key not in self._objects:
+            found = _git(self.repo, "rev-parse", "--verify", "--quiet", f"{commit}:{path}")
+            kind = _git(self.repo, "cat-file", "-t", f"{commit}:{path}") if found.returncode == 0 else None
+            ok = kind is not None and kind.returncode == 0
+            self._objects[key] = (kind.stdout.decode().strip(), found.stdout.decode().strip()) if ok else None
+        return self._objects[key]
+
+    def lines(self, commit: str, path: str) -> list[bytes] | None:
+        found = self.obj(commit, path)
+        if found is None or found[0] != "blob":
+            return None
+        parts = _git(self.repo, "cat-file", "blob", found[1]).stdout.split(b"\n")
+        return parts[:-1] if parts and parts[-1] == b"" else parts
+
+
+def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str]) -> list[str]:
+    """Every refusal of the statement's texts: an ``at core`` that is not followed by 40 lowercase hexadecimal characters,
+    a commit without a path directly before it, a core path without a commit, and each citation that fails at its own commit."""
+    problems: list[str] = []
+    tops = core.top_level(build)
+    seen: set[tuple[str, tuple[int, int] | None, str | None, str]] = set()
+    for key in STATEMENT_TEXTS:
+        if not isinstance(statement.get(key), str):
+            continue
+        text = CITE_MARKUP.sub("", statement[key])
+        bound_starts: set[int] = set()
+        for occurrence in AT_CORE.finditer(text):
+            after = AFTER_AT_CORE.match(text, occurrence.end())
+            if after is None:
+                problems.append(f"{key}: 'at core' is not followed by one space and 40 lowercase hexadecimal characters")
+                continue
+            commit = after.group(1)
+            path_match = BOUND_PATH.search(text[:occurrence.start()])
+            if path_match is None:
+                problems.append(f"{key}: commit {commit} is cited without a path directly before 'at core'")
+                continue
+            bound_starts.add(path_match.start(1))
+            path, first, last, name = path_match.group(1), path_match.group(2), path_match.group(3), path_match.group(4)
+            lines = (int(first), int(last or first)) if first is not None else None
+            if (path, lines, name, commit) in seen:
+                continue
+            seen.add((path, lines, name, commit))
+            where = path + (f":{first}" + (f"-{last}" if last else "") if first is not None else f"::{name}" if name else "")
+            head = f"{MAC_PRODUCT}: {where}: commit {commit}"
+            if not core.has_commit(commit):
+                problems.append(f"{head}: the commit is not in the repository")
+                continue
+            if not core.is_ancestor(commit, build):
+                problems.append(f"{head}: the commit is neither the build commit nor an ancestor of it")
+                continue
+            here, there = core.obj(commit, path), core.obj(build, path)
+            if here is None:
+                problems.append(f"{head}: the path is missing at the cited commit")
+            if there is None:
+                problems.append(f"{head}: the path is missing at the build commit")
+            if here is None or there is None:
+                continue
+            if lines is None:
+                if here != there:
+                    problems.append(f"{head}: the file differs between the cited commit and the build commit")
+                    continue
+                if name:
+                    # The cited name (every part of Class::name) must be defined in the file at both commits.
+                    missing = False
+                    for part in name.split("::"):
+                        bare = re.escape(part.split("[", 1)[0])
+                        defined = re.compile(rf"^\s*(?:(?:async\s+)?def\s+{bare}\(|class\s+{bare}(?![0-9A-Za-z_]))")
+                        for where_commit, label in ((commit, "cited commit"), (build, "build commit")):
+                            body = core.lines(where_commit, path) or []
+                            if not any(defined.match(line.decode("utf-8", "replace")) for line in body):
+                                problems.append(f"{head}: the file defines no def, async def or class {part} at the {label}")
+                                missing = True
+                    if not missing:
+                        notes.append(f"checked {path}::{name} at core {commit}")
+                continue
+            old, new = core.lines(commit, path), core.lines(build, path)
+            if old is None or new is None or lines[0] < 1 or lines[1] < lines[0]:
+                problems.append(f"{head}: these lines cannot be read (not a file, or an inverted range)")
+            elif lines[1] > len(old) or lines[1] > len(new):
+                problems.append(f"{head}: the lines do not exist at the cited commit or at the build commit")
+            elif old[lines[0] - 1:lines[1]] != new[lines[0] - 1:lines[1]]:
+                problems.append(f"{head}: the lines differ between the cited commit and the build commit")
+        for token in PATH_TOKEN.finditer(text):
+            if token.group(0).split("/", 1)[0] in tops and token.start() not in bound_starts:
+                problems.append(f"{key}: the core path {token.group(0).rstrip('.')} is not bound to a commit (<path> at core <40 hex>)")
+    return problems
+
+
+def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path, commit: str, repo: Path) -> int:
     out.unlink(missing_ok=True)
+    core = _Core(repo)
+    if _git(repo, "rev-parse", "--git-dir").returncode != 0:
+        print(f"{repo} is not a git work tree or repository", file=sys.stderr)
+        return 1
+    build_known = core.has_commit(commit)
     digest = _read_digest(digests)
     product_id = _product_id(digest)
     document = _read_json(sbom)
@@ -501,13 +643,17 @@ def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path, commit: str) -> 
         return 1
     purls = _sbom_purls(document.get("components") or [])
     paths = sorted(vex.glob("*.json")) if vex.is_dir() else [vex]
-    stamped, problems = [], []
+    stamped, problems, notes = [], [], []
+    if not build_known:
+        problems.append(f"--commit {commit} is not in the repository {repo}")
     for statement in (item for path in paths for item in _read_json(path)["statements"]):
         products = [item for item in statement["products"] if item["@id"] == MAC_PRODUCT]
         if not products:
             continue
         name = statement["vulnerability"]["name"]
         problems += [f"{name}: the text names source commit {named}, this build is {commit}" for named in _wrong_commits(statement, commit)]
+        if build_known:
+            problems += [f"{name}: {item}" for item in _citation_problems(statement, core, commit, notes)]
         for product in products:
             subcomponents = product.get("subcomponents") or []
             if not subcomponents:
@@ -527,6 +673,8 @@ def _vex_stamp(digests: Path, sbom: Path, vex: Path, out: Path, commit: str) -> 
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
+    if notes:
+        print("\n".join(dict.fromkeys(notes)), file=sys.stderr)
     _write_json_file(out, {
         "@context": "https://openvex.dev/ns/v0.2.0",
         "@id": f"https://github.com/fadenstack/core/vex/mac-runtime-arm64/{digest.removeprefix('sha256:')}",
@@ -2120,6 +2268,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
     stamp.add_argument("--sbom", type=Path, required=True)
     stamp.add_argument("--vex", type=Path, required=True)
     stamp.add_argument("--out", type=Path, required=True)
+    stamp.add_argument("--repo", type=Path, required=True, help="a git work tree or repository that holds the build commit and every commit the statements cite")
     stamp.add_argument("--commit", type=_commit_argument, required=True, help="the build's commit (40 lowercase hexadecimal characters), from the release record")
     record = commands.add_parser("vex-record", help="record the shipped statements in the repository's OpenVEX file")
     record.add_argument("--shipped", type=Path, required=True)
@@ -2146,7 +2295,7 @@ def main(argv: list[str] | None = None, *, opener=urlopen) -> int:
                 return _lock_crates_command(args.sdist, args.sha256, args.lock, args.cargo_toml)
             if args.command == "vex-record":
                 return _vex_record(args.shipped, args.vex, args.check)
-            return _vex_stamp(args.digests, args.sbom, args.vex, args.out, args.commit)
+            return _vex_stamp(args.digests, args.sbom, args.vex, args.out, args.commit, args.repo)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1

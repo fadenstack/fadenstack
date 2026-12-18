@@ -671,11 +671,12 @@ def test_release_workflow_pins_scanners_stamps_and_gates_before_a_separate_push_
     gate_line = next(index for index, line in enumerate(scan_lines) if line.startswith('python3 "$mac" gate '))
     assert scan_lines.index(status_check) < gate_line
     assert '"$mac" native-cover "$inventory" "$build/stage/runtime"' in scan
-    gate_command = " ".join(" ".join(scan_lines[gate_line:gate_line + 3]).replace("\\", " ").split())
+    gate_command = " ".join(" ".join(scan_lines[gate_line:gate_line + 4]).replace("\\", " ").split())
     assert gate_command == (
         'python3 "$mac" gate "$build/osv.json" "$build/native-osv.json" '
         '--vex "$build/openvex.stamped.json" --digests "$build/digests.json" '
-        "--known runtime-image/mac/known-issues.json"
+        "--known runtime-image/mac/known-issues.json "
+        '--unmaintained-list "$build/rustsec-unmaintained.json"'
     )
     assert '--vex .vex/openvex.json --out "$build/openvex.stamped.json"' in " ".join(scan.split())
     assert '--sbom "$sbom" --commit "$commit"' in " ".join(scan.split())
@@ -687,7 +688,9 @@ def test_release_workflow_pins_scanners_stamps_and_gates_before_a_separate_push_
     assert names.index("Scan and gate the release") + 1 == names.index("Upload the stamped statements")
     stamped_upload = build_steps[names.index("Upload the stamped statements")]
     assert "if" not in stamped_upload
-    assert stamped_upload["with"]["path"] == "${{ runner.temp }}/build/openvex.stamped.json"
+    assert stamped_upload["with"]["path"] == (
+        "${{ runner.temp }}/build/openvex.stamped.json\n${{ runner.temp }}/build/rustsec-unmaintained.json\n"
+    )
 
     # The only job that can write packages comes after the build job and its gate.
     jobs = workflow["jobs"]
