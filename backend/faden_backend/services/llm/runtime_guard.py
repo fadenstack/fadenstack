@@ -105,9 +105,12 @@ _GUARDED = (
     | frozenset(engine_guard.PATH_SETTINGS)
     | engine_guard._NESTED  # noqa: SLF001 -- the same rule as a deployment's, so the same list
 )
-_NAMED = _GUARDED | {CONFIG_FILE} | frozenset(engine_guard.REFUSED_VALUES) | frozenset(SERVER_SETTINGS)
+_NAMED = (
+    _GUARDED | {CONFIG_FILE} | frozenset(engine_guard.REFUSED_VALUES) | frozenset(SERVER_SETTINGS)
+    | frozenset(engine_guard.VALUE_SETTINGS)
+)
 _NUMBER = re.compile(r"^-\d+(\.\d+)?$")
-_SWITCH = "trust_remote_code"  # a switch: it takes no value, and off is fine
+_SWITCHES = engine_guard.SWITCHES  # switches: they take no value, and off is fine
 
 
 class RuntimeSettingsRefused(Exception):  # noqa: N818 - a refusal, not an error of the program
@@ -232,7 +235,7 @@ def read_arguments(argv: Iterable[Any]) -> list[tuple[str | None, Any, int, int]
         else:
             setting, off = ALIASES.get(name), False
         width = 1
-        if setting == _SWITCH and not keys:
+        if setting in _SWITCHES and not keys:
             value: Any = not off
         else:
             following = words[i + 1] if i + 1 < len(words) else None
@@ -254,7 +257,7 @@ def _engine_args(provider_config: Mapping[str, Any]) -> list[tuple[str, str | No
         for key, value in raw.items():
             setting, off = _setting(str(key))
             given = value
-            if setting == _SWITCH and not off and not isinstance(value, bool):
+            if setting in _SWITCHES and not off and not isinstance(value, bool):
                 given = True  # written as ``--trust-remote-code <value>``: on, whatever the value
             out.append((str(key), setting, False if off else given))
     return out

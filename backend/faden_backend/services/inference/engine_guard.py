@@ -34,8 +34,9 @@ from typing import Any
 
 from faden_backend.settings import settings
 
-#: Settings that run code, import a class, or hand the engine a credential, with
-#: what each one does. Superuser only, whatever the value.
+#: Settings that run code, import a class, hand the engine a credential, or send,
+#: write or log data where it does not go otherwise, with what each one does.
+#: Superuser only, whatever the value (a switch in ``SWITCHES`` may be switched off).
 CODE_SETTINGS: dict[str, str] = {
     "trust_remote_code": "runs the Python code that ships inside the model's repository on the GPU machines",
     "scheduler_cls": "imports and runs a named Python class as the engine's scheduler",
@@ -59,6 +60,22 @@ CODE_SETTINGS: dict[str, str] = {
     "ssl_certfile": "reads a certificate from a file on the machine",
     "ssl_ca_certs": "reads certificates from a file on the machine",
     "allowed_local_media_path": "lets requests read files from a directory on the machine",
+    # Checked against vLLM 0.31 (``logger.py``, ``config/logging.py``): the file is
+    # handed to Python's ``logging.config.dictConfig``, which imports and calls the
+    # factories it names.
+    "log_config_file": (
+        "loads a Python logging configuration from a file, which can import and run named Python callables"
+    ),
+    "logging_config": (
+        "can load a Python logging configuration from a file, which can import and run named Python callables"
+    ),
+    # Personal data stays out of logs: vLLM's request logger writes each prompt
+    # (``entrypoints/serve/utils/request_logger.py``).
+    "enable_log_requests": "writes each request's prompt to the engine's log",
+    "enable_trace_replay": "lets each request choose the tokens the model returns",
+    "profiler_config": "writes profiler traces to a directory on the machine",
+    "master_addr": "connects the engine's workers to the address it names",
+    "data_parallel_address": "connects the engine's data-parallel ranks to the address it names",
     "watermark_config": (
         "switches off the text watermark that marks this model's answers as AI-generated "
         "(EU AI Act Art. 50(2)); the installation's own key is used otherwise, never one in the deployment"
@@ -78,7 +95,33 @@ PATH_SETTINGS: dict[str, str] = {
     "mm_encoder_fp8_scale_path": "a scale file to read",
     "mm_encoder_fp8_scale_save_path": "a file to write",
     "speculative_model": "the draft model to load",
+    "spec_model": "the draft model to load",
     "qlora_adapter_name_or_path": "an adapter to load",
+}
+
+#: Settings in ``CODE_SETTINGS`` that are switches: off is fine for anyone.
+SWITCHES = frozenset({"trust_remote_code", "enable_log_requests", "enable_trace_replay"})
+
+#: Settings that only some values make superuser only, each with those values and why.
+#: DEBUG (and NOTSET, which lets it through) writes request contents, prompts
+#: included, to the log (vLLM 0.31 ``entrypoints/chat_utils.py``); logs hold no
+#: personal data.
+VALUE_SETTINGS: dict[str, dict[str, str]] = {
+    "log_level": dict.fromkeys(
+        ("debug", "notset"), "writes request contents, prompts included, to the engine's log",
+    ),
+}
+
+#: Keys of a nested setting that only a superuser may set, whatever the value:
+#: vLLM 0.31's ``config/compilation.py``. A compile cache is read back with
+#: ``pickle.loads`` (``compilation/caching.py``), so one in the model store, where
+#: a downloaded repository lands, would run what that repository brings.
+_NESTED_GUARDED_KEYS: dict[str, dict[str, str]] = {
+    "compilation_config": {
+        "cache_dir": "loads compiled code from a directory, which vLLM unpickles",
+        "debug_dump_path": "writes debug files to a path on the machine",
+        "inductor_passes": "imports and runs named Python functions",
+    },
 }
 
 #: Values nobody may choose, superusers included, each with the reason
@@ -187,9 +230,13 @@ def problems(key: str, value: Any) -> list[str]:
     name = _norm(key)
     out: list[str] = []
     if name in CODE_SETTINGS:
-        if name == "trust_remote_code" and value in (False, None, "false", "False", 0):
+        if name in SWITCHES and value in (False, None, "false", "False", 0):
             return []  # switching it off is always fine
         out.append(f"{name} {CODE_SETTINGS[name]}")
+    elif name in VALUE_SETTINGS:
+        why = VALUE_SETTINGS[name].get(str(value).strip().lower()) if isinstance(value, str) else None
+        if why:
+            out.append(f"{name} {value.strip()} {why}")
     elif name in PATH_SETTINGS:
         leaves = [leaf for _, leaf in _walk(_as_object(value))] if isinstance(_as_object(value), (Mapping, list)) else [value]
         for leaf in leaves:
@@ -198,11 +245,23 @@ def problems(key: str, value: Any) -> list[str]:
             if is_path_like(leaf) and not in_model_store(str(leaf)):
                 out.append(f"{name} ({PATH_SETTINGS[name]}) is {leaf!r}, which is outside the model store")
     elif name in _NESTED:
-        for nested_key, leaf in _walk(_as_object(value)):
-            if nested_key and _NESTED_CODE_KEY.search(nested_key):
-                out.append(f"{name}.{nested_key} names code to load or a file to read")
-            elif isinstance(leaf, str) and is_path_like(leaf) and not in_model_store(leaf):
-                out.append(f"{name} refers to {leaf!r}, which is outside the model store")
+        out += _nested_problems(name, value)
+    return out
+
+
+def _nested_problems(name: str, value: Any) -> list[str]:
+    """What is wrong with the keys and strings inside a setting whose value is a JSON object."""
+    out: list[str] = []
+    keys = _NESTED_GUARDED_KEYS.get(name, {})
+    for nested_key, leaf in _walk(_as_object(value)):
+        if nested_key in keys:
+            out.append(f"{name}.{nested_key} {keys[nested_key]}")
+        elif name == "compilation_config" and nested_key == "backend" and "." in str(leaf):
+            out.append(f"{name}.backend {leaf!r} imports a named Python function as the compiler")
+        elif nested_key and _NESTED_CODE_KEY.search(nested_key):
+            out.append(f"{name}.{nested_key} names code to load or a file to read")
+        elif isinstance(leaf, str) and is_path_like(leaf) and not in_model_store(leaf):
+            out.append(f"{name} refers to {leaf!r}, which is outside the model store")
     return out
 
 

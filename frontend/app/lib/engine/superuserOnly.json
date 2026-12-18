@@ -21,5 +21,12 @@
   "ssl_certfile",
   "ssl_ca_certs",
   "allowed_local_media_path",
-  "watermark_config"
+  "watermark_config",
+  "log_config_file",
+  "logging_config",
+  "enable_log_requests",
+  "enable_trace_replay",
+  "profiler_config",
+  "master_addr",
+  "data_parallel_address"
 ]

@@ -63,6 +63,17 @@ OTHER_IMAGE = "registry.example/vllm:custom"
         ["--lora-modules", "a=/etc/lora"],  # a path behind a name
         ["--lora-modules", "a=org/x", "/etc/lora"],  # a second value
         ["/etc"],  # a word that is no flag's value: read as the model
+        ["--log-config-file", "/models/hub/r/logging.json"],  # a logging config runs what it names
+        ["--logging-config.pylogging_config_file", "/models/hub/r/logging.json"],
+        ["--log", "x"],  # the start of more than one guarded flag
+        ["--log-level", "DEBUG"],  # prompts in the log
+        ["--log-l", "debug"],
+        ["-cc.cache_dir=/models/hub/r/cache"],  # an unpickled compile cache
+        ["--enable-log-requests"],
+        ["--enable-trace-replay"],
+        ["--spec-model", "/etc/draft"],
+        ["--master-addr", "10.0.0.9"],
+        ["-dpa", "10.0.0.9"],
     ],
 )
 def test_a_flag_only_a_superuser_may_set_is_found_in_every_spelling(argv: list[str]) -> None:
@@ -85,6 +96,8 @@ def test_the_switch_is_on_for_any_value_but_false(value: Any) -> None:
     # Written as ``--trust-remote-code <value>``: the flag is there, so it is on.
     assert guard.guarded({"engine_args": {"trust-remote-code": value}})["settings"]
     assert guard.guarded({"engine_args": {"no-trust-remote-code": True}}) == {}
+    assert guard.guarded({"engine_args": {"enable-log-requests": value}})["settings"]
+    assert guard.guarded({"engine_args": {"log-level": "INFO", "enable-log-requests": False}}) == {}
 
 
 def test_engine_args_are_read_the_same_way() -> None:

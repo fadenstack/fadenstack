@@ -66,6 +66,23 @@ def _spec(**engine: Any) -> dict:
         ("hf_overrides", '{"architectures": ["X"], "auto_map": {"AutoConfig": "c.C"}}'),
         ("speculative_config", {"method": "draft_model", "model": "/etc/secret"}),
         ("compilation_config", {"cache_dir": "/etc/x", "pass_config": {"x_module_path": "evil"}}),
+        # A logging configuration can import and call what it names (dictConfig).
+        ("log_config_file", "/models/hub/some-repo/logging.json"),
+        ("logging_config", {"pylogging_config_file": "/models/hub/some-repo/logging.json"}),
+        # A compile cache is unpickled: not even one inside the model store.
+        ("compilation_config", {"cache_dir": "/models/hub/some-repo/cache"}),
+        ("compilation_config", '{"debug_dump_path": "/models/dump"}'),
+        ("compilation_config", {"inductor_passes": {"p": "os.system"}}),
+        ("compilation_config", {"backend": "pkg.compile"}),
+        # Prompts in the log, tokens a request chooses, traces and addresses elsewhere.
+        ("enable_log_requests", True),
+        ("log_level", "DEBUG"),
+        ("log_level", "notset"),
+        ("enable_trace_replay", True),
+        ("profiler_config", {"profiler": "torch", "torch_profiler_dir": "/models/traces"}),
+        ("master_addr", "10.0.0.9"),
+        ("data_parallel_address", "10.0.0.9"),
+        ("spec_model", "/etc/secret"),
     ],
 )
 def test_an_operator_may_not_set(key: str, value: Any) -> None:
@@ -92,6 +109,12 @@ def test_an_operator_may_not_set(key: str, value: Any) -> None:
         ("chat_template", "{% for m in messages %}{{ m.content }}{% endfor %}"),
         ("chat_template", "/models/templates/chat.jinja"),
         ("served_model_name", "my-model"),
+        ("enable_log_requests", False),
+        ("enable_trace_replay", False),
+        ("log_level", "INFO"),
+        ("log_level", "WARNING"),
+        ("compilation_config", {"backend": "inductor", "mode": 3}),
+        ("spec_model", "Qwen/Qwen3-0.6B"),
     ],
 )
 def test_an_operator_may_set(key: str, value: Any) -> None:
