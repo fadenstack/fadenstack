@@ -5322,7 +5322,7 @@
     "evidence_link": "Evidence",
     "edit": "Content marking",
     "title": "Content marking for {{name}}",
-    "intro": "With content marking on, the gateway answers a chat only with a model whose answers carry a mark that shows them as AI-generated (EU AI Act Art. 50(2)). A runtime with vLLM 0.30 or later writes it; a remote provider may mark its text itself.",
+    "intro": "With content marking on, the gateway answers a chat only with a model whose answers carry a mark that shows them as AI-generated (EU AI Act Art. 50(2)). A cluster's runtime with vLLM 0.30 or later writes it; a remote provider may mark its text itself.",
     "choice_none": "Nothing set: refuse chats this model cannot mark",
     "choice_upstream": "The provider marks its models' text itself",
     "evidence_url": "Where the provider says so (https://...)",

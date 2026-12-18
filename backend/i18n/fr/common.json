@@ -5324,7 +5324,7 @@
     "evidence_link": "Preuve",
     "edit": "Marquage des contenus",
     "title": "Marquage des contenus de {{name}}",
-    "intro": "Avec le marquage des contenus activé, la passerelle ne répond à un chat qu'avec un modèle dont les réponses portent une marque qui les signale comme générées par l'IA (règlement sur l'IA, art. 50, par. 2). Un runtime avec vLLM 0.30 ou ultérieur l'écrit ; un fournisseur distant peut marquer lui-même son texte.",
+    "intro": "Avec le marquage des contenus activé, la passerelle ne répond à un chat qu'avec un modèle dont les réponses portent une marque qui les signale comme générées par l'IA (règlement sur l'IA, art. 50, par. 2). Le runtime d'un cluster avec vLLM 0.30 ou ultérieur l'écrit ; un fournisseur distant peut marquer lui-même son texte.",
     "choice_none": "Rien de défini : refuser les chats que ce modèle ne peut pas marquer",
     "choice_upstream": "Le fournisseur marque lui-même le texte de ses modèles",
     "evidence_url": "Où le fournisseur l'indique (https://...)",

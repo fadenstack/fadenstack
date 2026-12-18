@@ -5324,7 +5324,7 @@
     "evidence_link": "Prueba",
     "edit": "Marcado de contenido",
     "title": "Marcado de contenido de {{name}}",
-    "intro": "Con el marcado de contenido activado, el gateway solo responde a un chat con un modelo cuyas respuestas llevan una marca que las identifica como generadas por IA (Reglamento de IA, art. 50, apdo. 2). Un runtime con vLLM 0.30 o posterior la escribe; un proveedor remoto puede marcar su texto él mismo.",
+    "intro": "Con el marcado de contenido activado, el gateway solo responde a un chat con un modelo cuyas respuestas llevan una marca que las identifica como generadas por IA (Reglamento de IA, art. 50, apdo. 2). El runtime de un clúster con vLLM 0.30 o posterior la escribe; un proveedor remoto puede marcar su texto él mismo.",
     "choice_none": "Nada definido: rechazar los chats que este modelo no puede marcar",
     "choice_upstream": "El proveedor marca él mismo el texto de sus modelos",
     "evidence_url": "Dónde lo indica el proveedor (https://...)",

@@ -5324,7 +5324,7 @@
     "evidence_link": "Nachweis",
     "edit": "Kennzeichnung",
     "title": "Kennzeichnung für {{name}}",
-    "intro": "Mit eingeschalteter Kennzeichnung beantwortet das Gateway einen Chat nur mit einem Modell, dessen Antworten eine Kennzeichnung als KI-erzeugt tragen (KI-Verordnung Art. 50 Abs. 2). Eine Runtime mit vLLM 0.30 oder neuer schreibt sie; ein externer Anbieter kann seinen Text selbst kennzeichnen.",
+    "intro": "Mit eingeschalteter Kennzeichnung beantwortet das Gateway einen Chat nur mit einem Modell, dessen Antworten eine Kennzeichnung als KI-erzeugt tragen (KI-Verordnung Art. 50 Abs. 2). Die Runtime eines Clusters mit vLLM 0.30 oder neuer schreibt sie; ein externer Anbieter kann seinen Text selbst kennzeichnen.",
     "choice_none": "Nichts festgelegt: Chats ablehnen, die dieses Modell nicht kennzeichnen kann",
     "choice_upstream": "Der Anbieter kennzeichnet den Text seiner Modelle selbst",
     "evidence_url": "Wo der Anbieter das sagt (https://...)",
