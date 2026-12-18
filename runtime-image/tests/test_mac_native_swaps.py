@@ -32,7 +32,7 @@ def test_archives_are_pinned_to_the_reviewed_upstream_releases():
     )
     assert python["sha256"] == "3bd0bed8be496ce15ab7cd4e6d0426a43d72c238c3e101a618f078b8204ce937"
     assert python["asset"] == "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz"
-    assert set(deps["sources"]) == {"brotli", "openssl", "libjpeg_turbo"}
+    assert set(deps["sources"]) == {"brotli", "openssl", "libjpeg_turbo", "colored_crate"}
     brotli, openssl = (deps["sources"][name] for name in ("brotli", "openssl"))
     assert brotli["url"] == "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz"
     assert brotli["sha256"] == "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f"
@@ -626,7 +626,7 @@ def test_apply_swaps_builds_all_three_sources_and_writes_the_report(tmp_path, mo
 
     swaps = load_module("native_swaps")
     deps = json.loads((MAC / "deps.json").read_text())
-    pins = deps["sources"]
+    pins = {key: pin for key, pin in deps["sources"].items() if key != "colored_crate"}   # the three swaps
     names = {
         "brotli": (
             "PIL/.dylibs/libbrotlicommon.1.2.0.dylib",
