@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import re
 import sys
@@ -177,20 +178,28 @@ def test_every_text_a_rule_names_exists_and_says_where_it_is_from() -> None:
 
 
 
-#: Debian's and Ubuntu's /usr/share/common-licenses texts that the copyright files of the libraries in released
-#: binaries point to, kept for the Help's third-party page (the build itself reads the build machine's copies).
-COMMON_LICENCES = ("Apache-2.0", "Artistic", "GPL-1", "GPL-2", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3", "GFDL-1.2", "GFDL-1.3")
+#: Debian's and Ubuntu's /usr/share/common-licenses texts that the copyright files of the libraries
+#: in released binaries point to, kept for the Help's third-party page (the build itself reads the
+#: build machine's copies).
+COMMON_LICENCES = (
+    "Apache-2.0", "Artistic", "GPL-1", "GPL-2", "GPL-3",
+    "LGPL-2", "LGPL-2.1", "LGPL-3", "GFDL-1.2", "GFDL-1.3",
+)
 
 
-def test_the_common_licence_texts_are_kept_with_their_source() -> None:
+def test_the_common_licence_texts_are_kept_unchanged_with_their_source() -> None:
     folder = binary_notices.LICENSES / "common-licenses"
     assert sorted(p.stem for p in folder.glob("*.txt")) == sorted(COMMON_LICENCES)
+    # The texts stay as Debian ships them (the GPL, LGPL and GFDL allow no changes);
+    # SOURCES names each one's source and SHA-256.
+    sources = (folder / "SOURCES").read_text(encoding="utf-8")
     for name in COMMON_LICENCES:
-        text = (folder / f"{name}.txt").read_text(encoding="utf-8")
-        first, blank, *body = text.splitlines()
-        assert first == f"Source: https://sources.debian.org/src/base-files/12.4+deb12u15/licenses/{name}/", name
-        assert blank == "", name
-        assert len(body) > 50, name
+        data = (folder / f"{name}.txt").read_bytes()
+        assert not data.startswith(b"Source:"), name
+        digest = hashlib.sha256(data).hexdigest()
+        source = f"https://sources.debian.org/src/base-files/12.4+deb12u15/licenses/{name}/"
+        line = f"{name}.txt  sha256:{digest}  {source}"
+        assert line in sources.splitlines(), name
 
 
 def test_the_section_holds_each_text_and_check_notices_one_that_is_missing(tmp_path, monkeypatch) -> None:

@@ -1,5 +1,3 @@
-Source: https://sources.debian.org/src/base-files/12.4+deb12u15/licenses/Artistic/
-
 
 
 

@@ -1,5 +1,3 @@
-Source: https://sources.debian.org/src/base-files/12.4+deb12u15/licenses/LGPL-2.1/
-
                   GNU LESSER GENERAL PUBLIC LICENSE
                        Version 2.1, February 1999
 
