@@ -5335,6 +5335,12 @@
     "reason": "原因",
     "reason_help": "将与您的姓名和时间一起记录，并显示在审计日志中。此后每个回答都会带有提示。"
   },
+  "deployment_approval": {
+    "title": "批准只有管理员可以设定的设置？",
+    "message": "此次保存将以您的名义批准这些设置的值。审计日志会记录此操作，之后部署可以使用这些值运行：",
+    "confirm": "批准并保存",
+    "not_confirmed": "未保存：这些设置未获批准。"
+  },
   "notices": {
     "licence_expiring_one": "Enterprise 许可证将在 {{count}} 天后（{{date}}）到期。请续订以继续使用 Enterprise 功能。",
     "licence_expiring_other": "Enterprise 许可证将在 {{count}} 天后（{{date}}）到期。请续订以继续使用 Enterprise 功能。",

@@ -786,3 +786,53 @@ def test_the_notice_has_a_text_in_every_language() -> None:
     for lang in ("en", "de", "fr", "es", "zh"):
         texts = json.loads((REPO_ROOT / "backend" / "i18n" / lang / "common.json").read_text(encoding="utf-8"))
         assert "{{names}}" in texts["notices"]["deployment_settings_unapproved"], lang
+
+
+async def test_the_preview_names_what_an_administrators_save_would_approve(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession
+) -> None:
+    await _superuser(dbsession, fastapi_app)
+    env = await _cluster(dbsession, "stamp-preview")
+    model_id = await make_model(dbsession)
+    held = _spec(trust_remote_code=True, allowed_local_media_path="/models/media", max_model_len=1024)
+
+    new = await client.post(f"{API}/deployments/approval-preview", json={"spec": held})
+    assert new.status_code == 200, new.text
+    assert new.json() == {"settings": ["engine.config.allowed_local_media_path", "engine.config.trust_remote_code"]}
+
+    created = await client.post(f"{API}/deployments", json={
+        "environment_id": str(env.id), "model_id": str(model_id), "name": f"dep-{uuid.uuid4().hex[:8]}", "spec": held,
+    })
+    assert created.status_code == 201, created.text
+    dep_id = created.json()["id"]
+
+    async def preview(spec: dict) -> list[str]:
+        answer = await client.post(f"{API}/deployments/approval-preview", json={"spec": spec, "deployment_id": dep_id})
+        assert answer.status_code == 200, answer.text
+        return answer.json()["settings"]
+
+    assert await preview(_spec(trust_remote_code=True, allowed_local_media_path="/models/media", max_model_len=2048)) == []
+    changed = _spec(trust_remote_code=True, allowed_local_media_path="/models/other")
+    assert await preview(changed) == ["engine.config.allowed_local_media_path"]
+    # Nothing was saved.
+    after = (await client.get(f"{API}/deployments/{dep_id}")).json()
+    assert after["spec"]["engine"]["config"]["allowed_local_media_path"] == "/models/media"
+
+    missing = await client.post(
+        f"{API}/deployments/approval-preview", json={"spec": held, "deployment_id": str(uuid.uuid4())},
+    )
+    assert missing.status_code == 404
+
+
+async def test_the_preview_needs_the_right_to_read_deployments(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession
+) -> None:
+    nobody = User(
+        email=f"nobody-{uuid.uuid4().hex}@test.local", hashed_password="x",
+        is_verified=True, is_active=True, is_superuser=False,
+    )
+    dbsession.add(nobody)
+    await dbsession.flush()
+    fastapi_app.dependency_overrides[current_active_user] = lambda: nobody
+    refused = await client.post(f"{API}/deployments/approval-preview", json={"spec": _spec(trust_remote_code=True)})
+    assert refused.status_code == 403

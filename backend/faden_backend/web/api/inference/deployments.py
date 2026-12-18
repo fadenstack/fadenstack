@@ -15,6 +15,7 @@ from starlette import status
 
 from faden_backend.db.models.inference import InferenceEnvironment
 from faden_backend.db.models.users import User
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.inference.observability import (
     DeploymentMetrics,
     GatewayTraffic,
@@ -38,6 +39,8 @@ from faden_backend.web.api.inference.observability import (
 )
 from faden_backend.web.api.inference.control_planes import _map_inference_error
 from faden_backend.web.api.inference.schema import (
+    ApprovalPreviewDTO,
+    ApprovalPreviewRequest,
     DeploymentCreate,
     DeploymentDTO,
     DeploymentUpdate,
@@ -89,6 +92,27 @@ async def create_deployment(
     except InferenceError as exc:
         raise _map_inference_error(exc)
     return _dto_from_dep(dep)
+
+
+@router.post("/approval-preview", response_model=ApprovalPreviewDTO)
+async def preview_approval(
+    body: ApprovalPreviewRequest,
+    _user: User = Depends(require_permission(_DEP, "read")),
+    service: DeploymentService = Depends(),
+) -> ApprovalPreviewDTO:
+    """The settings an administrator's save of ``spec`` would approve; nothing is saved.
+
+    Those only a superuser may set whose value the deployment's approval does
+    not already cover (``engine_guard.to_approve``). The console names them
+    before an administrator confirms the save.
+    """
+    previous = None
+    if body.deployment_id is not None:
+        try:
+            previous = dict((await service.get(body.deployment_id)).spec_json or {})
+        except InferenceError as exc:
+            raise _map_inference_error(exc) from exc
+    return ApprovalPreviewDTO(settings=engine_guard.to_approve(body.spec, previous))
 
 
 @router.get("/{deployment_id}", response_model=DeploymentDTO)

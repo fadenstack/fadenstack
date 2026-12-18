@@ -5335,6 +5335,12 @@
     "reason": "Motivo",
     "reason_help": "Se guarda con su nombre y la hora, y aparece en el registro de auditoría. Cada respuesta lleva entonces un aviso."
   },
+  "deployment_approval": {
+    "title": "¿Aprobar ajustes que solo un administrador puede definir?",
+    "message": "Al guardar, aprueba en su nombre los valores de estos ajustes. El registro de auditoría lo anota y, después, el despliegue puede ejecutarse con ellos:",
+    "confirm": "Aprobar y guardar",
+    "not_confirmed": "No se ha guardado: los ajustes no se aprobaron."
+  },
   "notices": {
     "licence_expiring_one": "La licencia Enterprise caduca en {{count}} día, el {{date}}. Hay que renovarla para conservar las funciones Enterprise.",
     "licence_expiring_other": "La licencia Enterprise caduca en {{count}} días, el {{date}}. Hay que renovarla para conservar las funciones Enterprise.",

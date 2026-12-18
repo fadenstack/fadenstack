@@ -592,6 +592,15 @@ def unapproved_settings(spec: Mapping[str, Any]) -> dict[str, str | None]:
     return shown
 
 
+def to_approve(spec: Mapping[str, Any], previous: Mapping[str, Any] | None = None) -> list[str]:
+    """What a superuser's save of *spec* would approve that *previous* does not hold approved as it is.
+
+    The console names these before an administrator confirms the save.
+    """
+    approved = _approved(previous).get("settings") or {}
+    return sorted(name for name, digest in held(spec).items() if approved.get(name) != digest)
+
+
 def approve_spec(
     spec: dict[str, Any], *, previous: Mapping[str, Any] | None, superuser: bool, by: str,
 ) -> list[str]:

@@ -14,6 +14,7 @@
 // pages render the same cards, so they must agree on the shape, and
 // duplicating it is how they would stop agreeing.
 import type { RuntimeMonitoring } from "~/api/llm";
+import { confirmApproval } from "~/lib/engine/approval";
 
 const BASE = "/api/inference";
 
@@ -996,18 +997,29 @@ export const inferenceApi = {
     return request<InferenceDeployment>(`/deployments/${enc(id)}`);
   },
 
-  createDeployment(payload: DeploymentCreatePayload) {
+  async createDeployment(payload: DeploymentCreatePayload) {
+    await confirmDeploymentApproval(payload.spec);
     return request<InferenceDeployment>("/deployments", {
       method: "POST",
       body: JSON.stringify(payload),
     });
   },
 
-  updateDeployment(id: string, payload: DeploymentUpdatePayload) {
+  async updateDeployment(id: string, payload: DeploymentUpdatePayload) {
+    if (payload.spec) await confirmDeploymentApproval(payload.spec, id);
     return request<InferenceDeployment>(`/deployments/${enc(id)}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     });
+  },
+
+  /** The settings an administrator's save of *spec* would approve (nothing is saved). */
+  async approvalPreview(spec: Record<string, unknown>, deploymentId?: string) {
+    const answer = await request<{ settings: string[] }>("/deployments/approval-preview", {
+      method: "POST",
+      body: JSON.stringify({ spec, deployment_id: deploymentId ?? null }),
+    });
+    return answer.settings;
   },
 
   deleteDeployment(id: string) {
@@ -1143,3 +1155,11 @@ export const inferenceApi = {
     });
   },
 };
+
+/**
+ * Before an administrator's save of *spec* approves settings only an administrator may set, they confirm it
+ * (lib/engine/approval.ts). Throws ``ApprovalNotConfirmed`` when they do not.
+ */
+export async function confirmDeploymentApproval(spec: Record<string, unknown>, deploymentId?: string): Promise<void> {
+  await confirmApproval(() => inferenceApi.approvalPreview(spec, deploymentId));
+}

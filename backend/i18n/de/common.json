@@ -5335,6 +5335,12 @@
     "reason": "Begründung",
     "reason_help": "Wird mit Ihrem Namen und der Zeit gespeichert und im Audit-Log gezeigt. Jede Antwort trägt dann einen Hinweis."
   },
+  "deployment_approval": {
+    "title": "Einstellungen freigeben, die nur ein Administrator setzen darf?",
+    "message": "Dieses Speichern gibt die Werte dieser Einstellungen in Ihrem Namen frei. Das Audit-Protokoll hält es fest, und das Deployment darf danach mit ihnen laufen:",
+    "confirm": "Freigeben und speichern",
+    "not_confirmed": "Nicht gespeichert: Die Einstellungen wurden nicht freigegeben."
+  },
   "notices": {
     "licence_expiring_one": "Die Enterprise-Lizenz läuft in {{count}} Tag ab, am {{date}}. Verlängern Sie sie, um die Enterprise-Funktionen zu behalten.",
     "licence_expiring_other": "Die Enterprise-Lizenz läuft in {{count}} Tagen ab, am {{date}}. Verlängern Sie sie, um die Enterprise-Funktionen zu behalten.",

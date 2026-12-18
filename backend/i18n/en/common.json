@@ -5333,6 +5333,12 @@
     "reason": "Why",
     "reason_help": "Recorded with your name and the time, and shown in the audit log. Each answer then carries a notice."
   },
+  "deployment_approval": {
+    "title": "Approve settings only an administrator may set?",
+    "message": "This save approves the values of these settings in your name. The audit log records it, and the deployment may then run with them:",
+    "confirm": "Approve and save",
+    "not_confirmed": "Not saved: the settings were not approved."
+  },
   "notices": {
     "licence_expiring_one": "The Enterprise licence expires in {{count}} day, on {{date}}. Renew it to keep the Enterprise features.",
     "licence_expiring_other": "The Enterprise licence expires in {{count}} days, on {{date}}. Renew it to keep the Enterprise features.",
