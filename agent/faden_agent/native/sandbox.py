@@ -9,8 +9,9 @@ need (``allow default``) and then takes away, by path:
   Fadenstack library (``/Library/Fadenstack``: builds, env file), except
   the runtime and the model store (read) and the worker's own home and tmp
   (read/write); metadata stays visible so path lookups work;
-- writing anywhere but its home, its tmp and ``/dev``; Metal therefore keeps
-  no shader cache on disk for a worker, which compiles its shaders at each start;
+- writing anywhere but its home, its tmp and ``/dev/null``; Metal therefore
+  keeps no shader cache on disk for a worker, which compiles its shaders at
+  each start;
 - removing, renaming or replacing its home and its tmp themselves;
 - signalling, inspecting or reading the arguments of any process outside
   its own sandbox (the agent runs as the same user);
@@ -82,7 +83,7 @@ def profile(
     lines += ["(deny lsopen)", "(deny appleevent-send)", "(deny job-creation)"]
     lines += ["(deny mach-lookup)", f"(allow mach-lookup {' '.join(SERVICES)})"]
     lines.append("(deny file-write*)")
-    lines.append('(allow file-write* (subpath "/dev"))')
+    lines.append('(allow file-write* (literal "/dev/null"))')
     for path in denied:
         lines.append(f"(deny file-read-data file-write* (subpath {_q(path)}))")
     for path in readable:

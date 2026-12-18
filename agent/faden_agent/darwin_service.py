@@ -1127,3 +1127,42 @@ def raise_open_file_limit(target: int = 65536) -> tuple[int, str]:
     return logging.INFO, (
         f"Open-file limit: soft {want} (raised from {_limit_text(soft, inf)}), hard {_limit_text(hard, inf)}"
     )
+
+
+def unpack_cleanup_applies(frozen: bool, temp_dir: str, layout: Layout | None = None) -> bool:
+    """Whether the old unpack folders are cleared: the packaged build, running with the service's temporary folder."""
+    layout = layout or Layout()
+    return bool(frozen) and os.path.realpath(temp_dir) == os.path.realpath(layout.agent_tmp)
+
+
+def remove_old_unpack_folders(folder: Path, own: str | None, boot_time: float) -> list[tuple[int, str]]:
+    """Remove the one-file build's ``_MEI*`` folders in *folder* that were last changed before the boot.
+
+    Only a real directory directly in *folder* is removed (a link or a file is
+    left alone and never followed), never the one this process runs from
+    (*own*, its ``sys._MEIPASS``). Returns the lines to log, as (level, text);
+    a folder that cannot be removed is reported and the rest carry on.
+    """
+    notes: list[tuple[int, str]] = []
+    own_real = os.path.realpath(own) if own else None
+    removed = 0
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as exc:
+        return [(logging.WARNING, f"Old unpacked copies not cleared: cannot read {folder} ({exc})")]
+    for name in names:
+        if not name.startswith("_MEI"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISDIR(st.st_mode) or st.st_mtime >= boot_time:
+                continue
+            if own_real is not None and os.path.realpath(path) == own_real:
+                continue
+            shutil.rmtree(path)
+            removed += 1
+        except OSError as exc:
+            notes.append((logging.WARNING, f"Old unpacked copy {path} not removed ({exc})"))
+    notes.append((logging.INFO, f"Removed {removed} unpacked copies from before the last boot in {folder}"))
+    return notes

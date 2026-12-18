@@ -285,6 +285,30 @@ for operation in ("lsopen", "appleevent-send", "job-creation", "process-fork"):
 
 
 @real_sandbox
+async def test_a_worker_writes_dev_null_but_no_other_path_in_dev(setup: Setup) -> None:
+    name = f"faden-test-{uuid.uuid4().hex}"
+    script = f'''
+import os
+def write(path):
+    with open(path, "wb", buffering=0) as f:
+        f.write(b"x")
+    return "written"
+say("write /dev/null", lambda: write("/dev/null"))
+say("write /dev/dtracehelper", lambda: write("/dev/dtracehelper"))
+say("create /dev/{name}", lambda: write("/dev/{name}"))
+say("write /dev/tty", lambda: write("/dev/tty"))
+say("exists /dev/{name}", lambda: os.path.lexists("/dev/{name}"))
+'''
+    said = await setup.run(setup.manager(sandbox=True, max_workers=2), setup.deployment(), script)
+    assert said["write /dev/null"] == "written"
+    assert said["write /dev/dtracehelper"] == "refused: Operation not permitted"
+    assert said[f"create /dev/{name}"] == "refused: Operation not permitted"
+    assert said["write /dev/tty"].startswith("refused:")
+    assert said[f"exists /dev/{name}"] == "False"
+    assert not os.path.lexists(f"/dev/{name}")
+
+
+@real_sandbox
 async def test_a_worker_reaches_only_the_macos_services_it_needs(setup: Setup) -> None:
     script = '''
 import ctypes, uuid

@@ -1082,3 +1082,82 @@ class TestOpenFileLimit:
         level, line = ds.raise_open_file_limit()
         assert level == logging.WARNING
         assert line.startswith("Open-file limit not raised: soft 256 to 65536 failed (not allowed)")
+
+
+class TestOldUnpackFolders:
+    BOOT = 1_000_000.0
+
+    @staticmethod
+    def _folder(root: Path, name: str, mtime: float) -> Path:
+        folder = root / name
+        (folder / "inner").mkdir(parents=True)
+        (folder / "inner" / "lib.so").write_text("x")
+        os.utime(folder, (mtime, mtime))
+        return folder
+
+    def test_folders_from_before_the_boot_are_removed(self, tmp_path: Path) -> None:
+        old = self._folder(tmp_path, "_MEIabc123", self.BOOT - 100)
+        notes = ds.remove_old_unpack_folders(tmp_path, None, self.BOOT)
+        assert not old.exists()
+        assert notes[-1][1].startswith("Removed 1 unpacked copies")
+
+    def test_its_own_folder_is_kept_even_when_old(self, tmp_path: Path) -> None:
+        own = self._folder(tmp_path, "_MEIown", self.BOOT - 100)
+        other = self._folder(tmp_path, "_MEIold", self.BOOT - 100)
+        ds.remove_old_unpack_folders(tmp_path, str(own), self.BOOT)
+        assert own.exists() and not other.exists()
+
+    def test_a_folder_newer_than_the_boot_is_kept(self, tmp_path: Path) -> None:
+        new = self._folder(tmp_path, "_MEInew", self.BOOT + 100)
+        ds.remove_old_unpack_folders(tmp_path, None, self.BOOT)
+        assert new.exists()
+
+    def test_a_link_named_like_an_unpack_folder_is_kept_and_not_followed(self, tmp_path: Path) -> None:
+        outside = self._folder(tmp_path / "..", "outside-" + tmp_path.name, self.BOOT - 100)
+        here = tmp_path / "here"
+        here.mkdir()
+        link = here / "_MEIlink"
+        link.symlink_to(outside)
+        ds.remove_old_unpack_folders(here, None, self.BOOT)
+        assert link.is_symlink()
+        assert (outside / "inner" / "lib.so").read_text() == "x"
+
+    def test_a_file_named_like_an_unpack_folder_is_kept(self, tmp_path: Path) -> None:
+        file = tmp_path / "_MEIfile"
+        file.write_text("x")
+        os.utime(file, (self.BOOT - 100, self.BOOT - 100))
+        ds.remove_old_unpack_folders(tmp_path, None, self.BOOT)
+        assert file.read_text() == "x"
+
+    def test_other_names_are_kept(self, tmp_path: Path) -> None:
+        kept = [self._folder(tmp_path, name, self.BOOT - 100) for name in ("other", "xMEI1", "mei1")]
+        ds.remove_old_unpack_folders(tmp_path, None, self.BOOT)
+        assert all(path.exists() for path in kept)
+
+    def test_one_that_cannot_be_removed_is_reported_and_the_rest_go(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        first = self._folder(tmp_path, "_MEI1", self.BOOT - 100)
+        second = self._folder(tmp_path, "_MEI2", self.BOOT - 100)
+        real = ds.shutil.rmtree
+
+        def rmtree(path: str, *args: object, **kwargs: object) -> None:
+            if str(path).endswith("_MEI1"):
+                raise PermissionError(1, "Operation not permitted")
+            real(path)
+
+        monkeypatch.setattr(ds.shutil, "rmtree", rmtree)
+        notes = ds.remove_old_unpack_folders(tmp_path, None, self.BOOT)
+        assert first.exists() and not second.exists()
+        assert any("not removed" in text for _, text in notes)
+        assert notes[-1][1].startswith("Removed 1 unpacked copies")
+
+    def test_a_missing_folder_is_reported_not_raised(self, tmp_path: Path) -> None:
+        notes = ds.remove_old_unpack_folders(tmp_path / "none", None, self.BOOT)
+        assert len(notes) == 1 and "not cleared" in notes[0][1]
+
+    def test_it_applies_only_to_the_packaged_build_with_the_services_temporary_folder(self, tmp_path: Path) -> None:
+        layout = Layout(root=tmp_path)
+        layout.agent_tmp.mkdir(parents=True)
+        assert ds.unpack_cleanup_applies(True, str(layout.agent_tmp), layout)
+        assert ds.unpack_cleanup_applies(True, str(layout.agent_tmp) + "/", layout)
+        assert not ds.unpack_cleanup_applies(False, str(layout.agent_tmp), layout)
+        assert not ds.unpack_cleanup_applies(True, str(tmp_path / "elsewhere"), layout)

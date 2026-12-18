@@ -6,6 +6,7 @@ functions are replaced, and what is checked is the order the CLI calls them in.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -409,3 +410,43 @@ def test_start_forces_the_mac_model_store(on_a_mac: list[str], monkeypatch: pyte
     monkeypatch.setenv("FADEN_NODE_AGENT_MODEL_STORE", "/srv/faden/models")
     agent_main.cmd_start()
     assert saved["FADEN_NODE_AGENT_MODEL_STORE"].endswith("/var/db/fadenstack/agent/models")
+
+
+class TestClearingOldUnpackFolders:
+    def test_it_does_nothing_when_not_packaged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[object] = []
+        monkeypatch.setattr(agent_main, "_IS_DARWIN", True)
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.setattr(agent_main.darwin_service, "remove_old_unpack_folders", lambda *a: calls.append(a) or [])
+        assert agent_main._clear_old_unpack_folders() == []
+        assert calls == []
+
+    def test_it_does_nothing_when_the_temporary_folder_is_not_the_services(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        calls: list[object] = []
+        monkeypatch.setattr(agent_main, "_IS_DARWIN", True)
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(agent_main.tempfile, "gettempdir", lambda: str(tmp_path))
+        monkeypatch.setattr(agent_main.darwin_service, "remove_old_unpack_folders", lambda *a: calls.append(a) or [])
+        assert agent_main._clear_old_unpack_folders() == []
+        assert calls == []
+
+    def test_it_clears_the_services_temporary_folder_when_packaged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[tuple] = []
+        service_tmp = agent_main.darwin_service.Layout().agent_tmp
+        monkeypatch.setattr(agent_main, "_IS_DARWIN", True)
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(sys, "_MEIPASS", "/own", raising=False)
+        monkeypatch.setattr(agent_main.tempfile, "gettempdir", lambda: str(service_tmp))
+        monkeypatch.setattr(agent_main.psutil, "boot_time", lambda: 123.0)
+        monkeypatch.setattr(agent_main.darwin_service, "remove_old_unpack_folders", lambda *a: calls.append(a) or [(20, "done")])
+        assert agent_main._clear_old_unpack_folders() == [(20, "done")]
+        assert calls == [(service_tmp, "/own", 123.0)]
+
+    def test_a_failure_there_does_not_stop_the_start(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def broken(*_a: object) -> bool:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(agent_main, "_IS_DARWIN", True)
+        monkeypatch.setattr(agent_main.darwin_service, "unpack_cleanup_applies", broken)
+        notes = agent_main._clear_old_unpack_folders()
+        assert len(notes) == 1 and "boom" in notes[0][1]

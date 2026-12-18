@@ -112,13 +112,15 @@ def _inject_env_file() -> None:
             os.environ[key] = value
 
 
-async def _run(note: tuple[int, str] | None = None) -> None:
+async def _run(note: tuple[int, str] | None = None, notes: Sequence[tuple[int, str]] = ()) -> None:
     _inject_env_file()
     config = AgentConfig.from_env()
     _configure_logging(config.log_level)
     if note is not None:
         # Said once logging is set up (e.g. the Mac's raised open-file limit).
         logging.getLogger("faden_agent").log(*note)
+    for extra in notes:
+        logging.getLogger("faden_agent").log(*extra)
 
     # Refuse to be the second agent on this node.  Two of them enrol as the
     # same machine and hold two streams; the backend then dispatches commands
@@ -2116,11 +2118,23 @@ def _cmd_status_windows() -> None:
         print(f"{SERVICE_NAME} is not running.")
 
 
+def _clear_old_unpack_folders() -> list[tuple[int, str]]:
+    """On the Mac, the packaged agent removes its own old unpack folders; nothing here stops a start."""
+    try:
+        if not (_IS_DARWIN and darwin_service.unpack_cleanup_applies(getattr(sys, "frozen", False), tempfile.gettempdir())):
+            return []
+        return darwin_service.remove_old_unpack_folders(
+            darwin_service.Layout().agent_tmp, getattr(sys, "_MEIPASS", None), psutil.boot_time()
+        )
+    except Exception as exc:  # noqa: BLE001 - a start must not fail on this
+        return [(logging.WARNING, f"Old unpacked copies not cleared: {exc}")]
+
+
 def cmd_run() -> None:
     """Run the agent in the foreground (load env file first)."""
     note = darwin_service.raise_open_file_limit() if _IS_DARWIN else None
     _load_env_into_process()
-    asyncio.run(_run(note))
+    asyncio.run(_run(note, _clear_old_unpack_folders()))
 
 
 def cmd_scan() -> None:
