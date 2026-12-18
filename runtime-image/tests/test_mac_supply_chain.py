@@ -2701,7 +2701,7 @@ def test_lock_crates_refuses_a_missing_member(tmp_path: Path) -> None:
     result = _run("lock-crates", sdist, "--sha256", sha, "--lock", "alpha-1.0/rust/Cargo.lock")
 
     assert result.returncode == 1 and result.stdout == ""
-    assert "alpha-1.0/rust/Cargo.lock" in result.stderr
+    assert "has no member alpha-1.0/rust/Cargo.lock" in result.stderr
 
 
 def test_lock_crates_reads_the_member_and_extracts_nothing(tmp_path: Path) -> None:
