@@ -12,8 +12,11 @@ Gruppen, und entziehen Sie jemandem den Zugang.
 
 ## Wofür die Konsole und die Rollen da sind {#what-the-console-and-the-roles-are-for}
 
-- **Die Konsole ist für Superuser.** Alle anderen landen nach der Anmeldung im Chat, gleich welche Rollen sie
-  haben. Ein Superuser darf alles: Machen Sie jemanden nur dann dazu, wenn er Fadenstack mit Ihnen einrichtet.
+- **Die Konsole ist für Superuser.** Ein Superuser darf fast alles (siehe
+  [Administratoren und Prüfer](#administrators-and-auditors)). Machen Sie jemanden nur dann dazu, wenn er Fadenstack
+  mit Ihnen einrichtet.
+- Alle anderen landen nach der Anmeldung im Chat. Eine Rolle mit `usage:read` oder `audit:read` öffnet zusätzlich
+  die Seite **Nutzung** oder **Logs** der Konsole.
 - **Rollen legen fest, was alle anderen dürfen**: im Chat, auf ihren eigenen Seiten **Skills** und **Agenten**
   und über die API. Eine Rolle bündelt Berechtigungen; die integrierten Rollen lassen sich weder ändern noch
   löschen.
@@ -266,7 +269,9 @@ vor dieser Version gelöscht wurden, sind auf dem Server geblieben; `faden chats
 
 Zwei Rechte betreffen Vertrauen statt Arbeit; jedes lässt sich vergeben, entziehen und übergeben:
 
-- Ein **Administrator** (Superuser) darf in der Konsole alles.
+- Ein **Administrator** (Superuser) darf in der Konsole alles, auch ohne Rolle. Zwei Rollen geben, was er nicht
+  hat: `usage_auditor` ([die Nutzungszahlen einer Person](usage-privacy.md#looking-at-one-persons-figures)) und
+  `approvals_auditor` ([Agentenaktionen](policies.md#agent-actions)).
 - Ein **Prüfer** (die eingebaute Rolle `auditor`) liest das Audit-Protokoll und die Nutzungszahlen für Gruppen
   (**Observability → Nutzung**) und ändert nichts. Administratoren lesen sie auch; Betrachter und Operatoren
   nicht, weil das Audit-Protokoll E-Mail- und IP-Adressen enthält.
@@ -277,9 +282,19 @@ Zeile der Person **Rechte** (das Schild-Symbol):
 - **Zum Administrator machen** oder **Administratorrecht entziehen** für diese Person.
 - **Übergeben**: Das Recht (Administrator oder Prüfer) geht in einem Schritt von dieser Person an die Person,
   die Sie wählen. Wer es hatte, verliert es und wird abgemeldet.
+- **Administratorrecht entziehen** und **Übergeben** des Administratorrechts nehmen der Person, die das Recht
+  verliert, auch die eingebaute Rolle `admin`. Soll sie die Rolle behalten, kreuzen Sie **Rolle admin behalten** an.
 
 Jede Änderung braucht eine Begründung von mindestens 10 Zeichen. Sie wird mit beiden Namen und der Begründung im
-Audit-Protokoll festgehalten. Der letzte Administrator behält das Recht.
+Audit-Protokoll festgehalten, ebenso, ob die Rolle `admin` entzogen oder behalten wurde. Der letzte Administrator
+behält das Recht.
+
+Ohne das Administratorrecht öffnet die Rolle `admin` in der Konsole weiterhin die Seiten **Nutzung** und **Logs**,
+mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine.
+Administratoren sehen oben in der Konsole einen Hinweis, der Konten mit der Rolle, aber ohne das Recht auflistet.
+Prüfen Sie jedes Konto unter **Zugriffskontrolle → Benutzer** und entziehen Sie die Rolle, wo sie nicht nötig ist.
+Wählen Sie danach im Hinweis **Geprüft**. Das Audit-Protokoll hält fest, wer die Konten geprüft hat, und sie
+verschwinden aus dem Hinweis.
 
 Kann sich niemand mehr als Administrator anmelden, macht jemand mit Zugang zum Server ein Konto wieder zum
 Administrator (auch das wird festgehalten):
