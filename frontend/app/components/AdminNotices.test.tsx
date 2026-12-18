@@ -137,7 +137,7 @@ describe("admin notices", () => {
     const reviewed = vi.spyOn(admin.adminNotices, "reviewAdminRole").mockResolvedValue(undefined);
     render(<AdminNotices isSuperuser />);
     expect(await screen.findByTestId("admin-notice-admin_role_without_right")).toHaveTextContent(
-      `These accounts hold the admin role without the administrator right: ${names}.`,
+      `These accounts hold the admin role without the administrator right, directly or through a group: ${names}.`,
     );
     fireEvent.click(screen.getByRole("button", { name: "Reviewed" }));
     await waitFor(() => expect(reviewed).toHaveBeenCalledWith(names));

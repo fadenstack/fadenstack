@@ -1329,7 +1329,7 @@
       "reason_help": "Mindestens 10 Zeichen. Erfordert den Root-Modus; wird mit beiden Namen und der Begründung im Audit-Protokoll festgehalten.",
       "hand_over_help": "Wer das Recht hat, verliert es, die andere Person erhält es, in einem Schritt.",
       "keep_admin_role": "Rolle admin behalten",
-      "keep_admin_role_help": "Ohne das Administratorrecht öffnet die Rolle admin in der Konsole weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Lassen Sie das Feld leer, um die Rolle ebenfalls zu entziehen.",
+      "keep_admin_role_help": "Ohne das Administratorrecht öffnet die Rolle admin in der Konsole weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Lassen Sie das Feld leer, um die Rolle ebenfalls zu entziehen. Eine über eine Gruppe vergebene Rolle bleibt: Ändern Sie die Rollen oder Mitglieder der Gruppe unter Zugriffskontrolle → Gruppen.",
       "failed": "Nicht ausgeführt: {{error}}"
     },
     "reset_link": {
@@ -5358,7 +5358,7 @@
     "usage_purge_pending_one": "Einträge im Anfrageprotokoll, die älter als {{days}} Tag sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "usage_purge_pending_other": "Einträge im Anfrageprotokoll, die älter als {{days}} Tage sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "pii_off_cloud": "PII ist aus: Anfragen an Cloud-Modelle gehen mit unmaskierten personenbezogenen Daten hinaus (PII war zuletzt am {{date}} an). Schalten Sie das PII-Modul wieder ein: faden module enable pii.",
-    "admin_role_without_right": "Diese Konten haben die Rolle admin ohne das Administratorrecht: {{names}}. In der Konsole öffnet die Rolle weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Prüfen Sie jedes Konto unter Zugriffskontrolle → Benutzer und entziehen Sie die Rolle, wo sie nicht nötig ist. Wählen Sie danach Geprüft.",
+    "admin_role_without_right": "Diese Konten haben die Rolle admin ohne das Administratorrecht, direkt oder über eine Gruppe: {{names}}. In der Konsole öffnet die Rolle weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Prüfen Sie jedes Konto und entziehen Sie die Rolle, wo sie nicht nötig ist. Eine direkt vergebene Rolle ändern Sie unter Zugriffskontrolle → Benutzer. Bei einer Rolle über eine Gruppe ändern Sie die Rollen oder Mitglieder der Gruppe unter Zugriffskontrolle → Gruppen. Wählen Sie danach Geprüft.",
     "reviewed": "Geprüft",
     "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht."
   },

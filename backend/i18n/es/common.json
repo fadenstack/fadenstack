@@ -1329,7 +1329,7 @@
       "reason_help": "Al menos 10 caracteres. Requiere el modo root; se registra en el registro de auditoría con ambos nombres y el motivo.",
       "hand_over_help": "Quien tiene el derecho lo pierde y la otra persona lo recibe, en un solo paso.",
       "keep_admin_role": "Mantener el rol admin",
-      "keep_admin_role_help": "Sin el derecho de administrador, el rol admin sigue abriendo las páginas Uso y Logs de la consola, con el registro de auditoría. A través de la API, da todos los permisos menos uno. Deje esta casilla sin marcar para quitar también el rol.",
+      "keep_admin_role_help": "Sin el derecho de administrador, el rol admin sigue abriendo las páginas Uso y Logs de la consola, con el registro de auditoría. A través de la API, da todos los permisos menos uno. Deje esta casilla sin marcar para quitar también el rol. Un rol dado a través de un grupo se mantiene: cambie los roles o los miembros del grupo en Control de acceso → Grupos.",
       "failed": "No realizado: {{error}}"
     },
     "reset_link": {
@@ -5358,7 +5358,7 @@
     "usage_purge_pending_one": "Los registros de solicitudes de más de {{days}} día se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "usage_purge_pending_other": "Los registros de solicitudes de más de {{days}} días se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "pii_off_cloud": "PII está desactivado: las solicitudes a modelos en la nube salen con los datos personales sin enmascarar (PII estuvo activo por última vez el {{date}}). Vuelva a activar el módulo PII: faden module enable pii.",
-    "admin_role_without_right": "Estas cuentas tienen el rol admin sin el derecho de administrador: {{names}}. En la consola, el rol sigue abriendo las páginas Uso y Logs, con el registro de auditoría. A través de la API, da todos los permisos menos uno. Revise cada cuenta en Control de acceso → Usuarios y quite el rol donde no sea necesario. Después elija Revisado.",
+    "admin_role_without_right": "Estas cuentas tienen el rol admin sin el derecho de administrador, directamente o a través de un grupo: {{names}}. En la consola, el rol sigue abriendo las páginas Uso y Logs, con el registro de auditoría. A través de la API, da todos los permisos menos uno. Revise cada cuenta y quite el rol donde no sea necesario. Un rol asignado directamente se cambia en Control de acceso → Usuarios. Para un rol dado a través de un grupo, cambie los roles o los miembros del grupo en Control de acceso → Grupos. Después elija Revisado.",
     "reviewed": "Revisado",
     "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}})."
   },
