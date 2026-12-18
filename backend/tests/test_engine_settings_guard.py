@@ -565,3 +565,14 @@ def test_console_lists_the_settings_an_operator_may_set() -> None:
     """The console locks every other setting for an operator; its copy must not drift from the guard."""
     listed = json.loads((REPO_ROOT / "frontend/app/lib/engine/operatorSettings.json").read_text(encoding="utf-8"))
     assert listed == sorted(engine_guard.OPERATOR_SETTINGS)
+
+
+def test_a_picture_models_own_settings_are_open() -> None:
+    from faden_backend.services.inference.drivers.ray import compiler  # noqa: PLC0415
+
+    assert engine_guard._PICTURE_SETTINGS == compiler.IMAGE_SETTINGS  # noqa: SLF001
+    assert engine_guard._PICTURE_ENGINE == compiler.IMAGE_ENGINE  # noqa: SLF001
+    picture = {"size": "1024x1024", "guidance_scale": 4.0, "num_inference_steps": 9, "dtype": "bfloat16"}
+    engine_guard.check_spec(good_spec(engine={"name": "diffusers", "config": picture}))
+    with pytest.raises(engine_guard.EngineSettingsRefused):
+        engine_guard.check_spec(good_spec(engine={"name": "vllm", "config": {"size": "1024x1024"}}))

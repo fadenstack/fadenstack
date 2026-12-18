@@ -263,6 +263,12 @@ OPERATOR_SETTINGS: frozenset[str] = (
     | _NESTED | frozenset(REFUSED_VALUES)
 )
 
+#: A picture model (``engine.name: diffusers``) runs in the runtime's image app, not vLLM.
+#: Its engine settings are these alone: the compiler refuses any other
+#: (``drivers/ray/compiler.py``, ``IMAGE_SETTINGS``, kept equal by a test).
+_PICTURE_ENGINE = "diffusers"
+_PICTURE_SETTINGS = frozenset({"dtype", "num_inference_steps", "guidance_scale", "size", "max_pixels"})
+
 #: A nested key that names code to import or a file to read, whatever it is nested in.
 #: (``auto_map`` is how a model's configuration points at repository code.)
 _NESTED_CODE_KEY = re.compile(r"(_module_path|_module|_cls|_class|_plugin|_script)$|^auto_map$")
@@ -480,6 +486,15 @@ class EngineSettingsRefused(Exception):
         )
 
 
+def engine_settings(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """``engine.config`` of *spec* as this guard reads it: a picture model's own settings are not vLLM's."""
+    engine = spec.get("engine") or {}
+    config = dict(engine.get("config") or {})
+    if str(engine.get("name") or "").strip().lower() == _PICTURE_ENGINE:
+        config = {key: value for key, value in config.items() if key not in _PICTURE_SETTINGS}
+    return config
+
+
 def check_spec(spec: Mapping[str, Any], *, previous: Mapping[str, Any] | None = None) -> None:
     """Raise :class:`EngineSettingsRefused` when *spec* sets what an operator may not.
 
@@ -487,8 +502,8 @@ def check_spec(spec: Mapping[str, Any], *, previous: Mapping[str, Any] | None = 
     whatever it already holds stays.
     """
     reasons: list[str] = []
-    engine = (spec.get("engine") or {}).get("config") or {}
-    before = ((previous or {}).get("engine") or {}).get("config") or {}
+    engine = engine_settings(spec)
+    before = engine_settings(previous or {})
     for key, why in guarded_settings(engine, before).items():
         reasons.extend(f"engine.config.{item}" for item in why)
     artifacts = spec.get("artifacts") or {}
