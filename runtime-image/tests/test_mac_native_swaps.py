@@ -459,18 +459,20 @@ def test_tree_checks_all_mach_o_slices_and_ignores_install_ids(tmp_path, monkeyp
         if path == thin:
             return f"{file}:\n" + (
                 "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1.0.0)\n"
-                if flag == "-L" else ""
+                if flag == "-L" else "          cmd LC_LOAD_DYLIB\n" if flag == "-l" else ""
             )
         assert path == fat
         result = ""
         second_path = forbidden or "@loader_path/libok.dylib"
         for arch, dependencies in (
-            ("x86_64", ("/System/Library/example", "@loader_path/libok.dylib")),
+            ("x86_64", ("/System/Library/Frameworks/example", "@loader_path/libok.dylib")),
             ("arm64", (second_path, "@rpath/libok.dylib")),
         ):
             result += f"{file} (architecture {arch}):\n"
             identity = "/DLC/vendor/libextension.dylib"
-            if flag == "-D":
+            if flag == "-l":
+                result += "          cmd LC_ID_DYLIB\n" + "          cmd LC_LOAD_DYLIB\n" * 2
+            elif flag == "-D":
                 result += f"{identity}\n"
             else:
                 for dependency in (identity, *dependencies):
@@ -2082,3 +2084,274 @@ def test_check_tree_stops_an_rpath_load_with_dots_and_lets_one_without_pass(tmp_
     with pytest.raises(SystemExit) as refusal:
         swaps.check_tree(runtime)
     assert "disallowed Mach-O dependency @rpath/../x.dylib" in str(refusal.value)
+
+
+# --- system search paths, DYLD environment, signing metadata ---
+
+@pytest.mark.parametrize("rpath, allowed", [
+    ("/System/Volumes/Data/Users/Shared/x", False), ("/System/Volumes/Data/private/tmp", False),
+    ("/System/Volumes", False), ("/System", False), ("/System/Library2", False), ("/usr/libexec", False),
+    ("/usr/lib2", False), ("/usr/lib/../local", False), ("/System/Library/../Volumes", False),
+    ("/System//Library", False), ("/usr/lib/./swift", False), ("/usr/lib/", False),
+    ("/System/Library", False), ("/System/Library/Caches/x", False), ("/System/Library/Assets/x", False),
+    ("/System/Library/PreinstalledAssetsV2/x", False), ("/System/Library/Speech", False),
+    ("/System/Library/CoreServices/CoreTypes.bundle/Contents/Library/x", False), ("/usr/local/lib", False),
+    ("/usr/libexec/cups/x", False), ("/usr/share/snmp/x", False),
+    ("/usr/lib", True), ("/usr/lib/swift", True), ("/System/Library/Frameworks", True),
+    ("/System/Library/Frameworks/Foo.framework", True), ("/System/Library/PrivateFrameworks/X.framework", True),
+])
+def test_system_search_path_rule(rpath, allowed):
+    assert load_module("native_swaps").allowed_rpath(rpath) is allowed
+
+
+@pytest.mark.parametrize("name, allowed", [
+    ("/System/Volumes/Data/private/tmp/x.dylib", False), ("/usr/libexec/x.dylib", False),
+    ("/usr/lib2/x.dylib", False), ("/System/Library2/x.dylib", False), ("/usr/lib//x.dylib", False),
+    ("/usr/lib/./x.dylib", False), ("/System/Library/../Volumes/x.dylib", False),
+    ("/usr/lib/libSystem.B.dylib", True), ("/System/Library/Frameworks/A.framework/A", True),
+    ("/System/Library/Caches/x.dylib", False), ("/System/Library/Assets/x.dylib", False),
+    ("/System/Library/Foo/x.dylib", False), ("/System/Library/PrivateFrameworks/A.framework/A", True),
+])
+def test_system_load_rule(tmp_path, name, allowed):
+    swaps = load_module("native_swaps")
+    assert swaps.allowed_load(name, tmp_path / "x.dylib", tmp_path) is allowed
+
+
+needs_clang = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("clang") is None,
+                                 reason="needs macOS with clang")
+
+
+@needs_clang
+def test_a_search_path_under_the_data_volume_is_refused_and_removed():
+    import tempfile
+
+    swaps = load_module("native_swaps")
+    base = Path(tempfile.mkdtemp(dir="/private/tmp", prefix="faden-s6-"))
+    try:
+        outside = base / "outside"
+        outside.mkdir()
+        lib = base / "libx.dylib"
+        (base / "x.c").write_text("int x(void) { return 1; }\n")
+        subprocess.run(["clang", "-dynamiclib", "-install_name", "@rpath/libx.dylib", "-o", str(lib),
+                        str(base / "x.c")], check=True)
+        (base / "main.c").write_text("int x(void);\nint main(void) { return x(); }\n")
+        runtime = base / "runtime"
+        runtime.mkdir()
+        data = f"/System/Volumes/Data{outside}"
+        subprocess.run(["clang", "-o", str(runtime / "prog"), str(base / "main.c"), str(lib),
+                        f"-Wl,-rpath,{data}"], check=True)
+        assert "@rpath/libx.dylib" in subprocess.check_output(["otool", "-L", str(runtime / "prog")], text=True)
+        with pytest.raises(SystemExit) as refusal:
+            swaps.check_tree(runtime)
+        assert f"disallowed Mach-O library search path {data}" in str(refusal.value)
+        report = base / "native-swaps.json"
+        swaps.strip_rpaths(runtime, report)
+        assert swaps.dylib_rpaths(runtime / "prog") == []
+        swaps.check_tree(runtime)
+    finally:
+        shutil.rmtree(base)
+
+
+@needs_clang
+def test_check_tree_refuses_a_dyld_environment_load_command(tmp_path):
+    swaps = load_module("native_swaps")
+    (tmp_path / "main.c").write_text("int main(void) { return 0; }\n")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    prog = runtime / "prog"
+    subprocess.run(["clang", "-o", str(prog), str(tmp_path / "main.c"),
+                    "-Wl,-dyld_env,DYLD_LIBRARY_PATH=/private/tmp/x"], check=True)
+    assert "LC_DYLD_ENVIRONMENT" in subprocess.check_output(["otool", "-l", str(prog)], text=True)
+    assert swaps.dyld_environments(prog) == ["DYLD_LIBRARY_PATH=/private/tmp/x"]
+    with pytest.raises(SystemExit) as refusal:
+        swaps.check_tree(runtime)
+    assert f"{prog}: disallowed Mach-O load command LC_DYLD_ENVIRONMENT DYLD_LIBRARY_PATH=/private/tmp/x" in str(refusal.value)
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    subprocess.run(["clang", "-o", str(clean / "prog"), str(tmp_path / "main.c")], check=True)
+    swaps.check_tree(clean)
+
+
+def _signature_metadata(path):
+    swaps = load_module("native_swaps")
+    return swaps.signing_metadata(path)
+
+
+@needs_clang
+def test_strip_rpaths_keeps_entitlements_and_flags_and_reports_them(tmp_path):
+    swaps = load_module("native_swaps")
+    (tmp_path / "main.c").write_text("int main(void) { return 0; }\n")
+    (tmp_path / "ent.plist").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0"><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>\n')
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    prog = runtime / "prog"
+    subprocess.run(["clang", "-o", str(prog), str(tmp_path / "main.c"), f"-Wl,-rpath,{OUTSIDE[0]}"], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
+                    "--entitlements", str(tmp_path / "ent.plist"), str(prog)], check=True, capture_output=True)
+    before = _signature_metadata(prog)
+    assert before["entitlements"] != "none"
+    assert "runtime" in before["flags"]
+    report = tmp_path / "native-swaps.json"
+    swaps.strip_rpaths(runtime, report)
+    assert swaps.dylib_rpaths(prog) == []
+    assert swaps.signature_kept(before, _signature_metadata(prog))
+    assert "runtime" in _signature_metadata(prog)["flags"]
+    [entry] = json.loads(report.read_text())
+    [item] = entry["files"].values()
+    assert item["signature_before"] == before
+    assert swaps.signature_kept(before, item["signature_after"])
+    assert _signature_verifies(prog)
+
+
+@needs_clang
+def test_strip_rpaths_stops_when_the_signature_metadata_changes(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    (tmp_path / "main.c").write_text("int main(void) { return 0; }\n")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    subprocess.run(["clang", "-o", str(runtime / "prog"), str(tmp_path / "main.c"),
+                    f"-Wl,-rpath,{OUTSIDE[0]}"], check=True)
+    calls = iter([{"entitlements": "none", "flags": "0x2(adhoc)"}, {"entitlements": "none", "flags": "0x10002(adhoc,runtime)"}])
+    monkeypatch.setattr(swaps, "signing_metadata", lambda path: next(calls))
+    with pytest.raises(SystemExit, match="the signature changed"):
+        swaps.strip_rpaths(runtime, tmp_path / "native-swaps.json")
+
+
+@needs_clang
+def test_the_reason_for_a_removed_relative_path_does_not_say_absolute(tmp_path):
+    swaps = load_module("native_swaps")
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    shutil.copyfile(_clang_dylib(tmp_path, "rel", ["lib", OUTSIDE[0]]), runtime / "rel.dylib")
+    report = tmp_path / "native-swaps.json"
+    swaps.strip_rpaths(runtime, report)
+    [entry] = json.loads(report.read_text())
+    [item] = entry["files"].values()
+    assert item["reasons"]["lib"] == "relative, leads outside the bundle"
+    assert item["reasons"][OUTSIDE[0]] == "absolute, outside the bundle and the system"
+    assert "absolute" not in entry["reason"]
+    assert "absolute" not in item["reasons"]["lib"]
+
+
+def test_signature_kept_ignores_only_the_linker_signed_mark():
+    swaps = load_module("native_swaps")
+    linker = {"entitlements": "none", "flags": "0x20002(adhoc,linker-signed)"}
+    assert swaps.signature_kept(linker, {"entitlements": "none", "flags": "0x2(adhoc)"})
+    assert not swaps.signature_kept({"entitlements": "none", "flags": "0x10002(adhoc,runtime)"}, linker)
+    assert not swaps.signature_kept(linker, {"entitlements": "abc", "flags": "0x2(adhoc)"})
+    assert swaps.signature_kept({"entitlements": "none", "flags": "none"}, {"entitlements": "none", "flags": "0x2(adhoc)"})
+
+
+# --- an unexpected layout of the load command listing is refused, not skipped ---
+
+def _fake_mach_o(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "f").write_bytes(b"\xcf\xfa\xed\xfe" + b"\0" * 28)
+    return runtime
+
+
+def _with_listing(monkeypatch, swaps, listing):
+    def fake(flag, path):
+        if flag == "-L":
+            return "f:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1.0.0)\n"
+        return listing + "          cmd LC_LOAD_DYLIB\n" if flag == "-l" else "f:\n"
+    monkeypatch.setattr(swaps, "otool", fake)
+
+
+def test_a_dyld_environment_command_in_an_unexpected_layout_is_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    _with_listing(monkeypatch, swaps, "f:\nLoad command 3\n     cmd LC_DYLD_ENVIRONMENT\n    cmdsize 48\n    value DYLD_X=/x (offset 12)\n")
+    with pytest.raises(SystemExit, match="LC_DYLD_ENVIRONMENT value unreadable"):
+        swaps.check_tree(runtime)
+
+
+def test_an_rpath_command_whose_path_line_does_not_match_is_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    _with_listing(monkeypatch, swaps, "f:\nLoad command 3\n          cmd LC_RPATH\n      cmdsize 32\n        dir /tmp/x (offset 12)\n")
+    with pytest.raises(SystemExit, match="could not read every LC_RPATH"):
+        swaps.check_tree(runtime)
+    with pytest.raises(SystemExit, match="could not read every LC_RPATH"):
+        swaps.strip_rpaths(runtime, tmp_path / "native-swaps.json")
+
+
+def test_a_dependency_command_the_library_listing_does_not_show_is_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    listing = "f:\n          cmd LC_LOAD_DYLIB\n      cmdsize 32\n         name /tmp/x/liby.dylib (offset 24)\n"
+    monkeypatch.setattr(swaps, "otool", lambda flag, path: listing if flag == "-l" else "f:\n" if flag == "-L" else "f:\n")
+    with pytest.raises(SystemExit, match="could not read every dependency load command"):
+        swaps.check_tree(runtime)
+
+
+@pytest.mark.parametrize("value", ["/usr/lib (offset 12) /x", "/usr/lib\t/x", "/usr/lib\x1b[0m"])
+def test_an_rpath_value_that_a_listing_line_could_not_carry_whole_is_refused(tmp_path, monkeypatch, value):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    _with_listing(monkeypatch, swaps, f"f:\n          cmd LC_RPATH\n      cmdsize 32\n         path {value} (offset 12)\n")
+    with pytest.raises(SystemExit, match="control character or the text '\\(offset'"):
+        swaps.check_tree(runtime)
+    with pytest.raises(SystemExit, match="control character or the text '\\(offset'"):
+        swaps.strip_rpaths(runtime, tmp_path / "native-swaps.json")
+
+
+def test_an_rpath_path_is_read_up_to_the_last_offset_of_its_line(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    _with_listing(monkeypatch, swaps, "f:\n          cmd LC_RPATH\n      cmdsize 32\n         path /usr/lib (offset 12) /x (offset 12)\n")
+    with pytest.raises(SystemExit, match="control character or the text"):
+        swaps.dylib_rpaths(tmp_path / "f")
+
+
+def test_a_dyld_environment_value_with_a_control_character_is_still_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    _with_listing(monkeypatch, swaps, "f:\n          cmd LC_DYLD_ENVIRONMENT\n      cmdsize 32\n         name DYLD_X=/x\x1b (offset 12)\n")
+    with pytest.raises(SystemExit, match="LC_DYLD_ENVIRONMENT value unreadable"):
+        swaps.check_tree(runtime)
+
+
+def test_a_dependency_name_with_a_control_character_is_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    monkeypatch.setattr(swaps, "otool", lambda flag, path: (
+        "f:\n\t/usr/lib/a\tb.dylib (compatibility version 1.0.0, current version 1.0.0)\n" if flag == "-L" else "f:\n"))
+    with pytest.raises(SystemExit, match="control character"):
+        swaps.check_tree(runtime)
+
+
+def test_the_firmlink_list_is_read_from_the_system_file_and_has_a_fixed_fallback(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    listing = tmp_path / "firmlinks"
+    listing.write_text("/Users\tUsers\n/usr/lib/extra\tx\n")
+    monkeypatch.setattr(swaps, "FIRMLINKS_FILE", listing)
+    assert swaps.firmlinks() == ("/Users", "/usr/lib/extra")
+    assert not swaps.allowed_rpath("/usr/lib/extra/x")
+    monkeypatch.setattr(swaps, "FIRMLINKS_FILE", tmp_path / "missing")
+    assert swaps.firmlinks() == swaps.FIRMLINKS_FALLBACK
+    assert not swaps.allowed_rpath("/System/Library/Caches/x") and swaps.allowed_rpath("/usr/lib/extra/x")
+
+
+def test_an_unknown_load_command_kind_is_refused(tmp_path, monkeypatch):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    for kind in ("LC_SUB_FRAMEWORK", "LC_FILESET_ENTRY", "LC_ID_DYLINKER", "0x80000099"):
+        _with_listing(monkeypatch, swaps, f"f:\n          cmd LC_SYMTAB\n      cmdsize 24\n          cmd {kind}\n      cmdsize 32\n")
+        with pytest.raises(SystemExit, match=f"{runtime}/f: disallowed Mach-O load command {kind}"):
+            swaps.check_tree(runtime)
+
+
+@pytest.mark.parametrize("name, refused", [("/usr/lib/dyld", False), ("/tmp/dyld", True), ("/usr/lib/dyld2", True)])
+def test_the_dynamic_linker_must_be_dyld(tmp_path, monkeypatch, name, refused):
+    swaps = load_module("native_swaps")
+    runtime = _fake_mach_o(tmp_path)
+    _with_listing(monkeypatch, swaps, f"f:\n          cmd LC_LOAD_DYLINKER\n      cmdsize 32\n         name {name} (offset 12)\n")
+    if refused:
+        with pytest.raises(SystemExit, match="disallowed Mach-O dynamic linker"):
+            swaps.check_tree(runtime)
+    else:
+        assert swaps.load_command_problem(runtime / "f") is None

@@ -93,8 +93,8 @@ def dylib_loads(path: Path) -> list[tuple[str | None, list[str]]]:
         raise SystemExit(f"{path}: could not read Mach-O dependency and install name sections")
     loads = []
     for names, ids in zip(libraries, identities, strict=True):
-        dependencies = [line.rsplit(" (compatibility version ", 1)[0] for line in names]
-        identity = ids[0] if ids else None
+        dependencies = [plain_value(path, line.rsplit(" (compatibility version ", 1)[0]) for line in names]
+        identity = plain_value(path, ids[0]) if ids else None
         if identity is not None:
             if len(ids) != 1 or not dependencies or dependencies[0] != identity:
                 raise SystemExit(f"{path}: could not identify LC_ID_DYLIB in the library listing")
@@ -499,8 +499,27 @@ def nm_symbols(path: Path, *flags: str) -> list[tuple[str, str]]:
     return symbols
 
 
+def plain_value(path: Path, value: str) -> str:
+    """The value of a load command name or path as it is read from a listing line; stops on one that no listing line
+    could have carried whole (a control character, or the listing's own "(offset" text)."""
+    if "(offset" in value or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise SystemExit(f"{path}: a load command value has a control character or the text '(offset': {value!r}")
+    return value
+
+
+def load_command_count(listing: str, *names: str) -> int:
+    """How many load commands of these kinds the ``otool -l`` listing names, whatever the layout of their lines."""
+    return len(re.findall(rf"^\s*cmd (?:{'|'.join(names)})\s*$", listing, re.MULTILINE))
+
+
 def dylib_rpaths(path: Path) -> list[str]:
-    return re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.+?) \(offset \d+\)", otool("-l", path))
+    """The LC_RPATH paths of the file; stops when a command is listed that no path could be read from."""
+    listing = otool("-l", path)
+    found = re.findall(r"^[ \t]*cmd LC_RPATH[ \t]*\n[ \t]*cmdsize \d+[ \t]*\n[ \t]*path (.*) \(offset \d+\)$",
+                       listing, re.MULTILINE)
+    if len(found) != load_command_count(listing, "LC_RPATH"):
+        raise SystemExit(f"{path}: could not read every LC_RPATH")
+    return [plain_value(path, value) for value in found]
 
 
 LIBJPEG_VERSION = re.compile(rb"libjpeg-turbo version (\d+\.\d+\.\d+) \(build (\d+)\)")
@@ -851,17 +870,97 @@ def is_mach_o(path: Path) -> bool:
         return stream.read(4) in MACH_O_MAGIC
 
 
-ALLOWED_RPATH_PREFIXES = ("/usr/lib", "/System", "@loader_path", "@executable_path")
+SYSTEM_FOLDERS = ("/usr/lib", "/System/Library/Frameworks", "/System/Library/PrivateFrameworks")
+NOT_SYSTEM = ("/System/Volumes",)  # the writable data volume; refused even if the list above is widened
+FIRMLINKS_FILE = Path("/usr/share/firmlinks")
+FIRMLINKS_FALLBACK = (
+    "/System/Library/Caches", "/System/Library/Assets", "/System/Library/PreinstalledAssets",
+    "/System/Library/AssetsV2", "/System/Library/PreinstalledAssetsV2",
+    "/System/Library/CoreServices/CoreTypes.bundle/Contents/Library", "/System/Library/Speech",
+    "/usr/local", "/usr/libexec/cups", "/usr/share/snmp",
+)
+
+
+def firmlinks() -> tuple[str, ...]:
+    """The folders that the system maps to the data volume: the first column of /usr/share/firmlinks, else a fixed list."""
+    try:
+        lines = FIRMLINKS_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return FIRMLINKS_FALLBACK
+    found = tuple(line.split("\t")[0].strip() for line in lines if line.strip())
+    return tuple(name if name.startswith("/") else "/" + name for name in found) or FIRMLINKS_FALLBACK
+RELATIVE_RPATH_PREFIXES = ("@loader_path", "@executable_path")
+
+
+def system_path(path: str) -> bool:
+    """An absolute path that is one of the system folders or lies below one, written plainly.
+
+    No ``..``, ``.`` or empty component; nothing under /System/Volumes or under a folder that the system maps to the
+    data volume (``/usr/share/firmlinks``); ``/usr/libexec``, ``/System`` and ``/System/Library`` itself are not
+    system folders."""
+    if not path.startswith("/"):
+        return False
+    if any(part in ("", ".", "..") for part in path.split("/")[1:]):
+        return False
+    if any(path == folder or path.startswith(folder + "/") for folder in (*NOT_SYSTEM, *firmlinks())):
+        return False
+    return any(path == folder or path.startswith(folder + "/") for folder in SYSTEM_FOLDERS)
 
 
 def allowed_rpath(rpath: str) -> bool:
     """A search path that stays: the system folders and the two paths relative to the file or the program."""
-    if ".." in Path(rpath).parts and rpath.startswith("/"):
-        return False
-    for prefix in ALLOWED_RPATH_PREFIXES:
-        if rpath == prefix or rpath.startswith(prefix + "/"):
-            return True
-    return False
+    if rpath.startswith("/"):
+        return system_path(rpath)
+    return any(rpath == prefix or rpath.startswith(prefix + "/") for prefix in RELATIVE_RPATH_PREFIXES)
+
+
+def dyld_environments(path: Path) -> list[str]:
+    """One entry per LC_DYLD_ENVIRONMENT load command of the file (every slice): its value, or "value unreadable"."""
+    listing = otool("-l", path)
+    values = re.findall(r"^[ \t]*cmd LC_DYLD_ENVIRONMENT[ \t]*\n[ \t]*cmdsize \d+[ \t]*\n[ \t]*name (.*) \(offset \d+\)$",
+                        listing, re.MULTILINE)
+    values = [value if "(offset" not in value and not any(ord(c) < 32 or ord(c) == 127 for c in value)
+              else "value unreadable" for value in values]
+    count = load_command_count(listing, "LC_DYLD_ENVIRONMENT")
+    return values + ["value unreadable"] * max(count - len(values), 0)
+
+
+PATH_FREE_KINDS = (
+    "LC_BUILD_VERSION", "LC_CODE_SIGNATURE", "LC_DATA_IN_CODE", "LC_DYLD_CHAINED_FIXUPS", "LC_DYLD_EXPORTS_TRIE",
+    "LC_DYLD_INFO_ONLY", "LC_DYSYMTAB", "LC_ENCRYPTION_INFO_64", "LC_FUNCTION_STARTS", "LC_MAIN", "LC_SEGMENT_64",
+    "LC_SOURCE_VERSION", "LC_SYMTAB", "LC_UUID", "LC_VERSION_MIN_MACOSX",
+)
+CHECKED_PATH_KINDS = (
+    "LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB",
+    "LC_ID_DYLIB", "LC_RPATH", "LC_LOAD_DYLINKER",
+)
+DYLD = "/usr/lib/dyld"
+
+
+def load_command_problem(path: Path) -> str | None:
+    """Why the file's load commands are refused: a kind that is not on the lists, a dynamic linker other than dyld."""
+    listing = otool("-l", path)
+    for kind in re.findall(r"^[ \t]*cmd (\S+)[ \t]*$", listing, re.MULTILINE):
+        if kind == "LC_ID_DYLINKER":
+            return f"{path}: disallowed Mach-O load command LC_ID_DYLINKER"
+        if kind not in PATH_FREE_KINDS and kind not in CHECKED_PATH_KINDS:
+            return f"{path}: disallowed Mach-O load command {kind}"
+    names = re.findall(r"^[ \t]*cmd LC_LOAD_DYLINKER[ \t]*\n[ \t]*cmdsize \d+[ \t]*\n[ \t]*name (.*) \(offset \d+\)$",
+                       listing, re.MULTILINE)
+    if len(names) != load_command_count(listing, "LC_LOAD_DYLINKER"):
+        return f"{path}: could not read every LC_LOAD_DYLINKER"
+    for name in names:
+        if name != DYLD:
+            return f"{path}: disallowed Mach-O dynamic linker {name!r} (only {DYLD})"
+    return None
+
+
+def unread_dylib_commands(path: Path, loads: list) -> bool:
+    """Whether the file has more dependency load commands (or install names) than the library listing gave."""
+    kinds = ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB",
+             "LC_ID_DYLIB")
+    parsed = sum(len(dependencies) + (identity is not None) for identity, dependencies in loads)
+    return parsed != load_command_count(otool("-l", path), *kinds)
 
 
 def outside_rpaths(path: Path) -> list[str]:
@@ -875,17 +974,54 @@ def runtime_mach_o_files(runtime: Path) -> Iterator[Path]:
             yield path
 
 
-def strip_file_rpaths(path: Path) -> list[str]:
+PRESERVED = "entitlements,requirements,flags,runtime"
+
+
+def signing_metadata(path: Path) -> dict:
+    """The entitlements (sha256 of the XML, or "none") and the flags of the file's signature."""
+    entitlements = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(path)],
+                                  capture_output=True)
+    flags = subprocess.run(["codesign", "-dv", str(path)], capture_output=True, text=True)
+    found = re.search(r"flags=(\S+)", flags.stderr)
+    return {
+        "entitlements": hashlib.sha256(entitlements.stdout).hexdigest() if entitlements.stdout.strip() else "none",
+        "flags": found[1] if found else "none",
+    }
+
+
+def rpath_reason(rpath: str) -> str:
+    if rpath.startswith("/"):
+        return "absolute, outside the bundle and the system"
+    return "relative, leads outside the bundle"
+
+
+def signature_kept(before: dict, after: dict) -> bool:
+    """The entitlements and the flag names are the same, except ``linker-signed``.
+
+    ``linker-signed`` only says that the linker made the ad-hoc signature; ``codesign`` cannot keep it. A file
+    that had no signature has no flags to keep: only its entitlements are compared."""
+    def names(metadata):
+        found = metadata["flags"].partition("(")[2].rstrip(")").split(",")
+        return sorted(name for name in found if name and name != "linker-signed")
+    if before["entitlements"] != after["entitlements"]:
+        return False
+    return before["flags"] == "none" or names(before) == names(after)
+
+
+def strip_file_rpaths(path: Path, metadata: dict | None = None) -> list[str]:
     """Delete every library search path of the file that is not allowed; sign it again; return what was deleted.
 
     ``install_name_tool -delete_rpath`` is run once for each remaining entry (a universal file can list the same
-    path in each slice), until none is left; a run that removes nothing stops the build."""
+    path in each slice), until none is left; a run that removes nothing stops the build. The entitlements and flags
+    of the signature are kept; if they differ after signing again, the build stops. ``metadata``, when given, gets
+    ``before`` and ``after``."""
     deleted = []
     mode = path.stat().st_mode
     if not mode & stat.S_IWUSR:
         path.chmod(mode | stat.S_IWUSR)
     try:
         remaining = outside_rpaths(path)
+        before = signing_metadata(path) if remaining else None
         while remaining:
             subprocess.run(["install_name_tool", "-delete_rpath", remaining[0], str(path)],
                            check=True, capture_output=True)
@@ -895,8 +1031,14 @@ def strip_file_rpaths(path: Path) -> list[str]:
             deleted.extend(remaining[:len(remaining) - len(after)])
             remaining = after
         if deleted:
-            subprocess.run(["codesign", "--force", "--sign", "-", str(path)], check=True, capture_output=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", f"--preserve-metadata={PRESERVED}", str(path)],
+                           check=True, capture_output=True)
             subprocess.run(["codesign", "--verify", str(path)], check=True, capture_output=True)
+            after = signing_metadata(path)
+            if metadata is not None:
+                metadata.update(before=before, after=after)
+            if not signature_kept(before, after):
+                raise SystemExit(f"{path}: the signature changed from {before} to {after} when signed again")
     finally:
         path.chmod(mode)
     return deleted
@@ -919,12 +1061,15 @@ def strip_rpaths(runtime: Path, report: Path, site: Path | None = None) -> list[
         if not any(not allowed_rpath(rpath) for rpath in before):
             continue
         old_sha256 = sha256(path)
-        deleted = strip_file_rpaths(path)
+        metadata: dict = {}
+        deleted = strip_file_rpaths(path, metadata)
         new_sha256 = sha256(path)
         name = path.relative_to(runtime).as_posix()
         files[name] = {
             "rpaths_before": before, "rpaths_after": dylib_rpaths(path), "deleted": deleted,
             "old_sha256": old_sha256, "new_sha256": new_sha256,
+            "reasons": {rpath: rpath_reason(rpath) for rpath in deleted},
+            "signature_before": metadata.get("before"), "signature_after": metadata.get("after"),
         }
         print(f"removed {len(deleted)} search path(s) from {name}")
         if site is not None and _inside(site, path):
@@ -934,7 +1079,7 @@ def strip_rpaths(runtime: Path, report: Path, site: Path | None = None) -> list[
     if files:
         results.append({
             "library": "library search paths", "action": "deleted", "files": files, "records_updated": records,
-            "reason": "an absolute LC_RPATH outside the bundle and the system names a folder of the build machine",
+            "reason": "an LC_RPATH outside the bundle and the system (see the reason of each path)",
             "undo_when": "the wheels no longer carry such paths",
         })
     existing = json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
@@ -997,6 +1142,11 @@ def check_tree(runtime: Path) -> None:
     for path in sorted(runtime.rglob("*")):
         if path.is_symlink() or not path.is_file() or not is_mach_o(path):
             continue
+        for value in dyld_environments(path):
+            raise SystemExit(f"{path}: disallowed Mach-O load command LC_DYLD_ENVIRONMENT {value}")
+        problem = load_command_problem(path)
+        if problem:
+            raise SystemExit(problem)
         for rpath in outside_rpaths(path):
             raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath}")
         executable = None
@@ -1007,7 +1157,10 @@ def check_tree(runtime: Path) -> None:
                     raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath} (the file is not a program)")
             if not relative_target_stays(rpath, path, runtime):
                 raise SystemExit(f"{path}: disallowed Mach-O library search path {rpath} (it leads out of the runtime)")
-        for _, dependencies in dylib_loads(path):
+        loads = dylib_loads(path)
+        if unread_dylib_commands(path, loads):
+            raise SystemExit(f"{path}: could not read every dependency load command")
+        for _, dependencies in loads:
             for dependency in dependencies:
                 if not allowed_load(dependency, path, runtime):
                     raise SystemExit(f"{path}: disallowed Mach-O dependency {dependency}")
@@ -1017,7 +1170,7 @@ def allowed_load(dependency: str, path: Path, runtime: Path) -> bool:
     if not dependency.startswith(ALLOWED_LOAD_PREFIXES):
         return False
     if dependency.startswith("/"):
-        return ".." not in Path(dependency).parts
+        return system_path(dependency)
     if dependency.startswith("@rpath/"):
         return ".." not in Path(dependency).parts  # without "..", it is found in the search paths, which are checked
     if dependency.startswith("@executable_path/") and not is_executable(path):
