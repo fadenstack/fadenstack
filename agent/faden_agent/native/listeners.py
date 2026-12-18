@@ -18,7 +18,9 @@ Processes of the engine are found by the record (``proc.collect``). A helper
 that left the engine's family (a new session, an environment without the
 engine's marker) is in no record; when the agent runs as the Mac service
 account, ``outside_families`` looks at every other process of that account as
-well, and ``end_outside`` ends one that listens where it may not. In a
+well, and ``end_outside`` ends one that listens where it may not. The
+connections of macOS's own four per-user daemons (see ``SYSTEM_DAEMONS``, found
+by exact program path) are not checked there; their listeners are. In a
 development run as a normal user, neither is called (``runs_as_service_account``
 is false): the account's processes there are the developer's own.
 """
@@ -166,6 +168,11 @@ def _text(call: Callable[[], str]) -> str:
         return "unknown"
 
 
+#: The four macOS daemons that run for the account whatever else is going on; found by their exact program path
+#: (the kernel's path of the running program, never a name or an argument list).
+SYSTEM_DAEMONS = frozenset({"/usr/sbin/distnoted", "/usr/libexec/lsd", "/usr/sbin/cfprefsd", "/usr/libexec/secd"})
+
+
 def outside_families(
     uid: int,
     families: Collection[int],
@@ -179,6 +186,12 @@ def outside_families(
     """Every process of *uid* outside the engines' *families* (pids) and the agent's own group that listens where it may not.
 
     Read-only: it sends no signal. A process whose sockets cannot be read is listed too.
+
+    The connections of the four macOS daemons (``SYSTEM_DAEMONS``) are not checked: they are macOS's own per-user
+    daemons, they run outside the engine's sandbox, and their programs sit at system paths that the system protects,
+    so a connection of theirs is ordinary. A daemon is told by the exact path of its running program
+    (``Process.exe()``); the same name or argument list at another path is an ordinary process. The listeners of the
+    daemons are checked like any other, and so are sockets of a daemon that cannot be read.
     """
     own_group = os.getpgrp() if own_group is None else own_group
     me = os.getpid() if me is None else me
@@ -195,20 +208,19 @@ def outside_families(
         if not procs.alive(proc):
             continue
         name, exe = _text(proc.name), _text(proc.exe)
+        daemon = exe in SYSTEM_DAEMONS  # "unknown" (path not readable) is never one
         try:
             sockets = listening(proc)
         except Unreadable as exc:
             found.append(Outside(proc.pid, created, name, exe, unreadable=str(exc)))
             continue
         for item in sockets:
+            if daemon and item.connection:
+                continue
             if not is_loopback(item.address) or (not item.connection and not port_allowed(item.port, own_ports)):
                 found.append(Outside(proc.pid, created, name, exe, item.kind, item.address, item.port, item.connection))
                 break
     return found
-
-
-#: The four macOS daemons that run for the account whatever else is going on; found by their exact program path.
-SYSTEM_DAEMONS = frozenset({"/usr/sbin/distnoted", "/usr/libexec/lsd", "/usr/sbin/cfprefsd", "/usr/libexec/secd"})
 
 
 def others_alive(

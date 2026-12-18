@@ -7,6 +7,7 @@ import contextlib
 import logging
 import os
 import socket
+import stat
 import sys
 import time
 import uuid
@@ -828,6 +829,67 @@ def test_the_four_daemons_are_told_by_their_exact_path() -> None:
     assert listeners.others_alive(ME, processes=lambda: [*daemons, Other(23, running=False)], **kw) is False
     assert listeners.others_alive(ME, processes=lambda: [Other(24)], **{**kw, "pgid": lambda pid: GROUP}) is False  # the agent's group
     assert listeners.others_alive(ME, processes=lambda: [Other(25)], **kw) is True
+
+
+# ── the four macOS daemons: connections are not checked, listeners are ──
+
+LAN = "10.88.10.39"
+
+
+def lan(status: str = psutil.CONN_ESTABLISHED):
+    return conn("tcp", LAN, 51000, status)
+
+
+def daemon(path: str = "/usr/libexec/secd", **kw) -> Other:
+    return Other(300, name=path.rsplit("/", 1)[-1], exe=path, **kw)
+
+
+def test_a_daemon_with_a_connection_on_a_lan_address_is_not_reported_and_nothing_is_ended() -> None:
+    process = daemon(conns=[lan(), lan(psutil.CONN_CLOSE_WAIT), conn("tcp", "10.88.10.39", 51001, psutil.CONN_TIME_WAIT)])
+    assert find([process]) == []
+
+
+@pytest.mark.parametrize("path", sorted(listeners.SYSTEM_DAEMONS))
+def test_each_of_the_four_daemons_is_told_by_its_path(path: str) -> None:
+    assert find([daemon(path, conns=[lan()])]) == []
+
+
+@pytest.mark.parametrize("sock", [conn("tcp", "0.0.0.0", 5000), conn("tcp", LAN, 5000), conn("udp", LAN, 5353), conn("udp", "0.0.0.0", 5353)])
+def test_a_daemon_that_listens_off_loopback_is_reported_and_ended(sock) -> None:
+    process = daemon(conns=[lan(), sock])
+    found = find([process])
+    assert [o.pid for o in found] == [300] and not found[0].connection
+    assert ending(process, found[0]) == ("sent", [300])
+
+
+def test_a_daemon_that_listens_on_loopback_on_another_port_is_reported() -> None:
+    assert len(find([daemon(conns=[conn("tcp", "127.0.0.1", 8100)])])) == 1
+
+
+def test_the_unreadable_sockets_of_a_daemon_are_reported_and_not_ended() -> None:
+    process = daemon(error=psutil.AccessDenied(pid=300))
+    found = find([process])
+    assert len(found) == 1 and found[0].unreadable
+    assert ending(process, found[0])[1] == []
+
+
+@pytest.mark.parametrize("exe", ["/private/tmp/x/secd", "/tmp/distnoted", "/usr/local/bin/lsd"])
+def test_a_process_named_like_a_daemon_with_another_program_path_is_reported(exe: str) -> None:
+    other = Other(300, name="secd", exe=exe, conns=[lan()])
+    other.cmdline = lambda: ["/usr/libexec/secd"]  # type: ignore[attr-defined]  # an argument list says nothing
+    found = find([other])
+    assert len(found) == 1 and found[0].connection and found[0].exe == exe
+
+
+def test_a_process_whose_program_path_cannot_be_read_is_reported_with_a_connection() -> None:
+    found = find([Other(300, name="secd", exe=None, conns=[lan()])])
+    assert len(found) == 1 and found[0].exe == "unknown"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the system flag exists on macOS")
+@pytest.mark.parametrize("path", sorted(listeners.SYSTEM_DAEMONS))
+def test_the_four_daemons_sit_at_paths_the_system_protects(path: str) -> None:
+    assert os.stat(path).st_flags & getattr(stat, "SF_RESTRICTED", 0x00080000)  # older Pythons lack the name
 
 
 def gaps(times: list[float]) -> list[float]:
