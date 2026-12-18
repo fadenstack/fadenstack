@@ -261,8 +261,8 @@ shield icon) in the person's row:
 - **Make administrator** or **Remove administrator right** for that person.
 - **Hand over**: the right (administrator or auditor) moves from this person to the one you choose, in one
   step. The person who had it loses it and is signed out.
-- **Remove administrator right** and **Hand over** also take the role `admin` from the person who loses the right, if
-  they hold it directly. To keep it, tick **Keep the admin role**.
+- **Remove administrator right** and **Hand over** of the administrator right also take a directly held role `admin`
+  from the person losing the right. To keep it, tick **Keep the admin role**.
 
 Each change needs a reason of at least 10 characters. The audit log records it and whether the role `admin` was taken
 or kept. The last administrator keeps the right.

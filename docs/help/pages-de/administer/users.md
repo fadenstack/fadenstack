@@ -282,8 +282,8 @@ Zeile der Person **Rechte** (das Schild-Symbol):
 - **Zum Administrator machen** oder **Administratorrecht entziehen** für diese Person.
 - **Übergeben**: Das Recht (Administrator oder Prüfer) geht in einem Schritt von dieser Person an die Person,
   die Sie wählen. Wer es hatte, verliert es und wird abgemeldet.
-- **Administratorrecht entziehen** und **Übergeben** nehmen der Person, die das Recht verliert, auch die Rolle
-  `admin`, wenn sie sie direkt hat. Soll sie sie behalten, kreuzen Sie **Rolle admin behalten** an.
+- **Administratorrecht entziehen** und **Übergeben** des Administratorrechts nehmen der Person, die das Recht
+  verliert, auch eine direkt vergebene Rolle `admin`. Soll sie sie behalten, kreuzen Sie **Rolle admin behalten** an.
 
 Jede Änderung braucht eine Begründung von mindestens 10 Zeichen. Das Audit-Protokoll hält sie fest und ob die Rolle
 `admin` entzogen oder behalten wurde. Der letzte Administrator behält das Recht.
