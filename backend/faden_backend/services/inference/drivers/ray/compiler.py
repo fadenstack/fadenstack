@@ -135,6 +135,11 @@ class DeploymentValidationError(ValueError):
     """Raised when an InferenceDeploymentSpec is unsupported or invalid for Ray."""
 
 
+#: Set by the compiler from a copy's GPU share, never by a spec: not on the
+#: list a spec may use, and left out when a running deployment is taken over.
+PER_WORKER_GPUS_ENV = "VLLM_RAY_PER_WORKER_GPUS"
+
+
 #: Ray Serve LLM takes a ``model_source`` that is a store address (``s3://``,
 #: ``gs://``, ``abfss://``, ``azure://``, or a ``pyarrow-`` one) as a cloud
 #: store, and downloads the model from it with its own file-system clients:
@@ -843,7 +848,7 @@ def compile_spec(
         # pair as "resource request {'GPU': 1.0} cannot fit into any bundles
         # ... [{'CPU': 1.0, 'GPU': 0.1}]". Last, so a spec cannot contradict it.
         env_vars = dict(effective_runtime_env.get("env_vars") or {})
-        env_vars["VLLM_RAY_PER_WORKER_GPUS"] = str(round(float(fraction), 2))
+        env_vars[PER_WORKER_GPUS_ENV] = str(round(float(fraction), 2))
         effective_runtime_env["env_vars"] = env_vars
     if effective_runtime_env:
         llm_config["runtime_env"] = effective_runtime_env

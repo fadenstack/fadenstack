@@ -35,6 +35,7 @@ from faden_backend.services.inference.bundles import (
 )
 from faden_backend.services.inference.drivers.ray.compiler import (
     DEFAULT_LOGGING_CONFIG,
+    PER_WORKER_GPUS_ENV,
 )
 
 log = logging.getLogger(__name__)
@@ -134,9 +135,13 @@ def spec_from_llm_config(llm_config: dict[str, Any], *, alias: str | None = None
     if llm_config.get("accelerator_type"):
         replica["accelerator"] = llm_config["accelerator_type"]
 
-    env_vars = ((llm_config.get("runtime_env") or {}).get("env_vars") or {})
+    # The compiler derives the per-worker GPU share from the replica's GPUs; it is not the spec's to set.
+    env_vars = {
+        k: v for k, v in ((llm_config.get("runtime_env") or {}).get("env_vars") or {}).items()
+        if k != PER_WORKER_GPUS_ENV
+    }
     if env_vars:
-        extensions["env_vars"] = dict(env_vars)
+        extensions["env_vars"] = env_vars
 
     loading = llm_config.get("model_loading_config") or {}
     source = str(loading.get("model_source") or "")
