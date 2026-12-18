@@ -18,7 +18,12 @@ need (``allow default``) and then takes away, by path:
 - opening apps, sending Apple events and starting launchd jobs, because what
   runs that way is not in this sandbox;
 - asking macOS for any service but those in ``SERVICES``, so for example
-  neither the keychain nor the clipboard.
+  neither the keychain nor the clipboard;
+- the network: it connects to nothing but its own port on this machine and
+  to Unix sockets in its own tmp (no other port, no other address, no UDP,
+  no name lookup). It may listen on loopback ports, because the engine's
+  libraries pick random ones; the sandbox cannot limit the address or the
+  port it listens on, so the agent checks the engine's listeners (``listeners.py``).
 
 The log is a file descriptor the agent opened, so it needs no path rule.
 """
@@ -56,13 +61,23 @@ def _quoted(text: str) -> str:
     return f'"{text}"'
 
 
+def _port(port: object) -> int:
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError(f"port is not an integer from 1 to 65535: {port!r}")
+    return port
+
+
 def profile(
     *,
     denied: Iterable[Path],
     readable: Iterable[Path],
     writable: Iterable[Path],
+    port: int,
+    tmp: Path,
 ) -> str:
+    """The rules for a worker that serves on *port* and keeps its Unix sockets in *tmp*."""
     denied, readable, writable = list(denied), list(readable), list(writable)
+    port = _port(port)
     # The last matching rule wins: general rules first, the agent's state
     # denied after them, the worker's own paths inside it allowed last.
     lines = ["(version 1)", "(allow default)"]
@@ -91,6 +106,14 @@ def profile(
     for path in writable:
         lines.append(f"(allow file-read-data file-write* (subpath {_q_own(path)}))")
         lines.append(f"(deny file-write-create file-write-unlink (literal {_q_own(path)}))")
+    sockets = _q_own(tmp)
+    lines += [
+        "(deny network*)",
+        '(allow network-bind network-inbound (local ip "localhost:*"))',
+        f'(allow network-outbound (remote ip "localhost:{port}"))',
+        "(allow network-bind network-inbound network-outbound",
+        f"       (local unix-socket (subpath {sockets})) (remote unix-socket (subpath {sockets})))",
+    ]
     return "\n".join(lines) + "\n"
 
 

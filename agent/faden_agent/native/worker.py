@@ -18,6 +18,9 @@ from faden_agent.native.common import NativeError, NativePaths, check_id
 SHIM = 'echo "faden: NOFILE soft=$(ulimit -n) hard=$(ulimit -Hn)"; exec "$@"'
 
 MAX_UTILIZATION = 0.95
+#: The engine takes no media from a web address: its list holds one name that no address has
+#: (an empty list would mean any name). Pictures reach it inside the request.
+MEDIA_DOMAINS = "faden.invalid"
 #: An optional backend-sent readiness deadline is clamped into this range.
 START_TIMEOUT_RANGE = (60, 3600)
 LOG_MAX_BYTES = 20 << 20
@@ -362,6 +365,7 @@ def vllm_args(spec: WorkerSpec, venv: Path, key_path: Path | None = None) -> lis
         "--host", "127.0.0.1",
         "--port", str(spec.port),
         "--served-model-name", spec.served_model_name,
+        "--allowed-media-domains", MEDIA_DOMAINS,
         "--gpu-memory-utilization", f"{spec.gpu_memory_utilization:g}",
     ]
     if spec.max_model_len:
@@ -392,6 +396,7 @@ def environment(spec: WorkerSpec, paths: NativePaths, venv: Path) -> dict[str, s
         "TRANSFORMERS_OFFLINE": "1",
         "HF_HOME": str(home / "hf"),
         "HF_HUB_DISABLE_TELEMETRY": "1",
+        "VLLM_MEDIA_URL_ALLOW_REDIRECTS": "0",
         "VLLM_NO_USAGE_STATS": "1",
         "DO_NOT_TRACK": "1",
         "PYTHONUNBUFFERED": "1",

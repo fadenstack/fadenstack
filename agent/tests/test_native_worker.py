@@ -818,7 +818,8 @@ def test_the_sandbox_profile_allows_exactly_the_short_tmp_dir(tmp_path: Path) ->
     from faden_agent.native import sandbox as sandboxing
 
     paths = NativePaths(tmp_path / "native")
-    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)])
+    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
+                              port=8123, tmp=paths.tmp(DEP))
     assert f'(subpath "{paths.tmp(DEP)}")' in text.replace("(allow file-write* ", "(").replace("\n", "")
     assert str(paths.root / "tmp") not in text
 
@@ -827,12 +828,50 @@ def test_the_sandbox_profile_allows_writing_only_dev_null_in_dev_besides_the_giv
     from faden_agent.native import sandbox as sandboxing
 
     paths = NativePaths(tmp_path / "native")
-    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)])
+    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
+                              port=8123, tmp=paths.tmp(DEP))
     allowed = [line for line in text.splitlines() if line.startswith("(allow") and "file-write*" in line]
     own = {f'(allow file-read-data file-write* (subpath "{path}"))' for path in (paths.home(DEP), paths.tmp(DEP))}
     assert set(allowed) == own | {'(allow file-write* (literal "/dev/null"))'}
     assert '(subpath "/dev")' not in text
     assert '(subpath "/private/var/folders")' not in text
+
+
+def test_the_sandbox_profile_allows_no_connection_but_to_its_own_port_and_its_tmp(tmp_path: Path) -> None:
+    from faden_agent.native import sandbox as sandboxing
+
+    paths = NativePaths(tmp_path / "native")
+    text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
+                              port=8123, tmp=paths.tmp(DEP))
+    lines = text.splitlines()
+    network = lines[lines.index("(deny network*)"):]
+    assert network == [
+        "(deny network*)",
+        '(allow network-bind network-inbound (local ip "localhost:*"))',
+        '(allow network-outbound (remote ip "localhost:8123"))',
+        "(allow network-bind network-inbound network-outbound",
+        f'       (local unix-socket (subpath "{paths.tmp(DEP)}")) (remote unix-socket (subpath "{paths.tmp(DEP)}")))',
+    ]
+    assert "network" not in "\n".join(lines[:lines.index("(deny network*)")])
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, "8123", 8123.0, None, True])
+def test_the_sandbox_profile_refuses_a_port_that_is_not_a_port(tmp_path: Path, port: object) -> None:
+    from faden_agent.native import sandbox as sandboxing
+
+    paths = NativePaths(tmp_path / "native")
+    with pytest.raises(ValueError, match="port"):
+        sandboxing.profile(denied=[], readable=[], writable=[paths.tmp(DEP)], port=port, tmp=paths.tmp(DEP))  # type: ignore[arg-type]
+
+
+def test_the_engine_takes_no_media_from_a_web_address(env) -> None:
+    paths, models, snap = env
+    spec = workers.parse_spec(_payload(snap, 8123), model_root=models)
+    args = workers.vllm_args(spec, paths.root / "venv")
+    assert args[args.index("--allowed-media-domains") + 1] == workers.MEDIA_DOMAINS == "faden.invalid"
+    env = workers.environment(spec, paths, paths.root / "venv")
+    assert env["VLLM_MEDIA_URL_ALLOW_REDIRECTS"] == "0"
+    assert not any(name in env for name in ("VLLM_PORT", "VLLM_HOST_IP"))
 
 
 _PROBE = 'INFO:     127.0.0.1:52344 - "GET /metrics HTTP/1.1" 200 OK\n'

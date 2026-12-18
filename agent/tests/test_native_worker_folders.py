@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
 import pytest
 import pytest_asyncio
 
@@ -196,7 +198,9 @@ say("folder removed", lambda: os.rmdir(own))
 say("folder linked", lambda: os.symlink("/", own))
 ''')
     assert said["inside writable"] == "True"
-    assert [k for k, v in said.items() if k.startswith("inside") and v.startswith("refused")] == []
+    # A Unix socket is for the tmp only (the engine's own channels are there), not for the home.
+    refused = [k for k, v in said.items() if k.startswith("inside") and v.startswith("refused")]
+    assert refused == (["inside socket"] if name == "HOME" else [])
     assert {v for k, v in said.items() if k.startswith("folder")} == {"refused: Operation not permitted"}
 
 
@@ -306,6 +310,155 @@ say("exists /dev/{name}", lambda: os.path.lexists("/dev/{name}"))
     assert said["write /dev/tty"].startswith("refused:")
     assert said[f"exists /dev/{name}"] == "False"
     assert not os.path.lexists(f"/dev/{name}")
+
+
+REFUSED = "refused: Operation not permitted"
+
+
+def lan_address() -> str | None:
+    """An address of this Mac that is neither loopback nor link-local, or None."""
+    for addresses in psutil.net_if_addrs().values():
+        for item in addresses:
+            if item.family == socket.AF_INET and not item.address.startswith(("127.", "169.254.")):
+                return item.address
+    return None
+
+
+def listening_peer(family: int, host: str) -> socket.socket:
+    peer = socket.socket(family)
+    peer.bind((host, 0))
+    peer.listen()
+    peer.setblocking(False)
+    return peer
+
+
+def got_no_connection(peer: socket.socket) -> bool:
+    try:
+        peer.accept()
+    except BlockingIOError:
+        return True
+    return False
+
+
+@real_sandbox
+async def test_a_worker_connects_to_no_other_port_or_address(setup: Setup) -> None:
+    lan = lan_address()
+    with contextlib.ExitStack() as stack:
+        v4 = stack.enter_context(listening_peer(socket.AF_INET, "127.0.0.1"))
+        v6 = stack.enter_context(listening_peer(socket.AF_INET6, "::1"))
+        wide = stack.enter_context(listening_peer(socket.AF_INET, "0.0.0.0"))
+        udp = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+        udp.bind(("127.0.0.1", 0))
+        udp.setblocking(False)
+        script = f'''
+import socket
+def connect(family, host, port):
+    with socket.socket(family) as sock:
+        sock.settimeout(1.5)
+        sock.connect((host, port))
+    return "connected"
+def send(host, port):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(1.5)
+        sock.sendto(b"x", (host, port))
+    return "sent"
+say("peer 127.0.0.1", lambda: connect(socket.AF_INET, "127.0.0.1", {v4.getsockname()[1]}))
+say("peer ::1", lambda: connect(socket.AF_INET6, "::1", {v6.getsockname()[1]}))
+say("lan", lambda: connect(socket.AF_INET, {lan!r}, {wide.getsockname()[1]}) if {lan!r} else REFUSED_FOR_NONE)
+say("test-net-1", lambda: connect(socket.AF_INET, "192.0.2.1", 80))
+say("internet", lambda: connect(socket.AF_INET, "203.0.113.1", 443))
+say("udp peer", lambda: send("127.0.0.1", {udp.getsockname()[1]}))
+say("udp lan", lambda: send("192.0.2.1", 53))
+say("name", lambda: socket.getaddrinfo("example.com", 80)[0][4][0])
+'''.replace("REFUSED_FOR_NONE", repr("skipped: no LAN address"))
+        said = await setup.run(setup.manager(sandbox=True), setup.deployment(), script)
+        assert got_no_connection(v4) and got_no_connection(v6) and got_no_connection(wide)
+        with pytest.raises(BlockingIOError):
+            udp.recvfrom(10)
+    expected = ["peer 127.0.0.1", "peer ::1", "test-net-1", "internet", "udp peer", "udp lan"]
+    assert {name: said[name] for name in expected} == {name: REFUSED for name in expected}
+    if lan:
+        assert said["lan"] == REFUSED
+    assert said["name"].startswith("refused:"), said["name"]
+
+
+@real_sandbox
+async def test_a_worker_uses_unix_sockets_in_its_tmp_only(setup: Setup, tmp_path: Path) -> None:
+    outside = Path(tempfile.mkdtemp(prefix="fn-out-", dir="/tmp"))
+    try:
+        with socket.socket(socket.AF_UNIX) as peer:
+            peer.bind(str(outside / "peer"))
+            peer.listen()
+            peer.setblocking(False)
+            said = await setup.run(setup.manager(sandbox=True), setup.deployment(), f'''
+import socket
+tmp = os.environ["TMPDIR"].rstrip("/")
+def listen_and_connect():
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(tmp + "/inside")
+        server.listen()
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(1.5)
+            client.connect(tmp + "/inside")
+    os.unlink(tmp + "/inside")
+    return "used"
+def connect(path):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(1.5)
+        client.connect(path)
+    return "connected"
+def bind(path):
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(path)
+    return "bound"
+say("inside tmp", listen_and_connect)
+say("connect outside", lambda: connect({str(outside / "peer")!r}))
+say("bind outside", lambda: bind({str(outside / "made")!r}))
+say("bind home", lambda: bind(os.environ["HOME"] + "/made"))
+''')
+            with pytest.raises(BlockingIOError):
+                peer.accept()
+        assert not (outside / "made").exists()
+    finally:
+        shutil.rmtree(outside, ignore_errors=True)
+    assert said["inside tmp"] == "used"
+    assert {said[name] for name in ("connect outside", "bind outside", "bind home")} == {REFUSED}
+
+
+@real_sandbox
+async def test_a_worker_listens_on_its_own_port_and_on_ports_the_system_picks(setup: Setup) -> None:
+    said = await setup.run(setup.manager(sandbox=True), setup.deployment(), '''
+import socket
+port = int(sys.argv[sys.argv.index("--port") + 1])
+def own():
+    with socket.socket() as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", port))
+        server.listen()
+        with socket.socket() as client:
+            client.settimeout(1.5)
+            client.connect(("127.0.0.1", port))
+    return "listened and connected"
+picked = []
+def system_picks():
+    # As torch's gloo does: port 0, so the system picks (and the worker keeps listening).
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    picked.append(server)
+    return server.getsockname()[1] >= 49152
+def connect_to_picked():
+    with socket.socket() as client:
+        client.settimeout(1.5)
+        client.connect(("127.0.0.1", picked[0].getsockname()[1]))
+    return "connected"
+say("own port", own)
+say("picked by the system", system_picks)
+say("connect to a picked port", connect_to_picked)
+''')
+    assert said["own port"] == "listened and connected"
+    assert said["picked by the system"] == "True"
+    assert said["connect to a picked port"] == REFUSED
 
 
 @real_sandbox
@@ -434,7 +587,7 @@ async def test_the_rules_name_the_folder_itself_below_its_real_parent(tmp_path: 
     other.mkdir()
     (tmp_path / "alias").symlink_to(real)
     (real / "own").symlink_to(other)
-    text = sandbox.profile(denied=[], readable=[], writable=[tmp_path / "alias" / "own"])
+    text = sandbox.profile(denied=[], readable=[], writable=[tmp_path / "alias" / "own"], port=8123, tmp=tmp_path / "alias" / "own")
     assert f'(subpath "{real / "own"}")' in text
     assert str(other) not in text and "alias" not in text
 

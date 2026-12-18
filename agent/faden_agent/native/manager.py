@@ -388,6 +388,8 @@ class NativeRuntimeManager:
                     denied=self._sandbox_deny,
                     readable=[runtime, self._model_root],
                     writable=[home, tmp],
+                    port=spec.port,
+                    tmp=tmp,
                 ))
             env = workers.environment(spec, self.paths, venv)
             log_path = self.paths.log_file(spec.deployment_id)
