@@ -102,6 +102,40 @@ def test_speculative_decoding_is_left_out_of_a_watermarking_chat_model(speculati
     assert engine["watermark_config"]["algorithm"] == "gumbel"
 
 
+@pytest.mark.parametrize("short", [
+    {"spec_method": "ngram", "spec_tokens": 3},
+    {"spec_model": "Qwen/Qwen3-0.6B", "spec_tokens": 2},
+    {"spec_method": "mtp"},
+], ids=["method-and-tokens", "draft-model", "method"])
+def test_the_short_forms_of_speculative_decoding_are_left_out_too(short: dict[str, Any]) -> None:
+    """The short forms --spec-method, --spec-model and --spec-tokens are part of speculative_config (vLLM 0.31)."""
+    engine = _engine(_spec(**short))
+    assert not set(engine) & {"speculative_config", "spec_method", "spec_model", "spec_tokens"}
+    assert engine["watermark_config"]["algorithm"] == "gumbel"
+
+
+def test_a_measured_method_given_by_its_short_form_keeps_it_with_both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(watermark, "SPECULATIVE_MEASURED", frozenset({"mtp"}))
+    engine = _engine(_spec(spec_method="mtp", spec_tokens=3))
+    assert not set(engine) & {"spec_method", "spec_tokens"}
+    assert engine["watermark_config"]["algorithm"] == "dual_key_gumbel"
+    assert engine["speculative_config"] == {
+        "method": "mtp", "num_speculative_tokens": 3,
+        "draft_sample_method": "probabilistic", "rejection_sample_method": "standard",
+    }
+
+
+def test_a_speculative_setting_given_both_ways_is_refused() -> None:
+    with pytest.raises(ValueError, match="both set method"):
+        watermark.apply({"speculative_config": {"method": "mtp"}, "spec_method": "ngram"}, KEY)
+
+
+def test_without_the_watermark_the_short_forms_stay() -> None:
+    engine = _engine(_spec(spec_method="ngram", spec_tokens=3), key=None)
+    assert engine["spec_method"] == "ngram"
+    assert engine["spec_tokens"] == 3
+
+
 def test_a_measured_speculative_method_keeps_it_with_both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(watermark, "SPECULATIVE_MEASURED", frozenset({"mtp"}))
     engine = _engine(_spec(speculative_config='{"method": "mtp", "num_speculative_tokens": 3}'))

@@ -36,6 +36,11 @@ CONTEXT_WIDTH = 4
 #: passed the Phase 3 rerun (fadenstack-dev provenance-eval), at 200 to 1000 tokens. None has yet: MTP 3 on the
 #: 27B gave 0/0/17/33 % at 100/200/400/1000 tokens (2026-10-20). Every other speculative decoding is left out.
 SPECULATIVE_MEASURED: frozenset[str] = frozenset()
+#: vLLM 0.31's short forms of ``speculative_config``, with the key each stands for. vLLM folds them into it
+#: (``EngineArgs.create_speculative_config``), so the rule below reads them as part of it.
+_SPECULATIVE_SHORT_FORMS = {
+    "spec_method": "method", "spec_model": "model", "spec_tokens": "num_speculative_tokens",
+}
 #: What an operator may set of it besides switching it off: how it reads the context, never its key.
 _OPERATOR_FIELDS = ("context_width", "deduplicate_contexts", "deduplicate_contexts_max_history")
 _OFF = frozenset({"false", "off", "none", "no", "0"})
@@ -114,6 +119,24 @@ def _speculative(kwargs: dict[str, Any]) -> dict[str, Any] | None:
     return dict(value) if isinstance(value, dict) and value else None
 
 
+def _fold_short_forms(kwargs: dict[str, Any]) -> None:
+    """Fold ``spec_method``, ``spec_model`` and ``spec_tokens`` into ``speculative_config``, as vLLM does.
+
+    A key given both ways is refused, as vLLM refuses it.
+    """
+    given = {key: kwargs.pop(name) for name, key in _SPECULATIVE_SHORT_FORMS.items() if name in kwargs}
+    given = {key: value for key, value in given.items() if value is not None}
+    if not given:
+        return
+    speculative = _speculative(kwargs) or {}
+    twice = sorted(set(given) & set(speculative))
+    if twice:
+        raise ValueError(
+            "engine settings speculative_config and its short form both set " + ", ".join(twice)
+        )
+    kwargs["speculative_config"] = {**speculative, **given}
+
+
 def apply(kwargs: dict[str, Any], key: tuple[int, int]) -> dict[str, Any] | None:
     """Start the engine of *kwargs* with the watermark key *key* (version, key), in place; what to publish.
 
@@ -131,6 +154,7 @@ def apply(kwargs: dict[str, Any], key: tuple[int, int]) -> dict[str, Any] | None
     config: dict[str, Any] = {"algorithm": "gumbel", "context_width": CONTEXT_WIDTH}
     if isinstance(asked, dict):
         config.update({field: asked[field] for field in _OPERATOR_FIELDS if field in asked})
+    _fold_short_forms(kwargs)
     speculative = _speculative(kwargs)
     if speculative is not None:
         method = str(speculative.get("method") or "").lower()
