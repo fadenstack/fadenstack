@@ -110,7 +110,6 @@ SETTABLE: dict[str, Rule] = {
     # No DEBUG: vLLM's debug lines can carry request detail, and logs hold no personal data.
     "VLLM_LOGGING_LEVEL": Rule("vLLM log level", r"(INFO|WARNING|ERROR|CRITICAL)"),
     "VLLM_LOG_STATS_INTERVAL": Rule("seconds between vLLM's statistics lines", _DECIMAL),
-    "VLLM_ENGINE_ITERATION_TIMEOUT_S": Rule("seconds one engine step may take", _WHOLE, 1, 86400),
     "VLLM_ALLOW_LONG_MAX_MODEL_LEN": Rule("allow a context longer than the model's own", _SWITCH),
     "VLLM_WORKER_MULTIPROC_METHOD": Rule("how vLLM starts worker processes", r"(fork|spawn)"),
     "VLLM_USE_DEEP_GEMM": Rule("switch DeepGEMM kernels on or off", _SWITCH),
