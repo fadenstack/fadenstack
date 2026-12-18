@@ -180,6 +180,17 @@ class LLMService:
             reason = "agent"
         raise port_bind.MachineTlsRequired(reason)
 
+    @staticmethod
+    def _check_machine_bind(runtime: LLMRuntime) -> None:
+        """Refuse to start a machine's engine that its agent made without the model-TLS proxy.
+
+        The agent starts and restarts the container it has, with the ports it
+        was made with: only a save or a new deploy puts it behind the proxy.
+        ``machine_tls`` is what the agent answered when it last made it.
+        """
+        if not runtime.machine_tls:
+            raise port_bind.MachineTlsRequired("plain")
+
     async def _runtime_model_tls(
         self, session: Any, runtime: LLMRuntime, provider_config: dict[str, Any] | None,
     ) -> dict[str, int]:
@@ -761,6 +772,7 @@ class LLMService:
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
             payload = await self._build_node_deploy_payload(runtime, runtime_dao.session)
+            self._check_machine_bind(runtime)
             command = await node_service.issue_command(
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.START_WORKLOAD.value,
@@ -909,6 +921,7 @@ class LLMService:
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
             payload = await self._build_node_deploy_payload(runtime, runtime_dao.session)
+            self._check_machine_bind(runtime)
             command = await node_service.issue_command(
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.RESTART_WORKLOAD.value,

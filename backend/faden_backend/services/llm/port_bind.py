@@ -81,6 +81,10 @@ class MachineTlsRequired(RuntimeStartRefused):
         ),
         "agent": "This machine's agent does not run the model-TLS proxy. Update the agent first.",
         "no_machine": "The runtime has no machine.",
+        "plain": (
+            "This runtime's engine was made without the proxy and serves on the machine's network. Save the"
+            " runtime once: that makes it again, behind the proxy."
+        ),
     })
 
     def __init__(self, reason: str) -> None:
