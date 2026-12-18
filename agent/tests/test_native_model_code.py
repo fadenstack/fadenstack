@@ -102,6 +102,58 @@ def test_auto_map_anywhere_in_the_object_tree_is_refused(store) -> None:
     assert "config.json" in str(_refused(snap, root))
 
 
+def test_model_file_at_the_top_level_of_the_top_level_config_json_is_refused(store) -> None:
+    root, snap = store
+    (snap / "config.json").write_text(json.dumps({"model_type": "bert", "model_file": "my_model"}))
+    err = _refused(snap, root)
+    assert "config.json: model_file" in str(err)
+
+
+def test_model_file_is_refused_in_a_top_level_config_json_linked_inside_the_store(store) -> None:
+    root, snap = store
+    blob = snap.parent.parent / "blobs" / "h2"
+    blob.parent.mkdir()
+    blob.write_text('{"model_file": "m"}')
+    (snap / "config.json").unlink()
+    (snap / "config.json").symlink_to(Path("../../blobs/h2"))
+    assert "config.json: model_file" in str(_refused(snap, root))
+
+
+def test_model_file_in_a_config_json_linked_out_of_the_store_is_refused_as_a_link(store, tmp_path: Path) -> None:
+    root, snap = store
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"model_file": "m"}')
+    (snap / "config.json").unlink()
+    (snap / "config.json").symlink_to(outside)
+    assert "a link out of the model store" in str(_refused(snap, root))
+
+
+def test_model_file_over_the_size_limit_is_not_read(store, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, snap = store
+    monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 32)
+    (snap / "config.json").write_text(json.dumps({"pad": "x" * 64, "model_file": "m"}))
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+@pytest.mark.parametrize(
+    "name", ["generation_config.json", "tokenizer_config.json", "sub/config.json"],
+)
+def test_model_file_in_another_config_json_or_below_the_top_level_is_not_refused_by_this_rule(store, name: str) -> None:
+    # The engine reads model_file from the top-level config.json only; a same-named key elsewhere is data.
+    root, snap = store
+    path = snap / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"model_file": "m"}))
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_model_file_nested_deeper_in_the_top_level_config_json_is_not_refused_by_this_rule(store) -> None:
+    # The engine reads model_file as a top-level key of config.json; a nested key is data.
+    root, snap = store
+    (snap / "config.json").write_text(json.dumps({"model_type": "bert", "text_config": {"model_file": "m"}}))
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
 def test_a_config_json_that_is_linked_inside_the_store_is_read(store) -> None:
     root, snap = store
     blob = snap.parent.parent / "blobs" / "h1"
@@ -151,5 +203,17 @@ def test_parse_spec_refuses_a_snapshot_with_code(store) -> None:
         "served_model_name": "m", "port": 20000, "gpu_memory_utilization": 0.5,
     }
     with pytest.raises(NativeError) as err:
+        workers.parse_spec(payload, model_root=root)
+    assert err.value.error_code == "model_code"
+
+
+def test_parse_spec_refuses_a_snapshot_whose_config_json_has_model_file(store) -> None:
+    root, snap = store
+    (snap / "config.json").write_text('{"model_type": "bert", "model_file": "my_model"}')
+    payload = {
+        "deployment_id": "d1", "generation": 1, "bundle_id": "b1", "model": {"name": "m", "snapshot_path": str(snap)},
+        "served_model_name": "m", "port": 20000, "gpu_memory_utilization": 0.5,
+    }
+    with pytest.raises(NativeError, match="config.json: model_file") as err:
         workers.parse_spec(payload, model_root=root)
     assert err.value.error_code == "model_code"

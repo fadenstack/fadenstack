@@ -204,13 +204,19 @@ def _has_auto_map(document: Any) -> bool:
     return False
 
 
-def _config_json_has_auto_map(path: Path) -> bool:
+def _config_json_code_key(path: Path, *, top_level: bool) -> str | None:
+    """The key that makes a config JSON bring code: ``auto_map`` anywhere, or (``top_level``) ``model_file`` at the top."""
     try:
         if path.stat().st_size > MODEL_CODE_JSON_MAX_BYTES:
-            return False
-        return _has_auto_map(json.loads(path.read_bytes()))
+            return None
+        document = json.loads(path.read_bytes())
     except (OSError, ValueError, RecursionError):
-        return False
+        return None
+    if _has_auto_map(document):
+        return "auto_map"
+    if top_level and isinstance(document, dict) and "model_file" in document:
+        return "model_file"
+    return None
 
 
 def refuse_model_code(snapshot: Path, model_root: Path) -> None:
@@ -219,7 +225,9 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
     The Mac does not offer ``trust_remote_code`` (metal_policy.py), so a folder is refused when
     - any file or link below it has a name ending in ``.py`` or ``.pyc`` (links are judged by their names, not followed), or
     - a JSON file whose name ends in ``config.json`` holds the key ``auto_map`` anywhere in its object tree
-      (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them).
+      (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them), or
+    - the snapshot's top-level ``config.json`` has the top-level key ``model_file`` (a custom architecture module
+      that the engine's model loader imports from the folder when remote code is trusted).
     A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
     The first offending file in sorted order is named, relative to the snapshot.
     """
@@ -249,8 +257,9 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
                                 f"model files bring code ({rel}): a link out of the model store; {_MODEL_CODE_REASON}",
                                 code="model_code",
                             )
-                    if _config_json_has_auto_map(Path(entry.path)):
-                        raise NativeError(f"model files bring code ({rel}: auto_map): {_MODEL_CODE_REASON}", code="model_code")
+                    key = _config_json_code_key(Path(entry.path), top_level=entry.name == "config.json" and folder == snapshot)
+                    if key is not None:
+                        raise NativeError(f"model files bring code ({rel}: {key}): {_MODEL_CODE_REASON}", code="model_code")
             else:
                 subfolders.append(Path(entry.path))
         # Depth first in name order, so "the first offending file" is the same on every run.
