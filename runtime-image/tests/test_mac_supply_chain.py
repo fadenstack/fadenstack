@@ -1830,13 +1830,40 @@ def _tree(tmp_path: Path, files: dict[str, bytes]) -> Path:
     return runtime
 
 
+def _own_by_paths(tmp_path: Path, runtime: Path) -> Path:
+    """Give each dist folder of a fake tree's site-packages a dist-info (METADATA, RECORD of its .so files) and a
+    registry_paths_only entry in a rust-crates.json, which is returned: the files have an owner, and the crate list is
+    what their bytes show and nothing else."""
+    site = runtime / "venv/lib/python3.12/site-packages"
+    entries = []
+    for folder in sorted(item for item in site.iterdir() if item.is_dir()) if site.is_dir() else []:
+        files = [item.relative_to(site).as_posix() for item in sorted(folder.rglob("*.so"))]
+        if not files:
+            continue
+        info = site / f"{folder.name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {folder.name}\nVersion: 1.0\n\nbody\n", encoding="utf-8")
+        (info / "RECORD").write_text("".join(f"{name},,\n" for name in files), encoding="utf-8")
+        entries.append({
+            "dist": folder.name, "version": "1.0",
+            "source": {"registry_paths_only": REGISTRY_PATHS_ONLY_TEXT, "sdist": f"{folder.name}-1.0.tar.gz",
+                       "sha256": "cd" * 32, "cargo_toml": f"{folder.name}-1.0/Cargo.toml"},
+            "dependencies": [["pyo3", "0.29.2"]],
+        })
+    return _write_json(tmp_path / "owners.json", entries)
+
+
+REGISTRY_PATHS_ONLY_TEXT = "crate list from registry paths in the binary; no lock file upstream; a lower bound"
+
+
 def _rust_sbom(tmp_path: Path, files: dict[str, bytes], *, toolchains: dict | None = None,
-               runtime_option: bool = True) -> tuple[subprocess.CompletedProcess, list[dict]]:
+               runtime_option: bool = True, own: bool = True) -> tuple[subprocess.CompletedProcess, list[dict]]:
     runtime = _tree(tmp_path, files)
+    owners = _own_by_paths(tmp_path, runtime) if own else None
     sbom = _sbom_with(tmp_path, metadata_purl=None)
     inventory = {"libraries": []} if toolchains is None else {"libraries": [], "rust_toolchains": toolchains}
     listing = _write_json(tmp_path / "native.json", inventory)
-    extra = ["--runtime", runtime] if runtime_option else []
+    extra = ["--runtime", runtime, *(["--rust-crates", owners] if owners else [])] if runtime_option else []
     result = _run("sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path), *extra)
     return result, json.loads(sbom.read_text(encoding="utf-8"))["components"]
 
@@ -1889,9 +1916,11 @@ def test_sbom_native_without_a_runtime_adds_no_crate(tmp_path: Path) -> None:
 
 def test_sbom_native_with_crates_run_twice_keeps_one_component_per_purl(tmp_path: Path) -> None:
     runtime = _tree(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+    owners = _own_by_paths(tmp_path, runtime)
     sbom = _sbom_with(tmp_path, metadata_purl=None)
     listing = _write_json(tmp_path / "native.json", {"libraries": []})
-    args = ["sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path), "--runtime", runtime]
+    args = ["sbom-native", "--list", listing, "--sbom", sbom, "--digests", _digests(tmp_path), "--runtime", runtime,
+            "--rust-crates", owners]
 
     assert _run(*args).returncode == 0
     assert _run(*args).returncode == 0
@@ -2490,11 +2519,13 @@ def test_a_lock_version_with_build_metadata_reaches_the_sbom_whole(tmp_path: Pat
     assert components[0]["purl"] == f"pkg:cargo/zstd-sys@2.0.16%2Bzstd.1.5.7?file_name={ALPHA_Q}"
 
 
-def test_the_sbom_without_a_dist_info_for_a_file_keeps_the_bytes_only_crates(tmp_path: Path) -> None:
-    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
+def test_the_sbom_fails_for_a_file_with_registry_paths_that_no_dist_info_lists(tmp_path: Path) -> None:
+    # E4i kept the bytes-only crates here; E4j rule 1 fails it, so a green SBOM is not a lower bound
+    result, components = _rust_sbom(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"}, own=False)
 
-    assert result.returncode == 0, result.stderr
-    assert _methods(components[0]) == ["cargo registry path in the bytes"]
+    assert result.returncode == 1
+    assert ALPHA in result.stderr and "no dist-info RECORD lists the file" in result.stderr
+    assert components == []
 
 
 def _module(name: str = "mac_supply_chain_e4i"):
@@ -2518,11 +2549,13 @@ def test_collect_crates_returns_the_union_in_its_old_shape_and_the_companion_giv
     assert [[item["kind"] for item in sources[triple]] for triple in triples] == [["bytes", "sbom", "lock"], ["sbom"], ["lock"]]
 
 
-def test_collect_crates_without_a_dist_info_is_what_the_bytes_show(tmp_path: Path) -> None:
+def test_collect_crates_fails_for_a_file_with_registry_paths_that_no_dist_info_lists(tmp_path: Path) -> None:
+    # E4i returned the bytes' crates here; E4j rule 1 fails it
     supply_chain = _module()
     runtime = _tree(tmp_path, {ALPHA: REGISTRY + b"serde-1.0.200/src/lib.rs"})
 
-    assert supply_chain.collect_crates(runtime) == [(ALPHA, "serde", "1.0.200")]
+    with pytest.raises(ValueError, match=ALPHA):
+        supply_chain.collect_crates(runtime)
 
 
 # -- the scan queries each registry crate version once and leaves path and git crates unqueried -------------
@@ -2819,3 +2852,293 @@ def test_a_paths_only_entry_must_carry_the_reason_word_for_word(tmp_path: Path) 
     result, _ = _sbom_native(tmp_path, runtime, [entry])
 
     assert result.returncode == 1 and "word for word" in result.stderr
+
+
+# -- E4j: the crate list fails where it would only be a lower bound --------------------------------------------
+
+def _crate_failure(tmp_path: Path, runtime: Path, how: str, capsys: pytest.CaptureFixture[str],
+                   entries: list[dict] | None = None) -> str | None:
+    """The error text that sbom-native, native-scan or collect_crates gives for the tree, or None when it passes."""
+    if how == "sbom-native":
+        result, _ = _sbom_native(tmp_path, runtime, entries)
+        return result.stderr if result.returncode else None
+    if how == "native-scan":
+        code, _, _ = _scan_crates(tmp_path, runtime, entries)
+        return capsys.readouterr().err if code else None
+    try:
+        _module().collect_crates(runtime, _write_json(tmp_path / "rust-crates.json", entries or []))
+    except ValueError as error:
+        return str(error)
+    return None
+
+
+HOW = ["sbom-native", "native-scan", "collect_crates"]
+SERDE_BYTES = REGISTRY + b"serde-1.0.200/src/lib.rs"
+
+
+@pytest.mark.parametrize("how", HOW)
+@pytest.mark.parametrize("stray", [f"{SITE}/stray/b.so", f"{SITE}/alpha/b.so"])
+def test_a_mach_o_with_registry_paths_that_no_record_lists_fails_in_every_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str, stray: str,
+) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), bytes_=SERDE_BYTES)
+    (runtime / stray).parent.mkdir(parents=True, exist_ok=True)
+    (runtime / stray).write_bytes(MACHO_MAGIC + REGISTRY + b"zzz-1.2.3/src/lib.rs")
+
+    error = _crate_failure(tmp_path, runtime, how, capsys)
+
+    assert error is not None and stray in error and "no dist-info RECORD lists the file" in error
+
+
+@pytest.mark.parametrize("how", HOW)
+def test_a_mach_o_without_registry_paths_that_no_record_lists_is_no_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str,
+) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200"), bytes_=SERDE_BYTES)
+    (runtime / SITE / "stray").mkdir()
+    (runtime / SITE / "stray" / "b.so").write_bytes(MACHO_MAGIC + b"no crates here")
+
+    assert _crate_failure(tmp_path, runtime, how, capsys) is None
+
+
+def _break_record(case: str, info: Path) -> None:
+    record = info / "RECORD"
+    if case == "missing":
+        record.unlink()
+    elif case == "directory":
+        record.unlink()
+        record.mkdir()
+    elif case == "encoding":
+        record.write_bytes(b"alpha/_alpha.abi3.so,,\n\xff\xfe\x00\n")
+    else:  # a field above the csv module's size limit
+        record.write_text("alpha/_alpha.abi3.so," + "x" * 200_000 + ",1\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("how", HOW)
+@pytest.mark.parametrize("case", ["missing", "directory", "encoding", "csv-limit"])
+@pytest.mark.parametrize("with_list", [False, True])
+def test_a_dist_info_whose_record_cannot_be_read_fails_in_every_command_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str, case: str, with_list: bool,
+) -> None:
+    runtime = tmp_path / "runtime"
+    sboms = {"alpha.cyclonedx.json": _cdx(_cargo("serde", "1.0.200"))} if with_list else None
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": SERDE_BYTES}, sboms)
+    _break_record(case, runtime / SITE / "alpha-1.0.dist-info")
+
+    error = _crate_failure(tmp_path, runtime, how, capsys)
+
+    assert error is not None and "alpha-1.0.dist-info/RECORD: cannot be read" in error
+
+
+@pytest.mark.parametrize("how", HOW)
+def test_a_dist_with_registry_paths_and_neither_a_wheel_sbom_nor_an_entry_fails_in_every_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str,
+) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": SERDE_BYTES})
+
+    error = _crate_failure(tmp_path, runtime, how, capsys)
+
+    assert error is not None and f"{SITE}/alpha/_alpha.abi3.so" in error and "neither a wheel SBOM" in error
+
+
+def _sbom_components_of(tmp_path: Path, document: dict) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"alpha.cyclonedx.json": document})
+    return _sbom_native(tmp_path, runtime)
+
+
+def test_cargo_components_are_read_wherever_they_nest(tmp_path: Path) -> None:
+    deep = _cargo("deepest", "3.0.0")
+    outer = {**_cargo("outer", "1.0.0"), "components": [{**_cargo("middle", "2.0.0"), "components": [deep]}]}
+
+    result, components = _sbom_components_of(tmp_path, _cdx(outer))
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("deepest", "3.0.0"), ("middle", "2.0.0"), ("outer", "1.0.0")]
+
+
+def test_a_nested_excluded_component_is_skipped_and_a_nested_non_cargo_component_is_ignored(tmp_path: Path) -> None:
+    other = {"type": "library", "name": "zlib", "version": "1.3", "purl": "pkg:generic/zlib@1.3"}
+    outer = {**_cargo("outer", "1.0.0"), "components": [_cargo("skipped", "2.0.0", scope="excluded"), other]}
+
+    result, components = _sbom_components_of(tmp_path, _cdx(outer))
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("outer", "1.0.0")]
+
+
+@pytest.mark.parametrize("nested", ["text", {"a": 1}, 7])
+def test_a_nested_components_that_is_not_a_list_fails_naming_the_file(tmp_path: Path, nested: object) -> None:
+    result, _ = _sbom_components_of(tmp_path, _cdx({**_cargo("outer", "1.0.0"), "components": nested}))
+
+    assert result.returncode == 1 and "alpha.cyclonedx.json" in result.stderr and "components must be a list" in result.stderr
+
+
+@pytest.mark.parametrize("kind", ["registry+https://github.com/rust-lang/crates.io-index#x@1.0.0", "path+file:///w/x#1.0.0",
+                                  "git+https://example.com/x?rev=abc#1.0.0"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_component_with_a_registry_path_or_git_bom_ref_and_no_purl_fails_naming_the_file(
+    tmp_path: Path, kind: str, nested: bool,
+) -> None:
+    bare = {"type": "library", "name": "x", "version": "1.0.0", "bom-ref": kind}
+    document = _cdx({**_cargo("outer", "1.0.0"), "components": [bare]}) if nested else _cdx(bare)
+
+    result, _ = _sbom_components_of(tmp_path, document)
+
+    assert result.returncode == 1 and "alpha.cyclonedx.json" in result.stderr and "no purl" in result.stderr
+
+
+def test_a_component_with_another_kind_of_bom_ref_and_no_purl_is_ignored(tmp_path: Path) -> None:
+    bare = {"type": "library", "name": "x", "version": "1.0.0", "bom-ref": "pkg-x"}
+
+    result, components = _sbom_components_of(tmp_path, _cdx(bare, _cargo("serde", "1.0.200")))
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("serde", "1.0.200")]
+
+
+@pytest.mark.parametrize("purl", ["PKG:cargo/serde@1.0.200", "Pkg:cargo/serde@1.0.200", "pKg:generic/zlib@1.3"])
+def test_a_purl_scheme_in_any_case_other_than_lower_case_fails_naming_the_file(tmp_path: Path, purl: str) -> None:
+    result, _ = _sbom_components_of(tmp_path, _cdx({**_cargo("serde", "1.0.200"), "purl": purl}))
+
+    assert result.returncode == 1 and "alpha.cyclonedx.json" in result.stderr and "lower-case pkg:" in result.stderr
+
+
+@pytest.mark.parametrize("purl", ["pkg:cargo/", "pkg:cargo/serde", "pkg:cargo/@1.0.200", "pkg:cargo/serde@", "pkg:cargo/serde@?x=1",
+                                  "pkg:cargo/a/b@1.0"])
+def test_a_cargo_purl_that_does_not_parse_fails_naming_the_file(tmp_path: Path, purl: str) -> None:
+    result, _ = _sbom_components_of(tmp_path, _cdx({**_cargo("serde", "1.0.200"), "purl": purl}))
+
+    assert result.returncode == 1 and "alpha.cyclonedx.json" in result.stderr and "cannot be parsed" in result.stderr
+
+
+def test_a_cargo_purl_with_qualifiers_and_encoded_build_metadata_parses(tmp_path: Path) -> None:
+    purl = "pkg:cargo/zstd-sys@2.0.9%2Bzstd.1.5.5?download_url=file://."
+
+    result, components = _sbom_components_of(tmp_path, _cdx({**_cargo("zstd-sys", "2.0.9+zstd.1.5.5"), "purl": purl}))
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("zstd-sys", "2.0.9+zstd.1.5.5")]
+
+
+def _with_root(document: dict, root: dict) -> dict:
+    document["metadata"]["component"] = root
+    return document
+
+
+ROOT = {"type": "library", "bom-ref": "path+file:///work/alpha-py#alpha-py@0.1.0", "name": "alpha-py", "version": "0.1.0",
+        "purl": "pkg:cargo/alpha-py@0.1.0?download_url=file://."}
+
+
+def test_the_wheels_own_crate_is_a_path_crate_of_the_sbom_and_is_not_queried(tmp_path: Path) -> None:
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""},
+          {"alpha.cyclonedx.json": _with_root(_cdx(_cargo("serde", "1.0.200")), ROOT)})
+
+    result, components = _sbom_native(tmp_path, runtime)
+    code, report, opener = _scan_crates(tmp_path, runtime)
+
+    assert result.returncode == 0, result.stderr
+    assert _crates_of(components) == [("alpha-py", "0.1.0"), ("serde", "1.0.200")]
+    assert code == 0 and opener.queries == [("serde", "1.0.200")]
+    assert [(item["name"], item["version"], item["file"], item["source"]) for item in report["unscanned"]] == [
+        ("alpha-py", "0.1.0", f"{SITE}/alpha/_alpha.abi3.so", "path+file:///work/alpha-py#alpha-py@0.1.0"),
+    ]
+    assert report["unscanned"][0]["reason"].startswith("path crate")
+
+
+def test_the_wheels_own_crate_is_one_component_when_the_components_list_it_too(tmp_path: Path) -> None:
+    listed = {**ROOT, "scope": "required"}
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""}, {"alpha.cyclonedx.json": _with_root(_cdx(listed), ROOT)})
+
+    _, components = _sbom_native(tmp_path, runtime)
+
+    assert _crates_of(components) == [("alpha-py", "0.1.0")]
+
+
+def test_a_wheels_own_component_that_is_not_a_cargo_crate_is_not_taken(tmp_path: Path) -> None:
+    root = {"type": "application", "name": "alpha", "version": "1.0", "purl": "pkg:pypi/alpha@1.0"}
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b""},
+          {"alpha.cyclonedx.json": _with_root(_cdx(_cargo("serde", "1.0.200")), root)})
+
+    _, components = _sbom_native(tmp_path, runtime)
+
+    assert _crates_of(components) == [("serde", "1.0.200")]
+
+
+def test_a_wheels_own_crate_with_a_purl_that_does_not_parse_fails_naming_the_file(tmp_path: Path) -> None:
+    result, _ = _sbom_components_of(tmp_path, _with_root(_cdx(_cargo("serde", "1.0.200")), {**ROOT, "purl": "pkg:cargo/alpha-py"}))
+
+    assert result.returncode == 1 and "alpha.cyclonedx.json" in result.stderr and "cannot be parsed" in result.stderr
+
+
+@pytest.mark.parametrize("how", HOW)
+def test_a_byte_shown_crate_that_the_wheel_sbom_marks_excluded_fails_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str,
+) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200", scope="excluded"), _cargo("tiny", "2.0.0"), bytes_=SERDE_BYTES)
+
+    error = _crate_failure(tmp_path, runtime, how, capsys)
+
+    assert error is not None and f"{SITE}/alpha/_alpha.abi3.so" in error and "serde 1.0.200" in error
+    assert "alpha.cyclonedx.json marks excluded" in error and "neither a wheel SBOM" not in error
+
+
+@pytest.mark.parametrize("how", HOW)
+def test_a_byte_shown_crate_that_is_the_only_component_and_excluded_says_so_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str,
+) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200", scope="excluded"), bytes_=SERDE_BYTES)
+
+    error = _crate_failure(tmp_path, runtime, how, capsys)
+
+    assert error is not None and "marks excluded" in error and "neither a wheel SBOM" not in error
+
+
+def test_a_crate_that_is_in_no_list_still_gets_the_old_message_not_the_excluded_one(tmp_path: Path, capsys) -> None:
+    runtime = _alpha(tmp_path, _cargo("tiny", "2.0.0"), bytes_=SERDE_BYTES)
+
+    error = _crate_failure(tmp_path, runtime, "collect_crates", capsys)
+
+    assert error is not None and "serde 1.0.200" in error and "does not hold" in error and "excluded" not in error
+
+
+def test_an_excluded_crate_that_the_lock_lists_is_no_gap(tmp_path: Path, capsys) -> None:
+    runtime = _alpha(tmp_path, _cargo("serde", "1.0.200", scope="excluded"), _cargo("tiny", "2.0.0"), bytes_=SERDE_BYTES)
+
+    assert _crate_failure(tmp_path, runtime, "collect_crates", capsys, [_lock_entry("alpha", "1.0", [("serde", "1.0.200")])]) is None
+
+
+def test_every_mach_o_of_a_listed_dist_has_a_crate_sources_line_also_without_crates_in_its_bytes(tmp_path: Path) -> None:
+    supply_chain = _module()
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "alpha", "1.0", {"alpha/_alpha.abi3.so": b"no registry path", "alpha/_two.so": b""})
+    rust_crates = _write_json(tmp_path / "rust-crates.json", [_lock_entry("alpha", "1.0", [])])
+
+    lines = supply_chain.crate_sources(runtime, rust_crates)
+
+    assert [(line["file"], line["dist"], line["kind"]) for line in lines] == [
+        (f"{SITE}/alpha/_alpha.abi3.so", "alpha", "cargo-lock"), (f"{SITE}/alpha/_two.so", "alpha", "cargo-lock"),
+    ]
+
+
+def test_a_paths_only_module_whose_bytes_show_no_registry_path_fails_the_record_lines(tmp_path: Path) -> None:
+    supply_chain = _module()
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "gamma", "3.0", {"gamma/_gamma.abi3.so": b"the paths are gone"})
+    rust_crates = _write_json(tmp_path / "rust-crates.json", [_paths_only_entry("gamma", "3.0")])
+
+    with pytest.raises(ValueError, match=r"_gamma\.abi3\.so: .*lower bound.*none"):
+        supply_chain.crate_sources(runtime, rust_crates)
+
+
+def test_a_paths_only_module_whose_bytes_show_a_registry_path_has_its_line(tmp_path: Path) -> None:
+    supply_chain = _module()
+    runtime = tmp_path / "runtime"
+    _dist(runtime, "gamma", "3.0", {"gamma/_gamma.abi3.so": REGISTRY + b"regex-1.13.1/src/lib.rs"})
+    rust_crates = _write_json(tmp_path / "rust-crates.json", [_paths_only_entry("gamma", "3.0")])
+
+    assert [line["kind"] for line in supply_chain.crate_sources(runtime, rust_crates)] == ["registry-paths-only"]

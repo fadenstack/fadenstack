@@ -1529,6 +1529,27 @@ def test_a_module_file_without_a_source_fails_the_record(built, tmp_path: Path, 
     assert not (built["out"] / "release-record.json").exists()
 
 
+def test_a_module_file_of_a_listed_dist_has_a_line_also_when_its_bytes_show_no_crate(built, tmp_path: Path) -> None:
+    root = tmp_path / "crate-runtime"
+    _crate_dist(root, "beta", "2.0", "beta/_beta.abi3.so", b"no registry path in these bytes")
+    rust_crates = _entries(tmp_path, {**LOCK_ENTRY, "crates": []})
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=rust_crates) == 0
+
+    assert [(item["file"], item["kind"]) for item in _written(built)["crate_sources"]] == [(f"{SITE}/beta/_beta.abi3.so", "cargo-lock")]
+
+
+def test_a_registry_paths_only_module_whose_bytes_show_no_registry_path_fails_the_record(built, tmp_path: Path, capsys) -> None:
+    root = tmp_path / "crate-runtime"
+    _crate_dist(root, "gamma", "3.0", "gamma/_gamma.abi3.so", b"the registry paths are gone")
+
+    assert _record_with(built, tmp_path, {"libraries": []}, runtime=root, rust_crates=_entries(tmp_path, PATHS_ONLY_ENTRY)) == 1
+
+    err = capsys.readouterr().err
+    assert f"{SITE}/gamma/_gamma.abi3.so" in err and "lower bound" in err
+    assert not (built["out"] / "release-record.json").exists()
+
+
 def test_a_module_file_that_no_dist_info_lists_fails_the_record(built, tmp_path: Path, capsys) -> None:
     root, rust_crates = _three_modules(tmp_path)
     (root / SITE / "stray").mkdir()

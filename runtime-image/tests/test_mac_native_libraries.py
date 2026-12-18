@@ -1940,11 +1940,39 @@ RUST_A = "venv/lib/python3.12/site-packages/alpha/_alpha.abi3.so"
 RUST_B = "venv/lib/python3.12/site-packages/beta/_beta.abi3.so"
 
 
+def _own_by_paths(tmp_path: Path, runtime: Path) -> Path:
+    """Give each dist folder of a fake tree's site-packages a dist-info (METADATA, RECORD of its .so files) and a
+    registry_paths_only entry in the rust-crates.json that is returned: the files have an owner, and the crate list is
+    what their bytes show and nothing else."""
+    site = runtime / "venv/lib/python3.12/site-packages"
+    entries = []
+    for folder in sorted(item for item in site.iterdir() if item.is_dir()) if site.is_dir() else []:
+        files = [item.relative_to(site).as_posix() for item in sorted(folder.rglob("*.so"))]
+        if not files:
+            continue
+        info = site / f"{folder.name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {folder.name}\nVersion: 1.0\n\nbody\n", encoding="utf-8")
+        (info / "RECORD").write_text("".join(f"{name},,\n" for name in files), encoding="utf-8")
+        entries.append({
+            "dist": folder.name, "version": "1.0",
+            "source": {
+                "registry_paths_only": "crate list from registry paths in the binary; no lock file upstream; a lower bound",
+                "sdist": f"{folder.name}-1.0.tar.gz", "sha256": "cd" * 32, "cargo_toml": f"{folder.name}-1.0/Cargo.toml",
+            },
+            "dependencies": [["pyo3", "0.29.2"]],
+        })
+    owners = tmp_path / "owners.json"
+    owners.write_text(json.dumps(entries), encoding="utf-8")
+    return owners
+
+
 def _rust_runtime(tmp_path: Path, files: dict[str, bytes]) -> Path:
     runtime = tmp_path / "runtime"
     runtime.mkdir(exist_ok=True)
     for relative, content in files.items():
         _write_native(runtime, relative, content)
+    _own_by_paths(tmp_path, runtime)
     return runtime
 
 
@@ -1957,7 +1985,7 @@ def test_the_crates_are_read_from_the_cargo_registry_paths_of_every_mach_o(tmp_p
         INDEX + b"x86-64-2.0.0/lib.rs",
     ])})
 
-    assert supply_chain.collect_crates(runtime) == [
+    assert supply_chain.collect_crates(runtime, tmp_path / "owners.json") == [
         (RUST_A, "aws-lc-rs", "1.18.1"),
         (RUST_A, "base64", "0.22.1"),
         (RUST_A, "lz4_flex", "0.13.0"),
@@ -1980,7 +2008,7 @@ def test_a_path_component_that_is_not_a_crate_directory_is_ignored(tmp_path: Pat
         b"/other/baz-1.0.0/lib.rs",
     ])})
 
-    assert supply_chain.collect_crates(runtime) == [(RUST_A, "serde", "1.0.200")]
+    assert supply_chain.collect_crates(runtime, tmp_path / "owners.json") == [(RUST_A, "serde", "1.0.200")]
 
 
 def test_a_crate_is_listed_once_per_file_and_once_for_each_file_that_holds_it(tmp_path: Path) -> None:
@@ -1989,7 +2017,7 @@ def test_a_crate_is_listed_once_per_file_and_once_for_each_file_that_holds_it(tm
         RUST_A: INDEX + b"serde-1.0.200/src/a.rs",
     })
 
-    assert supply_chain.collect_crates(runtime) == [
+    assert supply_chain.collect_crates(runtime, tmp_path / "owners.json") == [
         (RUST_A, "serde", "1.0.200"),
         (RUST_B, "serde", "1.0.200"),
         (RUST_B, "serde", "1.0.201"),
@@ -2003,7 +2031,7 @@ def test_a_version_with_pre_release_or_build_metadata_is_kept_whole(tmp_path: Pa
         INDEX + b"odd-1.0.0-rc.1+build.5/src/lib.rs",
     ])})
 
-    assert supply_chain.collect_crates(runtime) == [
+    assert supply_chain.collect_crates(runtime, tmp_path / "owners.json") == [
         (RUST_A, "odd", "1.0.0-rc.1+build.5"),
         (RUST_A, "rustls", "0.24.0-alpha.1"),
         (RUST_A, "zstd-sys", "2.0.16+zstd.1.5.7"),
@@ -2015,7 +2043,7 @@ def test_a_file_that_is_not_a_mach_o_gives_no_crate(tmp_path: Path) -> None:
     text = runtime / "venv/notes.txt"
     text.write_bytes(INDEX + b"serde-1.0.200/src/lib.rs")
 
-    assert supply_chain.collect_crates(runtime) == [(RUST_A, "serde", "1.0.200")]
+    assert supply_chain.collect_crates(runtime, tmp_path / "owners.json") == [(RUST_A, "serde", "1.0.200")]
 
 
 # -- osv forms: a GIT commit without a tag, and a crates.io package for a native library ---------
@@ -2204,11 +2232,13 @@ def _crate_tree(tmp_path: Path) -> Path:
     runtime = tmp_path / "runtime"
     _write_native(runtime, CRATE_A, REGISTRY + b"serde-1.0.200/a.rs\0" + REGISTRY + b"serde-1.0.201/a.rs\0" + REGISTRY + b"tiny-2.0.0/a.rs")
     _write_native(runtime, CRATE_B, REGISTRY + b"serde-1.0.200/a.rs")
+    _own_by_paths(tmp_path, runtime)
     return runtime
 
 
 def _crate_scan(tmp_path: Path, opener, *, extra_entries: tuple = ()) -> tuple[int, dict | None]:
-    return _scan(tmp_path, opener, *extra_entries, extra=["--runtime", str(_crate_tree(tmp_path))])
+    runtime = _crate_tree(tmp_path)
+    return _scan(tmp_path, opener, *extra_entries, extra=["--runtime", str(runtime), "--rust-crates", str(tmp_path / "owners.json")])
 
 
 def test_native_scan_queries_every_crate_version_once_and_reports_each_copy_under_its_own_purl(tmp_path: Path) -> None:

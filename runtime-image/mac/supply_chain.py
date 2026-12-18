@@ -15,7 +15,7 @@ import tarfile
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from urllib.request import Request, urlopen
 
 MAC_PRODUCT = "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64"
@@ -1328,11 +1328,12 @@ def _dist_version(info: Path) -> str:
 
 
 def _record_files(info: Path) -> list[str]:
-    """The paths of a dist-info's RECORD that stay inside the site-packages folder, relative to it."""
+    """The paths of a dist-info's RECORD that stay inside the site-packages folder, relative to it. A RECORD that cannot
+    be read fails, naming the dist-info: the files of the dist would be unowned."""
     try:
         rows = list(csv.reader((info / "RECORD").read_text(encoding="utf-8").splitlines()))
-    except (OSError, UnicodeDecodeError, csv.Error):
-        return []
+    except (OSError, UnicodeDecodeError, csv.Error) as error:
+        raise ValueError(f"{info.name}/RECORD: cannot be read ({error.__class__.__name__}), so the files of the dist have no owner") from None
     found = []
     for row in rows:
         if row and row[0] and not row[0].startswith("/") and ".." not in Path(row[0]).parts:
@@ -1340,10 +1341,45 @@ def _record_files(info: Path) -> list[str]:
     return found
 
 
-def _wheel_sbom_crates(runtime: Path, info: Path) -> list[dict]:
-    """The cargo components of every SBOM in the dist-info's sboms folder: one dict per SBOM file that has any.
-    A file that is not JSON or not CycloneDX fails; scope excluded is skipped; a component without a name or a version
-    fails; the source kind is read from the bom-ref (registry, path or git)."""
+CARGO_PURL = re.compile(r"pkg:cargo/([^/@?#]+)@([^?#]+)(?:[?#].*)?", re.DOTALL)
+SOURCE_REFS = ("registry", "path", "git")
+
+
+def _sbom_components(relative: str, components: object):
+    """Every component of a CycloneDX components list and, recursively, of the components inside each of them."""
+    if not isinstance(components, list):
+        raise ValueError(f"{relative}: components must be a list")
+    for component in components:
+        if isinstance(component, dict):
+            yield component
+            yield from _sbom_components(relative, component.get("components") or [])
+
+
+def _cargo_component(relative: str, component: dict) -> tuple[str, str] | None:
+    """The (name, version) of a cargo component, or None for a component that is not one. Fails, naming the file, for a
+    purl scheme that is not lower-case ``pkg:``, a component that has a registry+, path+ or git+ bom-ref but no purl, and
+    a cargo purl that does not parse."""
+    purl, ref = component.get("purl"), component.get("bom-ref")
+    if not isinstance(purl, str) or not purl:
+        if isinstance(ref, str) and ref.startswith(tuple(kind + "+" for kind in SOURCE_REFS)):
+            raise ValueError(f"{relative}: component {component.get('name')} has the bom-ref {ref!r} but no purl")
+        return None
+    if purl[:4].casefold() == "pkg:" and not purl.startswith("pkg:"):
+        raise ValueError(f"{relative}: purl {purl!r} must start with lower-case pkg:")
+    if not purl.startswith("pkg:cargo/"):
+        return None
+    parsed = CARGO_PURL.fullmatch(purl)
+    if parsed is None:
+        raise ValueError(f"{relative}: cargo purl {purl!r} cannot be parsed (pkg:cargo/<name>@<version>)")
+    return unquote(parsed[1]), unquote(parsed[2])
+
+
+def _wheel_sbom_crates(runtime: Path, info: Path, excluded: dict | None = None) -> list[dict]:
+    """The cargo components of every SBOM in the dist-info's sboms folder: one dict per SBOM file that has any. The
+    components are read wherever they nest. The wheel's own crate (metadata.component) is taken as a path crate. A file
+    that is not JSON or not CycloneDX fails; scope excluded is skipped (and, with ``excluded``, noted there as
+    {(name, version): SBOM path}); a component without a name or a version fails; the source kind is read from the
+    bom-ref (registry, path or git)."""
     found = []
     for path in sorted((info / "sboms").glob("*.json")):
         relative = path.relative_to(runtime).as_posix()
@@ -1354,24 +1390,33 @@ def _wheel_sbom_crates(runtime: Path, info: Path) -> list[dict]:
         if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
             raise ValueError(f"{relative}: is not a CycloneDX SBOM")
         components = document.get("components") or []
-        if not isinstance(components, list):
-            raise ValueError(f"{relative}: components must be a list")
-        tools = (document.get("metadata") or {}).get("tools") or []
+        metadata = document.get("metadata") or {}
+        tools = metadata.get("tools") or [] if isinstance(metadata, dict) else []
         tools = tools.get("components") or [] if isinstance(tools, dict) else tools
         names = sorted({tool["name"] for tool in tools if isinstance(tool, dict) and isinstance(tool.get("name"), str)})
         crates = []
-        for component in components:
-            if not isinstance(component, dict) or not str(component.get("purl", "")).startswith("pkg:cargo/"):
+        for component in _sbom_components(relative, components):
+            if _cargo_component(relative, component) is None:
                 continue
             if component.get("scope") == "excluded":
+                if excluded is not None and isinstance(component.get("name"), str) and isinstance(component.get("version"), str):
+                    excluded.setdefault((component["name"], component["version"]), relative)
                 continue
             name, version, ref = (component.get(key) for key in ("name", "version", "bom-ref"))
             if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
                 raise ValueError(f"{relative}: cargo component {component.get('purl')} has no name or no version")
-            origin = next((kind for kind in ("registry", "path", "git") if isinstance(ref, str) and ref.startswith(kind + "+")), None)
+            origin = next((kind for kind in SOURCE_REFS if isinstance(ref, str) and ref.startswith(kind + "+")), None)
             if origin is None:
                 raise ValueError(f"{relative}: {name} {version} has the bom-ref {ref!r}, which is not registry+, path+ or git+")
             crates.append({"name": name, "version": version, "origin": origin, "ref": ref, "scope": component.get("scope")})
+        root = metadata.get("component") if isinstance(metadata, dict) else None
+        if isinstance(root, dict) and _cargo_component(relative, root) is not None:
+            name, version, ref = (root.get(key) for key in ("name", "version", "bom-ref"))
+            if not isinstance(name, str) or not name or not isinstance(version, str) or not version:
+                raise ValueError(f"{relative}: the wheel's own cargo component {root.get('purl')} has no name or no version")
+            if not any((crate["name"], crate["version"]) == (name, version) for crate in crates):
+                crates.append({"name": name, "version": version, "origin": "path", "scope": root.get("scope"),
+                               "ref": ref if isinstance(ref, str) and ref else root["purl"]})
         if crates:
             found.append({"path": relative, "sha256": _file_sha256(path), "tool": ", ".join(names) or "an unnamed generator",
                           "crates": crates})
@@ -1386,14 +1431,26 @@ def _lock_text(source: dict) -> str:
     return f"Cargo.lock {source['lock']} in {source['sdist']} (sha256 {source['sha256']})"
 
 
+def _refuse_excluded(file: str, dist: str, crates: list[tuple[str, str]], excluded: dict[tuple[str, str], str]) -> None:
+    """Fail, saying so, when a crate that the bytes of the file show is one that a wheel SBOM of the dist marks excluded."""
+    for crate, version in crates:
+        if (crate, version) in excluded:
+            raise ValueError(
+                f"{file}: the bytes show {crate} {version}, which the wheel SBOM {excluded[(crate, version)]} marks "
+                f"excluded; the crate is in the binary, so it is not left out of the list of {dist}"
+            )
+
+
 def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
     """What the three sources say about the crates of every Rust module of the tree.
     ``sources``: {(file, crate, version): [source, ...]} in the order bytes, wheel SBOM, Cargo.lock; a source is a dict
     with kind, text, origin (registry, path or git) and ref.
     ``modules``: {file: {dist, version, kind, source, ...}} for the files that a dist-info's RECORD lists and whose dist
     has a wheel SBOM with cargo components or an entry of rust-crates.json.
-    Fails for a file with registry paths whose dist has neither, for an entry whose version is not the installed one,
-    for a dist with a list but no Mach-O file, and for a crate that the bytes show and the list does not."""
+    Fails for a file with registry paths that no dist-info RECORD lists, for a dist-info whose RECORD cannot be read,
+    for a file with registry paths whose dist has neither a wheel SBOM nor an entry, for an entry whose version is not
+    the installed one, for a dist with a list but no Mach-O file, and for a crate that the bytes show and the list does
+    not."""
     entries = _read_rust_crates(rust_crates or RUST_CRATES)
     machos = {relative: path for path, relative in _mach_o_files(runtime)}
     shown = {relative: _file_crates(path) for relative, path in machos.items()}
@@ -1415,7 +1472,8 @@ def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
             if (relative := (site / name).relative_to(runtime).as_posix()) in machos
         )
         owned.update(files)
-        sboms = _wheel_sbom_crates(runtime, info)
+        excluded: dict[tuple[str, str], str] = {}
+        sboms = _wheel_sbom_crates(runtime, info, excluded)
         entry = entries.get(key)
         if entry is not None and _dist_version(info) != entry["version"]:
             raise ValueError(
@@ -1423,6 +1481,8 @@ def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
             )
         if not sboms and entry is None:
             bare = [file for file in files if shown[file]]
+            for file in bare:
+                _refuse_excluded(file, dist, sorted(shown[file]), excluded)
             if bare:
                 raise ValueError(
                     f"{bare[0]}: the bytes show cargo registry paths, but {dist} has neither a wheel SBOM with cargo "
@@ -1451,6 +1511,7 @@ def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
             exempt = lock_paths_only and not sboms
             gaps = [] if exempt else sorted(crate for crate in shown[file] if crate not in listed)
             if gaps:
+                _refuse_excluded(file, dist, gaps, excluded)
                 crate, crate_version = gaps[0]
                 raise ValueError(
                     f"{file}: the bytes show {crate} {crate_version}, which the crate list of {dist} "
@@ -1462,9 +1523,11 @@ def _crate_data(runtime: Path, rust_crates: Path | None = None) -> dict:
                 sources.setdefault((file, *pair), []).extend(found)
             modules[file] = _module_source(dist, version, sboms, entry)
     for relative, crates in shown.items():
-        if relative not in owned:
-            for pair in crates:
-                sources.setdefault((relative, *pair), []).append({"kind": "bytes", "text": BYTES_METHOD, "origin": "registry", "ref": None})
+        if crates and relative not in owned:
+            raise ValueError(
+                f"{relative}: the bytes show cargo registry paths, but no dist-info RECORD lists the file, so no crate "
+                "list source applies to it"
+            )
     return {"sources": {key: sorted(value, key=lambda item: SOURCE_ORDER[item["kind"]]) for key, value in sources.items()},
             "modules": modules, "shown": {file: bool(crates) for file, crates in shown.items()}}
 
@@ -1501,13 +1564,21 @@ def collect_crates(runtime: Path, rust_crates: Path | None = None) -> list[tuple
 
 
 def crate_sources(runtime: Path, rust_crates: Path | None = None) -> list[dict]:
-    """One entry per Rust module file (a Mach-O with crates) for the release record: file, dist, version, kind, source.
-    A module file without a source fails."""
+    """One entry per Rust module file for the release record: file, dist, version, kind, source. Every Mach-O file of a
+    dist that has a wheel SBOM with cargo components or an entry is a module file, whether or not crates were found in
+    its bytes; a Mach-O with crates and no source fails, and so does a registry-paths-only module whose bytes show no
+    registry path."""
     data = _crate_data(runtime, rust_crates)
-    files = sorted({file for file, _, _ in data["sources"]})
+    files = sorted({file for file, _, _ in data["sources"]} | set(data["modules"]))
     missing = [file for file in files if file not in data["modules"]]
     if missing:
         raise ValueError(f"{missing[0]}: has crates but no crate list source (no dist-info lists it with a wheel SBOM or a rust-crates.json entry)")
+    for file in files:
+        if data["modules"][file]["kind"] == "registry-paths-only" and not data["shown"][file]:
+            raise ValueError(
+                f"{file}: its crate list is the registry paths in the bytes (a lower bound), and the bytes show none; "
+                "the list would be empty"
+            )
     return [{"file": file, **data["modules"][file]} for file in files]
 
 

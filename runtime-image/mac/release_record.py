@@ -224,10 +224,12 @@ def unscanned_native(inventory: Path, runtime: Path) -> list[dict]:
 
 
 def crate_sources(runtime: Path, rust_crates: Path | None = None) -> list[dict]:
-    """One entry per Rust module file of the runtime tree (a Mach-O with crates): the file, its dist and version, and where
-    its crate list comes from: the wheel's own SBOM (path and SHA-256), the Cargo.lock of the sdist (member, sdist and
-    SHA-256), or, for a module without a lock file upstream, the registry paths in the binary (a lower bound), with the
-    sdist's name and SHA-256. A module file without a source fails."""
+    """One entry per Rust module file of the runtime tree (every Mach-O of a dist that has a wheel SBOM with cargo
+    components or a rust-crates.json entry, whether or not crates were found in its bytes): the file, its dist and
+    version, and where its crate list comes from: the wheel's own SBOM (path and SHA-256), the Cargo.lock of the sdist
+    (member, sdist and SHA-256), or, for a module without a lock file upstream, the registry paths in the binary (a lower
+    bound), with the sdist's name and SHA-256. A module file without a source fails, and so does a registry-paths-only
+    module whose bytes show no registry path (its lower bound would be empty)."""
     try:
         return _supply_chain().crate_sources(runtime, rust_crates)
     except ValueError as error:
