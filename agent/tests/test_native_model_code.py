@@ -180,21 +180,21 @@ def test_a_config_json_linked_out_of_the_store_is_refused(store, tmp_path: Path)
     assert "tokenizer_config.json" in str(_refused(snap, root))
 
 
-def test_a_config_json_over_the_size_limit_is_not_read(store, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_config_json_over_the_size_limit_is_refused(store, monkeypatch: pytest.MonkeyPatch) -> None:
     root, snap = store
     monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 32)
     (snap / "tokenizer_config.json").write_text(json.dumps({"pad": "x" * 64, "auto_map": {}}))
-    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+    assert "tokenizer_config.json is larger than 32 bytes" in str(_refused(snap, root))
 
 
 def test_the_size_limit_is_four_mebibytes() -> None:
     assert workers.MODEL_CODE_JSON_MAX_BYTES == 4 << 20
 
 
-def test_a_config_json_that_is_not_json_is_left_to_the_engine(store) -> None:
+def test_a_config_json_that_is_not_json_is_refused(store) -> None:
     root, snap = store
     (snap / "tokenizer_config.json").write_text("{not json")
-    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+    assert "(tokenizer_config.json is not valid JSON)" in str(_refused(snap, root))
 
 
 def test_the_first_file_in_name_order_is_named(store) -> None:
@@ -263,3 +263,54 @@ def test_plain_type_names_and_files_without_them_pass(store) -> None:
     (snap / "generation_config.json").write_text(json.dumps({"temperature": 1.0}))
     (snap / "tokenizer.json").write_text(json.dumps({"model_type": "not.a.config"}))
     assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def _cannot_be_checked(snap: Path, root: Path, rel: str, why: str) -> None:
+    err = str(_refused(snap, root))
+    assert f"model files cannot be checked for code ({rel} {why})" in err
+
+
+def test_an_oversized_top_level_tokenizer_config_json_is_refused(store, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, snap = store
+    monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 64)
+    (snap / "tokenizer_config.json").write_text(json.dumps({"tool_parser_type": "x.y", "pad": "x" * 64}))
+    _cannot_be_checked(snap, root, "tokenizer_config.json", "is larger than 64 bytes")
+
+
+def test_an_oversized_nested_config_json_is_refused(store, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, snap = store
+    monkeypatch.setattr(workers, "MODEL_CODE_JSON_MAX_BYTES", 64)
+    (snap / "sub").mkdir()
+    (snap / "sub" / "config.json").write_text(json.dumps({"model_type": "a.b", "pad": "x" * 64}))
+    _cannot_be_checked(snap, root, "sub/config.json", "is larger than 64 bytes")
+
+
+def test_a_top_level_tokenizer_config_json_that_is_not_json_is_refused(store) -> None:
+    root, snap = store
+    (snap / "tokenizer_config.json").write_text('{"tool_parser_type": "x.y",')
+    _cannot_be_checked(snap, root, "tokenizer_config.json", "is not valid JSON")
+
+
+def test_a_nested_config_json_with_invalid_utf8_is_refused(store) -> None:
+    root, snap = store
+    (snap / "a" / "b").mkdir(parents=True)
+    (snap / "a" / "b" / "generation_config.json").write_bytes(b'{"x": "\xff\xfe"}')
+    _cannot_be_checked(snap, root, "a/b/generation_config.json", "is not valid JSON")
+
+
+def test_a_deeply_nested_config_json_is_refused(store) -> None:
+    root, snap = store
+    (snap / "config.json").write_text("[" * 100000 + "]" * 100000)
+    _cannot_be_checked(snap, root, "config.json", "is not valid JSON")
+
+
+def test_an_unreadable_config_json_is_refused(store) -> None:
+    root, snap = store
+    path = snap / "tokenizer_config.json"
+    path.write_text("{}")
+    path.chmod(0)
+    try:
+        err = str(_refused(snap, root))
+    finally:
+        path.chmod(0o600)
+    assert "model files cannot be checked for code (tokenizer_config.json cannot be read: " in err

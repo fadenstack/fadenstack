@@ -188,7 +188,8 @@ def check_snapshot(path: Any, model_root: Path) -> Path:
     return real
 
 
-#: JSON files larger than this are not read by ``refuse_model_code`` (a model's config files are a few kilobytes).
+#: A ``*config.json`` file larger than this is refused by ``refuse_model_code`` (a model's config files are a few
+#: hundred kilobytes at most), because it cannot be checked.
 MODEL_CODE_JSON_MAX_BYTES = 4 << 20
 _MODEL_CODE_REASON = "running a repository's own code is not offered on a Mac"
 
@@ -231,14 +232,22 @@ def _has_auto_map(document: Any) -> bool:
     return False
 
 
-def _config_json_code_key(path: Path, *, top_level: bool) -> str | None:
-    """The key that makes a config JSON bring code: ``auto_map`` anywhere, or (``top_level``) ``model_file`` at the top."""
+def _unchecked(rel: Path, why: str) -> NativeError:
+    return NativeError(f"model files cannot be checked for code ({rel} {why}): {_MODEL_CODE_REASON}", code="model_code")
+
+
+def _config_json_code_key(path: Path, rel: Path, *, top_level: bool) -> str | None:
+    """The key that makes a config JSON bring code: ``auto_map`` anywhere, a type name that is not a plain name, or
+    (``top_level``) ``model_file`` at the top. A file that cannot be checked is refused: too large, unreadable, or not JSON."""
     try:
-        if path.stat().st_size > MODEL_CODE_JSON_MAX_BYTES:
-            return None
+        size = path.stat().st_size
+        if size > MODEL_CODE_JSON_MAX_BYTES:
+            raise _unchecked(rel, f"is larger than {MODEL_CODE_JSON_MAX_BYTES} bytes")
         document = json.loads(path.read_bytes())
-    except (OSError, ValueError, RecursionError):
-        return None
+    except OSError as exc:
+        raise _unchecked(rel, f"cannot be read: {exc.strerror}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise _unchecked(rel, "is not valid JSON") from exc
     if _has_auto_map(document):
         return "auto_map"
     if top_level and isinstance(document, dict) and "model_file" in document:
@@ -249,27 +258,20 @@ def _config_json_code_key(path: Path, *, top_level: bool) -> str | None:
     return None
 
 
-def _larger_than_checked(path: Path) -> bool:
-    try:
-        return path.stat().st_size > MODEL_CODE_JSON_MAX_BYTES
-    except OSError:
-        return False
-
-
 def refuse_model_code(snapshot: Path, model_root: Path) -> None:
     """Refuse a snapshot folder that brings code (ASVS 5.0 V2.2.1: the payload is validated before it is acted on).
 
     The Mac does not offer ``trust_remote_code`` (metal_policy.py), so a folder is refused when
     - any file or link below it has a name ending in ``.py`` or ``.pyc`` (links are judged by their names, not followed), or
     - a JSON file whose name ends in ``config.json`` holds the key ``auto_map`` anywhere in its object tree
-      (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them), or
+      (only the standard library parses them), or
     - the snapshot's top-level ``config.json`` has the top-level key ``model_file`` (a custom architecture module
       that the engine's model loader imports from the folder when remote code is trusted), or
     - a JSON file whose name ends in ``config.json`` has, anywhere in its object tree, one of the keys
       ``model_type``, ``speculators_model_type``, ``chat_template_type`` or ``tool_parser_type`` with a value that is
       not a string of letters, digits, ``_`` and ``-`` (the model libraries import a module named from it), or
-    - the top-level ``config.json`` (name compared in lower case) is too large to check: a skipped file there would
-      leave ``model_file`` to the engine, while a skipped ``auto_map`` elsewhere is still refused by the engine guard.
+    - a JSON file whose name ends in ``config.json``, at any depth, cannot be checked: it is larger than
+      ``MODEL_CODE_JSON_MAX_BYTES``, cannot be read, or is not valid JSON (including invalid UTF-8).
     A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
     The first offending file in sorted order is named, relative to the snapshot.
     """
@@ -300,13 +302,7 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
                                 code="model_code",
                             )
                     top = name == "config.json" and folder == snapshot
-                    if top and _larger_than_checked(Path(entry.path)):
-                        raise NativeError(
-                            f"model files cannot be checked for code ({rel} is larger than {MODEL_CODE_JSON_MAX_BYTES} "
-                            f"bytes): {_MODEL_CODE_REASON}",
-                            code="model_code",
-                        )
-                    key = _config_json_code_key(Path(entry.path), top_level=top)
+                    key = _config_json_code_key(Path(entry.path), rel, top_level=top)
                     if key is not None:
                         raise NativeError(f"model files bring code ({rel}: {key}): {_MODEL_CODE_REASON}", code="model_code")
             else:
