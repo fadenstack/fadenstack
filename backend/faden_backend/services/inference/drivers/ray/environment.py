@@ -1449,6 +1449,20 @@ class RayEnvironmentManager:
         return bundle, node
 
     @staticmethod
+    async def _cluster_env(session: Any, environment: Any, config: Any) -> dict[str, str]:
+        """The cluster's ``node_env_vars`` that the list accepts (``runtime_env_names``).
+
+        A cluster saved before the list existed may hold a name it refuses: the
+        cluster starts without it, and the administrator is told once
+        (``env_drops.note_dropped``). Saving the cluster again refuses the name.
+        """
+        from faden_backend.services.inference import env_drops  # noqa: PLC0415
+
+        env_vars, dropped = env_drops.allowed_cluster_env(config.node_env_vars)
+        await env_drops.note_dropped(session, environment, target_type="inference_environment", names=dropped)
+        return env_vars
+
+    @staticmethod
     def _machine_env(node: Any) -> dict[str, str]:
         """What vLLM needs on this machine that no bundle can know.
 
@@ -1597,7 +1611,7 @@ class RayEnvironmentManager:
             "node_ip_address": head_host,
         }
         payload["ray_tls"] = self._ray_tls_payload(environment) if config.ray_tls else False
-        env_vars = dict(config.node_env_vars or {})
+        env_vars = await self._cluster_env(session, environment, config)
         if head_binding:
             if head_binding.get("interface"):
                 env_vars.setdefault("NCCL_SOCKET_IFNAME", str(head_binding["interface"]))
@@ -1665,7 +1679,7 @@ class RayEnvironmentManager:
             }
             # Said either way: an agent recreates its container to match.
             payload["ray_tls"] = self._ray_tls_payload(environment) if config.ray_tls else False
-            env_vars = dict(config.node_env_vars or {})
+            env_vars = await self._cluster_env(session, environment, config)
             if worker_binding:
                 if worker_binding.get("interface"):
                     env_vars.setdefault("NCCL_SOCKET_IFNAME", str(worker_binding["interface"]))

@@ -788,18 +788,26 @@ class DeploymentService:
     ) -> None:
         """Refuse what only a superuser may set (engine settings, env vars).
 
-        Env vars are refused for everyone, as the compiler would at the next
+        Env vars outside the list and a model path that is a store address are
+        refused for everyone, superusers too, as the compiler would at the next
         reconcile -- here the caller hears it at once instead of reading a
         failed deployment.
         """
         from faden_backend.services.inference.drivers.ray.compiler import (  # noqa: PLC0415
             _extension_env_vars,
+            is_store_address,
         )
 
         try:
-            _extension_env_vars(parse_inference_deployment_spec(spec))
+            parsed = parse_inference_deployment_spec(spec)
+            _extension_env_vars(parsed)
         except Exception as exc:  # noqa: BLE001 - same mapping as validate_spec
             raise ConflictError(f"invalid deployment spec: {exc}") from exc
+        if is_store_address(parsed.artifacts.root_path):
+            raise ConflictError(
+                "invalid deployment spec: artifacts.root_path is a store address. A model is loaded from the "
+                "machine's model store or from the Hugging Face Hub by its repository id (owner/name)."
+            )
         if allow_guarded:
             return
         try:

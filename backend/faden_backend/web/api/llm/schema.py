@@ -18,6 +18,8 @@ from faden_backend.db.models.llm import (
     RuntimeStatus,
 )
 from faden_backend.services.docker.image_ref import check_image_ref
+from faden_backend.services.llm.hub_repo import REFUSED as _REPO_ID_REFUSED
+from faden_backend.services.llm.hub_repo import is_hub_repo_id
 
 
 def _checked_provider_config(value: dict | None) -> dict | None:
@@ -230,6 +232,14 @@ class ModelDownloadRequest(BaseModel):
     hf_revision: str | None = None
     display_name: str | None = None
     tags: list[str] | None = None
+
+    @field_validator("hf_repo_id")
+    @classmethod
+    def _hub_repo_id(cls, v: str) -> str:
+        # Refused before a model record or a download job exists (ASVS 5.0 V2.2.1).
+        if not is_hub_repo_id(v):
+            raise ValueError(_REPO_ID_REFUSED)
+        return v
 
 
 class ModelRegisterRequest(BaseModel):

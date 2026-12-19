@@ -244,7 +244,7 @@ async def test_a_spec_env_var_that_moves_the_hub_is_refused_up_front(
             "environment_id": str(env.id), "model_id": str(model_id), "name": f"d-{name.lower().replace('_', '-')}", "spec": spec,
         })
         assert r.status_code == 409, (name, r.text)
-    ok = good_spec(extensions={"env_vars": {"VLLM_USE_V1": "1"}})
+    ok = good_spec(extensions={"env_vars": {"VLLM_LOGGING_LEVEL": "INFO"}})
     r = await client.post(f"{API}/deployments", json={
         "environment_id": str(env.id), "model_id": str(model_id), "name": "d-ok", "spec": ok,
     })

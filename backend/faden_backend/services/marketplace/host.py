@@ -14,6 +14,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from faden_backend.services.llm.hub_repo import REFUSED as HUB_REPO_REFUSED
+from faden_backend.services.llm.hub_repo import is_hub_repo_id
+
 #: Settings that belong to the copy's shape, set from the host form rather
 #: than typed as engine flags: the cluster decides these.
 SHAPE_KEYS = frozenset({"tensor_parallel_size", "pipeline_parallel_size", "served_model_name", "model", "port", "host"})
@@ -126,8 +129,8 @@ async def host(
     from faden_backend.db.dao.llm_dao import DownloadJobDAO, ModelDAO  # noqa: PLC0415
     from faden_backend.services.inference.service import DeploymentService, refuse_new_pictures  # noqa: PLC0415
 
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", request.repo_id or ""):
-        raise HostError("Not a Hugging Face repository id.")
+    if not is_hub_repo_id(request.repo_id):
+        raise HostError(HUB_REPO_REFUSED)
     spec = build_spec(request)
     # A picture model while image generation is off: refused before anything is downloaded.
     refuse_new_pictures(spec)

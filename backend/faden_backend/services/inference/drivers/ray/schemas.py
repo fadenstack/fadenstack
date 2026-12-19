@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from faden_backend.services.inference.drivers.ray import runtime_env_names
+
 
 #: Ports a new cluster is created with, stored in its config.
 #:
@@ -105,7 +107,11 @@ def check_environment_config(
 ) -> None:
     """Refuse cluster settings that send traffic or code somewhere they should not go.
 
-    * ``node_env_vars`` may not name ``RESERVED_ENV_KEYS``.
+    * ``node_env_vars`` may not name ``RESERVED_ENV_KEYS``, and may set only the
+      names in ``runtime_env_names.SETTABLE``, each with a value its rule
+      accepts (ASVS 5.0 V2.2.1). This holds for a name the cluster already has
+      too: one saved before the list existed is left out when the cluster
+      starts, and saving it again says so here.
     * ``serve_http_host`` and ``dashboard_host`` must be loopback or the address
       of one of the cluster's machines (*machine_addresses*). A Serve host other
       than the machine's own is the address every chat for the cluster's models
@@ -129,6 +135,14 @@ def check_environment_config(
             raise EnvironmentConfigRefused(
                 f"node_env_vars may not set {', '.join(reserved)}: Ray's authentication, its TLS and the "
                 "devices a machine offers are the agent's to decide, not a cluster setting."
+            )
+        refused = runtime_env_names.refused(env)
+        if refused:
+            raise EnvironmentConfigRefused(
+                f"node_env_vars may not set {', '.join(refused)}: a cluster may set only the tuning names "
+                "on the list, each with a number, a switch or a word the list accepts. Names that take a "
+                "path, a library, a plugin, a config file, an address, a proxy, a cache, a credential or "
+                "offline mode are refused."
             )
     addresses = [str(a) for a in machine_addresses if a]
     for key in ("serve_http_host", "dashboard_host"):

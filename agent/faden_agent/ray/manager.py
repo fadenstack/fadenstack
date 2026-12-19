@@ -37,7 +37,7 @@ from faden_agent.ray.container import (
     RuntimeBundleSpec,
 )
 from faden_agent.ray.core import RayCoreClient
-from faden_agent.ray.env_policy import RESERVED_ENV_KEYS
+from faden_agent.ray.env_policy import RESERVED_ENV_KEYS, runtime_env
 from faden_agent.ray.metrics import RayMetricsDiscovery
 from faden_agent.ray.runtime import RayRuntime
 from faden_agent.ray.schemas import (
@@ -234,23 +234,19 @@ class RayManager:
     # Auth is the agent's to decide; a bundle or environment must not be able
     # to point ``ray start`` at a different token or turn auth off.
     _RESERVED_ENV_KEYS = RESERVED_ENV_KEYS  # shared with the container path (env_policy)
-    _ALLOWED_ENV_PREFIXES = ("VLLM_", "HF_", "NCCL_", "CUDA_", "RAY_", "UCX_")
 
     def start_env(self, extra_env: dict[str, str] | None = None) -> dict[str, str]:
         """Env for ``ray start``: token auth on, token supplied via file path.
 
-        ``RAY_*`` is allowed through (minus the two auth keys) because the
-        bundle's certified platform tuning lives there — the GB10 workaround is
-        ``RAY_memory_monitor_refresh_ms=0``, and filtering the whole prefix out
-        meant the one setting certification proved necessary never reached
-        ``ray start``.
+        Only the names on the list pass (``runtime_env_names``), the same as in
+        the runtime container. The bundle's certified platform tuning is on it:
+        the GB10 workaround is ``RAY_memory_monitor_refresh_ms=0``, and
+        filtering the whole ``RAY_`` prefix out once meant the one setting
+        certification proved necessary never reached ``ray start``.
         """
-        env = {"RAY_AUTH_MODE": "token"}
+        env = runtime_env(extra_env, where="ray start on the host")
+        env["RAY_AUTH_MODE"] = "token"
         env["RAY_AUTH_TOKEN_PATH"] = str(self._token_file)
-        if extra_env:
-            for k, v in extra_env.items():
-                if k.startswith(self._ALLOWED_ENV_PREFIXES) and k not in self._RESERVED_ENV_KEYS:
-                    env[k] = str(v)
         return env
 
     async def _use_container(self, payload: dict[str, Any]) -> bool:
