@@ -4,7 +4,8 @@ The notices come from core's own sources (restrictions on the tenant nothing enf
 ``services/tenant_restrictions.py``; the first purge of old request records still ahead,
 ``services/usage/notices.py``; requests to cloud models unmasked since PII was switched off,
 ``services/pii_off_notice.py``; deployments with settings no administrator approved,
-``services/deployment_settings_notice.py``) and the sources registered in ``services/extensions.py``
+``services/deployment_settings_notice.py``; a provider Fadenstack runs recorded as marking its own text,
+which counts for nothing, ``services/text_marking_notice.py``) and the sources registered in ``services/extensions.py``
 (``admin_notices``). Each is a code, a severity and its values: the console words it in the reader's
 language. A source that fails is logged and left out, so one broken source never hides the others.
 
@@ -35,6 +36,7 @@ from faden_backend.services import (
     runtime_exposure_notice,
     runtime_settings_notice,
     tenant_restrictions,
+    text_marking_notice,
 )
 from faden_backend.services.extensions import AdminNoticeSource, registry
 from faden_backend.services.usage import notices as usage_notices
@@ -69,6 +71,7 @@ async def admin_notices(
         tenant_restrictions.notices,
         purge,
         pii_off,
+        text_marking_notice.notices,
         deployment_settings_notice.notices,
         runtime_settings_notice.notices,
         exposed,

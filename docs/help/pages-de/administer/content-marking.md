@@ -136,10 +136,15 @@ Antworten über ihren Beleg gefunden.
 
 ## Die Runtime entscheidet {#the-runtime-decides}
 
-Ob ein Chat-Modell seine Antworten mit dem Wasserzeichen versieht, hängt von der Runtime seines Clusters ab. Auf
-der Karte **Laufzeit** eines Clusters gilt: Eine Runtime mit vLLM 0.30 oder neuer hat das Wasserzeichen; für
-GB10-Maschinen ist das die Runtime mit vLLM 0.31, und die x86_64-Runtime mit vLLM 0.31 soll es ebenfalls haben,
-doch dort ist es nicht gemessen. Die GB10-Runtime mit vLLM 0.29 und die x86_64-Runtime mit vLLM 0.26 haben keines.
+Ob ein Chat-Modell auf einem Cluster seine Antworten mit dem Wasserzeichen versieht, hängt von der Runtime des
+Clusters ab. Auf der Karte **Laufzeit** eines Clusters gilt: Eine Runtime mit vLLM 0.30 oder neuer hat das
+Wasserzeichen; für GB10-Maschinen ist das die Runtime mit vLLM 0.31, und die x86_64-Runtime mit vLLM 0.31 soll es
+ebenfalls haben, doch dort ist es nicht gemessen. Die GB10-Runtime mit vLLM 0.29 und die x86_64-Runtime mit vLLM
+0.26 haben keines.
+
+Ein Modell, das unter **Lokaler Docker** oder **vLLM auf dieser Maschine** läuft, hat kein Wasserzeichen, gleich
+welche vLLM-Version es nutzt. Damit seine Antworten das Wasserzeichen tragen, [stellen Sie es auf einem Cluster
+bereit](deployments.md#host-a-model), dessen Runtime es hat.
 
 - Ein Modell bekommt das Wasserzeichen beim nächsten Start. Ein Wechsel der Runtime startet den Cluster und seine
   Modelle neu (siehe [Cluster](../operate/clusters.md#runtime)).
@@ -167,13 +172,13 @@ Embeddings und Reranking sind nicht betroffen.
 Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte des Anbieters in der
 **Datenresidenz-Karte** unter **Kennzeichnung**:
 
-- **Auf einer Runtime mit dem Wasserzeichen ausführen** (siehe [Die Runtime entscheidet](#the-runtime-decides)).
-  Dann ist nichts festzulegen.
-- **Der Anbieter kennzeichnet den Text seiner Modelle selbst**: für eine externe API, mit einem Link auf die
-  Stelle, an der der Anbieter das sagt, und dem Datum, an dem Sie sie gelesen haben. Die Belege seiner Antworten
-  vermerken dann, dass der Anbieter sie gekennzeichnet hat. Prüfen Sie das für die Modelle, die Sie nutzen:
-  Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet, und keine Antwort
-  sagt, ob sie gekennzeichnet ist.
+- **Auf einem Cluster ausführen, dessen Runtime das Wasserzeichen hat** (siehe
+  [Die Runtime entscheidet](#the-runtime-decides)). Dann ist nichts festzulegen.
+- **Der Anbieter kennzeichnet den Text seiner Modelle selbst**: nur für einen Anbieter als **Remote-Endpunkt**,
+  gleich welchen Typs. Geben Sie den Link zur Aussage des Anbieters und das Datum an, an dem Sie sie gelesen haben.
+  Die Belege seiner Antworten vermerken dann, dass der Anbieter sie gekennzeichnet hat. Prüfen Sie das für die
+  Modelle, die Sie nutzen: Anthropic kennzeichnet seine neueren Modelle, OpenAI nur, wenn ein Konto es einschaltet,
+  und keine Antwort sagt, ob sie gekennzeichnet ist.
 - **Antworten ohne Kennzeichnung erlauben**, mit einer Begründung. Seine Antworten gehen dann mit einem Hinweis
   hinaus: Der Chat zeigt ihn, während die Antwort ankommt, behält ihn aber nicht im Verlauf. Die API sendet den Header
   `x-faden-unmarked: allowed-by-administrator` (und das Ereignis `faden.unmarked`). Im Browser-Agenten und in
@@ -181,6 +186,13 @@ Für ein abgelehntes Modell wählt ein Administrator eines davon, auf der Karte 
   eine Antwort kein KI-Kennzeichen trägt** einschalten (siehe
   [Inhalte prüfen](../use/checking-content.md#an-answer-without-a-mark)). Die Wahl wird mit Ihrem
   Namen und der Zeit gespeichert, auch im Audit-Log.
+
+Für ein Modell unter **Lokaler Docker** oder auf einem Cluster gilt der Vermerk **Der Anbieter kennzeichnet den Text
+seiner Modelle selbst** nicht. Es zählt nur das Wasserzeichen seiner Runtime (siehe
+[Die Runtime entscheidet](#the-runtime-decides)). Ein früher über die API gespeicherter Vermerk wird nicht beachtet.
+Solange er besteht, nennt ein Hinweis für Administratoren oben in der Konsole diese Anbieter. Zum Entfernen öffnen
+Sie auf der Karte des Anbieters **Kennzeichnung** und speichern eine der beiden Möglichkeiten, die dort angeboten
+werden.
 
 !!! warning "Nach dem Upgrade auf 0.5.0"
     Chats mit externen Anbietern und mit Modellen auf Runtimes ohne das Wasserzeichen werden abgelehnt, bis eines

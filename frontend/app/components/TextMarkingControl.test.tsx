@@ -28,7 +28,7 @@ describe("TextMarkingControl", () => {
 
   it("saves a reason to answer unmarked, and only a reason long enough", async () => {
     const onSave = vi.fn(async (_provider: Provider, _body: TextMarkingBody) => undefined);
-    render(<TextMarkingControl provider={provider({ type: "vllm" })} onSave={onSave} />);
+    render(<TextMarkingControl provider={provider({ type: "vllm", target: "local_docker" })} onSave={onSave} />);
     await userEvent.click(screen.getByTestId("text-marking-edit-p1"));
     expect(screen.queryByLabelText(/choice_upstream|marks its models/)).toBeNull();
     await userEvent.click(screen.getByLabelText(/choice_allow|without a mark/));
@@ -38,6 +38,22 @@ describe("TextMarkingControl", () => {
     await userEvent.click(screen.getByTestId("text-marking-save"));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0][1]).toEqual({ allow_unmarked: { reason: "short but now long enough" } });
+  });
+
+  it("ignores a stored upstream record on a provider whose models Fadenstack runs", async () => {
+    const stored = {
+      upstream: { evidence_url: "https://example.com/marks", evidence_date: "2026-10-21", by: "a@b.c", at: "2026-10-21" },
+    };
+    const onSave = vi.fn(async (_provider: Provider, _body: TextMarkingBody) => undefined);
+    render(<TextMarkingControl provider={provider({ type: "vllm", target: "local_docker", text_marking: stored })} onSave={onSave} />);
+    const status = screen.getByTestId("text-marking-p1");
+    expect(status).toHaveTextContent(/status_none_local|runtime/);
+    expect(status).not.toHaveTextContent(/status_upstream|marks its/);
+    expect(status.querySelector("a")).toBeNull();
+    await userEvent.click(screen.getByTestId("text-marking-edit-p1"));
+    await userEvent.click(screen.getByTestId("text-marking-save"));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][1]).toEqual({});
   });
 
   it("saves the evidence that a remote API marks its text", async () => {

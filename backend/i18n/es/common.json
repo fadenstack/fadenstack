@@ -5337,7 +5337,7 @@
     "evidence_link": "Prueba",
     "edit": "Marcado de contenido",
     "title": "Marcado de contenido de {{name}}",
-    "intro": "Con el marcado de contenido activado, el gateway solo responde a un chat con un modelo cuyas respuestas llevan una marca que las identifica como generadas por IA (Reglamento de IA, art. 50, apdo. 2). Un runtime con vLLM 0.30 o posterior la escribe; un proveedor remoto puede marcar su texto él mismo.",
+    "intro": "Con el marcado de contenido activado, el gateway solo responde a un chat con un modelo cuyas respuestas llevan una marca que las identifica como generadas por IA (Reglamento de IA, art. 50, apdo. 2). El runtime de un clúster con vLLM 0.30 o posterior la escribe; un proveedor remoto puede marcar su texto él mismo.",
     "choice_none": "Nada definido: rechazar los chats que este modelo no puede marcar",
     "choice_upstream": "El proveedor marca él mismo el texto de sus modelos",
     "evidence_url": "Dónde lo indica el proveedor (https://...)",
@@ -5381,7 +5381,8 @@
     "runtime_serves_on_network_and_unchecked": "Cualquiera que llegue a estos runtimes por la red puede usar su modelo sin iniciar sesión: {{names}}. Guarde cada uno una vez, para que solo el servidor pueda usarlo. Si se rechaza un guardado, su mensaje indica el motivo. Mientras un runtime no se pueda guardar, deténgalo. Otros runtimes no se pudieron comprobar: {{unchecked}}. Por eso no se sabe si solo el servidor puede usarlos. Para un runtime en Docker Local, compruebe que Docker se ejecuta en el servidor. Para uno en una máquina, compruebe en la página «Máquinas» que la máquina está conectada, o detenga el runtime. La consola vuelve a comprobarlo en un plazo de cinco minutos.",
     "runtime_serves_unchecked": "Estos runtimes no se pudieron comprobar: {{unchecked}}. Por eso no se sabe si solo el servidor puede usarlos. Para un runtime en Docker Local, compruebe que Docker se ejecuta en el servidor. Para uno en una máquina, compruebe en la página «Máquinas» que la máquina está conectada, o detenga el runtime. La consola vuelve a comprobarlo en un plazo de cinco minutos.",
     "runtime_settings_unapproved": "Estos runtimes tienen ajustes que les impiden volver a arrancar: {{names}}. Uno en ejecución sigue funcionando con ellos hasta que un administrador actúe. Un administrador debe revisar y guardar cada uno, o quitar esos ajustes; al intentar arrancarlo se indican cuáles.",
-    "deployment_settings_unapproved": "Ningún administrador ha aprobado estos ajustes de los despliegues, que solo un administrador puede definir: {{names}}. Un despliegue en ejecución los conserva hasta que un administrador actúe. Ninguno vuelve a arrancar hasta que un administrador lo revise y lo guarde, o se quiten esos ajustes."
+    "deployment_settings_unapproved": "Ningún administrador ha aprobado estos ajustes de los despliegues, que solo un administrador puede definir: {{names}}. Un despliegue en ejecución los conserva hasta que un administrador actúe. Ninguno vuelve a arrancar hasta que un administrador lo revise y lo guarde, o se quiten esos ajustes.",
+    "upstream_mark_local": "Fadenstack ejecuta los modelos de estos proveedores, pero cada uno tiene la indicación «El proveedor marca él mismo el texto de sus modelos»: {{names}}. La indicación se ignora para ellos; solo cuenta la marca de agua del runtime. Elimínela en Marcado de contenido, en el Mapa de Residencia de Datos."
   },
   "sign_ins": {
     "title": "Inicios de sesión vinculados",
