@@ -82,6 +82,10 @@ def env(tmp_path: Path):
 
 
 def _manager(paths: NativePaths, models: Path, **kw) -> NativeRuntimeManager:
+    # The product default (sandboxed, fail closed) stays. Off macOS there is no sandbox-exec, so the process-group
+    # tests build the manager unsandboxed there; a test that asks for a sandbox setting gets exactly that.
+    if sys.platform != "darwin":
+        kw.setdefault("sandbox", False)
     manager = NativeRuntimeManager(paths=paths, model_root=models, poll_interval=0.05, probe_metal=False, **kw)
     manager.cleanup_grace_s = 1.0
     manager.restart_grace_s = 1.0
@@ -565,6 +569,7 @@ def test_ready_timeout_scales_with_model_size() -> None:
     assert 300 < workers.ready_timeout(5 << 30) < 3600
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only (sandbox-exec); runs in the Mac gate")
 @pytest.mark.asyncio
 async def test_the_sandboxed_worker_cannot_read_or_write_the_agents_state(env) -> None:
     paths, models, snap = env
@@ -721,7 +726,7 @@ async def test_without_sandbox_exec_starts_are_refused_unless_disabled(env, monk
 
     paths, models, snap = env
     monkeypatch.setattr(sandbox, "available", lambda: False)
-    manager = _manager(paths, models)
+    manager = _manager(paths, models, sandbox=True)  # the default as shipped, on any platform
     assert manager.capabilities()["native_sandbox"] is False
     assert (await manager.native_runtime_status({}))["sandbox"] == {
         "wanted": True, "available": False, "active": False, "config_error": None,

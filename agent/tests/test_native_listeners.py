@@ -1451,7 +1451,16 @@ async def wait_for_file(path: Path) -> str:
     return path.read_text()
 
 
-@pytest.mark.parametrize("own_port", [False, True], ids=["in the picked range", "on the stopped engine's own port"])
+@pytest.mark.parametrize(
+    "own_port",
+    [
+        pytest.param(False, id="in the picked range", marks=pytest.mark.skipif(
+            sys.platform != "darwin",
+            reason="macOS only (a port-0 bind lands in macOS's 49152-65535 range; Linux picks from 32768-60999); runs in the Mac gate",
+        )),
+        pytest.param(True, id="on the stopped engine's own port"),
+    ],
+)
 @pytest.mark.asyncio
 async def test_a_detached_helper_listening_on_loopback_after_its_engine_stopped_is_ended_and_the_next_start_goes_ahead(
     setup: Setup, tmp_path: Path, own_port: bool  # noqa: F811

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,9 @@ def test_model_file_at_the_top_level_of_the_top_level_config_json_is_refused(sto
     assert "config.json: model_file" in str(err)
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="macOS only (case-insensitive APFS names: CONFIG.JSON is found as config.json); runs in the Mac gate"
+)
 def test_model_file_is_found_whatever_the_case_of_the_file_name(store) -> None:
     # A Mac's file system finds config.json under any case, so the name is compared in lower case.
     root, snap = store

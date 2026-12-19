@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -378,6 +379,10 @@ def test_lock_and_keys_fold_case_and_var_aliases_on_a_mac(tmp_path: Path, mac: N
     assert model_puller._lock_for_model_dir(a) is model_puller._lock_for_model_dir(b)
     assert model_puller.is_within(b / "snapshots" / COMMIT, a)
     assert not model_puller.is_within(tmp_path / "models--Org--xy", a)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only (the /private/var alias); runs in the Mac gate")
+def test_var_and_private_var_give_one_key_on_a_mac(mac: None) -> None:
     assert model_puller.canonical_key("/var/db/x") == model_puller.canonical_key("/private/var/db/x")
 
 
@@ -396,6 +401,7 @@ async def test_remove_is_refused_for_a_case_variant_of_a_model_in_use(tmp_path: 
     assert base.exists()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only (the /private/var alias); runs in the Mac gate")
 @pytest.mark.asyncio()
 async def test_remove_is_refused_through_a_var_alias_and_for_relative_paths(tmp_path: Path, mac: None) -> None:
     store = tmp_path / "models"

@@ -325,6 +325,10 @@ async def test_empty_payload_environment_has_base_identity(runtime) -> None:
     assert record["env_sha256"] == "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="macOS only (Linux psutil reports an exited, unreaped worker as AccessDenied; native workers run only on macOS); runs in the Mac gate",
+)
 async def test_worker_exit_removes_key(runtime, monkeypatch) -> None:
     monkeypatch.setattr(worker, "ENV_ALLOWED", worker.ENV_ALLOWED | {"VLLM_FAKE_MODE"})
     await runtime.manager.start_native_worker(runtime.payload(env={"VLLM_FAKE_MODE": "exit"}))

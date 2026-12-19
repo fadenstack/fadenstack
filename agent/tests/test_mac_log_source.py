@@ -101,8 +101,11 @@ def test_rotation_with_the_old_file_gone_starts_the_new_one_at_zero(mac) -> None
     c = make()
     _append(path, _rec(1))
     _, cur = c._collect_sync(None)
-    path.unlink()
-    path.write_text(_rec(2))
+    # The new file is made while the old one still exists, then takes its place: the old file is gone and the new
+    # one has another inode on every system (an unlink first lets Linux hand the same inode number out again).
+    fresh = path.with_name("agent.log.new")
+    fresh.write_text(_rec(2))
+    os.replace(fresh, path)
     entries, _ = c._collect_sync(cur)
     assert [e.line[-1] for e in entries] == ["2"]
 

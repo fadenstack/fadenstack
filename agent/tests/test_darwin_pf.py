@@ -26,6 +26,11 @@ from tests.test_darwin_service import Clock, FakeMac, _binary, _ready, _svc, lay
 VERSION = "0.2.12"
 ME, MY_GROUP = os.getuid(), os.getgid()
 
+# The job script runs against BSD stat and /usr/sbin/chown, which a Linux host does not have; the Mac gate runs these.
+MAC_GATE_ONLY = pytest.mark.skipif(
+    sys.platform != "darwin", reason="macOS only (BSD stat, /usr/sbin/chown); runs in the Mac gate"
+)
+
 
 # ── the anchor's text ─────────────────────────────────────────────
 
@@ -477,6 +482,7 @@ def _sha_of_fake(path: Path) -> str:
     return f"sha-{len(path.read_bytes())}"
 
 
+@MAC_GATE_ONLY
 def test_the_first_run_loads_and_enables_what_the_installer_recorded(box: Box) -> None:
     recorded = (box.pf_dir / "expected.rules").read_text()
     status = box.run()
@@ -490,6 +496,7 @@ def test_the_first_run_loads_and_enables_what_the_installer_recorded(box: Box) -
     assert "-a com.apple/280.Fadenstack -f " + str(box.pf_dir / "fadenstack.anchor") in box.calls()
 
 
+@MAC_GATE_ONLY
 def test_a_missing_expected_rules_gives_rules_match_zero_with_no_load_and_no_write(box: Box) -> None:
     (box.pf_dir / "expected.rules").unlink()
     status = box.run()
@@ -499,6 +506,7 @@ def test_a_missing_expected_rules_gives_rules_match_zero_with_no_load_and_no_wri
     assert any("nothing is loaded" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_an_empty_callers_file_with_a_live_callers_table_gives_rules_match_zero(box: Box) -> None:
     box.run()
     (box.pf_dir / "callers").write_text("")
@@ -510,12 +518,14 @@ def test_an_empty_callers_file_with_a_live_callers_table_gives_rules_match_zero(
     assert any("callers table differs" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_a_second_run_with_everything_in_place_changes_nothing(box: Box) -> None:
     box.run()
     box.run()
     assert box.loads() == 1 and box.active() == ["1"] and box.tokens() == ["1"]
 
 
+@MAC_GATE_ONLY
 def test_pf_found_disabled_is_reported_then_reloaded_with_one_token(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
@@ -527,6 +537,7 @@ def test_pf_found_disabled_is_reported_then_reloaded_with_one_token(box: Box) ->
     assert box.active() == ["2"] and box.tokens() == ["2"]  # the old one released, only the new one held
 
 
+@MAC_GATE_ONLY
 def test_the_new_reference_is_taken_before_the_old_one_is_released(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
@@ -538,6 +549,7 @@ def test_the_new_reference_is_taken_before_the_old_one_is_released(box: Box) -> 
     assert box.tokens() == ["2"] and box.active() == ["2"]
 
 
+@MAC_GATE_ONLY
 def test_an_enable_that_fails_keeps_the_old_token_file_and_logs_it(box: Box) -> None:
     box.run()
     before = (box.state / "pf.token").read_text()
@@ -551,6 +563,7 @@ def test_an_enable_that_fails_keeps_the_old_token_file_and_logs_it(box: Box) -> 
     assert oct((box.state / "pf.token").stat().st_mode & 0o777) == "0o600"
 
 
+@MAC_GATE_ONLY
 def test_an_enable_that_gives_no_token_keeps_the_old_token_file_and_logs_it(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
@@ -561,6 +574,7 @@ def test_an_enable_that_gives_no_token_keeps_the_old_token_file_and_logs_it(box:
     assert any("gave no token" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_a_release_that_fails_stays_in_the_file_and_the_next_pass_tries_again(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
@@ -581,6 +595,7 @@ def test_a_release_that_fails_stays_in_the_file_and_the_next_pass_tries_again(bo
     assert oct((box.state / "pf.token").stat().st_mode & 0o777) == "0o600"
 
 
+@MAC_GATE_ONLY
 def test_a_reload_while_a_release_is_pending_tries_the_pending_one_again_and_keeps_the_new_current(box: Box) -> None:
     box.run()
     (box.fake / "held_by_other").write_text("")
@@ -593,6 +608,7 @@ def test_a_reload_while_a_release_is_pending_tries_the_pending_one_again_and_kee
     assert box.tokens() == ["3", "1"] and "2" not in box.active()
 
 
+@MAC_GATE_ONLY
 def test_a_token_file_that_others_can_write_is_not_read(box: Box) -> None:
     box.run()
     (box.state / "pf.token").write_text("1\n77\n")
@@ -601,6 +617,7 @@ def test_a_token_file_that_others_can_write_is_not_read(box: Box) -> None:
     assert not any(c == "-X 77" for c in box.calls())
 
 
+@MAC_GATE_ONLY
 def test_many_reloads_never_hold_more_than_one_token(box: Box) -> None:
     box.run()
     for _ in range(4):
@@ -609,6 +626,7 @@ def test_many_reloads_never_hold_more_than_one_token(box: Box) -> None:
         assert len(box.active()) == 1 and len(box.tokens()) == 1
 
 
+@MAC_GATE_ONLY
 def test_rules_that_differ_are_reloaded_and_the_reason_is_logged(box: Box) -> None:
     box.run()
     (box.fake / "rules").write_text("pass in quick all\n")
@@ -618,6 +636,7 @@ def test_rules_that_differ_are_reloaded_and_the_reason_is_logged(box: Box) -> No
     assert box.loads() == 2
 
 
+@MAC_GATE_ONLY
 def test_a_callers_table_that_differs_is_reloaded_and_the_reason_is_logged(box: Box) -> None:
     box.run()
     (box.fake / "table.faden_callers").write_text("198.51.100.1\n")
@@ -627,6 +646,7 @@ def test_a_callers_table_that_differs_is_reloaded_and_the_reason_is_logged(box: 
     assert (box.fake / "table.faden_callers").read_text().split() == ["192.0.2.9", "2001:db8::9"]
 
 
+@MAC_GATE_ONLY
 def test_the_loopback_table_is_checked_too(box: Box) -> None:
     box.run()
     (box.fake / "table.faden_loop").write_text("127.0.0.1\n")
@@ -634,6 +654,7 @@ def test_the_loopback_table_is_checked_too(box: Box) -> None:
     assert any("loopback table differs" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_a_load_that_fails_leaves_rules_match_at_zero(box: Box) -> None:
     box.run()
     (box.fake / "rules").write_text("pass in quick all\n")
@@ -643,6 +664,7 @@ def test_a_load_that_fails_leaves_rules_match_at_zero(box: Box) -> None:
     assert any("loading the anchor failed" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_pf_disabled_and_unloadable_says_enabled_zero(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
@@ -653,6 +675,7 @@ def test_pf_disabled_and_unloadable_says_enabled_zero(box: Box) -> None:
     assert (status["enabled"], status["rules_match"]) == ("0", "0")
 
 
+@MAC_GATE_ONLY
 @pytest.mark.parametrize("name", ["check.sh", "fadenstack.anchor", "callers", "expected.rules"])
 @pytest.mark.parametrize("how", ["group", "others", "link"])
 def test_an_input_that_others_can_write_stops_the_load(box: Box, name: str, how: str) -> None:
@@ -672,6 +695,7 @@ def test_an_input_that_others_can_write_stops_the_load(box: Box, name: str, how:
     assert any("nothing is loaded" in line and line.startswith("-t fadenstack-pf") for line in box.log())
 
 
+@MAC_GATE_ONLY
 @pytest.mark.parametrize("where", ["pf", "Fadenstack", "Library"])
 def test_a_folder_above_the_inputs_that_others_can_write_stops_the_load(box: Box, where: str) -> None:
     box.run()
@@ -687,6 +711,7 @@ def test_a_folder_above_the_inputs_that_others_can_write_stops_the_load(box: Box
     assert any("nothing is loaded" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_a_file_owned_by_someone_else_is_not_root_s(box: Box) -> None:
     box.run()
     (box.state / "pf.status").unlink()
@@ -698,6 +723,7 @@ def test_a_file_owned_by_someone_else_is_not_root_s(box: Box) -> None:
     assert not (box.state / "pf.status").exists()  # the state folder is not root's either: no status at all
 
 
+@MAC_GATE_ONLY
 def test_a_state_folder_that_others_can_write_gets_no_status(box: Box) -> None:
     box.run()
     (box.state / "pf.status").unlink()
@@ -710,6 +736,7 @@ def test_a_state_folder_that_others_can_write_gets_no_status(box: Box) -> None:
     assert any("is not owned by root: no status written" in line for line in box.log())
 
 
+@MAC_GATE_ONLY
 def test_the_status_is_replaced_by_a_rename_in_its_own_folder(box: Box) -> None:
     box.run()
     moves = (box.fake / "mv").read_text().splitlines()
@@ -721,6 +748,7 @@ def test_the_status_is_replaced_by_a_rename_in_its_own_folder(box: Box) -> None:
     assert [p.name for p in box.state.iterdir() if ".tmp" in p.name] == []  # nothing left over
 
 
+@MAC_GATE_ONLY
 def test_a_pass_that_loads_the_anchor_writes_a_dated_line_to_the_log_file(box: Box) -> None:
     box.run()
     lines = box.log_file.read_text().splitlines()
@@ -730,6 +758,7 @@ def test_a_pass_that_loads_the_anchor_writes_a_dated_line_to_the_log_file(box: B
     assert any("pf was disabled" in line and "-t fadenstack-pf" in line for line in box.log())  # logger is still called
 
 
+@MAC_GATE_ONLY
 def test_a_link_at_the_log_path_gets_no_line_and_is_not_followed(box: Box, tmp_path: Path) -> None:
     target = tmp_path / "elsewhere"
     target.write_text("kept\n")
