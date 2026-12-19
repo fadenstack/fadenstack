@@ -115,6 +115,7 @@ class InferencePublicationCoordinator:
         - 1 Deployment = 1 logical LLMProviderInstance
         - Publication is driven by normalized InferenceEndpoint state, not raw engine state
         - Degraded deployment with healthy endpoint and ready_replicas > 0 remains routable
+        - A failed deployment is not routable, whatever its endpoint row and copy count say
         - Stopping a deployment deactivates the source without deleting alias or membership
         - Deleting a deployment retires the source
 
@@ -180,9 +181,15 @@ class InferencePublicationCoordinator:
         spec_service = (deployment.spec_json or {}).get("service") or {}
         alias = spec_service.get("alias")
 
+        # A failed deployment is not routed. Its endpoint row stays PUBLISHED
+        # (only a stop or a delete retires it), and a row written before the
+        # driver set failed deployments to 0 copies can still hold the count
+        # it had while it served.
+        failed = deployment.phase == DeploymentPhase.FAILED
+
         # A deployment is routable if its endpoint is PUBLISHED and has at least 1 ready replica
         # Even if deployment phase is DEGRADED, as long as ready_replicas > 0, it stays routable
-        if endpoint_published and ready_replicas > 0:
+        if endpoint_published and ready_replicas > 0 and not failed:
             is_routable = True
             health_status = "healthy"
 
@@ -215,8 +222,12 @@ class InferencePublicationCoordinator:
                 # What an administrator set about marking its answers (the derived provider's).
                 text_marking=await self._text_marking(deployment.id),
             )
-        elif primary_endpoint.status in (EndpointStatus.FAILED, EndpointStatus.RETIRED) or ready_replicas == 0:
-            # Endpoint is unhealthy or has 0 ready replicas
+        elif (
+            failed
+            or primary_endpoint.status in (EndpointStatus.FAILED, EndpointStatus.RETIRED)
+            or ready_replicas == 0
+        ):
+            # Failed, or the endpoint is unhealthy, or it has 0 ready replicas
             await self.gateway_sync.set_source_health(
                 source_kind=source_kind,
                 source_id=source_id,
