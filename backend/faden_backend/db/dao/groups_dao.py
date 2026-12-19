@@ -89,8 +89,10 @@ class GroupDAO:
         if description is not None:
             group.description = description
         if role_ids is not None:
+            # Only what changed: a role the group keeps keeps its row and its
+            # created_at, which the admin-role notice compares reviews with.
             await self.session.execute(
-                delete(GroupRole).where(GroupRole.group_id == group_id),
+                delete(GroupRole).where(GroupRole.group_id == group_id, GroupRole.role_id.not_in(role_ids)),
             )
             if role_ids:
                 await self.session.execute(
@@ -191,9 +193,13 @@ class GroupDAO:
         group_id: uuid.UUID,
         user_ids: list[uuid.UUID],
     ) -> None:
-        """Replace all members of a group."""
+        """Replace all members of a group.
+
+        Only what changed is written: a member who stays keeps the row and its created_at, which the
+        admin-role notice compares reviews with (``services/admin_role_notice.py``).
+        """
         await self.session.execute(
-            delete(UserGroup).where(UserGroup.group_id == group_id),
+            delete(UserGroup).where(UserGroup.group_id == group_id, UserGroup.user_id.not_in(user_ids)),
         )
         if user_ids:
             unique_user_ids = list(dict.fromkeys(user_ids))

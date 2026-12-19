@@ -1323,6 +1323,8 @@
       "reason": "Motif",
       "reason_help": "Au moins 10 caractères. Nécessite le mode root ; consigné dans le journal d'audit avec les deux noms et le motif.",
       "hand_over_help": "Celui qui a le droit le perd, l'autre le reçoit, en une seule étape.",
+      "keep_admin_role": "Conserver le rôle admin",
+      "keep_admin_role_help": "Sans le droit d'administrateur, le rôle admin ouvre encore les pages Utilisation et Journaux de la console, avec le journal d'audit. Par l'API, il donne toutes les autorisations sauf une. Laissez cette case décochée pour retirer aussi le rôle. Un rôle donné par un groupe reste : modifiez les rôles ou les membres du groupe sous Contrôle d'accès → Groupes.",
       "failed": "Non effectué : {{error}}"
     },
     "reset_link": {
@@ -5382,7 +5384,9 @@
     "runtime_serves_unchecked": "Ces environnements d'exécution n'ont pas pu être vérifiés : {{unchecked}}. On ne sait donc pas si seul le serveur peut les utiliser. Pour un environnement d'exécution sur Docker local, vérifiez que Docker fonctionne sur le serveur. Pour un environnement d'exécution sur une machine, vérifiez sur la page « Machines » que la machine est connectée, ou arrêtez l'environnement d'exécution. La console vérifie de nouveau dans les cinq minutes.",
     "runtime_settings_unapproved": "Ces environnements d'exécution ont des paramètres qui les empêchent de redémarrer : {{names}}. Un environnement en cours d'exécution continue avec eux jusqu'à ce qu'un administrateur intervienne. Un administrateur doit vérifier et enregistrer chacun, ou retirer ces paramètres ; une tentative de démarrage les nomme.",
     "deployment_settings_unapproved": "Aucun administrateur n'a approuvé ces paramètres des déploiements, que seul un administrateur peut définir : {{names}}. Un déploiement en cours les conserve jusqu'à ce qu'un administrateur intervienne. Aucun ne redémarre tant qu'un administrateur ne l'a pas vérifié et enregistré, ou que ces paramètres n'ont pas été retirés.",
-    "upstream_mark_local": "Fadenstack exécute les modèles de ces fournisseurs, mais chacun porte l'indication « Le fournisseur marque lui-même le texte de ses modèles » : {{names}}. Cette indication est ignorée pour eux ; seul le filigrane du runtime compte. Supprimez-la sous Marquage des contenus sur la Carte de résidence des données."
+    "upstream_mark_local": "Fadenstack exécute les modèles de ces fournisseurs, mais chacun porte l'indication « Le fournisseur marque lui-même le texte de ses modèles » : {{names}}. Cette indication est ignorée pour eux ; seul le filigrane du runtime compte. Supprimez-la sous Marquage des contenus sur la Carte de résidence des données.",
+    "admin_role_without_right": "Ces comptes ont le rôle admin sans le droit d'administrateur, directement ou par un groupe : {{names}}. Dans la console, ce rôle ouvre encore les pages Utilisation et Journaux, avec le journal d'audit. Par l'API, il donne toutes les autorisations sauf une. Vérifiez chaque compte et retirez le rôle là où il n'est pas nécessaire. Un rôle attribué directement se modifie sous Contrôle d'accès → Utilisateurs. Pour un rôle donné par un groupe, modifiez les rôles ou les membres du groupe sous Contrôle d'accès → Groupes. Choisissez ensuite Vérifié.",
+    "reviewed": "Vérifié"
   },
   "sign_ins": {
     "title": "Connexions liées",

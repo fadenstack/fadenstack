@@ -1328,6 +1328,8 @@
       "reason": "Begründung",
       "reason_help": "Mindestens 10 Zeichen. Erfordert den Root-Modus; wird mit beiden Namen und der Begründung im Audit-Protokoll festgehalten.",
       "hand_over_help": "Wer das Recht hat, verliert es, die andere Person erhält es, in einem Schritt.",
+      "keep_admin_role": "Rolle admin behalten",
+      "keep_admin_role_help": "Ohne das Administratorrecht öffnet die Rolle admin in der Konsole weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Lassen Sie das Feld leer, um die Rolle ebenfalls zu entziehen. Eine über eine Gruppe vergebene Rolle bleibt: Ändern Sie die Rollen oder Mitglieder der Gruppe unter Zugriffskontrolle → Gruppen.",
       "failed": "Nicht ausgeführt: {{error}}"
     },
     "reset_link": {
@@ -5382,7 +5384,9 @@
     "runtime_serves_unchecked": "Diese Runtimes ließen sich nicht prüfen: {{unchecked}}. Darum ist nicht bekannt, ob nur noch der Server sie nutzen kann. Bei einer Runtime mit dem Ziel „Lokaler Docker“ prüfen Sie, ob Docker auf dem Server läuft. Bei einer Runtime auf einer Maschine prüfen Sie unter „Maschinen“, ob die Maschine verbunden ist, oder stoppen Sie die Runtime. Die Konsole prüft innerhalb von fünf Minuten erneut.",
     "runtime_settings_unapproved": "Diese Runtimes haben Einstellungen, mit denen sie nicht wieder starten: {{names}}. Eine laufende Runtime läuft damit weiter, bis ein Administrator handelt. Ein Administrator muss jede prüfen und speichern oder diese Einstellungen entfernen; ein Startversuch nennt sie.",
     "deployment_settings_unapproved": "Kein Administrator hat diese Einstellungen der Bereitstellungen freigegeben, die nur ein Administrator setzen darf: {{names}}. Eine laufende Bereitstellung behält sie, bis ein Administrator handelt. Keine startet wieder, bevor ein Administrator sie prüft und speichert oder die Einstellungen entfernt werden.",
-    "upstream_mark_local": "Fadenstack betreibt die Modelle dieser Anbieter selbst, doch jeder hat den Vermerk „Der Anbieter kennzeichnet den Text seiner Modelle selbst“: {{names}}. Der Vermerk wird für sie nicht beachtet; es zählt nur das Wasserzeichen der Runtime. Entfernen Sie ihn unter Kennzeichnung auf der Datenresidenz-Karte."
+    "upstream_mark_local": "Fadenstack betreibt die Modelle dieser Anbieter selbst, doch jeder hat den Vermerk „Der Anbieter kennzeichnet den Text seiner Modelle selbst“: {{names}}. Der Vermerk wird für sie nicht beachtet; es zählt nur das Wasserzeichen der Runtime. Entfernen Sie ihn unter Kennzeichnung auf der Datenresidenz-Karte.",
+    "admin_role_without_right": "Diese Konten haben die Rolle admin ohne das Administratorrecht, direkt oder über eine Gruppe: {{names}}. In der Konsole öffnet die Rolle weiterhin die Seiten Nutzung und Logs, mit dem Audit-Protokoll. Über die API gibt sie jede Berechtigung bis auf eine. Prüfen Sie jedes Konto und entziehen Sie die Rolle, wo sie nicht nötig ist. Eine direkt vergebene Rolle ändern Sie unter Zugriffskontrolle → Benutzer. Bei einer Rolle über eine Gruppe ändern Sie die Rollen oder Mitglieder der Gruppe unter Zugriffskontrolle → Gruppen. Wählen Sie danach Geprüft.",
+    "reviewed": "Geprüft"
   },
   "sign_ins": {
     "title": "Verknüpfte Anmeldungen",

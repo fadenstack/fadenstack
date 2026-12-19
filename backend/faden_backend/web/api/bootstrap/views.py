@@ -146,15 +146,8 @@ async def create_first_admin(session: AsyncSession, payload: BootstrapRequest) -
     )
     session.add(admin_user)
     await session.flush()
-
-    # ── Assign the built-in admin role ────────────────────────
-    from faden_backend.db.dao.rbac_dao import RbacDAO  # noqa: PLC0415
-
-    rbac_dao = RbacDAO(session)
-    admin_role = await rbac_dao.get_role_by_name("admin")
-    if admin_role:
-        await rbac_dao.assign_role(admin_user.id, admin_role.id)
-        await session.flush()
+    # The first account is an administrator by the superuser flag and needs no role: the built-in ``admin``
+    # role is for people who are not (ASVS 5.0 V8.2.1, least privilege).
     return admin_user, raw_password
 
 

@@ -1323,6 +1323,8 @@
       "reason": "Reason",
       "reason_help": "At least 10 characters. Needs Root Mode; recorded in the audit log with both names and the reason.",
       "hand_over_help": "The one who has the right loses it, the other gets it, in one step.",
+      "keep_admin_role": "Keep the admin role",
+      "keep_admin_role_help": "Without the administrator right, the admin role still opens the Usage and Logs pages in the console, with the audit log. Through the API, it gives every permission but one. Leave this off to take the role too. A role given through a group stays: change the group's roles or members under Access Control → Groups.",
       "failed": "Not done: {{error}}"
     },
     "reset_link": {
@@ -5380,7 +5382,9 @@
     "runtime_serves_unchecked": "These runtimes could not be checked: {{unchecked}}. So it is not known whether only the server can use them. For a runtime on Local Docker, check that Docker runs on the server. For one on a machine, check on the Machines page that the machine is connected, or stop the runtime. The console checks again within five minutes.",
     "runtime_settings_unapproved": "These runtimes have settings that keep them from starting again: {{names}}. A running one goes on running with them until an administrator acts. An administrator must check and save each one, or remove those settings; starting one names them.",
     "deployment_settings_unapproved": "No administrator has approved these deployments' settings, which only an administrator may set: {{names}}. A running deployment keeps them until an administrator acts. None starts again until an administrator checks and saves it, or the settings are removed.",
-    "upstream_mark_local": "Fadenstack runs these providers' models, yet each has the record “The provider marks its models' text itself”: {{names}}. The record is ignored for them; only the runtime's own watermark counts. Clear it under Content marking on the Data Residency Map."
+    "upstream_mark_local": "Fadenstack runs these providers' models, yet each has the record “The provider marks its models' text itself”: {{names}}. The record is ignored for them; only the runtime's own watermark counts. Clear it under Content marking on the Data Residency Map.",
+    "admin_role_without_right": "These accounts hold the admin role without the administrator right, directly or through a group: {{names}}. In the console, the role still opens the Usage and Logs pages, with the audit log. Through the API, it gives every permission but one. Check each one, and take the role where it is not needed. A role held directly is changed under Access Control → Users. For a role given through a group, change the group's roles or members under Access Control → Groups. Then select Reviewed.",
+    "reviewed": "Reviewed"
   },
   "sign_ins": {
     "title": "Linked sign-ins",

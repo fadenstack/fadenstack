@@ -12,8 +12,10 @@ someone's access.
 
 ## What the console and the roles are for
 
-- **The console is for superusers.** Everyone else lands in the chat when they sign in, whatever their roles.
-  A superuser can do everything: make someone one only if they set Fadenstack up with you.
+- **The console is for superusers.** A superuser can do nearly everything (see
+  [Administrators and auditors](#administrators-and-auditors)). Make someone one only if they set Fadenstack up with you.
+- Everyone else lands in the chat when they sign in. A role with `usage:read` or `audit:read` also opens the
+  console's **Usage** or **Logs** page.
 - **Roles decide what everyone else may do**: in the chat, on their own **Skills** and **Agents** pages, and
   through the API. A role is a set of permissions; the built-in roles cannot be changed or deleted.
 
@@ -246,7 +248,9 @@ server; `faden chats orphans` lists it and `faden chats orphans --erase` erases 
 
 Two rights are about trust rather than work, and each can be given, taken back and handed over:
 
-- An **administrator** (superuser) may do everything in the console.
+- An **administrator** (superuser) may do everything in the console without a role. Two roles give what an
+  administrator does not have: `usage_auditor` ([one person's usage figures](usage-privacy.md#looking-at-one-persons-figures)) and
+  `approvals_auditor` ([agent actions](policies.md#agent-actions)).
 - An **auditor** (the built-in role `auditor`) reads the audit log and the usage figures for groups
   (**Observability → Usage**), and changes nothing. Administrators read them too; viewers and operators do not,
   because the audit log holds e-mail and IP addresses.
@@ -257,9 +261,18 @@ shield icon) in the person's row:
 - **Make administrator** or **Remove administrator right** for that person.
 - **Hand over**: the right (administrator or auditor) moves from this person to the one you choose, in one
   step. The person who had it loses it and is signed out.
+- **Remove administrator right** and **Hand over** of the administrator right also take a directly held role `admin`
+  from the person losing the right. To keep it, tick **Keep the admin role**.
 
-Each change needs a reason of at least 10 characters. It is recorded in the audit log with both names and the
-reason. The last administrator keeps the right.
+Each change needs a reason of at least 10 characters. The audit log records it and whether the role `admin` was taken
+or kept. The last administrator keeps the right.
+
+Without the right, the role `admin` still opens the console's **Usage** and **Logs** pages, with the audit log.
+Through the API, it gives every permission but one. A role `admin` held through a group stays when the right goes. A
+notice in the console lists accounts with the role, directly or through a group, but without the right. Where the role
+is not needed, take it under **Access Control → Users**. For a group, **Edit Group** under **Access Control → Groups**
+takes it from all its members. Then select **Reviewed** in the notice. The accounts leave it until the role is given
+again, and the audit log records who reviewed them.
 
 If nobody can sign in as an administrator any more, someone with access to the server makes an account
 administrator again (recorded too):
