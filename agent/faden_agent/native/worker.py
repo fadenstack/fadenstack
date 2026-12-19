@@ -272,9 +272,17 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
       not a string of letters, digits, ``_`` and ``-`` (the model libraries import a module named from it), or
     - a JSON file whose name ends in ``config.json``, at any depth, cannot be checked: it is larger than
       ``MODEL_CODE_JSON_MAX_BYTES``, cannot be read, or is not valid JSON (including invalid UTF-8).
-    A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
+    Before those checks, any link (any name, any depth) is refused when it
+    - resolves, every link followed, outside the model store (the store root is resolved the same way; containment is
+      by path parts), or
+    - cannot be resolved (target missing, a loop, no permission), or
+    - resolves to a folder (also checked after the outside test, so a folder link out of the store says "out of the store").
     The first offending file in sorted order is named, relative to the snapshot.
     """
+    try:
+        root = model_root.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise NativeError(f"model store {model_root} cannot be resolved", code="model_missing") from exc
     stack = [snapshot]
     while stack:
         folder = stack.pop()
@@ -288,19 +296,21 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
             name = entry.name.lower()
             link = entry.is_symlink()
             if not entry.is_dir(follow_symlinks=False) or link:
+                if link:
+                    try:
+                        target = Path(entry.path).resolve(strict=True)
+                    except (OSError, RuntimeError):
+                        raise _unchecked(rel, "is a link whose target cannot be found") from None
+                    if not target.is_relative_to(root):
+                        raise NativeError(
+                            f"model files bring code ({rel}): a link out of the model store; {_MODEL_CODE_REASON}",
+                            code="model_code",
+                        )
+                    if target.is_dir():
+                        raise _unchecked(rel, "is a link to a folder")
                 if name.endswith((".py", ".pyc")):
                     raise NativeError(f"model files bring code ({rel}): {_MODEL_CODE_REASON}", code="model_code")
                 if name.endswith("config.json"):
-                    if link:
-                        try:
-                            target = Path(entry.path).resolve(strict=True)
-                        except (OSError, RuntimeError):
-                            continue
-                        if target != model_root and model_root not in target.parents:
-                            raise NativeError(
-                                f"model files bring code ({rel}): a link out of the model store; {_MODEL_CODE_REASON}",
-                                code="model_code",
-                            )
                     top = name == "config.json" and folder == snapshot
                     key = _config_json_code_key(Path(entry.path), rel, top_level=top)
                     if key is not None:

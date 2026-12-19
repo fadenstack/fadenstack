@@ -314,3 +314,128 @@ def test_an_unreadable_config_json_is_refused(store) -> None:
     finally:
         path.chmod(0o600)
     assert "model files cannot be checked for code (tokenizer_config.json cannot be read: " in err
+
+
+# --- every link in a model folder must stay inside the model store ---------------------------------------------
+
+OUT = "a link out of the model store"
+FOLDER = "is a link to a folder"
+LOST = "is a link whose target cannot be found"
+
+
+def _outside(tmp_path: Path, name: str = "f.bin", data: bytes = b"x") -> Path:
+    other = tmp_path / "elsewhere"
+    other.mkdir(exist_ok=True)
+    (other / name).write_bytes(data)
+    return other / name
+
+
+@pytest.mark.parametrize("name", ["model.safetensors", "chat_template.jinja", "sub/tokenizer.json", "x"])
+def test_a_link_to_a_file_outside_the_store_is_refused_whatever_its_name(store, tmp_path: Path, name: str) -> None:
+    root, snap = store
+    target = _outside(tmp_path)
+    link = snap / name
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(target)
+    message = str(_refused(snap, root))
+    assert f"({name})" in message and OUT in message
+
+
+def test_a_dangling_link_of_any_name_is_refused(store) -> None:
+    root, snap = store
+    (snap / "weights.bin").symlink_to(snap / "nowhere")
+    message = str(_refused(snap, root))
+    assert "weights.bin" in message and LOST in message
+
+
+def test_a_link_loop_is_refused(store) -> None:
+    root, snap = store
+    (snap / "a.bin").symlink_to(snap / "b.bin")
+    (snap / "b.bin").symlink_to(snap / "a.bin")
+    assert LOST in str(_refused(snap, root))
+
+
+def test_a_link_to_a_folder_inside_the_store_is_refused(store) -> None:
+    root, snap = store
+    (snap / "files").symlink_to(snap.parent)
+    message = str(_refused(snap, root))
+    assert "files" in message and FOLDER in message
+
+
+def test_a_link_to_a_folder_outside_the_store_says_out_of_the_store(store, tmp_path: Path) -> None:
+    # The outside test comes first: that is the more serious finding, and it is true whatever the target is.
+    root, snap = store
+    (tmp_path / "elsewhere").mkdir()
+    (snap / "files").symlink_to(tmp_path / "elsewhere")
+    message = str(_refused(snap, root))
+    assert OUT in message and FOLDER not in message
+
+
+def test_the_first_link_in_sorted_depth_first_order_is_named(store, tmp_path: Path) -> None:
+    root, snap = store
+    target = _outside(tmp_path)
+    for folder in ("b", "a"):
+        (snap / folder).mkdir()
+        (snap / folder / "w.bin").symlink_to(target)
+    assert "(a/w.bin)" in str(_refused(snap, root))
+
+
+def test_a_link_to_a_file_inside_the_store_is_allowed(store) -> None:
+    root, snap = store
+    other = root / "hub" / "models--org--other" / "snapshots" / "d"
+    other.mkdir(parents=True)
+    (other / "w.safetensors").write_bytes(b"w")
+    (snap / "model.safetensors").symlink_to(other / "w.safetensors")
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_the_hugging_face_layout_is_allowed(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    repo = root / "models--org--name"
+    (repo / "blobs").mkdir(parents=True)
+    snap = repo / "snapshots" / "rev"
+    (snap / "sub").mkdir(parents=True)
+    (repo / "blobs" / "h1").write_text('{"model_type": "bert"}')
+    (repo / "blobs" / "h2").write_text('{"x": 1}')
+    (snap / "config.json").symlink_to("../../blobs/h1")
+    (snap / "sub" / "tokenizer_config.json").symlink_to("../../../blobs/h2")
+    (snap / "model.safetensors").symlink_to("../../blobs/h2")
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()
+
+
+def test_a_sibling_folder_whose_name_starts_with_the_stores_name_is_outside(tmp_path: Path) -> None:
+    root = tmp_path / "models"
+    snap = root / "s"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    sibling = tmp_path / "models-x"
+    sibling.mkdir()
+    (sibling / "f.bin").write_bytes(b"x")
+    (snap / "w.bin").symlink_to(sibling / "f.bin")
+    with pytest.raises(NativeError) as err:
+        workers.refuse_model_code(snap, root)
+    assert OUT in str(err.value)
+
+
+def test_the_store_reached_through_a_link_alias_compares_as_its_real_path(tmp_path: Path) -> None:
+    real = tmp_path / "real_store"
+    snap = real / "s"
+    snap.mkdir(parents=True)
+    (snap / "config.json").write_text("{}")
+    (real / "inside.bin").write_bytes(b"i")
+    alias = tmp_path / "alias"
+    alias.symlink_to(real)
+    outside = _outside(tmp_path)
+    for store_arg in (alias, real):
+        for target in (real / "inside.bin", alias / "inside.bin"):
+            link = snap / "ok.bin"
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+            workers.refuse_model_code(snap, store_arg)  # allowed
+            assert workers.check_snapshot(str(snap), store_arg) == snap.resolve()
+        link.unlink()
+        link.symlink_to(outside)
+        with pytest.raises(NativeError) as err:
+            workers.refuse_model_code(snap, store_arg)
+        assert OUT in str(err.value)
+        link.unlink()
