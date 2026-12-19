@@ -1695,6 +1695,7 @@
     "container_image": "Imagen de contenedor",
     "image_auto": "Auto-detectar (recomendado)",
     "image_custom": "Imagen personalizada…",
+    "image_custom_admin_only": "Solo un administrador puede elegir una imagen fuera de esta lista.",
     "image_custom_placeholder": "ej. nvcr.io/nvidia/vllm:latest",
     "advanced_options": "Opciones avanzadas",
     "max_model_len": "Longitud máx. del modelo",
@@ -5334,6 +5335,13 @@
     "reason": "Motivo",
     "reason_help": "Se guarda con su nombre y la hora, y aparece en el registro de auditoría. Cada respuesta lleva entonces un aviso."
   },
+  "deployment_approval": {
+    "title": "¿Aprobar ajustes que solo un administrador puede definir?",
+    "message": "Al guardar, aprueba en su nombre los valores de estos ajustes. El registro de auditoría lo anota y, después, el despliegue puede ejecutarse con ellos:",
+    "confirm": "Aprobar y guardar",
+    "not_confirmed": "No se ha guardado: los ajustes no se aprobaron.",
+    "value_hidden": "(valor no mostrado, porque puede ser secreto)"
+  },
   "notices": {
     "licence_expiring_one": "La licencia Enterprise caduca en {{count}} día, el {{date}}. Hay que renovarla para conservar las funciones Enterprise.",
     "licence_expiring_other": "La licencia Enterprise caduca en {{count}} días, el {{date}}. Hay que renovarla para conservar las funciones Enterprise.",
@@ -5356,7 +5364,8 @@
     "usage_purge_pending_one": "Los registros de solicitudes de más de {{days}} día se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "usage_purge_pending_other": "Los registros de solicitudes de más de {{days}} días se eliminarán a partir del {{date}}. Cambie la conservación en Configuración → Uso y privacidad.",
     "pii_off_cloud": "PII está desactivado: las solicitudes a modelos en la nube salen con los datos personales sin enmascarar (PII estuvo activo por última vez el {{date}}). Vuelva a activar el módulo PII: faden module enable pii.",
-    "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}})."
+    "budget_threshold": "El presupuesto {{name}} ha usado el {{threshold}} % de su importe en este periodo ({{period}}).",
+    "deployment_settings_unapproved": "Ningún administrador ha aprobado estos ajustes de los despliegues, que solo un administrador puede definir: {{names}}. Un despliegue en ejecución los conserva hasta que un administrador actúe. Ninguno vuelve a arrancar hasta que un administrador lo revise y lo guarde, o se quiten esos ajustes."
   },
   "sign_ins": {
     "title": "Inicios de sesión vinculados",

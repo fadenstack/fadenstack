@@ -1,8 +1,9 @@
 /** Running grants: listed with what they cover, and an administrator can revoke one. */
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { agentsApi } from "~/api/agents";
 import { governanceApi, type Grant } from "~/api/governance";
 import { ApiError } from "~/api/http";
 import { renderPage } from "~/test/renderPage";
@@ -76,13 +77,17 @@ beforeEach(() => {
   api.revokeGrant.mockResolvedValue(undefined);
 });
 
-/** Opens the calls dialog; the rows are drawn again as the agent names arrive, so a click may need repeating. */
+/**
+ * Opens the calls dialog. The table draws its cells anew on every render (DataTable hands TanStack a new cell
+ * function each time), so a click during the render the agent names or the person names cause is lost. It clicks
+ * once both are in, and once: a click repeated inside a wait ran out of time in full runs.
+ */
 const openCalls = async () => {
-  await waitFor(async () => {
-    await userEvent.click(screen.getByRole("button", { name: "Show calls" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-  });
-  return screen.getByRole("dialog");
+  await waitFor(() => expect(screen.getAllByText("Office agent").length).toBeGreaterThan(0));
+  await waitFor(() => expect(agentsApi.namePrincipals).toHaveBeenCalled());
+  await act(async () => {}); // the person names, found or not, are drawn
+  await userEvent.click(screen.getByRole("button", { name: "Show calls" }));
+  return screen.findByRole("dialog");
 };
 
 /** The rows and the agent names are in. */

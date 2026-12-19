@@ -1,4 +1,6 @@
 /// <reference types="vitest" />
+import { availableParallelism } from "node:os";
+
 import { defineConfig } from "vitest/config";
 import tsconfigPaths from "vite-tsconfig-paths";
 
@@ -21,5 +23,9 @@ export default defineConfig({
     // every file runs at once (a worker per core): page tests failed on the
     // default 5 s in full runs and passed alone.
     testTimeout: 20_000,
+    // At most 8 workers, and one fewer than the machine's threads. A worker
+    // per thread (63 on a 64-thread machine) ran out of time in full runs that
+    // pass with 8; CI's 4-core runner keeps its 3.
+    maxWorkers: Math.max(1, Math.min(8, availableParallelism() - 1)),
   },
 });

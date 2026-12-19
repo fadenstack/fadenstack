@@ -17,6 +17,7 @@ import {
 import { nodesApi, type NodeCommandTimeline } from "~/api/nodes";
 import { RuntimeStatusChip, EngineChip } from "~/components/Chips";
 import { EngineSettingsEditor } from "~/components/engine/EngineSettingsEditor";
+import { useIsSuperuser } from "~/lib/useIsSuperuser";
 import { fromContainerFields, toContainerFields, type EngineConfig, type EngineValue } from "~/lib/engine";
 import {
   ContainerResourcesPanel,
@@ -256,6 +257,8 @@ export default function RuntimeDetailPage() {
   const [editEndpointUrl, setEditEndpointUrl] = useState("");
   const [editApiKey, setEditApiKey] = useState("");
   const [editImage, setEditImage] = useState("");
+  // The image is for a superuser to change (the server checks it too).
+  const superuser = useIsSuperuser();
   const [editExtraArgs, setEditExtraArgs] = useState("");
   const [editModelSource, setEditModelSource] = useState<
     "sync_from_server" | "download_from_hf"
@@ -890,6 +893,8 @@ export default function RuntimeDetailPage() {
                     size="small"
                     value={editImage}
                     onChange={(e) => setEditImage(e.target.value)}
+                    disabled={!superuser}
+                    helperText={superuser ? undefined : t("engine.admin_only")}
                     fullWidth
                     placeholder={t(
                       "llm_runtimes.image_auto_placeholder",

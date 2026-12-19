@@ -1690,6 +1690,7 @@
     "container_image": "Image du conteneur",
     "image_auto": "Détection automatique (recommandé)",
     "image_custom": "Image personnalisée…",
+    "image_custom_admin_only": "Seul un administrateur peut choisir une image hors de cette liste.",
     "image_custom_placeholder": "p. ex. nvcr.io/nvidia/vllm:latest",
     "advanced_options": "Options avancées",
     "max_model_len": "Longueur maximale du modèle",
@@ -5334,6 +5335,13 @@
     "reason": "Motif",
     "reason_help": "Enregistré avec votre nom et l'heure, et affiché dans le journal d'audit. Chaque réponse porte alors un avis."
   },
+  "deployment_approval": {
+    "title": "Approuver des paramètres que seul un administrateur peut définir ?",
+    "message": "Cet enregistrement approuve en votre nom les valeurs de ces paramètres. Le journal d'audit le consigne, puis le déploiement peut s'exécuter avec ces valeurs :",
+    "confirm": "Approuver et enregistrer",
+    "not_confirmed": "Non enregistré : les paramètres n'ont pas été approuvés.",
+    "value_hidden": "(valeur non affichée, car elle peut être secrète)"
+  },
   "notices": {
     "licence_expiring_one": "La licence Enterprise expire dans {{count}} jour, le {{date}}. Renouvelez-la pour garder les fonctions Enterprise.",
     "licence_expiring_other": "La licence Enterprise expire dans {{count}} jours, le {{date}}. Renouvelez-la pour garder les fonctions Enterprise.",
@@ -5356,7 +5364,8 @@
     "usage_purge_pending_one": "Les enregistrements de requêtes de plus de {{days}} jour seront supprimés à partir du {{date}}. Modifiez la durée de conservation sous Paramètres → Utilisation et confidentialité.",
     "usage_purge_pending_other": "Les enregistrements de requêtes de plus de {{days}} jours seront supprimés à partir du {{date}}. Modifiez la durée de conservation sous Paramètres → Utilisation et confidentialité.",
     "pii_off_cloud": "PII est désactivé : les requêtes vers les modèles cloud partent avec les données personnelles non masquées (PII était actif pour la dernière fois le {{date}}). Réactivez le module PII : faden module enable pii.",
-    "budget_threshold": "Le budget {{name}} a utilisé {{threshold}} % de son montant sur cette période ({{period}})."
+    "budget_threshold": "Le budget {{name}} a utilisé {{threshold}} % de son montant sur cette période ({{period}}).",
+    "deployment_settings_unapproved": "Aucun administrateur n'a approuvé ces paramètres des déploiements, que seul un administrateur peut définir : {{names}}. Un déploiement en cours les conserve jusqu'à ce qu'un administrateur intervienne. Aucun ne redémarre tant qu'un administrateur ne l'a pas vérifié et enregistré, ou que ces paramètres n'ont pas été retirés."
   },
   "sign_ins": {
     "title": "Connexions liées",

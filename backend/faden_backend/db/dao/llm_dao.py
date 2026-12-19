@@ -383,6 +383,16 @@ class RuntimeDAO:
         )
         return result.scalar_one_or_none()
 
+    async def get_by_container(self, refs: list[str]) -> LLMRuntime | None:
+        """The runtime whose container is one of *refs* (its id or name), if any."""
+        wanted = [ref for ref in dict.fromkeys(refs) if ref]
+        if not wanted:
+            return None
+        result = await self.session.execute(
+            select(LLMRuntime).where(LLMRuntime.container_ref.in_(wanted)).limit(1),
+        )
+        return result.scalar_one_or_none()
+
     async def list_all(
         self,
         status_filter: RuntimeStatus | None = None,

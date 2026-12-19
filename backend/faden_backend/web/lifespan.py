@@ -566,7 +566,9 @@ async def _queue_health_checks(session: Any) -> None:
     deployments = await session.execute(
         select(InferenceDeployment).where(
             InferenceDeployment.desired_state == DeploymentDesiredState.ACTIVE.value,
-            InferenceDeployment.phase == DeploymentPhase.RUNNING.value,
+            # A degraded model serves too: some of its copies, or with settings
+            # an administrator has yet to approve.
+            InferenceDeployment.phase.in_((DeploymentPhase.RUNNING.value, DeploymentPhase.DEGRADED.value)),
             InferenceDeployment.observed_generation >= InferenceDeployment.generation,
         )
     )

@@ -15,6 +15,7 @@ from starlette import status
 
 from faden_backend.db.models.inference import InferenceEnvironment
 from faden_backend.db.models.users import User
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.inference.observability import (
     DeploymentMetrics,
     GatewayTraffic,
@@ -38,6 +39,9 @@ from faden_backend.web.api.inference.observability import (
 )
 from faden_backend.web.api.inference.control_planes import _map_inference_error
 from faden_backend.web.api.inference.schema import (
+    ApprovalPreviewDTO,
+    ApprovalPreviewRequest,
+    ApprovalPreviewSetting,
     DeploymentCreate,
     DeploymentDTO,
     DeploymentUpdate,
@@ -84,10 +88,37 @@ async def create_deployment(
             spec=body.spec,
             description=body.description,
             allow_guarded=bool(_user.is_superuser),
+            approved_by=str(_user.id),
         )
     except InferenceError as exc:
         raise _map_inference_error(exc)
     return _dto_from_dep(dep)
+
+
+@router.post("/approval-preview", response_model=ApprovalPreviewDTO)
+async def preview_approval(
+    body: ApprovalPreviewRequest,
+    _user: User = Depends(require_permission(_DEP, "read")),
+    service: DeploymentService = Depends(),
+) -> ApprovalPreviewDTO:
+    """The settings an administrator's save of ``spec`` would approve, with their values; nothing is saved.
+
+    Those only a superuser may set whose value the deployment's approval does
+    not already cover (``engine_guard.to_approve``). The console names them,
+    each value shown as the admin notice shows it (``engine_guard.shown_values``),
+    before an administrator confirms the save.
+    """
+    previous = None
+    if body.deployment_id is not None:
+        try:
+            previous = dict((await service.get(body.deployment_id)).spec_json or {})
+        except InferenceError as exc:
+            raise _map_inference_error(exc) from exc
+    names = engine_guard.to_approve(body.spec, previous)
+    shown = engine_guard.shown_values(body.spec, names)
+    return ApprovalPreviewDTO(
+        settings=[ApprovalPreviewSetting(name=name, value=shown[name]) for name in names],
+    )
 
 
 @router.get("/{deployment_id}", response_model=DeploymentDTO)
@@ -114,7 +145,9 @@ async def update_deployment(
     """Patch a deployment. Omitted fields are left unchanged; a new ``spec`` is a full replacement."""
     kwargs = body.model_dump(exclude_unset=True)
     try:
-        dep = await service.update(deployment_id, allow_guarded=bool(_user.is_superuser), **kwargs)
+        dep = await service.update(
+            deployment_id, allow_guarded=bool(_user.is_superuser), approved_by=str(_user.id), **kwargs,
+        )
     except InferenceError as exc:
         raise _map_inference_error(exc)
     return _dto_from_dep(dep)

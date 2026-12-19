@@ -35,7 +35,7 @@ from typing import Any
 
 import httpx
 
-from faden_backend.services.inference.engine_guard import CODE_SETTINGS
+from faden_backend.services.inference.engine_guard import problems, refused_value
 from faden_backend.services.marketplace.settings import REASONING_PARSERS, TOOL_PARSERS
 from faden_backend.services.tls import default_httpx_verify
 
@@ -128,6 +128,16 @@ def _unregistered(key: str, value: str | None) -> bool:
     return value is not None and key in _REGISTERED_NAMES and value not in _REGISTERED_NAMES[key]
 
 
+def _for_a_superuser(key: str, value: str | None) -> bool:
+    """Whether a flag sets what only a superuser may (``engine_guard.problems``).
+
+    ``no_x`` is ``x`` switched off.
+    """
+    if value is None and key.startswith("no_"):
+        return bool(problems(key[3:], False))
+    return bool(problems(key, True if value is None else _coerce(value)))
+
+
 def args_to_config(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
     """``["--tool-call-parser", "hermes", "--enable-auto-tool-choice"]`` -> settings, and what was left out.
 
@@ -154,13 +164,18 @@ def args_to_config(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
             i += 1
         name = flag.lstrip("-")
         written = flag if value is None else f"{flag} {value}"
-        if name.replace("-", "_") in CODE_SETTINGS:
-            # A recipe comes from the internet: it may suggest running a model's
-            # own code (--trust-remote-code), never switch it on. Listed with the
-            # other arguments left out, so the person sees it was asked for.
+        key = name.replace("-", "_")
+        if _for_a_superuser(key, value):
+            # A recipe comes from the internet: it may suggest what only a
+            # superuser may set (running a model's own code with
+            # --trust-remote-code, a setting off the tuning list), never set it.
+            # Listed with the other arguments left out, so the person sees it
+            # was asked for.
             dropped.append(written)
             continue
-        key = name.replace("-", "_")
+        if refused_value(key, value):
+            dropped.append(written)  # a weaker choice nobody may make here (engine_guard.REFUSED_VALUES)
+            continue
         not_plain = value is not None and (
             value.startswith(("{", "[")) or "/" in value or value.endswith(".jinja")
         )

@@ -1695,6 +1695,7 @@
     "container_image": "容器镜像",
     "image_auto": "自动检测（推荐）",
     "image_custom": "自定义镜像…",
+    "image_custom_admin_only": "只有管理员可以选择此列表以外的镜像。",
     "image_custom_placeholder": "如 nvcr.io/nvidia/vllm:latest",
     "advanced_options": "高级选项",
     "max_model_len": "最大模型长度",
@@ -5334,6 +5335,13 @@
     "reason": "原因",
     "reason_help": "将与您的姓名和时间一起记录，并显示在审计日志中。此后每个回答都会带有提示。"
   },
+  "deployment_approval": {
+    "title": "批准只有管理员可以设定的设置？",
+    "message": "此次保存将以您的名义批准这些设置的值。审计日志会记录此操作，之后部署可以使用这些值运行：",
+    "confirm": "批准并保存",
+    "not_confirmed": "未保存：这些设置未获批准。",
+    "value_hidden": "（未显示值，因为它可能是机密）"
+  },
   "notices": {
     "licence_expiring_one": "Enterprise 许可证将在 {{count}} 天后（{{date}}）到期。请续订以继续使用 Enterprise 功能。",
     "licence_expiring_other": "Enterprise 许可证将在 {{count}} 天后（{{date}}）到期。请续订以继续使用 Enterprise 功能。",
@@ -5356,7 +5364,8 @@
     "usage_purge_pending_one": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "usage_purge_pending_other": "超过 {{days}} 天的请求记录将从 {{date}} 起删除。可在 设置 → 用量与隐私 中更改保留期限。",
     "pii_off_cloud": "PII 已关闭：发往云端模型的请求将携带未脱敏的个人数据（PII 最后一次开启于 {{date}}）。请重新开启 PII 模块：faden module enable pii。",
-    "budget_threshold": "预算 {{name}} 在当前周期（{{period}}）已用掉额度的 {{threshold}} %。"
+    "budget_threshold": "预算 {{name}} 在当前周期（{{period}}）已用掉额度的 {{threshold}} %。",
+    "deployment_settings_unapproved": "以下部署中只有管理员可以设定的设置尚未获得管理员批准：{{names}}。正在运行的部署会保留这些设置，直到管理员处理。在管理员检查并保存之前，或在移除这些设置之前，这些部署都不会再次启动。"
   },
   "sign_ins": {
     "title": "已关联的登录方式",

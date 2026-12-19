@@ -18,6 +18,7 @@ request field to ``...`` so the two never clash.
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -62,6 +63,9 @@ from faden_backend.services.inference.schemas import (
 from faden_backend.services.inference.wakeup import wake_reconciler_after_commit
 
 log = logging.getLogger(__name__)
+
+#: The audit event of a superuser's save that approved settings only a superuser may set.
+SETTINGS_APPROVED = "inference.deployment.settings_approved"
 
 
 class InferenceError(Exception):
@@ -743,12 +747,14 @@ class DeploymentService:
         spec: dict[str, Any],
         description: str | None = None,
         allow_guarded: bool = False,
+        approved_by: str = "",
     ) -> InferenceDeployment:
         """Create a deployment from a validated versioned spec.
 
         *allow_guarded*: the caller is a superuser, who may set the engine
         settings an operator may not (``engine_guard``). Off unless a caller
-        says so, so a new code path is safe by default.
+        says so, so a new code path is safe by default. *approved_by* is their
+        id, kept in the stamp of what only they may set.
         """
         wake_reconciler_after_commit(self.session)  # act now, not at the next tick
         if not await self.environment_dao.get(environment_id):
@@ -759,9 +765,9 @@ class DeploymentService:
         # malformed document surfaces as a 409, not a 500.
         self.validate_spec(spec)
         refuse_new_pictures(spec)
-        self._guard_spec(spec, previous=None, allow_guarded=allow_guarded)
+        approved = self._guard_spec(spec, previous=None, allow_guarded=allow_guarded, approved_by=approved_by)
         try:
-            return await self.dao.create(
+            created = await self.dao.create(
                 environment_id=environment_id,
                 model_id=model_id,
                 name=name,
@@ -771,6 +777,8 @@ class DeploymentService:
             )
         except IntegrityError as exc:
             raise ConflictError(f"deployment name already exists: {name}") from exc
+        await self._record_approval(created.id, approved, approved_by)
+        return created
 
     def validate_spec(self, spec: dict[str, Any]) -> InferenceDeploymentSpecV1Alpha1:
         """Validate a spec without persisting.
@@ -784,14 +792,15 @@ class DeploymentService:
 
     @staticmethod
     def _guard_spec(
-        spec: dict[str, Any], *, previous: dict[str, Any] | None, allow_guarded: bool,
-    ) -> None:
-        """Refuse what only a superuser may set (engine settings, env vars).
+        spec: dict[str, Any], *, previous: dict[str, Any] | None, allow_guarded: bool, approved_by: str = "",
+    ) -> list[str]:
+        """Refuse what only a superuser may set (engine settings, env vars), and stamp what a superuser sets.
 
         Env vars outside the list and a model path that is a store address are
         refused for everyone, superusers too, as the compiler would at the next
         reconcile -- here the caller hears it at once instead of reading a
-        failed deployment.
+        failed deployment. Returns the settings a superuser's save approved
+        (``engine_guard.approve_spec``), for the audit event.
         """
         from faden_backend.services.inference.drivers.ray.compiler import (  # noqa: PLC0415
             _extension_env_vars,
@@ -808,12 +817,35 @@ class DeploymentService:
                 "invalid deployment spec: artifacts.root_path is a store address. A model is loaded from the "
                 "machine's model store or from the Hugging Face Hub by its repository id (owner/name)."
             )
-        if allow_guarded:
-            return
+        # Refused for everyone too, superusers included (ASVS 5.0 V11.4.1).
+        refused = engine_guard.refused_settings(((spec.get("engine") or {}).get("config")) or {})
+        if refused:
+            raise ConflictError("invalid deployment spec: engine.config." + "; engine.config.".join(refused))
         try:
-            engine_guard.check_spec(spec, previous=previous)
+            return engine_guard.approve_spec(spec, previous=previous, superuser=allow_guarded, by=approved_by)
         except engine_guard.EngineSettingsRefused as exc:
             raise ForbiddenError(str(exc)) from exc
+
+    async def _record_approval(self, deployment_id: uuid.UUID, settings: list[str], by: str) -> None:
+        """Audit a superuser's save that approved settings only a superuser may set: which ones, by whom."""
+        if not settings:
+            return
+        from faden_backend.db.dao.audit_dao import AuditDAO  # noqa: PLC0415
+        from faden_backend.db.models.containers import AuditResult  # noqa: PLC0415
+
+        try:
+            actor: uuid.UUID | None = uuid.UUID(by)
+        except ValueError:
+            actor = None
+        await AuditDAO(self.session).log(
+            action=SETTINGS_APPROVED,
+            target_type="inference_deployment",
+            target_id=str(deployment_id),
+            result=AuditResult.ALLOW,
+            actor_id=actor,
+            severity="high",
+            metadata_json=json.dumps({"settings": settings}),
+        )
 
     async def get(self, deployment_id: uuid.UUID) -> InferenceDeployment:
         """Fetch a deployment or raise :class:`NotFoundError`."""
@@ -839,6 +871,7 @@ class DeploymentService:
         desired_state: str | None = ...,
         description: str | None = ...,
         allow_guarded: bool = False,
+        approved_by: str = "",
     ) -> InferenceDeployment:
         """Patch a deployment; spec/desired-state changes bump ``generation``.
 
@@ -855,16 +888,18 @@ class DeploymentService:
         # ``...`` here means "keep the current spec"; a real ``None`` is rejected
         # by the DAO and would be an error, so we never translate absence to None.
         provided_spec: dict[str, Any] | None = ...
+        approved: list[str] = []
         if spec is not ...:
             if spec is None:
                 raise ConflictError("spec cannot be cleared; omit it to keep the current spec")
             self.validate_spec(spec)
             current = await self.dao.get(deployment_id)
             refuse_new_pictures(spec, previous=dict(current.spec_json or {}) if current is not None else None)
-            self._guard_spec(
+            approved = self._guard_spec(
                 spec,
                 previous=dict(current.spec_json or {}) if current is not None else None,
                 allow_guarded=allow_guarded,
+                approved_by=approved_by,
             )
             provided_spec = spec
         try:
@@ -878,6 +913,7 @@ class DeploymentService:
             raise ConflictError("deployment update violated a constraint") from exc
         if updated is None:
             raise NotFoundError("deployment", deployment_id)
+        await self._record_approval(updated.id, approved, approved_by)
         if dds == DeploymentDesiredState.STOPPED and updated.phase not in (
             DeploymentPhase.STOPPED.value,
             DeploymentPhase.STOPPING.value,

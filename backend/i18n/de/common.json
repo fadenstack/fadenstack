@@ -1695,6 +1695,7 @@
     "container_image": "Container-Image",
     "image_auto": "Automatisch (empfohlen)",
     "image_custom": "Benutzerdefiniertes Image…",
+    "image_custom_admin_only": "Nur ein Administrator kann ein Image außerhalb dieser Liste wählen.",
     "image_custom_placeholder": "z.B. nvcr.io/nvidia/vllm:latest",
     "advanced_options": "Erweiterte Optionen",
     "max_model_len": "Max. Modell-Länge",
@@ -5334,6 +5335,13 @@
     "reason": "Begründung",
     "reason_help": "Wird mit Ihrem Namen und der Zeit gespeichert und im Audit-Log gezeigt. Jede Antwort trägt dann einen Hinweis."
   },
+  "deployment_approval": {
+    "title": "Einstellungen freigeben, die nur ein Administrator setzen darf?",
+    "message": "Dieses Speichern gibt die Werte dieser Einstellungen in Ihrem Namen frei. Das Audit-Protokoll hält es fest, und die Bereitstellung darf danach mit ihnen laufen:",
+    "confirm": "Freigeben und speichern",
+    "not_confirmed": "Nicht gespeichert: Die Einstellungen wurden nicht freigegeben.",
+    "value_hidden": "(Wert nicht angezeigt, da er geheim sein kann)"
+  },
   "notices": {
     "licence_expiring_one": "Die Enterprise-Lizenz läuft in {{count}} Tag ab, am {{date}}. Verlängern Sie sie, um die Enterprise-Funktionen zu behalten.",
     "licence_expiring_other": "Die Enterprise-Lizenz läuft in {{count}} Tagen ab, am {{date}}. Verlängern Sie sie, um die Enterprise-Funktionen zu behalten.",
@@ -5356,7 +5364,8 @@
     "usage_purge_pending_one": "Einträge im Anfrageprotokoll, die älter als {{days}} Tag sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "usage_purge_pending_other": "Einträge im Anfrageprotokoll, die älter als {{days}} Tage sind, werden ab dem {{date}} gelöscht. Die Aufbewahrung ändern Sie unter Einstellungen → Nutzung und Datenschutz.",
     "pii_off_cloud": "PII ist aus: Anfragen an Cloud-Modelle gehen mit unmaskierten personenbezogenen Daten hinaus (PII war zuletzt am {{date}} an). Schalten Sie das PII-Modul wieder ein: faden module enable pii.",
-    "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht."
+    "budget_threshold": "Das Budget {{name}} hat in diesem Zeitraum ({{period}}) {{threshold}} % seines Betrags erreicht.",
+    "deployment_settings_unapproved": "Kein Administrator hat diese Einstellungen der Bereitstellungen freigegeben, die nur ein Administrator setzen darf: {{names}}. Eine laufende Bereitstellung behält sie, bis ein Administrator handelt. Keine startet wieder, bevor ein Administrator sie prüft und speichert oder die Einstellungen entfernt werden."
   },
   "sign_ins": {
     "title": "Verknüpfte Anmeldungen",

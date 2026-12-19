@@ -50,6 +50,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from faden_backend.services.inference import engine_guard
 from faden_backend.services.inference.drivers.ray import runtime_env_names
 from faden_backend.services.inference.schemas import (
     InferenceDeploymentSpecV1Alpha1,
@@ -529,7 +530,9 @@ def _engine_kwargs(
     cap into the spec it creates; this is where it holds for a spec edited
     afterwards, from the deployment page or the API.
     """
-    kwargs: dict[str, Any] = dict(engine_config or {})
+    # A value nobody may choose any more (``engine_guard.REFUSED_VALUES``), saved
+    # before the save refused it, is left out: the engine starts on its default.
+    kwargs: dict[str, Any] = engine_guard.without_refused(engine_config)
     _json_settings(kwargs)
     if tensor_parallel_size is not None:
         kwargs.setdefault("tensor_parallel_size", int(tensor_parallel_size))

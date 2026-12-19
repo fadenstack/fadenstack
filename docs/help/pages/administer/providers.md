@@ -81,6 +81,28 @@ with the same key.
 The **Providers** list also shows the models your clusters serve (**Target**: **Cluster**). Those are
 managed on their deployment's page, not here (see [Deployments](deployments.md)).
 
+## Runtimes on Local Docker or a machine {#runtimes-on-local-docker-or-a-machine}
+
+Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine. From 0.7.4, only an
+administrator (superuser) may save these settings:
+
+- an image outside the console's image list (**Custom image…**);
+- a command of its own, on a machine;
+- a model path outside the model store;
+- any engine setting that does not tune the engine, unless the server checks its value, as for
+  [deployments](deployments.md#engine-settings).
+
+Flags in **Other flags, as text** count as vLLM reads them. A shortened flag or an unclear word counts as
+administrator-only. Nobody may set `--config`, a non-cryptographic prefix-cache hash, or the load formats `ipc_cache`
+and `modelexpress`.
+
+After an administrator's save, others can change the rest, and start, restart or update the runtime, as their
+permissions allow. Through the API, they get error 403 if they add or change an administrator-only setting.
+
+After the upgrade to 0.7.4, a runtime saved earlier with such settings keeps running. It does not start, restart or
+update (error 409) until an administrator saves it again. A runtime with a setting nobody may set starts or
+restarts only once it is saved without that setting.
+
 ## What leaves the organisation
 
 A request answered by a remote provider is sent to that provider, over the internet unless the provider is

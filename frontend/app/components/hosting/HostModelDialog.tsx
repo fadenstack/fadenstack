@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
-import { inferenceApi } from "~/api/inference";
+import { confirmDeploymentApproval, inferenceApi } from "~/api/inference";
 import type { Model } from "~/api/llm";
 import { errorCode, marketplaceApi, type Fit, type MarketCluster, type MarketDetail } from "~/api/marketplace";
 import { EngineSettingsEditor } from "~/components/engine/EngineSettingsEditor";
@@ -299,6 +299,10 @@ export function HostModelDialog({
         });
         deploymentId = created.id;
       } else if (repo) {
+        // The server builds the spec here; this one names the same engine settings.
+        await confirmDeploymentApproval(
+          buildSpec({ copies, gpusPerCopy: gpus, chatName, engineConfig, pictures, machine: pinned }),
+        );
         const result = await marketplaceApi.host({
           repo_id: repo,
           environment_id: chosen.environment_id,

@@ -43,6 +43,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControl from "@mui/material/FormControl";
+import FormHelperText from "@mui/material/FormHelperText";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
@@ -64,6 +65,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import NetworkCheckIcon from "@mui/icons-material/NetworkCheck";
 
 import { EngineSettingsEditor } from "~/components/engine/EngineSettingsEditor";
+import { useIsSuperuser } from "~/lib/useIsSuperuser";
 import { PriceField, perThousand } from "~/components/PriceField";
 import { parseExtraFlags, toContainerFields, type EngineConfig } from "~/lib/engine";
 import {
@@ -198,6 +200,8 @@ export function ProviderWizardDialog({
   const [hwLoading, setHwLoading] = useState(false);
   const [imageChoice, setImageChoice] = useState(AUTO_IMAGE_VALUE);
   const [customImage, setCustomImage] = useState("");
+  // Another image than the configured ones is for a superuser (the server checks it too).
+  const superuser = useIsSuperuser();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   // vLLM settings by name (max_model_len); stored as flags in provider_config.
   const [engineConfig, setEngineConfig] = useState<EngineConfig>({});
@@ -1184,12 +1188,17 @@ export function ProviderWizardDialog({
                       </Stack>
                     </MenuItem>
                   ))}
-                  <MenuItem value={CUSTOM_IMAGE_VALUE}>
+                  <MenuItem value={CUSTOM_IMAGE_VALUE} disabled={!superuser}>
                     <Typography variant="body2" color="primary">
                       {t("llm_runtimes.image_custom")}
                     </Typography>
                   </MenuItem>
                 </Select>
+                {!superuser && (
+                  <FormHelperText>
+                    {t("llm_runtimes.image_custom_admin_only")}
+                  </FormHelperText>
+                )}
               </FormControl>
               {localCheckInProgress && (
                 <Box

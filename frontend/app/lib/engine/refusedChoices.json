@@ -1,0 +1,4 @@
+{
+  "load_format": ["ipc_cache", "modelexpress"],
+  "prefix_caching_hash_algo": ["xxhash", "xxhash_cbor"]
+}

@@ -290,6 +290,29 @@ class DeploymentCreate(BaseModel):
     description: str | None = Field(None, max_length=1024)
 
 
+class ApprovalPreviewRequest(BaseModel):
+    """A spec about to be saved, and the deployment it replaces (none for a new one)."""
+
+    spec: dict[str, Any] = Field(..., description="Versioned deployment spec document (v1alpha1).")
+    deployment_id: uuid.UUID | None = None
+
+
+class ApprovalPreviewSetting(BaseModel):
+    """One setting a save would approve, with its value as the console may show it."""
+
+    name: str
+    value: str | None = Field(
+        None,
+        description="The value as text, secrets inside it hidden; null when the setting may be a secret.",
+    )
+
+
+class ApprovalPreviewDTO(BaseModel):
+    """The settings an administrator's save of the spec would approve."""
+
+    settings: list[ApprovalPreviewSetting]
+
+
 class DeploymentUpdate(BaseModel):
     """Request body for patching an inference deployment.
 

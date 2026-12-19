@@ -30,6 +30,9 @@ def _checked_provider_config(value: dict | None) -> dict | None:
     """
     if isinstance(value, dict) and value.get("image") not in (None, ""):
         check_image_ref(value["image"], field="provider_config.image")
+    if isinstance(value, dict):
+        # Only the server stamps a superuser's approval (runtime_guard.APPROVAL).
+        value = {key: item for key, item in value.items() if key != "superuser_approval"}
     return value
 
 # -----------------------------------------------------------------------

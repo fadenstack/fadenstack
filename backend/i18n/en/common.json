@@ -1690,6 +1690,7 @@
     "container_image": "Container Image",
     "image_auto": "Auto-detect (recommended)",
     "image_custom": "Custom image…",
+    "image_custom_admin_only": "Only an administrator can choose an image outside this list.",
     "image_custom_placeholder": "e.g. nvcr.io/nvidia/vllm:latest",
     "advanced_options": "Advanced Options",
     "max_model_len": "Max Model Length",
@@ -5332,6 +5333,13 @@
     "reason": "Why",
     "reason_help": "Recorded with your name and the time, and shown in the audit log. Each answer then carries a notice."
   },
+  "deployment_approval": {
+    "title": "Approve settings only an administrator may set?",
+    "message": "This save approves the values of these settings in your name. The audit log records it, and the deployment may then run with them:",
+    "confirm": "Approve and save",
+    "not_confirmed": "Not saved: the settings were not approved.",
+    "value_hidden": "(value not shown, as it may be a secret)"
+  },
   "notices": {
     "licence_expiring_one": "The Enterprise licence expires in {{count}} day, on {{date}}. Renew it to keep the Enterprise features.",
     "licence_expiring_other": "The Enterprise licence expires in {{count}} days, on {{date}}. Renew it to keep the Enterprise features.",
@@ -5354,7 +5362,8 @@
     "usage_purge_pending_one": "Request records older than {{days}} day will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "usage_purge_pending_other": "Request records older than {{days}} days will be deleted from {{date}}. Change the retention under Settings → Usage and privacy.",
     "pii_off_cloud": "PII is off: requests to cloud models go out with personal data unmasked (PII was last on {{date}}). Switch the PII module on again: faden module enable pii.",
-    "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}."
+    "budget_threshold": "The budget {{name}} has used {{threshold}} % of its amount this {{period}}.",
+    "deployment_settings_unapproved": "No administrator has approved these deployments' settings, which only an administrator may set: {{names}}. A running deployment keeps them until an administrator acts. None starts again until an administrator checks and saves it, or the settings are removed."
   },
   "sign_ins": {
     "title": "Linked sign-ins",

@@ -7,6 +7,7 @@ import {
   commandLine,
   jsonProblem,
   fromContainerFields,
+  isSuperuserOnly,
   parseExtraFlags,
   toClusterConfig,
   toContainerFields,
@@ -23,6 +24,11 @@ describe("the flag catalog", () => {
     const context = CATALOG.flags.find((f) => f.key === "max_model_len");
     expect(context?.type).toBe("integer");
     expect(CATALOG.flags.some((f) => f.flag === "port" || f.flag === "api-key")).toBe(false);
+  });
+
+  it("leaves out the prefix-cache hashes that are not cryptographic", () => {
+    const hash = CATALOG.flags.find((f) => f.key === "prefix_caching_hash_algo");
+    expect(hash?.choices).toEqual(["sha256", "sha256_cbor"]);
   });
 
   it("maps flag and key names both ways", () => {
@@ -123,3 +129,16 @@ describe("settings vLLM takes as JSON", () => {
   });
 });
 
+describe("who may set a setting", () => {
+  it("leaves the tuning settings and the checked ones to an operator", () => {
+    for (const key of ["max_model_len", "max-num-seqs", "--tokenizer-mode", "chat_template", "log_level"]) {
+      expect(isSuperuserOnly(key)).toBe(false);
+    }
+  });
+
+  it("locks everything else, a setting a newer vLLM adds included", () => {
+    for (const key of ["trust_remote_code", "max_logprobs", "revision", "a_setting_a_later_vllm_adds"]) {
+      expect(isSuperuserOnly(key)).toBe(true);
+    }
+  });
+});

@@ -765,6 +765,7 @@ async def test_health_checks_queue_what_is_up_and_nothing_else(dbsession: AsyncS
     stopping = await _seed_environment(dbsession, generation=2, observed_generation=2)
     stopping.desired_state = "stopped"
     running = await _deployment_on(dbsession, ready, phase="running")
+    degraded = await _deployment_on(dbsession, ready, phase="degraded")
     pending = await _deployment_on(dbsession, ready, phase="pending")
     await dbsession.flush()
 
@@ -772,6 +773,7 @@ async def test_health_checks_queue_what_is_up_and_nothing_else(dbsession: AsyncS
 
     assert ready.observed_generation == ready.generation - 1
     assert running.observed_generation == running.generation - 1
+    assert degraded.observed_generation == degraded.generation - 1, "a degraded model serves too"
     # Already in the queue on its own, or not meant to be running.
     assert failed.observed_generation == failed.generation
     assert stopping.observed_generation == stopping.generation
@@ -802,3 +804,37 @@ def test_the_reason_serve_is_missing_survives_parsing() -> None:
 
     helper_shape = {"available": False, "applications": {}, "error": "There is no Serve instance running."}
     assert _parse_serve_status(helper_shape).detail == "There is no Serve instance running."
+
+
+async def test_a_model_saved_before_the_stamp_serves_on_but_is_not_applied_again(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After the upgrade: a setting only a superuser may set, and no superuser's save approved it.
+
+    A look keeps it serving and says why (degraded); a new apply (a save, a
+    start, a new head) is refused until a superuser saves it (ASVS 5.0 V8.3.1).
+    """
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    await _deploy(dbsession, dep, _Scripted({RUN: [_run_serve_result(app)], SERVE: [_serve_status(app)]}))
+    assert dep.phase == "running"
+    spec = dict(dep.spec_json)
+    engine = dict(spec.get("engine") or {})
+    engine["config"] = {**(engine.get("config") or {}), "trust_remote_code": True}
+    spec["engine"] = engine
+    dep.spec_json = spec
+
+    look = _Scripted({SERVE: [_serve_status(app)]})
+    await _deploy(dbsession, dep, look)
+    assert RUN not in look.types
+    assert dep.phase == "degraded"
+    assert "engine.config.trust_remote_code" in dep.phase_message
+    assert dep.observed_status_json["observation"]["unapproved"] == ["engine.config.trust_remote_code"]
+
+    dep.generation += 1
+    again = _Scripted({RUN: [_run_serve_result(app)], SERVE: [_serve_status(app)] * 3})
+    await _deploy(dbsession, dep, again)
+    assert RUN not in again.types
+    assert dep.phase == "failed"
+    assert dep.observed_status_json["observation"]["reason"] == "unapproved"

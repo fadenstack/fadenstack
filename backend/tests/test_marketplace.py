@@ -513,6 +513,14 @@ def test_a_recipe_becomes_settings_this_server_can_use() -> None:
     assert recipe.url == "https://recipes.vllm.ai/deepseek-ai/DeepSeek-R1"
 
 
+def test_a_recipe_keeps_only_what_an_operator_may_set() -> None:
+    config, dropped = recipes.args_to_config([
+        "--max-logprobs", "20", "--no-enable-prefix-caching", "--max-model-len", "8192", "--revision", "main",
+    ])
+    assert config == {"enable_prefix_caching": False, "max_model_len": 8192}
+    assert dropped == ["--max-logprobs 20", "--revision main"]
+
+
 def test_hardware_overrides_apply_only_to_the_generation_they_were_written_for() -> None:
     assert recipes.hardware_generation("NVIDIA H200") == "hopper"
     assert recipes.hardware_generation("NVIDIA B200") == "blackwell"

@@ -278,3 +278,140 @@ async def test_dgx_labels_not_trusted(
     data = resp.json()
     # Must be UNTRUSTED because it's not in the registry
     assert data[0]["container_class"] == ContainerClass.UNTRUSTED.value
+
+
+# ── A model runtime's container, started from the container list (ASVS 5.0 V8.3.1) ──
+
+
+async def _operator(dbsession: AsyncSession) -> User:
+    """Someone with the operator role, which may start and restart containers, and no administrator right."""
+    from faden_backend.db.dao.rbac_dao import RbacDAO
+
+    user = User(
+        id=uuid.uuid4(), email=f"op-{uuid.uuid4().hex[:8]}@example.com", hashed_password="not-a-real-hash",
+        is_active=True, is_superuser=False, is_verified=True,
+    )
+    dbsession.add(user)
+    await dbsession.flush()
+    rbac = RbacDAO(dbsession)
+    await rbac.seed_defaults()
+    await rbac.assign_role(user.id, (await rbac.get_role_by_name("operator")).id)
+    return user
+
+
+async def _runtime_container(
+    dbsession: AsyncSession, provider_config: dict[str, Any] | None, *, record: bool = True, cid: str = _FAKE_ID,
+) -> MagicMock:
+    """A runtime called ``rag-...``: its container's name matches a platform rule, which allows a start."""
+    from faden_backend.db.dao.llm_dao import ModelDAO, ProviderDAO
+    from faden_backend.db.models.llm import (
+        LLMRuntime,
+        ModelSource,
+        ModelStatus,
+        ProviderTarget,
+        ProviderType,
+        RuntimeStatus,
+    )
+
+    runtime_id = uuid.uuid4()
+    if record:
+        provider = await ProviderDAO(session=dbsession).create(
+            name=f"v-{uuid.uuid4().hex[:6]}", type_=ProviderType.VLLM, target=ProviderTarget.LOCAL_DOCKER,
+            endpoint_url="http://vllm:8000/v1", capabilities={}, extra_params={},
+        )
+        model = await ModelDAO(session=dbsession).create(
+            display_name="m", source=ModelSource.HUGGINGFACE, hf_repo_id="org/model", hf_revision="main",
+            license_ack_required=False, tags=[], status=ModelStatus.AVAILABLE,
+        )
+        dbsession.add(LLMRuntime(
+            id=runtime_id, name="rag-helper", provider_id=provider.id, model_id=model.id,
+            status=RuntimeStatus.STOPPED, desired_state="stopped", execution_target="local",
+            openai_compat=True, container_ref=cid, provider_config=provider_config, generic_config={},
+        ))
+    registry = ContainerRegistryDAO(dbsession)
+    await registry.upsert(
+        container_id=cid, name="faden-rag-helper", container_class=ContainerClass.SYSTEM_AUX,
+        owner_scope="platform", policy=ContainerPolicy.FREE,
+    )
+    await dbsession.flush()
+    docker = _mock_docker()
+    docker.inspect_container = AsyncMock(return_value={
+        "Id": cid, "Name": "/faden-rag-helper", "State": {"Status": "exited"},
+        "Config": {"Image": "x", "Labels": {"faden.service": "llm-runtime", "faden.runtime_id": str(runtime_id)}},
+    })
+    return docker
+
+
+def _returns(docker: MagicMock) -> Any:
+    """An override without parameters: FastAPI would copy a default value."""
+    return lambda: docker
+
+
+@pytest.mark.parametrize("action", ["start", "restart"])
+async def test_a_runtime_container_starts_here_only_as_its_runtime_would(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User, action: str,
+) -> None:
+    """Superusers included: the runtime's own start refuses them the same."""
+    from faden_backend.services.llm import runtime_guard
+
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    approved = runtime_guard.approve(
+        {"image": "registry.example/vllm:custom"}, {}, previous=None, superuser=True, by="su",
+    )
+    for config, answer in (
+        # Saved before the rule with an image no superuser approved, and with --config.
+        ({"image": "registry.example/vllm:custom"}, "must save the runtime again"),
+        ({"extra_args": ["--config", "/srv/f.yaml"]}, "nobody may use"),
+        # Approved by a superuser's save: it starts.
+        (approved, None),
+    ):
+        cid = uuid.uuid4().hex * 2
+        docker = await _runtime_container(dbsession, config, cid=cid)
+        fastapi_app.dependency_overrides[get_docker] = _returns(docker)
+        resp = await client.post(fastapi_app.url_path_for("container_lifecycle", container_id=cid, action=action))
+        if answer is None:
+            assert resp.status_code == status.HTTP_204_NO_CONTENT, resp.text
+            getattr(docker, action).assert_awaited_once_with(cid)
+        else:
+            assert resp.status_code == status.HTTP_409_CONFLICT, resp.text
+            assert answer in resp.json()["detail"]
+            getattr(docker, action).assert_not_awaited()
+
+
+async def test_a_runtime_container_without_its_runtime_does_not_start_here(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, superuser: User,
+) -> None:
+    fastapi_app.dependency_overrides[current_active_user] = lambda: superuser
+    docker = await _runtime_container(dbsession, None, record=False)
+    fastapi_app.dependency_overrides[get_docker] = lambda: docker
+    resp = await client.post(fastapi_app.url_path_for("container_lifecycle", container_id=_FAKE_ID, action="start"))
+    assert resp.status_code == status.HTTP_409_CONFLICT, resp.text
+    assert "its runtime is gone" in resp.json()["detail"]
+    docker.start.assert_not_awaited()
+
+
+@pytest.mark.parametrize("action", ["start", "restart"])
+async def test_the_operator_role_starts_no_container_from_this_list(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, action: str,
+) -> None:
+    """The role holds containers start and restart; the route needs the administrator right as well."""
+    operator = await _operator(dbsession)
+    fastapi_app.dependency_overrides[current_active_user] = lambda: operator
+    docker = await _runtime_container(dbsession, {"image": "registry.example/vllm:custom"})
+    fastapi_app.dependency_overrides[get_docker] = lambda: docker
+    resp = await client.post(fastapi_app.url_path_for("container_lifecycle", container_id=_FAKE_ID, action=action))
+    assert resp.status_code == status.HTTP_403_FORBIDDEN, resp.text
+    getattr(docker, action).assert_not_awaited()
+
+
+async def test_a_runtime_container_is_classed_by_its_label_not_its_name(
+    authed_app: FastAPI, client: AsyncClient, mock_docker: MagicMock,
+) -> None:
+    mock_docker.list_containers = AsyncMock(return_value=[
+        {"Id": _FAKE_ID, "Names": ["/faden-rag-helper"], "Image": "x", "Status": "Exited", "State": "exited",
+         "Created": "2026-01-01T00:00:00Z", "Ports": [], "Labels": {"faden.service": "llm-runtime"},
+         "NetworkSettings": {"Networks": {}}},
+    ])
+    resp = await client.get(authed_app.url_path_for("list_containers"))
+    assert resp.status_code == status.HTTP_200_OK, resp.text
+    assert [c["container_class"] for c in resp.json()] == [ContainerClass.UNTRUSTED.value]

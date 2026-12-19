@@ -12,7 +12,9 @@
  * vLLM's own, not a hand-kept copy that drifts.
  */
 import catalogJson from "./vllmFlags.json";
+import operatorSettingsJson from "./operatorSettings.json";
 import superuserOnlyJson from "./superuserOnly.json";
+import refusedChoicesJson from "./refusedChoices.json";
 
 export type EngineValue = string | number | boolean;
 export type EngineConfig = Record<string, EngineValue>;
@@ -45,10 +47,23 @@ interface Catalog {
  */
 const JSON_HELP = /valid JSON string or JSON keys passed individually/;
 
+/**
+ * Choices nobody may make, superusers included: the prefix-cache hash must be
+ * a cryptographic one on a shared server, and the weights come from the model
+ * store (no weight loader that unpickles or fetches from a server). The backend refuses them
+ * (`engine_guard.REFUSED_VALUES`); a backend test keeps this list equal to it.
+ */
+export const REFUSED_CHOICES: Readonly<Record<string, readonly string[]>> = refusedChoicesJson;
+
+function withoutRefused(f: FlagDef): FlagDef {
+  const refused = REFUSED_CHOICES[f.key];
+  return refused && f.choices ? { ...f, choices: f.choices.filter((c) => !refused.includes(c)) } : f;
+}
+
 export const CATALOG: Catalog = {
   ...(catalogJson as Catalog),
   flags: (catalogJson as Catalog).flags.map((f) =>
-    f.type === "string" && JSON_HELP.test(f.help ?? "") ? { ...f, type: "json" as const } : f,
+    withoutRefused(f.type === "string" && JSON_HELP.test(f.help ?? "") ? { ...f, type: "json" as const } : f),
   ),
 };
 
@@ -73,8 +88,16 @@ const BY_FLAG = new Map(CATALOG.flags.map((f) => [f.flag, f]));
  */
 export const SUPERUSER_ONLY_KEYS: ReadonlySet<string> = new Set(superuserOnlyJson);
 
+/**
+ * Settings an operator may set: the ones that only tune the engine, and the ones
+ * whose value the backend checks (`engine_guard.OPERATOR_SETTINGS`, kept equal by
+ * a backend test). Every other setting is a superuser's, one a newer vLLM adds too.
+ */
+export const OPERATOR_KEYS: ReadonlySet<string> = new Set(operatorSettingsJson);
+
 export function isSuperuserOnly(key: string): boolean {
-  return SUPERUSER_ONLY_KEYS.has(key.replace(/^-+/, "").replace(/-/g, "_"));
+  const name = key.replace(/^-+/, "").replace(/-/g, "_");
+  return SUPERUSER_ONLY_KEYS.has(name) || !OPERATOR_KEYS.has(name);
 }
 
 export function flagDef(key: string): FlagDef | undefined {

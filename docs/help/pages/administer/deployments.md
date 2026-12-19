@@ -157,8 +157,26 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **Throughput** | **Requests at once**, **Reuse shared prompt starts**, **Split long prompts**. |
 | **What it can do** | **Tool calling** and its **Format**, **Show its thinking separately**, **Serve embeddings**. Without tool calling the model answers in text only, and the tools offered in the chat (MCP tools, the knowledge base) are not used. |
 | **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. |
-| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. |
+| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. The load formats `ipc_cache` and `modelexpress` are refused. |
 | A preview | The settings, shown as vLLM flags. |
+
+Anyone who may edit a deployment can set the settings that tune the engine, such as memory, batching, parallel sizes
+and quantization. The same holds for settings whose value the server checks. Every other setting needs an
+administrator (superuser), and the console locks it for everyone else. This includes settings that a later vLLM
+version adds, until they are reviewed. It also includes the settings that write each prompt to the engine's log, such
+as request logging or the log level DEBUG. That log then holds personal data. Neither [the request log's
+retention](usage-privacy.md#retention-and-erasure) nor a person's data export covers it.
+
+When an administrator saves a deployment, the server records an approval of each setting only an administrator may
+set. It is tied to each value and records who saved it and when. Others can then save the deployment and remove such a
+setting, but not add or change one. After the upgrade to 0.7.4, a deployment saved earlier with such settings has no
+approval. If it is serving, it keeps serving as **Degraded**. It does not start or apply again, also after a stop or a
+cluster restart, until an administrator saves it or the settings are removed. If anyone else saves it with those
+settings, the save is refused and names them. A notice in the console lists each such deployment with its settings. A
+model that Fadenstack took over from a running cluster is treated the same way.
+
+Before a save in the console records new approvals, the console names the settings and saves only after
+**Approve and save**.
 
 ??? info "Warnings and the memory share"
     Warnings appear before a setting that will not start: a conversation longer than the model supports or

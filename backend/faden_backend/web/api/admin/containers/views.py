@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
+from collections.abc import Mapping
 from typing import Any, NoReturn
 
 from aiodocker.exceptions import DockerError
@@ -13,6 +15,7 @@ from starlette import status
 
 from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dao.container_registry_dao import ContainerRegistryDAO
+from faden_backend.db.dao.llm_dao import RuntimeDAO
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.containers import (
     AuditResult,
@@ -23,6 +26,7 @@ from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import secret_redaction
 from faden_backend.services.docker import recreate
 from faden_backend.services.docker.client import DockerService
+from faden_backend.services.llm import runtime_guard
 from faden_backend.services.policy.enforcement import Action, PolicyEnforcer
 from faden_backend.web.api.admin.containers import host_access, platform_volumes
 from faden_backend.web.api.admin.containers.schema import (
@@ -183,7 +187,8 @@ async def _classification(
     for key in dict.fromkeys((raw.get("Id") or container_id, container_id)):
         if (entry := await registry_dao.get(key)) is not None:
             return entry.container_class, entry.policy
-    return _classify_by_name((raw.get("Name") or "").lstrip("/"))[0], ContainerPolicy.FREE
+    labels = (raw.get("Config") or {}).get("Labels")
+    return _classify((raw.get("Name") or "").lstrip("/"), labels)[0], ContainerPolicy.FREE
 
 
 async def _refuse_system_change(
@@ -266,6 +271,27 @@ _AUTO_CLASS_RULES: list[tuple[list[str], ContainerClass, str]] = [
         "platform",
     ),
 ]
+
+
+#: The label a model runtime's container carries (``services/llm/adapters/vllm.py``).
+_RUNTIME_LABEL = ("faden.service", "llm-runtime")
+
+
+def _is_runtime(labels: Mapping[str, Any] | None) -> bool:
+    key, value = _RUNTIME_LABEL
+    return isinstance(labels, Mapping) and labels.get(key) == value
+
+
+def _classify(name: str, labels: Mapping[str, Any] | None) -> tuple[ContainerClass, str]:
+    """A container's class: a model runtime's by its label, before any name rule.
+
+    A runtime's container is named after the runtime (``faden-<name>``), so a
+    runtime called ``rag-...`` or ``worker-...`` would match a platform rule.
+    Its runtime starts and stops it; here it is only looked at.
+    """
+    if _is_runtime(labels):
+        return ContainerClass.UNTRUSTED, "platform"
+    return _classify_by_name(name)
 
 
 def _classify_by_name(name: str) -> tuple[ContainerClass, str]:
@@ -490,7 +516,7 @@ async def list_containers(
             # Auto-classify unregistered containers by their name
             names: list[str] = raw.get("Names", [raw.get("Name", "")])
             raw_name = names[0].lstrip("/") if names else cid[:12]
-            auto_cls, auto_scope = _classify_by_name(raw_name)
+            auto_cls, auto_scope = _classify(raw_name, raw.get("Labels"))
             # Persist so we don't re-classify every time
             entry = await registry_dao.upsert(
                 container_id=cid,
@@ -728,6 +754,63 @@ async def update_container(
     return _container_summary_from_docker(new, entry.container_class, entry.policy, entry.owner_scope)
 
 
+async def _refuse_unapproved_runtime(
+    container_id: str,
+    action: str,
+    docker: DockerService,
+    runtime_dao: RuntimeDAO,
+    *,
+    user: User,
+    root_mode: bool,
+    audit_dao: AuditDAO,
+) -> None:
+    """Refuse to start a model runtime's container that its runtime could not start (ASVS 5.0 V8.3.1).
+
+    Starting a container runs the command it was made with. The runtime's own
+    start checks its settings first (``runtime_guard.check_start``), and so
+    does this route, whatever class the container has. A container labelled as
+    a runtime's with no runtime behind it does not start here.
+    """
+    try:
+        raw = await docker.inspect_container(container_id)
+    except DockerError:
+        return  # Docker answers the action itself
+    labels = (raw.get("Config") or {}).get("Labels")
+    runtime = await runtime_dao.get_by_container(
+        [raw.get("Id") or "", (raw.get("Name") or "").lstrip("/"), container_id],
+    )
+    if runtime is None and _is_runtime(labels):
+        try:
+            runtime = await runtime_dao.get(uuid.UUID(str(labels.get("faden.runtime_id"))))
+        except ValueError:
+            runtime = None
+        if runtime is None:
+            why = "This is a model runtime's container, and its runtime is gone: it does not start from here."
+            await _deny_start(why, container_id, action, user=user, root_mode=root_mode, audit_dao=audit_dao)
+    if runtime is None:
+        return
+    try:
+        runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
+    except runtime_guard.RuntimeStartRefused as exc:
+        await _deny_start(str(exc), container_id, action, user=user, root_mode=root_mode, audit_dao=audit_dao)
+
+
+async def _deny_start(
+    why: str, container_id: str, action: str, *, user: User, root_mode: bool, audit_dao: AuditDAO,
+) -> NoReturn:
+    await audit_action(
+        action=f"container.{action}",
+        target_type="container",
+        target_id=container_id,
+        result=AuditResult.DENY,
+        actor_id=user.id,
+        severity=_severity(root_mode),
+        audit_dao=audit_dao,
+        metadata_json=json.dumps({"reason": "runtime_settings"}),
+    )
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=why)
+
+
 @router.post(
     "/{container_id}/{action}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -742,12 +825,14 @@ async def container_lifecycle(
     enforcer: PolicyEnforcer = Depends(get_policy_enforcer),
     root_mode: bool = Depends(get_root_mode_active),
     audit_dao: AuditDAO = Depends(),
+    runtime_dao: RuntimeDAO = Depends(),
 ) -> None:
     """
     Perform a lifecycle action (start/stop/restart/pause/unpause) on a container.
 
     The action needs its own permission (``_LIFECYCLE_PERMISSION``) and is
-    policy-enforced before execution.
+    policy-enforced before execution. A model runtime's container starts only
+    as its runtime would (``_refuse_unapproved_runtime``).
     """
     policy_action = _LIFECYCLE_ACTION_MAP[action]  # an unknown one was refused by _lifecycle_user
 
@@ -764,6 +849,11 @@ async def container_lifecycle(
             audit_dao=audit_dao,
         )
         raise
+
+    if action in {"start", "restart"}:
+        await _refuse_unapproved_runtime(
+            container_id, action, docker, runtime_dao, user=user, root_mode=root_mode, audit_dao=audit_dao,
+        )
 
     match action:
         case "start":
