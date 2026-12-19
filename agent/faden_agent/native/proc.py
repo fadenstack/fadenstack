@@ -223,7 +223,13 @@ def marked(
         try:
             if proc.pid in (me, 0, 1) or _pgid(proc.pid) == own_group or proc.uids().real != uid:
                 continue
-            value = proc.environ().get(MARKER_ENV)
+            try:
+                value = proc.environ().get(MARKER_ENV)
+            except SystemError:
+                # psutil can raise this when the process ends during the read.
+                if _positively_gone(proc.pid):
+                    continue
+                raise
             if value is None:
                 continue
             if not (
@@ -240,6 +246,17 @@ def marked(
         if alive(proc):
             out.append(proc)
     return out
+
+
+def _positively_gone(pid: int) -> bool:
+    """True only when *pid* is shown to be gone or a zombie; any error while checking means no."""
+    try:
+        fresh = psutil.Process(pid)
+        return (not fresh.is_running()) or fresh.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+    except Exception:  # noqa: BLE001 - any error while checking means "not gone"
+        return False
 
 
 def _pgid(pid: int) -> int | None:
