@@ -47,7 +47,7 @@ NODES_0_2_12 = {
     "x86-cpu-only": _caps_0_2_12("Linux-6.8.0-88-generic-x86_64-with-glibc2.39", "x86_64", "none", 0),
     "arm64-cpu-only": _caps_0_2_12("Linux-6.8.0-1009-raspi-aarch64-with-glibc2.39", "aarch64", "none", 0),
     "windows-nvidia": _caps_0_2_12("Windows-11-10.0.26100-SP0", "AMD64", "nvidia", 1),
-    "mac-0.2.12": _caps_0_2_12("macOS-26.1-arm64-arm-64bit", "arm64", "apple", 1),
+    "mac-0.2.12": _caps_0_2_12("macOS-27.0-arm64-arm-64bit", "arm64", "apple", 1),
 }
 
 

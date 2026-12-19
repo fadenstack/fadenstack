@@ -346,7 +346,7 @@ class TestInstallerOnAMac:
         *,
         arch: str = "arm64",
         translated: str = "0",
-        macos: str = "26.1",
+        macos: str = "27.0",
         uid: int = 0,
         args: tuple[str, ...] = ("--join", ORIGIN),
         served: bytes | None = None,
@@ -429,6 +429,22 @@ class TestInstallerOnAMac:
         assert f"macOS {install_api.MIN_MACOS_MAJOR} or newer" in result.stderr
         assert "15.7.2" in result.stderr
         assert not self._fetched(tmp_path)
+
+    @pytest.mark.parametrize("macos", ["26.0", "26.1", "26.4.1"])
+    def test_a_macos_26_is_refused_before_download(self, tmp_path: Path, macos: str) -> None:
+        result = self._run(tmp_path, macos=macos)
+        assert result.returncode == 1
+        assert f"macOS {install_api.MIN_MACOS_MAJOR} or newer" in result.stderr
+        assert install_api.MIN_MACOS_MAJOR == 27
+        assert macos in result.stderr
+        assert not self._fetched(tmp_path)
+
+    @pytest.mark.parametrize("macos", ["27.0", "27.2", "28.0"])
+    def test_macos_27_and_newer_pass_the_version_check(self, tmp_path: Path, macos: str) -> None:
+        result = self._run(tmp_path, macos=macos)
+        assert result.returncode == 0, result.stderr
+        assert "or newer" not in result.stderr
+        assert self._fetched(tmp_path)
 
     def test_without_root_it_asks_for_sudo_and_never_falls_back_to_a_user_service(
         self, tmp_path: Path

@@ -98,7 +98,7 @@ class TargetArchitecture(BaseModel):
     #: machine is matched against it only when it reports darwin itself.
     os: str = "linux"
     accelerator: AcceleratorSpec = Field(default_factory=AcceleratorSpec)
-    #: Lowest OS version the runtime runs on (``"26.0"`` for macOS 26); None: any.
+    #: Lowest OS version the runtime runs on (``"27.0"`` for macOS 27); None: any.
     min_os_version: str | None = None
 
 
@@ -752,7 +752,7 @@ _FLAVORS: dict[str, dict[str, Any]] = {
     # Apple Silicon Macs: vLLM-Metal run natively by the agent, no container and
     # no Ray (driver ``standalone``). One runtime covers every M-series GPU:
     # MLX compiles its Metal kernels at run time. Built by
-    # runtime-image/mac/build_mac_runtime.sh; macOS 26 is the certified floor.
+    # runtime-image/mac/build_mac_runtime.sh; macOS 27 is the floor.
     "darwin-arm64": {
         "native": True,
         "display_name": "Fadenstack runtime for Apple Silicon Macs (vLLM-Metal)",
@@ -761,7 +761,7 @@ _FLAVORS: dict[str, dict[str, Any]] = {
         "target_architecture": TargetArchitecture(
             cpu="arm64",
             os="darwin",
-            min_os_version="26.0",
+            min_os_version="27.0",
             accelerator=AcceleratorSpec(vendor="apple", families=["apple-m"], capabilities=["metal"]),
         ),
     },

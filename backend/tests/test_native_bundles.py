@@ -73,7 +73,7 @@ def node(**caps: Any) -> SimpleNamespace:
     return SimpleNamespace(id=uuid.uuid4(), agent_id="m", host="10.0.0.9", capabilities_json=caps)
 
 
-MAC = dict(os="macOS-26.1-arm64-arm-64bit", machine="arm64", gpu_vendor="apple", native_runtime=1, model_tls_native=1)
+MAC = dict(os="macOS-27.0-arm64-arm-64bit", machine="arm64", gpu_vendor="apple", native_runtime=1, model_tls_native=1)
 OLD_MAC = dict(MAC, os="macOS-15.6-arm64-arm-64bit")
 GB10 = dict(
     os="Linux-6.11.0-1016-nvidia-aarch64-with-glibc2.39", machine="aarch64", gpu_vendor="nvidia",
@@ -251,7 +251,21 @@ def test_a_mac_below_the_minimum_os_is_refused(registry: RuntimeBundleRegistry) 
     old = node(**OLD_MAC)
     bundle = registry.bundles_for_driver("standalone")[0]
     ok, reason = registry.validate_node_compatibility(bundle, old)
-    assert not ok and "26.0" in reason and "15.6" in reason
+    assert not ok and "27.0" in reason and "15.6" in reason
+
+
+@pytest.mark.parametrize("os_report", ["macOS-26.0-arm64-arm-64bit", "macOS-26.1-arm64-arm-64bit", "macOS-26.4.1-arm64-arm-64bit"])
+def test_a_mac_on_macos_26_is_refused_for_the_floor_of_27(registry: RuntimeBundleRegistry, os_report: str) -> None:
+    bundle = registry.bundles_for_driver("standalone")[0]
+    ok, reason = registry.validate_node_compatibility(bundle, node(**dict(MAC, os=os_report)))
+    assert not ok and "27.0" in reason and "OS version too old" in reason
+
+
+def test_a_mac_on_macos_27_passes_the_os_floor(registry: RuntimeBundleRegistry) -> None:
+    bundle = registry.bundles_for_driver("standalone")[0]
+    assert bundle.target_architecture.min_os_version == "27.0"
+    ok, reason = registry.validate_node_compatibility(bundle, node(**dict(MAC, os="macOS-27.0-arm64-arm-64bit")))
+    assert ok, reason
 
 
 def test_a_mac_that_has_not_reported_its_gpu_is_refused(registry: RuntimeBundleRegistry) -> None:

@@ -93,8 +93,8 @@ PLATFORMS = {
     "darwin-arm64": "macos-arm64",
 }
 
-#: The oldest macOS the agent is certified on (Apple Silicon, macOS 26 and 27).
-MIN_MACOS_MAJOR = 26
+#: The oldest macOS a Mac may join on (Apple Silicon): the Mac runtime is built for macOS 27.
+MIN_MACOS_MAJOR = 27
 
 #: A Mac release signed with a Developer ID also carries the binary in a
 #: notarized flat pkg (agent/macos-package.sh), pinned as ``macos-arm64-pkg``.

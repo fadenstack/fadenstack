@@ -76,7 +76,7 @@ async def test_a_native_carrier_is_served_only_by_its_pin_to_a_native_machine(
     fastapi_app.dependency_overrides[views._authenticate_node] = lambda: linux
     assert await _get_pinned(client, ref, expect_rootfs=rootfs) == 403, "a machine without native runtimes"
 
-    mac = SimpleNamespace(id="n2", capabilities_json={"os": "macOS-26.1-arm64", "native_runtime": 1})
+    mac = SimpleNamespace(id="n2", capabilities_json={"os": "macOS-27.0-arm64", "native_runtime": 1})
     fastapi_app.dependency_overrides[views._authenticate_node] = lambda: mac
     assert await _get_pinned(client, ref, expect_rootfs=rootfs) == 200
     served.client.images.inspect = AsyncMock(return_value={"Id": carrier.native.config_digest, "Size": 1})

@@ -29,7 +29,7 @@ def test_shipped_mac_bundle_keeps_its_defaults() -> None:
     assert bundle.runtime_capabilities.text_watermark is None
     assert bundle.native is not None
     assert bundle.native.patches.records == {}
-    assert bundle.target_architecture.min_os_version == "26.0"
+    assert bundle.target_architecture.min_os_version == "27.0"
     assert bundle.native.patches.mlx_lm_fd_cap_raise_only is True
     assert bundle.artifact_ref == "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1"
 
@@ -163,16 +163,16 @@ def newer_mac_entry(entry: dict, floor: str, channel: str = "stable") -> dict:
 @pytest.mark.parametrize(
     ("version", "channel", "expected", "defaults"),
     [
-        ("26.1", "stable", MAC_034, {MAC_034, MAC_035}),
-        ("27.0", "preview", MAC_034, {MAC_034}),
-        ("27.0", "stable", MAC_035, {MAC_034, MAC_035}),
+        ("27.1", "stable", MAC_034, {MAC_034, MAC_035}),
+        ("28.0", "preview", MAC_034, {MAC_034}),
+        ("28.0", "stable", MAC_035, {MAC_034, MAC_035}),
     ],
 )
 def test_mac_runtime_defaults_respect_the_entry_floor_and_channel(
     tmp_path: Path, mac_entry: dict, version: str, channel: str, expected: str, defaults: set[str],
 ) -> None:
     registry = bundles.RuntimeBundleRegistry()
-    entry = newer_mac_entry(mac_entry, "27.0", channel)
+    entry = newer_mac_entry(mac_entry, "28.0", channel)
     registry.register_bundle(bundles.load_bundle_manifest(write_entry(tmp_path / "newer-mac.json", entry)))
 
     runtime = registry.resolve_for_node(mac_node(version), driver="standalone")
@@ -180,7 +180,7 @@ def test_mac_runtime_defaults_respect_the_entry_floor_and_channel(
     assert runtime is not None
     assert runtime.bundle_id == expected
     assert registry.defaults() & {MAC_034, MAC_035} == defaults
-    assert bundles._FLAVORS["darwin-arm64"]["target_architecture"].min_os_version == "26.0"  # noqa: SLF001
+    assert bundles._FLAVORS["darwin-arm64"]["target_architecture"].min_os_version == "27.0"  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -220,7 +220,7 @@ def test_mac_without_a_reported_version_cannot_use_a_runtime_with_a_floor(
         False, "OS version too old: bundle needs darwin 27.0 or later, node reports no version",
     )
     assert registry.validate_node_compatibility(shipped, node) == (
-        False, "OS version too old: bundle needs darwin 26.0 or later, node reports no version",
+        False, "OS version too old: bundle needs darwin 27.0 or later, node reports no version",
     )
     assert registry.resolve_for_node(node, driver="standalone") is None
 
