@@ -226,3 +226,40 @@ def test_parse_spec_refuses_a_snapshot_whose_config_json_has_model_file(store) -
     with pytest.raises(NativeError, match="config.json: model_file") as err:
         workers.parse_spec(payload, model_root=root)
     assert err.value.error_code == "model_code"
+
+
+@pytest.mark.parametrize(
+    ("name", "document"),
+    [
+        ("config.json", {"model_type": "yolo11.convert"}),
+        ("config.json", {"model_type": "bert", "text_config": {"model_type": "a/b"}}),
+        ("config.json", {"model_type": "bert", "a": [{"b": {"speculators_model_type": "x.y"}}]}),
+        ("config.json", {"model_type": ["qwen3"]}),
+        ("config.json", {"model_type": None}),
+        ("config.json", {"model_type": ""}),
+        ("sub/config.json", {"model_type": "..\\x"}),
+        ("tokenizer_config.json", {"tool_parser_type": "x.y"}),
+        ("tokenizer_config.json", {"chat_template_type": "../x"}),
+        ("tokenizer_config.json", {"tool_parser_type": 3}),
+    ],
+)
+def test_a_type_name_that_is_not_a_plain_name_is_refused(store, name: str, document: dict) -> None:
+    root, snap = store
+    path = snap / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document))
+    err = _refused(snap, root)
+    assert f"({name}: " in str(err) and "is not a plain name" in str(err)
+
+
+def test_plain_type_names_and_files_without_them_pass(store) -> None:
+    root, snap = store
+    (snap / "config.json").write_text(
+        json.dumps({"model_type": "qwen3_vl", "text_config": {"model_type": "qwen3"}, "v": {"model_type": "gemma-3n"}})
+    )
+    (snap / "tokenizer_config.json").write_text(
+        json.dumps({"chat_template_type": "qwen3", "tool_parser_type": "json-tools", "tokenizer_class": "A.B"})
+    )
+    (snap / "generation_config.json").write_text(json.dumps({"temperature": 1.0}))
+    (snap / "tokenizer.json").write_text(json.dumps({"model_type": "not.a.config"}))
+    assert workers.check_snapshot(str(snap), root) == snap.resolve()

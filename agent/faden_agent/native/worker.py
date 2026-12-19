@@ -193,6 +193,30 @@ MODEL_CODE_JSON_MAX_BYTES = 4 << 20
 _MODEL_CODE_REASON = "running a repository's own code is not offered on a Mac"
 
 
+#: Keys whose value the model libraries (mlx_lm, mlx_vlm) put into a module name and import, wherever the key sits in
+#: a ``*config.json`` file. Each must be a plain name: letters, digits, ``_`` and ``-``, so no dot or slash can reach
+#: another module.
+_TYPE_NAME_KEYS = frozenset({"model_type", "speculators_model_type", "chat_template_type", "tool_parser_type"})
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _bad_type_name_key(document: Any) -> str | None:
+    """The first ``_TYPE_NAME_KEYS`` key anywhere in a parsed JSON value whose value is not a plain name (no recursion)."""
+    todo = [document]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _TYPE_NAME_KEYS:
+                    if not isinstance(value, str) or _PLAIN_NAME.fullmatch(value) is None:
+                        return key
+                elif isinstance(value, (dict, list)):
+                    todo.append(value)
+        elif isinstance(node, list):
+            todo.extend(node)
+    return None
+
+
 def _has_auto_map(document: Any) -> bool:
     """True when the key ``auto_map`` is anywhere in a parsed JSON value (no recursion)."""
     todo = [document]
@@ -219,6 +243,9 @@ def _config_json_code_key(path: Path, *, top_level: bool) -> str | None:
         return "auto_map"
     if top_level and isinstance(document, dict) and "model_file" in document:
         return "model_file"
+    bad = _bad_type_name_key(document)
+    if bad is not None:
+        return f"{bad} is not a plain name"
     return None
 
 
@@ -238,6 +265,9 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
       (JSON files above ``MODEL_CODE_JSON_MAX_BYTES`` are skipped; only the standard library parses them), or
     - the snapshot's top-level ``config.json`` has the top-level key ``model_file`` (a custom architecture module
       that the engine's model loader imports from the folder when remote code is trusted), or
+    - a JSON file whose name ends in ``config.json`` has, anywhere in its object tree, one of the keys
+      ``model_type``, ``speculators_model_type``, ``chat_template_type`` or ``tool_parser_type`` with a value that is
+      not a string of letters, digits, ``_`` and ``-`` (the model libraries import a module named from it), or
     - the top-level ``config.json`` (name compared in lower case) is too large to check: a skipped file there would
       leave ``model_file`` to the engine, while a skipped ``auto_map`` elsewhere is still refused by the engine guard.
     A link named ``*config.json`` is read only when it resolves inside the model store; one that leaves it is refused.
