@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from aiodocker.exceptions import DockerError
 from huggingface_hub import scan_cache_dir
 
 from faden_backend.services.llm.kinds import runtime_calls_tools, runtime_kind
@@ -45,7 +46,7 @@ from faden_backend.services.llm.hub_repo import is_hub_repo_id
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
-from faden_backend.services.llm import runtime_guard
+from faden_backend.services.llm import port_bind, runtime_guard
 from faden_backend.services.llm.provider_keys import seal_provider_key
 from faden_backend.services.llm.scanner import scan_model_directory
 from faden_backend.services.nodes import NodeControlService
@@ -164,6 +165,42 @@ class LLMService:
         public = int(config.get("host_port") or config.get("container_port") or 8000)
         return {"public_port": public, "internal_port": machine_tls.internal_port(public)}
 
+    @classmethod
+    def _required_model_tls(cls, node: Any, provider_config: dict[str, Any] | None) -> dict[str, int]:
+        """The model-TLS ports for an engine on a machine; refused where the proxy cannot be used.
+
+        Without them the agent publishes the engine on every address, and the
+        engine asks no credential of a caller (port_bind.py, ASVS 5.0 V12.3.1).
+        """
+        tls = cls._model_tls_request(node, provider_config)
+        if tls is not None:
+            return tls
+        if node is None:
+            reason = "no_machine"
+        elif not settings.machine_tls_enabled:
+            reason = "switched_off"
+        else:
+            reason = "agent"
+        raise port_bind.MachineTlsRequired(reason)
+
+    @staticmethod
+    def _check_machine_bind(runtime: LLMRuntime) -> None:
+        """Refuse to start a machine's engine that its agent made without the model-TLS proxy.
+
+        The agent starts and restarts the container it has, with the ports it
+        was made with: only a save or a new deploy puts it behind the proxy.
+        ``machine_tls`` is what the agent answered when it last made it.
+        """
+        if not runtime.machine_tls:
+            raise port_bind.MachineTlsRequired("plain")
+
+    async def _runtime_model_tls(
+        self, session: Any, runtime: LLMRuntime, provider_config: dict[str, Any] | None,
+    ) -> dict[str, int]:
+        """:meth:`_required_model_tls` for the machine *runtime* is assigned to."""
+        node = await session.get(InfraNode, runtime.assigned_node_id) if runtime.assigned_node_id else None
+        return self._required_model_tls(node, provider_config)
+
     async def _build_node_deploy_payload(
         self,
         runtime: LLMRuntime,
@@ -187,10 +224,8 @@ class LLMService:
             ipc_mode = "host"
         model_source = prov_config.get("model_source") or "sync_from_server"
         image_source = prov_config.get("image_source") or "pull_from_registry"
-        node = await session.get(InfraNode, runtime.assigned_node_id) if runtime.assigned_node_id else None
-        tls = self._model_tls_request(node, prov_config)
         return {
-            **({"model_tls": tls} if tls else {}),
+            "model_tls": await self._runtime_model_tls(session, runtime, prov_config),
             "runtime_id": str(runtime.id),
             "runtime_name": runtime.name,
             "container_name": self._node_container_name(runtime.name),
@@ -608,12 +643,12 @@ class LLMService:
             if not ipc_mode and gpu_request and provider.type.value in ("vllm", "tgi"):
                 ipc_mode = "host"
 
-            tls_request = self._model_tls_request(selected_node, provider_config)
+            tls_request = self._required_model_tls(selected_node, provider_config)
             command = await node_service.issue_command(
                 node_id=selected_node.id,
                 command_type=NodeCommandType.DEPLOY_WORKLOAD.value,
                 payload={
-                    **({"model_tls": tls_request} if tls_request else {}),
+                    "model_tls": tls_request,
                     "runtime_id": str(runtime.id),
                     "runtime_name": runtime.name,
                     "container_name": self._node_container_name(runtime.name),
@@ -718,6 +753,24 @@ class LLMService:
         if runtime.execution_target == "node" or runtime.container_ref:
             runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
 
+    async def _check_local_bind(self, container_ref: str) -> None:
+        """Refuse to start a container made to publish the engine's port on the network (port_bind.py).
+
+        One Docker cannot read is not started either: the check fails closed
+        (ASVS 5.0 V16.5.3). Only a container that is gone passes, as its start
+        fails by itself.
+        """
+        try:
+            info = await self.docker.inspect_container(container_ref)
+        except Exception as exc:
+            if isinstance(exc, DockerError) and exc.status == 404:  # Docker's "no such container"
+                return
+            log.warning("Could not inspect container %s before its start; not started", container_ref)
+            raise port_bind.RuntimePortUnchecked from exc
+        ports = port_bind.open_bindings(info)
+        if ports:
+            raise port_bind.RuntimePortRefused(ports)
+
     async def start_runtime(
         self,
         runtime_dao: RuntimeDAO,
@@ -732,6 +785,7 @@ class LLMService:
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
             payload = await self._build_node_deploy_payload(runtime, runtime_dao.session)
+            self._check_machine_bind(runtime)
             command = await node_service.issue_command(
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.START_WORKLOAD.value,
@@ -750,6 +804,7 @@ class LLMService:
             await self._resume_remote_runtime(runtime_dao, runtime_id)
             return runtime
 
+        await self._check_local_bind(runtime.container_ref)
         await self.docker.start(runtime.container_ref)
         await runtime_dao.set_status(runtime_id, RuntimeStatus.STARTING)
         return runtime
@@ -879,6 +934,7 @@ class LLMService:
         if runtime.execution_target == "node" and runtime.assigned_node_id:
             node_service = self._build_node_control_service(runtime_dao.session)
             payload = await self._build_node_deploy_payload(runtime, runtime_dao.session)
+            self._check_machine_bind(runtime)
             command = await node_service.issue_command(
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.RESTART_WORKLOAD.value,
@@ -898,6 +954,7 @@ class LLMService:
             await self._resume_remote_runtime(runtime_dao, runtime_id)
             return runtime
 
+        await self._check_local_bind(runtime.container_ref)
         await runtime_dao.session.commit()
         await self.docker.restart(runtime.container_ref)
         await runtime_dao.set_status(runtime_id, RuntimeStatus.STARTING)
@@ -1008,6 +1065,9 @@ class LLMService:
                 node_id=runtime.assigned_node_id,
                 command_type=NodeCommandType.UPDATE_WORKLOAD.value,
                 payload={
+                    # The agent makes the container anew from this payload: it names
+                    # the proxy as a deploy does, or the engine came back on every address.
+                    "model_tls": await self._runtime_model_tls(runtime_dao.session, runtime, prov_config),
                     "runtime_id": str(runtime.id),
                     "runtime_name": runtime.name,
                     "container_name": self._node_container_name(runtime.name),

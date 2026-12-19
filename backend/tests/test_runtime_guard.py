@@ -256,7 +256,10 @@ class _FakeDocker:
 
     async def create_container(self, **kwargs: Any) -> dict[str, Any]:
         self.created.append(kwargs)
-        return {"Id": "c-new", "NetworkSettings": {"Ports": {"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18000"}]}}}
+        return {"Id": "c-new", "NetworkSettings": {"Ports": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18000"}]}}}
+
+    async def inspect_container(self, ref: str) -> dict[str, Any]:
+        return {"HostConfig": {"PortBindings": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18000"}]}}}
 
     async def start(self, ref: str) -> None:
         self.started.append(ref)

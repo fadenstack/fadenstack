@@ -217,9 +217,11 @@ def is_monitored(provider: Any) -> bool:
 def endpoint_host_for_target(endpoint_url: str) -> tuple[str, int | None] | None:
     """Split an endpoint URL into (host, port) for a scrape target.
 
-    Loopback endpoints (local-docker runtimes on the core host) are
-    rewritten to ``host.docker.internal`` so the prometheus container
-    (``extra_hosts: host-gateway``) can reach the host-published port.
+    Loopback endpoints are rewritten to ``host.docker.internal`` so the
+    prometheus container (``extra_hosts: host-gateway``) can reach a port
+    published on the host's other addresses. A runtime on this server's
+    Docker is published on the loopback address only (``port_bind.py``),
+    which that address does not reach: its metrics are not collected.
     Returns ``None`` for unparseable URLs.
     """
     parsed = urllib.parse.urlparse(endpoint_url or "")

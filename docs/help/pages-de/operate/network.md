@@ -12,6 +12,7 @@ die Maschinen teilen.
 | GPU-Maschinen | Server | 443, oder 80, solange HTTPS aus ist | Die Verbindung des Agents: Befehle, Status, Downloads des Agents, der Runtime-Images und der Modelle, Logs | Ja, sobald HTTPS an ist |
 | Server | Head-Maschine jedes Clusters | Der Serving-Port des Clusters (standardmäßig 8010) | Jeder Prompt und jede Antwort, vom Gateway zu den Modellen | Ja, immer (gegenseitiges TLS) |
 | Server | Eine Maschine mit einem vLLM, das Sie über Fadenstack routen | Der Port dieses vLLM plus 20000 | Prompts und Antworten | Ja, immer (gegenseitiges TLS) |
+| Server | Eine GPU-Maschine, auf der eine Runtime läuft | Der Host-Port der Runtime | Prompts und Antworten | Ja (gegenseitiges TLS) |
 | Server | Eine Maschine mit einem vLLM, das Fadenstack gefunden hat | Der eigene Port dieses vLLM | Eine Frage nach den Modellen, die es bereitstellt, bevor es geroutet wird und wenn die Konsole es auflistet | Nein |
 | Server | Cluster-Maschinen | Die Metrik-Ports von Ray | Metriken: nur Zahlen | Nein |
 | Cluster-Maschinen | Untereinander, im Netzwerk des Clusters | Der Head-Port von Ray (standardmäßig 6390) und Ports, die Ray selbst wählt | Steuerung des Clusters, Daten, Aufrufe an Modellkopien auf anderen Maschinen (Prompts eingeschlossen) | Immer authentifiziert; verschlüsselt, sobald **Verkehr zwischen den Maschinen** für den Cluster an ist |
@@ -130,7 +131,7 @@ Für drei Dinge baut der Server allerdings Verbindungen zu den Maschinen auf:
 
 | Für | Der Server verbindet sich mit | Was Sie erlauben |
 |---|---|---|
-| **Die Modelle** | Der Head-Maschine des Clusters, der das Modell bereitstellt, auf dem Serving-Port des Clusters: Das Gateway sendet jede Anfrage dorthin | Erlauben Sie dem Server, diesen Port auf jeder Head-Maschine zu erreichen |
+| **Die Modelle** | Der Head-Maschine des Clusters, der das Modell bereitstellt, auf dem Serving-Port des Clusters. Oder der Maschine, auf der eine Runtime läuft, auf dem Host-Port der Runtime. Das Gateway sendet jede Anfrage dorthin | Erlauben Sie dem Server, diesen Port auf jeder Head-Maschine und jeder Maschine mit einer Runtime zu erreichen |
 | **Metriken** | Den Maschinen des Clusters: Das Prometheus des Servers sammelt Metriken von ihnen | Blockiert eine Firewall das, zeigt die Cluster-Seite keine Metriken; das Beantworten von Anfragen ist nicht betroffen |
 | **Gefundene vLLM** | Jedem vLLM, das er auf einer Maschine gefunden hat, auf dessen eigenem Port: Bevor der Server eines routet, und wenn die Konsole diese auflistet, fragt er jedes, welche Modelle es bereitstellt | Siehe [Vorhandene vLLM-Server](existing-vllm.md) |
 

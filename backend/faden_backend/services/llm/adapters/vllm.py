@@ -18,6 +18,7 @@ from faden_backend.db.models.llm import (
 from faden_backend.services.gpu.detector import detect_gpus
 from faden_backend.services.gpu.types import GpuVendor
 from faden_backend.services.llm import runtime_guard
+from faden_backend.services.llm.port_bind import LOOPBACK_BIND
 from faden_backend.services.llm.base import (
     CompatResult,
     ContainerSpec,
@@ -221,10 +222,11 @@ class VLLMAdapter(ProviderAdapter):
         if extra_args := pc.get("extra_args"):
             cmd += [str(arg) for arg in extra_args]
 
-        # Host port — pick from config or let Docker assign
+        # Host port — pick from config or let Docker assign. On the loopback
+        # address only: vLLM asks no credential of a caller (port_bind.py).
         host_port = str(gc.get("host_port", "0"))
         ports = {
-            "8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": host_port}],
+            "8000/tcp": [{"HostIp": LOOPBACK_BIND, "HostPort": host_port}],
         }
 
         # ── Volume mount — expose the HF cache to the container ──────

@@ -1663,6 +1663,10 @@ class NodeControlService:
                 NodeCommandType.DEPLOY_WORKLOAD.value,
                 NodeCommandType.START_WORKLOAD.value,
                 NodeCommandType.RESTART_WORKLOAD.value,
+                # A save makes the container anew (the agent removes and deploys it):
+                # its address, and whether the model-TLS proxy serves it, are the
+                # agent's new answer. Kept from before, the route used the old scheme.
+                NodeCommandType.UPDATE_WORKLOAD.value,
             }:
                 runtime.status = RuntimeStatus.RUNNING
                 result = payload.get("result") if isinstance(payload.get("result"), dict) else {}

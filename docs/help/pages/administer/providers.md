@@ -83,8 +83,16 @@ managed on their deployment's page, not here (see [Deployments](deployments.md))
 
 ## Runtimes on Local Docker or a machine {#runtimes-on-local-docker-or-a-machine}
 
-Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine. From 0.7.4, only an
-administrator (superuser) may save these settings:
+Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine.
+
+A runtime on **Local Docker** answers chats only where the gateway runs directly on the server, as with `faden dev`.
+In a standard install, Docker Compose runs the gateway in a container of its own. That container cannot reach the
+runtime's port, which is open only on the server's loopback address (127.0.0.1). So in a standard install, run the
+model on a joined machine instead.
+
+### Who may save a runtime's settings {#who-may-save-a-runtimes-settings}
+
+From 0.7.4, only an administrator (superuser) may save these settings:
 
 - an image outside the console's image list (**Custom image…**);
 - a command of its own, on a machine;
@@ -102,6 +110,9 @@ permissions allow. Through the API, they get error 403 if they add or change an 
 After the upgrade to 0.7.4, a runtime saved earlier with such settings keeps running. It does not start, restart or
 update (error 409) until an administrator saves it again. A runtime with a setting nobody may set starts or
 restarts only once it is saved without that setting.
+
+At the top of every console page, a banner for administrators names these runtimes. A runtime drops off the list once
+it can start again.
 
 ## What leaves the organisation
 

@@ -11,6 +11,7 @@ it to set up firewalls and to decide which networks the machines share.
 | GPU machines | Server | 443, or 80 while HTTPS is off | The agent's connection: commands, status, downloads of the agent, runtime images and models, logs | Yes, once HTTPS is on |
 | Server | Each cluster's head machine | The cluster's serving port (8010 by default) | Every prompt and answer, from the gateway to the models | Yes, always (mutual TLS) |
 | Server | A machine running a vLLM you routed | That vLLM's port plus 20000 | Prompts and answers | Yes, always (mutual TLS) |
+| Server | A GPU machine running a runtime | The runtime's host port | Prompts and answers | Yes (mutual TLS) |
 | Server | A machine running a vLLM Fadenstack found | That vLLM's own port | A question for the models it serves, before it is routed and when the console lists it | No |
 | Server | Cluster machines | Ray's metrics ports | Metrics: numbers only | No |
 | Cluster machines | Each other, on the cluster's network | Ray's head port (6390 by default), and ports Ray picks itself | Cluster control, data, calls into model copies on other machines (prompts included) | Authenticated always; encrypted once the cluster's **Traffic between machines** is on |
@@ -126,7 +127,7 @@ The server does open connections to the machines for three things:
 
 | For | The server connects to | What to allow |
 |---|---|---|
-| **The models** | The head machine of the cluster that serves the model, on the cluster's serving port: the gateway sends every request there | Allow the server to reach that port on every head machine |
+| **The models** | The head machine of the cluster that serves the model, on the cluster's serving port. Or the machine that runs a runtime, on the runtime's host port. The gateway sends every request there | Allow the server to reach that port on every head machine and every machine that runs a runtime |
 | **Metrics** | The cluster's machines: the server's Prometheus collects metrics from them | If a firewall blocks it, the cluster page shows no metrics; serving is not affected |
 | **vLLM it found** | Each vLLM it found on a machine, on the vLLM's own port: before it routes one, and when the console lists those, the server asks each one which models it serves | See [Existing vLLM servers](existing-vllm.md) |
 

@@ -352,3 +352,26 @@ def test_a_drive_letter_is_not_a_volume_named_c() -> None:
     (drive,) = resolve_binds(["C:/models:/models"])  # a Windows path, not a volume named "C"
     assert drive.endswith(":/models")
     assert drive[1] == ":"
+
+
+@pytest.mark.anyio
+async def test_a_model_runtimes_container_is_edited_onto_the_loopback_address(
+    app: FastAPI, client: AsyncClient, docker: MagicMock,
+) -> None:
+    """Its engine asks no credential: a new or moved port is not published on the network (port_bind.py)."""
+    labels = {"faden.service": "llm-runtime", "faden.runtime_id": str(uuid.uuid4())}
+    old = _raw(Labels=labels)
+    old["HostConfig"]["PortBindings"] = {"8000/tcp": [{"HostIp": "", "HostPort": "18000"}]}
+    docker.inspect_container = AsyncMock(side_effect=lambda cid: old if cid == OLD_ID else {
+        **old, "Id": NEW_ID, "State": {"Running": True, "Status": "running"},
+    })
+    body = _edited(container_class="UNTRUSTED", ports=[
+        {"host_port": "18000", "container_port": "8000/tcp"}, {"host_port": "18001", "container_port": "8001/tcp"},
+    ])
+    r = await client.put(app.url_path_for("update_container", container_id=OLD_ID), json=body)
+    assert r.status_code == status.HTTP_200_OK, r.text
+    config = docker.create_from_config.call_args.args[0]
+    assert config["HostConfig"]["PortBindings"] == {
+        "8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18000"}],
+        "8001/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18001"}],
+    }

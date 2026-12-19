@@ -750,6 +750,50 @@ def _start_runtime_image_exports(app: FastAPI) -> None:
     )
 
 
+async def _move_runtime_ports(app: FastAPI) -> None:
+    """Make Local Docker runtimes published on the network again, on 127.0.0.1 (services/llm/port_move.py).
+
+    Every uvicorn worker starts this; the one that holds the lock does it, and
+    a worker that finds nothing left to move does nothing.
+    """
+    from sqlalchemy import text  # noqa: PLC0415
+
+    from faden_backend.services.llm import port_move  # noqa: PLC0415
+
+    docker = getattr(app.state, "docker", None)
+    if docker is None:
+        return
+    lock_sql = "hashtext('faden.runtime_port_move')"
+    try:
+        engine = app.state.db_engine
+        if engine.dialect.name != "postgresql":
+            async with app.state.db_session_factory() as session:
+                await port_move.move_runtime_ports(session, docker)
+            return
+        async with engine.connect() as lock_conn:
+            acquired = (await lock_conn.execute(text(f"SELECT pg_try_advisory_lock({lock_sql})"))).scalar()
+            await lock_conn.commit()
+            if not acquired:
+                return
+            try:
+                async with app.state.db_session_factory() as session:
+                    moved = await port_move.move_runtime_ports(session, docker)
+                if moved:
+                    log.info("Runtime ports moved to 127.0.0.1: %d, failed: %d",
+                             sum(1 for m in moved if not m.error), sum(1 for m in moved if m.error))
+            finally:
+                await lock_conn.execute(text(f"SELECT pg_advisory_unlock({lock_sql})"))
+                await lock_conn.commit()
+    except Exception:  # the backend serves on; a runtime's start still refuses such a container
+        log.exception("Could not move the Local Docker runtimes' ports to 127.0.0.1")
+
+
+def _start_runtime_port_move(app: FastAPI) -> None:
+    if broker.is_worker_process:
+        return
+    app.state.runtime_port_move = asyncio.create_task(_move_runtime_ports(app), name="runtime_port_move")
+
+
 def _start_inference_reconciler(app: FastAPI) -> None:
     """Launch the inference reconciler background task."""
     if broker.is_worker_process:
@@ -1052,6 +1096,9 @@ async def lifespan_setup(
 
     # ── Export catalogued runtime images for nodes (background) ──
     _start_runtime_image_exports(app)
+
+    # ── Local Docker runtimes published on the network: made again on 127.0.0.1 (background) ──
+    _start_runtime_port_move(app)
 
     # ── Optional EE plugin bootstrap ─────────────────────────
     if _EE_AVAILABLE:

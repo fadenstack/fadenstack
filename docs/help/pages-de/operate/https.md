@@ -182,6 +182,19 @@ holen ihre über ihre authentifizierte Verbindung ab.
   funktioniert nicht mehr, sobald dieses Modell hinter dem Proxy liegt. Verwenden Sie stattdessen im Chat und in der
   API den eigenen Namen der Bereitstellung.
 
+### Verschlüsselter Modellverkehr für Maschinen {#encrypted-model-traffic-for-machines}
+
+Eine Runtime auf einer einzelnen GPU-Maschine läuft ebenfalls nur hinter diesem Proxy. Dafür muss der verschlüsselte
+Modellverkehr für Maschinen an sein; in einer Standardinstallation ist er das. Solange er aus ist, lassen sich diese
+Runtimes nicht bereitstellen, starten, neu starten oder speichern.
+
+Aus ist er nur, wenn jemand `FADEN_BACKEND_MACHINE_TLS_ENABLED=false` gesetzt hat, in einer Compose-Datei oder, mit
+`faden dev`, in der Umgebung des Backends oder einer `.env`-Datei. In einer Standardinstallation zeigt
+`faden tls machine-ca` an, wenn er aus ist. Um ihn wieder einzuschalten, entfernen Sie diese Einstellung und führen
+Sie dann `faden up` aus. Mit `faden dev` starten Sie stattdessen `faden dev` neu.
+
+Eine Runtime, die ohne den Proxy angelegt wurde, startet erst wieder, wenn Sie sie einmal speichern.
+
 ## Ray zwischen den Maschinen eines Clusters {#ray-between-a-clusters-machines}
 
 In einem Cluster aus mehreren Maschinen läuft Ray über alle seine Maschinen: der Steuerungsverkehr, die Daten, die

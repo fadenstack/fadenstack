@@ -26,7 +26,7 @@ from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import secret_redaction
 from faden_backend.services.docker import recreate
 from faden_backend.services.docker.client import DockerService
-from faden_backend.services.llm import runtime_guard
+from faden_backend.services.llm import port_bind, runtime_guard
 from faden_backend.services.policy.enforcement import Action, PolicyEnforcer
 from faden_backend.web.api.admin.containers import host_access, platform_volumes
 from faden_backend.web.api.admin.containers.schema import (
@@ -318,13 +318,19 @@ async def _image_of(docker: DockerService, raw: dict[str, Any]) -> dict[str, Any
 
 
 def _bindings(
-    ports: list[PortBinding], old: dict[str, list[dict[str, str]]],
+    ports: list[PortBinding], old: dict[str, list[dict[str, str]]], *, runtime: bool = False,
 ) -> dict[str, list[dict[str, str]]]:
-    """The form's port bindings in Docker's form, each keeping the host address it had."""
+    """The form's port bindings in Docker's form, each keeping the host address it had.
+
+    A model runtime's are on the loopback address, whatever it had: its engine
+    asks no credential (services/llm/port_bind.py, ASVS 5.0 V12.3.1).
+    """
     bindings: dict[str, list[dict[str, str]]] = {}
     for p in ports:
         same = [b for b in old.get(p.container_port, []) if b.get("HostPort") == p.host_port]
         host_ip = same[0].get("HostIp", "") if same else ""
+        if runtime:
+            host_ip = port_bind.LOOPBACK_BIND
         bindings.setdefault(p.container_port, []).append({"HostIp": host_ip, "HostPort": p.host_port})
     return bindings
 
@@ -702,7 +708,7 @@ async def update_container(
         name=(body.name or old.name).lstrip("/"),
         cmd=cmd or None,
         env=env,
-        ports=_bindings(body.ports, old.ports),
+        ports=_bindings(body.ports, old.ports, runtime=_is_runtime((raw.get("Config") or {}).get("Labels"))),
         volumes=body.volumes,
         network=body.network or "",
         start=body.auto_start,
@@ -764,17 +770,21 @@ async def _refuse_unapproved_runtime(
     root_mode: bool,
     audit_dao: AuditDAO,
 ) -> None:
-    """Refuse to start a model runtime's container that its runtime could not start (ASVS 5.0 V8.3.1).
+    """Refuse to start or resume a runtime's container that its runtime could not start (ASVS 5.0 V8.3.1).
 
     Starting a container runs the command it was made with. The runtime's own
-    start checks its settings first (``runtime_guard.check_start``), and so
-    does this route, whatever class the container has. A container labelled as
-    a runtime's with no runtime behind it does not start here.
+    start checks its settings first (``runtime_guard.check_start``) and its
+    ports (``port_bind.open_bindings``), and so does this route, whatever class
+    the container has. A container labelled as a runtime's with no runtime
+    behind it does not start here.
     """
     try:
         raw = await docker.inspect_container(container_id)
-    except DockerError:
-        return  # Docker answers the action itself
+    except DockerError as exc:
+        if exc.status == status.HTTP_404_NOT_FOUND:
+            return  # Docker answers the action itself
+        # Not read, not started: what it would run is unknown (ASVS 5.0 V16.5.3).
+        raise _docker_refused(exc, "Could not check the container before this action") from exc
     labels = (raw.get("Config") or {}).get("Labels")
     runtime = await runtime_dao.get_by_container(
         [raw.get("Id") or "", (raw.get("Name") or "").lstrip("/"), container_id],
@@ -793,6 +803,12 @@ async def _refuse_unapproved_runtime(
         runtime_guard.check_start(runtime.provider_config, runtime.generic_config)
     except runtime_guard.RuntimeStartRefused as exc:
         await _deny_start(str(exc), container_id, action, user=user, root_mode=root_mode, audit_dao=audit_dao)
+    # A start publishes the ports the container was made with, and the engine
+    # asks no credential: one made on the network does not start here either,
+    # such as one a failed save left aside (services/llm/port_bind.py).
+    if ports := port_bind.open_bindings(raw):
+        why = str(port_bind.RuntimePortRefused(ports))
+        await _deny_start(why, container_id, action, user=user, root_mode=root_mode, audit_dao=audit_dao)
 
 
 async def _deny_start(
@@ -831,8 +847,8 @@ async def container_lifecycle(
     Perform a lifecycle action (start/stop/restart/pause/unpause) on a container.
 
     The action needs its own permission (``_LIFECYCLE_PERMISSION``) and is
-    policy-enforced before execution. A model runtime's container starts only
-    as its runtime would (``_refuse_unapproved_runtime``).
+    policy-enforced before execution. A model runtime's container starts or
+    resumes only as its runtime would (``_refuse_unapproved_runtime``).
     """
     policy_action = _LIFECYCLE_ACTION_MAP[action]  # an unknown one was refused by _lifecycle_user
 
@@ -850,7 +866,8 @@ async def container_lifecycle(
         )
         raise
 
-    if action in {"start", "restart"}:
+    # Unpausing lets a paused engine serve again on the ports it was made with.
+    if action in {"start", "restart", "unpause"}:
         await _refuse_unapproved_runtime(
             container_id, action, docker, runtime_dao, user=user, root_mode=root_mode, audit_dao=audit_dao,
         )

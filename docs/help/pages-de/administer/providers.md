@@ -89,7 +89,16 @@ werden auf der Seite ihrer Bereitstellung verwaltet, nicht hier (siehe [Deployme
 ## Runtimes mit dem Ziel „Lokaler Docker“ oder auf einer Maschine {#runtimes-on-local-docker-or-a-machine}
 
 Fadenstack kann ein Modell auch in einem Container ausführen, mit dem Ziel **Lokaler Docker** oder auf einer
-angebundenen Maschine. Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
+angebundenen Maschine.
+
+Eine Runtime mit dem Ziel **Lokaler Docker** beantwortet Chats nur, wenn das Gateway direkt auf dem Server läuft, wie
+mit `faden dev`. In einer Standardinstallation lässt Docker Compose das Gateway in einem eigenen Container laufen.
+Dieser Container erreicht den Port der Runtime nicht, denn der Port ist nur auf der Loopback-Adresse des Servers
+(127.0.0.1) offen. Führen Sie das Modell in einer Standardinstallation darum auf einer angebundenen Maschine aus.
+
+### Wer die Einstellungen einer Runtime speichern darf {#who-may-save-a-runtimes-settings}
+
+Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
 
 - ein Image außerhalb der Image-Liste der Konsole (**Benutzerdefiniertes Image…**);
 - ein eigener Befehl, auf einer Maschine;
@@ -108,6 +117,9 @@ Administratoren hinzufügen oder ändern.
 Nach dem Upgrade auf 0.7.4 läuft eine zuvor gespeicherte Runtime mit solchen Einstellungen weiter. Bis ein
 Administrator sie erneut speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Eine
 Runtime mit einer Einstellung, die niemand setzen darf, startet erst wieder, wenn sie ohne diese gespeichert ist.
+
+Oben auf jeder Seite der Konsole nennt ein Hinweis für Administratoren diese Runtimes. Eine Runtime verschwindet
+daraus, sobald sie wieder starten kann.
 
 ## Was die Organisation verlässt {#what-leaves-the-organisation}
 
