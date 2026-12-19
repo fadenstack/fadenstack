@@ -111,7 +111,7 @@ describe("rights: administrator and auditor", () => {
     await userEvent.click(await screen.findByRole("option", { name: "sam@example.com" }));
     await userEvent.click(screen.getByRole("button", { name: "Hand over" }));
     await waitFor(() =>
-      expect(users.handOver).toHaveBeenCalledWith("u-1", "administrator", "u-2", "Pat leaves the company"),
+      expect(users.handOver).toHaveBeenCalledWith("u-1", "administrator", "u-2", "Pat leaves the company", false),
     );
   });
 });
