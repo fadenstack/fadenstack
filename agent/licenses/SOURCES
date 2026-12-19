@@ -1,0 +1,24 @@
+Where the texts in this folder come from
+
+Python's LICENSE.txt holds Python's own licence. The software compiled into Python (libmpdec,
+expat, SipHash and others) is listed, with its licences, in a section of Python's documentation.
+The notices of a binary add that section for the Python version it was built with; the build
+stops when the file for that version is missing.
+
+cpython-incorporated-3.12.txt  sha256:211744bdf24925184047bd1c05a9d2afb6ed659dc134a4d907a2b8d7f22e3d58
+  Section "Licenses and Acknowledgements for Incorporated Software" of CPython's
+  Doc/license.rst at tag v3.12.10 (https://github.com/python/cpython/blob/v3.12.10/Doc/license.rst),
+  as plain text. Taken from Doc/html/license.html of the Python 3.12.10 documentation
+  (sha256:4633449165a1a6f16f5e2497458ecbf94f1f9a20f08606553ee5d3d948c1a12a): markup removed, paragraphs
+  wrapped at 79 columns, the licence texts themselves unchanged.
+
+hacl-star.txt  sha256:2bc37e9b952ecf4c81571f1194aa8c127d2afa3d86688dc9bb8a796f667bb576
+  HACL*, which CPython builds hashlib modules from (Modules/_hacl), is not in that section. Its
+  notices are the headers of two files, the same bytes at tags v3.12.10 and v3.13.15, with the
+  comment markers removed:
+  Modules/_hacl/Hacl_Hash_SHA2.c (MIT; sha256:30638efb75c8b185bb09c3df6977e3f3c5d21a1e696218cf7ade6bc4d5201b31)
+  Modules/_hacl/include/krml/internal/target.h (Apache-2.0;
+  sha256:d16a59f37a1d4982626870e370889eb9d332a9ad035661b8062f549fc734d061)
+  from https://github.com/python/cpython/tree/v3.12.10/Modules/_hacl and .../tree/v3.13.15/Modules/_hacl,
+  downloaded on 18 Dec 2026. The Apache License 2.0 text after them is
+  release/licenses/common-licenses/Apache-2.0.txt.

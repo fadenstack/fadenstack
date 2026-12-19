@@ -112,6 +112,11 @@ a = Analysis(
         "setuptools",
         "_distutils_hack",
         "pkg_resources",
+        # The uuid module's C helper. It links libuuid, and Debian's libuuid
+        # carries util-linux's lib/randutils.c, which is LGPL. Without it
+        # uuid.uuid4() still reads os.urandom and uuid.uuid1() takes the
+        # module's pure-Python path; third_party_notices.py refuses libuuid.
+        "_uuid",
     ],
     noarchive=False,
     optimize=1,

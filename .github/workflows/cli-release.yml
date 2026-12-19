@@ -370,6 +370,19 @@ jobs:
           stdlib = Path(os.__file__).parent  # LICENSE.txt sits here, or one up on Windows
           licence = next(p for d in (stdlib, stdlib.parent) for p in (d / "LICENSE.txt", d / "LICENSE") if p.is_file())
           parts += [heading(f"2. Python {platform.python_version()}"), text(licence)]
+          # LICENSE covers Python itself. The software built into it (libmpdec,
+          # expat and others) has its licences in a section of Python's
+          # documentation, kept per version (release/licenses/cpython/SOURCES).
+          version = f"{sys.version_info.major}.{sys.version_info.minor}"
+          incorporated = Path("release/licenses/cpython") / f"incorporated-{version}.txt"
+          if not incorporated.is_file():
+              sys.exit(f"No list of the software Python {version} incorporates: add {incorporated.as_posix()}")
+          parts += ["\n\n", text(incorporated)]
+          # HACL*, built into Python's hashlib modules, is not on that list.
+          hacl = Path("release/licenses/cpython") / "hacl-star.txt"
+          if not hacl.is_file():
+              sys.exit(f"No notices for HACL*, which Python incorporates: add {hacl.as_posix()}")
+          parts += ["\n\n", text(hacl)]
 
           pyinstaller = metadata.distribution("pyinstaller")
           parts += [
@@ -391,10 +404,12 @@ jobs:
             # readline: only the interactive console's line editing, and it would
             # bundle libreadline, which is GPL-3.0-or-later. setuptools: PyInstaller's
             # own dependency, which the CLI does not use and the notices do not list.
+            # _uuid: the uuid module's C helper; on Linux it loads libuuid, whose
+            # lib/randutils.c is LGPL. uuid4() still reads os.urandom without it.
             pyinstaller --onefile --clean --name "${{ matrix.name }}" \
               --collect-submodules faden_cli --collect-data faden_cli \
               --add-data "THIRD-PARTY-NOTICES.txt:." \
-              --exclude-module readline --exclude-module rlcompleter \
+              --exclude-module readline --exclude-module rlcompleter --exclude-module _uuid \
               --exclude-module setuptools --exclude-module _distutils_hack --exclude-module pkg_resources \
               "$ENTRY"
           }
