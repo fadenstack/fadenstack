@@ -69,9 +69,9 @@ STOPPED_FOR_LISTENER_FLAG = "network_listener"
 PACKET_FILTER_FLAG = "packet_filter"
 #: What the administrator reads when that happens. ``{machine}``: the Mac; ``{reason}``: the agent's own reason.
 PACKET_FILTER_MESSAGE = (
-    "The packet-filter rule for the Fadenstack service account on {machine} is not active ({reason}). "
-    "Not starting it again. Run `faden-agent status` on that Mac; when it reports the rule as active, "
-    "start the deployment again."
+    "The packet-filter rule for the Fadenstack service account on {machine} is not active: {reason}. "
+    "The deployment stays stopped. Run `sudo faden-agent status` on that Mac. "
+    'When it shows "Packet filter: active", start the deployment again.'
 )
 #: What the retired endpoint says when its deployment gave up.
 GAVE_UP_ENDPOINT_MESSAGE = "deployment gave up: {message}"
@@ -533,7 +533,7 @@ class VllmMetalDeploymentManager:
                 for prefix in ("did not start: ", "failed: ", "stopped: ", "stopped by the agent: "):
                     said = said.removeprefix(prefix)
             machine = (getattr(node, "agent_id", None) or getattr(node, "host", None)) if node is not None else None
-            return PACKET_FILTER_MESSAGE.format(machine=machine or "the machine", reason=said.strip() or "no reason given")
+            return PACKET_FILTER_MESSAGE.format(machine=machine or "the machine", reason=said.strip().rstrip(". ") or "no reason given")
         if restarts.get("listener"):
             said = str(restarts.get("last_error") or "")
             for prefix in ("did not start: ", "failed: ", "stopped: "):

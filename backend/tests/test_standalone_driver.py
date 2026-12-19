@@ -9,6 +9,7 @@ the order (start, ready, route, publish; unroute, stop, deleted), the ports
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,6 +34,7 @@ from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 from faden_backend.services.inference import reconciliation
 from faden_backend.services.inference.bundles import default_bundle_registry
 from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands, StepOutcome
+from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.inference.registry import registry
 from faden_backend.services.inference.service import ConflictError, DeploymentService, EnvironmentService
 from tests.golden.conftest import SealingFakeNodeControl
@@ -1262,9 +1264,22 @@ async def test_a_start_the_agent_refused_for_the_packet_filter_is_not_tried_agai
     assert dep.phase == DeploymentPhase.FAILED.value and dep.ready_replicas == 0
     assert mac.agent_id in dep.phase_message and _PF_REASON in dep.phase_message
     assert dep.phase_message.startswith("The packet-filter rule for the Fadenstack service account on ")
-    assert "Not starting it again" in dep.phase_message and "faden-agent status" in dep.phase_message
+    assert "The deployment stays stopped" in dep.phase_message and "faden-agent status" in dep.phase_message
     assert "Starting it again in" not in dep.phase_message
     assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
+
+
+def test_the_packet_filter_message_reads_as_written_for_the_help() -> None:
+    node = SimpleNamespace(agent_id="mac-01")
+    said = {"packet_filter": True, "last_error": "did not start: pf is not enabled"}
+    assert VllmMetalDeploymentManager._gave_up_message(said, node) == (
+        "The packet-filter rule for the Fadenstack service account on mac-01 is not active: pf is not enabled. "
+        "The deployment stays stopped. Run `sudo faden-agent status` on that Mac. "
+        'When it shows "Packet filter: active", start the deployment again.'
+    )
+    said["last_error"] = "pf is not enabled. "
+    again = VllmMetalDeploymentManager._gave_up_message(said, node)
+    assert "active: pf is not enabled. The deployment" in again
 
 
 async def test_a_running_deployment_the_agent_stopped_for_the_packet_filter_gives_up_at_once(
