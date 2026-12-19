@@ -1114,3 +1114,132 @@ async def test_a_page_of_only_scrape_lines_is_empty_and_the_cursor_still_advance
     assert page.lines == [] and page.detail in (None, "")
     assert page.next_cursor == "777"
     assert script.asked[-1][2]["cursor"] == "700"
+
+
+# ── a deployment that gave up is no longer published ─────────────────────
+
+
+def _fake_gateway_sync() -> Any:
+    from unittest.mock import AsyncMock, MagicMock
+
+    sync = MagicMock()
+    sync.enabled = True
+    for name in ("publish_inference_endpoint", "deactivate_source", "reactivate_source", "retire_source", "set_source_health"):
+        setattr(sync, name, AsyncMock())
+    return sync
+
+
+async def _endpoint(session: AsyncSession, dep: InferenceDeployment) -> InferenceEndpoint:
+    await session.flush()
+    rows = await session.execute(select(InferenceEndpoint).where(InferenceEndpoint.deployment_id == dep.id))
+    endpoint = rows.scalar_one()
+    await session.refresh(endpoint)
+    return endpoint
+
+
+async def _running(ctx: _Ctx, dep: InferenceDeployment, script: Script) -> None:
+    script.steps.update(start=StepOutcome("done", {"pid": 1}), route=StepOutcome("done", {}))
+    script.status = {"state": "ready"}
+    await _passes(ctx, dep, 1)
+    assert dep.phase == DeploymentPhase.RUNNING.value and dep.ready_replicas == 1
+    assert (await _endpoint(ctx.session, dep)).status == EndpointStatus.PUBLISHED.value
+
+
+async def _assert_not_routable(session: AsyncSession, dep: InferenceDeployment) -> None:
+    from faden_backend.services.inference.publication import InferencePublicationCoordinator
+
+    sync = _fake_gateway_sync()
+    await InferencePublicationCoordinator(session, gateway_sync=sync).reconcile_deployment_publication(dep)
+    sync.publish_inference_endpoint.assert_not_awaited()
+    sync.set_source_health.assert_awaited_once()
+    assert sync.set_source_health.await_args.kwargs["enabled"] is False
+
+
+async def _assert_given_up(ctx: _Ctx, dep: InferenceDeployment, script: Script) -> None:
+    assert dep.phase == DeploymentPhase.FAILED.value
+    assert dep.ready_replicas == 0
+    endpoint = await _endpoint(ctx.session, dep)
+    assert endpoint.status == EndpointStatus.RETIRED.value
+    assert "gave up" in endpoint.status_message and "converged" not in endpoint.status_message
+    assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
+    await _assert_not_routable(ctx.session, dep)
+
+
+async def test_a_running_deployment_that_gives_up_is_retired_and_not_routable(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(ctx, dep, 1)
+    await _assert_given_up(ctx, dep, script)
+    # The next passes keep it so.
+    await _passes(ctx, dep, 3)
+    assert dep.phase == DeploymentPhase.FAILED.value and dep.ready_replicas == 0
+    assert (await _endpoint(dbsession, dep)).status == EndpointStatus.RETIRED.value
+    await _assert_not_routable(dbsession, dep)
+
+
+async def test_a_running_deployment_that_failed_its_last_restart_is_not_routable(dbsession: AsyncSession, script: Script) -> None:
+    from faden_backend.services.inference.drivers.vllm_metal import deployment as driver
+
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    script.status = {"state": "failed", "last_error": "Metal out of memory"}
+    for _ in range(driver.MAX_RESTARTS + 1):
+        native = dep.observed_status_json["native"]
+        if native.get("restarts"):
+            native["restarts"].pop("next_at", None)  # the back-off has passed
+            dep.observed_status_json = dict(dep.observed_status_json)
+        await _passes(ctx, dep, 1)
+    assert dep.observed_status_json["native"]["restarts"]["gave_up"] is True
+    await _assert_given_up(ctx, dep, script)
+
+
+@pytest.mark.parametrize("how", ["status_repository_code", "start_model_code"])
+async def test_a_running_deployment_whose_model_files_are_refused_is_not_routable(
+    dbsession: AsyncSession, script: Script, how: str,
+) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    if how == "status_repository_code":
+        script.status = {"state": "failed", "last_error": _AGENT_SENTENCE, "refused": "repository_code"}
+    else:
+        dep.generation += 1  # a new generation starts again, and its start is refused
+        script.steps["start"] = StepOutcome("failed", {}, _AGENT_SENTENCE, "model_code")
+    await _passes(ctx, dep, 1)
+    await _assert_given_up(ctx, dep, script)
+
+
+async def test_other_ways_to_fail_a_published_deployment_retire_it_too(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    script.steps["route"] = StepOutcome("failed", {}, "port busy")
+    dep.generation += 1
+    await _passes(ctx, dep, 1)
+    assert dep.phase == DeploymentPhase.FAILED.value and "did not take port" in dep.phase_message
+    assert dep.ready_replicas == 0
+    assert (await _endpoint(dbsession, dep)).status == EndpointStatus.RETIRED.value
+    await _assert_not_routable(dbsession, dep)
+
+
+async def test_an_operator_retry_after_giving_up_publishes_again(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(ctx, dep, 1)
+    await _assert_given_up(ctx, dep, script)
+
+    dep.observed_generation = (dep.generation or 0) - 1  # request_reconcile
+    script.status = {"state": "ready"}
+    await _passes(ctx, dep, 1)
+    assert dep.phase == DeploymentPhase.RUNNING.value and dep.ready_replicas == 1
+    assert (await _endpoint(dbsession, dep)).status == EndpointStatus.PUBLISHED.value

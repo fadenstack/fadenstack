@@ -63,6 +63,8 @@ REFUSED_ENGINE_FLAG = "repository_code"
 #: The flag of an engine the agent stopped for listening where it may not (an address other than
 #: 127.0.0.1, or a port it may not use). Nothing about the model changes by starting it again.
 STOPPED_FOR_LISTENER_FLAG = "network_listener"
+#: What the retired endpoint says when its deployment gave up.
+GAVE_UP_ENDPOINT_MESSAGE = "deployment gave up: {message}"
 
 #: How long a delete waits for its machine before an operator may force it.
 FORCE_DELETE_AFTER_SEC = 300
@@ -215,7 +217,7 @@ class VllmMetalDeploymentManager:
     ) -> None:
         environment = await session.get(InferenceEnvironment, deployment.environment_id)
         if environment is None:
-            self._fail(deployment, "environment not found")
+            await self._give_up(session, deployment, "environment not found")
             return
         machines = await EnvironmentNodeDAO(session).machines(environment.id)
         if len(machines) != 1:
@@ -228,7 +230,7 @@ class VllmMetalDeploymentManager:
         node = machines[0]
         problem = node_refusal(node)
         if problem:
-            self._fail(deployment, problem)
+            await self._give_up(session, deployment, problem)
             return
         spec = dict(deployment.spec_json or {})
         try:
@@ -244,13 +246,13 @@ class VllmMetalDeploymentManager:
                 fields["gpu_memory_utilization"],
             )
         except ValueError as exc:
-            self._fail(deployment, str(exc))
+            await self._give_up(session, deployment, str(exc))
             return
         bundle = default_bundle_registry.resolve_for_node(
             node, driver=catalogue_driver(DRIVER_KEY), environment=environment,
         )
         if bundle is None or bundle.native is None:
-            self._fail(deployment, f"No certified native runtime for {node.agent_id or node.host}.")
+            await self._give_up(session, deployment, f"No certified native runtime for {node.agent_id or node.host}.")
             return
         if str(environment.desired_state) == "running":
             native.pop("parked", None)  # it may start again
@@ -287,7 +289,7 @@ class VllmMetalDeploymentManager:
 
         model = await session.get(LLMModel, deployment.model_id)
         if model is None:
-            self._fail(deployment, "model not found")
+            await self._give_up(session, deployment, "model not found")
             return
         snapshot = await self._snapshot_path(session, deployment, environment, node, model, commands, spec)
         if snapshot is None:
@@ -324,7 +326,7 @@ class VllmMetalDeploymentManager:
         }
         native["memory"] = budget
 
-        if self._held_back(deployment, native):
+        if await self._held_back(session, deployment, native, node):
             return
         watermark_field, watermark_record = _start_watermark(bundle, spec, engine, native, start_payload["generation"])
         start_payload.update(watermark_field)
@@ -340,7 +342,7 @@ class VllmMetalDeploymentManager:
 
         if start.failed:
             await self._engine_down(
-                deployment, native, commands, node, f"did not start: {start.error}",
+                session, deployment, native, commands, node, f"did not start: {start.error}",
                 refused=start.error_code == REFUSED_START_CODE,
                 listener=start.error_code == STOPPED_FOR_LISTENER_FLAG,
             )
@@ -363,7 +365,8 @@ class VllmMetalDeploymentManager:
             if published_watermark is not None:
                 await self._clear_unconfirmed_watermark(session, deployment, None)
             await self._engine_down(
-                deployment, native, commands, node, f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
+                session, deployment, native, commands, node,
+                f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
                 refused=(status or {}).get("refused") == REFUSED_ENGINE_FLAG,
                 listener=(status or {}).get("refused") == STOPPED_FOR_LISTENER_FLAG,
             )
@@ -387,7 +390,7 @@ class VllmMetalDeploymentManager:
         )
         if route.failed:
             commands.forget("route")
-            self._fail(deployment, f"The machine's model-TLS proxy did not take port {public_port}: {route.error}")
+            await self._give_up(session, deployment, f"The machine's model-TLS proxy did not take port {public_port}: {route.error}")
             return
         if not route.done:
             self._observe(
@@ -409,8 +412,8 @@ class VllmMetalDeploymentManager:
     # ------------------------------------------------------------------
 
     async def _engine_down(
-        self, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands, node: Any, reason: str,
-        *, refused: bool = False, listener: bool = False,
+        self, session: Any, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands,
+        node: Any, reason: str, *, refused: bool = False, listener: bool = False,
     ) -> None:
         """The engine is gone: schedule a restart after a back-off, or give up after the last attempt.
 
@@ -439,7 +442,7 @@ class VllmMetalDeploymentManager:
             # A start that timed out may still come up later: take down whatever
             # the machine has for it, so nothing is left running unrouted.
             await self._send_teardown(deployment, native, commands, node)
-            self._fail(deployment, self._gave_up_message(restarts), mark_observed=True)
+            await self._give_up(session, deployment, self._gave_up_message(restarts, node), mark_observed=True)
             return
         delay = RESTART_BACKOFF_SEC * 2 ** (restarts["count"] - 1)
         restarts["next_at"] = (datetime.now(tz=UTC) + timedelta(seconds=delay)).isoformat()
@@ -472,7 +475,9 @@ class VllmMetalDeploymentManager:
             timeout_sec=STOP_TIMEOUT_SEC, wait_sec=0,
         )
 
-    def _held_back(self, deployment: InferenceDeployment, native: dict[str, Any]) -> bool:
+    async def _held_back(
+        self, session: Any, deployment: InferenceDeployment, native: dict[str, Any], node: Any,
+    ) -> bool:
         """Whether this pass must not start the engine: waiting out a back-off, or given up."""
         restarts = native.get("restarts") or {}
         if restarts.get("generation") != int(deployment.generation or 0):
@@ -488,7 +493,7 @@ class VllmMetalDeploymentManager:
                 native["commands"].pop("giveup_unroute", None)
                 native["commands"].pop("giveup_stop", None)
                 return False
-            self._fail(deployment, self._gave_up_message(restarts), mark_observed=True)
+            await self._give_up(session, deployment, self._gave_up_message(restarts, node), mark_observed=True)
             return True
         next_at = restarts.get("next_at")
         if next_at and datetime.now(tz=UTC) < datetime.fromisoformat(next_at):
@@ -503,7 +508,7 @@ class VllmMetalDeploymentManager:
         return False
 
     @staticmethod
-    def _gave_up_message(restarts: dict[str, Any]) -> str:
+    def _gave_up_message(restarts: dict[str, Any], node: Any = None) -> str:
         if restarts.get("listener"):
             said = str(restarts.get("last_error") or "")
             for prefix in ("did not start: ", "failed: ", "stopped: "):
@@ -546,7 +551,7 @@ class VllmMetalDeploymentManager:
         if readiness.all_ready and readiness.root_paths.get(str(node.id)):
             return readiness.root_paths[str(node.id)]
         if readiness.blockers:
-            self._fail(deployment, "The model cannot be copied to the machine: " + "; ".join(readiness.blockers))
+            await self._give_up(session, deployment, "The model cannot be copied to the machine: " + "; ".join(readiness.blockers))
             return None
         self._observe(
             deployment, DeploymentPhase.PREPARING,
@@ -733,19 +738,30 @@ class VllmMetalDeploymentManager:
         if (environment.observed_generation or 0) >= (environment.generation or 0):
             environment.observed_generation = (environment.generation or 0) - 1
 
-    async def _retire(self, session: Any, deployment_id: uuid.UUID) -> None:
+    async def _retire(
+        self, session: Any, deployment_id: uuid.UUID, *, message: str = "deployment converged to deleted/stopped",
+    ) -> None:
         dao = EndpointDAO(session)
         for endpoint in await dao.list_for_deployment(deployment_id):
-            await dao.update(
-                endpoint.id, status=EndpointStatus.RETIRED, status_message="deployment converged to deleted/stopped",
-            )
+            await dao.update(endpoint.id, status=EndpointStatus.RETIRED, status_message=message)
 
     # ------------------------------------------------------------------
     # Observation
     # ------------------------------------------------------------------
 
-    def _fail(self, deployment: InferenceDeployment, message: str, *, mark_observed: bool = True) -> None:
-        self._observe(deployment, DeploymentPhase.FAILED, message, observed={"reason": message}, mark_observed=mark_observed)
+    async def _give_up(
+        self, session: Any, deployment: InferenceDeployment, message: str, *, mark_observed: bool = True,
+    ) -> None:
+        """FAILED, in one pass and one transaction: no ready replica, every endpoint retired, the message kept.
+
+        The gateway sync routes a deployment while its endpoint is published and it has a ready replica,
+        whatever its phase; a deployment that gave up must be neither.
+        """
+        await self._retire(session, deployment.id, message=GAVE_UP_ENDPOINT_MESSAGE.format(message=message))
+        self._observe(
+            deployment, DeploymentPhase.FAILED, message, observed={"reason": message},
+            mark_observed=mark_observed, ready=0,
+        )
 
     @staticmethod
     def _observe(

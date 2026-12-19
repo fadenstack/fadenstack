@@ -159,9 +159,14 @@ async def test_mac_clears_an_old_record_when_a_new_start_does_not_confirm_it(
     assert deployment.phase == phase.value
     await dbsession.refresh(endpoint)
     assert endpoint.published_json == published
-    assert endpoint.status == EndpointStatus.PUBLISHED.value
     assert endpoint.address == address
-    assert endpoint.status_message == message
+    if phase == DeploymentPhase.FAILED:
+        # A deployment that gave up is no longer published.
+        assert endpoint.status == EndpointStatus.RETIRED.value
+        assert deployment.ready_replicas == 0
+    else:
+        assert endpoint.status == EndpointStatus.PUBLISHED.value
+        assert endpoint.status_message == message
 
 
 @pytest.mark.usefixtures("mac_catalogue_runtime")
