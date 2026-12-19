@@ -73,19 +73,23 @@ class Upstream:
         self.requests: list[tuple[bytes, bytes]] = []
         self.closed_early = threading.Event()
         self.loop = asyncio.new_event_loop()
+        # Bind and listen here, before the thread starts: the port is known and the kernel already
+        # queues connections, so a slow thread start cannot leave the rig pointing at port 0.
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(128)
+        self.port = self.sock.getsockname()[1]
         ready = threading.Event()
-        self.port = 0
 
         def run() -> None:
             asyncio.set_event_loop(self.loop)
-            server = self.loop.run_until_complete(asyncio.start_server(self._handle, "127.0.0.1", 0))
-            self.port = server.sockets[0].getsockname()[1]
+            self.loop.run_until_complete(asyncio.start_server(self._handle, sock=self.sock))
             ready.set()
             self.loop.run_forever()
 
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
-        ready.wait(5)
+        assert ready.wait(30), "the scripted model server did not start"
 
     async def _handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         head = await r.readuntil(b"\r\n\r\n")
@@ -110,6 +114,8 @@ class Upstream:
 
     def stop(self) -> None:
         self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+        self.sock.close()
 
 
 async def _ok(r: Any, w: Any, head: bytes, body: bytes) -> None:
