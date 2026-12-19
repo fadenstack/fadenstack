@@ -1503,3 +1503,41 @@ async def test_a_detached_helper_with_only_an_established_loopback_connection_is
         assert [o for o in listeners.outside_families(ME, set(), {8123}) if o.pid == pid] == []
     finally:
         helper.end()
+
+
+# ── the join step's own outside connection is judged like any other ──
+
+STAGED = "/Library/Fadenstack/agent/0.9.0-0123456789ab/faden-agent"
+
+
+@pytest.mark.asyncio
+async def test_a_staged_programs_established_connection_off_loopback_is_reported_ended_and_stops_the_engine(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    # Where an installed-program check exists, make its folder chain pass: root-owned, no link, not writable by others.
+    real_program = getattr(listeners, "agent_program", None)
+    if real_program is not None:
+        chain = ["/", "/Library", "/Library/Fadenstack", "/Library/Fadenstack/agent",
+                 "/Library/Fadenstack/agent/0.9.0-0123456789ab", STAGED]
+
+        def lstat(path: str):
+            if path not in chain:
+                raise FileNotFoundError(path)
+            return SimpleNamespace(st_uid=0, st_mode=(stat.S_IFREG if path == STAGED else stat.S_IFDIR) | 0o755)
+
+        monkeypatch.setattr(listeners, "agent_program", lambda: real_program(lstat=lstat, realpath=lambda p: p))
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = INTERVAL
+    account = Account(manager, clears=True)
+    join_step = Other(700, name="faden-agent", exe=STAGED, conns=[lan()])
+    up = {"engine": False}
+    manager._outside_finder = lambda uid, families, ports: (  # noqa: SLF001 - the real rule, over this one fake process
+        [] if account.ends or not up["engine"] else listeners.outside_families(
+            uid, families, ports, processes=lambda: [join_step], own_group=GROUP, me=1, pgid=lambda pid: 77777))
+    await setup.run(manager, deployment_id)
+    up["engine"] = True  # the join step starts its connection while the engine runs
+    record = await until_stopped(manager, deployment_id)
+    assert record["state"] == "failed" and record["stopped_by"] == "listener"
+    assert "process 700" in record["last_error"] and f"{LAN}:51000" in record["last_error"]
+    assert account.ends == [700]
+    assert record["outside_process"]["pid"] == 700 and record["outside_process"]["exe"] == STAGED
