@@ -22,6 +22,7 @@ import pytest
 import pytest_asyncio
 
 from faden_agent.native import NativeError, NativePaths, proc, sandbox, stage, worker
+from faden_agent.native import manager as manager_module
 from faden_agent.native.manager import NativeRuntimeManager
 from tests import native_fakes
 
@@ -132,6 +133,12 @@ async def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 await manager.close()
 
 
+@pytest.fixture
+def two_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests start two engines at once: the preview build's limit of one is lifted for them."""
+    monkeypatch.setattr(manager_module, "PREVIEW_MAX_ENGINES", 2)
+
+
 def mode(path: Path) -> int:
     return stat.S_IMODE(path.lstat().st_mode)
 
@@ -233,7 +240,7 @@ for label, at in {({label: str(at) for label, at in targets.items()})!r}.items()
 
 
 @real_sandbox
-async def test_a_worker_reaches_no_folder_of_another_deployment(setup: Setup) -> None:
+async def test_a_worker_reaches_no_folder_of_another_deployment(setup: Setup, two_engines: None) -> None:
     manager = setup.manager(sandbox=True, max_workers=2)
     one = await setup.run(manager, setup.deployment(), '''
 for name in ("HOME", "TMPDIR"):
@@ -292,7 +299,7 @@ for operation in ("lsopen", "appleevent-send", "job-creation", "process-fork"):
 
 
 @real_sandbox
-async def test_a_worker_writes_dev_null_but_no_other_path_in_dev(setup: Setup) -> None:
+async def test_a_worker_writes_dev_null_but_no_other_path_in_dev(setup: Setup, two_engines: None) -> None:
     name = f"faden-test-{uuid.uuid4().hex}"
     script = f'''
 import os
@@ -465,7 +472,7 @@ say("connect to a picked port", connect_to_picked)
 
 
 @real_sandbox
-async def test_a_worker_reaches_only_the_macos_services_it_needs(setup: Setup) -> None:
+async def test_a_worker_reaches_only_the_macos_services_it_needs(setup: Setup, two_engines: None) -> None:
     script = '''
 import ctypes, uuid
 system = ctypes.CDLL(None)
@@ -598,7 +605,7 @@ async def test_the_rules_name_the_folder_itself_below_its_real_parent(tmp_path: 
 # ── one HOME per deployment ───────────────────────────────────────
 
 
-async def test_folders_are_new_at_every_start_and_gone_after_the_stop(setup: Setup) -> None:
+async def test_folders_are_new_at_every_start_and_gone_after_the_stop(setup: Setup, two_engines: None) -> None:
     manager, deployment_id = setup.manager(max_workers=2), setup.deployment()
     script = '''
 for name in ("HOME", "TMPDIR"):

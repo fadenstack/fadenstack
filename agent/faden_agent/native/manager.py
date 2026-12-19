@@ -57,6 +57,9 @@ MODEL_STORE_ROOT = Path("/var/db/fadenstack/agent/models")
 IPC_PATH_MAX = 103  # sizeof(sockaddr_un.sun_path) - 1 on macOS
 RECORD_VERSION = 1
 LIVE = ("starting", "ready")
+#: This build runs one engine at a time. The number comes from the build, not from the configuration:
+#: FADEN_NODE_AGENT_NATIVE_MAX_WORKERS can lower it (it is at least 1) but never raise it.
+PREVIEW_MAX_ENGINES = 1
 NOT_SERVICE_REFUSAL = "this build runs engines only as the Fadenstack service"
 _HEADROOM = 1 << 30
 
@@ -154,6 +157,10 @@ class NativeRuntimeManager:
         self._metal: dict[str, Any] = {"unified_memory_bytes": psutil.virtual_memory().total, "source": "sysctl"}
         for directory in (paths.root, paths.runtimes, paths.workers, paths.logs):
             ensure_private_dir(directory)
+
+    def _engine_limit(self) -> int:
+        """Engines at once: the build's limit first, then the configured number when it is lower."""
+        return min(PREVIEW_MAX_ENGINES, self._max_workers)
 
     # ── the packet-filter rule for the service account ────────────
 
@@ -378,7 +385,7 @@ class NativeRuntimeManager:
             "staged": [{k: s[k] for k in ("bundle_id", "layer_digest", "runtime_root")} for s in self._staged()],
             "workers": [self._public(r) for r in good]
             + [{"deployment_id": p.stem, "state": "unknown_record", "path": str(p)} for p in bad],
-            "max_workers": self._max_workers,
+            "max_workers": self._engine_limit(),
             "sandbox": self.sandbox_state(),
         }
 
@@ -446,10 +453,12 @@ class NativeRuntimeManager:
                 await self._stop_locked(spec.deployment_id, current, grace_s=self.restart_grace_s)
             live = [r for r in self._records() if r.get("state") in LIVE and r["deployment_id"] != spec.deployment_id
                     and self._leader(r) is not None]
-            if len(live) >= self._max_workers:
+            # Under the manager lock, with the engines counted here: those running, those starting, those
+            # an agent restart adopted (they all have a live record).
+            if len(live) >= self._engine_limit():
                 names = ", ".join(r["deployment_id"] for r in live)
                 raise NativeError(
-                    f"this machine runs at most {self._max_workers} native worker(s); {names} is running",
+                    f"this machine runs at most {self._engine_limit()} native worker(s); {names} is running",
                     code="worker_exists",
                 )
             if any(r.get("port") == spec.port for r in live) or not workers.port_free(spec.port):
