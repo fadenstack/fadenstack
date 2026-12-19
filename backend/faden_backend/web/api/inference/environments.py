@@ -7,6 +7,7 @@ node is contacted.
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Annotated, Any
 
@@ -15,7 +16,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
+from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
+from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User
 from faden_backend.services import secret_redaction
 from faden_backend.services.inference import takeover
@@ -63,9 +66,14 @@ async def list_environments(
     service: EnvironmentService = Depends(),
 ) -> list[EnvironmentDTO]:
     """List inference environments, optionally filtered by control plane."""
+    from faden_backend.services.inference import model_tls  # noqa: PLC0415
+
+    environments = await service.list(control_plane_id=control_plane_id)
+    open_models = await model_tls.plain_counts(service.session, [env.id for env in environments])
     dtos = []
-    for env in await service.list(control_plane_id=control_plane_id):
+    for env in environments:
         dto = _dto_from_env(env)
+        dto.open_models = open_models.get(env.id, 0)
         if env.status in _COMING_UP:
             dto.progress = await service.lifecycle_progress(env.id)
         dtos.append(dto)
@@ -78,8 +86,10 @@ async def create_environment(
     body: EnvironmentCreate,
     _user: User = Depends(require_permission(_ENV, "create")),
     service: EnvironmentService = Depends(),
+    audit_dao: AuditDAO = Depends(),
 ) -> EnvironmentDTO:
     """Create an inference environment under an existing control plane."""
+    _check_open_listener(body.config, None, _user)
     try:
         env = await service.create(
             control_plane_id=body.control_plane_id,
@@ -92,6 +102,7 @@ async def create_environment(
         )
     except InferenceError as exc:
         raise _map_inference_error(exc)
+    await _record_open_listener(audit_dao, env, None, _user)
     return _dto_from_env(env)
 
 
@@ -102,11 +113,14 @@ async def get_environment(
     service: EnvironmentService = Depends(),
 ) -> EnvironmentDTO:
     """Get a single inference environment by ID."""
+    from faden_backend.services.inference import model_tls  # noqa: PLC0415
+
     try:
         env = await service.get(environment_id)
     except InferenceError as exc:
         raise _map_inference_error(exc)
     dto = _dto_from_env(env)
+    dto.open_models = (await model_tls.plain_counts(service.session, [env.id])).get(env.id, 0)
     if env.status in _COMING_UP:
         dto.progress = await service.lifecycle_progress(env.id)
     return dto
@@ -118,20 +132,62 @@ async def update_environment(
     body: EnvironmentUpdate,
     _user: User = Depends(require_permission(_ENV, "update")),
     service: EnvironmentService = Depends(),
+    audit_dao: AuditDAO = Depends(),
 ) -> EnvironmentDTO:
     """Patch environment fields. Omitted fields are left unchanged."""
     kwargs = body.model_dump(exclude_unset=True)
+    stored: dict | None = None
     if isinstance(kwargs.get("config"), dict):
         try:
-            stored = (await service.get(environment_id)).config_json
+            stored = dict((await service.get(environment_id)).config_json or {})
         except InferenceError as exc:
             raise _map_inference_error(exc) from exc
         kwargs["config"] = _restored_config(kwargs["config"], stored)
+        _check_open_listener(kwargs["config"], stored, _user)
     try:
         env = await service.update(environment_id, **kwargs)
     except InferenceError as exc:
         raise _map_inference_error(exc)
+    if stored is not None:
+        await _record_open_listener(audit_dao, env, stored, _user)
     return _dto_from_env(env)
+
+
+def _check_open_listener(config: dict | None, before: dict | None, user: User) -> None:
+    """Only a superuser turns on an open Serve listener: models then answer without the gateway's checks.
+
+    Deny by default (ASVS 5.0 V8.2.1); turning it off is open to anyone who may change the cluster.
+    """
+    if not isinstance(config, dict) or "serve_open_listener" not in config:
+        return
+    was_on = bool((before or {}).get("serve_open_listener"))
+    turning_on = bool(config.get("serve_open_listener")) and not was_on
+    if turning_on and not user.is_superuser:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a superuser can let Serve listen on the network without model TLS "
+            "(serve_open_listener).",
+        )
+
+
+async def _record_open_listener(audit_dao: AuditDAO, env: Any, before: dict | None, user: User) -> None:
+    """Record turning a cluster's open Serve listener on or off (ASVS 5.0 V16.3.3).
+
+    It decides whether models answer on the network without mutual TLS.
+    """
+    was = bool((before or {}).get("serve_open_listener"))
+    now = bool((env.config_json or {}).get("serve_open_listener"))
+    if was == now:
+        return
+    await audit_dao.log(
+        action="inference.serve_open_listener",
+        target_type="inference_environment",
+        target_id=str(env.id),
+        result=AuditResult.ALLOW,
+        actor_id=user.id,
+        severity="high" if now else "normal",
+        metadata_json=json.dumps({"name": env.name, "open_listener": now}),
+    )
 
 
 @router.delete("/{environment_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -218,9 +218,14 @@ settings, which restarts the cluster and loads every model again.
 
 ![The Model traffic card, Encrypted: the gateway reaches the cluster's models over mutual TLS](../images/operate/cluster-model-traffic.png)
 
-**Model traffic**: the gateway reaches the cluster's models over mutual TLS. A cluster started before this
-protection existed shows "not encrypted"; **Encrypt model traffic** moves its models behind TLS, and they load
-again.
+**Model traffic**: the gateway reaches the cluster's models over mutual TLS, through the head machine's proxy. A
+cluster started before this protection existed shows "not encrypted"; **Encrypt model traffic** moves its models
+behind TLS, and they load again.
+
+If the proxy cannot be used, the card names the reason, and new models and changes to them wait. A superuser can
+switch on **Allow an open listener**; the card warns and asks first. Models then answer on the network over plain
+HTTP, without mutual TLS (see [HTTPS and trust](https.md#model-traffic-the-gateway-and-the-machines)). Anyone who
+may change the cluster can switch it off. The clusters list marks a cluster whose models are reached over plain HTTP.
 
 ![The Traffic between machines card, Encrypted, with Switch off](../images/operate/cluster-traffic-encrypted.png)
 

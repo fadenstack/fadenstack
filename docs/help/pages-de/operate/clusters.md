@@ -230,9 +230,16 @@ neu starten**, wenn Sie die neuen Einstellungen wollen. Das startet den Cluster 
 
 ![Die Karte „Modellverkehr“, „Verschlüsselt“: Das Gateway erreicht die Modelle des Clusters über gegenseitiges TLS](../images/operate/cluster-model-traffic.png)
 
-**Modellverkehr**: Das Gateway erreicht die Modelle des Clusters über gegenseitiges TLS (mutual TLS). Ein Cluster,
-der gestartet wurde, bevor es diesen Schutz gab, zeigt „unverschlüsselt“; **Modellverkehr verschlüsseln** stellt
-seine Modelle hinter TLS, und sie laden neu.
+**Modellverkehr**: Das Gateway erreicht die Modelle des Clusters über gegenseitiges TLS (mutual TLS), durch den
+Proxy der Head-Maschine. Ein Cluster, der gestartet wurde, bevor es diesen Schutz gab, zeigt „unverschlüsselt“;
+**Modellverkehr verschlüsseln** stellt seine Modelle hinter TLS, und sie laden neu.
+
+Kann der Proxy nicht genutzt werden, nennt die Karte den Grund, und neue Modelle und Änderungen an ihnen warten. Ein
+Superuser kann **Offenen Listener erlauben** einschalten; die Karte warnt und fragt vorher. Die Modelle antworten
+dann im Netz über unverschlüsseltes HTTP, ohne gegenseitiges TLS (siehe
+[HTTPS und Vertrauen](https.md#model-traffic-the-gateway-and-the-machines)). Wer den Cluster ändern darf, kann den
+Schalter ausschalten. Die Clusterliste markiert einen Cluster, dessen Modelle über unverschlüsseltes HTTP erreicht
+werden.
 
 ![Die Karte „Verkehr zwischen den Maschinen“, „Verschlüsselt“, mit „Ausschalten“](../images/operate/cluster-traffic-encrypted.png)
 

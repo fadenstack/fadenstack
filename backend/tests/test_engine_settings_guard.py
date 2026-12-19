@@ -509,7 +509,7 @@ async def test_a_pinned_host_that_is_not_the_clusters_is_not_followed_at_deploy_
     from faden_backend.services.inference.drivers.ray import deployment as dep  # noqa: PLC0415
 
     env = await _cluster(dbsession, "guard-runtime")
-    env.config_json = {"serve_http_host": "203.0.113.9"}
+    env.config_json = {"serve_http_host": "203.0.113.9", "serve_open_listener": True}
     await dbsession.flush()
     manager = dep.RayDeploymentManager()
     facts = SimpleNamespace(environment=env, serve_host_refused=False)

@@ -31,9 +31,15 @@ from faden_backend.services.inference.drivers.ray.deployment import (
 
 
 def _facts(config: dict | None = None, head_host: str | None = "192.0.2.71"):
-    """Just enough of _DeploymentFacts for the two methods under test."""
+    """Just enough of _DeploymentFacts for the two methods under test.
+
+    The cluster allows an open listener: these tests are about where it binds
+    when it may (``test_serve_listener_fail_closed.py`` covers when it may not).
+    """
     return SimpleNamespace(
-        environment=SimpleNamespace(config_json=config or {}, address="10.100.0.2:6379"),
+        environment=SimpleNamespace(
+            config_json={"serve_open_listener": True, **(config or {})}, address="10.100.0.2:6379",
+        ),
         head_host=head_host,
         spec_data={},
         model=SimpleNamespace(display_name="Qwen2.5-0.5B-Instruct"),
@@ -84,10 +90,10 @@ class TestBindAddress:
         assert _options(_facts())["http_options"]["port"] == 8000
         assert _options(_facts({"serve_http_port": 9000}))["http_options"]["port"] == 9000
 
-    def test_a_broken_environment_config_still_yields_a_bindable_address(self) -> None:
-        """A bad config must not produce an address that crash-loops a proxy."""
-        options = _options(_facts({"serve_proxy_location": 12345}))
-        assert options["http_options"]["host"] == _WILDCARD_BIND
+    def test_a_broken_environment_config_keeps_serve_off_the_network(self) -> None:
+        """A bad config reads as the defaults: no address that crash-loops a proxy, and no open listener."""
+        with pytest.raises(dep.ServeListenerRefusedError):
+            _options(_facts({"serve_proxy_location": 12345}))
 
 
 class TestPublishedAddress:

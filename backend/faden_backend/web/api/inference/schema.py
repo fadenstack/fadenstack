@@ -271,6 +271,9 @@ class EnvironmentDTO(BaseModel):
     #: image transfer, which is the stretch where the operator most wants to
     #: know whether anything is happening.
     progress: dict[str, Any] | None = None
+    #: How many of the cluster's models the gateway reaches without mutual
+    #: TLS: their Serve listens on the network (``services/inference/model_tls``).
+    open_models: int = 0
 
 
 # ---------------------------------------------------------------------------

@@ -2916,7 +2916,7 @@
     "title_label": "Titre du chat",
     "writing": "Une réponse est en cours de rédaction",
     "ai_notice": "Les réponses sont générées par une IA et peuvent être erronées. Vérifiez l'essentiel.",
-    "unmarked_notice": "Cette réponse ne porte aucune marque la signalant comme générée par l'IA : un administrateur a autorisé ce modèle sans marquage.",
+    "unmarked_notice": "Cette réponse ne porte aucune marque la signalant comme générée par l'IA : un administrateur a autorisé ce modèle sans marquage.",
     "project_files": "Fichiers",
     "project_files_hint": "Les fichiers d’ici accompagnent chaque conversation de ce projet. Le modèle lit leur texte comme contexte.",
     "project_files_add": "Ajouter un fichier",
@@ -3718,12 +3718,24 @@
       "encrypted": "Chiffré",
       "plain": "{{count}} non chiffré(s)",
       "encrypted_detail": "La passerelle atteint les modèles de ce cluster en TLS mutuel : le proxy de la machine principale n'accepte que le certificat de la passerelle.",
-      "plain_detail": "La passerelle atteint certains modèles de ce cluster en HTTP non chiffré : Serve a démarré avant le TLS des modèles et reste à l'écoute sur le réseau jusqu'à son redémarrage.",
+      "plain_detail": "La passerelle atteint certains modèles de ce cluster en HTTP non chiffré : leur Serve écoute sur le réseau sans le proxy TLS des modèles.",
       "move": "Chiffrer le trafic des modèles",
       "move_warning": "Serve redémarre sur ce cluster : ses modèles s'arrêtent, se rechargent derrière TLS et répondent de nouveau une fois chargés — quelques minutes pour un grand modèle.",
       "move_confirm": "Redémarrer et chiffrer",
       "moved": "Serve arrêté ; {{count}} modèle(s) se rechargent derrière TLS.",
-      "update_agent": "L'agent de la machine principale ne peut pas encore exécuter le proxy TLS des modèles. Mettez-le à jour en relançant la ligne d'installation sur cette machine."
+      "off": {
+        "switched_off": "Le TLS du trafic des modèles est désactivé sur ce serveur.",
+        "pinned_host": "Ce cluster fixe l'adresse sur laquelle Serve écoute, ce qui le tient à l'écart du proxy TLS des modèles.",
+        "host_path": "Ray s'exécute sur l'hôte de la machine principale, pas dans le conteneur d'exécution : le proxy TLS des modèles ne peut pas être placé devant Serve.",
+        "agent": "L'agent de la machine principale ne peut pas encore exécuter le proxy TLS des modèles. Mettez-le à jour en relançant la ligne d'installation sur cette machine."
+      },
+      "open_refused": "Les modèles déjà en cours continuent de tourner. Les nouveaux, et leurs modifications, ne sont pas appliqués tant que ce point n'est pas corrigé ou qu'un écouteur ouvert n'est pas autorisé.",
+      "open_allowed": "Un écouteur ouvert est autorisé : les modèles démarrés ici répondent sur le réseau sans TLS mutuel.",
+      "open_listener": "Autoriser un écouteur ouvert",
+      "open_listener_help": "Serve écoute alors en HTTP non chiffré sur toutes les interfaces, ou seulement sur l'adresse que le cluster fixe. L'activation et la désactivation sont consignées dans le journal d'audit.",
+      "open_superuser_only": "Seul un superutilisateur peut autoriser un écouteur ouvert.",
+      "open_warning": "Toute personne qui atteint le port de service sur les machines de ce cluster peut alors utiliser ses modèles sans se connecter, et sans les règles, limites et enregistrements de la passerelle. Ses réponses échappent aussi aux contrôles et aux reçus de marquage IA de la passerelle, et l'appelant peut désactiver le filigrane du texte dans la requête. Ne l'autorisez que sur un réseau fermé, derrière un pare-feu qui ne laisse passer que le serveur.",
+      "open_confirm": "Autoriser"
     },
     "ray_tls": {
       "title": "Trafic entre les machines",

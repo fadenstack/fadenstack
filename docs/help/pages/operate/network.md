@@ -9,7 +9,7 @@ it to set up firewalls and to decide which networks the machines share.
 |---|---|---|---|---|
 | Browsers, API clients | Server | 443 (HTTPS), 80 (redirects to HTTPS) | The console, the API, the gateway (`/v1`) | Yes, once HTTPS is on |
 | GPU machines | Server | 443, or 80 while HTTPS is off | The agent's connection: commands, status, downloads of the agent, runtime images and models, logs | Yes, once HTTPS is on |
-| Server | Each cluster's head machine | The cluster's serving port (8010 by default) | Every prompt and answer, from the gateway to the models | Yes, always (mutual TLS) |
+| Server | Each cluster's head machine | The cluster's serving port (8010 by default) | Every prompt and answer, from the gateway to the models | Yes (mutual TLS). Not on a cluster that allows an open listener, or that was started before model TLS |
 | Server | A machine running a vLLM you routed | That vLLM's port plus 20000 | Prompts and answers | Yes, always (mutual TLS) |
 | Server | A GPU machine running a runtime | The runtime's host port | Prompts and answers | Yes (mutual TLS) |
 | Server | A machine running a vLLM Fadenstack found | That vLLM's own port | A question for the models it serves, before it is routed and when the console lists it | No |
@@ -158,8 +158,8 @@ A machine added to a running cluster is checked first: it must reach the head on
 | Port | On | For |
 |---|---|---|
 | The cluster's head port (6390 by default) | the head machine | Ray's head |
-| The cluster's serving port (8010 by default) | the head machine | the models, behind the proxy that only lets the gateway in |
-| The serving port plus 20000 (28010 by default) | the head machine, loopback only | the models themselves |
+| The cluster's serving port (8010 by default) | the head machine | the models, behind the proxy that only lets the gateway in; with an open listener, the models themselves over plain HTTP |
+| The serving port plus 20000 (28010 by default) | the head machine, loopback only, while the proxy is in front | the models themselves |
 | 8271 | each machine of the cluster, while it passes the runtime image on | the runtime image for the other machines |
 
 Ray's dashboard listens on the head machine's loopback address only (8265). If something on a machine already

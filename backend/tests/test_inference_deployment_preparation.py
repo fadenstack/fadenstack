@@ -142,6 +142,10 @@ async def test_deployment_phase_progression_pending_preparing_applying_running(
             # The engine may download: the only case left to fall back to a
             # remote source (see test_a_model_the_server_lacks_is_fetched_here).
             "artifacts": {"offline_only": False, "allow_remote_fetch": True},
+            # The head's agent cannot run the model-TLS proxy here, and this
+            # test is about the phases, not the listener (see
+            # test_serve_listener_fail_closed.py).
+            "serve_open_listener": True,
         },
     )
     dbsession.add(env)

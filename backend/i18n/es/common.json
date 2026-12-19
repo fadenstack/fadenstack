@@ -3242,7 +3242,7 @@
     "title_label": "Título del chat",
     "writing": "Se está escribiendo una respuesta",
     "ai_notice": "Las respuestas las genera una IA y pueden contener errores. Compruebe lo importante.",
-    "unmarked_notice": "Esta respuesta no lleva ninguna marca que la identifique como generada por IA: un administrador permitió este modelo sin ella.",
+    "unmarked_notice": "Esta respuesta no lleva ninguna marca que la identifique como generada por IA: un administrador permitió este modelo sin ella.",
     "project_files": "Archivos",
     "project_files_hint": "Los archivos de aquí acompañan a todos los chats de este proyecto. El modelo lee su texto como contexto.",
     "project_files_add": "Añadir archivo",
@@ -3718,12 +3718,24 @@
       "encrypted": "Cifrado",
       "plain": "{{count}} sin cifrar",
       "encrypted_detail": "El gateway llega a los modelos de este clúster mediante TLS mutuo: el proxy de la máquina principal solo acepta el certificado del gateway.",
-      "plain_detail": "El gateway llega a algunos modelos de este clúster por HTTP sin cifrar: Serve se inició antes de TLS de modelos y sigue escuchando en la red hasta que se reinicie.",
+      "plain_detail": "La pasarela llega a algunos modelos de este clúster por HTTP sin cifrar: su Serve escucha en la red sin el proxy TLS de modelos.",
       "move": "Cifrar el tráfico de modelos",
       "move_warning": "Serve se reinicia en este clúster: sus modelos se detienen, se vuelven a cargar detrás de TLS y responden de nuevo al terminar; minutos para un modelo grande.",
       "move_confirm": "Reiniciar y cifrar",
       "moved": "Serve detenido; {{count}} modelo(s) se vuelven a cargar detrás de TLS.",
-      "update_agent": "El agente de la máquina principal aún no puede ejecutar el proxy TLS de modelos. Actualícelo volviendo a ejecutar la línea de instalación en esa máquina."
+      "off": {
+        "switched_off": "El TLS del tráfico de modelos está desactivado en este servidor.",
+        "pinned_host": "Este clúster fija la dirección en la que escucha Serve, lo que lo mantiene fuera del proxy TLS de modelos.",
+        "host_path": "Ray se ejecuta en el host de la máquina principal, no en el contenedor de ejecución, así que el proxy TLS de modelos no se puede poner delante de Serve.",
+        "agent": "El agente de la máquina principal todavía no puede ejecutar el proxy TLS de modelos. Actualízalo volviendo a ejecutar la línea de instalación en esa máquina."
+      },
+      "open_refused": "Los modelos que ya se ejecutan siguen funcionando. Los nuevos, y sus cambios, no se aplican hasta que se corrija esto o se permita un listener abierto.",
+      "open_allowed": "Se permite un listener abierto: los modelos iniciados aquí responden en la red sin TLS mutuo.",
+      "open_listener": "Permitir un listener abierto",
+      "open_listener_help": "Serve escucha entonces por HTTP sin cifrar en todas las interfaces, o solo en la dirección que fija el clúster. Activarlo o desactivarlo queda registrado en el registro de auditoría.",
+      "open_superuser_only": "Solo un superusuario puede permitir un listener abierto.",
+      "open_warning": "Cualquiera que llegue al puerto de servicio en las máquinas de este clúster podrá usar sus modelos sin iniciar sesión, y sin las políticas, los límites ni los registros de la pasarela. Sus respuestas también se saltan las comprobaciones y los recibos de marcado de IA de la pasarela, y quien llama puede desactivar la marca de agua del texto en la solicitud. Permítelo solo en una red cerrada, detrás de un cortafuegos que solo deje pasar al servidor.",
+      "open_confirm": "Permitir"
     },
     "ray_tls": {
       "title": "Tráfico entre máquinas",

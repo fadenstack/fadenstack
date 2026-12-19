@@ -86,6 +86,17 @@ def rootfs_digest(layers: list[str]) -> str:
     return "sha256:" + hashlib.sha256("\n".join(layers).encode()).hexdigest()
 
 
+#: The CORS headers nginx drops from what Serve answers (``render_conf``).
+_CORS_HEADERS = (
+    "Access-Control-Allow-Origin",
+    "Access-Control-Allow-Credentials",
+    "Access-Control-Allow-Methods",
+    "Access-Control-Allow-Headers",
+    "Access-Control-Expose-Headers",
+    "Access-Control-Max-Age",
+)
+
+
 def render_conf(routes: dict[int, int], *, client_name: str, ipv6: bool) -> str:
     """nginx's configuration: one TLS listener per published port, in front of its loopback port."""
     servers = []
@@ -102,7 +113,11 @@ def render_conf(routes: dict[int, int], *, client_name: str, ipv6: bool) -> str:
             "            proxy_set_header Host $http_host;\n"
             "            proxy_set_header X-Forwarded-Proto https;\n"
             "            proxy_set_header Connection \"\";\n"
-            "        }\n"
+            # Serve's model app allows every origin with credentials; only the
+            # gateway talks to this port, so no browser is told it may read
+            # the answers (ASVS 5.0 V3.4.2).
+            + "".join(f"            proxy_hide_header {name};\n" for name in _CORS_HEADERS)
+            + "        }\n"
             "    }\n"
         )
     name = client_name.replace('"', "")

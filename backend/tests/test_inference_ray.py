@@ -1017,7 +1017,10 @@ async def deployment_env(dbsession: AsyncSession) -> tuple[InferenceDeployment, 
         # The model has no copy on this server, and these tests are about
         # running it, not fetching it: let the engine download it, so the
         # preparation gate does not start a server download first.
-        config_json={"artifacts": {"allow_remote_fetch": True}},
+        # The head's agent cannot run the model-TLS proxy here: the cluster
+        # allows an open listener, as these tests are about running the model
+        # (``test_a_cluster_without_the_proxy_or_permission_starts_nothing``).
+        config_json={"artifacts": {"allow_remote_fetch": True}, "serve_open_listener": True},
     )
     dbsession.add(env)
     await dbsession.flush()  # env.id must exist before membership rows reference it
@@ -1686,6 +1689,45 @@ async def test_copies_that_still_serve_make_a_failed_update_degraded_not_failed(
     assert (dep.ready_replicas, dep.total_replicas) == (2, 3)
     assert dep.phase_message.startswith("2 of 3 copies serve; the others failed to start:")
     assert "Failed to create vLLM engine config" in dep.phase_message
+
+
+async def test_a_cluster_without_the_proxy_or_permission_starts_nothing(
+    deployment_env, dbsession: AsyncSession
+) -> None:
+    """Fail closed: no open listener allowed, no proxy -- nothing is sent, and the deployment says why."""
+    dep, _node = deployment_env
+    env = await dbsession.get(InferenceEnvironment, dep.environment_id)
+    env.config_json = {**env.config_json, "serve_open_listener": False}
+    await dbsession.flush()
+    app = f"faden-{dep.id}"
+    fake = _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app)},
+    )
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+
+    assert dep.phase == "failed"
+    assert "serve_open_listener" in dep.phase_message
+    assert fake.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+    assert (dep.observed_status_json or {}).get("observation", {}).get("listener") in {"agent", "host_path"}
+
+
+async def test_a_serving_deployment_keeps_serving_when_its_change_is_refused(
+    deployment_env, dbsession: AsyncSession
+) -> None:
+    """No forced stop: copies that serve stay routable; the change waits, and the row says why."""
+    dep, _node = deployment_env
+    env = await dbsession.get(InferenceEnvironment, dep.environment_id)
+    env.config_json = {**env.config_json, "serve_open_listener": False}
+    dep.ready_replicas, dep.total_replicas = 1, 1
+    await dbsession.flush()
+    fake = _FakeNodeControl(result_json=_healthy_probe_result())
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+
+    assert dep.phase == "degraded"
+    assert dep.ready_replicas == 1
+    assert dep.phase_message.startswith("The running copies keep serving; this change is not applied.")
+    assert fake.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
 
 
 async def test_deployment_run_timeout_stays_applying(

@@ -47,6 +47,14 @@ class RayEnvironmentConfig(BaseModel):
     #: ``check_environment_config``.
     serve_http_host: str | None = None
     serve_http_port: int = 8000
+    #: Serve may listen on the network without the head's model-TLS proxy in
+    #: front of it. Off by default: where the proxy cannot be used (switched
+    #: off on the server, an agent that cannot run it, Ray on the host, a
+    #: pinned ``serve_http_host``), Serve is not started on the network and the
+    #: deployment says why (``drivers/ray/deployment.py`` ``_serve_options``).
+    #: Turning it on is recorded in the audit log (``inference.serve_open_listener``).
+    #: ASVS 5.0 V12.3.1: no fallback to an unencrypted, unauthenticated listener.
+    serve_open_listener: bool = False
     #: Ray's own mutual TLS between the cluster's machines (``RAY_USE_TLS``),
     #: with the cluster's CA (services/machine_tls/ray_ca.py). Switching it
     #: restarts the cluster: Ray reads its certificates only when it starts.
@@ -89,7 +97,8 @@ def _same_address(a: str, b: str) -> bool:
         return a == b
 
 
-def _is_loopback(value: str) -> bool:
+def is_loopback(value: str) -> bool:
+    """Whether *value* names the loopback interface (``localhost``, 127.0.0.0/8, ``::1``)."""
     text = value.strip().lower()
     if text == "localhost":
         return True
@@ -151,7 +160,7 @@ def check_environment_config(
             continue
         if not isinstance(value, str) or not value.strip():
             raise EnvironmentConfigRefused(f"{key} must be an address.")
-        if _is_loopback(value) or any(_same_address(value, a) for a in addresses):
+        if is_loopback(value) or any(_same_address(value, a) for a in addresses):
             continue
         raise EnvironmentConfigRefused(
             f"{key} {value!r} is neither loopback nor the address of one of this cluster's machines. "

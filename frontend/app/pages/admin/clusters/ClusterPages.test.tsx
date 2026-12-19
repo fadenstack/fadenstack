@@ -363,7 +363,7 @@ describe("ClusterDetailPage", () => {
     const add = vi.spyOn(inferenceApi, "addMembers").mockResolvedValue({ environment_id: ENV_ID, added: ["n1"] });
     await renderDetail();
 
-    await userEvent.click(screen.getByRole("button", { name: "Add machines" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add machines" }));
     expect(await screen.findByText(/no address on the cluster's network/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "laptop" })).toBeDisabled();
     await userEvent.click(screen.getByRole("checkbox", { name: "spark-3" }));
