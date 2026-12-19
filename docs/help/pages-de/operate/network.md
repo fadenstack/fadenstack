@@ -158,6 +158,9 @@ Netzwerk, in dem die Maschine ist (das Büronetz, ein VPN wie Tailscale): Lassen
 durch, die die Tabelle oben für ihn nennt (den Serving-Port, den Port eines gerouteten vLLM, die Metrik-Ports von
 Ray), und ssh für die, die die Maschine verwalten.
 
+Auch die Engine (vLLM) öffnet Ports für ihren Verkehr zwischen den Maschinen. Sperren Sie deshalb in den anderen
+Netzwerken einer Maschine nicht nur die Ports von Ray, sondern jeden Port außer denen, die der Absatz oben durchlässt.
+
 Eine Maschine, die zu einem laufenden Cluster hinzugefügt wird, wird zuerst geprüft: Sie muss den Head im Netzwerk
 des Clusters erreichen (siehe [Cluster](clusters.md#add-machines-to-a-running-cluster)).
 
