@@ -946,7 +946,7 @@ requires-dist = [
     { name = "fastapi-users-db-sqlalchemy", specifier = ">=7.0.0,<8" },
     { name = "hf-xet", specifier = ">=1.1.0,<2" },
     { name = "httpx", specifier = ">=0.28.1,<1" },
-    { name = "huggingface-hub", specifier = ">=0.27.0,<3" },
+    { name = "huggingface-hub", specifier = "==2.4.0" },
     { name = "idna", specifier = ">=3.15" },
     { name = "loguru", specifier = ">=0.7.3,<1" },
     { name = "lxml", specifier = ">=6.1.0" },
