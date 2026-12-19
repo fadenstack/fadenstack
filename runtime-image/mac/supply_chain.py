@@ -578,6 +578,12 @@ class _Core:
         return parts[:-1] if parts and parts[-1] == b"" else parts
 
 
+def _written(text: str) -> str:
+    """The text a problem is about as it stands in the statement, up to 80 characters, in double quotes."""
+    one = text.replace("\r", " ").replace("\n", " ")
+    return f'"{one[:80]}{chr(8230) if len(one) > 80 else ""}"'
+
+
 def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str]) -> list[str]:
     """Every refusal of the statement's texts: an ``at core`` that is not followed by 40 lowercase hexadecimal characters,
     a commit without a path directly before it, a core path without a commit, and each citation that fails at its own commit."""
@@ -596,12 +602,14 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
         for occurrence in AT_CORE.finditer(text):
             after = AFTER_AT_CORE.match(text, occurrence.end())
             if after is None:
-                problems.append(f"{key}: 'at core' is not followed by one space and 40 lowercase hexadecimal characters")
+                problems.append(f"{key}: 'at core' is not followed by one space and 40 lowercase hexadecimal characters "
+                                f"(text: {_written(text[occurrence.start():])})")
                 continue
             commit = after.group(1)
             path_match = BOUND_PATH.search(text[:occurrence.start()])
             if path_match is None:
-                problems.append(f"{key}: commit {commit} is cited without a path directly before 'at core'")
+                problems.append(f"{key}: commit {commit} is cited without a path directly before 'at core' "
+                                f"(text: {_written(text[occurrence.start():after.end()])})")
                 continue
             bound_starts.add(path_match.start(1))
             path, first, last, name = path_match.group(1), path_match.group(2), path_match.group(3), path_match.group(4)
@@ -612,22 +620,23 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
             seen.add((path, lines, name, commit))
             where = path + (f":{first}" + (f"-{last}" if last else "") if first is not None else f"::{name}" if name else "")
             head = f"{MAC_PRODUCT}: {where}: commit {commit}"
+            shown = f" (text: {_written(text[path_match.start(1):after.end()])})"
             if not core.has_commit(commit):
-                problems.append(f"{head}: the commit is not in the repository")
+                problems.append(f"{head}: the commit is not in the repository{shown}")
                 continue
             if not core.is_ancestor(commit, build):
-                problems.append(f"{head}: the commit is neither the build commit nor an ancestor of it")
+                problems.append(f"{head}: the commit is neither the build commit nor an ancestor of it{shown}")
                 continue
             here, there = core.obj(commit, path), core.obj(build, path)
             if here is None:
-                problems.append(f"{head}: the path is missing at the cited commit")
+                problems.append(f"{head}: the path is missing at the cited commit{shown}")
             if there is None:
-                problems.append(f"{head}: the path is missing at the build commit")
+                problems.append(f"{head}: the path is missing at the build commit{shown}")
             if here is None or there is None:
                 continue
             if lines is None:
                 if here != there:
-                    problems.append(f"{head}: the file differs between the cited commit and the build commit")
+                    problems.append(f"{head}: the file differs between the cited commit and the build commit{shown}")
                     continue
                 if name:
                     # The cited name (every part of Class::name) must be defined in the file at both commits.
@@ -638,18 +647,18 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
                         for where_commit, label in ((commit, "cited commit"), (build, "build commit")):
                             body = core.lines(where_commit, path) or []
                             if not any(defined.match(line.decode("utf-8", "replace")) for line in body):
-                                problems.append(f"{head}: the file defines no def, async def or class {part} at the {label}")
+                                problems.append(f"{head}: the file defines no def, async def or class {part} at the {label}{shown}")
                                 missing = True
                     if not missing:
                         notes.append(f"checked {path}::{name} at core {commit}")
                 continue
             old, new = core.lines(commit, path), core.lines(build, path)
             if old is None or new is None or lines[0] < 1 or lines[1] < lines[0]:
-                problems.append(f"{head}: these lines cannot be read (not a file, or an inverted range)")
+                problems.append(f"{head}: these lines cannot be read (not a file, or an inverted range){shown}")
             elif lines[1] > len(old) or lines[1] > len(new):
-                problems.append(f"{head}: the lines do not exist at the cited commit or at the build commit")
+                problems.append(f"{head}: the lines do not exist at the cited commit or at the build commit{shown}")
             elif old[lines[0] - 1:lines[1]] != new[lines[0] - 1:lines[1]]:
-                problems.append(f"{head}: the lines differ between the cited commit and the build commit")
+                problems.append(f"{head}: the lines differ between the cited commit and the build commit{shown}")
         for token in PATH_TOKEN.finditer(text):
             if token.start() in bound_starts:
                 continue
@@ -679,9 +688,10 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
             if core_word is None:
                 continue
             if ".." in parts:
-                problems.append(f"{key}: the core path {word} must not contain ..")
+                problems.append(f"{key}: the core path {word} must not contain .. (text: {_written(token.group(0))})")
             else:
-                problems.append(f"{key}: the core path {core_word} is not bound to a commit (<path> at core <40 hex>)")
+                problems.append(f"{key}: the core path {core_word} is not bound to a commit (<path> at core <40 hex>) "
+                                f"(text: {_written(token.group(0))})")
     return problems
 
 

@@ -4007,3 +4007,30 @@ def test_vex_stamp_reads_a_long_text_quickly_and_refuses_one_over_64_kib(tmp_pat
     assert time.monotonic() - started < 10
     long = _cited(tmp_path, "a " * 40_000, build=build, repo=repo, field="status_notes")
     _fails(long, tmp_path, "CVE-2026-3000: status_notes: the text is longer than 64 KiB")
+
+
+def test_vex_stamp_names_the_text_a_core_path_problem_matched(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+
+    result = _cited(tmp_path, "The code in docs/a.txt:3 decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, 'the core path docs/a.txt is not bound to a commit', '(text: "docs/a.txt")')
+
+
+def test_vex_stamp_names_the_text_of_a_citation_and_of_a_loose_at_core(tmp_path: Path) -> None:
+    repo, (old, build) = _history(tmp_path, {"patches/x.patch": "one\n"}, {"patches/x.patch": "two\n"})
+
+    result = _cited(tmp_path, f"patches/x.patch at core {old}", build=build, repo=repo)
+    _fails(result, tmp_path, "the file differs between the cited commit and the build commit",
+           f'(text: "patches/x.patch at core {old}")')
+    loose = _cited(tmp_path, "Seen patches/x.patch at core abcdef0.", build=build, repo=repo)
+    _fails(loose, tmp_path, "'at core' is not followed by one space", '(text: "at core abcdef0.")')
+
+
+def test_vex_stamp_shows_at_most_80_characters_of_the_matched_text(tmp_path: Path) -> None:
+    repo, (build,) = _history(tmp_path, {"docs/a.txt": LINES})
+    long_name = "docs/" + "x" * 120 + ".txt"
+
+    result = _cited(tmp_path, f"See {long_name} here.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, '(text: "docs/' + "x" * 75 + '…")')
