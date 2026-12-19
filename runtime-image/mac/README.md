@@ -17,6 +17,7 @@ It runs on macOS 27 or later (`MIN_MACOS` in `build_mac_runtime.sh`, the manifes
 | `hash_lock.py` | Writes the `--hash` lines of the lock. |
 | `patch_mlx_lm_rlimit.py` | The raise-only RLIMIT_NOFILE patch (ml-explore/mlx-lm#1589). |
 | `import_scan.py` | The build step that reads, without importing, every module a model file can name (`mlx_lm.models`, `mlx_vlm.models` and others) and fails on an import-time load, open, fetch or exec call. Record: `import-scan.json`. |
+| `remove_mlx_scripts.py` | Removes the mlx console scripts (`mlx_lm.*`, `mlx_vlm.*`, `mlx_audio.*`, `mlx.*`) from `venv/bin`; only `vllm` and `python` are run. Record: `removed-scripts.json`. |
 | `vllm_metal_patch.py` | The text-watermark patch on the official vllm-metal wheel: drift check, anchor check, `patch -p1 -F0`, result check. |
 | `patches/` | The patch, its set (wheel, patch and per-file sha256, capability) and the kernel generator. |
 | `runtime_manifest.py` | Writes `RUNTIME-MANIFEST.json`; a capability only from a checked patch. |

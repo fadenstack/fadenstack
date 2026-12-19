@@ -102,7 +102,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
-rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/code-patch.json" "$OUT/native-swaps.json" "$OUT/import-scan.json"   # records come from this build
+rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/code-patch.json" "$OUT/native-swaps.json" "$OUT/import-scan.json" "$OUT/removed-scripts.json"   # records come from this build
 mkdir -p "$RT"
 # The unpacker resolves the interpreter before the stage guard.
 RT="$(cd "$RT" && pwd -P)"
@@ -150,6 +150,10 @@ if ! diff -u <(sed -e 's#file://.*/#file:///#' -e 's/%2B/+/g' "$OUT/lock.sorted"
 fi
 
 SITE="$("$RT/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+echo "== remove the mlx command-line scripts (the agent runs only venv/bin/vllm and venv/bin/python)"
+# Only the script files go: no package folder and no dist-info file. The build stops if vllm or python is missing after.
+"$PY" -I -B "$HERE/remove_mlx_scripts.py" "$RT/venv/bin" "$OUT/removed-scripts.json"
+
 echo "== replace native libraries"
 "$PY" -I -B "$HERE/native_swaps.py" apply "$SITE" "$WHEELS" "$OUT/native-swaps.json"
 
