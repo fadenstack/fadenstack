@@ -48,6 +48,14 @@ class FakeMac:
         self.version_out = f"faden-agent {VERSION}"
         self.bootstrap_fails_for: set[str] = set()
         self.search_fails = False
+        # the packet-filter job and pfctl
+        self.pf_loaded = False
+        self.pf_comes_up = True  # False: the job loads but never writes a status
+        self.pf_enabled_after = True  # `pfctl -s info` after the removal
+        self.pf_readback_differs = False  # what pf reports back is not what the file says
+        self.pf_loaded_rules = ""
+        self.pf_tables: dict[str, list[str]] = {}
+        self.pf_events: list[str] = []  # "bootstrap-pf", "bootstrap-agent", in order
 
     # what darwin_service sees
     def run(self, argv, *, uid=None, gid=None) -> Result:  # noqa: ANN001
@@ -62,6 +70,24 @@ class FakeMac:
             return Result(0 if argv[-1] in self.member_of else 1)
         if prog == ds.LAUNCHCTL:
             return self._launchctl(argv[1:])
+        if prog == ds.PFCTL:
+            if argv[3:4] == ["-nvf"]:
+                return Result(0, "".join(ln + "\n" for ln in Path(argv[4]).read_text().splitlines() if ln.startswith(("pass", "block"))))
+            if argv[3:4] == ["-f"]:
+                text = Path(argv[4]).read_text()
+                self.pf_loaded_rules = "".join(ln + "\n" for ln in text.splitlines() if ln.startswith(("pass", "block")))
+                if self.pf_readback_differs:
+                    self.pf_loaded_rules += "pass in quick all\n"
+                import re as _re  # noqa: PLC0415
+                self.pf_tables = {m.group(1): m.group(2).split() for m in _re.finditer(r"table <(\w+)> const \{ (.*) \}", text)}
+                return Result(0)
+            if argv[3:5] == ["-s", "rules"]:
+                return Result(0, self.pf_loaded_rules)
+            if argv[3:4] == ["-t"]:
+                return Result(0, "".join(f"   {a}\n" for a in self.pf_tables.get(argv[4], [])))
+            if argv[1:3] == ["-s", "info"]:
+                return Result(0, "Status: Enabled for 0 days 00:01:00\n" if self.pf_enabled_after else "Status: Disabled\n")
+            return Result(0)
         if prog == ds.MKDIR:
             self.mkdirs.append((argv, uid, gid))
             if self.unwritable:
@@ -128,8 +154,34 @@ class FakeMac:
         except OSError:
             return None
 
+    def _write_pf_status(self) -> None:
+        assert self.layout is not None
+        layout = self.layout
+        expected = layout.pf_dir / "expected.rules"
+        layout.pf_status.write_text(
+            f"enabled=1\nrules_match=1\nchecked=1\nanchor_sha={ds._sha256(expected)}\n"
+        )
+
+    def _pf_launchctl(self, args: list[str]) -> Result:
+        verb = args[0]
+        if verb == "print":
+            return Result(0, f"system/{ds.PF_LABEL} = {{\n}}\n") if self.pf_loaded else Result(113, "", "Could not find service")
+        if verb == "bootstrap":
+            self.pf_loaded = True
+            self.pf_events.append("bootstrap-pf")
+            if self.pf_comes_up:
+                self._write_pf_status()
+            return Result(0)
+        if verb == "bootout":
+            self.pf_loaded = False
+        return Result(0)
+
     def _launchctl(self, args: list[str]) -> Result:
         verb = args[0]
+        if ds.PF_LABEL in " ".join(args):
+            return self._pf_launchctl(args)
+        if verb == "bootstrap":
+            self.pf_events.append("bootstrap-agent")
         if verb == "print":
             if not self.loaded:
                 return Result(113, "", "Could not find service")
@@ -621,7 +673,7 @@ class TestActivation:
         assert (layout.builds / build / "faden-agent").read_bytes() == b"build one"
         assert os.readlink(layout.cli_link) == "/Library/Fadenstack/agent/current/faden-agent"
         assert oct(layout.plist.stat().st_mode & 0o777) == "0o644"
-        assert mac.verbs(ds.LAUNCHCTL).count("bootstrap") == 1
+        assert mac.pf_events.count("bootstrap-agent") == 1
         assert clock.t >= ds.HEALTHY_FOR_SECONDS
 
     def test_the_cli_copy_of_an_older_install_becomes_a_link(self, mac: FakeMac, layout: Layout, tmp_path: Path) -> None:
@@ -690,9 +742,10 @@ class TestActivation:
         ds.activate(mac, layout, identity, source, VERSION, **quiet)
         mac.bootstrap_fails_for = {ds.current_build(layout)}
         mac.calls.clear()
+        mac.pf_events.clear()
         with pytest.raises(ds.DarwinServiceError, match="It is not running.*sudo faden-agent start"):
             ds.activate(mac, layout, identity, source, VERSION, **quiet)
-        assert mac.verbs(ds.LAUNCHCTL).count("bootstrap") == 2
+        assert mac.pf_events.count("bootstrap-agent") == 2
         assert not mac.loaded
 
     def test_a_reinstall_whose_first_load_fails_once_still_starts(
@@ -707,7 +760,7 @@ class TestActivation:
         failed = []
 
         def once(args: list[str]) -> Result:
-            if args[0] == "bootstrap" and not failed:
+            if args[0] == "bootstrap" and ds.PF_LABEL not in " ".join(args) and not failed:
                 failed.append(True)
                 return Result(5, "", "Bootstrap failed: 5: Input/output error")
             return original(args)
@@ -1026,7 +1079,7 @@ class TestResumingAnInterruptedInstall:
                     say=lambda _m: None, sleep=clock.sleep, clock=clock)
         new = ds.current_build(layout)
         assert new != old and mac.loaded
-        assert mac.verbs(ds.LAUNCHCTL).count("bootstrap") == 1
+        assert mac.pf_events.count("bootstrap-agent") == 1
         assert os.readlink(layout.cli_link) == "/Library/Fadenstack/agent/current/faden-agent"
         # the build left by the interrupted run is pruned once the new one runs
         assert sorted(p.name for p in layout.builds.iterdir()) == sorted(["current", new])

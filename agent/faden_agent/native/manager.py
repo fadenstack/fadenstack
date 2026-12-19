@@ -20,6 +20,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterable
@@ -32,6 +33,7 @@ import psutil
 
 from faden_agent.model_puller import _lock_for_model_dir
 from faden_agent.native import listeners
+from faden_agent.native import packet_filter
 from faden_agent.native import proc as procs
 from faden_agent.native import sandbox as sandboxing
 from faden_agent.native import stage as staging
@@ -55,6 +57,7 @@ MODEL_STORE_ROOT = Path("/var/db/fadenstack/agent/models")
 IPC_PATH_MAX = 103  # sizeof(sockaddr_un.sun_path) - 1 on macOS
 RECORD_VERSION = 1
 LIVE = ("starting", "ready")
+NOT_SERVICE_REFUSAL = "this build runs engines only as the Fadenstack service"
 _HEADROOM = 1 << 30
 
 FetchTar = Callable[..., Awaitable[Path | None]]
@@ -96,6 +99,8 @@ class NativeRuntimeManager:
         sandbox_deny: list[Path] | None = None,
         sandbox_config_error: str | None = None,
         outside_check: bool | None = None,
+        packet_filter_check: Callable[[], str | None] | None = None,
+        frozen: bool | None = None,
     ) -> None:
         self.paths = paths
         self._fetch_tar = fetch_tar
@@ -123,6 +128,15 @@ class NativeRuntimeManager:
         #: Look at every other process of the account too, and end one that listens where it may not:
         #: only as the Mac service account (in a development run those are the developer's own).
         self._outside_check = listeners.runs_as_service_account() if outside_check is None else bool(outside_check)
+        #: The packaged build (the PyInstaller one-file agent). It starts engines only in service mode, and its
+        #: packet-filter check is always on; a developer build (from source) checks only in service mode.
+        self._frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+        self._service_mode = self._outside_check
+        self._pf_wanted = self._service_mode or self._frozen
+        self._pf_check = packet_filter_check if packet_filter_check is not None else packet_filter.inactive_reason
+        #: Why the rule was last found not active (None: active, or not checked); shown in the capabilities.
+        self._pf_problem: str | None = None
+        self._pf_off_said = False
         self._outside_finder = listeners.outside_families
         self._outside_end = listeners.end_outside
         self._outside_still = listeners.still_running
@@ -140,6 +154,43 @@ class NativeRuntimeManager:
         self._metal: dict[str, Any] = {"unified_memory_bytes": psutil.virtual_memory().total, "source": "sysctl"}
         for directory in (paths.root, paths.runtimes, paths.workers, paths.logs):
             ensure_private_dir(directory)
+
+    # ── the packet-filter rule for the service account ────────────
+
+    def _packet_filter_now(self) -> str | None:
+        """Why the rule is not active, or None; None too when the check is off (a developer build outside service mode)."""
+        if not self._pf_wanted:
+            return None
+        try:
+            why = self._pf_check()
+        except Exception as exc:  # noqa: BLE001 - what cannot be checked is not active
+            why = f"the status could not be checked ({type(exc).__name__})"
+        if why != self._pf_problem:
+            self._pf_problem = why
+            if self._on_capabilities is not None:
+                self._on_capabilities(self.capabilities())
+        return why
+
+    async def _packet_filter_refusal(self) -> str | None:
+        """The sentence that refuses a start, or None."""
+        if not self._pf_wanted:
+            if not self._pf_off_said:
+                self._pf_off_said = True
+                log.info("The packet-filter rule is not checked: this is a developer build outside the service.")
+            return None
+        why = await asyncio.to_thread(self._packet_filter_now)
+        if why is None:
+            return None
+        return f"the packet-filter rule for the service account is not active ({why}); see `faden-agent status`"
+
+    async def _stop_all_for_packet_filter(self, why: str) -> None:
+        reason = f"stopped by the agent: the packet-filter rule for the service account is not active ({why})"
+        for record in await asyncio.to_thread(self._live_records):
+            deployment_id = record["deployment_id"]
+            await self._stop_for_listener(
+                deployment_id, self._handles.get(deployment_id), record, reason, look=False,
+                stopped_by="packet_filter",
+            )
 
     # ── records ───────────────────────────────────────────────────
 
@@ -194,7 +245,7 @@ class NativeRuntimeManager:
     def capabilities(self) -> dict[str, Any]:
         # native_sandbox false: workers would run (or are refused) without the sandbox.
         return {"native_runtime": 1, "native_sandbox": self._sandbox, "metal": dict(self._metal),
-                "native_outside_listener": self._leftover}
+                "native_outside_listener": self._leftover, "native_packet_filter": self._pf_problem}
 
     async def refresh_metal(self) -> None:
         """``recommended_max_working_set_bytes`` from the staged runtime's mlx; absent before staging."""
@@ -364,6 +415,11 @@ class NativeRuntimeManager:
         # Model lock first, then the manager lock: a long sync of this model must never hold the manager
         # lock, or a stop (of any deployment) would wait for the whole copy.
         async with _lock_for_model_dir(model_dir), self._lock:
+            if self._frozen and not self._service_mode:
+                raise NativeError(NOT_SERVICE_REFUSAL, code="not_service")
+            refusal = await self._packet_filter_refusal()
+            if refusal is not None:
+                raise NativeError(refusal, code="packet_filter")
             key_path = self.paths.watermark_key(spec.deployment_id)
             watermark = {"watermark_key_version": spec.watermark_config["key_version"]} if spec.watermark_config else {}
             runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
@@ -529,7 +585,7 @@ class NativeRuntimeManager:
 
     async def _stop_for_listener(
         self, deployment_id: str, handle: _Handle | None, record: dict[str, Any], reason: str,
-        extra: dict[str, Any] | None = None, look: bool = True,
+        extra: dict[str, Any] | None = None, look: bool = True, stopped_by: str = "listener",
     ) -> None:
         async with self._lock:
             if self._handles.get(deployment_id) is not handle:
@@ -537,7 +593,7 @@ class NativeRuntimeManager:
             record = self._record(deployment_id) or record
             if record.get("state") not in LIVE:
                 return  # stopped meanwhile, by another look
-            record.update(state="failed", stopped_by="listener", last_error=reason, **(extra or {}))
+            record.update(state="failed", stopped_by=stopped_by, last_error=reason, **(extra or {}))
             self._save(record)  # before stopping: a status asked meanwhile says why
             log.error("Native worker %s %s", deployment_id, reason)
             await self._stop_record(record, grace_s=self.cleanup_grace_s)
@@ -749,6 +805,13 @@ class NativeRuntimeManager:
                 if why is not None:
                     await self._stop_for_listener(deployment_id, handle, record, f"stopped by the agent: the engine {why}")
                     return
+                if self._pf_wanted:
+                    off = await asyncio.to_thread(self._packet_filter_now)
+                    if off is not None:
+                        await self._stop_all_for_packet_filter(off)
+                        if self._outside_check:
+                            await self._look_after_stop(deployment_id)
+                        return
                 if self._outside_check:
                     try:
                         if await self._outside_pass():
@@ -804,6 +867,8 @@ class NativeRuntimeManager:
             out["last_error"] = workers.last_error(Path(record["log_path"])) or "the worker exited"
         if record.get("stopped_by") == "listener":
             out["refused"] = "network_listener"  # the agent stopped it: it listened where it may not
+        elif record.get("stopped_by") == "packet_filter":
+            out["refused"] = "packet_filter"  # the agent stopped it: the packet-filter rule was not active
         elif record.get("log_path") and workers.refused_repository_code(Path(record["log_path"])):
             out["refused"] = "repository_code"  # only then: the model's files ask to run their own code
         return out

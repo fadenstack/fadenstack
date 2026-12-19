@@ -25,7 +25,7 @@ import psutil
 
 from faden_agent import __version__
 from faden_agent.config import AgentConfig, _default_state_path
-from faden_agent import darwin_service, server_trust
+from faden_agent import darwin_pf, darwin_service, server_trust
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
 
@@ -1270,12 +1270,19 @@ async def _join_flow(config: AgentConfig) -> bool:
     return False
 
 
-def cmd_join(backend_url: str | None, user: bool | None = None, ca_file: str | None = None) -> None:
+def cmd_join(
+    backend_url: str | None,
+    user: bool | None = None,
+    ca_file: str | None = None,
+    callers: Sequence[str] = (),
+) -> None:
     """Enrol this machine by asking, rather than by carrying a token to it.
 
     ``user`` is passed on to ``start``: a user service needs no root.
     ``ca_file`` is the backend's authority, for a backend on HTTPS with a
     certificate of its own making (the installer's ``--ca-file``).
+    ``callers`` (macOS): hosts besides the backend that may reach the model port and the
+    metrics port; their addresses go into the packet-filter rule.
     """
     if _IS_DARWIN and os.environ.get(_DARWIN_JOIN_CHILD) == "1":
         sys.exit(_darwin_join_child())
@@ -1304,6 +1311,8 @@ def cmd_join(backend_url: str | None, user: bool | None = None, ca_file: str | N
     _kv("Name", agent_id)
     _kv("Address", host)
     _kv("Fadenstack", backend)
+    if identity is not None:
+        _darwin_set_callers(backend, callers)
 
     # Build the config the same way the service will, so a join that works
     # is a guarantee the service will reach the same backend the same way.
@@ -1542,6 +1551,74 @@ def _darwin_join(
     _cmd_start_darwin(user, None)
 
 
+#: The addresses the packet-filter rule lets reach the service, found by this run's join (None: not given).
+_PF_CALLERS: list[str] | None = None
+
+
+def _local_addresses() -> set[str]:
+    """Every address of this Mac's interfaces, normalized."""
+    found: set[str] = set()
+    for addrs in psutil.net_if_addrs().values():
+        for addr in addrs:
+            try:
+                found.add(darwin_pf.normalize(addr.address))
+            except ValueError:
+                continue
+    return found
+
+
+def _darwin_callers(backend: str, extra: Sequence[str]) -> tuple[list[str], list[str]]:
+    """(the addresses allowed to reach the service, the ones among them that are this Mac's own).
+
+    The backend's host and each extra host, resolved to every IPv4 and IPv6 address. A loopback
+    address adds nothing. Raises darwin_pf.CallerError for a host that does not resolve.
+    """
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    host = urlsplit(backend).hostname or ""
+    addresses: list[str] = []
+    for name in [host, *extra]:
+        for address in darwin_pf.resolve(name):
+            if not darwin_pf.is_loopback(address) and address not in addresses:
+                addresses.append(address)
+    addresses = darwin_pf.order(addresses)
+    mine = _local_addresses()
+    return addresses, [a for a in addresses if a in mine]
+
+
+def _darwin_set_callers(backend: str, extra: Sequence[str]) -> None:
+    global _PF_CALLERS  # noqa: PLW0603 - read again by the start that follows the join
+    try:
+        addresses, own = _darwin_callers(backend, extra)
+    except darwin_pf.CallerError as exc:
+        _err(f"{exc} Use a host name or address that resolves, or leave out --caller.")
+        sys.exit(1)
+    _PF_CALLERS = addresses
+    if addresses:
+        _kv("May reach the agent", ", ".join(addresses))
+    else:
+        _kv("May reach the agent", "nothing from outside this Mac (the backend is on loopback)")
+    if own:
+        _kv("This Mac's own address", f"{', '.join(own)} is in that list (the backend's host is this Mac)")
+
+
+def _darwin_pf_settings(env: dict[str, str]) -> darwin_pf.PfSettings:
+    """What the packet-filter rule is built from: this run's callers, else the stored ones, else the backend's."""
+    layout = darwin_service.Layout()
+    callers = _PF_CALLERS
+    if callers is None:
+        callers = darwin_service.read_pf_callers(layout)
+    if not callers and not layout.pf_callers.exists():
+        try:
+            callers = _darwin_callers(env.get(f"{_ENV_PREFIX}BACKEND_URL", ""), ())[0]
+        except darwin_pf.CallerError as exc:
+            _err(f"{exc} Run 'sudo faden-agent join <backend>' again, once the backend's name resolves.")
+            sys.exit(1)
+    port_text = env.get(f"{_ENV_PREFIX}NATIVE_METRICS_PORT", "").strip()
+    port = int(port_text) if port_text.isdigit() else darwin_pf.DEFAULT_METRICS_PORT
+    return darwin_pf.PfSettings(list(callers), port)
+
+
 def _darwin_join_child() -> int:
     """The join, run as the service account: membership check, request, wait, credential."""
     if os.geteuid() == 0:
@@ -1627,6 +1704,7 @@ def _cmd_start_darwin(user: bool | None, ca_file: str | None) -> None:
     try:
         darwin_service.activate(
             darwin_service.Runner(), layout, identity, source, _AGENT_VERSION, say=print,
+            packet_filter=_darwin_pf_settings(env),
         )
     except darwin_service.DarwinServiceError as exc:
         _err(str(exc))
@@ -1666,7 +1744,18 @@ def _cmd_status_darwin() -> None:
         from faden_agent.power import IdleSleepGuard  # noqa: PLC0415
 
         print(_sleep_line(*IdleSleepGuard.find_holder(state.pid)))
+    print(_packet_filter_line())
     _print_firewall_advice(layout)
+
+
+def _packet_filter_line() -> str:
+    """One line: whether the packet-filter rule for the service account is active, as the root job last said."""
+    from faden_agent.native import packet_filter  # noqa: PLC0415
+
+    why = packet_filter.inactive_reason()
+    if why is not None:
+        return f"  Packet filter: NOT active: {why}"
+    return f"  Packet filter: active (checked {packet_filter.age_text()} s ago)"
 
 
 def _sleep_line(holder: int | None, conclusive: bool) -> str:
@@ -2262,6 +2351,14 @@ def main() -> None:
         metavar="PEM",
         help="The backend's certificate authority, when its HTTPS certificate is of its own making",
     )
+    p_join.add_argument(
+        "--caller",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="macOS: another host that may reach this Mac's model and metrics ports (repeatable); "
+        "the backend's own address is always allowed",
+    )
     sub.add_parser("run", help="Run agent in the foreground")
     p_start = sub.add_parser("start", help="Install and start as a background service")
     p_start.add_argument(
@@ -2298,7 +2395,7 @@ def main() -> None:
     elif args.command == "scan":
         cmd_scan()
     elif args.command == "join":
-        cmd_join(args.backend, user=args.user, ca_file=args.ca_file)
+        cmd_join(args.backend, user=args.user, ca_file=args.ca_file, callers=args.caller)
     elif args.command == "init":
         cmd_init()
     elif args.command == "configure":

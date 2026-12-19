@@ -45,6 +45,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from faden_agent import darwin_pf
+from faden_agent.darwin_pf import PF_LABEL, PfSettings
+
 LABEL = "com.fadenstack.agent"
 SERVICE_USER = "_fadenagent"
 #: UID = GID for the service account: the first number free in this range. Apple
@@ -74,6 +77,7 @@ ID = "/usr/bin/id"
 TEST = "/bin/test"
 TOUCH = "/usr/bin/touch"
 MKDIR = "/bin/mkdir"
+PFCTL = "/sbin/pfctl"
 
 
 class DarwinServiceError(RuntimeError):
@@ -199,6 +203,39 @@ class Layout:
     @property
     def plist(self) -> Path:
         return self._p(f"/Library/LaunchDaemons/{LABEL}.plist")
+
+    @property
+    def pf_dir(self) -> Path:
+        return self.library / "pf"
+
+    @property
+    def pf_anchor_file(self) -> Path:
+        return self.pf_dir / "fadenstack.anchor"
+
+    @property
+    def pf_callers(self) -> Path:
+        return self.pf_dir / "callers"
+
+    @property
+    def pf_expected(self) -> Path:
+        return self.pf_dir / "expected.rules"
+
+    @property
+    def pf_script(self) -> Path:
+        return self.pf_dir / "check.sh"
+
+    @property
+    def pf_plist(self) -> Path:
+        return self._p(f"/Library/LaunchDaemons/{PF_LABEL}.plist")
+
+    @property
+    def pf_status(self) -> Path:
+        # Root-owned and beside the marker, outside the service's directory.
+        return self._p("/var/db/fadenstack/pf.status")
+
+    @property
+    def pf_token(self) -> Path:
+        return self._p("/var/db/fadenstack/pf.token")
 
     @property
     def newsyslog(self) -> Path:
@@ -739,8 +776,8 @@ class JobState:
     last_exit: int | None = None
 
 
-def job_state(runner: Runner) -> JobState:
-    result = runner.run([LAUNCHCTL, "print", f"system/{LABEL}"])
+def job_state(runner: Runner, label: str = LABEL) -> JobState:
+    result = runner.run([LAUNCHCTL, "print", f"system/{label}"])
     if result.returncode != 0:
         return JobState(loaded=False)
     state = JobState(loaded=True)
@@ -759,20 +796,20 @@ def job_state(runner: Runner) -> JobState:
     return state
 
 
-def bootstrap(runner: Runner, layout: Layout) -> None:
-    runner.run([LAUNCHCTL, "enable", f"system/{LABEL}"])
-    _must(runner, [LAUNCHCTL, "bootstrap", "system", layout.real(layout.plist)])
+def bootstrap(runner: Runner, layout: Layout, label: str = LABEL, plist: Path | None = None) -> None:
+    runner.run([LAUNCHCTL, "enable", f"system/{label}"])
+    _must(runner, [LAUNCHCTL, "bootstrap", "system", layout.real(plist or layout.plist)])
 
 
-def bootout(runner: Runner, *, sleep: Callable[[float], None] = time.sleep) -> None:
-    if not job_state(runner).loaded:
+def bootout(runner: Runner, *, sleep: Callable[[float], None] = time.sleep, label: str = LABEL) -> None:
+    if not job_state(runner, label).loaded:
         return
-    runner.run([LAUNCHCTL, "bootout", f"system/{LABEL}"])
+    runner.run([LAUNCHCTL, "bootout", f"system/{label}"])
     for _ in range(60):
-        if not job_state(runner).loaded:
+        if not job_state(runner, label).loaded:
             return
         sleep(1.0)
-    raise DarwinServiceError(f"launchd did not unload system/{LABEL}.")
+    raise DarwinServiceError(f"launchd did not unload system/{label}.")
 
 
 def wait_healthy(
@@ -805,6 +842,169 @@ def wait_healthy(
     return True, f"running as PID {pid}"
 
 
+def read_pf_callers(layout: Layout) -> list[str]:
+    """The callers stored by the last install (empty when there is no file)."""
+    try:
+        text = layout.pf_callers.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def _read_status(layout: Layout) -> dict[str, str] | None:
+    try:
+        return darwin_pf.parse_status(layout.pf_status.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def _status_problem(status: dict[str, str] | None) -> str | None:
+    """Why a status does not say 'enabled and matching' (None when it does)."""
+    if status is None:
+        return "pf.status has not been written"
+    if status.get("enabled") != "1":
+        return "pf is not enabled"
+    if status.get("rules_match") != "1":
+        return "the rules loaded do not match the installed ones"
+    return None
+
+
+def _record_expected_rules(runner: Runner, layout: Layout, callers: list[str]) -> None:
+    """Parse the anchor without loading it, load it, read it back; write expected.rules only if both agree.
+
+    The reference comes from the file the installer wrote, never from what happens to be loaded.
+    """
+    anchor, source = darwin_pf.ANCHOR, str(layout.pf_anchor_file)
+    parsed = runner.run([PFCTL, "-a", anchor, "-nvf", source])
+    if parsed.returncode != 0:
+        raise DarwinServiceError(
+            f"pf did not accept the rule for the service account ({(parsed.stderr or parsed.stdout).strip()}). "
+            "The service was not started."
+        )
+    want = darwin_pf.normalize_rules(parsed.stdout + "\n" + parsed.stderr)
+    loaded = runner.run([PFCTL, "-a", anchor, "-f", source])
+    if loaded.returncode != 0:
+        raise DarwinServiceError(
+            f"pf could not load the rule for the service account ({(loaded.stderr or loaded.stdout).strip()}). "
+            "The service was not started."
+        )
+    back = runner.run([PFCTL, "-a", anchor, "-s", "rules"])
+    if back.returncode != 0 or not want or darwin_pf.normalize_rules(back.stdout) != want:
+        raise DarwinServiceError(
+            "The rules pf loaded for the service account are not the ones in the rule file, so no reference "
+            "was recorded. The service was not started."
+        )
+    for table, expect in (("faden_loop", sorted(darwin_pf.LOOP_ADDRESSES)), ("faden_callers", sorted(callers))):
+        shown = runner.run([PFCTL, "-a", anchor, "-t", table, "-T", "show"])
+        got = sorted(line.strip() for line in shown.stdout.splitlines() if line.strip()) if shown.returncode == 0 else []
+        if got != expect:
+            raise DarwinServiceError(
+                f"The table {table} pf loaded does not hold the addresses of the rule file. The service was not started."
+            )
+    _atomic_write(layout.pf_expected, back.stdout.rstrip("\n").encode("utf-8") + b"\n", 0o644)
+    _chown(runner, "0:0", layout.pf_expected)
+
+
+def install_packet_filter(
+    runner: Runner,
+    layout: Layout,
+    identity: Identity,
+    settings: PfSettings,
+    *,
+    say: Callable[[str], None] = print,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """Write the rule, the check and its job, start the job, and wait until it says the rule is loaded.
+
+    Raises when it does not come up in time: the agent's job must not start without it.
+    """
+    bootout(runner, sleep=sleep, label=PF_LABEL)
+    _root_dir(layout, layout.library)
+    _root_dir(layout, layout.pf_dir)
+    _root_dir(layout, layout.pf_status.parent)
+    callers = darwin_pf.order(settings.callers)
+    files = (
+        (layout.pf_anchor_file, darwin_pf.anchor_text(identity.uid, callers, settings.metrics_port), 0o644),
+        (layout.pf_callers, darwin_pf.callers_text(callers), 0o644),
+        (layout.pf_script, darwin_pf.CHECK_SCRIPT, 0o755),
+    )
+    for path, text, mode in files:
+        _atomic_write(path, text.encode("utf-8"), mode)
+        _chown(runner, "0:0", path)
+    # The old rules' reference and the old answer are not this install's.
+    layout.pf_expected.unlink(missing_ok=True)
+    layout.pf_status.unlink(missing_ok=True)
+    _record_expected_rules(runner, layout, callers)
+    _atomic_write(layout.pf_plist, plistlib.dumps(darwin_pf.plist_dict(layout.real(layout.pf_script)), sort_keys=False), 0o644)
+    _chown(runner, "0:0", layout.pf_plist)
+    try:
+        bootstrap(runner, layout, PF_LABEL, layout.pf_plist)
+    except DarwinServiceError as exc:
+        raise DarwinServiceError(
+            f"The packet-filter job {PF_LABEL} could not be loaded ({exc}). The service was not started."
+        ) from exc
+    say("  Waiting for the packet-filter rule for the service account...")
+    deadline = clock() + darwin_pf.STATUS_WAIT_SECONDS
+    while True:
+        problem = _status_problem(_read_status(layout))
+        if problem is None:
+            say(f"  The packet-filter rule is active (anchor {darwin_pf.ANCHOR}).")
+            return
+        if clock() >= deadline:
+            raise DarwinServiceError(
+                f"The packet-filter rule for the service account did not come up within "
+                f"{int(darwin_pf.STATUS_WAIT_SECONDS)} s ({problem}). The service was not started. "
+                f"The job's messages are in the system log under the tag {darwin_pf.LOG_TAG}."
+            )
+        sleep(1.0)
+
+
+def remove_packet_filter(
+    runner: Runner, layout: Layout, *, say: Callable[[str], None] = print, sleep: Callable[[float], None] = time.sleep
+) -> list[str]:
+    """Take the rule out: the job, its plist, the anchor, every token it holds, its files. Returns what is left.
+
+    Never ``pfctl -d``: other users of pf may need it on. Only this install's own reference is released.
+    """
+    left: list[str] = []
+    try:
+        bootout(runner, sleep=sleep, label=PF_LABEL)
+    except DarwinServiceError as exc:
+        left.append(f"the job {PF_LABEL} ({exc})")
+    try:
+        layout.pf_plist.unlink(missing_ok=True)
+    except OSError as exc:
+        left.append(f"{layout.real(layout.pf_plist)} ({exc.strerror})")
+    flush = runner.run([PFCTL, "-a", darwin_pf.ANCHOR, "-F", "all"])
+    if flush.returncode != 0:
+        left.append(f"the rules of anchor {darwin_pf.ANCHOR} ({(flush.stderr or flush.stdout).strip() or flush.returncode})")
+    try:
+        tokens = darwin_pf.parse_tokens(layout.pf_token.read_text(encoding="utf-8"))
+    except OSError:
+        tokens = []
+    for token in tokens:
+        released = runner.run([PFCTL, "-X", token])
+        if released.returncode != 0:
+            left.append(f"pf token {token} ({(released.stderr or released.stdout).strip() or released.returncode})")
+    for path in (layout.pf_status, layout.pf_token):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            left.append(f"{layout.real(path)} ({exc.strerror})")
+    if os.path.lexists(layout.pf_dir):
+        try:
+            shutil.rmtree(layout.pf_dir)
+        except OSError as exc:
+            left.append(f"{layout.real(layout.pf_dir)} ({exc.strerror})")
+    say("  Removed the packet-filter rule for the service account.")
+    info = runner.run([PFCTL, "-s", "info"])
+    if "Status: Enabled" in info.stdout:
+        say("  pf is still enabled: something else on this Mac holds it on. Its rule for "
+            f"{SERVICE_USER} is gone; pf itself was left as it is.")
+    return left
+
+
 def activate(
     runner: Runner,
     layout: Layout,
@@ -815,12 +1015,21 @@ def activate(
     say: Callable[[str], None] = print,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    packet_filter: PfSettings | None = None,
 ) -> None:
     """Install *source* as the service's build and (re)start the job; roll back if it does not settle.
 
     Only called once the machine is a member (approved, or enrolled by token).
+    The packet-filter rule and its job come first: the agent's job is not
+    started until the rule says it is loaded. *packet_filter* defaults to the
+    callers the last install stored and the default metrics port.
     """
     name = stage_binary(runner, layout, source, version)
+    install_packet_filter(
+        runner, layout, identity,
+        packet_filter if packet_filter is not None else PfSettings(read_pf_callers(layout)),
+        say=say, sleep=sleep, clock=clock,
+    )
     _atomic_write(layout.plist, plist_content(layout, identity), 0o644)
     _chown(runner, "0:0", layout.plist)
 
@@ -1018,6 +1227,7 @@ def uninstall(
     Returns whether everything is gone; what is left is reported through *say*.
     """
     stop(runner, layout, say=say)
+    pf_left = remove_packet_filter(runner, layout, say=say, sleep=sleep)
     number = read_marker(layout).get("id")
     uid = _read_attr(runner, "Users", SERVICE_USER, "UniqueID")
     gid = _read_attr(runner, "Groups", SERVICE_USER, "PrimaryGroupID")
@@ -1051,7 +1261,7 @@ def uninstall(
             stopping = " and not stopping its processes" if kind == "account" else ""
             say(f"  Not deleting the {kind} {SERVICE_USER}{stopping}: {why}.")
 
-    left: list[str] = []
+    left: list[str] = list(pf_left)
     try:
         if layout.cli_link.is_symlink() and os.readlink(layout.cli_link).startswith(layout.real(layout.library)):
             layout.cli_link.unlink()

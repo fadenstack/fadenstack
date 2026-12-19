@@ -65,6 +65,9 @@ class Setup:
 
     def manager(self, **options) -> NativeRuntimeManager:
         options = {"sandbox": False, "probe_metal": False, "poll_interval": 0.05, **options}
+        if options.get("outside_check"):
+            # Service mode also asks for the packet-filter rule: these tests are about other things.
+            options.setdefault("packet_filter_check", lambda: None)
         manager = NativeRuntimeManager(paths=self.paths, model_root=self.snapshot.parent, **options)
         manager.cleanup_grace_s = manager.restart_grace_s = 0.5
         self.managers.append(manager)
