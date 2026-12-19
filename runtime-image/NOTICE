@@ -30,6 +30,10 @@
        include to compile GPU code while models run, under the CUDA EULA;
      * the NVIDIA CUTLASS DSL (nvidia-cutlass-dsl), a dependency of vLLM,
        under its own licence, the NVIDIA CUTLASS DSL EULA.
+     * in the GB10 image, the NVIDIA Performance Libraries (NVPL) BLAS
+       0.3.0 and LAPACK 0.2.3.1, which PyTorch's Arm build bundles in
+       torch/lib, under NVIDIA's licence for NVPL (the NVIDIA Software
+       License Agreement).
      Their licence files are in their site-packages folders and, in the
      GB10 image, under /usr/local/cuda*.
    - Ray, vLLM and the other open-source packages keep their licences;
@@ -39,6 +43,10 @@
    some of these components. The CUDA EULA's list of distributable files
    (Attachment A) does not name the developer tools above, and the CUTLASS
    DSL's licence grants distribution of its Python source files only.
+   NVPL's licence allows its binary files to be distributed as part of an
+   application, on conditions: among them, that only that application can
+   access them and that they do not become subject to an open-source
+   licence.
    Large open-source inference projects distribute these components in
    the same way, and the question has been raised publicly without an
    answer from NVIDIA so far (for example
