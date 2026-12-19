@@ -2398,6 +2398,11 @@ class RayDeploymentManager:
             observed_status["applied_generation"] = deployment.generation
         if mark_observed:
             deployment.observed_generation = deployment.generation
+        if phase == DeploymentPhase.FAILED:
+            # Nothing of a failed deployment is routed. The count it had while
+            # it served stayed on the row, and publication goes by the count:
+            # the pass that failed it published it again as healthy.
+            ready_replicas = 0
         deployment.phase = phase.value
         deployment.phase_message = phase_message
         deployment.observed_status_json = observed_status

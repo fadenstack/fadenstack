@@ -287,6 +287,40 @@ async def test_reconcile_publication_unhealthy_endpoint_zero_replicas(mock_sessi
 
 
 @pytest.mark.anyio
+async def test_a_failed_deployment_is_not_routed_whatever_its_count_says(mock_session, mock_gateway_sync):
+    """Its endpoint row stays published, and a row from an older release can keep the count it served with."""
+    dep_id = uuid.uuid4()
+    deployment = InferenceDeployment(
+        id=dep_id,
+        name="meta-llama-3-8b",
+        desired_state=DeploymentDesiredState.ACTIVE,
+        phase=DeploymentPhase.FAILED,
+        ready_replicas=2,
+        total_replicas=2,
+    )
+    endpoint = InferenceEndpoint(
+        id=uuid.uuid4(),
+        deployment_id=dep_id,
+        name="openai",
+        address="http://192.0.2.49:8000/app",
+        status=EndpointStatus.PUBLISHED,
+    )
+
+    coordinator = InferencePublicationCoordinator(mock_session, gateway_sync=mock_gateway_sync)
+    coordinator.endpoint_dao.list_for_deployment = AsyncMock(return_value=[endpoint])
+
+    await coordinator.reconcile_deployment_publication(deployment)
+
+    mock_gateway_sync.publish_inference_endpoint.assert_not_awaited()
+    mock_gateway_sync.set_source_health.assert_awaited_once_with(
+        source_kind="inference_deployment",
+        source_id=dep_id,
+        health_status="unhealthy",
+        enabled=False,
+    )
+
+
+@pytest.mark.anyio
 async def test_a_deployment_with_max_model_len_tells_the_gateway_its_context_length(mock_session, mock_gateway_sync):
     """0.7.2 K: the gateway sizes a chat's context to the model's window."""
     dep_id = uuid.uuid4()

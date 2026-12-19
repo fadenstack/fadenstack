@@ -209,8 +209,12 @@ Before a save in the console records new approvals, the console names the settin
 | **Serving** | At least one copy serves requests. |
 | **Degraded** | Some copies serve, others failed to start or are unhealthy. The model is still in use. |
 | **Stopping**, **Stopped** | Being stopped, or stopped. |
-| **Failed** | It did not start. **Last message** and the log say why. |
+| **Failed** | It did not start, or it served and then failed: Ray gave up on its copies, or a change could not be applied. It gets no requests. **Last message** and the log say why. |
 | **Removed** | Deleted. |
+
+!!! note
+    A failed deployment can still hold accelerator memory. After a failed change, the version before it may
+    still run, although it gets no requests. **Stop** frees the memory.
 
 ## When it does not work
 

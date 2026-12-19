@@ -8,13 +8,16 @@ runtimes (Ray, Dynamo, vLLM).
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dao.inference_dao import EndpointDAO
+from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.inference import (
     DeploymentDesiredState,
     DeploymentPhase,
@@ -34,6 +37,9 @@ from faden_backend.services.llm.kinds import (
 #: gateway stamps on ``llm_provider_instance``, so ownership reads the same
 #: at both layers.
 DERIVED_SOURCE_KIND = "inference_deployment"
+
+#: The audit event for a failed deployment whose route the server switched off.
+UNROUTED_ACTION = "inference.deployment.unrouted"
 
 #: vLLM's own ``max_num_seqs`` for its OpenAI server on most GPUs, for a
 #: deployment that does not set one (GPUs of 70 GB and more default higher).
@@ -93,6 +99,51 @@ def _watermark(published: object) -> dict | None:
     return {key: published[key] for key in fields if published.get(key) is not None}
 
 
+async def unroute_failed_deployments(
+    session: AsyncSession, gateway_sync: GatewaySyncService | None
+) -> int:
+    """Take each failed deployment that is still routed out of routing.
+
+    A failed deployment is in no reconcile queue, so publication does not run
+    for it again. One that failed before the phase check below (and before the
+    driver set failed deployments to 0 copies) kept the route of a healthy
+    deployment, and would have kept it. This looks at the routes only: the
+    deployment is not applied again. Each deployment whose route it switches
+    off is an audit event; a route that is off already stays as it is.
+
+    Returns how many deployments it took out of routing.
+    """
+    if gateway_sync is None or not gateway_sync.enabled:
+        return 0
+    rows = await session.execute(
+        select(InferenceDeployment).where(
+            InferenceDeployment.phase == DeploymentPhase.FAILED.value,
+            InferenceDeployment.desired_state == DeploymentDesiredState.ACTIVE.value,
+        )
+    )
+    unrouted = 0
+    for deployment in rows.scalars():
+        instances = await gateway_sync.unroute_source(
+            source_kind=DERIVED_SOURCE_KIND, source_id=deployment.id,
+        )
+        if not instances:
+            continue
+        unrouted += 1
+        await AuditDAO(session).log(
+            action=UNROUTED_ACTION,
+            target_type="inference_deployment",
+            target_id=str(deployment.id),
+            result=AuditResult.ALLOW,
+            actor_id=None,
+            metadata_json=json.dumps({"deployment": deployment.name, "instances": instances}),
+        )
+        log.warning(
+            "Deployment %s has failed and was still routed: the gateway no longer routes to it",
+            deployment.id,
+        )
+    return unrouted
+
+
 class InferencePublicationCoordinator:
     """Synchronizes normalized inference endpoint status to the Gateway."""
 
@@ -115,6 +166,7 @@ class InferencePublicationCoordinator:
         - 1 Deployment = 1 logical LLMProviderInstance
         - Publication is driven by normalized InferenceEndpoint state, not raw engine state
         - Degraded deployment with healthy endpoint and ready_replicas > 0 remains routable
+        - A failed deployment is not routable, whatever its endpoint row and copy count say
         - Stopping a deployment deactivates the source without deleting alias or membership
         - Deleting a deployment retires the source
 
@@ -180,9 +232,15 @@ class InferencePublicationCoordinator:
         spec_service = (deployment.spec_json or {}).get("service") or {}
         alias = spec_service.get("alias")
 
+        # A failed deployment is not routed. Its endpoint row stays PUBLISHED
+        # (only a stop or a delete retires it), and a row written before the
+        # driver set failed deployments to 0 copies can still hold the count
+        # it had while it served.
+        failed = deployment.phase == DeploymentPhase.FAILED
+
         # A deployment is routable if its endpoint is PUBLISHED and has at least 1 ready replica
         # Even if deployment phase is DEGRADED, as long as ready_replicas > 0, it stays routable
-        if endpoint_published and ready_replicas > 0:
+        if endpoint_published and ready_replicas > 0 and not failed:
             is_routable = True
             health_status = "healthy"
 
@@ -215,8 +273,12 @@ class InferencePublicationCoordinator:
                 # What an administrator set about marking its answers (the derived provider's).
                 text_marking=await self._text_marking(deployment.id),
             )
-        elif primary_endpoint.status in (EndpointStatus.FAILED, EndpointStatus.RETIRED) or ready_replicas == 0:
-            # Endpoint is unhealthy or has 0 ready replicas
+        elif (
+            failed
+            or primary_endpoint.status in (EndpointStatus.FAILED, EndpointStatus.RETIRED)
+            or ready_replicas == 0
+        ):
+            # Failed, or the endpoint is unhealthy, or it has 0 ready replicas
             await self.gateway_sync.set_source_health(
                 source_kind=source_kind,
                 source_id=source_id,

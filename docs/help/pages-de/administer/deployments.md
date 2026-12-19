@@ -228,8 +228,13 @@ speichert erst nach **Freigeben und speichern**.
 | **Aktiv** | Mindestens eine Kopie bedient Anfragen. |
 | **Eingeschränkt** | Einige Kopien bedienen Anfragen, andere sind nicht gestartet oder fehlerhaft. Das Modell ist weiterhin nutzbar. |
 | **Wird gestoppt**, **Gestoppt** | Wird gestoppt oder ist gestoppt. |
-| **Fehlgeschlagen** | Sie ist nicht gestartet. **Letzte Meldung** und das Protokoll nennen den Grund. |
+| **Fehlgeschlagen** | Sie ist nicht gestartet, oder sie lief und fiel dann aus: Ray hat ihre Kopien aufgegeben, oder eine Änderung ließ sich nicht anwenden. Sie bekommt keine Anfragen. **Letzte Meldung** und das Protokoll nennen den Grund. |
 | **Entfernt** | Gelöscht. |
+
+!!! note
+    Eine fehlgeschlagene Bereitstellung kann noch Beschleunigerspeicher belegen. Nach einer fehlgeschlagenen
+    Änderung läuft die Version davor womöglich weiter, auch wenn sie keine Anfragen bekommt. **Stopp** gibt den
+    Speicher frei.
 
 ## Wenn es nicht funktioniert {#when-it-does-not-work}
 

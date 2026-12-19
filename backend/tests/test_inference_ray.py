@@ -1547,6 +1547,63 @@ async def test_deployment_deploy_failed_surfaces_ray_message(
     assert "Engine core initialization failed" in dep.phase_message
 
 
+async def test_a_model_that_fails_while_serving_is_no_longer_routed(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Serving, then Serve gives up on it: the gateway stops routing to it.
+
+    It used to turn failed with the copy count it had while serving, and
+    publication went by that count, so the pass that failed it published it
+    again as healthy. A failed model is not looked at again, so requests
+    went on to an app with no copies until someone stopped it.
+    """
+    from faden_backend.services.inference.reconciliation import reconcile_deployment
+
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    gateway = SimpleNamespace(
+        enabled=True,
+        publish_inference_endpoint=AsyncMock(),
+        set_source_health=AsyncMock(),
+        deactivate_source=AsyncMock(),
+        retire_source=AsyncMock(),
+    )
+    context = ReconciliationContext(session=dbsession, gateway_sync=gateway, **_services_stub())
+
+    def _fake(serve_result: dict[str, Any]) -> _FakeNodeControl:
+        return _FakeNodeControl(
+            result_json=_healthy_probe_result(),
+            results={
+                NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+                NodeCommandType.GET_RAY_SERVE_STATUS.value: serve_result,
+            },
+        )
+
+    context._node_control = _fake(_serve_status(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "running"
+    assert dep.ready_replicas == 1
+    assert gateway.publish_inference_endpoint.await_args.kwargs["health_status"] == "healthy"
+
+    # Its copies are gone and Serve gives up starting new ones.
+    gave_up = _serve_status(app, app_status="DEPLOY_FAILED", message="Engine core initialization failed")
+    gave_up["serve"]["apps"][app]["deployments"]["LLMServer:tiny-model"].update(
+        status="DEPLOY_FAILED", num_replicas_ready=0,
+    )
+    gateway.publish_inference_endpoint.reset_mock()
+    context._node_control = _fake(gave_up)  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+
+    assert dep.phase == "failed"
+    assert "Engine core initialization failed" in dep.phase_message
+    assert dep.ready_replicas == 0
+    gateway.publish_inference_endpoint.assert_not_awaited()
+    gateway.set_source_health.assert_awaited_once_with(
+        source_kind="inference_deployment", source_id=dep.id, health_status="unhealthy", enabled=False,
+    )
+
+
 def _serve_starting(app_name: str) -> dict[str, Any]:
     """Serve still starting the first copy: DEPLOYING, none ready."""
     status = _serve_status(app_name, app_status="DEPLOYING")

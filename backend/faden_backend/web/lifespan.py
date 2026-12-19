@@ -513,6 +513,8 @@ async def _inference_reconciler_loop(app: FastAPI) -> None:
 
 #: When the reconciler last queued its health checks (monotonic seconds).
 _last_health_check: float | None = None
+#: Whether this process has looked at the routes of failed deployments yet.
+_failed_routes_looked_at = False
 
 
 def _health_check_due() -> bool:
@@ -595,10 +597,16 @@ async def _run_inference_reconcile_pass(app: FastAPI) -> None:
     factory = app.state.db_session_factory
     gateway_sync = getattr(getattr(app.state, "llm_service", None), "gateway_sync", None)
     async with factory() as session:
-        if _health_check_due():
+        due = _health_check_due()
+        if due:
             await _queue_health_checks(session)
             await session.commit()
             await _follow_remote_runtimes(session, gateway_sync)
+        # On the health interval, and on this process's first pass even with
+        # the health checks switched off: an update has to take a deployment
+        # an older release left failed and routed out of routing.
+        if due or not _failed_routes_looked_at:
+            await _unroute_failed_deployments(session, gateway_sync)
         env_ids = [e.id for e in await EnvironmentDAO(session).list_pending_observation()]
         dep_ids = [d.id for d in await DeploymentDAO(session).list_pending_observation()]
         if env_ids or dep_ids:
@@ -647,6 +655,22 @@ async def _reconcile_resources(
         except Exception:
             log.exception("Failed to reconcile deployment %s", dep_id)
             await session.rollback()
+
+
+async def _unroute_failed_deployments(session: Any, gateway_sync: Any) -> None:
+    """Take failed deployments that are still routed out of routing; never fails the pass."""
+    from faden_backend.services.inference.publication import (  # noqa: PLC0415
+        unroute_failed_deployments,
+    )
+
+    global _failed_routes_looked_at  # noqa: PLW0603
+    try:
+        await unroute_failed_deployments(session, gateway_sync)
+        await session.commit()
+    except Exception:  # a look at routes never fails the pass
+        log.exception("Could not look at the routes of failed deployments.")
+        await session.rollback()
+    _failed_routes_looked_at = True
 
 
 async def _follow_remote_runtimes(session: Any, gateway_sync: Any) -> None:

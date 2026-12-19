@@ -772,6 +772,41 @@ class GatewaySyncService:
                 source_id,
             )
 
+    async def unroute_source(
+        self,
+        *,
+        source_kind: str,
+        source_id: uuid.UUID,
+    ) -> int:
+        """Take a source out of routing where it is still in it: unhealthy and disabled.
+
+        Only instances that are still enabled, or not yet unhealthy, change: a
+        second call changes nothing. Returns how many instances changed, 0 also
+        when the gateway could not be reached (the caller looks again later).
+        """
+        if not self.enabled:
+            return 0
+        try:
+            async with self._sf() as session:  # type: ignore[union-attr]
+                result = await session.execute(
+                    text("""
+                        UPDATE llm_provider_instance
+                        SET health_status = 'unhealthy', enabled = FALSE, updated_at = NOW()
+                        WHERE source_kind = :source_kind AND source_id = :source_id
+                          AND (enabled OR health_status <> 'unhealthy')
+                    """),
+                    {"source_kind": source_kind, "source_id": source_id},
+                )
+                await session.commit()
+                return result.rowcount or 0
+        except Exception:
+            log.exception(
+                "Gateway sync: failed to take source (%s, %s) out of routing",
+                source_kind,
+                source_id,
+            )
+            return 0
+
     async def deactivate_source(
         self,
         *,
