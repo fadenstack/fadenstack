@@ -56,6 +56,14 @@ def test_a_clean_tree_passes(tmp_path: Path) -> None:
         "import torch\nif __name__ == '__main__':\n    pass\nelse:\n    torch.load('x')\n",
         "import torch\nif __name__ == '__main__':\n    pass\nelif True:\n    torch.load('x')\n",
         "import torch\nif __name__ == '__main__' or torch.load('x'):\n    pass\n",
+        "from torch import load as l\nl('p')\n",
+        "import subprocess as sp\nsp.run([])\n",
+        "from pickle import loads as d\n\nclass A:\n    x = d(b'')\n",
+        "try:\n    from torch import load as l\nexcept ImportError:\n    l = None\nl('p')\n",
+        "import subprocess as sp\nx = sp.run([]).returncode\n",
+        "import torch\nf = torch.load\nf('p')\n",
+        "import torch as t\nf = t.load\nf('p')\n",
+        "from x import *\nfrom os import *\nfrom subprocess import *\n",
     ],
 )
 def test_a_risky_call_at_module_level_fails(tmp_path: Path, text: str) -> None:
@@ -77,11 +85,28 @@ def test_a_risky_call_at_module_level_fails(tmp_path: Path, text: str) -> None:
         "import torch\nf = lambda: torch.load('x')\n",
         "import torch\nimport os\nfrom os import system\n",
         "x = 1  # open('f')\n'''open('f')'''\n",
+        "import numpy as np\nx = np.zeros(3)\n",
+        "from math import sqrt as s\nx = s(2)\n",
+        "from torch import load as l\n\ndef f(p):\n    return l(p)\n",
+        "import subprocess as sp\n\ndef f():\n    sp.run([])\n",
+        "from torch import load as l\nif __name__ == '__main__':\n    l('p')\n",
+        "import subprocess as sp\nif __name__ == '__main__':\n    sp.run([])\n",
     ],
 )
 def test_the_same_calls_in_code_that_does_not_run_at_import_pass(tmp_path: Path, text: str) -> None:
     record = scan.scan(_site(tmp_path, **{"mlx_vlm/models/fine.py": text}))
     assert record["ok"], record["hits"]
+
+
+def test_a_hit_keeps_the_source_text_and_reports_the_resolved_one(tmp_path: Path) -> None:
+    hit = scan.scan(_site(tmp_path, **{"mlx_lm/models/bad.py": "from torch import load as l\nl('p')\n"}))["hits"][0]
+    assert hit["call"] == "l('p')" and hit["resolved"] == "torch.load"
+
+
+def test_a_risky_star_import_is_its_own_hit_and_another_is_ignored(tmp_path: Path) -> None:
+    hits = scan.scan(_site(tmp_path, **{"mlx_lm/models/bad.py": "from os import *\nfrom subprocess import *\n"}))["hits"]
+    assert [(h["at"], h["kind"]) for h in hits] == [("mlx_lm/models/bad.py:2", "star import from subprocess")]
+    assert scan.scan(_site(tmp_path / "b", **{"mlx_lm/models/ok2.py": "from math import *\n"}))["ok"]
 
 
 def test_a_missing_folder_fails(tmp_path: Path) -> None:

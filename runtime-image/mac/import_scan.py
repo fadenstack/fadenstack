@@ -11,6 +11,14 @@ import and is scanned; any other test that mentions ``__name__`` is an ordinary 
 time and is scanned, with its decorators, bases and keywords, recursively for nested classes. Decorators and default
 values of a ``def`` run at import time and are scanned.
 
+Import aliases are resolved before the match. Every ``import``/``from ... import`` anywhere in the file (any depth: ``if``,
+``try``, class bodies, functions: conservative) gives a name a meaning: ``import X as Y`` -> Y is X; ``from X import Y
+[as Z]`` -> Z (or Y) is X.Y; a relative import keeps its dots (``.m.f``). A module-level ``f = torch.load`` or ``f = g``
+(a Name or Attribute on the right) makes ``f`` mean what that text resolves to, one pass, one level. The leftmost name of
+a call's function is replaced by each meaning it has anywhere in the file, and the source text and every resolved text
+are matched. A hit keeps the source text in ``call`` and adds ``resolved``. ``from X import *`` is its own hit
+(``star import from X``) when X matches the risky names; otherwise it is ignored.
+
 Usage: python -I import_scan.py <site-packages> <record.json>
 Exit 0: no hit, no parse error, no missing folder, no compiled file. The record is written in every case.
 Standard library only.
@@ -74,14 +82,66 @@ def _calls(node: ast.AST):
         todo.extend(ast.iter_child_nodes(cur))
 
 
+def _import_meanings(tree: ast.AST) -> tuple[dict[str, set[str]], list[tuple[int, str]]]:
+    """name -> every full dotted name it can mean (all import statements in the file), and the ``import *`` modules."""
+    meanings: dict[str, set[str]] = {}
+    stars: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.asname:
+                    meanings.setdefault(a.asname, set()).add(a.name)
+        elif isinstance(node, ast.ImportFrom):
+            mod = "." * node.level + (node.module or "")
+            for a in node.names:
+                if a.name == "*":
+                    stars.append((node.lineno, mod))
+                else:
+                    full = mod + a.name if mod.endswith(".") or not mod else f"{mod}.{a.name}"
+                    meanings.setdefault(a.asname or a.name, set()).add(full)
+    return meanings, stars
+
+
+_LEFT = re.compile(r"[A-Za-z_]\w*")
+
+
+def _resolve(text: str, meanings: dict[str, set[str]]) -> list[str]:
+    """``text`` with its leftmost name replaced by each meaning that name has (empty when it has none)."""
+    m = _LEFT.match(text)
+    if not m or m.group() not in meanings:
+        return []
+    return sorted(t + text[m.end():] for t in meanings[m.group()])
+
+
+def _add_assignment_aliases(tree: ast.Module, meanings: dict[str, set[str]]) -> None:
+    """Module-level ``Name = Name|Attribute``: the target means what the value resolves to (one pass, in file order)."""
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, (ast.Name, ast.Attribute)):
+            text = ast.unparse(stmt.value)
+            values = _resolve(text, meanings) or [text]
+            for tgt in stmt.targets:
+                if isinstance(tgt, ast.Name):
+                    meanings.setdefault(tgt.id, set()).update(values)
+
+
 def scan_source(source: bytes, name: str) -> list[dict]:
     tree = ast.parse(source, filename=name)
-    hits = []
+    meanings, stars = _import_meanings(tree)
+    _add_assignment_aliases(tree, meanings)
+    hits = [
+        {"at": f"{name}:{line}", "call": f"from {mod} import *", "kind": f"star import from {mod}"}
+        for line, mod in stars
+        if RISKY.search(mod)
+    ]
     for stmt in tree.body:
         for call in _calls(stmt):
             func = ast.unparse(call.func)
-            if RISKY.search(func):
-                hits.append({"at": f"{name}:{call.lineno}", "call": ast.unparse(call)[:200]})
+            resolved = _resolve(func, meanings)
+            if RISKY.search(func) or any(RISKY.search(r) for r in resolved):
+                hit = {"at": f"{name}:{call.lineno}", "call": ast.unparse(call)[:200]}
+                if resolved:
+                    hit["resolved"] = next((r for r in resolved if RISKY.search(r)), resolved[0])
+                hits.append(hit)
     return sorted(hits, key=lambda h: (int(h["at"].rsplit(":", 1)[1]), h["call"]))
 
 
