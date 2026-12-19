@@ -3716,7 +3716,7 @@ def test_vex_stamp_checks_a_bound_top_level_file(tmp_path: Path) -> None:
 def test_vex_stamp_leaves_a_bare_directory_name_as_prose(tmp_path: Path) -> None:
     repo, (build,) = _history(tmp_path, {"agent/x.py": "x\n", "backend/y.py": "y\n", "AGENTS.md": "a\n"})
 
-    result = _cited(tmp_path, "The agent and the backend are not changed; agents.md is a name.", build=build, repo=repo, field="status_notes")
+    result = _cited(tmp_path, "The agent and the backend are not changed; the agent restarts; an agents meeting; a name.", build=build, repo=repo, field="status_notes")
 
     assert result.returncode == 0, result.stderr
 
@@ -3752,7 +3752,7 @@ def test_vex_stamp_refuses_a_slash_path_written_before_at_core(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("text", [
-    "See https://github.com/x/docs/y and https://example.com/AGENTS.md.", "The file /usr/lib/x and /Library/Fadenstack are system paths.",
+    "See https://github.com/x/y and https://example.com/z.", "The file /usr/lib/x and /Library/Fadenstack are system paths.",
     "A mix of and/or, e.g. this, i.e. that.", "The docs and AGENTS are names.",
 ])
 def test_vex_stamp_leaves_urls_and_system_paths_as_prose(tmp_path: Path, text: str) -> None:
@@ -3890,3 +3890,120 @@ def test_vex_stamp_refuses_the_two_reported_spellings_when_unbound(tmp_path: Pat
     result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
 
     _fails(result, tmp_path, f"CVE-2026-3000: status_notes: the core path {written.removeprefix('./')} is not bound to a commit")
+
+
+SPELLINGS = [
+    ("agent/", "agent/"), ("./agent/", "agent/"), ("/agent/", "agent/"), ("the agent/ folder", "agent/"),
+    ("Agent/faden_agent/native/sandbox.py", "Agent/faden_agent/native/sandbox.py"),
+    ("AGENT/faden_agent/native/sandbox.py", "AGENT/faden_agent/native/sandbox.py"),
+    ("agents.md", "agents.md"), ("Agents.MD", "Agents.MD"), (".GITATTRIBUTES", ".GITATTRIBUTES"),
+    ("agent\\faden_agent\\native\\sandbox.py", "agent/faden_agent/native/sandbox.py"),
+    ("agent / faden_agent / native", "agent/faden_agent/native"),
+    ("agent%2Ffaden_agent", "agent/faden_agent"), ("agent%2ffaden_agent", "agent/faden_agent"),
+    ("agent\u2215faden_agent", "agent/faden_agent"),
+]
+
+
+def _spelling_repo(tmp_path: Path):
+    return _history(tmp_path, {"agent/faden_agent/native/sandbox.py": LINES, "AGENTS.md": "a\n", ".gitattributes": "x\n"})
+
+
+@pytest.mark.parametrize("written, name", SPELLINGS)
+def test_vex_stamp_refuses_more_spellings_of_an_unbound_core_path(tmp_path: Path, written: str, name: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, f"CVE-2026-3000: status_notes: the core path {name} is not bound to a commit")
+
+
+@pytest.mark.parametrize("written", ["agent/faden_agent/native/sandbox.py", "AGENTS.md", ".gitattributes", "./agent/faden_agent/native/sandbox.py"])
+def test_vex_stamp_accepts_a_core_path_with_a_bound_commit(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, f"The code in {written} at core {build} decides this.", build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("written, name", [item for item in SPELLINGS if item[0] != "the agent/ folder"])
+def test_vex_stamp_does_not_take_another_spelling_as_a_bound_path(tmp_path: Path, written: str, name: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, f"The code in {written} at core {build} decides this.", build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 1, result.stderr
+
+
+@pytest.mark.parametrize("text", [
+    "The agent restarts.", "An agents meeting.", "The agent and the backend, and the docs.",
+])
+def test_vex_stamp_still_leaves_plain_words_as_prose(tmp_path: Path, text: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, text, build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 0, result.stderr
+
+
+NESTED = [
+    "x/agent/faden_agent/native/sandbox.py", "docs/../agent/faden_agent/native/sandbox.py",
+    "github.com/o/r/blob/main/agent/faden_agent/native/sandbox.py", "x/AGENTS.md",
+]
+
+
+@pytest.mark.parametrize("written", NESTED)
+def test_vex_stamp_refuses_a_core_path_that_follows_other_parts(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, f"The code in {written} decides this.", build=build, repo=repo, field="status_notes")
+
+    _fails(result, tmp_path, "CVE-2026-3000: status_notes: the core path")
+    assert "not bound to a commit" in result.stderr or "must not contain .." in result.stderr
+
+
+@pytest.mark.parametrize("written", NESTED)
+def test_vex_stamp_does_not_take_a_nested_spelling_as_a_bound_path(tmp_path: Path, written: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, f"The code in {written} at core {build} decides this.", build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 1, result.stderr
+
+
+@pytest.mark.parametrize("text", ["Use and/or, read/write access, input/output.", "The agent restarts; read / write."])
+def test_vex_stamp_leaves_slash_prose_alone(tmp_path: Path, text: str) -> None:
+    repo, (build,) = _spelling_repo(tmp_path)
+
+    result = _cited(tmp_path, text, build=build, repo=repo, field="status_notes")
+
+    assert result.returncode == 0, result.stderr
+
+
+def _supply_chain_module():
+    spec = importlib.util.spec_from_file_location("supply_chain_timing", MAC / "supply_chain.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("text", [" " * 200_000 + "agent", "a " * 200_000, "\t" * 200_000 + "agent / x", "a" * 200_000 + " " * 200_000])
+def test_the_path_token_reads_long_runs_of_spaces_in_linear_time(text: str) -> None:
+    import time
+
+    token = _supply_chain_module().PATH_TOKEN
+    started = time.monotonic()
+    list(token.finditer(text))
+    assert time.monotonic() - started < 1
+
+
+def test_vex_stamp_reads_a_long_text_quickly_and_refuses_one_over_64_kib(tmp_path: Path) -> None:
+    import time
+
+    repo, (build,) = _spelling_repo(tmp_path)
+    started = time.monotonic()
+    quick = _cited(tmp_path, " " * 60_000 + "agent " + "a " * 2_000, build=build, repo=repo, field="status_notes")
+    assert quick.returncode == 0, quick.stderr
+    assert time.monotonic() - started < 10
+    long = _cited(tmp_path, "a " * 40_000, build=build, repo=repo, field="status_notes")
+    _fails(long, tmp_path, "CVE-2026-3000: status_notes: the text is longer than 64 KiB")

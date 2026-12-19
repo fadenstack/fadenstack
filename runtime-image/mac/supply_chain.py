@@ -512,7 +512,13 @@ PATH_TEXT = r"[0-9A-Za-z_.-]+(?:/[0-9A-Za-z_.-]+)*"
 BOUND_PATH = re.compile(
     rf"(?<![0-9A-Za-z_./:-])({PATH_TEXT})(?::(\d+)(?:-(\d+))?|::([0-9A-Za-z_.\[\]-]+(?:::[0-9A-Za-z_.\[\]-]+)*))? $"
 )
-PATH_TOKEN = re.compile(r"[0-9A-Za-z_./-]+")
+# A separator is "/", "\\", U+2215 (division slash) or "%2F" / "%2f"; a separator with spaces on both sides counts too.
+# Top-level names are compared without case, and a top-level folder written with a slash after it ("agent/") is a core path.
+SEPARATOR = r"(?:/|\\|\u2215|%2[Ff])"
+# Possessive, and a token starts with a word or a separator, so a long run of spaces is read in linear time.
+PATH_TOKEN = re.compile(rf"(?:[0-9A-Za-z_.-]++|{SEPARATOR})(?:[0-9A-Za-z_.-]++|{SEPARATOR}|[ \t]++{SEPARATOR}[ \t]++)*+")
+MAX_STATEMENT_TEXT = 64 * 1024
+SEPARATOR_RUN = re.compile(rf"[ \t]*{SEPARATOR}[ \t]*")
 LEADING_DOT_SLASH = re.compile(r"^(?:\./)+")
 
 
@@ -576,11 +582,14 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
     """Every refusal of the statement's texts: an ``at core`` that is not followed by 40 lowercase hexadecimal characters,
     a commit without a path directly before it, a core path without a commit, and each citation that fails at its own commit."""
     problems: list[str] = []
-    tops = core.top_level(build)
-    files = core.top_files(build)
+    tops = {name.lower() for name in core.top_level(build)}
+    files = {name.lower() for name in core.top_files(build)}
     seen: set[tuple[str, tuple[int, int] | None, str | None, str]] = set()
     for key in STATEMENT_TEXTS:
         if not isinstance(statement.get(key), str):
+            continue
+        if len(statement[key].encode("utf-8")) > MAX_STATEMENT_TEXT:
+            problems.append(f"{key}: the text is longer than 64 KiB")
             continue
         text = CITE_MARKUP.sub("", statement[key])
         bound_starts: set[int] = set()
@@ -644,17 +653,35 @@ def _citation_problems(statement: dict, core: _Core, build: str, notes: list[str
         for token in PATH_TOKEN.finditer(text):
             if token.start() in bound_starts:
                 continue
-            # Leading "/" and "./", repeated "/" and "/./" parts are dropped, so every spelling of a path is the same path.
-            parts = [part for part in token.group(0).split("/") if part not in ("", ".")]
+            # Every separator becomes "/". Leading "/" and "./", repeated "/" and "/./" parts are dropped, so every
+            # spelling of a path is the same path; a "/" after the last part ("agent/") is kept.
+            written = SEPARATOR_RUN.sub("/", token.group(0))
+            parts = [part for part in written.split("/") if part not in ("", ".")]
             if parts:
                 parts[-1] = parts[-1].rstrip(".") or parts[-1]
-            word = "/".join(parts)
-            if not parts or not (("/" in word and parts[0] in tops) or word in files or parts[0] in files):
+            word = "/".join(parts) + ("/" if parts and written.endswith("/") else "")
+            if not parts:
+                continue
+            trailing = written.endswith("/")
+            # Every suffix that starts at a separator boundary is looked at: one that starts with a top-level name and
+            # has a "/" after it, or is exactly the name of a top-level file, is a core path.
+            core_word = None
+            for index in range(len(parts)):
+                rest = parts[index:]
+                candidate = "/".join(rest) + ("/" if trailing else "")
+                if len(rest) > 1 or trailing:
+                    if rest[0].lower() in tops:
+                        core_word = candidate
+                        break
+                elif rest[0].lower() in files:
+                    core_word = candidate
+                    break
+            if core_word is None:
                 continue
             if ".." in parts:
                 problems.append(f"{key}: the core path {word} must not contain ..")
-            elif "/" in word or word in files:
-                problems.append(f"{key}: the core path {word} is not bound to a commit (<path> at core <40 hex>)")
+            else:
+                problems.append(f"{key}: the core path {core_word} is not bound to a commit (<path> at core <40 hex>)")
     return problems
 
 
