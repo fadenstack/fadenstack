@@ -77,11 +77,7 @@ beforeEach(() => {
   api.revokeGrant.mockResolvedValue(undefined);
 });
 
-/**
- * Opens the calls dialog. The table draws its cells anew on every render (DataTable hands TanStack a new cell
- * function each time), so a click during the render the agent names or the person names cause is lost. It clicks
- * once both are in, and once: a click repeated inside a wait ran out of time in full runs.
- */
+/** Opens the calls dialog: once the agent and person names are in, one click, then the dialog. */
 const openCalls = async () => {
   await waitFor(() => expect(screen.getAllByText("Office agent").length).toBeGreaterThan(0));
   await waitFor(() => expect(agentsApi.namePrincipals).toHaveBeenCalled());
