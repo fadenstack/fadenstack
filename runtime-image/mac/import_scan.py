@@ -5,9 +5,11 @@ that is not a plain name, worker.py ``refuse_model_code``). A plain name can sti
 folders below, so this build step reads every ``.py`` file there (with ``ast``, never importing one) and fails when a
 module runs a call at import time whose name suggests loading, opening, fetching or executing something.
 
-An import-time call is a call inside a module-level statement, except inside a ``def`` (its body and lambdas), a
-``class`` (body), an ``import`` or an ``if`` whose test mentions ``__name__``. Decorators and default values of a
-``def`` run at import time and are scanned.
+An import-time call is a call inside a module-level statement, except inside a ``def`` body, a lambda, an ``import``
+or the body of the exact guard ``if __name__ == "__main__":`` (either operand order; its ``elif``/``else`` runs at
+import and is scanned; any other test that mentions ``__name__`` is an ordinary ``if``). A class body runs at import
+time and is scanned, with its decorators, bases and keywords, recursively for nested classes. Decorators and default
+values of a ``def`` run at import time and are scanned.
 
 Usage: python -I import_scan.py <site-packages> <record.json>
 Exit 0: no hit, no parse error, no missing folder, no compiled file. The record is written in every case.
@@ -38,11 +40,17 @@ RISKY = re.compile(
 )
 #: Files that run code when imported but that ``ast`` cannot read.
 COMPILED = (".so", ".pyd", ".dylib", ".pyc")
-_SKIP_BODY = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom, ast.Lambda)
+_SKIP_BODY = (ast.Import, ast.ImportFrom, ast.Lambda)
 
 
-def _mentions_name(test: ast.AST) -> bool:
-    return any(isinstance(n, ast.Name) and n.id == "__name__" for n in ast.walk(test))
+def _is_main_guard(test: ast.AST) -> bool:
+    """Exactly ``__name__ == "__main__"`` or ``"__main__" == __name__``: one Eq compare of the name and the constant."""
+    if not (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq)):
+        return False
+    operands = [test.left, test.comparators[0]]
+    names = [o for o in operands if isinstance(o, ast.Name) and o.id == "__name__"]
+    consts = [o for o in operands if isinstance(o, ast.Constant) and o.value == "__main__"]
+    return len(names) == 1 and len(consts) == 1
 
 
 def _calls(node: ast.AST):
@@ -50,7 +58,8 @@ def _calls(node: ast.AST):
     todo = [node]
     while todo:
         cur = todo.pop()
-        if isinstance(cur, ast.If) and _mentions_name(cur.test):
+        if isinstance(cur, ast.If) and _is_main_guard(cur.test):
+            todo.extend(cur.orelse)  # the body runs only as a script; else/elif runs on import
             continue
         if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
             # The body runs later; decorators and defaults run now.
