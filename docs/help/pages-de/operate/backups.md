@@ -198,6 +198,9 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
 | Das Zertifikatsmaterial (nicht mit `--db-only`) | Modelle, Runtime-Images und die Maschinen |
 | Die Volumes, die die Sicherung enthält (eine Sicherung mit `--include-volumes`) | Die Volumes, die die Sicherung nicht enthält |
 
+Ein Modell, das nach der Sicherung heruntergeladen wurde, behält seine Dateien, verliert aber seinen Eintrag auf der
+Seite Modelle. Wie Sie solche Dateien entfernen, steht unter [Zurückgehen](upgrading.md#going-back).
+
 **Benötigter Platz.** Dort, wo Postgres seine Daten ablegt, Platz für eine Kopie jeder Datenbank: so viel, wie die
 Datenbank jetzt belegt, oder das Zehnfache ihres Dumps, wenn das mehr ist, und dazu 1 GB oder ein Zehntel, je
 nachdem, was mehr ist, als Reserve. Bei einer Sicherung mit Volumes außerdem Platz für eine Kopie dieser Volumes

@@ -395,6 +395,14 @@ given since.
 A cluster created after the backup keeps running on its machines; take it over instead of creating it again (see
 [Taking over clusters](taking-over.md)).
 
+**Models downloaded after the backup** keep their files in the model store, but the Models page no longer lists them.
+They still use disk space. To remove them, select **Look for models already on this server** on the
+[**On this server**](../administer/models.md#on-this-server) tab. It adds an entry for each downloaded model whose
+files have none. Then **Delete** the ones you do not need, with **Also delete its files from this server**. Do this
+while that model is not downloading, syncing to machines or being deployed. Do not delete model folders by hand: the
+folders hold only links, and the files stay behind. A model deleted after the backup can come back as an entry whose
+files are gone. Delete that entry and download the model again before you deploy it.
+
 ## When it does not work
 
 | You see | What to do |

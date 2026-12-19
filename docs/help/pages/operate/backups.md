@@ -188,6 +188,9 @@ before the restore.
 | The certificate material (not with `--db-only`) | Models, runtime images and the machines |
 | The volumes the backup holds (a backup with `--include-volumes`) | The volumes the backup does not hold |
 
+A model downloaded after the backup keeps its files but loses its entry on the Models page.
+[Going back](upgrading.md#going-back) says how to remove such files.
+
 **Room it needs.** Where Postgres keeps its data, room for a copy of each database: as much as the database takes
 now, or ten times its dump where that is more, plus 1 GB or a tenth, whichever is more, kept free. For a backup
 with volumes, room for a copy of those volumes beside the install as well. Otherwise the restore says how much it
