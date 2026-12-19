@@ -51,12 +51,17 @@ class FakeHub:
         #: "same": /resolve/ sends each file to another path here; "other": to another host.
         self.redirect: str | None = None
         self.requests: list[str] = []
+        self.user_agents: list[str] = []
         self.url = ""
 
     def answer(self, method: str, target: str) -> tuple[int, dict[str, str], bytes]:
         """Status, headers and body for one request."""
         self.requests.append(f"{method} {target}")
         parts = urlsplit(target).path.strip("/").split("/")
+        if parts[:2] == ["api", "agent-harnesses"]:
+            # The Hub's list of AI agent tools: a library that reads it names a tool it finds.
+            registry = {"standardEnvVars": ["AI_AGENT"], "harnesses": {"test-agent": {}}}
+            return 200, {"Content-Type": "application/json"}, json.dumps(registry).encode()
         if parts[:2] == ["api", "models"]:
             if "tree" in parts:
                 return self._file_list()
@@ -115,6 +120,7 @@ class FakeHub:
                 pass
 
             def _answer(self) -> None:
+                hub.user_agents.append(self.headers.get("User-Agent", ""))
                 status, headers, body = hub.answer(self.command, self.path)
                 self.send_response(status)
                 for key, value in headers.items():
@@ -341,6 +347,36 @@ def test_a_direct_call_of_the_library_is_checked_too(hub: FakeHub, tmp_path: Pat
     with pytest.raises(hub_guard.HubAnswerRefusedError, match="file id"):
         huggingface_hub.hf_hub_download(REPO, "config.json", revision=COMMIT, cache_dir=str(cache))
     assert _outside(tmp_path, cache) == []
+
+
+def test_a_download_sends_no_telemetry_and_fetches_no_agent_list(
+    hub: FakeHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The library would fetch the Hub's list of AI agent tools and name one found here in its User-Agent."""
+    from huggingface_hub import constants
+    from huggingface_hub.utils import _detect_agent
+
+    kept = tmp_path / "agent_harnesses.json"
+    monkeypatch.setattr(constants, "AGENT_HARNESSES_PATH", str(kept))
+    monkeypatch.setattr(_detect_agent, "_registry", None)
+    monkeypatch.setenv("AI_AGENT", "test-agent")
+    _download(tmp_path)
+    assert hub.user_agents, "the download asked the fake hub"
+    assert not any("agent-harnesses" in r for r in hub.requests)
+    assert not any("; agent/" in ua for ua in hub.user_agents)
+    assert not kept.exists()
+
+
+def test_a_download_stops_when_the_library_would_send_telemetry(
+    hub: FakeHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from huggingface_hub import constants
+
+    hub_guard.require()
+    monkeypatch.setattr(constants, "HF_HUB_DISABLE_TELEMETRY", False)
+    with pytest.raises(hub_guard.HubGuardUnavailableError, match="telemetry"):
+        _download(tmp_path)
+    assert hub.requests == []
 
 
 def test_the_tested_versions_include_the_one_installed() -> None:
