@@ -24,6 +24,8 @@ from typing import Any
 
 import httpx
 
+from faden_agent import hub_guard
+
 log = logging.getLogger(__name__)
 
 #: How often the size of the file being downloaded is read for progress.
@@ -184,6 +186,8 @@ def download_model(
     """
     from huggingface_hub import HfApi, hf_hub_download  # noqa: PLC0415
 
+    # The Hub's answers name files in the store: checked before any of them is written.
+    hub_guard.require()
     wanted_revision = revision or "main"
     Path(cache_dir).mkdir(parents=True, exist_ok=True)
     problem = store_problem(cache_dir, hf_repo_id)
@@ -196,6 +200,8 @@ def download_model(
     listed = info.siblings or []
     wanted = set(files_to_fetch([s.rfilename for s in listed]))
     siblings = [s for s in listed if s.rfilename in wanted]
+    for sibling in siblings:  # joined to folders here before the Hub's client sees them (_adopt_files)
+        hub_guard.check_file_name(sibling.rfilename)
     total = sum(int(getattr(s, "size", 0) or 0) for s in siblings)
     model_dir = Path(cache_dir) / f"models--{hf_repo_id.replace('/', '--')}"
     blobs = model_dir / "blobs"

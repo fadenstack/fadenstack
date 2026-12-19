@@ -7,6 +7,7 @@ import logging
 import threading
 import uuid
 
+from faden_backend.services.llm import hub_guard
 from faden_backend.tkq import broker
 
 log = logging.getLogger(__name__)
@@ -137,6 +138,8 @@ def _run_download_sync(
 
     from huggingface_hub import HfApi, hf_hub_download  # noqa: PLC0415
 
+    # The Hub's answers name files in the cache: checked before any of them is written.
+    hub_guard.require()
     Path(target_dir).mkdir(parents=True, exist_ok=True)
 
     api = HfApi(token=hf_token)
