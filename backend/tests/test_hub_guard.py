@@ -48,6 +48,8 @@ class FakeHub:
         self.etag_header = "ETag"
         self.missing: set[str] = set()
         self.tree_lfs_oid: str | None = None
+        #: "same": /resolve/ sends each file to another path here; "other": to another host.
+        self.redirect: str | None = None
         self.requests: list[str] = []
         self.url = ""
 
@@ -60,7 +62,10 @@ class FakeHub:
                 return self._file_list()
             return self._details()
         if "/".join(parts[:3]) == f"{REPO}/resolve":
-            return self._file("/".join(parts[4:]))
+            name = "/".join(parts[4:])
+            return self._moved(name) if self.redirect else self._file(name)
+        if parts[0] == "cdn":
+            return self._file("/".join(parts[1:]))
         return 404, {}, b""
 
     def _file_list(self) -> tuple[int, dict[str, str], bytes]:
@@ -87,6 +92,19 @@ class FakeHub:
         body = self.files[name]
         etag = self.etag or f'"{hashlib.sha1(body, usedforsecurity=False).hexdigest()}"'
         return 200, {"X-Repo-Commit": self.commit_header, self.etag_header: etag}, body
+
+    def _moved(self, name: str) -> tuple[int, dict[str, str], bytes]:
+        """A redirect for a file: to another path on this host, or to another host as to the Hub's CDN."""
+        if self.redirect == "same":
+            return 307, {"Location": f"/cdn/{name}"}, b""
+        body = self.files.get(name, b"")
+        cdn = self.url.replace("127.0.0.1", "localhost")
+        return 302, {
+            "Location": f"{cdn}/cdn/{name}",
+            "X-Repo-Commit": self.commit_header,
+            "X-Linked-Etag": self.etag or f'"{hashlib.sha256(body).hexdigest()}"',
+            "X-Linked-Size": str(len(body)),
+        }, b""
 
     def handler(self) -> type[BaseHTTPRequestHandler]:
         """The request handler for a server that answers as this hub."""
@@ -125,7 +143,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeHub]:
     # Only the fake hub is reachable: anything else goes to a closed port.
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         monkeypatch.setenv(name, "http://127.0.0.1:9")
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("HF_ENDPOINT", fake.url)
     monkeypatch.setattr(constants, "ENDPOINT", fake.url)
     monkeypatch.setattr(
@@ -188,6 +206,7 @@ def test_a_commit_id_on_a_missing_file_stops_the_download(hub: FakeHub, tmp_path
     cache = tmp_path / "a" / "b" / "cache"
     with pytest.raises(hub_guard.HubAnswerRefusedError, match="X-Repo-Commit"):
         _download(tmp_path)
+    assert not list(cache.rglob(".no_exist"))
     assert _outside(tmp_path, cache) == []
 
 
@@ -274,6 +293,54 @@ async def test_the_marketplace_fetches_no_file_with_an_untested_library(
     assert detail["summary"] is None
     assert not any("/resolve/" in r for r in hub.requests)
     assert not cache.exists()
+
+
+@pytest.mark.parametrize("where", ["same", "other"])
+def test_answers_behind_a_redirect_still_download(hub: FakeHub, tmp_path: Path, where: str) -> None:
+    hub.redirect = where
+    cache, got = _download(tmp_path)
+    assert (Path(got) / "config.json").read_bytes() == CONFIG
+    assert any(r.startswith("GET /cdn/") for r in hub.requests)
+    assert _outside(tmp_path, cache) == []
+
+
+def test_a_file_id_behind_a_redirect_to_another_path_is_checked(hub: FakeHub, tmp_path: Path) -> None:
+    hub.redirect, hub.etag = "same", f'"{ESCAPE}"'
+    cache = tmp_path / "a" / "b" / "cache"
+    with pytest.raises(hub_guard.HubAnswerRefusedError, match="file id"):
+        _download(tmp_path)
+    assert any(r.startswith("HEAD /cdn/") for r in hub.requests)
+    assert _outside(tmp_path, cache) == []
+
+
+def test_a_file_id_on_a_redirect_to_another_host_is_checked(hub: FakeHub, tmp_path: Path) -> None:
+    hub.redirect, hub.etag = "other", f'"{ESCAPE}"'
+    cache = tmp_path / "a" / "b" / "cache"
+    with pytest.raises(hub_guard.HubAnswerRefusedError, match="file id"):
+        _download(tmp_path)
+    assert not any("/cdn/" in r for r in hub.requests)
+    assert _outside(tmp_path, cache) == []
+
+
+def test_a_commit_id_on_a_missing_file_after_a_redirect_stops_the_download(hub: FakeHub, tmp_path: Path) -> None:
+    hub.redirect, hub.missing, hub.commit_header = "same", {"config.json"}, ESCAPE
+    cache = tmp_path / "a" / "b" / "cache"
+    with pytest.raises(hub_guard.HubAnswerRefusedError, match="X-Repo-Commit"):
+        _download(tmp_path)
+    assert "HEAD /cdn/config.json" in hub.requests
+    assert not list(cache.rglob(".no_exist"))
+    assert _outside(tmp_path, cache) == []
+
+
+def test_a_direct_call_of_the_library_is_checked_too(hub: FakeHub, tmp_path: Path) -> None:
+    import huggingface_hub
+
+    hub_guard.require()
+    hub.etag = f'"{ESCAPE}"'
+    cache = tmp_path / "a" / "b" / "cache"
+    with pytest.raises(hub_guard.HubAnswerRefusedError, match="file id"):
+        huggingface_hub.hf_hub_download(REPO, "config.json", revision=COMMIT, cache_dir=str(cache))
+    assert _outside(tmp_path, cache) == []
 
 
 def test_the_tested_versions_include_the_one_installed() -> None:
