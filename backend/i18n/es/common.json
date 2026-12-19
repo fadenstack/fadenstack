@@ -1274,13 +1274,11 @@
     "no_roles": "No roles",
     "usage_group": "Grupo de uso",
     "usage_group_none": "Sin grupo de uso",
-    "usage_group_help": "El uso se atribuye a este grupo en los informes.",
+    "usage_group_help": "Aquí se cuenta el uso de esta persona. No da ningún derecho y no tiene que ser uno de sus grupos.",
     "failed_update_usage_group": "No se pudo actualizar el grupo de uso",
     "permissions": "Permissions",
-    "edit_roles": "Edit Roles",
     "empty": "No users found.",
     "search_placeholder": "Search users, roles, permissions...",
-    "assign_roles": "Assign Roles",
     "role_permissions": "{{name}} ({{count}} permissions)",
     "no_roles_available": "No roles available.",
     "failed_load": "Failed to load users.",
@@ -1348,7 +1346,23 @@
       "copied": "Copiado.",
       "shown_once": "El enlace solo se muestra ahora. Si se pierde, crea uno nuevo: sustituirá a este.",
       "failed": "No se pudo crear el enlace: {{error}}"
-    }
+    },
+    "groups": "Grupos",
+    "no_groups": "Sin grupos",
+    "edit": "Editar roles y grupos",
+    "edit_title": "Editar {{email}}",
+    "more_actions": "Más acciones",
+    "pick_role": "Buscar un rol para añadir",
+    "pick_group": "Buscar un grupo para añadir",
+    "no_more_roles": "No hay más roles",
+    "no_more_groups": "No hay más grupos",
+    "roles_help": "Los roles dan derechos directamente. Cada grupo añade sus propios roles.",
+    "groups_help": "Los miembros reciben los roles del grupo.",
+    "failed_update_groups": "No se pudieron actualizar los grupos.",
+    "created_partly": "Se creó {{email}}, pero no se asignaron todos los grupos o el grupo de uso: {{reason}}",
+    "section_account": "Cuenta",
+    "section_access": "Acceso",
+    "password_help": "Al menos {{min}} caracteres."
   },
   "container_detail": {
     "failed_load": "Failed to load container.",
@@ -2325,7 +2339,12 @@
     },
     "builtin_hints": {
       "usage_auditor": "usage_auditor: puede ver las cifras de uso de una persona mientras el informe por persona está activado, indicando un motivo cada vez. También abre la página Uso de la consola, así que no hace falta otro rol. Ser superusuario no lo concede."
-    }
+    },
+    "what_they_allow_one": "Lo que permiten estos roles ({{count}} permiso)",
+    "what_they_allow_other": "Lo que permiten estos roles ({{count}} permisos)",
+    "no_permissions": "Sin permisos.",
+    "permission_count_one": "{{count}} permiso",
+    "permission_count_other": "{{count}} permisos"
   },
   "groups": {
     "title": "Gestión de grupos",
@@ -2336,9 +2355,7 @@
     "create": "Crear grupo",
     "create_title": "Crear nuevo grupo",
     "edit_title": "Editar grupo",
-    "assign_roles": "Asignar roles",
     "members": "Miembros",
-    "manage_members": "Gestionar miembros",
     "add_members": "Añadir miembros",
     "remove_member": "Eliminar",
     "no_members": "No hay miembros en este grupo.",
@@ -2376,7 +2393,17 @@
       "team_cycle": "Un grupo no puede colocarse por debajo de sí mismo ni de uno de sus subgrupos.",
       "team_too_deep": "El árbol tendría más de seis niveles. Elija un grupo superior más arriba.",
       "team_archived": "Este grupo está archivado: recupérelo primero o elija otro grupo."
-    }
+    },
+    "home_count_one": "Grupo de uso de {{count}} persona",
+    "home_count_other": "Grupo de uso de {{count}} personas",
+    "home_count_help": "Personas cuyo uso se cuenta en este grupo. Eso no les da ningún derecho: solo los miembros reciben los roles del grupo.",
+    "pick_people": "Buscar por correo electrónico",
+    "no_more_people": "No hay nadie más que añadir",
+    "remove_member_of": "Eliminar a {{email}}",
+    "usage_only_title": "Uso contado aquí, sin ser miembros",
+    "usage_only_help": "Es su grupo de uso, por lo que su uso se cuenta aquí. No reciben ningún rol del grupo.",
+    "make_member": "Añadir como miembro",
+    "make_member_of": "Añadir a {{email}} como miembro"
   },
   "auth_providers": {
     "title": "Proveedores de inicio de sesión",
@@ -4871,8 +4898,6 @@
       "sign_out": "Cerrar sesión",
       "sign_out_title": "¿Cerrar la sesión de este dispositivo?",
       "sign_out_confirm": "{{device}} ({{user}}) tendrá que volver a iniciar sesión para usar el agente.",
-      "suppressed": "Menos de {{k}} personas usaron este agente en este periodo, así que sus cifras no se muestran: señalarían a personas concretas.",
-      "day_suppressed": "Se omiten los días con menos de {{k}} personas.",
       "user_hidden": "No se muestra",
       "report_show": "Mostrar informe del dispositivo",
       "report_hide": "Ocultar informe del dispositivo",

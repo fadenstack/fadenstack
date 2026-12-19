@@ -344,8 +344,15 @@ const SHOTS = [
     region: { x: 1120, y: 56, width: 320, height: 844 },
   },
   { name: "administer/users-create", path: "/admin/users", act: async (p) => p.getByRole("button", { name: L("Create User") }).click(), clip: (p) => p.getByRole("dialog") },
-  { name: "administer/users-edit-roles", path: "/admin/users", act: async (p) => p.getByRole("button", { name: L("Edit Roles") }).first().click(), clip: (p) => p.getByRole("dialog") },
-  { name: "administer/users-developer-mode", path: "/admin/users", act: async (p) => p.getByRole("button", { name: L("Developer mode") }).first().click(), clip: (p) => p.getByRole("dialog") },
+  { name: "administer/users-edit-roles", path: "/admin/users", act: async (p) => p.getByRole("button", { name: L("Edit roles and groups") }).first().click(), clip: (p) => p.getByRole("dialog") },
+  {
+    name: "administer/users-developer-mode", path: "/admin/users", clip: (p) => p.getByRole("dialog"),
+    act: async (p) => {
+      // A row's other actions are in its menu (the three dots).
+      await p.getByRole("button", { name: L("More actions") }).first().click();
+      await p.getByRole("menuitem", { name: L("Developer mode") }).click();
+    },
+  },
   // Sign-in providers, provisioning (SCIM) and linked sign-ins: an install with a provider whose provisioning is
   // on, IDS.provisioned_user one of the people it provisioned, and the admin's own account linked to it.
   {
@@ -363,6 +370,7 @@ const SHOTS = [
   {
     name: "administer/user-sign-ins", path: "/admin/users", clip: (p) => p.getByRole("dialog"),
     act: async (p) => {
+      await p.locator(`[data-user-more="${IDS.provisioned_user}"]`).click();
       await p.locator(`[data-user-sign-ins="${IDS.provisioned_user}"]`).click();
       await p.getByTestId("linked-sign-ins").waitFor({ timeout: 20000 });
     },
@@ -509,9 +517,15 @@ const SHOTS = [
   // API tokens: IDS.token_user someone whose token was used, IDS.token_name that token (else the first ones).
   {
     name: "administer/user-api-tokens", path: "/admin/users", clip: (p) => p.getByRole("dialog"),
-    act: async (p) => (IDS.token_user
-      ? p.locator(`[data-user-tokens="${IDS.token_user}"]`)
-      : p.getByRole("button", { name: L("API tokens") }).first()).click(),
+    act: async (p) => {
+      if (IDS.token_user) {
+        await p.locator(`[data-user-more="${IDS.token_user}"]`).click();
+        await p.locator(`[data-user-tokens="${IDS.token_user}"]`).click();
+      } else {
+        await p.getByRole("button", { name: L("More actions") }).first().click();
+        await p.getByRole("menuitem", { name: L("API tokens") }).click();
+      }
+    },
   },
   {
     name: "administer/api-tokens", path: "/admin/api-tokens", act: withoutLicenceNotice,
@@ -555,7 +569,10 @@ const SHOTS = [
   },
   {
     name: "administer/user-suspend", path: "/admin/users", clip: (p) => p.getByRole("dialog"),
-    act: async (p) => p.getByRole("button", { name: L("Suspend") }).last().click(),
+    act: async (p) => {
+      await p.getByRole("button", { name: L("More actions") }).last().click();
+      await p.getByRole("menuitem", { name: L("Suspend") }).click();
+    },
   },
   {
     name: "administer/settings-sign-in", path: "/admin/settings",

@@ -1269,13 +1269,11 @@
     "no_roles": "Aucun rôle",
     "usage_group": "Groupe d'usage",
     "usage_group_none": "Aucun groupe d'usage",
-    "usage_group_help": "L'usage est attribué à ce groupe dans les rapports.",
+    "usage_group_help": "L'usage de cette personne est compté ici. Cela ne donne aucun droit, et ce groupe n'a pas à être l'un des siens.",
     "failed_update_usage_group": "Échec de la mise à jour du groupe d'usage",
     "permissions": "Permissions",
-    "edit_roles": "Modifier les rôles",
     "empty": "Aucun utilisateur trouvé.",
     "search_placeholder": "Rechercher utilisateurs, rôles, permissions…",
-    "assign_roles": "Attribuer des rôles",
     "role_permissions": "{{name}} ({{count}} permissions)",
     "no_roles_available": "Aucun rôle disponible.",
     "failed_load": "Échec du chargement des utilisateurs.",
@@ -1343,7 +1341,23 @@
       "copied": "Copié.",
       "shown_once": "Le lien n'est affiché que maintenant. S'il se perd, créez-en un nouveau : il remplacera celui-ci.",
       "failed": "Impossible de créer le lien : {{error}}"
-    }
+    },
+    "groups": "Groupes",
+    "no_groups": "Aucun groupe",
+    "edit": "Modifier les rôles et les groupes",
+    "edit_title": "Modifier {{email}}",
+    "more_actions": "Autres actions",
+    "pick_role": "Rechercher un rôle à ajouter",
+    "pick_group": "Rechercher un groupe à ajouter",
+    "no_more_roles": "Aucun autre rôle",
+    "no_more_groups": "Aucun autre groupe",
+    "roles_help": "Les rôles donnent des droits directement. Chaque groupe ajoute ses propres rôles.",
+    "groups_help": "Les membres reçoivent les rôles du groupe.",
+    "failed_update_groups": "Échec de la mise à jour des groupes.",
+    "created_partly": "{{email}} a été créé, mais les groupes ou le groupe d'usage n'ont pas tous été définis : {{reason}}",
+    "section_account": "Compte",
+    "section_access": "Accès",
+    "password_help": "Au moins {{min}} caractères."
   },
   "container_detail": {
     "failed_load": "Échec du chargement du conteneur.",
@@ -2468,7 +2482,12 @@
     },
     "builtin_hints": {
       "usage_auditor": "usage_auditor : peut consulter les chiffres d'utilisation d'une personne tant que le suivi par personne est activé, en indiquant un motif à chaque fois. Il ouvre aussi la page Utilisation de la console : aucun autre rôle n'est nécessaire. Être superutilisateur ne donne pas ce droit."
-    }
+    },
+    "what_they_allow_one": "Ce que ces rôles permettent ({{count}} permission)",
+    "what_they_allow_other": "Ce que ces rôles permettent ({{count}} permissions)",
+    "no_permissions": "Aucune permission.",
+    "permission_count_one": "{{count}} permission",
+    "permission_count_other": "{{count}} permissions"
   },
   "groups": {
     "title": "Gestion des groupes",
@@ -2479,9 +2498,7 @@
     "create": "Créer un groupe",
     "create_title": "Créer un nouveau groupe",
     "edit_title": "Modifier le groupe",
-    "assign_roles": "Attribuer des rôles",
     "members": "Membres",
-    "manage_members": "Gérer les membres",
     "add_members": "Ajouter des membres",
     "remove_member": "Retirer",
     "no_members": "Aucun membre dans ce groupe.",
@@ -2519,7 +2536,17 @@
       "team_cycle": "Un groupe ne peut pas être placé sous lui-même ni sous l'un de ses sous-groupes.",
       "team_too_deep": "L'arbre aurait plus de six niveaux. Choisissez un groupe parent plus haut.",
       "team_archived": "Ce groupe est archivé : restaurez-le d'abord ou choisissez un autre groupe."
-    }
+    },
+    "home_count_one": "Groupe d'usage de {{count}} personne",
+    "home_count_other": "Groupe d'usage de {{count}} personnes",
+    "home_count_help": "Les personnes dont l'usage est compté dans ce groupe. Cela ne leur donne aucun droit : seuls les membres reçoivent les rôles du groupe.",
+    "pick_people": "Rechercher par e-mail",
+    "no_more_people": "Personne d'autre à ajouter",
+    "remove_member_of": "Retirer {{email}}",
+    "usage_only_title": "Usage compté ici, sans être membres",
+    "usage_only_help": "C'est leur groupe d'usage : leur usage est compté ici. Ils ne reçoivent aucun rôle du groupe.",
+    "make_member": "Ajouter comme membre",
+    "make_member_of": "Ajouter {{email}} comme membre"
   },
   "auth_providers": {
     "title": "Fournisseurs de connexion",
@@ -4871,8 +4898,6 @@
       "sign_out": "Déconnecter",
       "sign_out_title": "Déconnecter cet appareil ?",
       "sign_out_confirm": "{{device}} ({{user}}) devra se reconnecter pour utiliser l'agent.",
-      "suppressed": "Moins de {{k}} personnes ont utilisé cet agent sur cette période : ses chiffres ne sont donc pas affichés, ils désigneraient des personnes précises.",
-      "day_suppressed": "Les jours avec moins de {{k}} personnes sont omis.",
       "user_hidden": "Non affiché",
       "report_show": "Afficher le rapport de l’appareil",
       "report_hide": "Masquer le rapport de l’appareil",

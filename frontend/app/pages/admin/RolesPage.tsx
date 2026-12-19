@@ -4,6 +4,7 @@ import { adminUsers, type RbacRole, type RbacPermission } from "~/api/admin";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { FormDialog } from "~/components/FormDialog";
+import { PermissionList } from "~/components/RolePermissions";
 import { roleHint, roleLabel } from "~/lib/roleLabels";
 import { useAsyncData } from "~/lib/useAsyncData";
 
@@ -215,10 +216,16 @@ export default function RolesPage() {
         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
           {!r.is_builtin && (
             <>
-              <IconButton size="small" onClick={() => openEdit(r)} title={t("common.edit")}>
+              <IconButton size="small" onClick={() => openEdit(r)} title={t("common.edit")} aria-label={t("common.edit")}>
                 <EditIcon fontSize="small" />
               </IconButton>
-              <IconButton size="small" color="error" onClick={() => setDeleteTarget(r)} title={t("common.delete")}>
+              <IconButton
+                size="small"
+                color="error"
+                onClick={() => setDeleteTarget(r)}
+                title={t("common.delete")}
+                aria-label={t("common.delete")}
+              >
                 <DeleteIcon fontSize="small" />
               </IconButton>
             </>
@@ -251,6 +258,8 @@ export default function RolesPage() {
         onRefresh={load}
         emptyMessage={t("roles.empty")}
         searchPlaceholder={t("roles.search_placeholder")}
+        // What each role allows, unfolded per row.
+        expansion={(r) => <PermissionList permissions={r.permissions} />}
         toolbarActions={
           <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} size="small">
             {t("roles.create")}

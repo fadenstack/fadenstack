@@ -1,13 +1,14 @@
 /**
  * Groups as a tree: the list in tree order, the parent picker without cycles, the cost centre, archiving
- * and bringing back, and the tree's refusals in words.
+ * and bringing back, and the tree's refusals in words. Members are added from a search list; the people
+ * whose usage is counted here without being members are shown apart.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as admin from "~/api/admin";
-import type { Group } from "~/api/admin";
+import type { AdminUser, Group } from "~/api/admin";
 import { ApiError } from "~/api/http";
 import * as teams from "~/api/teamAdmin";
 import { renderPage } from "~/test/renderPage";
@@ -18,7 +19,13 @@ vi.mock("~/api/admin", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/admin")>();
   return {
     ...actual,
-    adminGroups: { ...actual.adminGroups, list: vi.fn() },
+    adminGroups: {
+      ...actual.adminGroups,
+      list: vi.fn(),
+      listMembers: vi.fn(),
+      addMembers: vi.fn(),
+      removeMember: vi.fn(),
+    },
     adminUsers: { ...actual.adminUsers, list: vi.fn().mockResolvedValue([]), listRoles: vi.fn().mockResolvedValue([]) },
     adminAuthProviders: { ...actual.adminAuthProviders, listPublic: vi.fn().mockResolvedValue([]) },
   };
@@ -33,6 +40,26 @@ vi.mock("~/api/teamAdmin", async (importOriginal) => {
 });
 
 const list = vi.mocked(admin.adminGroups.list);
+const groupApi = vi.mocked(admin.adminGroups);
+const userList = vi.mocked(admin.adminUsers.list);
+
+function account(id: string, overrides: Partial<AdminUser> = {}): AdminUser {
+  return {
+    id,
+    email: `${id}@example.com`,
+    is_active: true,
+    is_superuser: false,
+    is_verified: true,
+    usage_group_id: null,
+    usage_group_name: null,
+    developer_mode: false,
+    developer_mode_until: null,
+    roles: [],
+    permissions: [],
+    teams: [],
+    ...overrides,
+  };
+}
 const write = vi.mocked(teams.teamAdmin);
 
 function group(id: string, overrides: Partial<Group> = {}): Group {
@@ -152,5 +179,48 @@ describe("groups as a tree", () => {
     await userEvent.click(screen.getByLabelText("Show 1 archived group"));
     await userEvent.click(container.querySelector("[data-team-unarchive='Old']") as HTMLElement);
     await waitFor(() => expect(write.unarchive).toHaveBeenCalledWith("Old"));
+  });
+});
+
+describe("members", () => {
+  beforeEach(() => {
+    list.mockResolvedValue([group("Lab", { member_count: 1, home_count: 2 })]);
+    userList.mockResolvedValue([
+      account("ann", { usage_group_id: "Lab", usage_group_name: "Lab" }),
+      account("ben", { usage_group_id: "Lab", usage_group_name: "Lab" }),
+      account("cat"),
+    ]);
+    groupApi.listMembers.mockReset().mockResolvedValue([{ id: "ann", email: "ann@example.com" }]);
+    groupApi.addMembers.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("says how many people count their usage here, apart from the members", async () => {
+    const { container } = renderPage(<GroupsPage />);
+    await screen.findByText("Lab");
+    expect(container.querySelector("[data-team-home-count='Lab']")).toHaveTextContent("Usage group of 2 people");
+
+    await userEvent.click(container.querySelector("[data-team-members='Lab']") as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("ann@example.com");
+    // Ben counts his usage here but is no member: listed apart, with a way to make him one.
+    const apart = dialog.querySelector("[data-group-usage-only]") as HTMLElement;
+    expect(within(apart).getByText("ben@example.com")).toBeInTheDocument();
+    await userEvent.click(within(apart).getByRole("button", { name: "Add ben@example.com as member" }));
+    await waitFor(() => expect(groupApi.addMembers).toHaveBeenCalledWith("Lab", ["ben"]));
+  });
+
+  it("adds people picked from a search list, offering only those not in yet", async () => {
+    const { container } = renderPage(<GroupsPage />);
+    await screen.findByText("Lab");
+    await userEvent.click(container.querySelector("[data-team-members='Lab']") as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("ann@example.com");
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Add Members" }));
+    expect(screen.queryByRole("option", { name: /^ann@/ })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: /^cat@/ }));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(groupApi.addMembers).toHaveBeenCalledWith("Lab", ["cat"]));
   });
 });

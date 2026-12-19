@@ -53,6 +53,17 @@ class SetUserActiveRequest(BaseModel):
     active: bool
 
 
+class UserTeamDTO(BaseModel):
+    """A team the person belongs to: membership gives the team's roles (the home team is separate)."""
+
+    id: uuid.UUID
+    name: str
+    #: Who keeps the membership: ``None``, an administrator; ``provider:<key>``, that sign-in provider.
+    source: str | None = None
+    #: The team is archived: it keeps its members but takes no new ones.
+    archived: bool = False
+
+
 class AdminUserDTO(BaseModel):
     """User profile including roles and effective permissions."""
 
@@ -68,6 +79,8 @@ class AdminUserDTO(BaseModel):
     developer_mode_until: datetime | None = None
     roles: list[RoleDTO] = Field(default_factory=list)
     permissions: list[PermissionDTO] = Field(default_factory=list)
+    #: The teams the person is a member of, by name.
+    teams: list[UserTeamDTO] = Field(default_factory=list)
 
 
 class MeAccessDTO(BaseModel):

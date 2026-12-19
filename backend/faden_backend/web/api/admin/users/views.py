@@ -20,7 +20,7 @@ from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.api_tokens import ACCOUNT_TENANT, API_TOKEN_TYPE, ApiToken
 from faden_backend.db.models.containers import AuditResult
-from faden_backend.db.models.groups import Group
+from faden_backend.db.models.groups import Group, UserGroup
 from faden_backend.db.models.rbac import Permission, Role
 from faden_backend.db.models.users import (
     User,
@@ -60,6 +60,7 @@ from faden_backend.web.api.admin.users.schema import (
     UpdateRoleRequest,
     UpdateUserRolesRequest,
     UpdateUserUsageGroupRequest,
+    UserTeamDTO,
 )
 from faden_backend.web.api.admin.users.sign_ins import router as sign_ins_router
 from faden_backend.web.api.agents.schema import DeveloperModeDTO, DeveloperModeRequest
@@ -97,6 +98,12 @@ async def _build_admin_user_dto(user: User, rbac_dao: RbacDAO) -> AdminUserDTO:
     usage_group = (
         await rbac_dao.session.get(Group, user.usage_group_id) if user.usage_group_id else None
     )
+    memberships = await rbac_dao.session.execute(
+        select(Group, UserGroup.source)
+        .join(UserGroup, UserGroup.group_id == Group.id)
+        .where(UserGroup.user_id == user.id)
+        .order_by(Group.name),
+    )
     return AdminUserDTO(
         id=user.id,
         email=user.email,
@@ -109,6 +116,10 @@ async def _build_admin_user_dto(user: User, rbac_dao: RbacDAO) -> AdminUserDTO:
         usage_group_name=usage_group.name if usage_group else None,
         developer_mode=user.developer_mode,
         developer_mode_until=user.developer_mode_until,
+        teams=[
+            UserTeamDTO(id=team.id, name=team.name, source=source, archived=team.archived_at is not None)
+            for team, source in memberships.all()
+        ],
     )
 
 

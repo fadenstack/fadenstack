@@ -62,10 +62,14 @@ Eine eingeschränkte Sammlung zeigt ein Schloss neben ihrem Namen.
 ![Neuen Benutzer erstellen: „E-Mail“ und „Passwort“, der Schalter „Superuser“ und „Rollen zuweisen“ mit den integrierten Rollen zum Ankreuzen](../images/administer/users-create.png)
 
 1. Öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie **Benutzer erstellen**.
-2. Geben Sie die E-Mail-Adresse der Person und ein erstes Passwort mit mindestens 8 Zeichen ein.
-3. Lassen Sie **Superuser** ausgeschaltet, es sei denn, die Person verwaltet Fadenstack mit Ihnen.
-4. Lassen Sie unter **Rollen zuweisen** alles leer für Personen, die nur chatten: Sie erhalten `default_user`.
-5. Wählen Sie **Benutzer erstellen**.
+2. Geben Sie unter **Konto** die E-Mail-Adresse der Person und ein erstes Passwort mit mindestens 8 Zeichen ein.
+3. Lassen Sie unter **Zugriff** den Schalter **Superuser** aus, es sei denn, die Person verwaltet Fadenstack mit
+   Ihnen.
+4. Für Personen, die nur chatten, lassen Sie **Rollen** leer. Diese Personen erhalten dann `default_user`. Für eine
+   Rolle tippen Sie einen Teil ihres Namens und wählen sie aus der Liste.
+5. Wählen Sie unter **Gruppen** die Gruppen der Person und ihre **Nutzungsgruppe**, wenn Sie Nutzung pro Gruppe
+   zählen.
+6. Wählen Sie **Benutzer erstellen**.
 
 Das Konto ist sofort aktiv. Geben Sie das erste Passwort persönlich oder telefonisch weiter; die Person meldet
 sich unter `https://ai.example.internal` an, landet im Chat und kann es unter **Profil verwalten** ändern.
@@ -79,12 +83,18 @@ sich unter `https://ai.example.internal` an, landet im Chat und kann es unter **
 
 ![„Rollen bearbeiten“ für eine Person: die Rollen zum Ankreuzen und ihre Nutzungsgruppe](../images/administer/users-edit-roles.png)
 
-1. Öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der Zeile der Person **Rollen bearbeiten**.
-2. Kreuzen Sie Rollen an oder entfernen Sie Häkchen, und wählen Sie die **Nutzungsgruppe**: die Gruppe, der die
-   Nutzung der Person zugerechnet wird (siehe [Gruppen](#groups)).
-3. Wählen Sie **Speichern**.
+1. Öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der Zeile der Person **Rollen und Gruppen
+   bearbeiten** (das Stift-Symbol).
+2. Tippen Sie unter **Rollen** einen Teil eines Rollennamens und wählen Sie die Rolle; das Kreuz auf ihrem Chip
+   entfernt sie. **Was diese Rollen erlauben** zeigt die Berechtigungen jeder gewählten Rolle.
+3. Fügen Sie unter **Gruppen** Gruppen ebenso hinzu oder entfernen Sie sie, und wählen Sie die
+   **Nutzungsgruppe**: die Gruppe, der die Nutzung der Person zugerechnet wird (siehe [Gruppen](#groups)).
+4. Wählen Sie **Speichern**.
 
-Das Suchfeld über der Tabelle findet Personen nach E-Mail, Rolle oder Berechtigung.
+Das Suchfeld über der Tabelle findet Personen nach E-Mail, Rolle oder Berechtigung. Die Spalte **Gruppen** zeigt
+die Gruppen, denen eine Person angehört; die Spalte **Nutzungsgruppe** ist davon getrennt. Eine Zeile zeigt
+**Rollen und Gruppen bearbeiten** und **Rechte**. Ihre weiteren Aktionen liegen unter **Weitere Aktionen** (die
+drei Punkte).
 
 ## Eigene Rollen {#roles-of-your-own}
 
@@ -95,6 +105,8 @@ Wenn keine integrierte Rolle passt, erstellen Sie eine:
    `agents:create` für Personen, die für ihr Team einen Browser-Agenten einrichten dürfen, oder `skills:publish`
    für Personen, die Skills mit der ganzen Organisation teilen dürfen.
 3. Speichern Sie die Rolle und weisen Sie sie Personen oder einer Gruppe zu.
+
+Was eine Rolle erlaubt, sehen Sie auf der Seite **Rollen**: Klappen Sie ihre Zeile mit dem Pfeil am Zeilenanfang auf.
 
 Wenn Sie eine Rolle löschen, verlieren alle sie, die sie haben; der Dialog nennt, wie viele Personen das sind.
 
@@ -108,11 +120,17 @@ Eine Gruppe fasst Personen zusammen, für drei Dinge:
 - **Teilen.** Skills und Agenten lassen sich mit einer Gruppe teilen (siehe [Skills](skills.md) und
   [Agenten](agents.md)).
 - **Nutzung.** Die **Nutzungsgruppe** einer Person ist die Gruppe, der ihre Anfragen zugerechnet werden (siehe
-  [Nutzung und Limits](usage.md)). Sie wird pro Person festgelegt, auf der Seite **Benutzer**.
+  [Nutzung und Limits](usage.md)). Sie wird pro Person festgelegt, auf der Seite **Benutzer**. Sie gibt keine
+  Rechte und muss keine der Gruppen der Person sein.
 
 So erstellen Sie eine: Öffnen Sie **Zugriffskontrolle → Gruppen**, wählen Sie **Gruppe erstellen**, geben Sie ihr
-einen Namen, kreuzen Sie unter **Rollen zuweisen** ihre Rollen an, speichern Sie sie, und wählen Sie dann
-**Mitglieder verwalten** und **Mitglieder hinzufügen**.
+einen Namen, wählen Sie unter **Rollen** ihre Rollen und speichern Sie sie. Wählen Sie dann in ihrer Zeile
+**Mitglieder** (das Personen-Symbol). Tippen Sie unter **Mitglieder hinzufügen** einen Teil einer E-Mail-Adresse,
+wählen Sie die Personen und dann **Hinzufügen**.
+
+Die Spalte **Mitglieder** zählt die Mitglieder. Unter der Zahl steht, wie viele Personen die Gruppe als
+Nutzungsgruppe haben, falls es welche gibt. Personen, die keine Mitglieder sind, zeigt der Dialog **Mitglieder**
+unter **Nutzung hier gezählt, keine Mitglieder**. **Als Mitglied hinzufügen** gibt einer von ihnen die Rollen der Gruppe.
 
 Wenn Sie jemanden aus einer Gruppe entfernen, verliert die Person die Rollen der Gruppe, und mit der Gruppe
 geteilte Skills erreichen ihre Chats sofort nicht mehr. Der Eintritt in eine Gruppe oder der Austritt meldet die
@@ -149,7 +167,7 @@ niemandem Rechte.
 
 ![Entwicklermodus für eine Person: der Schalter und „Endet“, um festzulegen, wann er aufhört](../images/administer/users-developer-mode.png)
 
-Der **Entwicklermodus** (das Code-Symbol in der Zeile einer Person) erlaubt Agenten, jeden MCP-Server einzubinden,
+Der **Entwicklermodus** (unter **Weitere Aktionen** in der Zeile einer Person) erlaubt Agenten, jeden MCP-Server einzubinden,
 der auf dem eigenen Computer dieser Person läuft. Er ist für Personen gedacht, die Tools entwickeln oder testen, und
 kann zu einem Zeitpunkt enden, den Sie unter **Endet** festlegen. Lassen Sie ihn für alle anderen ausgeschaltet.
 
@@ -169,7 +187,7 @@ kann zu einem Zeitpunkt enden, den Sie unter **Endet** festlegen. Lassen Sie ihn
 ![Die API-Tokens einer Person: jedes Token mit Namen, Erstellungsdatum, Ablaufdatum und letzter Nutzung](../images/administer/user-api-tokens.png)
 
 Das Token einer anderen Person widerrufen: Wählen Sie unter **Zugriffskontrolle → Benutzer** in deren Zeile
-**API-Tokens** (das Schlüssel-Symbol) und dann **Widerrufen**. Anwendungen, die ein widerrufenes Token verwenden,
+**Weitere Aktionen**, dann **API-Tokens** und dann **Widerrufen**. Anwendungen, die ein widerrufenes Token verwenden,
 funktionieren sofort nicht mehr.
 
 Jede Anfrage mit einem API-Token wird festgehalten: wann, von welcher Adresse, mit welcher Anwendung und auf
@@ -193,8 +211,8 @@ lifetime (s)** und **Longest API token lifetime (s)**.
 
 ![Verknüpfte Anmeldungen einer Person: Example Corp, wann sie sich zuletzt damit angemeldet hat, und dass ihr Passwort sie nicht anmeldet](../images/administer/user-sign-ins.png)
 
-Unter **Zugriffskontrolle → Benutzer** zeigt **Verknüpfte Anmeldungen** (das Ketten-Symbol) in der Zeile einer
-Person die Anmeldeanbieter, mit denen ihr Konto verknüpft ist, und ob auch ihr Passwort sie anmeldet.
+Unter **Zugriffskontrolle → Benutzer** zeigt **Verknüpfte Anmeldungen** (unter **Weitere Aktionen** in der Zeile einer
+Person) die Anmeldeanbieter, mit denen ihr Konto verknüpft ist, und ob auch ihr Passwort sie anmeldet.
 **Trennen** beendet eine Verknüpfung: Die Person kann sich damit nicht mehr anmelden, bis sie sie unter **Mein
 Profil** wieder verknüpft. Das wird mit Ihrem Namen im Audit-Protokoll festgehalten.
 
@@ -209,8 +227,8 @@ Wenn Ihr Server keine E-Mails versendet oder die Person sie nicht erhält, geben
 Zurücksetzen des Passworts**:
 
 1. Starten Sie den **Root-Modus**.
-2. Wählen Sie unter **Zugriffskontrolle → Benutzer** in ihrer Zeile **Link zum Zurücksetzen des Passworts**
-   (das Schloss-Symbol).
+2. Wählen Sie unter **Zugriffskontrolle → Benutzer** in ihrer Zeile **Weitere Aktionen** und dann **Link zum
+   Zurücksetzen des Passworts**.
 3. Wählen Sie, wie lange er **Gültig für** ist (**1 Stunde**, oder **24 Stunden** für jemanden, den Sie später
    erreichen), und geben Sie eine **Begründung** an (mindestens 10 Zeichen).
 4. Wählen Sie **Link erstellen**, dann **Link kopieren**, und geben Sie ihn der Person selbst, über einen Weg,
@@ -234,15 +252,15 @@ wenn sich kein Administrator anmelden kann).
 
 ![Konto sperren: Die Person kann sich nicht mehr anmelden, nichts von ihr wird gelöscht, und Sie können sie wieder freigeben](../images/administer/user-suspend.png)
 
-1. Öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der Zeile der Person **Sperren** (das
-   Personen-Symbol mit einem Strich hindurch).
+1. Öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der Zeile der Person **Weitere Aktionen** und
+   dann **Sperren**.
 2. Bestätigen Sie.
 
 Ihre Anmeldungen, API-Tokens und Agenten funktionieren sofort nicht mehr. Nichts von ihr wird
 gelöscht: **Wieder freigeben** an derselben Stelle gibt ihr den Zugang zurück, die bisherigen Anmeldungen bleiben
 aber beendet: Sie meldet sich neu an. Sie können weder sich selbst sperren noch den letzten Superuser.
 
-**Löschen** (das Papierkorb-Symbol) entfernt das Konto und lässt sich nicht rückgängig machen: Seine Chats,
+**Löschen** (unter **Weitere Aktionen**) entfernt das Konto und lässt sich nicht rückgängig machen: Seine Chats,
 Projekte, angehängten Dateien und das, was sich der Assistent dafür gemerkt hat, werden mit ihm gelöscht. Sie
 können weder sich selbst löschen noch den letzten aktiven Superuser.
 
