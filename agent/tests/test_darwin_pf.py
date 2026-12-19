@@ -406,7 +406,9 @@ class Box:
         self.bin = tmp_path / "bin"
         self.pf_dir = self.root / "Library" / "Fadenstack" / "pf"
         self.state = self.root / "var" / "db" / "fadenstack"
-        for folder in (self.fake, self.bin, self.pf_dir, self.state):
+        self.log_dir = self.root / "var" / "log" / "fadenstack"
+        self.log_file = self.log_dir / "pf.log"
+        for folder in (self.fake, self.bin, self.pf_dir, self.state, self.log_dir):
             folder.mkdir(parents=True, exist_ok=True)
         for name, text in (("pfctl", FAKE_PFCTL), ("shasum", FAKE_SHASUM), ("logger", FAKE_LOGGER), ("mv", FAKE_MV)):
             self.tool(name, text)
@@ -426,6 +428,8 @@ class Box:
             "FADEN_PF_LOGGER": str(self.bin / "logger"), "FADEN_PF_MV": str(self.bin / "mv"),
             "FADEN_PF_DIR": str(self.pf_dir), "FADEN_PF_TOP": str(self.root / "Library"),
             "FADEN_PF_STATE_DIR": str(self.state),
+            "FADEN_PF_LOG_FILE": str(self.log_file), "FADEN_PF_LOG_OWNER": f"{ME}:{MY_GROUP}",
+            "FADEN_PF_DATE": "/bin/date", "FADEN_PF_STAT": "/usr/bin/stat", "FADEN_PF_CHOWN": "/usr/sbin/chown",
             "FADEN_PF_ROOT_UID": str(ME), "FADEN_PF_ROOT_GID": str(self.pf_dir.stat().st_gid),  # new folders take their parent's group
         }
 
@@ -715,6 +719,24 @@ def test_the_status_is_replaced_by_a_rename_in_its_own_folder(box: Box) -> None:
     assert flag == "-f" and target == str(box.state / "pf.status")
     assert Path(source).parent == box.state and Path(source).name.startswith("pf.status.tmp.")
     assert [p.name for p in box.state.iterdir() if ".tmp" in p.name] == []  # nothing left over
+
+
+def test_a_pass_that_loads_the_anchor_writes_a_dated_line_to_the_log_file(box: Box) -> None:
+    box.run()
+    lines = box.log_file.read_text().splitlines()
+    assert lines and all(re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ \S", line) for line in lines)
+    assert any("pf was disabled" in line for line in lines)
+    assert oct(box.log_file.stat().st_mode & 0o777) == "0o640"
+    assert any("pf was disabled" in line and "-t fadenstack-pf" in line for line in box.log())  # logger is still called
+
+
+def test_a_link_at_the_log_path_gets_no_line_and_is_not_followed(box: Box, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere"
+    target.write_text("kept\n")
+    box.log_file.symlink_to(target)
+    box.run()
+    assert target.read_text() == "kept\n" and box.log_file.is_symlink()
+    assert any("pf was disabled" in line for line in box.log())  # logger is still called
 
 
 def test_the_script_takes_every_tool_from_a_variable_with_an_absolute_default() -> None:

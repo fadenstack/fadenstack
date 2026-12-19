@@ -197,6 +197,10 @@ class Layout:
         return self.log_dir / "agent.log"
 
     @property
+    def pf_log(self) -> Path:
+        return self.log_dir / "pf.log"
+
+    @property
     def launchd_log(self) -> Path:
         return self.log_dir / "launchd.log"
 
@@ -474,12 +478,15 @@ def newsyslog_conf(layout: Layout) -> str:
     The agent writes agent.log itself and reopens it after a rotation, so no
     signal is needed (N). launchd.log only receives what escapes the agent's
     logging -- a crash's traceback -- and is reopened at the job's next start.
+    pf.log is root's (group admin): the packet-filter job opens it for each line,
+    so it needs no N, and a rotated file is compressed.
     """
     owner = f"{SERVICE_USER}:{SERVICE_USER}"
     return (
         "# logfilename                    [owner:group]              mode count size(KB) when flags\n"
         f"{layout.real(layout.log_file)}  {owner}  640  7  10240  *  NZ\n"
         f"{layout.real(layout.launchd_log)}  {owner}  640  3  1024  *  NZ\n"
+        f"{layout.real(layout.pf_log)}  root:admin  640  7  1024  *  Z\n"
     )
 
 

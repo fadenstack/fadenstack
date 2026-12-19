@@ -576,6 +576,7 @@ class TestFiles:
         conf = layout.newsyslog.read_text()
         assert "/var/log/fadenstack/agent.log  _fadenagent:_fadenagent  640" in conf
         assert oct(layout.newsyslog.stat().st_mode & 0o777) == "0o644"
+        assert "/var/log/fadenstack/pf.log  root:admin  640  7  1024  *  Z\n" in conf
 
     def test_the_probe_is_made_and_removed_by_the_service(self, mac: FakeMac, layout: Layout) -> None:
         ds.prepare_files(mac, layout, _svc())
@@ -868,6 +869,8 @@ class TestStopAndUninstall:
         ds.activate(mac, layout, identity, _binary(tmp_path, b"b"), VERSION,
                     say=lambda _m: None, sleep=clock.sleep, clock=clock)
         mac.calls.clear()
+        layout.pf_log.write_text("2026-12-19T00:00:00Z a line\n")
+        (layout.log_dir / "pf.log.0.gz").write_bytes(b"x")
         assert ds.uninstall(mac, layout, say=lambda _m: None, sleep=clock.sleep) is True
         flat = [" ".join(c) for c in mac.calls]
         bootout = next(i for i, c in enumerate(flat) if "bootout" in c)
@@ -875,8 +878,8 @@ class TestStopAndUninstall:
         delete = flat.index(f"{ds.DSCL} . -delete /Users/{ds.SERVICE_USER}")
         assert bootout < pkill < delete
         assert ds.SERVICE_USER not in mac.users and ds.SERVICE_USER not in mac.groups
-        for gone in (layout.state_dir, layout.log_dir, layout.library, layout.plist, layout.newsyslog,
-                     layout.marker, layout.cli_link):
+        for gone in (layout.state_dir, layout.log_dir, layout.pf_log, layout.log_dir / "pf.log.0.gz", layout.library,
+                     layout.plist, layout.newsyslog, layout.marker, layout.cli_link):
             assert not gone.exists() and not gone.is_symlink(), gone
 
     def test_uninstall_removes_native_watermark_key(self, mac: FakeMac, layout: Layout) -> None:

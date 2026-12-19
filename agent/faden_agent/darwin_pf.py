@@ -153,6 +153,9 @@ DATE=${FADEN_PF_DATE:-/bin/date}
 SORT=${FADEN_PF_SORT:-/usr/bin/sort}
 SED=${FADEN_PF_SED:-/usr/bin/sed}
 STAT=${FADEN_PF_STAT:-/usr/bin/stat}
+CHOWN=${FADEN_PF_CHOWN:-/usr/sbin/chown}
+LOG_FILE=${FADEN_PF_LOG_FILE:-/var/log/fadenstack/pf.log}
+LOG_OWNER=${FADEN_PF_LOG_OWNER:-root:admin}
 ANCHOR=${FADEN_PF_ANCHOR:-com.apple/280.Fadenstack}
 PF_DIR=${FADEN_PF_DIR:-/Library/Fadenstack/pf}
 TOP=${FADEN_PF_TOP:-/Library}
@@ -169,7 +172,23 @@ EXPECTED=$PF_DIR/expected.rules
 LOOP="127.0.0.1
 ::1"
 
-log() { "$LOGGER" -t "$TAG" "$1"; }
+# One line "<UTC time> <message>" in the log file that an administrator reads (root:admin, 0640), and the same
+# message through logger. The file is made when missing, with the owner set only then; a link, or a file that
+# root does not own, is not written to.
+log_file() {
+  [ -L "$LOG_FILE" ] && return 0
+  if [ ! -e "$LOG_FILE" ]; then
+    ( umask 027; set -C; : > "$LOG_FILE" ) 2>/dev/null || return 0
+    "$CHOWN" -h "$LOG_OWNER" "$LOG_FILE" 2>/dev/null
+  fi
+  [ -L "$LOG_FILE" ] && return 0
+  [ -f "$LOG_FILE" ] || return 0
+  [ "$("$STAT" -f '%u' "$LOG_FILE" 2>/dev/null)" = "$ROOT_UID" ] || return 0
+  printf '%s %s\n' "$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$LOG_FILE" 2>/dev/null
+  return 0
+}
+
+log() { "$LOGGER" -t "$TAG" "$1"; log_file "$1"; }
 
 # Owned by root:wheel, not a link, and writable by neither group nor others.
 owned_by_root() {
