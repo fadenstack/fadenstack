@@ -46,7 +46,7 @@ from urllib.parse import urljoin, urlsplit
 #: Versions of ``huggingface_hub`` these checks were tested with: a fake server
 #: sends each value (tests/test_hub_guard.py). Add a version only with those
 #: tests passing on it.
-TESTED_VERSIONS = frozenset({"1.32.0", "2.4.0"})
+TESTED_VERSIONS = frozenset({"1.32.0", "2.8.0"})
 
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9_-]+")
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}")
