@@ -1243,3 +1243,47 @@ async def test_an_operator_retry_after_giving_up_publishes_again(dbsession: Asyn
     await _passes(ctx, dep, 1)
     assert dep.phase == DeploymentPhase.RUNNING.value and dep.ready_replicas == 1
     assert (await _endpoint(dbsession, dep)).status == EndpointStatus.PUBLISHED.value
+
+
+# ── the packet-filter stop is final until the deployment is started again ─
+
+_PF_REASON = "no pf anchor loaded for _fadenagent"
+
+
+async def test_a_start_the_agent_refused_for_the_packet_filter_is_not_tried_again(dbsession: AsyncSession, script: Script) -> None:
+    env, mac = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    sentence = (
+        f"the packet-filter rule for the service account is not active ({_PF_REASON}); see `faden-agent status`"
+    )
+    script.steps["start"] = StepOutcome("failed", {}, sentence, "packet_filter")
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert _starts(script) == 1
+    assert dep.phase == DeploymentPhase.FAILED.value and dep.ready_replicas == 0
+    assert mac.agent_id in dep.phase_message and _PF_REASON in dep.phase_message
+    assert dep.phase_message.startswith("The packet-filter rule for the Fadenstack service account on ")
+    assert "Not starting it again" in dep.phase_message and "faden-agent status" in dep.phase_message
+    assert "Starting it again in" not in dep.phase_message
+    assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
+
+
+async def test_a_running_deployment_the_agent_stopped_for_the_packet_filter_gives_up_at_once(
+    dbsession: AsyncSession, script: Script,
+) -> None:
+    env, mac = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    await _running(ctx, dep, script)
+    script.status = {
+        "state": "failed", "refused": "packet_filter",
+        "last_error": f"stopped by the agent: the packet-filter rule for the service account is not active ({_PF_REASON})",
+    }
+    await _passes(ctx, dep, 1)
+    await _assert_given_up(ctx, dep, script)
+    starts = _starts(script)
+    restarts = dep.observed_status_json["native"]["restarts"]
+    assert restarts["gave_up"] is True and restarts["packet_filter"] is True and restarts["count"] == 1
+    assert mac.agent_id in dep.phase_message and _PF_REASON in dep.phase_message
+    assert "stopped by the agent" not in dep.phase_message
+    await _passes(ctx, dep, 3)
+    assert _starts(script) == starts and dep.phase == DeploymentPhase.FAILED.value and dep.ready_replicas == 0

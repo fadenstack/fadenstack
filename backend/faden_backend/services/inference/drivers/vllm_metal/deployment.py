@@ -16,6 +16,7 @@ never waits out a cold start.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -63,6 +64,15 @@ REFUSED_ENGINE_FLAG = "repository_code"
 #: The flag of an engine the agent stopped for listening where it may not (an address other than
 #: 127.0.0.1, or a port it may not use). Nothing about the model changes by starting it again.
 STOPPED_FOR_LISTENER_FLAG = "network_listener"
+#: The flag of an engine the agent stopped (or a start it refused) because the packet-filter rule for the
+#: Fadenstack service account is not active. Starting it again does not change that: the rule has to be active.
+PACKET_FILTER_FLAG = "packet_filter"
+#: What the administrator reads when that happens. ``{machine}``: the Mac; ``{reason}``: the agent's own reason.
+PACKET_FILTER_MESSAGE = (
+    "The packet-filter rule for the Fadenstack service account on {machine} is not active ({reason}). "
+    "Not starting it again. Run `faden-agent status` on that Mac; when it reports the rule as active, "
+    "start the deployment again."
+)
 #: What the retired endpoint says when its deployment gave up.
 GAVE_UP_ENDPOINT_MESSAGE = "deployment gave up: {message}"
 
@@ -345,6 +355,7 @@ class VllmMetalDeploymentManager:
                 session, deployment, native, commands, node, f"did not start: {start.error}",
                 refused=start.error_code == REFUSED_START_CODE,
                 listener=start.error_code == STOPPED_FOR_LISTENER_FLAG,
+                packet_filter=start.error_code == PACKET_FILTER_FLAG,
             )
             return
         if not start.done:
@@ -369,6 +380,7 @@ class VllmMetalDeploymentManager:
                 f"{state}: {(status or {}).get('last_error') or 'no reason given'}",
                 refused=(status or {}).get("refused") == REFUSED_ENGINE_FLAG,
                 listener=(status or {}).get("refused") == STOPPED_FOR_LISTENER_FLAG,
+                packet_filter=(status or {}).get("refused") == PACKET_FILTER_FLAG,
             )
             return
         if state != "ready":
@@ -413,7 +425,7 @@ class VllmMetalDeploymentManager:
 
     async def _engine_down(
         self, session: Any, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands,
-        node: Any, reason: str, *, refused: bool = False, listener: bool = False,
+        node: Any, reason: str, *, refused: bool = False, listener: bool = False, packet_filter: bool = False,
     ) -> None:
         """The engine is gone: schedule a restart after a back-off, or give up after the last attempt.
 
@@ -422,6 +434,7 @@ class VllmMetalDeploymentManager:
         So does one the agent stopped for listening where it may not (*listener*): the agent said what it
         found, and a start by itself would only be stopped again. FAILED parks the deployment (DEGRADED would
         keep it in the reconciler's queue, which starts it); the administrator starts it again.
+        The same holds for a stop for the packet-filter rule (*packet_filter*): it ends when the rule is active.
         """
         commands.forget("start")
         commands.forget("route")
@@ -435,7 +448,9 @@ class VllmMetalDeploymentManager:
             restarts["refused"] = True
         if listener:
             restarts["listener"] = True
-        if refused or listener or restarts["count"] > MAX_RESTARTS:
+        if packet_filter:
+            restarts["packet_filter"] = True
+        if refused or listener or packet_filter or restarts["count"] > MAX_RESTARTS:
             restarts["gave_up"] = True
             restarts.pop("next_at", None)
             native["restarts"] = restarts
@@ -509,6 +524,16 @@ class VllmMetalDeploymentManager:
 
     @staticmethod
     def _gave_up_message(restarts: dict[str, Any], node: Any = None) -> str:
+        if restarts.get("packet_filter"):
+            said = str(restarts.get("last_error") or "")
+            found = re.search(r"packet-filter rule[^()]*not active \((.*)\)", said)
+            if found:
+                said = found.group(1)
+            else:
+                for prefix in ("did not start: ", "failed: ", "stopped: ", "stopped by the agent: "):
+                    said = said.removeprefix(prefix)
+            machine = (getattr(node, "agent_id", None) or getattr(node, "host", None)) if node is not None else None
+            return PACKET_FILTER_MESSAGE.format(machine=machine or "the machine", reason=said.strip() or "no reason given")
         if restarts.get("listener"):
             said = str(restarts.get("last_error") or "")
             for prefix in ("did not start: ", "failed: ", "stopped: "):
