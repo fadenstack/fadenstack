@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "The delete is still waiting for its machine (0 s of 300 s). Force it once the machine is offline or the wait is over."
+  },
+  "status": 409
+}

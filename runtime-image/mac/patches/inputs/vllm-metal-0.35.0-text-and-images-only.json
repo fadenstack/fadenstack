@@ -1,0 +1,22 @@
+{
+  "name": "vllm_metal_text_and_images_only",
+  "package": "vllm-metal",
+  "version": "0.35.0",
+  "wheel": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+  "wheel_sha256": "71ae9c25f49e533e223bd4e1a7abababe79c968ec80389b7acd899ea66e352dc",
+  "patch": "vllm-metal-0.35.0-text-and-images-only.patch",
+  "patch_sha256": "7a43bfc880bf9aed468a098d8ff9e6a7670eecad367bbab27f4f356e000eddb2",
+  "requires": [
+    "vllm_metal_text_watermark"
+  ],
+  "capabilities": {
+    "input_modalities": "text-and-images-only"
+  },
+  "note": "Refuses speech-to-text models at start-up and sets the audio and video limits to 0 for every model. Applied after the text-watermark set: 'before' of vllm_metal/platform.py is that set's 'after'.",
+  "files": {
+    "vllm_metal/platform.py": {
+      "before": "3736562028758b5c762f24c81a4c787405836b9e566bc1a33d4a0425ed714251",
+      "after": "3818a156da7f5828241e73f25dcd93e06e024cd49c7b8a544d9dad66cd012563"
+    }
+  }
+}

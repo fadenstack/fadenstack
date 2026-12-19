@@ -109,6 +109,18 @@ class NodeCommandGateway:
         else:
             raise RuntimeError("NodeCommandGateway has no valid session or session factory")
 
+    async def publish(self) -> None:
+        """Commit what :meth:`issue` flushed, when the gateway runs on a caller's own session.
+
+        With a session factory, ``issue`` commits at once. On a request-scoped service it only flushes, and the
+        node's agent -- a different connection -- sees nothing until the request ends: a caller that waits for
+        the answer inside the request must publish the command first.
+        """
+        service = getattr(self, "_direct_service", None)
+        session = getattr(getattr(service, "_dao", None), "session", None)
+        if getattr(self, "_factory", None) is None and session is not None and hasattr(session, "commit"):
+            await session.commit()
+
     async def get_command(self, command_id: uuid.UUID | str) -> InfraNodeCommand | None:
         """Fetch command status in an isolated session."""
         cmd_uuid = command_id if isinstance(command_id, uuid.UUID) else uuid.UUID(str(command_id))
@@ -117,7 +129,14 @@ class NodeCommandGateway:
                 service = self._get_service(session)
                 return await service.get_command(command_id=cmd_uuid)
         elif self._direct_service is not None:
-            return await self._direct_service.get_command(command_id=cmd_uuid)
+            cmd = await self._direct_service.get_command(command_id=cmd_uuid)
+            session = getattr(getattr(self._direct_service, "_dao", None), "session", None)
+            if cmd is not None and session is not None and hasattr(session, "refresh"):
+                # On the caller's own session the row is already in its identity map (issue put it there) and a
+                # SELECT does not overwrite a loaded object, so a status the agent wrote meanwhile (another
+                # connection, committed) would never show: wait() polled a stale copy until its budget ran out.
+                await session.refresh(cmd)
+            return cmd
         return None
 
     async def list_recent(

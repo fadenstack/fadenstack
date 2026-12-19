@@ -1,0 +1,195 @@
+pydantic-core v2.50.5 (<sdist>)
+ahash v0.8.12
+cfg-if v1.0.0
+getrandom v0.3.3
+cfg-if v1.0.0
+libc v0.2.185
+r-efi v5.2.0
+wasi v0.14.2+wasi-0.2.4
+wit-bindgen-rt v0.39.0
+bitflags v2.9.1
+once_cell v1.21.3
+zerocopy v0.8.25
+zerocopy-derive v0.8.25 (proc-macro)
+proc-macro2 v1.0.107
+unicode-ident v1.0.12
+quote v1.0.44
+proc-macro2 v1.0.107 (*)
+syn v2.0.82
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+unicode-ident v1.0.12
+base64 v0.23.1
+enum_dispatch v0.3.13 (proc-macro)
+once_cell v1.21.3
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+hashbrown v0.17.1
+foldhash v0.2.0
+hex v0.4.3
+idna v1.1.0
+idna_adapter v1.2.0
+icu_normalizer v1.5.0
+displaydoc v0.2.5 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+icu_collections v1.5.0
+displaydoc v0.2.5 (proc-macro) (*)
+yoke v0.7.4
+stable_deref_trait v1.2.0
+yoke-derive v0.7.4 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+synstructure v0.13.1
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+zerofrom v0.1.4
+zerofrom-derive v0.1.4 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+synstructure v0.13.1 (*)
+zerofrom v0.1.4 (*)
+zerovec v0.10.4
+yoke v0.7.4 (*)
+zerofrom v0.1.4 (*)
+zerovec-derive v0.10.3 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+icu_normalizer_data v1.5.0
+icu_properties v1.5.1
+displaydoc v0.2.5 (proc-macro) (*)
+icu_collections v1.5.0 (*)
+icu_locid_transform v1.5.0
+displaydoc v0.2.5 (proc-macro) (*)
+icu_locid v1.5.0
+displaydoc v0.2.5 (proc-macro) (*)
+litemap v0.7.3
+tinystr v0.7.6
+displaydoc v0.2.5 (proc-macro) (*)
+zerovec v0.10.4 (*)
+writeable v0.5.5
+zerovec v0.10.4 (*)
+icu_locid_transform_data v1.5.0
+icu_provider v1.5.0
+displaydoc v0.2.5 (proc-macro) (*)
+icu_locid v1.5.0 (*)
+icu_provider_macros v1.5.0 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+stable_deref_trait v1.2.0
+tinystr v0.7.6 (*)
+writeable v0.5.5
+yoke v0.7.4 (*)
+zerofrom v0.1.4 (*)
+zerovec v0.10.4 (*)
+tinystr v0.7.6 (*)
+zerovec v0.10.4 (*)
+icu_properties_data v1.5.0
+icu_provider v1.5.0 (*)
+tinystr v0.7.6 (*)
+zerovec v0.10.4 (*)
+icu_provider v1.5.0 (*)
+smallvec v1.16.2
+utf16_iter v1.0.5
+utf8_iter v1.0.4
+write16 v1.0.0
+zerovec v0.10.4 (*)
+icu_properties v1.5.1 (*)
+smallvec v1.16.2
+utf8_iter v1.0.4
+indexmap v2.14.0
+equivalent v1.0.3
+hashbrown v0.17.1 (*)
+jiter v0.19.0
+ahash v0.8.12 (*)
+bitvec v1.0.1
+funty v2.0.0
+radium v0.7.0
+tap v1.0.1
+wyz v0.5.1
+tap v1.0.1
+lexical-parse-float v1.0.6
+lexical-parse-integer v1.0.6
+lexical-util v1.0.7
+lexical-util v1.0.7
+num-bigint v0.4.6
+num-integer v0.1.46
+num-traits v0.2.19
+num-traits v0.2.19
+num-traits v0.2.19
+pyo3 v0.30.1
+libc v0.2.185
+num-bigint v0.4.6 (*)
+num-traits v0.2.19
+once_cell v1.21.3
+portable-atomic v1.6.0
+pyo3-ffi v0.30.1
+libc v0.2.185
+pyo3-macros v0.30.1 (proc-macro)
+proc-macro2 v1.0.107 (*)
+pyo3-macros-backend v0.30.1
+heck v0.5.0
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v3.0.6
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+unicode-ident v1.0.12
+quote v1.0.44 (*)
+syn v3.0.6 (*)
+smallvec v1.16.2
+smallvec v1.16.2
+lru v0.18.5
+hashbrown v0.17.1 (*)
+num-bigint v0.4.6 (*)
+num-traits v0.2.19
+percent-encoding v2.3.2
+pyo3 v0.30.1 (*)
+regex v1.13.1
+aho-corasick v1.1.3
+memchr v2.7.4
+memchr v2.7.4
+regex-automata v0.4.18
+aho-corasick v1.1.3 (*)
+memchr v2.7.4
+regex-syntax v0.8.11
+regex-syntax v0.8.11
+serde v1.0.229
+serde_core v1.0.229
+serde_derive v1.0.229 (proc-macro)
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v3.0.6 (*)
+serde_derive v1.0.229 (proc-macro) (*)
+serde_json v1.0.151
+itoa v1.0.11
+memchr v2.7.4
+serde v1.0.229 (*)
+serde_core v1.0.229 (*)
+zmij v1.0.6
+smallvec v1.16.2
+speedate v0.18.0
+arrayvec v0.7.8
+lexical-parse-float v1.0.6 (*)
+strum v0.28.0
+strum_macros v0.28.0 (proc-macro)
+heck v0.5.0
+proc-macro2 v1.0.107 (*)
+quote v1.0.44 (*)
+syn v2.0.82 (*)
+strum_macros v0.28.0 (proc-macro) (*)
+strum v0.28.0 (*)
+strum_macros v0.28.0 (proc-macro) (*)
+url v2.5.8
+form_urlencoded v1.2.2
+percent-encoding v2.3.2
+idna v1.1.0 (*)
+percent-encoding v2.3.2
+uuid v1.23.4

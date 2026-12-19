@@ -171,6 +171,9 @@ Or switch the check off: **Updates** still shows what each part of the install r
 | `--no-backup` | Skip the backup. Only when you have a current one |
 | `--runtime-images ARCHS` | Which runtime images to fetch: `all`, `none`, `x86_64`, `aarch64`. Remembered |
 
+`all` selects the Linux images, so add `darwin-arm64` to the server's selection for a Mac cluster, for example
+`--runtime-images all,darwin-arm64`.
+
 !!! note "The chat checks roles since release 0.4.2"
     Before, every active account could chat. Now people chat with `default_user` or a role that has the
     `chat.*` permissions. After the upgrade, an account you gave only other roles, such as `operator` or

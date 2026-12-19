@@ -1,0 +1,29 @@
+# rlib members of https://static.rust-lang.org/dist/2025-12-11/rust-std-1.92.0-aarch64-apple-darwin.tar.xz (listed, nothing extracted)
+# sha256 ea619984fcb8e24b05dbd568d599b8e10d904435ab458dfba6469e03e0fd69aa
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-ce23855d5f497e95.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libadler2-e5fda053aa8ceb59.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liballoc-5549542b3a3f1914.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-120936d0ec710071.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-c5e9e141ce06ada1.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libcore-4ffc2eea38c0ecda.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgetopts-87dc1d62a9249901.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libgimli-cee3d9bdd645299f.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-5a09f0f8d3698691.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/liblibc-adbeb7749e521938.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-7919f8553f4d5f8c.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-0f1887cb04d69725.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libobject-459f12bab5a01660.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-dec082f1e52e3cf3.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-28ac6d89604e1edd.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-ff5b2945c5cf5d4b.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libprofiler_builtins-3115ddf91c3a49af.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-1a2ea7162e68659c.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-d37d11182fb51cc7.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-ae53ed677b2d8170.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-ddccf3567507e8b6.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-fc84e06dc6a7e32c.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd-2b33e6fee276550d.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-8c11a9c93223d526.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libsysroot-95410382844941f9.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libtest-40261ea56c62c614.rlib
+rust-std-1.92.0-aarch64-apple-darwin/rust-std-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/lib/libunwind-722dd11c91383016.rlib

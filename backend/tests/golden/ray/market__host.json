@@ -1,0 +1,35 @@
+{
+  "body": {
+    "deployment_id": "<id:1>",
+    "download": "started",
+    "download_error": null,
+    "model_id": "<id:2>",
+    "spec": {
+      "api_version": "inference.fadenstack.com/v1alpha1",
+      "engine": {
+        "config": {
+          "enable_auto_tool_choice": true,
+          "gpu_memory_utilization": 0.3,
+          "max_model_len": 32768,
+          "tool_call_parser": "hermes"
+        },
+        "name": "vllm"
+      },
+      "resources": {
+        "replica": {
+          "gpus": 0.3
+        }
+      },
+      "scale": {
+        "replicas": 1
+      },
+      "service": {
+        "alias": "qwen3-8b",
+        "openai": true,
+        "path": "/v1",
+        "vision": false
+      }
+    }
+  },
+  "status": 201
+}

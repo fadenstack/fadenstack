@@ -1,0 +1,37 @@
+{
+  "body": {
+    "created_at": "<ts>",
+    "description": null,
+    "desired_state": "active",
+    "environment_id": "<id:1>",
+    "generation": 2,
+    "id": "<id:2>",
+    "model_id": "<id:3>",
+    "name": "d-patch",
+    "observed_generation": 0,
+    "observed_status": {},
+    "phase": "pending",
+    "phase_message": null,
+    "ready_replicas": 0,
+    "spec": {
+      "api_version": "inference.fadenstack.com/v1alpha1",
+      "artifacts": {
+        "root_path": "/var/db/fadenstack/agent/models/qwen3-0.6b",
+        "source": "local_path"
+      },
+      "engine": {
+        "config": {},
+        "name": "vllm"
+      },
+      "scale": {
+        "replicas": 2
+      },
+      "service": {
+        "path": "/v1"
+      }
+    },
+    "total_replicas": 0,
+    "updated_at": "<ts>"
+  },
+  "status": 200
+}

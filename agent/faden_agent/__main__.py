@@ -4,24 +4,28 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import getpass
 import logging
 import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import psutil
 
 from faden_agent import __version__
 from faden_agent.config import AgentConfig, _default_state_path
-from faden_agent import server_trust
+from faden_agent import darwin_pf, darwin_service, server_trust
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
 
@@ -37,6 +41,8 @@ _SHELL_NAMES = frozenset({
     "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
 })
 _IS_WINDOWS = platform.system() == "Windows"
+#: A Mac runs the agent as a system LaunchDaemon under its own account (darwin_service).
+_IS_DARWIN = platform.system() == "Darwin"
 _ENV_PREFIX = "FADEN_NODE_AGENT_"
 
 # Someone has to walk to a browser and click, so wait in human time.
@@ -61,6 +67,8 @@ def _env_file_path() -> Path:
     """
     if _IS_WINDOWS:
         return _WIN_ENV_FILE
+    if _IS_DARWIN:
+        return darwin_service.Layout().env_file
     if os.getuid() == 0:  # type: ignore[attr-defined]
         return _LINUX_SYSTEM_ENV_FILE
     if _LINUX_SYSTEM_ENV_FILE.exists() and os.access(_LINUX_SYSTEM_ENV_FILE, os.W_OK):
@@ -69,9 +77,21 @@ def _env_file_path() -> Path:
 
 
 def _configure_logging(level: str) -> None:
+    # A Mac's service writes its own log file (launchd never rotates one), and a
+    # WatchedFileHandler reopens it after newsyslog has moved it aside.
+    log_file = os.environ.get(f"{_ENV_PREFIX}LOG_FILE")
+    handlers: list[logging.Handler] | None = None
+    if log_file:
+        from logging.handlers import WatchedFileHandler  # noqa: PLC0415
+
+        try:
+            handlers = [WatchedFileHandler(log_file, encoding="utf-8")]
+        except OSError:
+            handlers = None
     logging.basicConfig(
         level=getattr(logging, level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        handlers=handlers,
     )
     # httpx logs every request at INFO. The log forwarder pushes to Loki every
     # few seconds, so each push wrote a line that the next push shipped to
@@ -92,10 +112,15 @@ def _inject_env_file() -> None:
             os.environ[key] = value
 
 
-async def _run() -> None:
+async def _run(note: tuple[int, str] | None = None, notes: Sequence[tuple[int, str]] = ()) -> None:
     _inject_env_file()
     config = AgentConfig.from_env()
     _configure_logging(config.log_level)
+    if note is not None:
+        # Said once logging is set up (e.g. the Mac's raised open-file limit).
+        logging.getLogger("faden_agent").log(*note)
+    for extra in notes:
+        logging.getLogger("faden_agent").log(*extra)
 
     # Refuse to be the second agent on this node.  Two of them enrol as the
     # same machine and hold two streams; the backend then dispatches commands
@@ -110,10 +135,57 @@ async def _run() -> None:
 
     service = NodeAgentService(config)
     try:
-        await service.run_forever()
+        await _run_until_stopped(service)
     finally:
-        await service.close()
+        try:
+            await asyncio.wait_for(service.close(), timeout=5)
+        except Exception as exc:  # noqa: BLE001 - exiting regardless
+            logging.getLogger("faden_agent").warning("Stopping: cleanup did not finish: %s", exc)
         lock.release()
+
+
+#: How long a stop may spend closing the node stream; launchd allows 45 s
+#: (ExitTimeOut) and systemd 90 s, and the network may already be gone.
+_STOP_CLOSE_TIMEOUT_SEC = 3.0
+
+
+async def _run_until_stopped(service: Any, *, signals: Sequence[int] | None = None) -> None:
+    """Run the agent until it ends, or until SIGTERM/SIGINT asks it to stop.
+
+    On a signal the node stream is closed with 1001 (going away), within
+    ``_STOP_CLOSE_TIMEOUT_SEC``, the agent's tasks are cancelled, and the
+    process exits 0. Killed outright, the agent left the backend holding a
+    half-open session until its keepalive gave up on it.
+    """
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+    installed: list[int] = []
+    for sig in signals if signals is not None else (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+            installed.append(sig)
+        except (NotImplementedError, RuntimeError, ValueError):
+            pass  # Windows: no loop signal handlers; the default behaviour stays.
+    runner = asyncio.create_task(service.run_forever(), name="agent")
+    stopper = asyncio.create_task(stop.wait(), name="stop")
+    try:
+        await asyncio.wait({runner, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        if stop.is_set():
+            why = await service.stop(timeout=_STOP_CLOSE_TIMEOUT_SEC)
+            agent_log = logging.getLogger("faden_agent")
+            if why is None:
+                agent_log.info("Stopping: closed the node stream.")
+            else:
+                agent_log.info("Stopping: could not close the node stream: %s", why)
+            runner.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await runner
+        else:
+            runner.result()  # an error that ended the agent ends the process with it
+    finally:
+        stopper.cancel()
+        for sig in installed:
+            loop.remove_signal_handler(sig)
 
 
 # ── Helpers (shared) ──────────────────────────────────────────────
@@ -175,6 +247,8 @@ def _load_env_file() -> dict[str, str]:
     """
     if _IS_WINDOWS:
         return _parse_env_file(_WIN_ENV_FILE)
+    if _IS_DARWIN:
+        return _parse_env_file(darwin_service.Layout().env_file)
     # System-wide first, then overlay user-local
     merged = _parse_env_file(_LINUX_SYSTEM_ENV_FILE)
     merged.update(_parse_env_file(_LINUX_USER_ENV_FILE))
@@ -210,6 +284,9 @@ def _save_env_file(env: dict[str, str]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         return path
+    if _IS_DARWIN:
+        _require_darwin_root()
+        return darwin_service.write_env_file(darwin_service.Runner(), darwin_service.Layout(), content)
 
     # Linux — try direct write first
     try:
@@ -1021,8 +1098,17 @@ def cmd_init() -> None:
     print("\n  Host initialisation complete.")
 
 
+class _MembershipUnknown(Exception):
+    """Whether this machine is still a member could not be settled (backend unreachable, 5xx, ...)."""
+
+
 async def _existing_membership(config: AgentConfig) -> dict | None:
-    """The fleet membership this machine already has, if its credential still works."""
+    """The fleet membership this machine already has, if its credential still works.
+
+    Returns the membership (a member), or ``None`` when it is definitively not a
+    member: no credential in the state, or the backend answered 401/403/404.
+    Raises ``_MembershipUnknown`` when that cannot be told (network or other error).
+    """
     from faden_agent.backend_client import BackendClient  # noqa: PLC0415
     from faden_agent.state_store import StateStore  # noqa: PLC0415
 
@@ -1035,10 +1121,19 @@ async def _existing_membership(config: AgentConfig) -> dict | None:
     client = BackendClient(config)
     try:
         return await client.whoami(credential=credential)
-    except Exception:  # noqa: BLE001 - unreachable: let the join report it
-        return None
+    except Exception as exc:  # noqa: BLE001 - unreachable: let the join report it
+        raise _MembershipUnknown(str(exc)) from exc
     finally:
         await client.close()
+
+
+def _membership_outcome(config: AgentConfig) -> tuple[str, dict | None]:
+    """``("member", info)``, ``("not_member", None)`` or ``("unknown", None)``."""
+    try:
+        member = asyncio.run(_existing_membership(config))
+    except _MembershipUnknown:
+        return "unknown", None
+    return ("member", member) if member is not None else ("not_member", None)
 
 
 async def _join_flow(config: AgentConfig) -> bool:
@@ -1175,14 +1270,27 @@ async def _join_flow(config: AgentConfig) -> bool:
     return False
 
 
-def cmd_join(backend_url: str | None, user: bool | None = None, ca_file: str | None = None) -> None:
+def cmd_join(
+    backend_url: str | None,
+    user: bool | None = None,
+    ca_file: str | None = None,
+    callers: Sequence[str] = (),
+) -> None:
     """Enrol this machine by asking, rather than by carrying a token to it.
 
     ``user`` is passed on to ``start``: a user service needs no root.
     ``ca_file`` is the backend's authority, for a backend on HTTPS with a
     certificate of its own making (the installer's ``--ca-file``).
+    ``callers`` (macOS): hosts besides the backend that may reach the model port and the
+    metrics port; their addresses go into the packet-filter rule.
     """
+    if _IS_DARWIN and os.environ.get(_DARWIN_JOIN_CHILD) == "1":
+        sys.exit(_darwin_join_child())
     _banner()
+    # On a Mac: the account and its directories before anything is filed. The
+    # join itself then runs as that account (_darwin_join), so the pending
+    # request and the credential are the service's own files from the start.
+    identity = _darwin_prepare(user) if _IS_DARWIN else None
     if ca_file:
         _install_ca_file(ca_file)
 
@@ -1203,6 +1311,8 @@ def cmd_join(backend_url: str | None, user: bool | None = None, ca_file: str | N
     _kv("Name", agent_id)
     _kv("Address", host)
     _kv("Fadenstack", backend)
+    if identity is not None:
+        _darwin_set_callers(backend, callers)
 
     # Build the config the same way the service will, so a join that works
     # is a guarantee the service will reach the same backend the same way.
@@ -1216,19 +1326,31 @@ def cmd_join(backend_url: str | None, user: bool | None = None, ca_file: str | N
     os.environ[f"{_ENV_PREFIX}BACKEND_URL"] = backend
     os.environ[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
     os.environ[f"{_ENV_PREFIX}HOST"] = host
+    if identity is not None:
+        _darwin_join(identity, user, backend, agent_id, host)
+        return
     config = AgentConfig.from_env()
 
     # Already a member? Then this is an upgrade, not a join. Running the same
     # install line again is how an operator updates the agent, and it used to
     # file a fresh join request for a machine already in the fleet -- one
     # more thing to approve, for nothing.
-    member = asyncio.run(_existing_membership(config))
-    if member is not None:
+    outcome, member = _membership_outcome(config)
+    if outcome == "member":
         _section("Already a member")
-        _ok(f"This machine is '{member.get('agent_id')}' on {backend}; nothing to approve.")
+        _ok(f"This machine is '{(member or {}).get('agent_id')}' on {backend}; nothing to approve.")
         _section("Starting the agent")
         cmd_start(user=user)
         return
+
+    if outcome == "not_member":
+        # A service from the machine's earlier membership may still be running
+        # with the old credential in memory; it would write it back over the
+        # new one the join is about to save. Stop it first (a no-op when none
+        # is installed). When membership is merely unknown the agent may be
+        # healthy, so it is left alone and the join reports the problem.
+        _section("Stopping the previous agent")
+        cmd_stop()
 
     if not asyncio.run(_join_flow(config)):
         sys.exit(1)
@@ -1292,6 +1414,9 @@ def cmd_start(user: bool | None = None, ca_file: str | None = None) -> None:
     ``user`` picks a ``systemd --user`` unit (no privilege needed) over the
     system unit; ``None`` decides from what this machine allows.
     """
+    if _IS_DARWIN:
+        _cmd_start_darwin(user, ca_file)
+        return
     if ca_file:
         _install_ca_file(ca_file)
     _load_env_into_process()
@@ -1315,6 +1440,363 @@ def cmd_start(user: bool | None = None, ca_file: str | None = None) -> None:
         _cmd_start_linux_user(agent_bin, env_lines)
     else:
         _cmd_start_linux(agent_bin, env_lines)
+
+
+# -- macOS: a system LaunchDaemon under its own account ------------------------
+
+
+def _require_darwin_root() -> None:
+    if os.geteuid() != 0:
+        _err("On a Mac the agent is a system service: run this with sudo.")
+        sys.exit(1)
+
+
+def _darwin_prepare(user: bool | None) -> darwin_service.Identity:
+    """The account, the directories and a proven-writable state dir; the paths into the environment."""
+    if user:
+        _err("--user is not available on a Mac: the agent runs as a system service.")
+        sys.exit(2)
+    _require_darwin_root()
+    runner, layout = darwin_service.Runner(), darwin_service.Layout()
+    try:
+        identity = darwin_service.ensure_account(runner, layout, _AGENT_VERSION)
+        darwin_service.prepare_files(runner, layout, identity)
+        darwin_service.probe_state_dir(runner, layout, identity)
+    except darwin_service.DarwinServiceError as exc:
+        _err(str(exc))
+        sys.exit(1)
+    # The Mac's own places, whatever a root shell's defaults would have been.
+    os.environ[f"{_ENV_PREFIX}STATE_PATH"] = str(layout.state_file)
+    os.environ[f"{_ENV_PREFIX}MODEL_STORE"] = str(layout.models)
+    _kv("Service account", f"{identity.name} ({identity.uid})")
+    return identity
+
+
+#: Set for the join the root run starts as the service account. Not FADEN_NODE_AGENT_*:
+#: it must never be saved into the configuration.
+_DARWIN_JOIN_CHILD = "FADEN_AGENT_DARWIN_JOIN_AS_SERVICE"
+#: The join child's exit status for "already a member": start, nothing to approve.
+_DARWIN_JOIN_MEMBER = 3
+#: Set (with _DARWIN_JOIN_CHILD) to run only the membership check; the exit status says which.
+_DARWIN_JOIN_CHECK = "FADEN_AGENT_DARWIN_JOIN_CHECK"
+_DARWIN_JOIN_NOT_MEMBER = 4
+_DARWIN_JOIN_UNKNOWN = 5
+
+
+def _darwin_join(
+    identity: darwin_service.Identity, user: bool | None, backend: str, agent_id: str, host: str
+) -> None:
+    """Root's part of a Mac join: stage the build, run the join as the service, then start it.
+
+    Root never writes into the service's directory, so it does not run the
+    join: the staged, root-owned build does, as _fadenagent, with the
+    terminal attached so the code shows and the wait can be interrupted.
+    """
+    source = darwin_service.running_binary()
+    if source is None:
+        _err("A Mac service runs the built agent (faden-agent-macos-arm64), not a source install.")
+        sys.exit(1)
+    runner, layout = darwin_service.Runner(), darwin_service.Layout()
+    try:
+        name = darwin_service.stage_binary(runner, layout, source, _AGENT_VERSION)
+    except darwin_service.DarwinServiceError as exc:
+        _err(str(exc))
+        sys.exit(1)
+    env = {key: value for key, value in os.environ.items() if key.startswith(_ENV_PREFIX)}
+    env.update({
+        _DARWIN_JOIN_CHILD: "1",
+        "HOME": str(layout.state_dir),
+        "USER": identity.name,
+        "LOGNAME": identity.name,
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        # root's TMPDIR (if sudo kept one) is not the service's to use: the agent's own
+        # folder, which prepare_files made before this child starts
+        "TMPDIR": str(layout.agent_tmp),
+    })
+    for key in ("LANG", "LC_ALL", "TERM", "NO_COLOR"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    child = [str(darwin_service.staged_binary(layout, name)), "join"]
+
+    def run_child(extra: dict[str, str]) -> int:
+        return runner.call(
+            child, uid=identity.uid, gid=identity.gid, env={**env, **extra}, cwd=str(layout.state_dir),
+        )
+
+    # Phase 1: the service account checks membership (root must not read its files).
+    check = run_child({_DARWIN_JOIN_CHECK: "1"})
+    if check != _DARWIN_JOIN_MEMBER:
+        if check == _DARWIN_JOIN_NOT_MEMBER:
+            # Definitively not a member: the old service may still hold the
+            # deleted node's credential and would write it over the new one.
+            _section("Stopping the previous agent")
+            try:
+                darwin_service.bootout(runner)
+            except darwin_service.DarwinServiceError as exc:
+                _err(str(exc))
+                sys.exit(1)
+        # Not a member, or unknown (left running; the join reports the problem).
+        rc = run_child({})
+        if rc not in (0, _DARWIN_JOIN_MEMBER):
+            sys.exit(rc or 1)
+
+    env_file = _load_env_file()
+    env_file[f"{_ENV_PREFIX}BACKEND_URL"] = backend
+    env_file[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
+    env_file[f"{_ENV_PREFIX}HOST"] = host
+    env_file.pop(f"{_ENV_PREFIX}ENROLLMENT_TOKEN", None)
+    _save_env_file(env_file)
+    os.environ.pop(f"{_ENV_PREFIX}ENROLLMENT_TOKEN", None)
+    _section("Starting the agent")
+    _cmd_start_darwin(user, None)
+
+
+#: The addresses the packet-filter rule lets reach the service, found by this run's join (None: not given).
+_PF_CALLERS: list[str] | None = None
+
+
+def _local_addresses() -> set[str]:
+    """Every address of this Mac's interfaces, normalized."""
+    found: set[str] = set()
+    for addrs in psutil.net_if_addrs().values():
+        for addr in addrs:
+            try:
+                found.add(darwin_pf.normalize(addr.address))
+            except ValueError:
+                continue
+    return found
+
+
+def _darwin_callers(backend: str, extra: Sequence[str]) -> tuple[list[str], list[str]]:
+    """(the addresses allowed to reach the service, the ones among them that are this Mac's own).
+
+    The backend's host and each extra host, resolved to every IPv4 and IPv6 address. A loopback
+    address adds nothing. Raises darwin_pf.CallerError for a host that does not resolve.
+    """
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    host = urlsplit(backend).hostname or ""
+    addresses: list[str] = []
+    for name in [host, *extra]:
+        for address in darwin_pf.resolve(name):
+            if not darwin_pf.is_loopback(address) and address not in addresses:
+                addresses.append(address)
+    addresses = darwin_pf.order(addresses)
+    mine = _local_addresses()
+    return addresses, [a for a in addresses if a in mine]
+
+
+def _darwin_set_callers(backend: str, extra: Sequence[str]) -> None:
+    global _PF_CALLERS  # noqa: PLW0603 - read again by the start that follows the join
+    try:
+        addresses, own = _darwin_callers(backend, extra)
+    except darwin_pf.CallerError as exc:
+        _err(f"{exc} Use a host name or address that resolves, or leave out --caller.")
+        sys.exit(1)
+    _PF_CALLERS = addresses
+    if addresses:
+        _kv("May reach the agent", ", ".join(addresses))
+    else:
+        _kv("May reach the agent", "nothing from outside this Mac (the backend is on loopback)")
+    if own:
+        _kv("This Mac's own address", f"{', '.join(own)} is in that list (the backend's host is this Mac)")
+
+
+def _darwin_pf_settings(env: dict[str, str]) -> darwin_pf.PfSettings:
+    """What the packet-filter rule is built from: this run's callers, else the stored ones, else the backend's."""
+    layout = darwin_service.Layout()
+    callers = _PF_CALLERS
+    if callers is None:
+        callers = darwin_service.read_pf_callers(layout)
+    if not callers and not layout.pf_callers.exists():
+        try:
+            callers = _darwin_callers(env.get(f"{_ENV_PREFIX}BACKEND_URL", ""), ())[0]
+        except darwin_pf.CallerError as exc:
+            _err(f"{exc} Run 'sudo faden-agent join <backend>' again, once the backend's name resolves.")
+            sys.exit(1)
+    port_text = env.get(f"{_ENV_PREFIX}NATIVE_METRICS_PORT", "").strip()
+    port = int(port_text) if port_text.isdigit() else darwin_pf.DEFAULT_METRICS_PORT
+    return darwin_pf.PfSettings(list(callers), port)
+
+
+def _darwin_join_child() -> int:
+    """The join, run as the service account: membership check, request, wait, credential."""
+    if os.geteuid() == 0:
+        _err("This step runs as the service account, not as root.")
+        return 2
+    config = AgentConfig.from_env()
+    outcome, member = _membership_outcome(config)
+    if outcome == "member":
+        _section("Already a member")
+        _ok(f"This machine is '{(member or {}).get('agent_id')}' on {config.backend_url}; nothing to approve.")
+        return _DARWIN_JOIN_MEMBER
+    if os.environ.get(_DARWIN_JOIN_CHECK) == "1":
+        return _DARWIN_JOIN_NOT_MEMBER if outcome == "not_member" else _DARWIN_JOIN_UNKNOWN
+    return 0 if asyncio.run(_join_flow(config)) else 1
+
+
+_DARWIN_STORE_FORBIDDEN = (
+    "/Users/", "/Library/", "/System/", "/usr/", "/bin/", "/sbin/", "/etc/", "/private/etc/", "/Applications/",
+)
+
+
+def _darwin_model_store(configured: str | None, layout: Any) -> str:
+    """The model store a Mac service uses: the configured one when it is safe, else ``layout.models``.
+
+    Safe: an absolute, existing directory owned by the service user, mode 0700, not in a user's home, on
+    the system volume's protected paths, or the Linux default. An external volume qualifies. Root never
+    changes such a directory (A1's rule), so the owner must have made it.
+    """
+    default = str(layout.models)
+    if not configured or configured == default:
+        return default
+
+    def refuse(why: str) -> str:
+        print(f"WARNING: the configured model store {configured} is not used: {why}. Using {default}; "
+              "models in the old store are not found there.")
+        return default
+
+    path = Path(configured)
+    if not path.is_absolute() or ".." in path.parts:
+        return refuse("it is not an absolute path")
+    real = path.resolve(strict=False)
+    text = str(real) + "/"
+    if text.startswith(_DARWIN_STORE_FORBIDDEN) or str(real) == "/srv/faden/models":
+        return refuse("it is in a home folder, a protected system path, the agent's own folders or the Linux default")
+    state_dir = Path(layout.state_dir).resolve(strict=False)
+    models = Path(layout.models).resolve(strict=False)
+    if (real == state_dir or state_dir in real.parents) and real != models and models not in real.parents:
+        return refuse("it is inside the agent's state directory (outside its models folder)")
+    if not real.is_dir() or path.is_symlink():
+        return refuse("it is not an existing directory")
+    try:
+        import pwd  # noqa: PLC0415
+
+        owner = pwd.getpwnam(darwin_service.SERVICE_USER).pw_uid
+        st = real.stat()
+    except (KeyError, OSError):
+        return refuse("its owner cannot be checked")
+    if st.st_uid != owner or (st.st_mode & 0o777) != 0o700:
+        return refuse(f"it must be owned by {darwin_service.SERVICE_USER} with mode 0700")
+    return str(real)
+
+
+def _cmd_start_darwin(user: bool | None, ca_file: str | None) -> None:
+    identity = _darwin_prepare(user)
+    if ca_file:
+        _install_ca_file(ca_file)
+    _load_env_into_process()
+    # What the service will read: the saved settings plus any given in this
+    # run's environment (the installer's token path passes them that way).
+    env = dict(line.split("=", 1) for line in _collect_env_lines())
+    layout = darwin_service.Layout()
+    env[f"{_ENV_PREFIX}STATE_PATH"] = str(layout.state_file)
+    env[f"{_ENV_PREFIX}MODEL_STORE"] = _darwin_model_store(env.get(f"{_ENV_PREFIX}MODEL_STORE"), layout)
+    if not env.get(f"{_ENV_PREFIX}BACKEND_URL"):
+        _err("BACKEND_URL is not set. Run 'sudo faden-agent join <backend>' first.")
+        sys.exit(1)
+    _save_env_file(env)
+
+    source = darwin_service.running_binary()
+    if source is None:
+        _err("A Mac service runs the built agent (faden-agent-macos-arm64), not a source install.")
+        sys.exit(1)
+    try:
+        darwin_service.activate(
+            darwin_service.Runner(), layout, identity, source, _AGENT_VERSION, say=print,
+            packet_filter=_darwin_pf_settings(env),
+        )
+    except darwin_service.DarwinServiceError as exc:
+        _err(str(exc))
+        sys.exit(1)
+    print(f"\n  {SERVICE_NAME} runs as the system service {darwin_service.LABEL} ({identity.name}).")
+    print(f"  Logs:    {layout.log_file}")
+    print("  Status:  sudo faden-agent status")
+    print("  Stop:    sudo faden-agent stop")
+    print("  Note:    with FileVault on, after an unplanned restart the agent starts only once")
+    print("           someone unlocks the disk. Restart on purpose with: sudo fdesetup authrestart")
+
+
+def _cmd_stop_darwin() -> None:
+    _require_darwin_root()
+    try:
+        was = darwin_service.stop(darwin_service.Runner(), darwin_service.Layout())
+    except darwin_service.DarwinServiceError as exc:
+        _err(str(exc))
+        sys.exit(1)
+    print(f"{SERVICE_NAME} service stopped and removed." if was else f"{SERVICE_NAME} service was not running.")
+
+
+def _cmd_status_darwin() -> None:
+    state = darwin_service.job_state(darwin_service.Runner())
+    if not state.loaded:
+        print(f"{SERVICE_NAME} is not installed as a service ({darwin_service.LABEL}).")
+        sys.exit(3)
+    if state.pid:
+        print(f"{SERVICE_NAME} is running (PID {state.pid}, runs {state.runs}).")
+    else:
+        print(f"{SERVICE_NAME} is loaded but not running (last exit {state.last_exit}).")
+    layout = darwin_service.Layout()
+    print(f"  Build:  {darwin_service.current_build(layout)}")
+    print(f"  Config: {layout.env_file}")
+    print(f"  Logs:   {layout.log_file}")
+    if state.pid:
+        from faden_agent.power import IdleSleepGuard  # noqa: PLC0415
+
+        print(_sleep_line(*IdleSleepGuard.find_holder(state.pid)))
+    print(_packet_filter_line())
+    _print_firewall_advice(layout)
+
+
+def _packet_filter_line() -> str:
+    """One line: whether the packet-filter rule for the service account is active, as the root job last said."""
+    from faden_agent.native import packet_filter  # noqa: PLC0415
+
+    why = packet_filter.inactive_reason()
+    if why is not None:
+        return f"  Packet filter: NOT active: {why}"
+    return f"  Packet filter: active (checked {packet_filter.age_text()} s ago)"
+
+
+def _sleep_line(holder: int | None, conclusive: bool) -> str:
+    if holder:
+        return f"  Sleep:  idle sleep prevented (caffeinate PID {holder}); keep this Mac on AC power"
+    if not conclusive:
+        return "  Sleep:  could not check without root (the agent's processes are not visible): run with sudo to check"
+    return "  Sleep:  idle sleep NOT prevented: this Mac may sleep and drop offline"
+
+
+def _print_firewall_advice(layout: darwin_service.Layout) -> None:
+    """Warn when the application firewall may stop a remote gateway or Prometheus reaching this Mac."""
+    from faden_agent import mac_status  # noqa: PLC0415
+
+    binary = os.path.realpath(layout.current_binary)
+    try:
+        status = asyncio.run(mac_status.collect(binary))
+    except Exception:  # noqa: BLE001 - a status line never fails the command
+        return
+    for line in mac_status.remote_login_advice(status):
+        print(f"  {line}" if not line.startswith("  ") else f" {line}")
+    for line in mac_status.firewall_advice(status.get("firewall") or {}, binary):
+        print(f"  {line}" if not line.startswith("  ") else f" {line}")
+
+
+def cmd_uninstall() -> None:
+    """macOS: remove the service, its account, its state and logs."""
+    if not _IS_DARWIN:
+        _err("uninstall is for macOS. On Linux: faden-agent stop, then remove the binary.")
+        sys.exit(2)
+    _require_darwin_root()
+    try:
+        complete = darwin_service.uninstall(darwin_service.Runner(), darwin_service.Layout(), say=print)
+    except darwin_service.DarwinServiceError as exc:
+        _err(str(exc))
+        sys.exit(1)
+    if not complete:
+        _err("Uninstall is not complete: see above. Remove what is left, then run it again.")
+        sys.exit(1)
+    print(f"{SERVICE_NAME} is uninstalled; its state and enrollment credential are deleted.")
+    print("  Remove this machine from Fadenstack too: Machines → the machine → Delete machine.")
 
 
 # -- the service without root --------------------------------------------------
@@ -1652,14 +2134,16 @@ def _signal_agent(proc: psutil.Process, how: str) -> None:
         if _IS_WINDOWS:
             _run_cmd(["taskkill", "/F", "/PID", str(proc.pid)], check=False, quiet=True)
         else:
-            signal = "-KILL" if how == "kill" else "-TERM"
-            _run_cmd([*_sudo_prefix(), "kill", signal, str(proc.pid)], check=False, quiet=True)
+            flag = "-KILL" if how == "kill" else "-TERM"
+            _run_cmd([*_sudo_prefix(), "kill", flag, str(proc.pid)], check=False, quiet=True)
 
 
 def cmd_stop() -> None:
     """Stop and remove the faden-agent background service."""
     if _IS_WINDOWS:
         _cmd_stop_windows()
+    elif _IS_DARWIN:
+        _cmd_stop_darwin()
     else:
         _cmd_stop_linux()
 
@@ -1700,6 +2184,8 @@ def cmd_status() -> None:
     """Show service status."""
     if _IS_WINDOWS:
         _cmd_status_windows()
+    elif _IS_DARWIN:
+        _cmd_status_darwin()
     else:
         _cmd_status_linux()
 
@@ -1721,10 +2207,23 @@ def _cmd_status_windows() -> None:
         print(f"{SERVICE_NAME} is not running.")
 
 
+def _clear_old_unpack_folders() -> list[tuple[int, str]]:
+    """On the Mac, the packaged agent removes its own old unpack folders; nothing here stops a start."""
+    try:
+        if not (_IS_DARWIN and darwin_service.unpack_cleanup_applies(getattr(sys, "frozen", False), tempfile.gettempdir())):
+            return []
+        return darwin_service.remove_old_unpack_folders(
+            darwin_service.Layout().agent_tmp, getattr(sys, "_MEIPASS", None), psutil.boot_time()
+        )
+    except Exception as exc:  # noqa: BLE001 - a start must not fail on this
+        return [(logging.WARNING, f"Old unpacked copies not cleared: {exc}")]
+
+
 def cmd_run() -> None:
     """Run the agent in the foreground (load env file first)."""
+    note = darwin_service.raise_open_file_limit() if _IS_DARWIN else None
     _load_env_into_process()
-    asyncio.run(_run())
+    asyncio.run(_run(note, _clear_old_unpack_folders()))
 
 
 def cmd_scan() -> None:
@@ -1817,6 +2316,7 @@ def main() -> None:
         prog="faden-agent",
         description="Fadenstack node agent — host-side execution bridge.",
     )
+    parser.add_argument("--version", action="version", version=f"faden-agent {_AGENT_VERSION}")
     sub = parser.add_subparsers(dest="command")
     p_configure = sub.add_parser("configure", help="Interactive configuration wizard (or --set KEY=VALUE)")
     p_configure.add_argument(
@@ -1851,6 +2351,14 @@ def main() -> None:
         metavar="PEM",
         help="The backend's certificate authority, when its HTTPS certificate is of its own making",
     )
+    p_join.add_argument(
+        "--caller",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="macOS: another host that may reach this Mac's model and metrics ports (repeatable); "
+        "the backend's own address is always allowed",
+    )
     sub.add_parser("run", help="Run agent in the foreground")
     p_start = sub.add_parser("start", help="Install and start as a background service")
     p_start.add_argument(
@@ -1867,6 +2375,10 @@ def main() -> None:
     )
     sub.add_parser("stop", help="Stop and remove the background service")
     sub.add_parser("status", help="Show background service status")
+    sub.add_parser(
+        "uninstall",
+        help="macOS: remove the service, its account, state and logs",
+    )
     p_license = sub.add_parser("license", help="Show licence and attribution for this build")
     p_license.add_argument(
         "--third-party",
@@ -1883,7 +2395,7 @@ def main() -> None:
     elif args.command == "scan":
         cmd_scan()
     elif args.command == "join":
-        cmd_join(args.backend, user=args.user, ca_file=args.ca_file)
+        cmd_join(args.backend, user=args.user, ca_file=args.ca_file, callers=args.caller)
     elif args.command == "init":
         cmd_init()
     elif args.command == "configure":
@@ -1899,6 +2411,8 @@ def main() -> None:
         cmd_stop()
     elif args.command == "status":
         cmd_status()
+    elif args.command == "uninstall":
+        cmd_uninstall()
     elif args.command == "license":
         cmd_license(third_party=args.third_party)
 

@@ -100,13 +100,14 @@ def _model_tls_images(chosen: set[str]) -> bool:
 
 def _say(outcome: rt.Outcome) -> None:
     """One line (or two) per image, in the operator's terms."""
-    what = f"{outcome.image.ref} ({outcome.image.arch or 'any architecture'})"
+    what = f"{outcome.image.ref} ({outcome.image.target or 'any architecture'})"
     if outcome.status == "present":
         success(f"{what}: already on this server.")
     elif outcome.status == "pulled":
         success(f"{what}: pulled.")
     elif outcome.status == "skipped":
-        console.print(f"  [dim]{what}: skipped, not chosen (--runtime-images).[/dim]")
+        detail = outcome.detail if outcome.image.os == "darwin" else "not chosen (--runtime-images)"
+        console.print(f"  [dim]{what}: skipped, {detail}.[/dim]")
     elif outcome.status == "not_published":
         warning(
             f"{what}: this release names a build that is on no registry.\n"
@@ -139,12 +140,12 @@ def _check(cfg: FadenConfig) -> bool:
         if here is None:
             state = "[yellow]no[/yellow]"
             everything = False
-        elif here == runtime.rootfs_layers:
+        elif rt.matches_layers(runtime, here):
             state = "[green]yes[/green]"
         else:
             state = "[red]a different build[/red]"
             everything = False
-        table.add_row(runtime.arch or "-", runtime.ref, state)
+        table.add_row(runtime.target or "-", runtime.ref, state)
     console.print(table)
     return everything
 
@@ -154,17 +155,21 @@ def _check(cfg: FadenConfig) -> bool:
     "--arch",
     "arch",
     default=None,
-    help="Which to fetch: all, none, or architectures such as x86_64,aarch64 (remembered for upgrades).",
+    help=(
+        "Choose all (Linux images), none, or comma-separated targets such as x86_64,aarch64. "
+        "Include darwin-arm64 for a Mac cluster. The choice is remembered for upgrades."
+    ),
 )
 @click.option("--check", is_flag=True, default=False, help="Only show what this server holds; fetch nothing.")
 def runtime_images_cmd(*, arch: str | None, check: bool) -> None:
-    r"""Fetch the runtime images machines download from this server.
+    """Fetch the runtime images machines download from this server.
 
     \b
     Examples:
-        faden runtime-images                 # fetch what this release pins
-        faden runtime-images --arch x86_64   # only for x86_64 machines, from now on
-        faden runtime-images --check         # what is here, what is missing
+        faden runtime-images                          # fetch the saved selection
+        faden runtime-images --arch x86_64            # only for x86_64 machines, from now on
+        faden runtime-images --arch all,darwin-arm64  # Linux and Mac runtime images
+        faden runtime-images --check                  # what is here, what is missing
     """
     cfg = load_config()
     if not cfg.install_dir:

@@ -48,6 +48,18 @@ def gpus_from_utilization(utilization: dict[str, Any] | None) -> list[Gpu]:
     return []
 
 
+def metal_from_node(node: Any) -> dict[str, Any] | None:
+    """A Mac's memory for :func:`fit.plan_metal`, from its ``metal`` capability (estimated until a runtime is staged)."""
+    from faden_backend.services.inference.drivers.vllm_metal.admission import working_set_bytes  # noqa: PLC0415
+
+    working_set, estimated = working_set_bytes(node)
+    if not working_set:
+        return None
+    metal = ((getattr(node, "capabilities_json", None) or {}).get("metal")) or {}
+    unified = int(metal.get("unified_memory_bytes") or 0) if isinstance(metal, dict) else 0
+    return {"working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated}
+
+
 async def cluster_hardware(session: Any) -> list[ClusterHardware]:
     """Every cluster this server manages, with its machines' accelerators."""
     from sqlalchemy import select  # noqa: PLC0415
@@ -70,11 +82,21 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
 
     from faden_backend.services.marketplace.compat import RuntimeSupport  # noqa: PLC0415
 
+    from faden_backend.services.inference.driver_key import (  # noqa: PLC0415
+        DEFAULT_DRIVER,
+        catalogue_driver,
+        driver_keys_by_control_plane,
+    )
+
+    drivers = await driver_keys_by_control_plane(session)
+
     clusters: list[ClusterHardware] = []
     for env in environments:
+        driver = drivers.get(getattr(env, "control_plane_id", None), DEFAULT_DRIVER)
         machines: list[Machine] = []
         version: str | None = None
         support: RuntimeSupport | None = None
+        metal: dict[str, Any] | None = None
         for member in (m for m in members if m.environment_id == env.id):
             node = nodes.get(member.node_id)
             if node is None:
@@ -85,10 +107,12 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
                 name=node.agent_id or node.host,
                 gpus=gpus_from_utilization(getattr(snapshot, "utilization_json", None)),
             ))
+            if driver == "vllm-metal" and metal is None:
+                metal = metal_from_node(node) or {"working_set_bytes": 0, "estimated": True}
             if version is None:
                 try:
                     bundle = default_bundle_registry.resolve_for_node(
-                        node, driver="ray", environment=env,
+                        node, driver=catalogue_driver(driver), environment=env,
                     )
                     version = bundle.compatibility_matrix.vllm_version if bundle is not None else None
                     if bundle is not None:
@@ -103,6 +127,9 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
                         )
                 except Exception:  # noqa: BLE001 - the version is a nicety, never a blocker
                     version = None
+        if metal is not None:
+            # The Mac runtime's own version (0.34), not the Linux engine's.
+            metal = {**metal, "runtime_version": getattr(env, "runtime_version", None) or version}
         clusters.append(ClusterHardware(
             environment_id=str(env.id),
             name=env.name,
@@ -110,5 +137,6 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
             machines=machines,
             vllm_version=version or None,
             runtime=support,
+            metal=metal,
         ))
     return clusters

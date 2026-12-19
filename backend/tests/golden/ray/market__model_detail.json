@@ -1,0 +1,150 @@
+{
+  "body": {
+    "cluster_id": "<id:1>",
+    "clusters": [
+      {
+        "accelerator": "NVIDIA GB10",
+        "environment_id": "<id:1>",
+        "gpu_bytes": 130663055360,
+        "gpu_count": 2,
+        "machines": [
+          {
+            "gpus": [
+              {
+                "free_bytes": 21611151360,
+                "name": "NVIDIA GB10",
+                "total_bytes": 130663055360
+              }
+            ],
+            "name": "spark-0",
+            "node_id": "<id:2>"
+          },
+          {
+            "gpus": [
+              {
+                "free_bytes": 123376500736,
+                "name": "NVIDIA GB10",
+                "total_bytes": 130663055360
+              }
+            ],
+            "name": "spark-1",
+            "node_id": "<id:3>"
+          }
+        ],
+        "metal": null,
+        "name": "dgx-pair",
+        "status": "ready",
+        "vllm_version": "0.31.0"
+      }
+    ],
+    "compatibility": {
+      "<id:1>": {
+        "architectures": [
+          "Qwen3ForCausalLM"
+        ],
+        "code": null,
+        "message": null,
+        "model_transformers_version": null,
+        "model_type": "qwen3",
+        "status": "runs",
+        "transformers_version": "5.17.0",
+        "vllm_version": "0.31.0"
+      }
+    },
+    "fits": {
+      "<id:1>": {
+        "context": 8192,
+        "copies": 8,
+        "copies_now": 4,
+        "gpu_bytes": 130663055360,
+        "gpus_per_copy": 0.2,
+        "kv_bytes_per_token": 147456,
+        "max_context": 40960,
+        "max_num_seqs": null,
+        "metal": null,
+        "needed_bytes_per_gpu": 19200043008,
+        "notes": [],
+        "shareable": true,
+        "status": "fits",
+        "suggested_gpu_memory_utilization": 0.2,
+        "tensor_parallel": 1,
+        "weights_bytes": 16381470720
+      }
+    },
+    "hub": "online",
+    "local": null,
+    "metal_policy": null,
+    "model": {
+      "active_params_b": null,
+      "architecture": "Qwen3ForCausalLM",
+      "architecture_facts": {
+        "architectures": [
+          "Qwen3ForCausalLM"
+        ],
+        "attention_layers": null,
+        "head_dim": 128,
+        "hidden_size": 4096,
+        "kv_lora_rank": null,
+        "max_context": 40960,
+        "model_type": "qwen3",
+        "moe": false,
+        "needs_remote_code": false,
+        "num_attention_heads": 32,
+        "num_kv_heads": 8,
+        "num_layers": 36,
+        "qk_rope_head_dim": null,
+        "recurrent_layers": null,
+        "state_bytes_per_sequence": null,
+        "transformers_version": null
+      },
+      "author": "Qwen",
+      "base_model": null,
+      "capabilities": [
+        "tools",
+        "reasoning"
+      ],
+      "created_at": null,
+      "downloads": 5,
+      "dtype": "bfloat16",
+      "files": [],
+      "format": "safetensors",
+      "gated": false,
+      "kv_bytes_per_token": 147456,
+      "languages": null,
+      "last_modified": null,
+      "license": "apache-2.0",
+      "likes": 1,
+      "max_context": 40960,
+      "model_type": "qwen3",
+      "name": "Qwen3-8B",
+      "needs_remote_code": false,
+      "not_runnable_reason": null,
+      "params_b": 8.19,
+      "pipeline": null,
+      "pipeline_tag": "text-generation",
+      "quantization": null,
+      "repo_id": "Qwen/Qwen3-8B",
+      "runnable": true,
+      "task": "chat",
+      "trending_score": null,
+      "weights_bytes": 16381470720
+    },
+    "recipe": null,
+    "suggested": {
+      "config": {
+        "enable_auto_tool_choice": true,
+        "gpu_memory_utilization": 0.2,
+        "max_model_len": 32768,
+        "reasoning_parser": "qwen3",
+        "tool_call_parser": "hermes"
+      },
+      "reasons": {
+        "gpu_memory_utilization": "shared_gpu",
+        "max_model_len": "default_cap",
+        "reasoning_parser": "model_family",
+        "tool_call_parser": "model_family"
+      }
+    }
+  },
+  "status": 200
+}

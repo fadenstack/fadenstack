@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "node_env_vars may not set RAY_AUTH_TOKEN: Ray's authentication, its TLS and the devices a machine offers are the agent's to decide, not a cluster setting."
+  },
+  "status": 409
+}

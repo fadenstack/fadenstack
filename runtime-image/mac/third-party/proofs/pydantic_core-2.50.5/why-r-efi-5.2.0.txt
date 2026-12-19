@@ -1,0 +1,20 @@
+r-efi v5.2.0
+└── getrandom v0.3.3
+    └── getrandom feature "default"
+        └── ahash v0.8.12
+            ├── ahash feature "default"
+            │   ├── jiter v0.19.0
+            │   │   ├── jiter feature "default"
+            │   │   │   └── pydantic-core v2.50.5 (<sdist>)
+            │   │   │       └── pydantic-core feature "default" (command-line)
+            │   │   ├── jiter feature "num-bigint"
+            │   │   │   └── jiter feature "default" (*)
+            │   │   └── jiter feature "python"
+            │   │       └── pydantic-core v2.50.5 (<sdist>) (*)
+            │   └── pydantic-core v2.50.5 (<sdist>) (*)
+            ├── ahash feature "getrandom"
+            │   └── ahash feature "runtime-rng"
+            │       └── ahash feature "default" (*)
+            ├── ahash feature "runtime-rng" (*)
+            └── ahash feature "std"
+                └── ahash feature "default" (*)

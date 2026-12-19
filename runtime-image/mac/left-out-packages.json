@@ -1,0 +1,120 @@
+{
+  "note": "Packages the Mac runtime leaves out. The lock names none of them; smoke_inputs.py fails if one is in the built tree (its dist-info, its top-level import names, or a venv/bin script). top_level and scripts are the first path parts and ../../../bin entries of the RECORD files of the versions given. tzdata stays.",
+  "packages": [
+    {
+      "name": "pyarrow",
+      "version": "26.0.1",
+      "reason": "only lazy imports in optional parts",
+      "top_level": [
+        "pyarrow"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "datasets",
+      "version": "5.2.0",
+      "reason": "only lazy imports in optional parts",
+      "top_level": [
+        "datasets"
+      ],
+      "scripts": [
+        "datasets-cli"
+      ]
+    },
+    {
+      "name": "pandas",
+      "version": "3.1.2",
+      "reason": "only lazy imports in optional parts",
+      "top_level": [
+        "pandas"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "fastar",
+      "version": "0.12.0",
+      "reason": "only fastapi-cloud-cli needs it",
+      "top_level": [
+        "fastar"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "fastapi-cloud-cli",
+      "version": "0.29.2",
+      "reason": "fastapi_cli imports it lazily; the runtime does not deploy to a cloud",
+      "top_level": [
+        "fastapi_cloud_cli"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "rignore",
+      "version": "0.8.1",
+      "reason": "only fastapi-cloud-cli needs it",
+      "top_level": [
+        "rignore"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "agent-detector",
+      "version": "2.0.0",
+      "reason": "only fastapi-cloud-cli needs it",
+      "top_level": [
+        "agent_detector"
+      ],
+      "scripts": [
+        "agent-detector"
+      ]
+    },
+    {
+      "name": "detect-installer",
+      "version": "0.2.1",
+      "reason": "only fastapi-cloud-cli needs it",
+      "top_level": [
+        "detect_installer"
+      ],
+      "scripts": [
+        "detect-installer-test"
+      ]
+    },
+    {
+      "name": "sentry-sdk",
+      "version": "3.1.0",
+      "reason": "only fastapi-cloud-cli needs it; nothing else imports it",
+      "top_level": [
+        "sentry_sdk"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "multiprocess",
+      "version": "0.70.19",
+      "reason": "only datasets needs it (and dill's tests)",
+      "top_level": [
+        "_multiprocess",
+        "multiprocess"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "python-dateutil",
+      "version": "4.0.0",
+      "reason": "only pandas needs it",
+      "top_level": [
+        "dateutil"
+      ],
+      "scripts": []
+    },
+    {
+      "name": "xxhash",
+      "version": "4.1.0",
+      "reason": "optional hash for vLLM prefix caching; the default is sha256 and nothing sets it",
+      "top_level": [
+        "xxhash"
+      ],
+      "scripts": []
+    }
+  ]
+}

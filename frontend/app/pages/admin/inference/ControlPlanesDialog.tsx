@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { inferenceApi, type ControlPlane } from "~/api/inference";
+import { driverLabel } from "~/lib/driverLabel";
 
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -129,7 +130,7 @@ export function ControlPlanesDialog({
                     <TableCell>
                       <Chip
                         size="small"
-                        label={plane.driver}
+                        label={driverLabel(plane.driver)}
                         color={
                           drivers.includes(plane.driver) ? "default" : "warning"
                         }
@@ -205,7 +206,7 @@ export function ControlPlanesDialog({
             >
               {drivers.map((driver) => (
                 <MenuItem key={driver} value={driver}>
-                  {driver}
+                  {driverLabel(driver)}
                 </MenuItem>
               ))}
             </TextField>

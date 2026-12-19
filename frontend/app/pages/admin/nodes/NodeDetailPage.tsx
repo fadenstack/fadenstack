@@ -53,6 +53,9 @@ import FoundVllmCard from "~/pages/admin/nodes/FoundVllmCard";
 
 import GaugeCard from "~/components/GaugeCard";
 import { DrainPlanDialog } from "../clusters/DrainPlanDialog";
+import { ExperimentalChip } from "~/components/macs/ExperimentalChip";
+import { MacServeSection } from "~/components/macs/MacServeSection";
+import { isMacNode, isNativeNode } from "~/lib/driverCaps";
 
 /* ── helpers ────────────────────────────────────────────────────────────── */
 
@@ -154,6 +157,10 @@ interface Inventory {
     processor?: string;
     docker_available?: boolean;
     gpu_count?: number;
+    native_runtime?: number;
+    native_sandbox?: boolean;
+    metal?: Record<string, unknown>;
+    mac_status?: Record<string, unknown>;
   };
 }
 
@@ -482,6 +489,7 @@ export default function NodeDetailPage() {
                 color={statusColor(node.status)}
                 label={node.status}
               />
+              {isNativeNode({ ...(node.capabilities ?? {}), ...caps }) && <ExperimentalChip />}
               {node.maintenance_mode && (
                 <Chip
                   size="small"
@@ -524,6 +532,11 @@ export default function NodeDetailPage() {
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
+
+      {/* ── A Mac that can serve on its own ─────────────────────── */}
+      {isNativeNode({ ...(node.capabilities ?? {}), ...caps }) && (
+        <MacServeSection nodeId={node.id} name={node.agent_id?.trim() || undefined} capabilities={{ ...(node.capabilities ?? {}), ...caps }} />
+      )}
 
       {/* ── Controls ─────────────────────────────────────────────── */}
       <Stack
@@ -876,10 +889,13 @@ faden-agent run`}
       </Stack>
 
       {/* ── vLLM this machine runs that Fadenstack did not start ──── */}
-      <FoundVllmCard
-        nodeId={node.id}
-        reported={"vllm_containers" in ((node.latest_inventory ?? {}) as Record<string, unknown>)}
-      />
+      {/* A Mac runs no Docker containers, so there is nothing to find. */}
+      {!isMacNode({ ...(node.capabilities ?? {}), ...caps }) && (
+        <FoundVllmCard
+          nodeId={node.id}
+          reported={"vllm_containers" in ((node.latest_inventory ?? {}) as Record<string, unknown>)}
+        />
+      )}
 
       {/* ── System Logs ──────────────────────────────────────────── */}
       <Card variant="outlined">

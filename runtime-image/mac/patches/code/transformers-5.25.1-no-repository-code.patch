@@ -1,0 +1,54 @@
+diff --git a/transformers/dynamic_module_utils.py b/transformers/dynamic_module_utils.py
+--- a/transformers/dynamic_module_utils.py
++++ b/transformers/dynamic_module_utils.py
+@@ -11,6 +11,9 @@
+ # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
++# Changed by Emagin8 UG (haftungsbeschränkt), 18 Dec 2026: loading code from a model repository or a model
++# folder is refused, whatever trust_remote_code says. The check is the first statement of
++# get_cached_module_file, get_class_in_module and get_class_from_dynamic_module.
+ """Utilities to dynamically load objects from the Hub."""
+ 
+ import ast
+@@ -45,6 +48,16 @@ from .utils.import_utils import VersionComparison, split_package_version
+ 
+ logger = logging.get_logger(__name__)  # pylint: disable=invalid-name
+ 
++REPOSITORY_CODE_REFUSAL = "Running a model repository's own code is not offered on a Mac."
++
++
++class RepositoryCodeRefused(RuntimeError):
++    """Code from a model repository or a model folder was asked to be loaded."""
++
++
++def _refuse_repository_code() -> None:
++    raise RepositoryCodeRefused(REPOSITORY_CODE_REFUSAL)
++
+ 
+ def _sanitize_module_name(name: str) -> str:
+     r"""
+@@ -282,6 +295,7 @@ def get_class_in_module(
+     Returns:
+         `typing.Type`: The class looked for.
+     """
++    _refuse_repository_code()
+     name = os.path.normpath(module_path)
+     name = name.removesuffix(".py")
+     name = name.replace(os.path.sep, ".")
+@@ -400,6 +414,7 @@ def get_cached_module_file(
+     Returns:
+         `str`: The path to the module inside the cache.
+     """
++    _refuse_repository_code()
+     if is_offline_mode() and not local_files_only:
+         logger.info("Offline mode: forcing local_files_only=True")
+         local_files_only = True
+@@ -601,6 +616,7 @@ def get_class_from_dynamic_module(
+     # module.
+     cls = get_class_from_dynamic_module("sgugger/my-bert-model--modeling.MyBertModel", "sgugger/another-bert-model")
+     ```"""
++    _refuse_repository_code()
+     # Catch the name of the repo if it's specified in `class_reference`
+     if "--" in class_reference:
+         repo_id, class_reference = class_reference.split("--")

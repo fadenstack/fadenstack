@@ -1,0 +1,12 @@
+{
+  "deployment": {
+    "id": "<id:1>",
+    "reason": "no driver registered",
+    "reconciled": false
+  },
+  "environment": {
+    "id": "<id:2>",
+    "reason": "no driver registered",
+    "reconciled": false
+  }
+}

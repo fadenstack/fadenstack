@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "mac-one already serves a model. A Mac runs one model at a time: delete that deployment first."
+  },
+  "status": 409
+}

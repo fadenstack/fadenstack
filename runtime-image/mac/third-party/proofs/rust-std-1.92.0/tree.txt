@@ -1,0 +1,48 @@
+std v0.0.0 (<library>/std)
+addr2line v0.25.0
+gimli v0.32.0
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc)
+alloc v0.0.0 (<library>/alloc)
+compiler_builtins v0.1.160 (<library>/compiler-builtins/compiler-builtins)
+core v0.0.0 (<library>/core)
+core v0.0.0 (<library>/core)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core)
+compiler_builtins v0.1.160 (<library>/compiler-builtins/compiler-builtins) (*)
+core v0.0.0 (<library>/core)
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc) (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+alloc v0.0.0 (<library>/alloc) (*)
+cfg-if v1.0.1
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+core v0.0.0 (<library>/core)
+hashbrown v0.15.5
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc) (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+libc v0.2.177
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+miniz_oxide v0.8.9
+adler2 v2.0.1
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc) (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+object v0.37.3
+memchr v2.7.5
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc) (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+panic_abort v0.0.0 (<library>/panic_abort)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+panic_unwind v0.0.0 (<library>/panic_unwind)
+alloc v0.0.0 (<library>/alloc) (*)
+libc v0.2.177 (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+unwind v0.0.0 (<library>/unwind)
+libc v0.2.177 (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+rustc-demangle v0.1.26
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+std_detect v0.1.5 (<library>/std_detect)
+libc v0.2.177 (*)
+rustc-std-workspace-alloc v1.99.0 (<library>/rustc-std-workspace-alloc) (*)
+rustc-std-workspace-core v1.99.0 (<library>/rustc-std-workspace-core) (*)
+unwind v0.0.0 (<library>/unwind) (*)

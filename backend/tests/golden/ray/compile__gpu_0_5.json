@@ -1,0 +1,45 @@
+{
+  "ingress_cls_config": {},
+  "ingress_deployment_config": {
+    "logging_config": {
+      "enable_access_log": false,
+      "encoding": "JSON"
+    }
+  },
+  "llm_configs": [
+    {
+      "deployment_config": {
+        "logging_config": {
+          "enable_access_log": false,
+          "encoding": "JSON"
+        },
+        "num_replicas": 1
+      },
+      "engine_kwargs": {
+        "gpu_memory_utilization": 0.5,
+        "kv_cache_metrics": true,
+        "revision": "main",
+        "watermark_config": {
+          "algorithm": "gumbel",
+          "context_width": 4,
+          "key": 4242
+        }
+      },
+      "llm_engine": "vLLM",
+      "model_loading_config": {
+        "model_id": "org-tiny-model",
+        "model_source": "org/tiny-model"
+      },
+      "placement_group_config": {
+        "bundle_per_worker": {
+          "GPU": 0.5
+        }
+      },
+      "runtime_env": {
+        "env_vars": {
+          "VLLM_RAY_PER_WORKER_GPUS": "0.5"
+        }
+      }
+    }
+  ]
+}

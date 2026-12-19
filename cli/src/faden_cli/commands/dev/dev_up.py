@@ -294,6 +294,9 @@ def _ensure_backend_env(backend_dir: Path, workspace: Path) -> None:
             # A running request's live steps come from the gateway through Redis.
             "FADEN_BACKEND_REDIS_HOST",
             "FADEN_BACKEND_REDIS_PORT",
+            # Off the install's /data/faden, which a dev host does not have.
+            "FADEN_BACKEND_AUDIT_DIR",
+            "FADEN_BACKEND_RAG_LITE_FILE_STORE_ROOT",
         )
     }
 
@@ -1186,8 +1189,8 @@ def dev_up(
             env_file = compose_file.parent / ".env"
             ctx = ComposeContext(
                 compose_files=[str(compose_file)],
-                env_file=str(env_file) if env_file.exists() else None,
-                project_dir=str(compose_file.parent),
+                env_file=env_file if env_file.exists() else None,
+                project_dir=compose_file.parent,
             )
             rc = compose_up(ctx, services=INFRA_SERVICES, detach=True)
             if rc != 0:

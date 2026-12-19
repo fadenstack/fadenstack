@@ -1,0 +1,221 @@
+llguidance_py v1.7.6 (<sdist>/python_ext)
+anyhow v1.0.98
+bytemuck v1.23.1
+llguidance v1.7.6 (<sdist>/parser)
+anyhow v1.0.98
+derivre v0.3.12
+ahash v0.8.12
+cfg-if v1.0.1
+getrandom v0.3.3
+cfg-if v1.0.1
+libc v0.2.174
+once_cell v1.21.3
+serde v1.0.219
+serde_derive v1.0.219 (proc-macro)
+proc-macro2 v1.0.95
+unicode-ident v1.0.18
+quote v1.0.40
+proc-macro2 v1.0.95 (*)
+syn v2.0.104
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+unicode-ident v1.0.18
+zerocopy v0.8.26
+anyhow v1.0.98
+bytemuck v1.23.1
+bytemuck_derive v1.9.3 (proc-macro)
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+hashbrown v0.17.1
+regex-syntax v0.8.5
+strum v0.28.0
+strum_macros v0.28.0 (proc-macro)
+heck v0.5.0
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+indexmap v2.10.0
+equivalent v1.0.2
+hashbrown v0.15.4
+rayon v1.10.0
+either v1.15.0
+rayon-core v1.12.1
+crossbeam-deque v0.8.6
+crossbeam-epoch v0.9.18
+crossbeam-utils v0.8.21
+crossbeam-utils v0.8.21
+crossbeam-utils v0.8.21
+referencing v0.29.1
+ahash v0.8.12 (*)
+fluent-uri v0.3.2
+borrow-or-share v0.2.2
+ref-cast v1.0.24
+ref-cast-impl v1.0.24 (proc-macro)
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+serde v1.0.219 (*)
+once_cell v1.21.3
+parking_lot v0.12.4
+lock_api v0.4.13
+scopeguard v1.2.0
+parking_lot_core v0.9.11
+cfg-if v1.0.1
+libc v0.2.174
+smallvec v1.15.1
+percent-encoding v2.3.1
+serde_json v1.0.140
+indexmap v2.10.0 (*)
+itoa v1.0.15
+memchr v2.7.5
+ryu v1.0.20
+serde v1.0.219 (*)
+regex-syntax v0.8.5
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+toktrie v1.7.6 (<sdist>/toktrie)
+anyhow v1.0.98
+bytemuck v1.23.1
+bytemuck_derive v1.9.3 (proc-macro) (*)
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+pyo3 v0.28.2
+anyhow v1.0.98
+libc v0.2.174
+once_cell v1.21.3
+pyo3-ffi v0.28.2
+libc v0.2.174
+pyo3-macros v0.28.2 (proc-macro)
+proc-macro2 v1.0.95 (*)
+pyo3-macros-backend v0.28.2
+heck v0.5.0
+proc-macro2 v1.0.95 (*)
+pyo3-build-config v0.28.2
+target-lexicon v0.13.4
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+rayon v1.10.0 (*)
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+toktrie_hf_tokenizers v1.7.6 (<sdist>/toktrie_hf_tokenizers)
+anyhow v1.0.98
+log v0.4.27
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+tokenizers v0.21.2
+ahash v0.8.12 (*)
+aho-corasick v1.1.3
+memchr v2.7.5
+compact_str v0.9.0
+castaway v0.2.3
+rustversion v1.0.21 (proc-macro)
+cfg-if v1.0.1
+itoa v1.0.15
+rustversion v1.0.21 (proc-macro)
+ryu v1.0.20
+serde v1.0.219 (*)
+static_assertions v1.1.0
+dary_heap v0.3.7
+serde v1.0.219 (*)
+derive_builder v0.20.2
+derive_builder_macro v0.20.2 (proc-macro)
+derive_builder_core v0.20.2
+darling v0.20.11
+darling_core v0.20.11
+fnv v1.0.7
+ident_case v1.0.1
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+strsim v0.11.1
+syn v2.0.104 (*)
+darling_macro v0.20.11 (proc-macro)
+darling_core v0.20.11 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+syn v2.0.104 (*)
+esaxx-rs v0.1.10
+fancy-regex v0.14.0
+bit-set v0.8.0
+bit-vec v0.8.0
+regex-automata v0.4.9
+aho-corasick v1.1.3 (*)
+memchr v2.7.5
+regex-syntax v0.8.5
+regex-syntax v0.8.5
+getrandom v0.3.3 (*)
+itertools v0.14.0
+either v1.15.0
+log v0.4.27
+macro_rules_attribute v0.2.2
+macro_rules_attribute-proc_macro v0.2.2 (proc-macro)
+paste v1.0.15 (proc-macro)
+monostate v0.1.14
+monostate-impl v0.1.14 (proc-macro)
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+serde v1.0.219 (*)
+paste v1.0.15 (proc-macro)
+rand v0.9.4
+rand_chacha v0.9.0
+ppv-lite86 v0.2.21
+zerocopy v0.8.26
+rand_core v0.9.3
+getrandom v0.3.3 (*)
+rand_core v0.9.3 (*)
+rayon v1.10.0 (*)
+rayon-cond v0.4.0
+either v1.15.0
+itertools v0.14.0 (*)
+rayon v1.10.0 (*)
+regex v1.11.1
+aho-corasick v1.1.3 (*)
+memchr v2.7.5
+regex-automata v0.4.9 (*)
+regex-syntax v0.8.5
+regex-syntax v0.8.5
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+spm_precompiled v0.1.4
+base64 v0.13.1
+nom v7.1.3
+memchr v2.7.5
+minimal-lexical v0.2.1
+serde v1.0.219 (*)
+unicode-segmentation v1.12.0
+thiserror v2.0.12
+thiserror-impl v2.0.12 (proc-macro)
+proc-macro2 v1.0.95 (*)
+quote v1.0.40 (*)
+syn v2.0.104 (*)
+unicode-normalization-alignments v0.1.12
+smallvec v1.15.1
+unicode-segmentation v1.12.0
+unicode_categories v0.1.1
+toktrie v1.7.6 (<sdist>/toktrie) (*)
+toktrie_tiktoken v1.7.6 (<sdist>/toktrie_tiktoken)
+anyhow v1.0.98
+log v0.4.27
+serde v1.0.219 (*)
+serde_json v1.0.140 (*)
+tiktoken-rs v0.7.0
+anyhow v1.0.98
+base64 v0.22.1
+bstr v1.12.0
+memchr v2.7.5
+regex-automata v0.4.9 (*)
+fancy-regex v0.13.0
+bit-set v0.5.3
+bit-vec v0.6.3
+regex-automata v0.4.9 (*)
+regex-syntax v0.8.5
+lazy_static v1.5.0
+regex v1.11.1 (*)
+rustc-hash v1.1.0
+toktrie v1.7.6 (<sdist>/toktrie) (*)

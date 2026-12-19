@@ -1,0 +1,61 @@
+{
+  "body": {
+    "cluster_id": "<id:1>",
+    "hub": "online",
+    "items": [
+      {
+        "active_params_b": null,
+        "architecture": "Qwen3ForCausalLM",
+        "author": "Qwen",
+        "base_model": null,
+        "capabilities": [
+          "tools",
+          "reasoning"
+        ],
+        "created_at": null,
+        "downloads": 5,
+        "dtype": "bfloat16",
+        "fit": {
+          "context": 8192,
+          "copies": 8,
+          "copies_now": 4,
+          "gpu_bytes": 130663055360,
+          "gpus_per_copy": 0.2,
+          "kv_bytes_per_token": null,
+          "max_context": null,
+          "max_num_seqs": null,
+          "metal": null,
+          "needed_bytes_per_gpu": 21268377600,
+          "notes": [
+            "kv_estimated"
+          ],
+          "shareable": true,
+          "status": "fits",
+          "suggested_gpu_memory_utilization": 0.2,
+          "tensor_parallel": 1,
+          "weights_bytes": 16381470720
+        },
+        "format": "safetensors",
+        "gated": false,
+        "languages": null,
+        "last_modified": null,
+        "license": "apache-2.0",
+        "likes": 1,
+        "local": null,
+        "model_type": "qwen3",
+        "name": "Qwen3-8B",
+        "not_runnable_reason": null,
+        "params_b": 8.19,
+        "pipeline": null,
+        "pipeline_tag": "text-generation",
+        "quantization": null,
+        "repo_id": "Qwen/Qwen3-8B",
+        "runnable": true,
+        "task": "chat",
+        "trending_score": null,
+        "weights_bytes": 16381470720
+      }
+    ]
+  },
+  "status": 200
+}

@@ -1,0 +1,34 @@
+smartstring v1.0.1
+├── smartstring feature "default"
+│   └── serde-json-fmt v0.1.0
+│       └── serde-json-fmt feature "default"
+│           [dev-dependencies]
+│           └── llguidance v1.7.6 (<sdist>/parser)
+│               ├── llguidance feature "ahash" (command-line)
+│               │   └── llguidance feature "default" (command-line)
+│               │       ├── json_stats v0.1.0 (<sdist>/json_stats)
+│               │       │   └── json_stats feature "default" (command-line)
+│               │       ├── llg_test_utils v0.1.0 (<sdist>/llg_test_utils)
+│               │       │   └── llg_test_utils feature "default" (command-line)
+│               │       │       ├── json_schema_test_suite v0.1.0 (<sdist>/json_schema_test_suite)
+│               │       │       │   └── json_schema_test_suite feature "default" (command-line)
+│               │       │       └── json_stats v0.1.0 (<sdist>/json_stats) (*)
+│               │       │       [dev-dependencies]
+│               │       │       └── llguidance v1.7.6 (<sdist>/parser) (*)
+│               │       ├── llguidance_py v1.7.6 (<sdist>/python_ext)
+│               │       │   └── llguidance_py feature "default" (command-line)
+│               │       └── sample_parser v0.1.0 (<sdist>/sample_parser)
+│               │           └── sample_parser feature "default" (command-line)
+│               ├── llguidance feature "default" (command-line) (*)
+│               ├── llguidance feature "generate-header" (command-line)
+│               ├── llguidance feature "jsonschema_validation" (command-line)
+│               ├── llguidance feature "lark" (command-line)
+│               │   └── llguidance feature "default" (command-line) (*)
+│               ├── llguidance feature "logging" (command-line)
+│               ├── llguidance feature "rayon" (command-line)
+│               │   └── llguidance feature "default" (command-line) (*)
+│               ├── llguidance feature "referencing" (command-line)
+│               │   └── llguidance feature "default" (command-line) (*)
+│               └── llguidance feature "wasm" (command-line)
+└── smartstring feature "std"
+    └── smartstring feature "default" (*)

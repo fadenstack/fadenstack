@@ -27,7 +27,7 @@ from faden_backend.db.models.inference import (
     InferenceEnvironmentNode,
 )
 from faden_backend.db.models.node_control import InfraNode, NodeHealthStatus
-from faden_backend.services.inference import reconciliation
+from faden_backend.services.inference.drivers.ray.post_reconcile import sync_prometheus_targets
 from faden_backend.services.inference.drivers.ray.environment import RayEnvironmentManager
 from faden_backend.services.llm import monitoring
 from faden_backend.services.llm.monitoring import MonitoringProvisioner, dashboard_uid_for
@@ -147,7 +147,7 @@ async def test_a_cluster_that_is_not_running_is_not_scraped(
         observed_status_json={"cluster": {"metrics": {"targets": [{"address": "x", "port": 1}]}}},
     )
 
-    await reconciliation._sync_prometheus_targets(SimpleNamespace(session=None), env)
+    await sync_prometheus_targets(None, env)
 
     assert recorder.removed == [str(env.id)]
     assert recorder.synced == []

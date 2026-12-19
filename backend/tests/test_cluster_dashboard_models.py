@@ -36,7 +36,7 @@ from faden_backend.db.models.inference import (
     InferenceEnvironment,
 )
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
-from faden_backend.services.inference import reconciliation
+from faden_backend.services.inference.drivers.ray import post_reconcile
 from faden_backend.services.inference.served_models import cluster_served_models
 from faden_backend.services.llm import monitoring
 from faden_backend.services.llm.monitoring import (
@@ -274,21 +274,18 @@ async def test_a_reconcile_follows_the_deployments(
             return [SimpleNamespace(address="10.0.0.1", port=1)]
 
     monkeypatch.setattr(monitoring, "get_monitoring_provisioner", _Provisioner)
-    monkeypatch.setattr(reconciliation.registry, "get", lambda _name: _Driver)
     cluster = await _cluster(
         dbsession,
         status="ready",
         observed_status_json={"cluster": {"metrics": {"targets": [{"address": "x", "port": 1}]}}},
     )
-    context = SimpleNamespace(session=dbsession)
-
     big = await _deploy(dbsession, cluster, BIG)
-    await reconciliation._sync_prometheus_targets(context, cluster)
+    await post_reconcile.sync_prometheus_targets(dbsession, cluster, _Driver())
     await _deploy(dbsession, cluster, SMALL)
-    await reconciliation._sync_prometheus_targets(context, cluster)
+    await post_reconcile.sync_prometheus_targets(dbsession, cluster, _Driver())
     big.desired_state = DeploymentDesiredState.DELETED.value
     await dbsession.flush()
-    await reconciliation._sync_prometheus_targets(context, cluster)
+    await post_reconcile.sync_prometheus_targets(dbsession, cluster, _Driver())
 
     assert rendered == [[BIG], [SMALL, BIG], [SMALL]]
 

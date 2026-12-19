@@ -11,7 +11,7 @@ import json
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
@@ -28,6 +28,7 @@ from faden_backend.services.inference.observability import (
     ObservabilityUnsupported,
 )
 from faden_backend.services.inference.planner import InferenceEnvironmentPlan
+from faden_backend.services.inference.registry import registry
 from faden_backend.services.inference.service import (
     EnvironmentService,
     InferenceError,
@@ -103,6 +104,42 @@ async def create_environment(
     except InferenceError as exc:
         raise _map_inference_error(exc)
     await _record_open_listener(audit_dao, env, None, _user)
+    return _dto_from_env(env)
+
+
+class StandaloneCreate(BaseModel):
+    """Request body for putting one Mac in its own standalone environment."""
+
+    node_id: uuid.UUID
+    name: str | None = Field(None, min_length=1, max_length=128)
+
+
+@router.post("/standalone", response_model=EnvironmentDTO, status_code=status.HTTP_201_CREATED)
+async def create_standalone_environment(
+    body: StandaloneCreate,
+    response: Response,
+    _user: User = Depends(require_permission(_ENV, "create")),
+    _can_add: User = Depends(require_permission(_ENV, "update")),
+    service: EnvironmentService = Depends(),
+) -> EnvironmentDTO:
+    """Serve models on one Mac, on its own: the environment, its machine and the standalone control plane.
+
+    Idempotent per machine (200 with the one it already has, 201 when made);
+    409 with a sentence when its agent cannot serve natively.
+    """
+    entry_point = "environment_per_machine"
+    driver = registry.entry_point(entry_point)
+    if driver is None:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="No registered driver sets up an environment on a single machine.",
+        )
+    try:
+        env, created = await driver.entry_points[entry_point](service.session, body.node_id, body.name)
+    except InferenceError as exc:
+        raise _map_inference_error(exc)
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return _dto_from_env(env)
 
 

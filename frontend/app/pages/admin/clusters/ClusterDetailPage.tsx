@@ -13,6 +13,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
 
 import { inferenceApi } from "~/api/inference";
+import type { ControlPlane } from "~/api/inference";
+import { ExperimentalChip } from "~/components/macs/ExperimentalChip";
+import { MacStatusCard } from "~/components/macs/MacStatusCard";
+import { driverUi } from "~/lib/driverCaps";
 import type {
   ComputePool,
   EnvironmentMetrics,
@@ -77,6 +81,7 @@ import {
 } from "../inference/common";
 import { ChooseNetworkDialog } from "./ChooseNetworkDialog";
 import { AddMachinesDialog } from "./AddMachinesDialog";
+import { StandaloneWiring } from "./StandaloneWiring";
 import { DrainPlanDialog } from "./DrainPlanDialog";
 import type { DrainState } from "~/api/inference";
 import InsightsIcon from "@mui/icons-material/Insights";
@@ -184,6 +189,21 @@ export default function ClusterDetailPage() {
   const models = useAsyncData(() => modelsApi.list(), [], {
     initialValue: [] as Model[],
   });
+  // The driver decides what is offered: a standalone (Mac) environment has no network plan or drains.
+  const controlPlane = useAsyncData(
+    () => (cluster?.control_plane_id ? inferenceApi.getControlPlane(cluster.control_plane_id) : Promise.resolve(null)),
+    [cluster?.control_plane_id],
+    { initialValue: null as ControlPlane | null },
+  );
+  // Until the control plane has answered, show no driver-specific controls: a standalone
+  // environment must not flash the Ray ones. A failed lookup falls back to the Ray page.
+  const driverKnown = controlPlane.data !== null || Boolean(controlPlane.error);
+  const ui = driverKnown
+    ? driverUi(controlPlane.data?.driver)
+    : { network: false, drain: false, multiNode: false, scaling: false };
+  const macNode = driverKnown && !ui.multiNode ? members.data[0] : undefined;
+  const standalone = driverKnown && !ui.multiNode;
+
   // The one most likely to hang on a sick cluster, and now the one whose
   // hanging costs the least.
   const metrics = useAsyncData(() => inferenceApi.environmentMetrics(id!), [id], {
@@ -245,7 +265,7 @@ export default function ClusterDetailPage() {
     );
   }
 
-  const step = clusterReadiness(cluster, data.members, data.deployments);
+  const step = clusterReadiness(cluster, data.members, data.deployments, ui.network);
   const observed = asRecord(cluster.observed_status);
   const conditions = asRecordArray(observed.conditions);
   // Models the last health check found running with no deployment here --
@@ -363,9 +383,10 @@ export default function ClusterDetailPage() {
         <Button size="small" startIcon={<ArrowBackIcon />} onClick={() => navigate("/admin/clusters")}>
           {t("clusters.list.title")}
         </Button>
-        <Typography variant="h6" sx={{ flexGrow: 1 }}>
-          {cluster.name}
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h6">{cluster.name}</Typography>
+          {standalone && <ExperimentalChip />}
+        </Stack>
         <Chip
           size="small"
           label={clusterStatusLabel(clusterShownStatus(cluster))}
@@ -404,15 +425,18 @@ export default function ClusterDetailPage() {
             {t("common.start")}
           </Button>
         )}
-        <Button
-          size="small"
-          startIcon={<DnsOutlinedIcon />}
-          disabled={busy}
-          onClick={() => setAddOpen(true)}
-          data-add-machines-open=""
-        >
-          {t("clusters.add_machines.open")}
-        </Button>
+        {/* A Mac serves alone: one machine, nothing to add. */}
+        {ui.multiNode && (
+          <Button
+            size="small"
+            startIcon={<DnsOutlinedIcon />}
+            disabled={busy}
+            onClick={() => setAddOpen(true)}
+            data-add-machines-open=""
+          >
+            {t("clusters.add_machines.open")}
+          </Button>
+        )}
         <Button
           variant="contained"
           size="small"
@@ -446,6 +470,15 @@ export default function ClusterDetailPage() {
         >
           {t("clusters.detail.stop_warning", { name: cluster.name })}
         </RestartConfirm>
+      )}
+
+      {macNode && (
+        <MacStatusCard
+          name={hostOf(macNode.node_id)}
+          capabilities={
+            (data.nodes.find((n) => n.id === macNode.node_id)?.capabilities ?? {}) as Record<string, unknown>
+          }
+        />
       )}
       {deleting && <Alert severity="info">{deleting}</Alert>}
 
@@ -520,14 +553,20 @@ export default function ClusterDetailPage() {
           <Card variant="outlined">
             <CardContent>
               <LabeledValue
-                label={t("clusters.detail.free_accelerators")}
+                label={standalone ? t("clusters.detail.accelerators_in_use") : t("clusters.detail.free_accelerators")}
                 value={
-                  data.metrics
-                    ? t("clusters.detail.n_of_m", {
-                        n: data.metrics.gpus_available,
-                        m: data.metrics.gpus_total,
+                  standalone
+                    ? // The Ray counters (free of total) stay 0 of 0 on a Mac: it has no Ray. A Mac runs one model at a time.
+                      t("clusters.detail.n_of_m", {
+                        n: Math.min(accelerators, data.deployments.filter((d) => d.ready_replicas > 0).length),
+                        m: accelerators,
                       })
-                    : t("clusters.unknown_machine")
+                    : data.metrics
+                      ? t("clusters.detail.n_of_m", {
+                          n: data.metrics.gpus_available,
+                          m: data.metrics.gpus_total,
+                        })
+                      : t("clusters.unknown_machine")
                 }
               />
             </CardContent>
@@ -544,54 +583,63 @@ export default function ClusterDetailPage() {
       </AsyncSection>
 
       {/* --- the picture ------------------------------------------------ */}
-      <Card variant="outlined">
-        <CardContent>
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ mb: 1 }}
-          >
-            <Typography variant="subtitle2">{t("clusters.detail.wiring")}</Typography>
-            {/* The cluster's own Grafana dashboard.
-                It was rendered from the template and nothing in the product
-                linked to it, so the panels existed and could not be found.
-                Here rather than behind "Advanced": the numbers it draws are
-                the ones somebody looking at this card came for, and an
-                operator should not have to know the word "Advanced" to see
-                whether their hardware is working. */}
-            {data.metrics?.dashboard_url && (
-              <Button
-                size="small"
-                component="a"
-                href={data.metrics.dashboard_url}
-                target="_blank"
-                rel="noopener"
-                startIcon={<InsightsIcon />}
-              >
-                {t("clusters.detail.open_dashboard")}
-              </Button>
-            )}
-          </Stack>
-          <AsyncSection
-            loading={members.loading || fleet.loading}
-            error={members.error}
-            empty={data.members.length === 0}
-            height={420}
-          >
-            <ClusterTopology
-              cluster={cluster}
-              members={data.members}
-              nodes={data.nodes}
-              selectedNodeId={selectedNodeId}
-              onSelect={setSelectedNodeId}
-            />
-          </AsyncSection>
-          <Typography variant="caption" color="text.secondary">
-            {t("clusters.detail.click_machine")}
-          </Typography>
-        </CardContent>
-      </Card>
+      {standalone ? (
+        <StandaloneWiring
+            host={macNode ? hostOf(macNode.node_id) : ""}
+            models={data.deployments
+              .filter((d) => d.desired_state !== "deleted")
+              .map((d) => data.models.find((m) => m.id === d.model_id)?.display_name ?? d.name)}
+          />
+        ) : (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              sx={{ mb: 1 }}
+            >
+              <Typography variant="subtitle2">{t("clusters.detail.wiring")}</Typography>
+              {/* The cluster's own Grafana dashboard.
+                  It was rendered from the template and nothing in the product
+                  linked to it, so the panels existed and could not be found.
+                  Here rather than behind "Advanced": the numbers it draws are
+                  the ones somebody looking at this card came for, and an
+                  operator should not have to know the word "Advanced" to see
+                  whether their hardware is working. */}
+              {data.metrics?.dashboard_url && (
+                <Button
+                  size="small"
+                  component="a"
+                  href={data.metrics.dashboard_url}
+                  target="_blank"
+                  rel="noopener"
+                  startIcon={<InsightsIcon />}
+                >
+                  {t("clusters.detail.open_dashboard")}
+                </Button>
+              )}
+            </Stack>
+            <AsyncSection
+              loading={members.loading || fleet.loading}
+              error={members.error}
+              empty={data.members.length === 0}
+              height={420}
+            >
+              <ClusterTopology
+                cluster={cluster}
+                members={data.members}
+                nodes={data.nodes}
+                selectedNodeId={selectedNodeId}
+                onSelect={setSelectedNodeId}
+              />
+            </AsyncSection>
+            <Typography variant="caption" color="text.secondary">
+              {t("clusters.detail.click_machine")}
+            </Typography>
+          </CardContent>
+        </Card>
+      )}
 
       {/* --- only when the machines are not all alike -------------------- */}
       {!pools.loading && poolsWorthShowing(data.pools) && (
@@ -646,7 +694,7 @@ export default function ClusterDetailPage() {
                   <TableCell>{t("clusters.deployments.col_name")}</TableCell>
                   <TableCell>{t("clusters.deployments.col_model")}</TableCell>
                   <TableCell>{t("clusters.deployments.col_state")}</TableCell>
-                  <TableCell align="right">{t("clusters.deployments.col_copies")}</TableCell>
+                  <TableCell align="right">{t(standalone ? "clusters.deployments.col_ready" : "clusters.deployments.col_copies")}</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -670,7 +718,9 @@ export default function ClusterDetailPage() {
                       />
                     </TableCell>
                     <TableCell align="right">
-                      {deployment.ready_replicas} / {copiesWanted(deployment)}
+                      {standalone
+                        ? t(deployment.ready_replicas > 0 ? "clusters.deployments.ready_yes" : "clusters.deployments.ready_no")
+                        : `${deployment.ready_replicas} / ${copiesWanted(deployment)}`}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -682,7 +732,7 @@ export default function ClusterDetailPage() {
       </Card>
 
       {/* --- how the gateway reaches its models ----------------------------- */}
-      <ModelTrafficCard environmentId={id!} onMoved={() => void deployments.refresh()} />
+      <ModelTrafficCard environmentId={id!} standalone={standalone} onMoved={() => void deployments.refresh()} />
 
       {/* --- what its machines run ------------------------------------------ */}
       <RuntimeCard environmentId={id!} onSwitched={() => void deployments.refresh()} />
@@ -691,7 +741,7 @@ export default function ClusterDetailPage() {
       <RayTlsCard environmentId={id!} onSwitched={() => void deployments.refresh()} />
 
       {/* --- where its machines get models ----------------------------------- */}
-      <ModelDownloadsCard environmentId={id!} />
+      <ModelDownloadsCard environmentId={id!} standalone={standalone} />
 
       {/* --- models it runs that no deployment here owns ------------------- */}
       {/* Both: taking over can add the model to the catalogue, and without
@@ -765,9 +815,11 @@ export default function ClusterDetailPage() {
             )}
 
 
-            <Button size="small" onClick={() => setNetworkOpen(true)} sx={{ alignSelf: "flex-start" }}>
-              {t("clusters.detail.change_network")}
-            </Button>
+            {ui.network && (
+              <Button size="small" onClick={() => setNetworkOpen(true)} sx={{ alignSelf: "flex-start" }}>
+                {t("clusters.detail.change_network")}
+              </Button>
+            )}
 
             <JsonBlock value={cluster.observed_status} label={t("clusters.detail.raw_status")} />
           </Stack>
@@ -878,7 +930,7 @@ export default function ClusterDetailPage() {
                 {drainOf(selectedMember.node_id)!.message ? `: ${drainOf(selectedMember.node_id)!.message}` : ""}
               </Alert>
             )}
-            {selectedMember.role !== "head" && !drainOf(selectedMember.node_id) && (
+            {ui.drain && selectedMember.role !== "head" && !drainOf(selectedMember.node_id) && (
               <Button
                 size="small"
                 variant="outlined"

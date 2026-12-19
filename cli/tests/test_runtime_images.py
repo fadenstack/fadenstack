@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from faden_cli.commands import runtime_images as cmd
 from faden_cli.core import runtime_images as rt
@@ -247,3 +248,183 @@ def test_a_model_tls_image_that_is_not_the_pinned_build_is_not_tagged(monkeypatc
     monkeypatch.setattr(rt.shutil, "which", lambda name: "docker")
     assert [o for _t, _a, o in rt.fetch_model_tls({"x86_64"})] == ["mismatch", "skipped"]
     assert not [c for c in fake.calls if c[1] == "tag"]
+
+
+def test_runtime_selection_keeps_mac_opt_in() -> None:
+    assert rt.parse_selection("darwin-arm64") == {"darwin-arm64"}
+    assert rt.parse_selection("all,darwin-arm64") == {"x86_64", "aarch64", "darwin-arm64"}
+    assert rt.parse_selection("darwin-arm64, all") == {"x86_64", "aarch64", "darwin-arm64"}
+    assert rt.parse_selection("arm64") == {"aarch64"}
+    assert rt.parse_selection("all") == {"x86_64", "aarch64"}
+    assert rt.parse_selection(None) == {"x86_64", "aarch64"}
+    with pytest.raises(ValueError) as error:
+        rt.parse_selection("mac")
+    assert str(error.value) == "unknown architecture 'mac'; use all, none, x86_64, aarch64 or darwin-arm64"
+
+
+def test_shipped_runtime_manifests_classify_by_target(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+) -> None:
+    runtime_dir = Path(__file__).resolve().parents[2] / "runtime-image"
+    manifests = {
+        path.name: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(runtime_dir.glob("runtime-manifest*.json"))
+    }
+    _use(monkeypatch, FakeDocker(manifests=manifests))
+
+    images = {image.manifest: image for image in rt.pinned("backend:x")}
+    mac_manifest = "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json"
+    mac = images[mac_manifest]
+    assert (mac.target, mac.platform) == ("darwin-arm64", "linux/arm64")
+    assert mac.rootfs_digest == manifests[mac_manifest]["native"]["rootfs_digest"]
+    assert {name: image.target for name, image in images.items() if name != mac_manifest} == {
+        "runtime-manifest-gb10-vllm0.29.0.json": "aarch64",
+        "runtime-manifest-gb10-vllm0.31.0.json": "aarch64",
+        "runtime-manifest-x86_64-vllm0.31.0.json": "x86_64",
+        "runtime-manifest-x86_64.json": "x86_64",
+    }
+    assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == {
+        mac_manifest,
+    }
+
+
+MAC = "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1"
+MAC_LAYERS = ["sha256:" + "4" * 64, "sha256:" + "5" * 64]
+MANIFESTS_WITH_MAC = {
+    **MANIFESTS,
+    "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json": {
+        "flavor": "darwin-arm64",
+        "release_tag": MAC,
+        "target_hardware": {"architecture": "arm64", "min_os": "macOS 26"},
+        "native": {"rootfs_digest": rt.rootfs_digest(MAC_LAYERS)},
+    },
+}
+MAC_SKIP_DETAIL = (
+    "darwin-arm64 is fetched only when chosen: add it to --runtime-images (for example all,darwin-arm64)"
+)
+
+
+def test_all_pulls_linux_images_and_skips_mac(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        manifests=MANIFESTS_WITH_MAC,
+        registry={GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: MAC_LAYERS},
+    ))
+
+    report = rt.fetch("backend:x", architectures=rt.parse_selection("all"))
+
+    assert report.ok
+    by_ref = {outcome.image.ref: outcome for outcome in report.outcomes}
+    assert {ref: outcome.status for ref, outcome in by_ref.items()} == {GB10: "pulled", X86: "pulled", MAC: "skipped"}
+    assert by_ref[MAC].detail == MAC_SKIP_DETAIL
+    assert fake.pulls() == [
+        ["docker", "pull", "--platform", "linux/arm64", GB10],
+        ["docker", "pull", "--platform", "linux/amd64", X86],
+    ]
+
+
+def test_mac_only_pulls_the_linux_arm64_carrier(monkeypatch: pytest.MonkeyPatch, docker: FakeDocker) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        manifests=MANIFESTS_WITH_MAC,
+        registry={GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: MAC_LAYERS},
+    ))
+
+    report = rt.fetch("backend:x", architectures={"darwin-arm64"})
+
+    assert report.ok
+    assert {outcome.image.ref: outcome.status for outcome in report.outcomes} == {
+        GB10: "skipped", X86: "skipped", MAC: "pulled",
+    }
+    assert fake.pulls() == [["docker", "pull", "--platform", "linux/arm64", MAC]]
+
+
+def test_mac_only_skips_both_model_tls_images(docker: FakeDocker) -> None:
+    assert rt.fetch_model_tls({"darwin-arm64"}) == [
+        ("faden/model-tls-nginx:1.31.6-alpine-x86_64", "x86_64", "skipped"),
+        ("faden/model-tls-nginx:1.31.6-alpine-aarch64", "aarch64", "skipped"),
+    ]
+    assert docker.calls == []
+
+
+@pytest.mark.parametrize(("store", "registry", "status", "pulls"), [
+    ({MAC: MAC_LAYERS}, {}, "present", []),
+    ({}, {MAC: list(reversed(MAC_LAYERS))}, "mismatch", [["docker", "pull", "--platform", "linux/arm64", MAC]]),
+])
+def test_mac_carrier_identity_uses_its_native_digest(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+    store: dict[str, list[str]], registry: dict[str, list[str]], status: str, pulls: list[list[str]],
+) -> None:
+    fake = _use(monkeypatch, FakeDocker(store, registry=registry, manifests=MANIFESTS_WITH_MAC))
+
+    report = rt.fetch("backend:x", architectures={"darwin-arm64"})
+
+    assert [outcome.status for outcome in report.outcomes if outcome.image.ref == MAC] == [status]
+    assert report.ok is (status == "present")
+    assert fake.pulls() == pulls
+
+
+@pytest.mark.parametrize(("mac_layers", "state", "exit_code"), [
+    (MAC_LAYERS, "yes", 0),
+    (list(reversed(MAC_LAYERS)), "a different build", 1),
+])
+def test_runtime_images_check_shows_the_mac_target_and_build(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker, tmp_path: Path,
+    mac_layers: list[str], state: str, exit_code: int,
+) -> None:
+    fake = _use(monkeypatch, FakeDocker(
+        {GB10: GB10_LAYERS, X86: X86_LAYERS, MAC: mac_layers}, manifests=MANIFESTS_WITH_MAC,
+    ))
+    monkeypatch.setenv("FADEN_CONFIG", str(tmp_path / "faden.yaml"))
+    monkeypatch.setenv("COLUMNS", "180")
+    cmd.save_config(FadenConfig(install_dir=str(tmp_path)))
+
+    with cmd.console.capture() as capture:
+        result = CliRunner().invoke(cmd.runtime_images_cmd, ["--check"])
+
+    assert "Architecture" in capture.get()
+    mac_row, = [line for line in capture.get().splitlines() if MAC in line]
+    assert [cell.strip() for cell in mac_row.strip("│").split("│")] == ["darwin-arm64", MAC, state]
+    assert result.exit_code == exit_code
+    assert fake.pulls() == []
+
+
+def test_runtime_images_reports_how_to_select_the_skipped_mac_carrier(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker, tmp_path: Path,
+) -> None:
+    _use(monkeypatch, FakeDocker({X86: X86_LAYERS}, manifests=MANIFESTS_WITH_MAC))
+    cfg = FadenConfig(install_dir=str(tmp_path), runtime_images="x86_64")
+
+    with cmd.console.capture() as capture:
+        cmd.run_step(cfg)
+
+    output = " ".join(capture.get().split())
+    assert f"{MAC} (darwin-arm64): skipped, {MAC_SKIP_DETAIL}." in output
+    assert f"{GB10} (aarch64): skipped, not chosen (--runtime-images)." in output
+
+
+def test_runtime_layer_list_takes_precedence_over_a_native_digest(
+    monkeypatch: pytest.MonkeyPatch, docker: FakeDocker,
+) -> None:
+    manifests = {
+        "runtime-manifest.json": {
+            **MANIFESTS["runtime-manifest.json"],
+            "native": {"rootfs_digest": rt.rootfs_digest(X86_LAYERS)},
+        },
+    }
+    fake = _use(monkeypatch, FakeDocker({GB10: GB10_LAYERS}, manifests=manifests))
+
+    report = rt.fetch("backend:x", architectures={"aarch64"})
+
+    assert [outcome.status for outcome in report.outcomes] == ["present"]
+    assert fake.pulls() == []
+
+
+def test_runtime_images_help_shows_how_to_select_mac_alongside_linux() -> None:
+    result = CliRunner().invoke(cmd.runtime_images_cmd, ["--help"])
+
+    assert result.exit_code == 0
+    assert "all (Linux images)" in result.output
+    assert "Include darwin-arm64 for a Mac cluster." in result.output
+    assert any(
+        line.strip().startswith("faden runtime-images --arch all,darwin-arm64 ")
+        for line in result.output.splitlines()
+    )

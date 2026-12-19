@@ -1,0 +1,239 @@
+r-efi v5.3.0
+└── getrandom v0.3.4
+    ├── getrandom feature "default"
+    │   ├── ahash v0.8.12
+    │   │   ├── ahash feature "default"
+    │   │   │   └── tokenizers v0.22.2
+    │   │   │       ├── tokenizers feature "hf-hub"
+    │   │   │       │   └── tokenizers feature "http"
+    │   │   │       │       └── outlines-core feature "hugginface-hub" (command-line)
+    │   │   │       │           └── outlines-core feature "default" (command-line)
+    │   │   │       ├── tokenizers feature "http" (*)
+    │   │   │       ├── tokenizers feature "onig"
+    │   │   │       │   └── outlines-core v0.2.14 (<sdist>)
+    │   │   │       │       ├── outlines-core feature "default" (command-line)
+    │   │   │       │       ├── outlines-core feature "hf-hub" (command-line)
+    │   │   │       │       │   └── outlines-core feature "hugginface-hub" (command-line) (*)
+    │   │   │       │       ├── outlines-core feature "hugginface-hub" (command-line) (*)
+    │   │   │       │       ├── outlines-core feature "pyo3" (command-line)
+    │   │   │       │       │   └── outlines-core feature "python-bindings" (command-line)
+    │   │   │       │       ├── outlines-core feature "python-bindings" (command-line)
+    │   │   │       │       └── outlines-core feature "serde-pyobject" (command-line)
+    │   │   │       │           └── outlines-core feature "python-bindings" (command-line)
+    │   │   │       └── tokenizers feature "rustls-tls"
+    │   │   │           └── outlines-core feature "hugginface-hub" (command-line) (*)
+    │   │   ├── ahash feature "getrandom"
+    │   │   │   └── ahash feature "runtime-rng"
+    │   │   │       └── ahash feature "default" (*)
+    │   │   ├── ahash feature "runtime-rng" (*)
+    │   │   ├── ahash feature "serde"
+    │   │   │   └── tokenizers v0.22.2 (*)
+    │   │   └── ahash feature "std"
+    │   │       └── ahash feature "default" (*)
+    │   ├── jobserver v0.1.34
+    │   │   └── cc v1.2.52
+    │   │       [build-dependencies]
+    │   │       └── ring v0.17.14
+    │   │           └── rustls-webpki v0.103.8
+    │   │               ├── rustls-webpki feature "alloc"
+    │   │               │   └── rustls v0.23.36
+    │   │               │       └── hyper-rustls v0.27.7
+    │   │               │           ├── hyper-rustls feature "http1"
+    │   │               │           │   └── reqwest v0.12.28
+    │   │               │           │       ├── reqwest feature "__rustls"
+    │   │               │           │       │   └── reqwest feature "rustls-tls-webpki-roots-no-provider"
+    │   │               │           │       │       └── reqwest feature "rustls-tls-webpki-roots"
+    │   │               │           │       │           └── reqwest feature "rustls-tls"
+    │   │               │           │       │               └── hf-hub feature "rustls-tls"
+    │   │               │           │       │                   └── outlines-core v0.2.14 (<sdist>) (*)
+    │   │               │           │       │                   └── tokenizers feature "rustls-tls" (*)
+    │   │               │           │       ├── reqwest feature "__rustls-ring"
+    │   │               │           │       │   └── reqwest feature "rustls-tls-webpki-roots" (*)
+    │   │               │           │       ├── reqwest feature "__tls"
+    │   │               │           │       │   └── reqwest feature "__rustls" (*)
+    │   │               │           │       ├── reqwest feature "json"
+    │   │               │           │       │   └── hf-hub v0.4.1
+    │   │               │           │       │       ├── hf-hub feature "reqwest"
+    │   │               │           │       │       │   └── hf-hub feature "rustls-tls" (*)
+    │   │               │           │       │       ├── hf-hub feature "rustls-tls" (*)
+    │   │               │           │       │       └── hf-hub feature "ureq"
+    │   │               │           │       │           ├── outlines-core v0.2.14 (<sdist>) (*)
+    │   │               │           │       │           └── tokenizers v0.22.2 (*)
+    │   │               │           │       ├── reqwest feature "rustls-tls" (*)
+    │   │               │           │       ├── reqwest feature "rustls-tls-webpki-roots" (*)
+    │   │               │           │       ├── reqwest feature "rustls-tls-webpki-roots-no-provider" (*)
+    │   │               │           │       └── reqwest feature "stream"
+    │   │               │           │           └── hf-hub v0.4.1 (*)
+    │   │               │           ├── hyper-rustls feature "ring"
+    │   │               │           │   └── reqwest feature "__rustls-ring" (*)
+    │   │               │           ├── hyper-rustls feature "tls12"
+    │   │               │           │   └── reqwest v0.12.28 (*)
+    │   │               │           ├── hyper-rustls feature "webpki-roots"
+    │   │               │           │   └── hyper-rustls feature "webpki-tokio"
+    │   │               │           │       └── reqwest feature "rustls-tls-webpki-roots-no-provider" (*)
+    │   │               │           └── hyper-rustls feature "webpki-tokio" (*)
+    │   │               │       ├── rustls feature "aws-lc-rs"
+    │   │               │       │   └── rustls feature "aws_lc_rs"
+    │   │               │       │       ├── rustls feature "default"
+    │   │               │       │       │   └── hf-hub v0.4.1 (*)
+    │   │               │       │       └── rustls feature "prefer-post-quantum"
+    │   │               │       │           └── rustls feature "default" (*)
+    │   │               │       ├── rustls feature "aws_lc_rs" (*)
+    │   │               │       ├── rustls feature "default" (*)
+    │   │               │       ├── rustls feature "log"
+    │   │               │       │   └── rustls feature "logging"
+    │   │               │       │       └── ureq v2.12.1
+    │   │               │       │           ├── ureq feature "default"
+    │   │               │       │           │   └── hf-hub v0.4.1 (*)
+    │   │               │       │           ├── ureq feature "gzip"
+    │   │               │       │           │   └── ureq feature "default" (*)
+    │   │               │       │           ├── ureq feature "json"
+    │   │               │       │           │   └── hf-hub v0.4.1 (*)
+    │   │               │       │           ├── ureq feature "socks-proxy"
+    │   │               │       │           │   └── hf-hub v0.4.1 (*)
+    │   │               │       │           └── ureq feature "tls"
+    │   │               │       │               └── ureq feature "default" (*)
+    │   │               │       │       └── rustls feature "default" (*)
+    │   │               │       ├── rustls feature "logging" (*)
+    │   │               │       ├── rustls feature "prefer-post-quantum" (*)
+    │   │               │       ├── rustls feature "ring"
+    │   │               │       │   └── ureq v2.12.1 (*)
+    │   │               │       │   ├── reqwest feature "__rustls-ring" (*)
+    │   │               │       │   ├── hyper-rustls feature "ring" (*)
+    │   │               │       │   └── tokio-rustls feature "ring"
+    │   │               │       │       └── reqwest feature "__rustls-ring" (*)
+    │   │               │       ├── rustls feature "std"
+    │   │               │       │   ├── reqwest v0.12.28 (*)
+    │   │               │       │   ├── tokio-rustls v0.26.4
+    │   │               │       │   │   └── hyper-rustls v0.27.7 (*)
+    │   │               │       │   │   ├── tokio-rustls feature "ring" (*)
+    │   │               │       │   │   └── tokio-rustls feature "tls12"
+    │   │               │       │   │       └── reqwest v0.12.28 (*)
+    │   │               │       │   │       └── hyper-rustls feature "tls12" (*)
+    │   │               │       │   └── ureq v2.12.1 (*)
+    │   │               │       │   └── rustls feature "default" (*)
+    │   │               │       └── rustls feature "tls12"
+    │   │               │           ├── reqwest v0.12.28 (*)
+    │   │               │           └── ureq v2.12.1 (*)
+    │   │               │           ├── hyper-rustls feature "tls12" (*)
+    │   │               │           ├── rustls feature "default" (*)
+    │   │               │           └── tokio-rustls feature "tls12" (*)
+    │   │               │   └── rustls-webpki feature "std"
+    │   │               │       └── rustls feature "std" (*)
+    │   │               ├── rustls-webpki feature "aws-lc-rs"
+    │   │               │   ├── rustls feature "aws_lc_rs" (*)
+    │   │               │   └── rustls-webpki feature "aws-lc-rs" (*)
+    │   │               ├── rustls-webpki feature "ring"
+    │   │               │   └── rustls feature "ring" (*)
+    │   │               └── rustls-webpki feature "std" (*)
+    │   │           ├── ring feature "alloc"
+    │   │           │   ├── ring feature "default"
+    │   │           │   │   └── rustls v0.23.36 (*)
+    │   │           │   └── rustls-webpki feature "alloc" (*)
+    │   │           ├── ring feature "default" (*)
+    │   │           └── ring feature "dev_urandom_fallback"
+    │   │               └── ring feature "default" (*)
+    │   │       ├── cc feature "default"
+    │   │       │   ├── cmake v0.1.57
+    │   │       │   │   └── cmake feature "default"
+    │   │       │   │       [build-dependencies]
+    │   │       │   │       └── aws-lc-sys v0.35.0
+    │   │       │   │           └── aws-lc-rs v1.15.2
+    │   │       │   │               ├── rustls v0.23.36 (*)
+    │   │       │   │               └── rustls-webpki v0.103.8 (*)
+    │   │       │   │               ├── aws-lc-rs feature "aws-lc-sys"
+    │   │       │   │               │   ├── rustls feature "aws_lc_rs" (*)
+    │   │       │   │               │   └── rustls-webpki feature "aws-lc-rs" (*)
+    │   │       │   │               └── aws-lc-rs feature "prebuilt-nasm"
+    │   │       │   │                   ├── rustls feature "aws_lc_rs" (*)
+    │   │       │   │                   └── rustls-webpki feature "aws-lc-rs" (*)
+    │   │       │   │           └── aws-lc-sys feature "prebuilt-nasm"
+    │   │       │   │               └── aws-lc-rs feature "prebuilt-nasm" (*)
+    │   │       │   └── python3-dll-a v0.2.14
+    │   │       │       └── python3-dll-a feature "default"
+    │   │       │           └── pyo3-build-config v0.27.2
+    │   │       │               ├── pyo3-build-config feature "default"
+    │   │       │               │   └── pyo3-macros-backend v0.27.2
+    │   │       │               │       └── pyo3-macros-backend feature "default"
+    │   │       │               │           └── pyo3-macros v0.27.2 (proc-macro)
+    │   │       │               │               └── pyo3-macros feature "default"
+    │   │       │               │                   └── pyo3 v0.27.2
+    │   │       │               │                       ├── pyo3 feature "default"
+    │   │       │               │                       │   ├── outlines-core v0.2.14 (<sdist>) (*)
+    │   │       │               │                       │   └── serde-pyobject v0.8.0
+    │   │       │               │                       │       └── serde-pyobject feature "default"
+    │   │       │               │                       │           └── outlines-core v0.2.14 (<sdist>) (*)
+    │   │       │               │                       ├── pyo3 feature "extension-module"
+    │   │       │               │                       │   └── outlines-core v0.2.14 (<sdist>) (*)
+    │   │       │               │                       ├── pyo3 feature "generate-import-lib"
+    │   │       │               │                       │   └── outlines-core feature "python-bindings" (command-line)
+    │   │       │               │                       ├── pyo3 feature "indoc"
+    │   │       │               │                       │   └── pyo3 feature "macros"
+    │   │       │               │                       │       └── pyo3 feature "default" (*)
+    │   │       │               │                       ├── pyo3 feature "macros" (*)
+    │   │       │               │                       ├── pyo3 feature "pyo3-macros"
+    │   │       │               │                       │   └── pyo3 feature "macros" (*)
+    │   │       │               │                       └── pyo3 feature "unindent"
+    │   │       │               │                           └── pyo3 feature "macros" (*)
+    │   │       │               │   [build-dependencies]
+    │   │       │               │   ├── pyo3 v0.27.2 (*)
+    │   │       │               │   ├── pyo3-ffi v0.27.2
+    │   │       │               │   │   ├── pyo3-ffi feature "default"
+    │   │       │               │   │   │   └── pyo3 v0.27.2 (*)
+    │   │       │               │   │   ├── pyo3-ffi feature "extension-module"
+    │   │       │               │   │   │   └── pyo3 feature "extension-module" (*)
+    │   │       │               │   │   └── pyo3-ffi feature "generate-import-lib"
+    │   │       │               │   │       └── pyo3 feature "generate-import-lib" (*)
+    │   │       │               │   └── pyo3-macros-backend v0.27.2 (*)
+    │   │       │               ├── pyo3-build-config feature "extension-module"
+    │   │       │               │   └── pyo3-ffi feature "extension-module" (*)
+    │   │       │               ├── pyo3-build-config feature "generate-import-lib"
+    │   │       │               │   └── pyo3-ffi feature "generate-import-lib" (*)
+    │   │       │               └── pyo3-build-config feature "resolve-config"
+    │   │       │                   └── pyo3-macros-backend v0.27.2 (*)
+    │   │       │                   [build-dependencies]
+    │   │       │                   ├── pyo3 v0.27.2 (*)
+    │   │       │                   └── pyo3-ffi v0.27.2 (*)
+    │   │       │           [build-dependencies]
+    │   │       │           └── pyo3-build-config v0.27.2 (*)
+    │   │       │   [build-dependencies]
+    │   │       │   ├── aws-lc-sys v0.35.0 (*)
+    │   │       │   └── onig_sys v69.9.1
+    │   │       │       └── onig v6.5.1
+    │   │       │           └── tokenizers v0.22.2 (*)
+    │   │       └── cc feature "parallel"
+    │   │           [build-dependencies]
+    │   │           └── aws-lc-sys v0.35.0 (*)
+    │   ├── rand_core v0.9.3
+    │   │   └── rand v0.9.2
+    │   │       ├── rand feature "alloc"
+    │   │       │   └── rand feature "std"
+    │   │       │       ├── rand feature "default"
+    │   │       │       │   └── tokenizers v0.22.2 (*)
+    │   │       │       └── rand feature "thread_rng"
+    │   │       │           └── rand feature "default" (*)
+    │   │       ├── rand feature "default" (*)
+    │   │       ├── rand feature "os_rng"
+    │   │       │   ├── rand feature "default" (*)
+    │   │       │   └── rand feature "thread_rng" (*)
+    │   │       ├── rand feature "small_rng"
+    │   │       │   └── rand feature "default" (*)
+    │   │       ├── rand feature "std" (*)
+    │   │       ├── rand feature "std_rng"
+    │   │       │   ├── rand feature "default" (*)
+    │   │       │   └── rand feature "thread_rng" (*)
+    │   │       └── rand feature "thread_rng" (*)
+    │   │   ├── rand_core feature "default"
+    │   │   │   └── rand_chacha v0.9.0
+    │   │   │       └── rand v0.9.2 (*)
+    │   │   │       └── rand_chacha feature "std"
+    │   │   │           └── rand feature "std" (*)
+    │   │   ├── rand_core feature "os_rng"
+    │   │   │   └── rand feature "os_rng" (*)
+    │   │   └── rand_core feature "std"
+    │   │       ├── rand feature "std" (*)
+    │   │       └── rand_chacha feature "std" (*)
+    │   └── tokenizers v0.22.2 (*)
+    └── getrandom feature "std"
+        └── jobserver v0.1.34 (*)
+        └── rand_core feature "std" (*)

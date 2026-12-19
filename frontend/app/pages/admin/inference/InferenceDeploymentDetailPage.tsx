@@ -30,6 +30,7 @@ import type {
   EnvironmentNode,
   InferenceDeployment,
   InferenceEndpoint,
+  ControlPlane,
   InferenceEnvironment,
   LogPage,
 } from "~/api/inference";
@@ -37,6 +38,8 @@ import { models as modelsApi, type Model } from "~/api/llm";
 import { nodesApi, type ManagedNode } from "~/api/nodes";
 import { FormDialog } from "~/components/FormDialog";
 import LogViewer, { LOG_LEVELS, type LogLevel } from "~/components/logs/LogViewer";
+import { ExperimentalChip } from "~/components/macs/ExperimentalChip";
+import { STANDALONE_DRIVER } from "~/lib/driverCaps";
 import { useAsyncData } from "~/lib/useAsyncData";
 
 import Alert from "@mui/material/Alert";
@@ -395,6 +398,14 @@ export default function InferenceDeploymentDetailPage() {
     [envId],
     { initialValue: null as InferenceEnvironment | null },
   );
+  // The driver decides how a machine is described: a Mac (standalone) has no Ray and no head.
+  const controlPlaneId = environmentLoad.data?.control_plane_id ?? null;
+  const controlPlaneLoad = useAsyncData(
+    () => (controlPlaneId ? inferenceApi.getControlPlane(controlPlaneId) : Promise.resolve(null)),
+    [controlPlaneId],
+    { initialValue: null as ControlPlane | null },
+  );
+  const standalone = controlPlaneLoad.data?.driver === STANDALONE_DRIVER;
   const membersLoad = useAsyncData(
     () => (envId ? inferenceApi.listEnvironmentNodes(envId) : Promise.resolve([])),
     [envId],
@@ -763,9 +774,10 @@ export default function InferenceDeploymentDetailPage() {
         >
           {t("clusters.deployments.title")}
         </Button>
-        <Typography variant="h6" sx={{ flexGrow: 1 }}>
-          {deployment.name}
-        </Typography>
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h6">{deployment.name}</Typography>
+          {standalone && <ExperimentalChip />}
+        </Stack>
         <Button
           size="small"
           startIcon={<TuneIcon />}
@@ -871,8 +883,12 @@ export default function InferenceDeploymentDetailPage() {
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <LabeledValue
-                label={t("inference.detail.copies")}
-                value={`${deployment.ready_replicas} / ${copiesWanted(deployment)}`}
+                label={standalone ? t("clusters.deployments.col_ready") : t("inference.detail.copies")}
+                value={
+                  standalone
+                    ? t(deployment.ready_replicas > 0 ? "clusters.deployments.ready_yes" : "clusters.deployments.ready_no")
+                    : `${deployment.ready_replicas} / ${copiesWanted(deployment)}`
+                }
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -994,8 +1010,8 @@ export default function InferenceDeploymentDetailPage() {
               <TableHead>
                 <TableRow>
                   <TableCell>{t("inference.detail.col_machine")}</TableCell>
-                  <TableCell>{t("inference.detail.col_role")}</TableCell>
-                  <TableCell>{t("inference.detail.col_ray_status")}</TableCell>
+                  {!standalone && <TableCell>{t("inference.detail.col_role")}</TableCell>}
+                  <TableCell>{t(standalone ? "inference.detail.col_status" : "inference.detail.col_ray_status")}</TableCell>
                   <TableCell>{t("clusters.detail.joined")}</TableCell>
                 </TableRow>
               </TableHead>
@@ -1009,13 +1025,15 @@ export default function InferenceDeploymentDetailPage() {
                         </Link>
                       </Tooltip>
                     </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={roleLabel(member.role)}
-                        color={member.role === "head" ? "primary" : "default"}
-                      />
-                    </TableCell>
+                    {!standalone && (
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={roleLabel(member.role)}
+                          color={member.role === "head" ? "primary" : "default"}
+                        />
+                      </TableCell>
+                    )}
                     <TableCell>{member.member_status ?? t("clusters.unknown_machine")}</TableCell>
                     <TableCell>{formatTimestamp(member.joined_at)}</TableCell>
                   </TableRow>
@@ -1064,7 +1082,7 @@ export default function InferenceDeploymentDetailPage() {
                   color={artifacts.all_ready ? "success" : "warning"}
                   label={
                     artifacts.all_ready
-                      ? t("inference.detail.files_everywhere")
+                      ? t(standalone ? "inference.detail.files_everywhere_standalone" : "inference.detail.files_everywhere")
                       : t("inference.detail.files_on_some", {
                           ready: artifacts.ready_node_ids.length,
                           total: artifactRows.length,
@@ -1135,7 +1153,7 @@ export default function InferenceDeploymentDetailPage() {
           </Typography>
           {data.endpoints.length === 0 ? (
             <Typography variant="body2" color="text.secondary">
-              {t("inference.detail.no_endpoint")}
+              {t(standalone ? "inference.detail.no_endpoint_standalone" : "inference.detail.no_endpoint")}
             </Typography>
           ) : (
             <Table size="small">
@@ -1190,7 +1208,7 @@ export default function InferenceDeploymentDetailPage() {
               <Grid container spacing={2}>
                 <Grid size={{ xs: 6, md: 3 }}>
                   <LabeledValue
-                    label={t("inference.detail.application")}
+                    label={t(standalone ? "inference.detail.application_standalone" : "inference.detail.application")}
                     value={data.metrics.app_name ?? t("inference.detail.not_applied")}
                     mono
                   />
@@ -1203,8 +1221,12 @@ export default function InferenceDeploymentDetailPage() {
                 </Grid>
                 <Grid size={{ xs: 6, md: 3 }}>
                   <LabeledValue
-                    label={t("inference.detail.copies_ready")}
-                    value={`${data.metrics.replicas_ready} / ${data.metrics.replicas_total}`}
+                    label={standalone ? t("clusters.deployments.col_ready") : t("inference.detail.copies_ready")}
+                    value={
+                      standalone
+                        ? t(data.metrics.replicas_ready > 0 ? "clusters.deployments.ready_yes" : "clusters.deployments.ready_no")
+                        : `${data.metrics.replicas_ready} / ${data.metrics.replicas_total}`
+                    }
                   />
                 </Grid>
                 <Grid size={{ xs: 6, md: 3 }}>

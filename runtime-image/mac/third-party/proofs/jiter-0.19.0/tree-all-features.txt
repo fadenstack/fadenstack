@@ -1,0 +1,58 @@
+jiter-python v0.19.0 (<sdist>/crates/jiter-python)
+jiter v0.19.0 (<sdist>/crates/jiter)
+ahash v0.8.12
+cfg-if v1.0.4
+getrandom v0.3.4
+cfg-if v1.0.4
+libc v0.2.189
+r-efi v5.3.0
+wasip2 v1.0.4+wasi-0.2.12
+wit-bindgen v0.57.1
+once_cell v1.21.4
+zerocopy v0.8.56
+zerocopy-derive v0.8.56 (proc-macro)
+proc-macro2 v1.0.107
+unicode-ident v1.0.24
+quote v1.0.47
+proc-macro2 v1.0.107 (*)
+syn v2.0.119
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.24
+bitvec v1.1.1
+funty v2.0.0
+radium v0.7.0
+tap v1.0.1
+wyz v0.5.1
+tap v1.0.1
+lexical-parse-float v1.0.6
+lexical-parse-integer v1.0.6
+lexical-util v1.0.7
+lexical-util v1.0.7
+num-bigint v0.4.8
+num-integer v0.1.47
+num-traits v0.2.19
+num-traits v0.2.19
+num-traits v0.2.19
+pyo3 v0.30.1
+libc v0.2.189
+num-bigint v0.4.8 (*)
+num-traits v0.2.19
+once_cell v1.21.4
+portable-atomic v1.15.0
+pyo3-ffi v0.30.1
+libc v0.2.189
+pyo3-macros v0.30.1 (proc-macro)
+proc-macro2 v1.0.107 (*)
+pyo3-macros-backend v0.30.1
+heck v0.5.0
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+syn v3.0.3
+proc-macro2 v1.0.107 (*)
+quote v1.0.47 (*)
+unicode-ident v1.0.24
+quote v1.0.47 (*)
+syn v3.0.3 (*)
+smallvec v1.15.2
+pyo3 v0.30.1 (*)

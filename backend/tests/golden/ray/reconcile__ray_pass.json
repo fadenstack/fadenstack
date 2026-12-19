@@ -1,0 +1,34 @@
+{
+  "members": [
+    {
+      "joined_at": "<ts>",
+      "member_status": "alive",
+      "node_id": "<id:1>",
+      "role": "head"
+    }
+  ],
+  "prometheus_targets": [
+    {
+      "environment_id": "<id:2>",
+      "environment_name": "rec-ray-env",
+      "targets": [
+        {
+          "address": "10.0.0.1",
+          "port": 40535
+        }
+      ]
+    }
+  ],
+  "provisioned": [
+    {
+      "environment_id": "<id:2>",
+      "environment_name": "rec-ray-env",
+      "models": []
+    }
+  ],
+  "result": {
+    "id": "<id:2>",
+    "reason": "dispatched to driver",
+    "reconciled": true
+  }
+}

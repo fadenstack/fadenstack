@@ -1,0 +1,38 @@
+tiktoken v0.14.0 (<sdist>)
+├── bstr v1.13.1
+│   ├── memchr v2.8.3
+│   └── regex-automata v0.4.18
+│       ├── aho-corasick v1.1.5
+│       │   └── memchr v2.8.3
+│       ├── memchr v2.8.3
+│       └── regex-syntax v0.8.11
+├── fancy-regex v0.19.0
+│   ├── bit-set v0.8.0
+│   │   └── bit-vec v0.8.0
+│   ├── regex-automata v0.4.18 (*)
+│   └── regex-syntax v0.8.11
+├── pyo3 v0.29.2
+│   ├── libc v0.2.191
+│   ├── once_cell v1.21.4
+│   ├── pyo3-ffi v0.29.2
+│   │   └── libc v0.2.191
+│   └── pyo3-macros v0.29.2 (proc-macro)
+│       ├── proc-macro2 v1.0.107
+│       │   └── unicode-ident v1.0.27
+│       ├── pyo3-macros-backend v0.29.2
+│       │   ├── heck v0.5.0
+│       │   ├── proc-macro2 v1.0.107 (*)
+│       │   ├── quote v1.0.47
+│       │   │   └── proc-macro2 v1.0.107 (*)
+│       │   └── syn v2.0.119
+│       │       ├── proc-macro2 v1.0.107 (*)
+│       │       ├── quote v1.0.47 (*)
+│       │       └── unicode-ident v1.0.27
+│       ├── quote v1.0.47 (*)
+│       └── syn v2.0.119 (*)
+├── regex v1.13.1
+│   ├── aho-corasick v1.1.5 (*)
+│   ├── memchr v2.8.3
+│   ├── regex-automata v0.4.18 (*)
+│   └── regex-syntax v0.8.11
+└── rustc-hash v2.1.5

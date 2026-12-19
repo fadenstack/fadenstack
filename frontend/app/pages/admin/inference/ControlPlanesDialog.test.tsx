@@ -35,8 +35,23 @@ describe("ControlPlanesDialog", () => {
     const row = (await screen.findByText("dgx-control-plane")).closest(
       "tr",
     ) as HTMLElement;
-    // "ray" is also the default value of the driver Select below the table.
-    expect(within(row).getByText("ray")).toBeInTheDocument();
+    expect(within(row).getByText("Ray")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["vllm-metal", "Mac (vLLM Metal)"],
+    ["ray", "Ray"],
+    ["custom", "custom"],
+  ])("labels %s in the control-plane list and driver picker", async (key, label) => {
+    vi.spyOn(inferenceApi, "listControlPlanes").mockResolvedValue([{ ...controlPlane, driver: key }]);
+    vi.spyOn(inferenceApi, "listDrivers").mockResolvedValue(["ray", "vllm-metal", "custom"]);
+    renderDialog();
+
+    const row = await screen.findByRole("row", { name: /dgx-control-plane/ });
+    expect(within(row).getByText(label)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Driver" }));
+    expect(await screen.findByRole("option", { name: label })).toBeInTheDocument();
   });
 
   it("creates a control plane with a registered driver", async () => {

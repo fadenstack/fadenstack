@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "A standalone environment runs on exactly one machine, and this one already has it. Make another environment for the other machine."
+  },
+  "status": 409
+}

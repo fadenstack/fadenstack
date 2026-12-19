@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "Ray TLS needs agent 0.1.18 or later on every machine of the cluster; update 10.0.0.1 (re-run the install line), or switch Ray TLS off for this cluster."
+  },
+  "status": 409
+}

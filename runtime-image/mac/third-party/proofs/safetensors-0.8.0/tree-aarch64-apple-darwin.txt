@@ -1,0 +1,71 @@
+safetensors-python v0.8.0 (<sdist>/bindings/python)
+libc v0.2.186
+memmap2 v0.9.10
+libc v0.2.186
+objc2 v0.6.4
+objc2-encode v4.1.0
+objc2-metal v0.3.2
+bitflags v2.13.0
+block2 v0.6.2
+objc2 v0.6.4 (*)
+dispatch2 v0.3.1
+bitflags v2.13.0
+objc2 v0.6.4 (*)
+objc2 v0.6.4 (*)
+objc2-core-foundation v0.3.2
+bitflags v2.13.0
+objc2 v0.6.4 (*)
+objc2-foundation v0.3.2
+bitflags v2.13.0
+objc2 v0.6.4 (*)
+pyo3 v0.28.3
+libc v0.2.186
+once_cell v1.21.4
+pyo3-ffi v0.28.3
+libc v0.2.186
+pyo3-macros v0.28.3 (proc-macro)
+proc-macro2 v1.0.106
+unicode-ident v1.0.24
+pyo3-macros-backend v0.28.3
+heck v0.5.0
+proc-macro2 v1.0.106 (*)
+pyo3-build-config v0.28.3
+target-lexicon v0.13.5
+quote v1.0.45
+proc-macro2 v1.0.106 (*)
+syn v2.0.117
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+unicode-ident v1.0.24
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+safetensors v0.8.0 (<sdist>/safetensors)
+hashbrown v0.16.1
+allocator-api2 v0.2.21
+equivalent v1.0.2
+foldhash v0.2.0
+serde_core v1.0.228
+libc v0.2.186
+serde v1.0.228
+serde_core v1.0.228
+serde_derive v1.0.228 (proc-macro)
+proc-macro2 v1.0.106 (*)
+quote v1.0.45 (*)
+syn v2.0.117 (*)
+serde_json v1.0.150
+itoa v1.0.18
+memchr v2.8.1
+serde_core v1.0.228
+zmij v1.0.21
+tempfile v3.27.0
+fastrand v2.4.1
+getrandom v0.4.2
+cfg-if v1.0.4
+libc v0.2.186
+once_cell v1.21.4
+rustix v1.1.4
+bitflags v2.13.0
+errno v0.3.14
+libc v0.2.186
+libc v0.2.186
+serde_json v1.0.150 (*)

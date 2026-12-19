@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "This machine is already a member of existing-ray-cluster. Remove it from there first: a Mac serves either on its own or in a cluster, not both."
+  },
+  "status": 409
+}

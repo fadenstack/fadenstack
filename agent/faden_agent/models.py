@@ -21,6 +21,8 @@ class NodeCommandType(enum.StrEnum):
     RESUME_NODE = "resume_node"
     COLLECT_DIAGNOSTICS = "collect_diagnostics"
     SYNC_MODEL = "sync_model"
+    #: Delete a model from this machine's store. Sent only to agents advertising ``model_remove``.
+    REMOVE_MODEL = "remove_model"
     FETCH_CONTAINER_LOGS = "fetch_container_logs"
     HOST_OP = "host_op"
     SYNC_NODE_PROFILE = "sync_node_profile"
@@ -61,6 +63,14 @@ class NodeCommandType(enum.StrEnum):
 
     # --- Can this machine download models itself? ---
     CHECK_INTERNET = "check_internet"
+
+    # --- Native runtimes: vLLM-Metal on a Mac, no containers (native/) ---
+    STAGE_NATIVE_RUNTIME = "stage_native_runtime"
+    NATIVE_RUNTIME_STATUS = "native_runtime_status"
+    START_NATIVE_WORKER = "start_native_worker"
+    NATIVE_WORKER_STATUS = "native_worker_status"
+    STOP_NATIVE_WORKER = "stop_native_worker"
+    NATIVE_WORKER_LOGS = "native_worker_logs"
 
 
 class CommandResult(TypedDict, total=False):

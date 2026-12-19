@@ -25,13 +25,24 @@ class DriverRegistry:
 
         :param key: the driver key (e.g. ``"ray"``).
         :param driver_cls: a class conforming to ``InferenceDriver``.
-        :raises ValueError: if the key is already registered to a different class.
+        :raises ValueError: if the key or an entry point is already in use by another registration.
         """
         existing = self._drivers.get(key)
         if existing is not None and existing is not driver_cls:
             msg = f"driver key {key!r} is already registered to {existing.__name__}"
             raise ValueError(msg)
+        if existing is None:
+            for name in getattr(driver_cls, "entry_points", ()):
+                if self.entry_point(name) is not None:
+                    raise ValueError(f"driver entry point {name!r} is already registered")
         self._drivers[key] = driver_cls
+
+    def entry_point(self, name: str) -> type | None:
+        """Resolve the one registered class offering a named entry point."""
+        return next(
+            (driver for driver in self._drivers.values() if name in getattr(driver, "entry_points", ())),
+            None,
+        )
 
     def get(self, key: str) -> type | None:
         """
@@ -41,6 +52,10 @@ class DriverRegistry:
         :return: the registered class, or ``None`` if unknown.
         """
         return self._drivers.get(key)
+
+    def label(self, key: str) -> str:
+        """Return the registered driver's display label, or the key if unknown."""
+        return getattr(self.get(key), "label", key)
 
     def contains(self, key: str) -> bool:
         """
@@ -67,3 +82,7 @@ registry = DriverRegistry()
 # Register the Ray driver
 from faden_backend.services.inference.drivers.ray.driver import RayDriver
 registry.register(RayDriver.key, RayDriver)
+
+# Register the standalone driver: one machine, a native engine per deployment (a Mac).
+from faden_backend.services.inference.drivers.vllm_metal.driver import VllmMetalDriver  # noqa: E402
+registry.register(VllmMetalDriver.key, VllmMetalDriver)

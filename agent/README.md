@@ -56,6 +56,19 @@ The agent responsibilities are:
 - `FADEN_NODE_AGENT_LOKI_URL` Loki push endpoint (e.g. `http://10.0.0.1:3100`). When unset, the agent asks the backend where to send logs and pushes them through the backend. Either way it collects system logs (journald on Linux, Event Log on Windows), its containers' logs and Ray Serve's logs, and pushes system logs with labels `{job="node-agent", host="<advertise host>", agent_id="...", container="node-<agent id>", level="..."}`.
 - `FADEN_NODE_AGENT_LOG_BATCH_SIZE` default `100` — max log lines per collection cycle
 - `FADEN_NODE_AGENT_LOG_FLUSH_INTERVAL_SEC` default `5` — seconds between log collection cycles
+- `FADEN_NODE_AGENT_NATIVE_METRICS_PORT`: port of the engine metrics on a Mac with native models. Default `9468`; `0` turns it off.
+
+**Engine metrics on port 9468.** When the node agent on a Mac runs native models, it serves the engine's Prometheus
+metrics on port 9468 by default. It listens on all IPv4 and IPv6 addresses and answers only `GET /metrics`, over plain HTTP, without sign-in.
+Other paths get 403, other methods 405. While no model runs, the port stays open and answers 503. It takes at most 16 connections, 4 per address.
+
+The metrics are the engine's counters, gauges and histograms. Their labels hold settings, the served model's name, the
+handler path, finish and status reasons and the Python version. No prompt or output text appears, and no user or request
+id. LoRA adapter names would appear as labels; the Mac serves no LoRA adapters today.
+
+`FADEN_NODE_AGENT_NATIVE_METRICS_PORT=0` turns the port off, and another value moves it. The macOS application firewall
+allows or blocks per app, not per source address. To let only your metrics collector reach port 9468, use a network
+firewall or pf. If you do not collect these metrics, set the port to 0.
 
 ## Binary Installation (no Python required)
 

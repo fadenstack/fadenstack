@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "serve_http_host '192.0.2.99' is neither loopback nor the address of one of this cluster's machines. Every chat for the cluster's models would be sent to it."
+  },
+  "status": 409
+}

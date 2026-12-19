@@ -1,0 +1,150 @@
+{
+  "release_tag": "mac-runtime-deps-3",
+  "repository": "fadenstack/fadenstack",
+  "note": "Off-PyPI wheels of the Mac runtime lock, the python-build-standalone archive, Brotli, OpenSSL and libjpeg-turbo source archives, and the build tools (tools: the CMake wheel the libjpeg-turbo swap runs from a temporary folder outside the runtime), mirrored as release assets and fetched by sha256. vllm-metal is the official wheel; the build patches it after install (vllm_metal_patch.py, patches/), and a new pin needs a matching patch set.",
+  "python": {
+    "file": "cpython-3.12.16+20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "asset": "cpython-3.12.16_plus_20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "3bd0bed8be496ce15ab7cd4e6d0426a43d72c238c3e101a618f078b8204ce937"
+  },
+  "sources": {
+    "brotli": {
+      "file": "brotli-1.2.1.tar.gz",
+      "asset": "brotli-1.2.1.tar.gz",
+      "url": "https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz",
+      "sha256": "98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f",
+      "version": "1.2.1",
+      "tag": "v1.2.1",
+      "commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+      "targets": {
+        "PIL/.dylibs/libbrotlicommon.1.2.0.dylib": "3f4843c17f3cccc986279a4c9ac8a11dc3077c412fd856d1bad8231bf027a25f",
+        "PIL/.dylibs/libbrotlidec.1.2.0.dylib": "351fa4a2f4faed4147dfead81a8b0f5500ada31db64f74c8368bc1ab894f0dd1"
+      },
+      "undo_when": "Pillow ships a wheel with Brotli >= 1.2.1"
+    },
+    "openssl": {
+      "file": "openssl-4.1.1.tar.gz",
+      "asset": "openssl-4.1.1.tar.gz",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz",
+      "sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
+      "version": "4.1.1",
+      "tag": "openssl-4.1.1",
+      "commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
+      "targets": {
+        "cv2/.dylibs/libcrypto.4.dylib": "9c34ed55866f01900c8db318ed5715d3e65fdb238b833002410d23b246843bc3",
+        "cv2/.dylibs/libssl.4.dylib": "bc8269e672d1700bf1238d0323166b8d9c39c952e7f4f5e3b0f2448e54dc6761"
+      },
+      "undo_when": "opencv ships a wheel with OpenSSL >= 4.1.1"
+    },
+    "libjpeg_turbo": {
+      "file": "libjpeg-turbo-3.2.1.tar.gz",
+      "asset": "libjpeg-turbo-3.2.1.tar.gz",
+      "url": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz",
+      "sha256": "c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f",
+      "version": "3.2.1",
+      "tag": "3.2.1",
+      "commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+      "build": "20261027",
+      "targets": {
+        "PIL/.dylibs/libjpeg.62.4.0.dylib": "172444d18ef193c128e3f9f4323e9d22b0d824b8172a1389ecd048b279280629"
+      },
+      "undo_when": "Pillow ships a wheel with libjpeg-turbo 3.2.1 or later"
+    },
+    "colored_crate": {
+      "file": "colored-3.1.1.crate",
+      "asset": "colored-3.1.1.crate",
+      "url": "https://static.crates.io/crates/colored/colored-3.1.1.crate",
+      "sha256": "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34",
+      "version": "3.1.1",
+      "note": "MPL-2.0 source of the colored crate compiled into hf_xet and kernels; the mirror keeps a copy of the source (nothing is built from it)"
+    },
+    "option_ext_crate": {
+      "file": "option-ext-0.2.0.crate",
+      "asset": "option-ext-0.2.0.crate",
+      "url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
+      "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
+      "version": "0.2.0",
+      "note": "MPL-2.0 source of the option-ext crate compiled into hf_xet, kernels and outlines_core; the mirror keeps a copy of the source (nothing is built from it)"
+    }
+  },
+  "tools": {
+    "cmake": {
+      "file": "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "asset": "cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "url": "https://files.pythonhosted.org/packages/f2/d5/aff5921cd3d6aaedac40498690de967c324445c031084f4f0f3bd7acfc77/cmake-4.5.1-py3-none-macosx_10_10_universal2.whl",
+      "sha256": "0186dbbe478778bf84be5285ae3ed7efdf16cd7956aa10b150b52d3d3846c853",
+      "version": "4.5.1",
+      "binary": "cmake/data/bin/cmake"
+    }
+  },
+  "wheels": [
+    {
+      "name": "torch",
+      "version": "2.16.0.dev20261130",
+      "file": "torch-2.16.0.dev20261130-cp312-cp312-macosx_14_0_arm64.whl",
+      "source": {
+        "kind": "url",
+        "url": "https://download.pytorch.org/whl/nightly/cpu/torch-2.16.0.dev20261130-cp312-cp312-macosx_14_0_arm64.whl"
+      },
+      "asset": "torch-2.16.0.dev20261130-cp312-cp312-macosx_14_0_arm64.whl",
+      "sha256": "3f980c6fb32d153852c9b78ed4c1a57f0219ff89f0482d9c9ce357fc13da6c51"
+    },
+    {
+      "name": "torchaudio",
+      "version": "2.11.0.dev20261130",
+      "file": "torchaudio-2.11.0.dev20261130-py3-none-macosx_14_0_arm64.whl",
+      "source": {
+        "kind": "url",
+        "url": "https://download.pytorch.org/whl/nightly/cpu/torchaudio-2.11.0.dev20261130-py3-none-macosx_14_0_arm64.whl"
+      },
+      "asset": "torchaudio-2.11.0.dev20261130-py3-none-macosx_14_0_arm64.whl",
+      "sha256": "c19f34499089d537cc0a0d660768cee8468b434267f284e6ffb19a90c6931897"
+    },
+    {
+      "name": "torchvision",
+      "version": "0.30.0.dev20261130",
+      "file": "torchvision-0.30.0.dev20261130-py3-none-macosx_14_0_arm64.whl",
+      "source": {
+        "kind": "url",
+        "url": "https://download.pytorch.org/whl/nightly/cpu/torchvision-0.30.0.dev20261130-py3-none-macosx_14_0_arm64.whl"
+      },
+      "asset": "torchvision-0.30.0.dev20261130-py3-none-macosx_14_0_arm64.whl",
+      "sha256": "8c79bd5f0729100c0c1554bed5654eda11c84f3582bd27685499b1841dbae185"
+    },
+    {
+      "name": "vllm",
+      "version": "0.35.0+cpu",
+      "file": "vllm-0.35.0+cpu-cp38-abi3-macosx_11_0_arm64.whl",
+      "source": {
+        "kind": "url",
+        "url": "https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl"
+      },
+      "asset": "vllm-0.35.0_plus_cpu-cp38-abi3-macosx_11_0_arm64.whl",
+      "sha256": "31e7b8ca7809374be4040c48911f433a8e8a1a27909e7f96231585a0388653c7"
+    },
+    {
+      "name": "vllm-metal",
+      "version": "0.35.0",
+      "file": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+      "source": {
+        "kind": "url",
+        "url": "https://github.com/vllm-project/vllm-metal/releases/download/v0.35.0/vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl"
+      },
+      "asset": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+      "sha256": "71ae9c25f49e533e223bd4e1a7abababe79c968ec80389b7acd899ea66e352dc"
+    },
+    {
+      "name": "mlx-lm",
+      "version": "0.32.3.dev12+g4cfc64784",
+      "file": "mlx_lm-0.32.3.dev12+g4cfc64784-py3-none-any.whl",
+      "source": {
+        "kind": "git",
+        "repo": "https://github.com/ml-explore/mlx-lm",
+        "commit": "4cfc6478473b0668ede3eb0cc93f2a9181a15052"
+      },
+      "asset": "mlx_lm-0.32.3.dev12_plus_g4cfc64784-py3-none-any.whl",
+      "sha256": "1bfbde187eda370d341ab224669132e4b619baeaba23a21a0f3f735777fb4107"
+    }
+  ]
+}

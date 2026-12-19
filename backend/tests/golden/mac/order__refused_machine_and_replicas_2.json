@@ -1,0 +1,6 @@
+{
+  "body": {
+    "detail": "node-mac-ord-refmac cannot serve models on its own yet: its agent does not put its model-TLS proxy in front of a native runtime. Update the agent on that machine, then try again."
+  },
+  "status": 409
+}

@@ -51,6 +51,8 @@ from faden_backend.db.models.inference import (
     InferenceEnvironment,
 )
 from faden_backend.services.inference import engine_guard
+from faden_backend.services.inference.contracts import AdmissionRefused
+from faden_backend.services.inference.driver_key import DEFAULT_DRIVER, driver_key_for, resolve_driver
 from faden_backend.services.inference.reconciliation import (
     control_plane_observation,
     deployment_observation,
@@ -87,6 +89,20 @@ class ConflictError(InferenceError):
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
         self.detail = detail
+
+
+def _driver_hook(driver: type | None, manager_name: str, hook_name: str) -> Any:
+    if driver is None:
+        return None
+    manager = getattr(driver(), manager_name, None)
+    return getattr(manager, hook_name, None)
+
+
+async def _run_admission(hook: Any, session: AsyncSession, *args: Any) -> Any:
+    try:
+        return await hook(session, *args)
+    except AdmissionRefused as exc:
+        raise ConflictError(str(exc)) from exc
 
 
 class ForbiddenError(InferenceError):
@@ -308,17 +324,9 @@ class EnvironmentService:
         control_plane = await self.control_plane_dao.get(control_plane_id)
         if not control_plane:
             raise NotFoundError("control plane", control_plane_id)
-        if control_plane.driver == "ray":
-            from faden_backend.services.inference.drivers.ray.schemas import (  # noqa: PLC0415
-                NEW_CLUSTER_PORTS,
-                NEW_CLUSTER_SETTINGS,
-            )
-
-            # Recorded on the cluster, so clusters made before keep the ports
-            # (and the unencrypted Ray traffic) they run on; anything the
-            # caller set wins.
-            config = {**NEW_CLUSTER_PORTS, **NEW_CLUSTER_SETTINGS, **(config or {})}
-            await self._check_ray_config(None, config)
+        prepare_config = _driver_hook(resolve_driver(control_plane.driver), "environment_manager", "prepare_config")
+        if prepare_config is not None:
+            config = await _run_admission(prepare_config, self.session, None, config)
         try:
             return await self.dao.create(
                 control_plane_id=control_plane_id,
@@ -331,31 +339,6 @@ class EnvironmentService:
             )
         except IntegrityError as exc:
             raise ConflictError(f"environment name already exists: {name}") from exc
-
-    async def _check_ray_config(
-        self, environment: InferenceEnvironment | None, config: dict[str, Any],
-    ) -> None:
-        """Refuse a Ray cluster setting that sends traffic or code somewhere it should not go.
-
-        The rules are in ``drivers/ray/schemas.check_environment_config``; a
-        value the cluster already has is not asked again.
-        """
-        from faden_backend.services.inference.drivers.ray.addresses import (  # noqa: PLC0415
-            machine_addresses,
-        )
-        from faden_backend.services.inference.drivers.ray.schemas import (  # noqa: PLC0415
-            EnvironmentConfigRefused,
-            check_environment_config,
-        )
-
-        try:
-            check_environment_config(
-                config,
-                machine_addresses=await machine_addresses(self.session, environment) if environment else [],
-                previous=(environment.config_json or {}) if environment else None,
-            )
-        except EnvironmentConfigRefused as exc:
-            raise ConflictError(str(exc)) from exc
 
     async def get(self, environment_id: uuid.UUID) -> InferenceEnvironment:
         """Fetch an environment or raise :class:`NotFoundError`."""
@@ -389,8 +372,12 @@ class EnvironmentService:
             current = await self.dao.get(environment_id)
             if current is not None:
                 control_plane = await self.control_plane_dao.get(current.control_plane_id)
-                if control_plane is not None and control_plane.driver == "ray":
-                    await self._check_ray_config(current, config)
+                if control_plane is not None:
+                    prepare_config = _driver_hook(
+                        resolve_driver(control_plane.driver), "environment_manager", "prepare_config",
+                    )
+                    if prepare_config is not None:
+                        config = await _run_admission(prepare_config, self.session, current, config)
         ds: EnvironmentDesiredState | None = ...
         if desired_state is not ...:
             if desired_state is None:
@@ -425,7 +412,13 @@ class EnvironmentService:
         """
         environment = await self.get(environment_id)
         node_role = _enum(role, EnvironmentNodeRole, what="role")
-        await self._require_ray_tls_member(environment, node_id)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        if driver is None:
+            # Older versions accepted unregistered keys and applied default membership rules.
+            driver = resolve_driver(DEFAULT_DRIVER)
+        admit_member = _driver_hook(driver, "environment_manager", "admit_member")
+        if admit_member is not None:
+            await _run_admission(admit_member, self.session, environment, node_id)
         try:
             member = await self.node_dao.add_node(environment_id, node_id, node_role)
         except IntegrityError as exc:
@@ -441,19 +434,6 @@ class EnvironmentService:
             await ComputePoolCoordinator(self.session).assign(
                 environment_id=environment_id, node=node, member=member
             )
-
-    async def _require_ray_tls_member(self, environment: InferenceEnvironment, node_id: uuid.UUID) -> None:
-        """Refuse a machine that cannot apply the Ray TLS its cluster has switched on."""
-        from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
-        from faden_backend.services.inference import ray_tls  # noqa: PLC0415
-        from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig  # noqa: PLC0415
-
-        if not RayEnvironmentConfig.model_validate(environment.config_json or {}).ray_tls:
-            return
-        node = await NodeControlDAO(self.session).get_node_by_id(node_id)
-        problem = await ray_tls.member_refusal(self.session, environment, node)
-        if problem:
-            raise ConflictError(problem)
 
     async def remove_node(self, environment_id: uuid.UUID, node_id: uuid.UUID) -> None:
         """Remove an infra node from an environment (no-op if absent).
@@ -757,7 +737,8 @@ class DeploymentService:
         id, kept in the stamp of what only they may set.
         """
         wake_reconciler_after_commit(self.session)  # act now, not at the next tick
-        if not await self.environment_dao.get(environment_id):
+        environment = await self.environment_dao.get(environment_id)
+        if not environment:
             raise NotFoundError("environment", environment_id)
         if not await self.model_dao.get(model_id):
             raise NotFoundError("model", model_id)
@@ -766,6 +747,10 @@ class DeploymentService:
         self.validate_spec(spec)
         refuse_new_pictures(spec)
         approved = self._guard_spec(spec, previous=None, allow_guarded=allow_guarded, approved_by=approved_by)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        admit = _driver_hook(driver, "deployment_manager", "admit")
+        if admit is not None:
+            await _run_admission(admit, self.session, environment, spec)
         try:
             created = await self.dao.create(
                 environment_id=environment_id,
@@ -779,6 +764,31 @@ class DeploymentService:
             raise ConflictError(f"deployment name already exists: {name}") from exc
         await self._record_approval(created.id, approved, approved_by)
         return created
+
+    async def _force_delete(self, deployment: InferenceDeployment) -> None:
+        """Ask the deployment manager to finish a delete, then queue reconciliation."""
+        from faden_backend.services.inference.registry import registry  # noqa: PLC0415
+
+        fallback = "Only a deployment on a standalone environment can be force-deleted."
+        environment = await self.environment_dao.get(deployment.environment_id)
+        if environment is None:
+            raise ConflictError(fallback)
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        if driver is None:
+            raise ConflictError(fallback)
+        request_force_delete = _driver_hook(driver, "deployment_manager", "request_force_delete")
+        if request_force_delete is None:
+            labels = [
+                registry.label(key) for key in registry.keys()
+                if _driver_hook(resolve_driver(key), "deployment_manager", "request_force_delete") is not None
+            ]
+            if not labels:
+                raise ConflictError(fallback)
+            raise ConflictError(f"Only a deployment on a {' or '.join(labels)} environment can be force-deleted.")
+        await _run_admission(request_force_delete, self.session, deployment, environment)
+        _queue_for_reconcile(deployment)
+        await self.session.flush()
+        wake_reconciler_after_commit(self.session)
 
     def validate_spec(self, spec: dict[str, Any]) -> InferenceDeploymentSpecV1Alpha1:
         """Validate a spec without persisting.
@@ -955,8 +965,11 @@ class DeploymentService:
         )
         return await self.get(deployment_id)
 
-    async def delete(self, deployment_id: uuid.UUID) -> None:
+    async def delete(self, deployment_id: uuid.UUID, *, force: bool = False) -> None:
         """Delete a deployment (endpoints are cascade-deleted by the DB).
+
+        *force* finishes a delete already under way whose machine cannot be
+        reached, if the deployment manager supports it and permits the request.
 
         The provider row the deployment owned goes with it. Not a cascade:
         ``llm_providers`` is in a different subsystem and deliberately has no
@@ -973,6 +986,9 @@ class DeploymentService:
         deployment = await self.dao.get(deployment_id)
         if deployment is None:
             raise NotFoundError("deployment", deployment_id)
+        if force:
+            await self._force_delete(deployment)
+            return
 
         coordinator = InferencePublicationCoordinator(self.session)
         await coordinator.remove_derived_provider(deployment_id)

@@ -1,0 +1,1864 @@
+{
+  "libraries": [
+    {
+      "name": "OpenSSL",
+      "version": "4.1.1",
+      "version_source": "Version string checked by the E4 OpenSSL swap",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libssl.4.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libcrypto.4.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-4.1.1",
+        "tag_commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "version_source": "String 'OpenSSL 3.5.10 1 Dec 2026' in libpython3.12.dylib (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib"
+      ],
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/lib/libpython3.12.dylib",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      },
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.5.10",
+        "tag_commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      }
+    },
+    {
+      "name": "FFmpeg",
+      "version": "9.0.2",
+      "version_source": "av_version_info() in cv2/.dylibs/libavutil.*.dylib returns 9.0.2",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavcodec.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavformat.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavutil.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavfilter.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libavdevice.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libswscale.*.dylib",
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libswresample.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://git.ffmpeg.org/ffmpeg.git",
+        "tag": "n9.0.2",
+        "tag_commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+        "marker_tag": "n4.4",
+        "marker_id": "CVE-2021-30123"
+      }
+    },
+    {
+      "name": "libX11",
+      "version": "1.8.14",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libX11.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.freedesktop.org/xorg/lib/libx11",
+        "tag": "libX11-1.8.14",
+        "tag_commit": "b8d5a7046a98a244ee8ca3c9c07fd617c800dde2",
+        "marker_tag": "libX11-1.6.9",
+        "marker_id": "CVE-2020-14344"
+      }
+    },
+    {
+      "name": "libXdmcp",
+      "version": "1.1.5",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libXdmcp.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.freedesktop.org/xorg/lib/libxdmcp",
+        "tag": "libXdmcp-1.1.5",
+        "tag_commit": "1192d3bc407348ff316bd3bffc791b3ac73f591b",
+        "marker_tag": "libXdmcp-1.1.1",
+        "marker_id": "CVE-2017-2625"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "5.8.4",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/liblzma.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": "v5.8.4",
+        "tag_commit": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "5.8.5",
+      "version_source": "String 5.8.5 in lib-dynload/_lzma.cpython-312-darwin.so (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_lzma.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": "v5.8.5",
+        "tag_commit": "4ff438ec456af147cd881dc2e168c7d555ef5b51",
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094"
+      }
+    },
+    {
+      "name": "xz",
+      "version": "5.8.4",
+      "version_source": "String 5.8.4 in PIL/.dylibs/liblzma.5.dylib (strings)",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/liblzma.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tukaani-project/xz",
+        "tag": "v5.8.4",
+        "tag_commit": "d3e650e63c110e830fd5391e7f8b45df0b91d3da",
+        "marker_tag": "v5.6.0",
+        "marker_id": "CVE-2024-3094"
+      }
+    },
+    {
+      "name": "libvpx",
+      "version": "1.17.0",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libvpx.12.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://chromium.googlesource.com/webm/libvpx",
+        "tag": "v1.17.0",
+        "tag_commit": "6df3ec34557879fff673706f4a1d9fbd0f3a6f0e",
+        "marker_tag": "v1.8.0",
+        "marker_id": "OSV-2020-1035"
+      }
+    },
+    {
+      "name": "dav1d",
+      "version": "1.5.4",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libdav1d.7.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://code.videolan.org/videolan/dav1d",
+        "tag": "1.5.4",
+        "tag_commit": "54706fc6bc0cdecab7e9593974a4039cc038fca7",
+        "marker_tag": "1.0.0",
+        "marker_id": "OSV-2022-674"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.58",
+      "version_source": "String 'libpng version 1.6.58' in PIL/.dylibs/libpng16.16.dylib (strings)",
+      "shipped_by": "PIL",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libpng16.16.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.58",
+        "tag_commit": "3061454d980de7d53608f594194cfac722721d2a",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.56",
+      "version_source": "String 'libpng version 1.6.56' in torchvision/.dylibs/libpng16.16.dylib (strings)",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libpng16.16.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.56",
+        "tag_commit": "d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.2.1",
+      "version_source": "String 'libjpeg-turbo version 3.2.1' in PIL/.dylibs/libjpeg.62.4.0.dylib (strings), put there by the E4g swap, which refuses any other version",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.2.1",
+        "tag_commit": "7b4993786d856cbccabfc0ed2f923ba000e326cc",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/PIL/.dylibs/libjpeg.62.4.0.dylib",
+        "pattern": "libjpeg-turbo version (\\d+\\.\\d+\\.\\d+) \\(build"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.1.3",
+      "version_source": "String 'libjpeg-turbo version 3.1.3 (build 20260106)' in torchvision libjpeg.8.3.2.dylib (strings)",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libjpeg.*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.1.3",
+        "tag_commit": "af9c1c268520a29adf98cad5138dafe612b3d318",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      }
+    },
+    {
+      "name": "libavif",
+      "version": "1.4.2",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libavif.16*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/aomediacodec/libavif",
+        "tag": "v1.4.2",
+        "tag_commit": "c5240fc79fe5c2407e10afd35f5505ef6333ea49",
+        "marker_tag": "v1.2.0",
+        "marker_id": "CVE-2025-48174"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libwebp*.dylib",
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libsharpyuv*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "assumed in the 15 December build inventory",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libwebp*.dylib",
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libsharpyuv*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "Dylib file name",
+      "shipped_by": "torchvision",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libz.1.3.2.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      }
+    },
+    {
+      "name": "zlib-ng",
+      "version": "2.3.3",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libz.1.3.1.zlib-ng.dylib"
+      ],
+      "osv": {
+        "none": "zlib-ng is a separate project from zlib. The inventory records no queries for zlib-ng/zlib-ng; zlib records do not apply."
+      }
+    },
+    {
+      "name": "HarfBuzz",
+      "version": "14.5.0",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libharfbuzz.0.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/harfbuzz/harfbuzz",
+        "tag": "14.5.0",
+        "tag_commit": "863d3f7787c6df18d20e4535c5906bf3eb803bd5",
+        "marker_tag": "6.0.0",
+        "marker_id": "CVE-2023-25193"
+      }
+    },
+    {
+      "name": "FreeType",
+      "version": "2.14.3",
+      "version_source": "Pillow features.version(\"freetype2\") in the 15 December E4 build",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libfreetype.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/freetype/freetype",
+        "tag": "VER-2-14-3",
+        "tag_commit": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+        "marker_tag": "VER-2-10-3",
+        "marker_id": "CVE-2020-15999"
+      }
+    },
+    {
+      "name": "libtiff",
+      "version": "4.7.2",
+      "version_source": "String 'LIBTIFF, Version 4.7.2' in PIL/.dylibs/libtiff.6.dylib (strings); Pillow's CycloneDX SBOM also lists libtiff 4.7.2",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libtiff.6.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.com/libtiff/libtiff",
+        "tag": "v4.7.2",
+        "tag_commit": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d",
+        "marker_tag": "v4.0.9",
+        "marker_id": "CVE-2017-17095"
+      }
+    },
+    {
+      "name": "OpenJPEG",
+      "version": "2.5.4",
+      "version_source": "Dylib file name",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libopenjp2.2.5.4.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/uclouvain/openjpeg",
+        "tag": "v2.5.4",
+        "tag_commit": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+        "marker_tag": "v2.3.1",
+        "marker_id": "CVE-2019-12973"
+      }
+    },
+    {
+      "name": "Brotli",
+      "version": "1.2.1",
+      "version_source": "Version string checked by the E4 Brotli swap",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libbrotli*.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/google/brotli",
+        "tag": "v1.2.1",
+        "tag_commit": "db24a98aed38a16de78cc05ca15cdd8dc2a0d92d",
+        "marker_tag": "v1.0.7",
+        "marker_id": "CVE-2020-8927"
+      }
+    },
+    {
+      "name": "Little CMS",
+      "version": "2.19.1",
+      "version_source": "Pillow's CycloneDX SBOM (pillow-13.0.0.dist-info/sboms) lists Little CMS 2 2.19.1; liblcms2's _cmsGetEncodedCMMversion returns 0x88e = 2190, consistent with 2.19",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/liblcms2.2.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/mm2/little-cms",
+        "tag": "lcms2.19.1",
+        "tag_commit": "21c582a594fe5279f90c0b93437c398f93bf62b0",
+        "marker_tag": "lcms2.9",
+        "marker_id": "CVE-2018-16435"
+      }
+    },
+    {
+      "name": "libzmq",
+      "version": "4.3.5",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pyzmq",
+      "files": [
+        "venv/lib/python3.12/site-packages/zmq/.dylibs/libzmq.5.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/zeromq/libzmq",
+        "tag": "v4.3.5",
+        "tag_commit": "622fc6dde99ee172ebaa9c8628d85a7a1995a21d",
+        "marker_tag": "v4.3.1",
+        "marker_id": "CVE-2019-13132"
+      }
+    },
+    {
+      "name": "libsodium",
+      "version": "1.0.22",
+      "version_source": "15 December build inventory; extraction method not recorded",
+      "shipped_by": "pyzmq",
+      "files": [
+        "venv/lib/python3.12/site-packages/zmq/.dylibs/libsodium.26.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/jedisct1/libsodium",
+        "tag": "1.0.22-RELEASE",
+        "tag_commit": "77e1ce5d6dee871c49ef211222ba18ef0c486bda",
+        "marker_tag": "1.0.17-RELEASE",
+        "marker_id": "CVE-2025-69277"
+      }
+    },
+    {
+      "name": "libsndfile",
+      "version": "1.2.2",
+      "version_source": "Strings 'libsndfile-1.2.2' in _soundfile_data/libsndfile_arm64.dylib",
+      "shipped_by": "soundfile",
+      "files": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libsndfile/libsndfile",
+        "tag": "1.2.2",
+        "tag_commit": "72f6af15e8f85157bd622ed45b979025828b7001",
+        "marker_tag": "1.0.30",
+        "marker_id": "CVE-2021-3246"
+      }
+    },
+    {
+      "name": "FLAC",
+      "version": "1.4.3",
+      "version_source": "String 'reference libFLAC 1.4.3 20230623' in _soundfile_data/libsndfile_arm64.dylib (strings)",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "reference libFLAC (\\d+\\.\\d+\\.\\d+) "
+      },
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/xiph/flac",
+        "tag": "1.4.3",
+        "tag_commit": "28e4f0528c76b296c561e922ba67d43751990599",
+        "marker_tag": "1.3.2",
+        "marker_id": "CVE-2017-6888"
+      }
+    },
+    {
+      "name": "libvorbis",
+      "version": "1.3.7",
+      "version_source": "String 'Xiph.Org libVorbis 1.3.7' in _soundfile_data/libsndfile_arm64.dylib (strings)",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "Xiph\\.Org libVorbis (\\d+\\.\\d+\\.\\d+)\\x00"
+      },
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/xiph/vorbis",
+        "tag": "v1.3.7",
+        "tag_commit": "0657aee69dec8508a0011f47f3b69d7538e9d262",
+        "marker_tag": "v1.3.6",
+        "marker_id": "CVE-2026-137078"
+      }
+    },
+    {
+      "name": "expat",
+      "version": "2.11.0",
+      "version_source": "String expat_2.11.0 in lib-dynload/pyexpat.cpython-312-darwin.so (strings); libpython3.12.dylib does not contain expat",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/pyexpat.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libexpat/libexpat",
+        "tag": "R_2_11_0",
+        "tag_commit": "bbdb35e85b68284cb20ad8876c56e9b80175babb",
+        "marker_tag": "R_2_4_4",
+        "marker_id": "CVE-2022-25315"
+      }
+    },
+    {
+      "name": "SQLite",
+      "version": "3.55.0",
+      "version_source": "String 3.55.0 in lib-dynload/_sqlite3.cpython-312-darwin.so (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_sqlite3.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/sqlite/sqlite",
+        "tag": "version-3.55.0",
+        "tag_commit": "65ceee7c97b1ec3db2c2e76a78f3c254abc1d473",
+        "marker_tag": "version-3.27.2",
+        "marker_id": "CVE-2019-8457"
+      }
+    },
+    {
+      "name": "Tcl",
+      "version": "9.0.5",
+      "version_source": "String 9.0.5 and 'Tcl 9.0.5' in lib/libtcl9.0.dylib (strings); the 15 December inventory's 8.6.14 is gone from this image",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/tcltk/tcl",
+        "tag": "core-9-0-5",
+        "tag_commit": "a7588d4ee47426fd2720fd76f3da38f91114b75f",
+        "marker_tag": "core-8-6-11",
+        "marker_id": "CVE-2021-35331"
+      }
+    },
+    {
+      "name": "Tk",
+      "version": "9.0.5",
+      "version_source": "String 'Tk AQUA 9.0.5' in lib/libtcl9tk9.0.dylib (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9tk9.0.dylib"
+      ],
+      "osv": {
+        "none": "tcltk/tk was queried at core-9-0-5 (the tag exists, 0 findings) and at core-8-6-0, core-8-6-9, core-8-6-10, core-8-6-13, core-8-5-19: no tag returned any finding, so no marker is proven and a clean answer would not prove anything."
+      }
+    },
+    {
+      "name": "itcl",
+      "version": "4.3.9",
+      "version_source": "Directory name itcl4.3.9, 'package ifneeded itcl 4.3.9' in pkgIndex.tcl and string 4.3.9 in both dylibs",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/itcl4.3.9/*.dylib"
+      ],
+      "osv": {
+        "none": "No OSV GIT repository with this version's tag found: tcltk/itcl (itcl-4-3-9) and core.tcl-lang.org/thread-style tags returned nothing and no marker exists."
+      }
+    },
+    {
+      "name": "thread",
+      "version": "3.0.7",
+      "version_source": "Directory name thread3.0.7, 'package ifneeded thread 3.0.7' in pkgIndex.tcl and string 3.0.7 in both dylibs",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/thread3.0.7/*.dylib"
+      ],
+      "osv": {
+        "none": "Queried github.com/tcltk/thread (thread-3-0-7) and core.tcl-lang.org/thread (thread-3-0-7): 0 findings, no marker available, so nothing is proven."
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "3.21.12",
+      "version_source": "Directory name torch/bin/protoc-3.21.12.0 (the 15 December inventory agrees); libtorch_cpu.dylib also embeds protobuf sources, its library version is not read from the file",
+      "shipped_by": "torch",
+      "files": [
+        "venv/lib/python3.12/site-packages/torch/bin/protoc*"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v21.12",
+        "tag_commit": "f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      }
+    },
+    {
+      "name": "libxcb",
+      "version": "1.17.0",
+      "version_source": "Pillow's CycloneDX SBOM (pillow-13.0.0.dist-info/sboms) lists libxcb 1.17.0; not in the file itself",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libxcb.*.dylib"
+      ],
+      "osv": {
+        "none": "gitlab.freedesktop.org/xorg/lib/libxcb: tag libxcb-1.17.0 exists and returns 0 findings, but libxcb-1.1, libxcb-1.13, libxcb-1.15, libxcb-1.16 also return 0, so no marker is proven."
+      }
+    },
+    {
+      "name": "libxcb",
+      "version": "not determined",
+      "version_source": "Not determined: cv2/.dylibs/libxcb.1.1.0.dylib carries no version string (soname only) and differs from Pillow's copy; the OpenCV wheel has no SBOM",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libxcb.*.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxcb queried at libxcb-1.1, libxcb-1.13, libxcb-1.15, libxcb-1.16, libxcb-1.17.0: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libXau",
+      "version": "not determined",
+      "version_source": "Not determined: PIL/.dylibs/libXau.6.dylib carries no version string (soname 7.0.0 only); Pillow's SBOM does not list libXau",
+      "shipped_by": "pillow",
+      "files": [
+        "venv/lib/python3.12/site-packages/PIL/.dylibs/libXau.*.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxau queried at libXau-1.0.8 and libXau-1.0.12: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libXau",
+      "version": "not determined",
+      "version_source": "Not determined: cv2/.dylibs/libXau.6.dylib carries no version string (soname 7.0.0 only)",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "files": [
+        "venv/lib/python3.12/site-packages/cv2/.dylibs/libXau.*.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be chosen. gitlab.freedesktop.org/xorg/lib/libxau queried at libXau-1.0.8 and libXau-1.0.12: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libogg",
+      "version": "not determined",
+      "version_source": "Not determined: libsndfile_arm64.dylib contains only the message 'libogg reports a hole', no libogg version string",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown. github.com/xiph/ogg queried at v1.3.0, v1.3.2, v1.3.4, v1.3.5: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "Opus",
+      "version": "1.4",
+      "version_source": "String 'libopus 1.4' in _soundfile_data/libsndfile_arm64.dylib (strings)",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "libopus (\\d+\\.\\d+)\\x00"
+      },
+      "osv": {
+        "none": "github.com/xiph/opus: tag v1.4 exists and returns 0 findings; markers v1.0.3, v1.1, v1.2.1, v1.3, v1.3.1 also return 0, so no marker is proven."
+      }
+    },
+    {
+      "name": "PortAudio",
+      "version": "19.7.0-devel",
+      "version_source": "String 'PortAudio V19.7.0-devel, revision unknown' in libportaudio.dylib (strings); a development build with no revision, so it maps to no tag",
+      "shipped_by": "sounddevice",
+      "files": [
+        "venv/lib/python3.12/site-packages/_sounddevice_data/portaudio-binaries/libportaudio.dylib"
+      ],
+      "osv": {
+        "none": "github.com/PortAudio/portaudio queried at v19.7.0 (tag exists), 19.7.0, v19.6.0: 0 findings, no marker; the build is 19.7.0-devel with unknown revision, so no tag applies."
+      }
+    },
+    {
+      "name": "libc++",
+      "version": "not determined",
+      "version_source": "Not determined: the two copies (torchvision, torchaudio .dylibs/libc++.1.0.dylib, different files) carry no version string; compatibility version 1.0.0 only",
+      "shipped_by": "torchvision and torchaudio",
+      "files": [
+        "venv/lib/python3.12/site-packages/torchvision/.dylibs/libc++.1.0.dylib",
+        "venv/lib/python3.12/site-packages/torchaudio/.dylibs/libc++.1.0.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-8.0.0, 11.1.0, 16.0.0, 19.1.7: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libomp",
+      "version": "not determined",
+      "version_source": "Not determined: torch/lib/libomp.dylib says 'LLVM OMP build compiler: Clang 19.1', OpenMP API 5.0; that is the compiler, not the libomp release",
+      "shipped_by": "torch",
+      "files": [
+        "venv/lib/python3.12/site-packages/torch/lib/libomp.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-3.9.0, 9.0.0, 12.0.0, 13.0.0, 15.0.0, 17.0.0, 19.1.7: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "libomp",
+      "version": "not determined",
+      "version_source": "Not determined: sklearn/.dylibs/libomp.dylib says 'LLVM OMP build compiler: Clang 11.1', OpenMP API 5.0; that is the compiler, not the libomp release",
+      "shipped_by": "scikit-learn",
+      "files": [
+        "venv/lib/python3.12/site-packages/sklearn/.dylibs/libomp.dylib"
+      ],
+      "osv": {
+        "none": "Version unknown. github.com/llvm/llvm-project queried at llvmorg-3.9.0, 9.0.0, 11.1.0, 12.0.0, 13.0.0: 0 findings, no marker."
+      }
+    },
+    {
+      "name": "LAME",
+      "version": "3.100",
+      "version_source": "Bytes of _soundfile_data/libsndfile_arm64.dylib: the string 'LAME3.100 ' (version_check)",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "LAME(\\d+\\.\\d+) "
+      },
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "mpg123",
+      "version": "1.32.3",
+      "version_source": "Bytes of _soundfile_data/libsndfile_arm64.dylib: the string '1.32.3' before '[src/libmpg123/libmpg123.c:' (version_check)",
+      "shipped_by": "soundfile",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib"
+      ],
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/_soundfile_data/libsndfile_arm64.dylib",
+        "pattern": "\\x00(\\d+\\.\\d+\\.\\d+)\\x00\\[src/libmpg123/libmpg123\\.c:"
+      },
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "version_source": "String '1.0.8, 13-Jul-2019' in lib-dynload/_bz2.cpython-312-darwin.so (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_bz2.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "mpdecimal",
+      "version": "4.0.0",
+      "version_source": "String 4.0.0 and mpdecimal.c in lib-dynload/_decimal.cpython-312-darwin.so (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_decimal.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.3",
+      "version_source": "String 3.8.3 in lib-dynload/_ctypes.cpython-312-darwin.so (strings)",
+      "shipped_by": "cpython",
+      "files": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/lib-dynload/_ctypes.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libgfortran",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libgfortran*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libquadmath",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libquadmath*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "libgcc_s",
+      "version": "13.4.0",
+      "version_source": "Mac runtime NOTICE, GCC runtime used by the SciPy wheel",
+      "shipped_by": "scipy",
+      "files": [
+        "venv/lib/python3.12/site-packages/scipy/.dylibs/libgcc_s*.dylib"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "Ninja",
+      "version": "1.13.2",
+      "version_source": "Wheel pin in requirements-lock.txt",
+      "shipped_by": "ninja",
+      "files": [
+        "venv/bin/ninja"
+      ],
+      "osv": {
+        "none": "No marker hit with the tags tried; the 15 December inventory does not record the repositories or tags."
+      }
+    },
+    {
+      "name": "torch",
+      "version": "2.16.0.dev20261130",
+      "version_source": "torch dist-info 2.16.0.dev20261130; libtorch_cpu.dylib statically carries protobuf (build path third_party/protobuf), see the protobuf entry",
+      "shipped_by": "torch",
+      "files": [
+        "venv/lib/python3.12/site-packages/torch/lib/libc10*.dylib",
+        "venv/lib/python3.12/site-packages/torch/lib/libshm*.dylib",
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch*.dylib",
+        "venv/lib/python3.12/site-packages/torch/bin/torch_shm_manager"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers torch 2.16.0.dev20261130"
+      }
+    },
+    {
+      "name": "mlx-metal",
+      "version": "0.32.5",
+      "version_source": "mlx-metal dist-info 0.32.5: the RECORD of mlx_metal-0.32.5 (not mlx) owns these two files",
+      "shipped_by": "mlx-metal",
+      "files": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers mlx-metal 0.32.5"
+      }
+    },
+    {
+      "name": "apache-tvm-ffi",
+      "version": "0.1.16",
+      "version_source": "apache-tvm-ffi dist-info 0.1.16; the dSYM debug files belong to the libraries they sit next to",
+      "shipped_by": "apache-tvm-ffi",
+      "files": [
+        "venv/lib/python3.12/site-packages/tvm_ffi/lib/*.dylib",
+        "venv/lib/python3.12/site-packages/tvm_ffi/lib/*.dylib.dSYM/Contents/Resources/DWARF/*"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers apache-tvm-ffi 0.1.16"
+      }
+    },
+    {
+      "name": "xgrammar",
+      "version": "0.2.9",
+      "version_source": "xgrammar dist-info 0.2.9; the dSYM debug file belongs to libxgrammar_bindings.dylib",
+      "shipped_by": "xgrammar",
+      "files": [
+        "venv/lib/python3.12/site-packages/xgrammar/libxgrammar_bindings.dylib",
+        "venv/lib/python3.12/site-packages/xgrammar/libxgrammar_bindings.dylib.dSYM/Contents/Resources/DWARF/*"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers xgrammar 0.2.9"
+      }
+    },
+    {
+      "name": "llvmlite",
+      "version": "0.47.0",
+      "version_source": "llvmlite dist-info 0.47.0; statically carries LLVM, see the LLVM entry",
+      "shipped_by": "llvmlite",
+      "files": [
+        "venv/lib/python3.12/site-packages/llvmlite/binding/libllvmlite.dylib"
+      ],
+      "osv": {
+        "none": "the package's own code; the PyPI scan covers llvmlite 0.47.0"
+      }
+    },
+    {
+      "name": "LLVM",
+      "version": "20.1.8",
+      "version_source": "Strings 'LLVM version 20.1.8' and 'llvm-mc (based on LLVM 20.1.8)' in llvmlite/binding/libllvmlite.dylib",
+      "shipped_by": "llvmlite",
+      "files": [
+        "venv/lib/python3.12/site-packages/llvmlite/binding/libllvmlite.dylib"
+      ],
+      "osv": {
+        "none": "github.com/llvm/llvm-project: tag llvmorg-20.1.8 exists and returns 0 findings, but llvmorg-3.9.0, 9.0.0, 11.1.0, 12.0.0, 13.0.0, 15.0.0, 16.0.0, 17.0.0, 19.1.7 also return 0, so no marker is proven."
+      }
+    },
+    {
+      "name": "HarfBuzz",
+      "version": "14.2.1",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    HarfBuzz:                    build (14.2.1)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/harfbuzz/harfbuzz",
+        "tag": "14.2.1",
+        "tag_commit": "56feae4035bdd48f62ba2b8d8c16232d4d89b3a4",
+        "marker_tag": "6.0.0",
+        "marker_id": "CVE-2023-25193"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "HarfBuzz: +build \\((\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libtiff",
+      "version": "4.7.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    TIFF:                        build (ver 42 - 4.7.2)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://gitlab.com/libtiff/libtiff",
+        "tag": "v4.7.2",
+        "tag_commit": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d",
+        "marker_tag": "v4.0.9",
+        "marker_id": "CVE-2017-17095"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "TIFF: +build \\(ver \\d+ - (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "OpenJPEG",
+      "version": "2.5.4",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    JPEG 2000:                   build (ver 2.5.4)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/uclouvain/openjpeg",
+        "tag": "v2.5.4",
+        "tag_commit": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+        "marker_tag": "v2.3.1",
+        "marker_id": "CVE-2019-12973"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "JPEG 2000: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.1.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    JPEG:                        build-libjpeg-turbo (ver 3.1.2-70)'; 3.1.2 is the libjpeg-turbo release, 70 the libjpeg API version",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/libjpeg-turbo/libjpeg-turbo",
+        "tag": "3.1.2",
+        "tag_commit": "4e151a4ad91001b3aa8c2ece2205c15f487ce320",
+        "marker_tag": "2.0.4",
+        "marker_id": "CVE-2020-13790"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "JPEG: +build-libjpeg-turbo \\(ver (\\d+\\.\\d+\\.\\d+)-\\d+\\)"
+      }
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.57",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    PNG:                         build (ver 1.6.57)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/pnggroup/libpng",
+        "tag": "v1.6.57",
+        "tag_commit": "95ab3fdca83ea294efd3b092e9a53c5a39886444",
+        "marker_tag": "v1.6.36",
+        "marker_id": "CVE-2019-7317"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "PNG: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "version_source": "from the source of OpenCV 5.1.0 (tag 5.1.0, 3rdparty/libwebp/src/dec/vp8i_dec.h: DEC_MAJ_VERSION 1, DEC_MIN_VERSION 6, DEC_REV_VERSION 0): cv2.abi3.so reports 'Version control: 5.1.0' and the installed opencv_python is 5.1.0.95; the codec ABI numbers in the binary ('WEBP: build (ver decoder: 0x0210, encoder: 0x0210, demux: 0x0107)') are consistent with libwebp 1.6.0 but do not name a release",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/webmproject/libwebp",
+        "tag": "v1.6.0",
+        "tag_commit": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+        "marker_tag": "v1.3.2",
+        "marker_id": "CVE-2023-4863"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+            "pattern": "Version control: +(\\S+)",
+            "expected": "5.1.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/opencv_python-5.1.0.95.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "5.1.0.95"
+          }
+        ],
+        "source": "OpenCV tag 5.1.0, 3rdparty/libwebp/src/dec/vp8i_dec.h: DEC_MAJ_VERSION 1, DEC_MIN_VERSION 6, DEC_REV_VERSION 0 (libwebp 1.6.0)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "WEBP: +build \\(ver decoder: 0x[0-9a-f]+"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "must_match": [
+          "3rdparty dependencies:[^\\n]*\\blibwebp\\b",
+          "WEBP: +build"
+        ],
+        "must_not_link": "webp"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "3.19.1",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    Protobuf:                    build (3.19.1)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v3.19.1",
+        "tag_commit": "7c40b2df1fdf6f414c1c18c789715a9c948a0725",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "Protobuf: +build \\((\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "OpenCV build information in cv2/cv2.abi3.so (strings): '    ZLib:                        build (ver 1.3.2)'",
+      "shipped_by": "opencv-python and opencv-python-headless",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cv2/cv2.abi3.so",
+        "pattern": "ZLib: +build \\(ver (\\d+\\.\\d+\\.\\d+)\\)"
+      }
+    },
+    {
+      "name": "BoringSSL",
+      "version": "0.20260929.0",
+      "version_source": "from the source of grpc 1.86.0 (tag v1.86.0): third_party/boringssl-with-bazel is commit 427ec40cc8edc545253289232e885708c409e5ea = google/boringssl tag 0.20260929.0; cygrpc holds the BoringSSL sources ('boringssl-with-bazel' paths, BORINGSSL_ symbols) and links no libssl or libcrypto",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no BoringSSL records for tag 0.20260929.0 or commit 427ec40c (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/grpcio-1.86.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.86.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_grpcio_metadata.py",
+            "pattern": "__version__ = \"\"\"([^\"]+)\"\"\"",
+            "expected": "1.86.0"
+          }
+        ],
+        "source": "grpc tag v1.86.0: third_party/boringssl-with-bazel submodule 427ec40cc8edc545253289232e885708c409e5ea = google/boringssl tag 0.20260929.0"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "defined_symbol": "^_BORINGSSL_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "must_not_link": "libssl|libcrypto"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2",
+      "version_source": "String ' inflate 1.3.2 Copyright 1995-2026 Mark Adler' in cygrpc.cpython-312-darwin.so (strings)",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.3.2",
+        "tag_commit": "da607da739fa6047df13e66a2af6b8bec7c2a498",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": " inflate (\\d+\\.\\d+\\.\\d+) Copyright 1995-\\d{4} Mark Adler"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "3.21.12",
+      "version_source": "from the source of PyTorch 2.16.0.dev20261130 at commit af1d942f8f63bd38a2970291979fcce6850c9cc5: the third_party/protobuf submodule is f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c, identical to protobuf tag v21.12 (C++ 3.21.12); the binary carries that commit as COMMIT_SHA, and the same build ships protoc 3.21.12",
+      "shipped_by": "torch",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v21.12",
+        "tag_commit": "f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+            "pattern": "(af1d942f8f63bd38a2970291979fcce6850c9cc5)",
+            "expected": "af1d942f8f63bd38a2970291979fcce6850c9cc5"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "git_version = '([0-9a-f]{40})'",
+            "expected": "af1d942f8f63bd38a2970291979fcce6850c9cc5"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "2.16.0.dev20261130"
+          }
+        ],
+        "source": "PyTorch commit af1d942f8f63bd38a2970291979fcce6850c9cc5: submodule third_party/protobuf f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c = protobuf tag v21.12 (C++ 3.21.12)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "pattern": "of the Protocol Buffer runtime library|\\[libprotobuf %s"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "zstd",
+      "version": "not determined",
+      "version_source": "Not determined: openai_harmony/openai_harmony.abi3.so holds libzstd functions (nm: ZSTD_*) and the Rust crate paths zstd-0.14.3 and zstd-safe-8.2.0, but no libzstd version string or ZSTD_versionNumber symbol; the bytes name only the Rust crates zstd 0.14.3 and zstd-safe 8.2.0, not zstd-sys",
+      "shipped_by": "openai-harmony",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/openai_harmony/openai_harmony.abi3.so"
+      ],
+      "osv": {
+        "none": "Version unknown, so no tag can be queried."
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "version_source": "String 'OpenSSL 3.5.10 1 Dec 2026' in python/cpython-3.12.16-macos-aarch64-none/bin/python3.12 (strings)",
+      "shipped_by": "cpython",
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-3.5.10",
+        "tag_commit": "938b2b47eb2a7c2d12fd0f23aa14b560249883ca",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "OpenSSL",
+      "version": "4.1.1",
+      "version_source": "String 'OpenSSL 4.1.1 1 Dec 2026' in cryptography/hazmat/bindings/_rust.abi3.so (strings)",
+      "shipped_by": "cryptography",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/openssl/openssl",
+        "tag": "openssl-4.1.1",
+        "tag_commit": "e6d19b7ea82019f3b12f1dc6c291e4d7bda36e39",
+        "marker_tag": "openssl-3.0.1",
+        "marker_id": "CVE-2022-0778"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/cryptography/hazmat/bindings/_rust.abi3.so",
+        "pattern": "OpenSSL (\\d+\\.\\d+\\.\\d+)[a-z]? +\\d{1,2} [A-Z][a-z]{2} \\d{4}"
+      }
+    },
+    {
+      "name": "gRPC",
+      "version": "1.86.0",
+      "version_source": "Build path 'grpcio-1.86.0/src/core/' (1796 paths) in grpc/_cython/cygrpc.cpython-312-darwin.so (strings): grpcio's own core; the PyPI component grpcio stays, this adds the GIT scan",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/grpc/grpc",
+        "tag": "v1.86.0",
+        "tag_commit": "a7de7690dfd1a3d94cf77d36399b18f35cf94052",
+        "marker_tag": "v1.50.0",
+        "marker_id": "CVE-2023-32732"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "grpcio-(\\d+\\.\\d+\\.\\d+)/src/core/"
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260526.0",
+      "version_source": "from the source of grpc 1.86.0 (tag v1.86.0): third_party/abseil-cpp is commit 5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a = abseil tag 20260526.0; cygrpc holds the abseil sources (574 'third_party/abseil-cpp/absl' paths, lts_20260526 namespace)",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260526.0 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+            "pattern": "lts_(20\\d{6})",
+            "expected": "20260526"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpcio-1.86.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.86.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_grpcio_metadata.py",
+            "pattern": "__version__ = \"\"\"([^\"]+)\"\"\"",
+            "expected": "1.86.0"
+          }
+        ],
+        "source": "grpc tag v1.86.0 (grpcio 1.86.0, read from its dist-info and grpc/_grpcio_metadata.py), third_party/abseil-cpp = 5650e9cf76d3be4318d5fa3af38ee483ddfd5e4a = abseil-cpp tag 20260526.0 (git ls-remote); the binary's namespace is lts_20260526"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "abseil-cpp/absl/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "must_not_link": "absl"
+      }
+    },
+    {
+      "name": "c-ares",
+      "version": "1.34.9",
+      "version_source": "String '1.34.9' between the host name characters '...0123456789.-_\\:{}' with '%s%%%s' and the record type names 'A', 'NS', 'CNAME' (ares_version) in grpc/_cython/cygrpc.cpython-312-darwin.so (strings); the source path third_party/cares/cares (320 paths) and grpc v1.86.0's submodule bc91829c (tag v1.34.9) agree",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/c-ares/c-ares",
+        "tag": "v1.34.9",
+        "tag_commit": "bc91829cce983a35ec01f5dbc05465858a3df469",
+        "marker_tag": "v1.18.1",
+        "marker_id": "CVE-2023-31130"
+      },
+      "version_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "%s%%%s\\x00(\\d+\\.\\d+\\.\\d+)\\x00%x\\x00A\\x00NS\\x00CNAME"
+      }
+    },
+    {
+      "name": "re2",
+      "version": "2022-04-01",
+      "version_source": "from the source of grpc 1.86.0 (tag v1.86.0): third_party/re2 is commit 0c5616df9c0aaa44c9440d87422012423d91c7d1 = re2 tag 2022-04-01; cygrpc holds the re2 sources (112 'third_party/re2/re2' paths)",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for google/re2 at the shipped tag 2022-04-01 or at the other tags 2019-06-01, 2020-11-01, 2021-11-01, 2023-03-01, 2025-11-05 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/grpcio-1.86.0.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.86.0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/grpc/_grpcio_metadata.py",
+            "pattern": "__version__ = \"\"\"([^\"]+)\"\"\"",
+            "expected": "1.86.0"
+          }
+        ],
+        "source": "grpc tag v1.86.0 (grpcio 1.86.0, read from its dist-info and grpc/_grpcio_metadata.py), third_party/re2 = 0c5616df9c0aaa44c9440d87422012423d91c7d1 = re2 tag 2022-04-01 (git ls-remote)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "pattern": "third_party/re2/re2/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so",
+        "must_not_link": "re2"
+      }
+    },
+    {
+      "name": "upb",
+      "version": "not determined",
+      "version_source": "Not determined: cygrpc holds protobuf's C runtime as vendored by grpc ('third_party/upb/upb', 220 paths), which carries no version text and is not a tagged project of its own in grpc v1.86.0",
+      "shipped_by": "grpcio",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/grpc/_cython/cygrpc.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "upb is vendored inside grpc and protobuf and has no version of its own that can be queried: no tag can be chosen, so nothing is scanned (queried 16 Dec 2026)."
+      }
+    },
+    {
+      "name": "abseil",
+      "version": "20260817.0",
+      "version_source": "from the source of sentencepiece 0.2.3 (tag v0.2.3): CMakeLists.txt FetchContent abseil-cpp GIT_TAG 20260817.0; _sentencepiece holds the abseil sources ('_deps/abseil-cpp-src' paths, lts_20260817 namespace)",
+      "shipped_by": "sentencepiece",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "none": "OSV holds no records for abseil/abseil-cpp at the shipped tag 20260817.0 or at the older tags 20200225.2, 20211102.0, 20220623.0, 20230125.3, 20230802.1, 20240116.1, 20240722.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "cmake_dep": "abseil-cpp",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+            "pattern": "lts_(20\\d{6})",
+            "expected": "20260817"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece-0.2.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.3"
+          }
+        ],
+        "source": "sentencepiece tag v0.2.3 (read from its dist-info), CMakeLists.txt FetchContent: abseil-cpp GIT_TAG 20260817.0 (= abseil tag 20260817.0, commit 2065f4ded0558c6f89fee67c8e5228feb4eb960e by git ls-remote); the binary's namespace is lts_20260817"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "pattern": "_deps/abseil-cpp-src/absl/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "must_not_link": "absl"
+      }
+    },
+    {
+      "name": "protobuf",
+      "version": "7.36.2",
+      "version_source": "from the source of sentencepiece 0.2.3 (tag v0.2.3): CMakeLists.txt FetchContent protobuf GIT_TAG v36.2 (protobuf tag v36.2, version.json cpp 7.36.2); _sentencepiece holds the protobuf sources ('_deps/protobuf-src' paths)",
+      "shipped_by": "sentencepiece",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/protocolbuffers/protobuf",
+        "tag": "v36.2",
+        "tag_commit": "2c74169b34066ceb8ddb6b882fcb3fb32d737a55",
+        "marker_tag": "v21.0-rc2",
+        "marker_id": "CVE-2022-1941"
+      },
+      "cmake_dep": "protobuf",
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece-0.2.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/sentencepiece/_version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "0.2.3"
+          }
+        ],
+        "source": "sentencepiece tag v0.2.3 (read from its dist-info), CMakeLists.txt FetchContent: protobuf GIT_TAG v36.2 (protobuf tag v36.2, whose version.json gives C++ 7.36.2)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "pattern": "_deps/protobuf-src/"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/sentencepiece/_sentencepiece.cpython-312-darwin.so",
+        "must_not_link": "protobuf"
+      }
+    },
+    {
+      "name": "zlib",
+      "version": "1.4",
+      "version_source": "String ' inflate 1.4 Copyright 1995-2026 Mark Adler' in python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib (strings); the file defines zlibVersion and the inflate and deflate functions (Tcl's bundled zlib)",
+      "shipped_by": "cpython",
+      "static_in": [
+        "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/madler/zlib",
+        "tag": "v1.4",
+        "tag_commit": "99623ef7097352da7993ba614161fd6a311e046e",
+        "marker_tag": "v1.2.11",
+        "marker_id": "CVE-2018-25032"
+      },
+      "version_check": {
+        "file": "python/cpython-3.12.16-macos-aarch64-none/lib/libtcl9.0.dylib",
+        "pattern": " inflate (\\d+\\.\\d+(?:\\.\\d+)?) Copyright 1995-\\d{4} Mark Adler"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.11.3",
+      "version_source": "ABI tag 'json_abi_v3_11_3' in the symbol names of mlx/lib/libmlx.dylib (3_11_3 is version 3.11.3); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "mlx-metal",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.11.3 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_11_3)\\d",
+            "expected": "3_11_3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx_metal-0.32.5.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.32.5"
+          }
+        ],
+        "source": "mlx-metal 0.32.5 (read from its dist-info): the ABI tag json_abi_v3_11_3 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.11.3 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libmlx.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.11.3",
+      "version_source": "ABI tag 'json_abi_v3_11_3' in the symbol names of mlx/lib/libjaccl.dylib (3_11_3 is version 3.11.3); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "mlx-metal",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.11.3 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_11_3)\\d",
+            "expected": "3_11_3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/mlx_metal-0.32.5.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.32.5"
+          }
+        ],
+        "source": "mlx-metal 0.32.5 (read from its dist-info): the ABI tag json_abi_v3_11_3 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.11.3 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/mlx/lib/libjaccl.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "version_source": "ABI tag 'json_abi_v3_12_0' in the symbol names of torch/lib/libtorch_cpu.dylib (3_12_0 is version 3.12.0); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "torch",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.12.0 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_12_0)\\d",
+            "expected": "3_12_0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch-2.16.0.dev20261130.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "2.16.0.dev20261130"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "2.16.0.dev20261130"
+          }
+        ],
+        "source": "torch 2.16.0.dev20261130 (read from its dist-info and torch/version.py): the ABI tag json_abi_v3_12_0 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.12.0 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_cpu.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "nlohmann-json",
+      "version": "3.12.0",
+      "version_source": "ABI tag 'json_abi_v3_12_0' in the symbol names of torch/lib/libtorch_python.dylib (3_12_0 is version 3.12.0); the file defines the nlohmann::json code (header code compiled into it)",
+      "shipped_by": "torch",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib"
+      ],
+      "osv": {
+        "none": "OSV holds no records for nlohmann/json at the shipped tag v3.12.0 or at the older tags v3.1.2, v3.6.1, v3.9.0, v3.10.0, v3.11.2, v3.11.3, v3.12.0 (queried 16 Dec 2026), so no marker can be proven."
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+            "pattern": "NK?8nlohmann16json_abi_v(3_12_0)\\d",
+            "expected": "3_12_0"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch-2.16.0.dev20261130.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "2.16.0.dev20261130"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/torch/version.py",
+            "pattern": "__version__ = '([^']+)'",
+            "expected": "2.16.0.dev20261130"
+          }
+        ],
+        "source": "torch 2.16.0.dev20261130 (read from its dist-info and torch/version.py): the ABI tag json_abi_v3_12_0 of the nlohmann::json namespace in the file's own symbols is nlohmann/json version 3.12.0 (NLOHMANN_JSON_VERSION_MAJOR/MINOR/PATCH)"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+        "defined_symbol": "^__ZNK?8nlohmann16json_abi_v"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/torch/lib/libtorch_python.dylib",
+        "must_not_link": "nlohmann"
+      }
+    },
+    {
+      "name": "Oniguruma",
+      "version": "94877ac5901c30cc7022f4f464da393b04cd3375",
+      "version_source": "Named by the commit of the onig_sys/oniguruma submodule of rust-onig v6.5.3, because that commit is a pre-release and has no tag of its own (header says 6.9.10; 5 commits before tag v6.9.10). OSV: the commit query returned no record on 16 Dec 2026; the marker tag v6.9.2 returns CVE-2019-13224 (confirmed). The file holds 65 defined _onig_ symbols and the Oniguruma text 'too big number for repeat range'",
+      "shipped_by": "tokenizers",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/kkos/oniguruma",
+        "commit": "94877ac5901c30cc7022f4f464da393b04cd3375",
+        "marker_tag": "v6.9.2",
+        "marker_id": "CVE-2019-13224"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/tokenizers-0.23.3.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.23.3"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+            "pattern": "registry/src/[^/]+/onig-(6\\.5\\.3)/",
+            "expected": "6.5.3"
+          }
+        ],
+        "source": "tokenizers 0.23.3 (dist-info Version 0.23.3) is tag v0.23.3 (commit 301277072263fb3830eb66eec7e47adadf76f1dc); its bindings/python/Cargo.lock pins onig 6.5.3 and onig_sys 69.9.3; rust-onig tag v6.5.3 (commit 3572dd210e9bbfbf056c12f3a65bfcc9fede7866) holds the submodule onig_sys/oniguruma at 94877ac5901c30cc7022f4f464da393b04cd3375; the cargo registry path onig-6.5.3 is in the file, and all 42 crate pairs in the file are in that lock"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+        "defined_symbol": "^_onig_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so",
+        "must_not_link": "libonig",
+        "must_match": [
+          "too big number for repeat range"
+        ]
+      }
+    },
+    {
+      "name": "Oniguruma",
+      "version": "94877ac5901c30cc7022f4f464da393b04cd3375",
+      "version_source": "Named by the commit of the onig_sys/oniguruma submodule that every onig_sys release allowed by onig 6.5.1 carries (header says 6.9.10; 5 commits before tag v6.9.10). OSV: the commit query returned no record on 16 Dec 2026; the marker tag v6.9.2 returns CVE-2019-13224 (confirmed). The symbol table of the file is stripped (207 entries), so presence is the Oniguruma text 'too big number for repeat range'",
+      "shipped_by": "outlines-core",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so"
+      ],
+      "osv": {
+        "ecosystem": "GIT",
+        "repo": "https://github.com/kkos/oniguruma",
+        "commit": "94877ac5901c30cc7022f4f464da393b04cd3375",
+        "marker_tag": "v6.9.2",
+        "marker_id": "CVE-2019-13224"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/outlines_core-0.2.14.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.2.14"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+            "pattern": "registry/src/[^/]+/onig-(6\\.5\\.1)/",
+            "expected": "6.5.1"
+          }
+        ],
+        "source": "outlines-core 0.2.14 (dist-info Version 0.2.14) commits no Cargo.lock; the file's cargo registry path names onig 6.5.1, which requires onig_sys ^69.9.1 (crates.io index); the published onig_sys releases 69.9.1, 69.9.2 and 69.9.3 (none later on 16 Dec 2026) all carry the submodule onig_sys/oniguruma at 94877ac5901c30cc7022f4f464da393b04cd3375; rust-onig tags V6.5.1 (commit ed05d7ac1a1a138c6d9c46b451b9d9bea0fbe0b1, onig_sys 69.9.1) and v6.5.3 both point at it; the submodule last changed on 2025-02-25 (rust-onig 25a950f004), before onig_sys 69.9.1"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+        "pattern": "too big number for repeat range"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/outlines_core/outlines_core.cpython-312-darwin.so",
+        "must_not_link": "libonig"
+      }
+    },
+    {
+      "name": "AWS-LC",
+      "version": "5.7.0",
+      "version_source": "Pinned from the symbol prefix aws_lc_0_45_0_ (aws-lc-sys 0.45.0) in the file and the source of hf-xet 1.8.2. OSV holds no GIT records for aws/aws-lc (the tags v1.0.0 and v5.7.0 return none, 16 Dec 2026), so the scan asks crates.io for aws-lc-sys 0.45.0 (marker aws-lc-sys 0.20.0, RUSTSEC-2026-0045, confirmed). The symbol table of the file is stripped (339 entries), so presence is the AWS-LC assertion text aws_lc_0_45_0_OPENSSL_free",
+      "shipped_by": "hf-xet",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "crates.io",
+        "name": "aws-lc-sys",
+        "version": "0.45.0",
+        "marker_version": "0.20.0",
+        "marker_id": "RUSTSEC-2026-0045"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/hf_xet-1.8.2.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "1.8.2"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+            "pattern": "aws_lc_(\\d+_\\d+_\\d+)_OPENSSL_free",
+            "expected": "0_45_0"
+          }
+        ],
+        "source": "hf-xet 1.8.2 (dist-info Version 1.8.2) is xet-core tag v1.8.2 (commit 3ff166d55c89838e4600715e9c304f4d0f42cacf); its hf_xet/Cargo.lock pins aws-lc-rs 1.18.1 and aws-lc-sys 0.45.0 (the lock also lists openssl-src and ring; neither is in the macOS bytes); aws-lc-sys prefixes every symbol with its own version and the file holds aws_lc_0_45_0_; the aws-lc-rs tag aws-lc-sys/v0.45.0 (commit 7943223c99d909bc399bdf1b856821bb04f1f3c5) holds the submodule aws-lc-sys/aws-lc at 02561621ffa4cf17c0c4f70bc11a82df36b42ae9, which is aws/aws-lc tag v5.7.0; all 76 crate pairs in the file are in that lock"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+        "pattern": "aws_lc_0_45_0_OPENSSL_free"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/hf_xet/hf_xet.abi3.so",
+        "must_not_link": "libcrypto|libssl"
+      }
+    },
+    {
+      "name": "AWS-LC",
+      "version": "5.7.0",
+      "version_source": "Pinned from the symbol prefix aws_lc_0_45_0_ (aws-lc-sys 0.45.0) on 174 defined symbols of the file. OSV holds no GIT records for aws/aws-lc (the tags v1.0.0 and v5.7.0 return none, 16 Dec 2026), so the scan asks crates.io for aws-lc-sys 0.45.0 (marker aws-lc-sys 0.20.0, RUSTSEC-2026-0045, confirmed)",
+      "shipped_by": "kernels",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so"
+      ],
+      "osv": {
+        "ecosystem": "crates.io",
+        "name": "aws-lc-sys",
+        "version": "0.45.0",
+        "marker_version": "0.20.0",
+        "marker_id": "RUSTSEC-2026-0045"
+      },
+      "version_pin": {
+        "checks": [
+          {
+            "file": "venv/lib/python3.12/site-packages/kernels-0.19.1.dist-info/METADATA",
+            "pattern": "(?m)^Version: (\\S+)$",
+            "expected": "0.19.1"
+          },
+          {
+            "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+            "pattern": "aws_lc_(\\d+_\\d+_\\d+)_OPENSSL_free",
+            "expected": "0_45_0"
+          }
+        ],
+        "source": "kernels 0.19.1 (dist-info Version 0.19.1); no aws-lc-rs registry path is in the file, but the prefix aws_lc_0_45_0_ on 174 defined symbols alone shows aws-lc-sys 0.45.0; the aws-lc-rs tag aws-lc-sys/v0.45.0 (commit 7943223c99d909bc399bdf1b856821bb04f1f3c5) holds the submodule aws-lc-sys/aws-lc at 02561621ffa4cf17c0c4f70bc11a82df36b42ae9, which is aws/aws-lc tag v5.7.0"
+      },
+      "presence_check": {
+        "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+        "defined_symbol": "^_aws_lc_0_45_0_"
+      },
+      "bundled_check": {
+        "file": "venv/lib/python3.12/site-packages/kernels/_rust.abi3.so",
+        "must_not_link": "libcrypto|libssl"
+      }
+    },
+    {
+      "name": "esaxx",
+      "version": "not determined",
+      "version_source": "Not determined: the C++ code of esaxx (suffix array construction) is vendored in the Rust crate esaxx-rs 0.1.10, whose cargo registry path is in the file; 11 defined symbols contain esaxx (among them _esaxx_int32 and the C++ namespace esaxx_private); the upstream code carries no version text",
+      "shipped_by": "tokenizers",
+      "static_in": [
+        "venv/lib/python3.12/site-packages/tokenizers/tokenizers.abi3.so"
+      ],
+      "osv": {
+        "none": "the upstream esaxx (github.com/hillbig/esaxx) has no releases and OSV holds no records for it; the crate esaxx-rs 0.1.10 is scanned on crates.io"
+      }
+    }
+  ],
+  "rust_toolchains": {
+    "ded5c06cf21d2b93bffd5d884aa6e96934ee4234": "1.92.0",
+    "59807616e1fa2540724bfbac14d7976d7e4a3860": "1.95.0",
+    "8bab26f4f68e0e26f0bb7960be334d5b520ea452": "1.97.1",
+    "48a229ceaefd4985c50990b14116b6d856af0985": "1.98.1",
+    "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4": "1.99.0",
+    "58cf8f9c35b355199727627d07ae34a4e2846d67": "1.99.1",
+    "0ef1bc386059596dada8fb65b50425aab2ea637a": "1.100.0",
+    "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf": "1.100.1"
+  }
+}

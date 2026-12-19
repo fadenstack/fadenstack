@@ -1,0 +1,47 @@
+{
+  "name": "vllm_metal_text_watermark",
+  "package": "vllm-metal",
+  "version": "0.35.0",
+  "wheel": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+  "wheel_sha256": "71ae9c25f49e533e223bd4e1a7abababe79c968ec80389b7acd899ea66e352dc",
+  "patch": "vllm-metal-0.35.0-text-watermark.patch",
+  "patch_sha256": "3e1aa4d891be8f96a2dc94d6340544ab68bf590ddd037e146704b317ec20b591",
+  "capabilities": {
+    "text_watermark": "gumbel/philox4x32-10-v1"
+  },
+  "note": "vLLM's gumbel text watermark (Philox PRF) for the MLX backend, applied to the installed official wheel. files: path below site-packages -> sha256 before (the official wheel's file; null: the patch adds it) and after the patch. The build refuses to patch unless every file matches 'before', and refuses the result unless every file matches 'after'.",
+  "files": {
+    "vllm_metal/platform.py": {
+      "before": "62aa5f6551b6aaf600327f2dc9daade7b8f3fae4dac75b01116354f8a434b499",
+      "after": "3736562028758b5c762f24c81a4c787405836b9e566bc1a33d4a0425ed714251"
+    },
+    "vllm_metal/v1/model_runner.py": {
+      "before": "91cbcd6f537d5e5870462eaa1aaa836f351dcd160731ad09a75f4e6e1434f9f5",
+      "after": "842f1df1cbd0f636d2493e7991451e9ec96ca9487a8cc458b7d0417d092672eb"
+    },
+    "vllm_metal/v1/sampling/metadata.py": {
+      "before": "b7d6b41d8fe9259b126a0c0f919c6d25d3f847d0b3bced7d20d94c4f52348693",
+      "after": "648f4a74bccf7efd493efc6d21608e9627d83820594b69e4d1def497913468ff"
+    },
+    "vllm_metal/v1/sampling/ops/topk_topp_sampler.py": {
+      "before": "3f8059da367af06d9bd5f1cf2c83d564867f81c87464de0aedc94efb7b0f8246",
+      "after": "576440614078548ca6b1f30ebfe998c4607f809be7e2921c1ab7c27d12fbe5bb"
+    },
+    "vllm_metal/v1/sampling/sampler.py": {
+      "before": "d170dcbd5573306821300db846cad4d0c345c8320c01ff7220052f327b3bf0ee",
+      "after": "5c40c1944cfd1aee8c7a55d82177c914ac0e790c6bf62bae0b75977d9904048b"
+    },
+    "vllm_metal/v1/sampling_batch.py": {
+      "before": "ce0a327e886d6a1998aa9882ceb1c83a383f48bb8fb27eb55c5dbd7ee50fe379",
+      "after": "80b9ff8dae6491e440c4b765743b376fa024eaf57cfd0903e62ca02be95f178e"
+    },
+    "vllm_metal/v1/watermark.py": {
+      "before": null,
+      "after": "b63a7e8fd72be49a6cf9358c8d768753a6d4f54031a97d9b0bf7457f0a1f97a3"
+    },
+    "vllm_metal/v1/watermark_kernel.py": {
+      "before": null,
+      "after": "11872b25b7853e17549c16d208e78d84bacb45d8242081b4aa5ec49782ee9c12"
+    }
+  }
+}

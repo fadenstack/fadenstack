@@ -1,0 +1,99 @@
+{
+  "applied_config_hash": "1b5ac33d9096f311c69348d32583e111dcb0bf1e6fa89e764dc8daf2c13bc8b1",
+  "applied_shape_hash": "acd8bcafdf731156a4bf368f3390efcd535c80278c3fa880d067c8a45d46633e",
+  "applied_watermark": {
+    "algorithm": "gumbel",
+    "context_width": 4,
+    "key_version": 1,
+    "tokenizer": "org/tiny-model"
+  },
+  "payload": {
+    "app_name": "faden-<id:1>",
+    "http_options": {
+      "host": "0.0.0.0",
+      "port": 8000
+    },
+    "llm_serving_args": {
+      "ingress_cls_config": {},
+      "ingress_deployment_config": {
+        "logging_config": {
+          "enable_access_log": false,
+          "encoding": "JSON"
+        }
+      },
+      "llm_configs": [
+        {
+          "deployment_config": {
+            "logging_config": {
+              "enable_access_log": false,
+              "encoding": "JSON"
+            },
+            "num_replicas": 1
+          },
+          "engine_kwargs": {
+            "gpu_memory_utilization": 0.8,
+            "kv_cache_metrics": true,
+            "revision": "main",
+            "watermark_config": {
+              "algorithm": "gumbel",
+              "context_width": 4,
+              "key_sealed": "<sealed>"
+            }
+          },
+          "llm_engine": "vLLM",
+          "model_loading_config": {
+            "model_id": "org-tiny-model",
+            "model_source": "org/tiny-model"
+          }
+        }
+      ]
+    },
+    "proxy_location": "HeadOnly",
+    "runtime_bundle": {
+      "digest": "sha256:3668fe80d2339866752a0c146f854b61056d9e7fd939714779058368d8dac9e0",
+      "env": {
+        "RAY_USAGE_STATS_ENABLED": "0"
+      },
+      "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0",
+      "mounts": [
+        {
+          "container_path": "/models",
+          "host_path": "/srv/faden/models",
+          "mode": "ro"
+        },
+        {
+          "container_path": "/tmp/ray",
+          "host_path": "/var/lib/faden/ray",
+          "mode": "rw"
+        }
+      ],
+      "name": "faden-ray-runtime",
+      "repo_digest": null,
+      "requirements": {
+        "capabilities": [
+          "IPC_LOCK"
+        ],
+        "devices": [
+          "/dev/infiniband"
+        ],
+        "gpus": "all",
+        "ipc_mode": "host",
+        "network_mode": "host",
+        "pid_mode": null,
+        "shm_size": null,
+        "ulimits": {}
+      },
+      "rootfs_digest": "sha256:7fefab361fef4025e20243d188b6e8c2c4a4155bb2661bc8b1147f79387a153b",
+      "runtime_handler": "docker",
+      "target_architecture": {
+        "accelerator_families": [
+          "Blackwell",
+          "GB10"
+        ],
+        "accelerator_vendor": "nvidia",
+        "cpu": "aarch64",
+        "os": "linux"
+      }
+    }
+  }
+}

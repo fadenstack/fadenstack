@@ -41,6 +41,7 @@ from faden_backend.services.inference.bundles import (
     started_launches,
     started_runtimes,
 )
+from faden_backend.services.inference.driver_key import catalogue_driver, driver_key_for
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def _offered(bundle: RuntimeBundleManifest, *, default: bool) -> dict[str, Any]:
     """A runtime, in the runtime list's words (``RuntimeBundleDTO``)."""
     return {
         "bundle_id": bundle.bundle_id,
-        "image": bundle.container.image,
+        "image": bundle.artifact_ref,
         "runtime_version": bundle.compatibility_matrix.ray_version,
         "vllm_version": bundle.compatibility_matrix.vllm_version,
         "certification_status": bundle.certification.status,
@@ -95,6 +96,7 @@ async def _mounts_differ(
 async def environment_status(session: AsyncSession, environment_id: Any) -> dict[str, Any]:
     """What the machines run, whether they are there yet, and whether a newer stable runtime is out."""
     env = await _environment(session, environment_id)
+    driver = catalogue_driver(await driver_key_for(session, env))
     registry = default_bundle_registry
     started = started_runtimes(env)
     # The cluster's own choice, when this server still ships it.
@@ -107,10 +109,10 @@ async def environment_status(session: AsyncSession, environment_id: Any) -> dict
     update: str | None = None
     settings_pending: list[str] = []
     for node in await EnvironmentNodeDAO(session).machines(env.id):
-        fits = registry.runtimes_for(node)
+        fits = registry.runtimes_for(node, driver=driver)
         offered.update((b.bundle_id, b) for b in fits)
         default = registry.default_among(fits)
-        target = registry.resolve_for_node(node, environment=env)
+        target = registry.resolve_for_node(node, driver=driver, environment=env)
         if target is None:
             continue
         recorded = started.get(str(node.id))
@@ -165,6 +167,7 @@ async def switch(session: AsyncSession, environment_id: Any, runtime_id: str) ->
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
     env = await _environment(session, environment_id)
+    driver = catalogue_driver(await driver_key_for(session, env))
     registry = default_bundle_registry
     runtime = registry.get_bundle(runtime_id)
     if runtime is None:
@@ -172,7 +175,7 @@ async def switch(session: AsyncSession, environment_id: Any, runtime_id: str) ->
     if runtime.certification.status == "failed":
         raise RuntimeChoiceError(f"{runtime_id} failed its certification; it cannot be chosen.")
     nodes = await EnvironmentNodeDAO(session).machines(env.id)
-    if not any(runtime in registry.runtimes_for(node) for node in nodes):
+    if not any(runtime in registry.runtimes_for(node, driver=driver) for node in nodes):
         raise RuntimeChoiceError(f"No machine of this cluster can run {runtime_id}: it is built for other hardware.")
 
     if (env.config_json or {}).get(RUNTIME_KEY) == runtime_id:

@@ -1,0 +1,89 @@
+{
+  "applied_config_hash": "394fbd583633580ba06e6924f4a300e5b00f90141ee399c6a2cd38a6f97a344a",
+  "applied_shape_hash": "9ed0dc32e5a747069db5db448d5205b7cee265a2407314ad07dd3f9bf34ebe46",
+  "applied_watermark": null,
+  "payload": {
+    "app_name": "faden-<id:1>",
+    "http_options": {
+      "host": "0.0.0.0",
+      "port": 8000
+    },
+    "llm_serving_args": {
+      "ingress_cls_config": {},
+      "ingress_deployment_config": {
+        "logging_config": {
+          "enable_access_log": false,
+          "encoding": "JSON"
+        }
+      },
+      "llm_configs": [
+        {
+          "deployment_config": {
+            "logging_config": {
+              "enable_access_log": false,
+              "encoding": "JSON"
+            },
+            "num_replicas": 1
+          },
+          "engine_kwargs": {
+            "gpu_memory_utilization": 0.8,
+            "kv_cache_metrics": true,
+            "revision": "main"
+          },
+          "llm_engine": "vLLM",
+          "model_loading_config": {
+            "model_id": "org-tiny-model",
+            "model_source": "org/tiny-model"
+          }
+        }
+      ]
+    },
+    "proxy_location": "HeadOnly",
+    "runtime_bundle": {
+      "digest": "sha256:13b855731856af26a40677ab552721b0b1fb3631836e201b0ef648d5c59d2da6",
+      "env": {
+        "RAY_USAGE_STATS_ENABLED": "0"
+      },
+      "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.29.0",
+      "mounts": [
+        {
+          "container_path": "/models",
+          "host_path": "/srv/faden/models",
+          "mode": "ro"
+        },
+        {
+          "container_path": "/tmp/ray",
+          "host_path": "/var/lib/faden/ray",
+          "mode": "rw"
+        }
+      ],
+      "name": "faden-ray-runtime",
+      "repo_digest": null,
+      "requirements": {
+        "capabilities": [
+          "IPC_LOCK"
+        ],
+        "devices": [
+          "/dev/infiniband"
+        ],
+        "gpus": "all",
+        "ipc_mode": "host",
+        "network_mode": "host",
+        "pid_mode": null,
+        "shm_size": null,
+        "ulimits": {}
+      },
+      "rootfs_digest": "sha256:47a70996da1daac0e85a0623e70911e762b214f94fdc5f3c2f96f9c280b6f8b1",
+      "runtime_handler": "docker",
+      "target_architecture": {
+        "accelerator_families": [
+          "Blackwell",
+          "GB10"
+        ],
+        "accelerator_vendor": "nvidia",
+        "cpu": "aarch64",
+        "os": "linux"
+      }
+    }
+  }
+}

@@ -13,8 +13,36 @@ export type FitStatus = "fits" | "too_large" | "unknown" | "no_accelerators";
 export type ModelTask = "chat" | "embedding" | "vision" | "images" | "other";
 export type MarketSort = "trending" | "downloads" | "likes" | "recent";
 
+/** A Mac's memory plan (CONTRACTS § C3), present when the cluster is one Mac. */
+export interface MetalPlan {
+  working_set_bytes: number;
+  unified_bytes?: number;
+  estimated: boolean;
+  reserve_bytes?: number;
+  ceiling_bytes?: number;
+  budget_bytes?: number;
+  kv_bytes?: number;
+  profile?: string;
+  /** Set when the Mac has too little memory: the least a Mac needs to host a model. */
+  min_unified_bytes?: number;
+  /** The Mac runtime's own version (vLLM-Metal), not the Linux engine's. */
+  runtime_version?: string | null;
+}
+
+/** What the form may offer for a Mac (the backend's `metal_policy.form_policy`). */
+export interface MetalPolicy {
+  /** Engine settings a Mac accepts; every other one is hidden or disabled. */
+  allowed_keys: string[];
+  /** Settings whose only value is fixed (prefix caching stays off). */
+  forced: Record<string, unknown>;
+  tool_parsers: string[];
+  reasoning_parsers: string[];
+}
+
 export interface Fit {
   status: FitStatus;
+  max_num_seqs?: number | null;
+  metal?: MetalPlan | null;
   /** Accelerators one copy spans, or a fraction of one when it shares a card. */
   gpus_per_copy: number | null;
   tensor_parallel: number | null;
@@ -102,6 +130,8 @@ export interface MarketCluster {
   gpu_count: number;
   gpu_bytes: number | null;
   accelerator: string | null;
+  /** Set for a standalone (Mac) cluster. */
+  metal?: Partial<MetalPlan> | null;
 }
 
 export interface MarketList {
@@ -156,6 +186,8 @@ export interface MarketDetail {
   /** Per cluster; absent from an older backend. */
   compatibility?: Record<string, Compatibility>;
   suggested: { config: EngineConfig; reasons: Record<string, string> };
+  /** Set when the chosen cluster is one Mac. */
+  metal_policy?: MetalPolicy | null;
   recipe?: VllmRecipe | null;
   local: LocalCopy | null;
 }
@@ -292,8 +324,16 @@ export const marketplaceApi = {
   kept() {
     return request<{ items: KeptModel[] }>("/kept");
   },
-  detail(repoId: string, clusterId?: string | null, context?: number | null) {
-    return request<MarketDetail>(`/models/${repoId}${query({ cluster_id: clusterId, context })}`);
+  /** `sequences` and `dtype` only re-plan a Mac (its share follows them); other clusters ignore them. */
+  detail(
+    repoId: string,
+    clusterId?: string | null,
+    context?: number | null,
+    macPlan?: { sequences?: number | null; dtype?: string | null },
+  ) {
+    return request<MarketDetail>(
+      `/models/${repoId}${query({ cluster_id: clusterId, context, sequences: macPlan?.sequences, dtype: macPlan?.dtype })}`,
+    );
   },
   /** Whether this install may generate pictures. The one source of truth for the console. */
   imageGeneration() {

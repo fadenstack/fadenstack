@@ -48,10 +48,20 @@ class RuntimeImage:
     ref: str
     arch: str
     rootfs_layers: tuple[str, ...]
+    os: str = "linux"
+    rootfs_digest: str = ""
+    flavor: str = ""
+
+    @property
+    def target(self) -> str:
+        """The target name an operator selects."""
+        return self.flavor if self.os == "darwin" else self.arch
 
     @property
     def platform(self) -> str | None:
-        """Docker's name for the architecture (``linux/arm64``), or None when unknown."""
+        """The platform of the Docker image, including the Linux carrier for Mac runtimes."""
+        if self.os == "darwin":
+            return "linux/arm64"
         return _PLATFORMS.get(self.arch)
 
     @property
@@ -101,22 +111,26 @@ def normalise_arch(value: str) -> str:
 
 
 def parse_selection(value: str | None) -> set[str]:
-    """``all`` / ``none`` / ``x86_64,aarch64`` -> the architectures to fetch.
+    """``all`` selects Linux targets; ``darwin-arm64`` must be named explicitly.
 
     Raises:
         ValueError: an architecture nobody builds a runtime for.
     """
     text = (value or "all").strip().lower()
-    if text in {"", "all"}:
-        return set(ARCHITECTURES)
+    if not text:
+        text = "all"
     if text == "none":
         return set()
     chosen: set[str] = set()
     for part in text.split(","):
-        arch = normalise_arch(part)
-        if not arch:
-            raise ValueError(f"unknown architecture {part.strip()!r}; use all, none, x86_64 or aarch64")
-        chosen.add(arch)
+        part = part.strip()
+        if part == "all":
+            chosen.update(ARCHITECTURES)
+            continue
+        target = part if part == "darwin-arm64" else normalise_arch(part)
+        if not target:
+            raise ValueError(f"unknown architecture {part!r}; use all, none, x86_64, aarch64 or darwin-arm64")
+        chosen.add(target)
     return chosen
 
 
@@ -174,12 +188,16 @@ def pinned(image: str) -> list[RuntimeImage]:
         ref = str(manifest.get("release_tag") or manifest.get("target_image") or "")
         if not ref:
             continue
+        flavor = str(manifest.get("flavor") or "")
         images.append(
             RuntimeImage(
                 manifest=name,
                 ref=ref,
                 arch=_arch_of(manifest),
                 rootfs_layers=tuple(manifest.get("rootfs_layers") or ()),
+                os="darwin" if flavor.startswith("darwin-") else "linux",
+                rootfs_digest=str((manifest.get("native") or {}).get("rootfs_digest") or ""),
+                flavor=flavor,
             )
         )
     return images
@@ -199,6 +217,15 @@ def local_layers(ref: str) -> tuple[str, ...] | None:
         return None
 
 
+def matches_layers(image: RuntimeImage, layers: tuple[str, ...] | None) -> bool:
+    """Whether the inspected image has the layer identity pinned by the release."""
+    if layers is None:
+        return False
+    if not image.rootfs_layers and image.rootfs_digest:
+        return rootfs_digest(layers) == image.rootfs_digest
+    return layers == image.rootfs_layers
+
+
 def pull(image: RuntimeImage) -> int:
     """``docker pull`` it, for its own platform, showing Docker's progress."""
     cmd = [_docker(), "pull"]
@@ -212,7 +239,7 @@ def pull(image: RuntimeImage) -> int:
 
 
 def fetch(image: str, *, architectures: set[str]) -> Report:
-    """Put every runtime image *image* pins, for the chosen architectures, on this server."""
+    """Put every runtime image *image* pins, for the chosen targets, on this server."""
     report = Report(backend_image=image)
     try:
         images = pinned(image)
@@ -224,12 +251,18 @@ def fetch(image: str, *, architectures: set[str]) -> Report:
         return report
 
     for runtime in images:
-        if runtime.arch and runtime.arch not in architectures:
-            report.outcomes.append(Outcome(runtime, "skipped", f"{runtime.arch} not chosen"))
+        if runtime.target and runtime.target not in architectures:
+            detail = f"{runtime.target} not chosen"
+            if runtime.os == "darwin":
+                detail = (
+                    f"{runtime.target} is fetched only when chosen: add it to --runtime-images "
+                    f"(for example all,{runtime.target})"
+                )
+            report.outcomes.append(Outcome(runtime, "skipped", detail))
             continue
-        # Identity is the content, as the backend checks it: the layer list.
+        # Identity is the pinned layer list or the native carrier's layer digest.
         have = local_layers(runtime.ref)
-        if have is not None and have == runtime.rootfs_layers:
+        if matches_layers(runtime, have):
             report.outcomes.append(Outcome(runtime, "present"))
             continue
         if not runtime.published:
@@ -241,7 +274,7 @@ def fetch(image: str, *, architectures: set[str]) -> Report:
             report.outcomes.append(Outcome(runtime, "failed", "docker pull failed"))
             continue
         have = local_layers(runtime.ref)
-        if runtime.rootfs_layers and have != runtime.rootfs_layers:
+        if (runtime.rootfs_layers or runtime.rootfs_digest) and not matches_layers(runtime, have):
             # The tag was moved, or the registry serves another build: the
             # backend would refuse to hand this to a machine.
             report.outcomes.append(

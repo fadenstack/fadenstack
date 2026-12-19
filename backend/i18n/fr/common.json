@@ -3525,6 +3525,7 @@
       "starting": {
         "title": "Démarrage du cluster",
         "detail_one": "Préparation de {{count}} machine : récupération du runtime et démarrage du nœud principal.",
+        "detail_standalone": "Préparation du Mac : récupération du runtime.",
         "detail_other": "Préparation de {{count}} machines : récupération du runtime, démarrage du nœud principal, ajout des autres."
       },
       "ready": {
@@ -3535,12 +3536,14 @@
       "deploying": {
         "title_one": "Démarrage de {{name}}",
         "title_many": "Démarrage de {{count}} déploiements",
-        "detail": "Copie du modèle sur les machines qui en ont besoin, puis démarrage des copies."
+        "detail": "Copie du modèle sur les machines qui en ont besoin, puis démarrage des copies.",
+        "detail_standalone": "Copie du modèle sur le Mac, puis démarrage."
       },
       "stopping": {
         "title_one": "Arrêt de {{name}}",
         "title_many": "Arrêt de {{count}} déploiements",
-        "detail": "Ray Serve libère les copies. Un grand modèle peut mettre quelques minutes à libérer son GPU."
+        "detail": "Ray Serve libère les copies. Un grand modèle peut mettre quelques minutes à libérer son GPU.",
+        "detail_standalone": "Le Mac arrête le modèle et libère sa mémoire."
       },
       "failed": {
         "title_one": "{{count}} déploiement n'a pas pu démarrer",
@@ -3554,7 +3557,8 @@
       },
       "serving": {
         "title": "En service",
-        "detail": "{{deployments}} en cours sur {{replicas}}."
+        "detail": "{{deployments}} en cours sur {{replicas}}.",
+        "detail_standalone": "{{deployments}} en cours."
       },
       "cluster_stopping": {
         "title": "Arrêt du cluster",
@@ -3642,6 +3646,9 @@
       "col_cluster": "Cluster",
       "col_state": "État",
       "col_copies": "Copies",
+      "col_ready": "Prêt",
+      "ready_yes": "Oui",
+      "ready_no": "Pas encore",
       "col_address": "Adresse",
       "stopping": "arrêt en cours",
       "not_published": "pas encore publié",
@@ -3722,7 +3729,8 @@
       "remove_message": "{{name}} quittera le cluster. Sa part de tout modèle en cours s'arrête.",
       "page_title": "Cluster",
       "stop_confirm": "Arrêter le cluster",
-      "stop_warning": "Arrêter {{name}} ? Tous ses modèles cessent de répondre jusqu'à ce que vous redémarriez le cluster. Les machines et le réseau sont conservés."
+      "stop_warning": "Arrêter {{name}} ? Tous ses modèles cessent de répondre jusqu'à ce que vous redémarriez le cluster. Les machines et le réseau sont conservés.",
+      "accelerators_in_use": "Accélérateurs utilisés"
     },
     "stray": {
       "title": "Modèles qui tournent ici sans déploiement",
@@ -3747,6 +3755,7 @@
       "encrypted": "Chiffré",
       "plain": "{{count}} non chiffré(s)",
       "encrypted_detail": "La passerelle atteint les modèles de ce cluster en TLS mutuel : le proxy de la machine principale n'accepte que le certificat de la passerelle.",
+      "encrypted_detail_standalone": "La passerelle atteint les modèles en TLS mutuel : le proxy du Mac n'accepte que le certificat de la passerelle.",
       "plain_detail": "La passerelle atteint certains modèles de ce cluster en HTTP non chiffré : leur Serve écoute sur le réseau sans le proxy TLS des modèles.",
       "move": "Chiffrer le trafic des modèles",
       "move_warning": "Serve redémarre sur ce cluster : ses modèles s'arrêtent, se rechargent derrière TLS et répondent de nouveau une fois chargés — quelques minutes pour un grand modèle.",
@@ -3764,7 +3773,9 @@
       "open_listener_help": "Serve écoute alors en HTTP non chiffré sur toutes les interfaces, ou seulement sur l'adresse que le cluster fixe. L'activation et la désactivation sont consignées dans le journal d'audit.",
       "open_superuser_only": "Seul un superutilisateur peut autoriser un écouteur ouvert.",
       "open_warning": "Toute personne qui atteint le port de service sur les machines de ce cluster peut alors utiliser ses modèles sans se connecter, et sans les règles, limites et enregistrements de la passerelle. Ses réponses échappent aussi aux contrôles et aux reçus de marquage IA de la passerelle, et l'appelant peut désactiver le filigrane du texte dans la requête. Ne l'autorisez que sur un réseau fermé, derrière un pare-feu qui ne laisse passer que le serveur.",
-      "open_confirm": "Autoriser"
+      "open_confirm": "Autoriser",
+      "update_agent": "L'agent de la machine principale ne peut pas encore exécuter le proxy TLS des modèles. Mettez-le à jour en relançant la ligne d'installation sur cette machine.",
+      "update_agent_standalone": "L'agent du Mac ne peut pas encore exécuter le proxy TLS des modèles. Mettez-le à jour en relançant la ligne d'installation sur le Mac."
     },
     "ray_tls": {
       "title": "Trafic entre les machines",
@@ -3783,15 +3794,21 @@
     },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
+      "title_standalone": "D'où le Mac obtient les modèles",
       "switch_label": "Les machines téléchargent elles-mêmes les modèles",
+      "switch_label_standalone": "Le Mac télécharge lui-même les modèles",
       "on_chip": "Depuis Hugging Face",
       "off_chip": "Depuis ce serveur",
       "on_detail": "Chaque machine télécharge un modèle depuis Hugging Face dans son propre stockage de modèles, avec le jeton Hugging Face de ce serveur pour un modèle à accès restreint. Le serveur ne le télécharge ni ne le copie.",
+      "on_detail_standalone": "Le Mac télécharge un modèle depuis Hugging Face dans son propre stockage de modèles, avec le jeton Hugging Face de ce serveur pour un modèle à accès restreint. Le serveur ne le télécharge ni ne le copie.",
       "off_detail": "Ce serveur télécharge un modèle et chaque machine le copie depuis le serveur. Cela fonctionne sans internet sur les machines ; avec une liaison lente du serveur, un grand modèle prend ce temps deux fois.",
+      "off_detail_standalone": "Ce serveur télécharge un modèle et le Mac le copie depuis le serveur. Cela fonctionne sans internet sur le Mac ; avec une liaison lente du serveur, un grand modèle prend ce temps deux fois.",
       "checking": "Les machines sont interrogées : atteignent-elles Hugging Face…",
+      "checking_standalone": "Le Mac est interrogé : atteint-il Hugging Face…",
       "check_again": "Vérifier à nouveau",
       "reaches": "Atteint Hugging Face",
       "cannot_switch_on": "Pour l'activer, chaque machine doit atteindre Hugging Face :",
+      "cannot_switch_on_standalone": "Pour l'activer, le Mac doit atteindre Hugging Face :",
       "problem": {
         "no_internet": "{{host}} : n'atteint pas Hugging Face",
         "store_not_writable": "{{host}} : l'agent ne peut pas écrire dans son stockage de modèles",
@@ -3799,7 +3816,8 @@
         "offline": "{{host}} : hors ligne",
         "no_answer": "{{host}} : n'a pas répondu"
       },
-      "applies_next": "S'applique au prochain modèle placé sur le cluster ; les modèles déjà sur les machines restent."
+      "applies_next": "S'applique au prochain modèle placé sur le cluster ; les modèles déjà sur les machines restent.",
+      "applies_next_standalone": "S'applique au prochain modèle placé sur le Mac ; les modèles déjà présents restent."
     },
     "applies_on_start": "S'applique au démarrage du cluster",
     "runtime": {
@@ -3869,6 +3887,12 @@
       "machine_line": "{{host}} · GPU : {{count}}",
       "checked": "Chaque machine est d'abord vérifiée : elle doit joindre le nœud principal sur le réseau du cluster ({{network}}).",
       "add": "Ajouter ({{count}})"
+    },
+    "wiring_standalone": {
+      "gateway": "Passerelle",
+      "engine": "vLLM-Metal",
+      "no_model": "Pas encore de modèle",
+      "help": "Le Mac sert seul, un modèle à la fois. Les requêtes l'atteignent par la passerelle."
     }
   },
   "inference": {
@@ -3882,6 +3906,10 @@
       "title": "Plans de contrôle d'inférence",
       "empty": "Aucun plan de contrôle pour l'instant. Un seul suffit pour commencer : il désigne le pilote qui opère chaque cluster créé sous lui.",
       "driver": "Pilote",
+      "driver_label": {
+        "ray": "Ray",
+        "vllm-metal": "Mac (vLLM Metal)"
+      },
       "enable": "Activer {{name}}",
       "delete": "Supprimer {{name}}",
       "new": "Nouveau plan de contrôle",
@@ -3917,6 +3945,7 @@
       "sync": "Synchroniser",
       "files_unknown": "Impossible de vérifier si les fichiers du modèle sont en place.",
       "files_everywhere": "sur chaque machine",
+      "files_everywhere_standalone": "sur le Mac",
       "files_on_some": "sur {{ready}} des {{total}} machines",
       "revision": "révision {{revision}}",
       "unresolved": "non résolue",
@@ -3926,11 +3955,13 @@
       "file_state_failed": "échec",
       "endpoints": "Points de terminaison",
       "no_endpoint": "Pas encore d'adresse. Elle apparaît dès que la première copie sert.",
+      "no_endpoint_standalone": "Pas encore d'adresse. Elle apparaît dès que le modèle sert.",
       "col_url": "URL",
       "col_message": "Message",
       "metrics": "Métriques",
       "no_metrics": "Aucune métrique observée pour l'instant.",
       "application": "Application",
+      "application_standalone": "Déploiement",
       "not_applied": "non appliquée",
       "runtime_state": "État du runtime",
       "copies_ready": "Copies prêtes",
@@ -3989,7 +4020,8 @@
       "share_memory": "Le moteur prend {{percent}} % de la mémoire de chaque accélérateur.",
       "share_restarts": "Changer la part redémarre toutes les copies. Le modèle est indisponible jusqu'à leur retour.",
       "show_in_logs": "Afficher les erreurs",
-      "at_api": "Sur l'API"
+      "at_api": "Sur l'API",
+      "col_status": "État"
     },
     "engine": {
       "title": "Réglages du moteur",
@@ -4051,6 +4083,7 @@
       "fit": "Assez pour le modèle et un cache de contexte utile.",
       "shared_gpu": "Un petit modèle : le reste de la carte reste libre pour d'autres modèles.",
       "recurrent_state": "Un modèle hybride garde un état pour chaque conversation qu'il mène en même temps ; autant tiennent dans la mémoire prévue.",
+      "mac_prefix_caching_off": "Le cache de préfixes reste désactivé sur un Mac.",
       "embedding_model": "Un modèle d'embeddings : servi sur /v1/embeddings.",
       "embedding_from_causal_lm": "Une architecture de chat utilisée pour des embeddings : vLLM l'adapte.",
       "needs_remote_code": "Ce modèle fournit son propre code de chargement.",
@@ -4083,6 +4116,7 @@
       "label": "Part de la mémoire de l'accélérateur",
       "help": "D'abord les poids ; le reste contient les conversations. Laissez de la place si d'autres modèles partagent la carte.",
       "help_bytes": "Jusqu'à {{size}} de chaque carte de {{total}} : d'abord les poids, le reste pour les conversations.",
+      "help_mac": "Jusqu'à {{size}} des {{total}} qu'offre le Mac : d'abord les poids, le reste pour les conversations.",
       "default": "Non défini : {{pct}} % sont utilisés."
     },
     "kv8": {
@@ -4120,6 +4154,15 @@
       "label": "Ignorer la capture de graphes",
       "help": "Démarre plus vite et utilise moins de mémoire, mais génère plus lentement. Nécessaire sur certains GPU anciens."
     },
+    "mac": {
+      "kv_cache_dtype": "Indisponible sur un Mac : vLLM-Metal ne prend pas en charge un cache de contexte 8 bits.",
+      "enable_prefix_caching": "La réutilisation des débuts de prompt reste désactivée sur un Mac.",
+      "enable_chunked_prefill": "Indisponible sur un Mac : vLLM-Metal décide lui-même comment découper les longs prompts.",
+      "enforce_eager": "Indisponible sur un Mac : il n'y a pas de capture de graphe à ignorer.",
+      "trust_remote_code": "Indisponible sur un Mac : l'exécution du code propre d'un dépôt n'est pas proposée.",
+      "preset": "Indisponible sur un Mac : il exige un réglage qu'un Mac refuse ({{setting}}).",
+      "parsers": "Seuls les formats testés sur un Mac sont proposés."
+    },
     "admin_only": "Seul un administrateur peut modifier ceci.",
     "remote": {
       "label": "Exécuter le code du modèle",
@@ -4128,6 +4171,8 @@
     },
     "all": {
       "title": "Tous les réglages vLLM ({{count}}, vLLM {{version}})",
+      "title_mac": "Réglages que le Mac autorise ({{count}}, vLLM-Metal {{version}})",
+      "title_mac_nover": "Réglages que le Mac autorise ({{count}})",
       "search": "Rechercher par option ou description…",
       "only_set": "Seulement ceux définis",
       "no_match": "Aucun réglage ne correspond.",
@@ -4235,7 +4280,9 @@
     "settings_changed_other": "{{count}} réglages différents des valeurs par défaut de vLLM",
     "settings_default": "Valeurs par défaut de vLLM",
     "download_note_size": "Le serveur télécharge d'abord le modèle ({{size}}), puis le copie sur les machines. Le déploiement démarre une fois les fichiers en place ; vous pouvez le suivre sur sa page.",
+    "download_note_size_mac": "Le serveur télécharge d'abord le modèle ({{size}}), puis le copie sur le Mac. Le déploiement démarre une fois les fichiers en place ; vous pouvez le suivre sur sa page.",
     "download_note": "Le serveur télécharge d'abord le modèle, puis le copie sur les machines. Le déploiement démarre une fois les fichiers en place ; vous pouvez le suivre sur sa page.",
+    "download_note_mac": "Le serveur télécharge d'abord le modèle, puis le copie sur le Mac. Le déploiement démarre une fois les fichiers en place ; vous pouvez le suivre sur sa page.",
     "kept_note": "Ce serveur conserve déjà ce modèle : rien n'est téléchargé depuis Hugging Face.",
     "busy_warning": "Toutes les copies ne tiennent pas dans la mémoire libre en ce moment (place pour {{count}}). Les autres démarrent quand d'autres modèles libèrent de la place.",
     "creating": "Création du déploiement…",
@@ -4337,18 +4384,21 @@
     "fit": {
       "fits_one": "Tient sur {{count}} GPU",
       "fits_other": "Tient sur {{count}} GPU",
+      "fits_mac": "Tient",
       "shares": "Partage un GPU",
       "busy_now": "Tient, mais pas maintenant",
       "too_large": "Trop grand",
       "no_accelerators": "Aucun accélérateur",
       "unknown": "Taille inconnue",
       "detail_needs": "Demande environ {{needed}} sur chaque accélérateur de {{total}}.",
+      "detail_needs_mac": "Demande environ {{needed}} des {{total}} qu'offre le Mac.",
       "detail_copies_one": "Place pour {{count}} copie.",
       "detail_copies_other": "Place pour {{count}} copies.",
       "detail_copies_now": "Libre en ce moment : place pour {{count}}.",
       "detail_too_large": "Demande environ {{needed}} ; le cluster dispose de {{total}} au total.",
       "note": {
         "kv_estimated": "La taille du cache de contexte est une estimation.",
+        "too_little_memory": "Un Mac a besoin d'au moins {{min}} Go de mémoire pour héberger un modèle.",
         "context_over_model_max": "Le contexte demandé est plus long que ce que le modèle prend en charge."
       }
     },
@@ -6057,5 +6107,54 @@
     "not_reported": "Pas encore signalé",
     "reported": "Signalé le {{when}}",
     "copy": "Copier le SHA-256 de {{name}}"
+  },
+  "mac": {
+    "experimental": "Expérimental",
+    "experimental_help": "Servir sur un Mac est nouveau dans cette version. Cela fonctionne, mais attendez-vous à des changements ; signalez les problèmes.",
+    "status_title": "Machine Mac",
+    "runtime_ready": "Le runtime natif est installé et prêt.",
+    "runtime_missing": "Le runtime natif n'est pas encore installé ; il est récupéré au premier déploiement d'un modèle.",
+    "sandbox_on": "Sandbox activé : le moteur du modèle ne peut pas lire les fichiers de l'agent.",
+    "sandbox_off": "Sandbox désactivé : le moteur du modèle s'exécute sans sandbox. Réactivez-le sauf si vous testez.",
+    "sandbox_unknown": "L'état du sandbox n'est pas signalé par l'agent.",
+    "firewall_title": "Pare-feu applicatif",
+    "firewall_on": "Le pare-feu applicatif est activé. Il peut empêcher la passerelle d'atteindre le port du modèle ; autorisez les connexions entrantes pour faden-agent dans Réglages Système, Réseau, Pare-feu.",
+    "firewall_off": "Le pare-feu applicatif est désactivé.",
+    "firewall_unknown": "L'état du pare-feu est inconnu.",
+    "filevault_on": "FileVault est activé. Après une coupure de courant, le Mac attend une ouverture de session, sauf si vous le redémarrez d'abord avec `sudo fdesetup authrestart`.",
+    "filevault_off": "FileVault est désactivé. Le Mac redémarre sans surveillance, mais son disque n'est pas chiffré.",
+    "filevault_unknown": "L'état de FileVault est inconnu.",
+    "serve_button": "Servir des modèles",
+    "serve_hint": "Un modèle à la fois, sur le Mac lui-même, sans cluster.",
+    "serve_failed": "Impossible de configurer le Mac : {{error}}",
+    "serve_done": "{{name}} est prêt.",
+    "fit_title": "Mémoire du Mac",
+    "fit_working_set": "Mémoire GPU offerte par le Mac",
+    "fit_estimated": "estimée",
+    "fit_reserve": "Réservée au système",
+    "fit_weights": "Poids du modèle",
+    "fit_cache": "Cache des conversations",
+    "fit_budget": "Mémoire attribuée au modèle",
+    "fit_share": "Part de la mémoire GPU",
+    "fit_context": "Contexte",
+    "fit_sequences": "Conversations en parallèle",
+    "fit_too_large": "Ce modèle ne tient pas sur le Mac : il faut environ {{needed}} et le modèle peut utiliser {{available}}.",
+    "fit_one_model": "Un Mac exécute un modèle à la fois.",
+    "fit_waiting": "En attente que le Mac signale sa mémoire.",
+    "chip_runtime_ready": "Runtime prêt",
+    "chip_runtime_missing": "Pas encore de runtime",
+    "chip_sandbox_on": "Sandbox active",
+    "chip_sandbox_off": "Sandbox inactive",
+    "chip_sandbox_unknown": "Sandbox inconnue",
+    "chip_firewall_on": "Pare-feu actif",
+    "chip_firewall_off": "Pare-feu inactif",
+    "chip_firewall_unknown": "Pare-feu inconnu",
+    "chip_filevault_on": "FileVault actif",
+    "chip_filevault_off": "FileVault inactif",
+    "chip_filevault_unknown": "FileVault inconnu",
+    "chip_memory": "{{size}} de mémoire GPU",
+    "memory_help": "Mémoire GPU que macOS laisse au modèle sur le Mac.",
+    "details_show": "Détails",
+    "details_hide": "Masquer les détails"
   }
 }
