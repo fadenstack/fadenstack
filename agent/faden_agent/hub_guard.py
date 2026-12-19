@@ -28,6 +28,13 @@ comes before every download. It stops the download when the library's version
 was not tested with these checks, or when a check is not in place: a library
 that changed may name its files in new ways, so the download fails closed.
 
+``install`` also sets the library's ``HF_HUB_DISABLE_TELEMETRY``. Without it,
+the library's first call to a server fetches a list of AI agent tools from it
+(``/api/agent-harnesses``), keeps the list under ``HF_HOME``, and names a tool
+it finds in the environment in its User-Agent; it also names the installed
+torch version. A download needs none of this, so it is not sent (ASVS 5.0
+V14.2.3). ``require`` stops a download when the setting is off.
+
 The agent and the backend each carry this file, byte for byte the same; a test
 in each compares them.
 """
@@ -178,6 +185,7 @@ def install() -> None:
             # HfApi from its own module: the class itself, whatever the package exports.
             hf_api = importlib.import_module("huggingface_hub.hf_api")
             http = importlib.import_module("huggingface_hub.utils._http")
+            constants = importlib.import_module("huggingface_hub.constants")
         except ImportError as exc:
             raise HubGuardUnavailableError(f"huggingface_hub cannot be loaded: {exc}") from exc
         version = str(getattr(huggingface_hub, "__version__", ""))
@@ -209,6 +217,8 @@ def install() -> None:
         if not getattr(call, _MARK, False):
             setattr(api, _FILE_LIST, _checked_file_list(call))
         set_client_factory(checked_client)
+        # Read on every call (utils/_headers.py), so this holds for clients made before it.
+        constants.HF_HUB_DISABLE_TELEMETRY = True
         _state["installed"] = True
 
 
@@ -224,3 +234,7 @@ def require() -> None:
     for name in (*_DETAILS, _FILE_LIST):
         if not getattr(getattr(api, name, None), _MARK, False):
             raise HubGuardUnavailableError(f"HfApi.{name} is not checked, so nothing is downloaded.")
+    if importlib.import_module("huggingface_hub.constants").HF_HUB_DISABLE_TELEMETRY is not True:
+        raise HubGuardUnavailableError(
+            "huggingface_hub would send its telemetry and fetch its agent list, so nothing is downloaded."
+        )
