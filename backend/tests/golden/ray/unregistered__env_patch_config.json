@@ -15,6 +15,7 @@
     "name": "unreg-patch-env",
     "observed_generation": 0,
     "observed_status": {},
+    "open_models": 0,
     "progress": null,
     "runtime_version": null,
     "status": "pending",

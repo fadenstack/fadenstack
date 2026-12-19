@@ -32,7 +32,7 @@
       },
       "runtime_env": {
         "env_vars": {
-          "VLLM_ATTENTION_BACKEND": "FLASH_ATTN"
+          "VLLM_LOGGING_LEVEL": "WARNING"
         }
       }
     }

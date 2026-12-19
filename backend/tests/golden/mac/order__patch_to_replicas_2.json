@@ -21,7 +21,14 @@
       },
       "engine": {
         "config": {},
-        "name": "vllm"
+        "name": "vllm",
+        "superuser_approval": {
+          "at": "<ts>",
+          "by": "<id:4>",
+          "settings": {
+            "artifacts.root_path": "59dd8f335e2a0774514bc0d86deecfefd1fac17b6678118864cac6ee2bd6142a"
+          }
+        }
       },
       "scale": {
         "replicas": 2

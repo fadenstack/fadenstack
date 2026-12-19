@@ -17,6 +17,14 @@
       "where": "line 395"
     },
     {
+      "count": 1,
+      "file": "faden_backend/services/inference/env_drops.py",
+      "kind": "driver-import",
+      "reason": "Imports runtime_env_names from drivers.ray. 0.7.4 base code, merged as is; to move behind the driver seam in 0.7.5",
+      "removed_by": "0.7.5",
+      "where": "line 19"
+    },
+    {
       "count": 2,
       "file": "faden_backend/services/inference/found.py",
       "kind": "driver-import",
@@ -33,12 +41,12 @@
       "where": "lines 179, 438, 640, 761"
     },
     {
-      "count": 1,
+      "count": 3,
       "file": "faden_backend/services/inference/model_tls.py",
       "kind": "driver-import",
-      "reason": "Imports RayClusterClient from drivers.ray.client.",
+      "reason": "Imports RayClusterClient from drivers.ray.client. 0.7.4 base code, merged as is; to move behind the driver seam in 0.7.5",
       "removed_by": "step 11",
-      "where": "line 71"
+      "where": "lines 29, 30, 117"
     },
     {
       "count": 1,

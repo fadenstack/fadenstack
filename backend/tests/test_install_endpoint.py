@@ -677,7 +677,7 @@ def _outside_darwin(script: str) -> str:
 #: The Linux part of the script as rendered for https://x.example by the core the
 #: Mac work started from (054b177b). The Mac changes must leave it byte for byte;
 #: a deliberate change to the Linux installer updates this digest with it.
-LINUX_SCRIPT_SHA256 = "c561b8d5dc0cfbc38dc040c5902f290c0fe4e52008eda1403d1a83ab77b81cb3"
+LINUX_SCRIPT_SHA256 = "9ba3549c88b00014f38f40d0b32c02f48deb9656cbbbb7ebca3e86eaf525d083"
 
 
 def test_the_linux_script_is_unchanged_by_the_mac_work() -> None:

@@ -153,7 +153,7 @@ def test_compile_env_vars() -> None:
     out = _compile(
         _base_spec(
             extensions={
-                "ray": {"runtime_env": {"env_vars": {"VLLM_ATTENTION_BACKEND": "FLASH_ATTN"}}}
+                "ray": {"runtime_env": {"env_vars": {"VLLM_LOGGING_LEVEL": "WARNING"}}}
             }
         )
     )
@@ -271,7 +271,9 @@ async def _seed_ray_deployment(
         name="ray-cmd-env",
         head_node_id=node.id,
         status=EnvironmentStatus.READY.value,
-        config_json={"artifacts": {"allow_remote_fetch": True}, **(env_config or {})},
+        # The head's agent cannot run the model-TLS proxy here, and these records are about
+        # the command, not the listener (see test_serve_listener_fail_closed.py).
+        config_json={"artifacts": {"allow_remote_fetch": True}, "serve_open_listener": True, **(env_config or {})},
     )
     dbsession.add(env)
     await dbsession.flush()
