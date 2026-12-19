@@ -18,7 +18,7 @@ Processes of the engine are found by the record (``proc.collect``). A helper
 that left the engine's family (a new session, an environment without the
 engine's marker) is in no record; when the agent runs as the Mac service
 account, ``outside_families`` looks at every other process of that account as
-well, and ``end_outside`` ends one that listens where it may not. The
+well, and ``end_outside`` ends one that listens at all (loopback included) or has a connection off loopback. The
 connections of macOS's own four per-user daemons (see ``SYSTEM_DAEMONS``, found
 by exact program path) are not checked there; their listeners are. In a
 development run as a normal user, neither is called (``runs_as_service_account``
@@ -136,7 +136,7 @@ def runs_as_service_account() -> bool:
 
 @dataclass(frozen=True)
 class Outside:
-    """A process of the account that is in no engine's family, with a listener it may not have or sockets that cannot be read."""
+    """A process of the account that is in no engine's family, with a listener or a connection it may not have, or sockets that cannot be read."""
 
     pid: int
     created: float
@@ -157,7 +157,7 @@ class Outside:
         who = f"process {self.pid} ({self.name}, {self.exe})"
         if self.unreadable:
             return f"{who}, whose sockets could not be read ({self.unreadable})"
-        why = "an address other than 127.0.0.1" if not is_loopback(self.address) else "a port it may not use"
+        why = "an address other than 127.0.0.1" if not is_loopback(self.address) else "a listener, which no process outside the engines may have"
         return f"{who} {'had a connection' if self.connection else 'listened'} on {self.where} ({self.kind}), {why}"
 
 
@@ -173,6 +173,22 @@ def _text(call: Callable[[], str]) -> str:
 SYSTEM_DAEMONS = frozenset({"/usr/sbin/distnoted", "/usr/libexec/lsd", "/usr/sbin/cfprefsd", "/usr/libexec/secd"})
 
 
+def _outside_entry(proc: psutil.Process, own_ports: Collection[int]) -> Outside | None:
+    """What one process outside every family does wrong, or ``None``; the process is already known to be one to look at."""
+    created = proc.create_time()
+    name, exe = _text(proc.name), _text(proc.exe)
+    daemon = exe in SYSTEM_DAEMONS  # "unknown" (path not readable) is never one
+    try:
+        sockets = listening(proc)
+    except Unreadable as exc:
+        return Outside(proc.pid, created, name, exe, unreadable=str(exc))
+    for item in sockets:
+        if item.connection and (daemon or is_loopback(item.address)):
+            continue  # a connection is fine on loopback, and any connection of the four daemons is
+        return Outside(proc.pid, created, name, exe, item.kind, item.address, item.port, item.connection)
+    return None
+
+
 def outside_families(
     uid: int,
     families: Collection[int],
@@ -183,9 +199,14 @@ def outside_families(
     me: int | None = None,
     pgid: Callable[[int], int | None] = procs._pgid,  # noqa: SLF001
 ) -> list[Outside]:
-    """Every process of *uid* outside the engines' *families* (pids) and the agent's own group that listens where it may not.
+    """Every process of *uid* outside the engines' *families* (pids) and the agent's own group that has a socket it may not.
 
     Read-only: it sends no signal. A process whose sockets cannot be read is listed too.
+
+    A process outside every engine's family may listen nowhere, loopback included: a listening TCP socket or a
+    bound UDP socket is listed whatever its address and port. A connection that is not listening is listed only
+    off loopback. (*own_ports* is no longer a reason to allow a listener here; the engines' own families keep the
+    rule of ``violation``.)
 
     The connections of the four macOS daemons (``SYSTEM_DAEMONS``) are not checked: they are macOS's own per-user
     daemons, they run outside the engine's sandbox, and their programs sit at system paths that the system protects,
@@ -202,25 +223,41 @@ def outside_families(
                 continue
             if pgid(proc.pid) == own_group:
                 continue
-            created = proc.create_time()
+            proc.create_time()
         except (psutil.Error, OSError):
             continue
         if not procs.alive(proc):
             continue
-        name, exe = _text(proc.name), _text(proc.exe)
-        daemon = exe in SYSTEM_DAEMONS  # "unknown" (path not readable) is never one
         try:
-            sockets = listening(proc)
-        except Unreadable as exc:
-            found.append(Outside(proc.pid, created, name, exe, unreadable=str(exc)))
+            entry = _outside_entry(proc, own_ports)
+        except (psutil.Error, OSError):
             continue
-        for item in sockets:
-            if daemon and item.connection:
-                continue
-            if not is_loopback(item.address) or (not item.connection and not port_allowed(item.port, own_ports)):
-                found.append(Outside(proc.pid, created, name, exe, item.kind, item.address, item.port, item.connection))
-                break
+        if entry is not None:
+            found.append(entry)
     return found
+
+
+def outside_again(
+    entry: Outside,
+    uid: int,
+    families: Collection[int],
+    own_ports: Collection[int],
+    *,
+    lookup: Callable[[int], psutil.Process] = psutil.Process,
+    own_group: int | None = None,
+    me: int | None = None,
+    pgid: Callable[[int], int | None] = procs._pgid,  # noqa: SLF001
+) -> list[Outside]:
+    """Look at the one process *entry* names once more: what it does wrong now (nothing when it is gone or another process)."""
+    try:
+        proc = lookup(entry.pid)
+        if abs(proc.create_time() - entry.created) > procs.FAMILY_TOLERANCE_S:
+            return []
+    except (psutil.NoSuchProcess, psutil.ZombieProcess):
+        return []
+    except (psutil.Error, OSError):
+        return [entry]  # not known to be gone
+    return outside_families(uid, families, own_ports, processes=lambda: [proc], own_group=own_group, me=me, pgid=pgid)
 
 
 def others_alive(

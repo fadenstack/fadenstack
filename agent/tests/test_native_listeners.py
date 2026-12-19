@@ -8,9 +8,11 @@ import logging
 import os
 import socket
 import stat
+import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import psutil
@@ -381,10 +383,28 @@ def test_daemons_with_no_internet_sockets_cause_nothing() -> None:
     assert find(daemons) == []
 
 
-def test_a_listener_on_loopback_in_the_allowed_ports_causes_nothing_and_another_live_engines_port_is_allowed() -> None:
-    assert find([Other(5000, conns=[conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000)])]) == []
-    assert find([Other(5000, conns=[conn("tcp", "127.0.0.1", 8222)])], ports=(8123, 8222)) == []
-    assert len(find([Other(5000, conns=[conn("tcp", "127.0.0.1", 8222)])], ports=(8123,))) == 1
+def test_a_process_outside_every_family_may_hold_no_listener_loopback_included() -> None:
+    for sock in (conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000), conn("tcp", "127.0.0.1", 8123),
+                 conn("tcp", "127.0.0.1", 8222), conn("tcp", "127.0.0.1", 8100), conn("udp", "127.0.0.1", 55556),
+                 conn("udp", "::1", 8123)):
+        found = find([Other(5000, conns=[sock])], ports=(8123, 8222))
+        assert [o.pid for o in found] == [5000] and not found[0].connection, sock
+        assert "listener" in found[0].describe() and found[0].where in found[0].describe()
+
+
+def test_a_process_outside_every_family_may_hold_connections_on_loopback_in_any_state_and_on_any_port() -> None:
+    sockets = [conn("tcp", "127.0.0.1", 55555, psutil.CONN_ESTABLISHED), conn("tcp", "::1", 8123, psutil.CONN_ESTABLISHED),
+               conn("tcp", "127.0.0.1", 61000, psutil.CONN_TIME_WAIT), conn("tcp", "127.0.0.1", 8100, psutil.CONN_CLOSE_WAIT),
+               conn("udp", "", 0)]
+    assert find([Other(5000, conns=sockets)]) == []
+
+
+def test_a_listener_on_loopback_in_the_picked_range_or_on_an_engines_own_port_is_still_fine_inside_its_family() -> None:
+    sockets = [conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000), conn("tcp", "127.0.0.1", 8123)]
+    process = Other(5003, conns=sockets)
+    assert find([process], families={5003}) == []  # the family is not the finder's business
+    assert listeners.violation([FakeProcess(sockets)], 8123) is None  # and its own rule lets these through
+    assert len(find([process])) == 1  # the same process outside the family is found
 
 
 def test_the_agents_own_group_and_the_agent_and_other_users_and_engine_families_are_never_looked_at() -> None:
@@ -461,6 +481,9 @@ class Account:
         manager._outside_finder = self.finder
         manager._outside_end = self.end
         manager._outside_still = lambda e: not self.gone
+        self.again_calls: list[listeners.Outside] = []
+        self.again = lambda entry: [entry]  # the process is looked at again: it is as it was
+        manager._outside_again = lambda entry, uid, families, ports: (self.again_calls.append(entry), self.again(entry))[1]
         manager._start_idle_look = lambda: None  # the tests that want the manager-level look run it themselves
 
     def finder(self, uid, families, ports):
@@ -862,8 +885,11 @@ def test_a_daemon_that_listens_off_loopback_is_reported_and_ended(sock) -> None:
     assert ending(process, found[0]) == ("sent", [300])
 
 
-def test_a_daemon_that_listens_on_loopback_on_another_port_is_reported() -> None:
-    assert len(find([daemon(conns=[conn("tcp", "127.0.0.1", 8100)])])) == 1
+@pytest.mark.parametrize("port", [8100, 55555, 8123])
+def test_a_daemon_that_listens_on_loopback_is_reported(port: int) -> None:
+    found = find([daemon(conns=[conn("tcp", "127.0.0.1", port)])])
+    assert len(found) == 1 and not found[0].connection
+    assert find([daemon(conns=[conn("tcp", "127.0.0.1", port, psutil.CONN_ESTABLISHED)])]) == []
 
 
 def test_the_unreadable_sockets_of_a_daemon_are_reported_and_not_ended() -> None:
@@ -1234,3 +1260,246 @@ async def test_a_helper_that_left_the_family_has_the_same_network_rules(setup: S
             assert got_no_connection(v4) and got_no_connection(v6)
         finally:
             end_helper(helper_pid, created, token)
+
+
+# ── no listener outside the engines; a second look before stopping; a look after every stop request ──
+
+
+def unreadable_entry(pid: int = 5000) -> listeners.Outside:
+    return listeners.Outside(pid, 1000.0, "nc", "/usr/bin/nc", unreadable=f"process {pid} did not answer")
+
+
+async def until_stopped(manager, deployment_id: str) -> dict:
+    async with asyncio.timeout(15):
+        while (record := manager._record(deployment_id))["stopped_at"] is None:  # noqa: SLF001
+            await asyncio.sleep(0.05)
+    return record
+
+
+@pytest.mark.asyncio
+async def test_did_not_answer_and_gone_at_the_second_look_stops_nothing(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = INTERVAL
+    account = Account(manager)
+    await setup.run(manager, deployment_id)
+    account.again = lambda entry: []  # gone, or readable with nothing wrong
+    account.found = [unreadable_entry()]
+    async with asyncio.timeout(15):
+        while len(account.again_calls) < 3:
+            await asyncio.sleep(0.05)
+    status = await manager.native_worker_status({"deployment_id": deployment_id})
+    assert status["state"] == "ready" and account.ends == []
+    assert manager._record(deployment_id)["stopped_at"] is None  # noqa: SLF001
+    assert manager._leftover is None  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_did_not_answer_and_still_unreadable_at_the_second_look_stops_the_engine_as_before(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = INTERVAL
+    account = Account(manager, clears=True)
+    await setup.run(manager, deployment_id)
+    account.found = [unreadable_entry()]
+    record = await until_stopped(manager, deployment_id)
+    assert account.again_calls and record["state"] == "failed" and record["stopped_by"] == "listener"
+    assert "could not be read" in record["last_error"] and "did not answer" in record["last_error"]
+
+
+@pytest.mark.asyncio
+async def test_did_not_answer_and_a_listener_at_the_second_look_is_what_is_reported(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = INTERVAL
+    account = Account(manager, clears=True)
+    await setup.run(manager, deployment_id)
+    account.again = lambda entry: [listeners.Outside(entry.pid, entry.created, "nc", "/usr/bin/nc", "tcp", "127.0.0.1", 55555)]
+    account.found = [unreadable_entry()]
+    record = await until_stopped(manager, deployment_id)
+    assert "127.0.0.1:55555" in record["last_error"] and account.ends == [5000]
+
+
+@pytest.mark.asyncio
+async def test_the_second_look_is_not_made_when_something_else_is_found_too(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    manager.listener_check_interval_s = INTERVAL
+    account = Account(manager, clears=True)
+    await setup.run(manager, deployment_id)
+    account.found = [unreadable_entry(), entry(5001)]
+    await until_stopped(manager, deployment_id)
+    assert account.again_calls == [] and 5001 in account.ends
+
+
+def test_the_second_look_at_one_process_says_what_it_is_now() -> None:
+    kw = {"own_group": GROUP, "me": 1, "pgid": lambda pid: 77777}
+    first = unreadable_entry()
+
+    def again(process, **options):
+        def lookup(pid):
+            if isinstance(process, Exception):
+                raise process
+            return process
+        return listeners.outside_again(first, ME, set(), (8123,), lookup=lookup, **kw, **options)
+
+    assert again(psutil.NoSuchProcess(5000)) == []  # gone
+    assert again(Other(5000, created=2000.0, conns=[conn("tcp", "127.0.0.1", 55555)])) == []  # the pid is another process now
+    assert again(Other(5000, conns=[conn("tcp", "127.0.0.1", 55555, psutil.CONN_ESTABLISHED)])) == []  # readable, nothing wrong
+    assert [o.unreadable for o in again(Other(5000, error=psutil.AccessDenied(pid=5000)))] != []  # still unreadable
+    now = again(Other(5000, conns=[conn("tcp", "127.0.0.1", 55555)]))
+    assert [(o.kind, o.address, o.port) for o in now] == [("tcp", "127.0.0.1", 55555)]
+    assert again(psutil.AccessDenied(pid=5000)) == [first]  # not known to be gone
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_finds_no_record_runs_a_look(setup: Setup) -> None:  # noqa: F811
+    manager = setup.manager(outside_check=True)
+    account = Account(manager)
+    result = await manager.stop_native_worker({"deployment_id": "never-started"})
+    assert result["stopped"] is False
+    assert account.scans >= 1
+    await settle(manager)
+
+
+@pytest.mark.asyncio
+async def test_a_stop_that_finds_no_record_ends_a_listener_it_finds(setup: Setup) -> None:  # noqa: F811
+    manager = setup.manager(outside_check=True)
+    account = Account(manager, [entry()], clears=True)
+    assert (await manager.stop_native_worker({"deployment_id": "never-started"}))["stopped"] is False
+    await settle(manager)
+    assert account.ends == [5000]
+
+
+@pytest.mark.asyncio
+async def test_a_start_without_a_key_that_fails_after_the_process_began_is_rolled_back_with_a_look(setup: Setup) -> None:  # noqa: F811
+    manager, deployment_id = setup.manager(outside_check=True), setup.deployment()
+    account = Account(manager, [entry()], only_idle=True, clears=True)
+    (setup.snapshot / "script.txt").write_text("")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the start went wrong")
+
+    manager._watch = broken  # noqa: SLF001
+    payload = setup.payload(deployment_id)
+    assert "watermark_config" not in payload
+    account.script = [[]]  # the start's own look finds nothing
+    account.only_idle = False
+    with pytest.raises(RuntimeError, match="the start went wrong"):
+        await manager.start_native_worker(payload)
+    await settle(manager)
+    assert account.scans == 3 and account.ends == [5000]  # the start's own look, then the pass after the rollback (two looks)
+    pid = manager._record(deployment_id)["pid"]  # noqa: SLF001
+    assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE  # the family was ended
+
+
+# ── real processes outside every family ──
+
+
+def helper_code(body: str, folder: str) -> str:
+    return f"""
+import os, socket, sys, time
+folder = {folder!r}
+def ready():
+    with open(os.path.join(folder, "helper.pid"), "w") as out:
+        out.write(str(os.getpid()))
+{body}
+time.sleep(300)
+"""
+
+
+LISTEN_ON = """
+sock = socket.socket()
+while True:
+    try:
+        sock.bind(("127.0.0.1", {PORT}))
+        break
+    except OSError:
+        time.sleep(0.02)  # the engine still holds its port
+sock.listen()
+with open(os.path.join(folder, "port.txt"), "w") as out:
+    out.write(str(sock.getsockname()[1]))
+ready()
+"""
+
+CONNECTED_ON_LOOPBACK = """
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+server.listen()
+client = socket.create_connection(server.getsockname())
+accepted, _ = server.accept()
+server.close()  # only the two ends of the connection are left
+ready()
+"""
+
+
+class Detached:
+    """A process of this user in a session of its own (outside every engine's family), and only that one is ever ended."""
+
+    def __init__(self, code: str) -> None:
+        self.popen = subprocess.Popen([sys.executable, "-I", "-c", code, f"faden-helper-{uuid.uuid4().hex}"],  # noqa: S603
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                      start_new_session=True, close_fds=True)
+
+    def end(self) -> None:
+        if self.popen.poll() is None:
+            self.popen.kill()
+        self.popen.wait(timeout=10)
+
+
+async def wait_for_file(path: Path) -> str:
+    async with asyncio.timeout(20):
+        while not (path.exists() and path.read_text()):
+            await asyncio.sleep(0.05)
+    return path.read_text()
+
+
+@pytest.mark.parametrize("own_port", [False, True], ids=["in the picked range", "on the stopped engine's own port"])
+@pytest.mark.asyncio
+async def test_a_detached_helper_listening_on_loopback_after_its_engine_stopped_is_ended_and_the_next_start_goes_ahead(
+    setup: Setup, tmp_path: Path, own_port: bool  # noqa: F811
+) -> None:
+    manager, deployment_id = setup.manager(outside_check=True, poll_interval=0.5), setup.deployment()
+    manager.listener_check_interval_s = 1000.0
+    manager._start_idle_look = lambda: None  # noqa: SLF001
+    watch = {"pid": None}
+
+    def finder(uid, families, ports):  # the real finder, read-only; only the helper's own pid goes on
+        return [o for o in listeners.outside_families(uid, families, ports) if o.pid == watch["pid"]]
+
+    manager._outside_finder = finder  # noqa: SLF001
+    port = setup.payload(deployment_id)["port"]
+    folder = tmp_path / "helper"
+    folder.mkdir()
+    helper = Detached(helper_code(LISTEN_ON.replace("{PORT}", str(port if own_port else 0)), str(folder)))
+    try:
+        await setup.run(manager, deployment_id, port=port)  # the engine serves on `port`
+        assert helper.popen.poll() is None
+        # While the engine lives, only the engine is looked at (the finder is told about no helper yet).
+        assert (await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5}))["stopped"] is True
+        watch["pid"] = int(await wait_for_file(folder / "helper.pid"))
+        helper_port = int((folder / "port.txt").read_text())
+        assert (helper_port == port) if own_port else (helper_port >= listeners.FIRST_PICKED_PORT)
+        assert psutil.Process(watch["pid"]).net_connections(kind="inet")[0].status == psutil.CONN_LISTEN
+        assert [o.pid for o in finder(ME, set(), {port})] == [watch["pid"]], "the helper is found"
+        await manager._look_after_stop(deployment_id)  # noqa: SLF001 - what a stop does next
+        await gone(watch["pid"])
+        record = manager._record(deployment_id)  # noqa: SLF001
+        assert record["outside_process"]["pid"] == watch["pid"] and record["outside_process"]["kill"] == "sent"
+        assert record["outside_process"]["address"] == f"127.0.0.1:{helper_port}"
+        manager._outside_confirm()  # noqa: SLF001
+        assert manager._record(deployment_id)["outside_process"]["afterwards"] == "ended"  # noqa: SLF001
+        assert manager._leftover is None  # noqa: SLF001
+        # The next start is not refused.
+        (setup.snapshot / "script.txt").write_text("")
+        assert (await manager.start_native_worker(setup.payload(deployment_id, generation=2)))["ok"] is True
+    finally:
+        helper.end()
+
+
+@pytest.mark.asyncio
+async def test_a_detached_helper_with_only_an_established_loopback_connection_is_not_found(tmp_path: Path) -> None:
+    helper = Detached(helper_code(CONNECTED_ON_LOOPBACK, str(tmp_path)))
+    try:
+        pid = int(await wait_for_file(tmp_path / "helper.pid"))
+        sockets = psutil.Process(pid).net_connections(kind="inet")
+        assert sockets and {c.status for c in sockets} == {psutil.CONN_ESTABLISHED}, sockets
+        assert [o for o in listeners.outside_families(ME, set(), {8123}) if o.pid == pid] == []
+    finally:
+        helper.end()

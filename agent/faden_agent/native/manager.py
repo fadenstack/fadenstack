@@ -142,6 +142,7 @@ class NativeRuntimeManager:
         self._pf_off_said = False
         self._outside_finder = listeners.outside_families
         self._outside_end = listeners.end_outside
+        self._outside_again = listeners.outside_again
         self._outside_still = listeners.still_running
         self._others_alive = listeners.others_alive
         #: What was found by the last look and is still there (None: clean); shown in the capabilities.
@@ -507,8 +508,7 @@ class NativeRuntimeManager:
                         argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, env=env,
                         cwd=str(tmp), start_new_session=True, close_fds=True,
                     )
-                    if spec.watermark_config is not None:
-                        rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen, rolled_back)
+                    rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen, rolled_back)
                 finally:
                     os.close(fd)
                 try:
@@ -623,7 +623,11 @@ class NativeRuntimeManager:
         for record in self._live_records():
             families.update(p.pid for p in procs.collect(record, self._leader(record)))
             ports.add(int(record["port"]))
-        return self._outside_finder(os.getuid(), families, ports)
+        found = self._outside_finder(os.getuid(), families, ports)
+        if found and all(entry.unreadable for entry in found):
+            # Nothing but "did not answer": each process is looked at again at once; only what is still there counts.
+            found = [again for entry in found for again in self._outside_again(entry, os.getuid(), families, ports)]
+        return found
 
     def _outside_end_all(self, found: list[listeners.Outside], deployments: list[str]) -> list[dict[str, Any]]:
         """End the ones that listen where they may not (never one whose sockets could not be read)."""
@@ -896,11 +900,12 @@ class NativeRuntimeManager:
         )
 
     async def stop_native_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await self._stop_native_worker(payload)
-        # Without the manager lock: the engine's processes are gone, so look at the rest of the account.
-        if result.get("stopped"):
+        try:
+            return await self._stop_native_worker(payload)
+        finally:
+            # Without the manager lock, after every stop request (also one that found nothing to stop):
+            # look at the rest of the account.
             await self._look_after_stop(check_id(payload.get("deployment_id"), "deployment_id"))
-        return result
 
     async def _stop_native_worker(self, payload: dict[str, Any]) -> dict[str, Any]:
         deployment_id = check_id(payload.get("deployment_id"), "deployment_id")
