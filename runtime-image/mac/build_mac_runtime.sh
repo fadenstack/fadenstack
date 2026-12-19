@@ -102,7 +102,7 @@ HOST_MACOS="$(sw_vers -productVersion)"
 STAGE="$OUT/stage"
 RT="$STAGE/runtime"
 rm -rf "$STAGE"
-rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/code-patch.json" "$OUT/native-swaps.json"   # records come from this build
+rm -f "$OUT/vllm-metal-patch.json" "$OUT/inputs-patch.json" "$OUT/code-patch.json" "$OUT/native-swaps.json" "$OUT/import-scan.json"   # records come from this build
 mkdir -p "$RT"
 # The unpacker resolves the interpreter before the stage guard.
 RT="$(cd "$RT" && pwd -P)"
@@ -182,6 +182,11 @@ echo "== patch vllm and vllm-metal (text and images only; anchor check, no fuzz,
 
 echo "== patch transformers (no code from a model repository or folder; anchor check, no fuzz, result check)"
 "$RT/venv/bin/python" -I -B "$HERE/vllm_metal_patch.py" apply-code "$SITE" "$OUT/code-patch.json"
+
+echo "== import scan (what the model packages run when imported; a model file's type name can import one)"
+# A model's config names a module in these packages and mlx_lm / mlx_vlm import it (the agent refuses a name that is
+# not a plain name). No module there may run a load, open, fetch or exec call when imported, and none may be compiled.
+"$RT/venv/bin/python" -I -B "$HERE/import_scan.py" "$SITE" "$OUT/import-scan.json"
 
 echo "== smoke: inputs (text and images only)"
 "$RT/venv/bin/python" -I -B "$HERE/smoke_inputs.py" --site "$SITE" --record "$OUT/inputs-patch.json" --code-record "$OUT/code-patch.json"
