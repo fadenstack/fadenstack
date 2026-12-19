@@ -522,6 +522,7 @@ async def test_the_engines_are_stopped_with_the_process_named_and_it_is_ended(
     assert account.ends == [5000]
     status = await manager.native_worker_status({"deployment_id": deployment_id})
     assert status["refused"] == "network_listener" and status["last_error"] == reason
+    assert status["outside_process"]["pid"] == 5000 and status["outside_process"]["kill"] == "sent"
     assert record["outside_process"]["kill"] == "sent" and record["outside_process"]["exe"] == "/usr/bin/nc"
     assert any("Outside process 5000 (nc, /usr/bin/nc)" in r.getMessage() and "kill sent" in r.getMessage() for r in caplog.records)
 

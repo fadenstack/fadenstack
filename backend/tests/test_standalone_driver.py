@@ -768,6 +768,39 @@ async def test_an_engine_the_agent_stopped_for_its_listener_is_not_restarted(dbs
     assert [s for s, _, _ in script.asked if s.startswith("giveup_")] == ["giveup_unroute", "giveup_stop"]
 
 
+_OUTSIDE_SENTENCE = (
+    "stopped by the agent: another process of this account, process 700 (faden-agent, "
+    "/Library/Fadenstack/agent/0.9.0-0123456789ab/faden-agent) had a connection on 192.0.2.5:51000 (tcp), "
+    "an address other than 127.0.0.1; kill: sent"
+)
+_ENDS = "End that process before you start the deployment again."
+
+
+@pytest.mark.parametrize("field", [True, False], ids=["with the field", "an older agent: the text"])
+async def test_a_stop_for_another_process_says_to_end_it(dbsession: AsyncSession, script: Script, field: bool) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "failed", "last_error": _OUTSIDE_SENTENCE, "refused": "network_listener"}
+    if field:
+        script.status["outside_process"] = {"pid": 700, "name": "faden-agent", "kill": "sent"}
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert dep.phase == DeploymentPhase.FAILED.value
+    message = dep.phase_message
+    assert "process 700" in message and "faden-agent" in message
+    assert message.endswith(_ENDS) and "Check the model and the runtime" not in message
+
+
+async def test_the_engines_own_listener_still_says_to_check_the_model(dbsession: AsyncSession, script: Script) -> None:
+    env, _ = await _ready_environment(dbsession)
+    dep = await _deployment(dbsession, env)
+    script.steps["start"] = StepOutcome("done", {"pid": 1})
+    script.status = {"state": "failed", "last_error": _LISTENER_SENTENCE, "refused": "network_listener"}
+    await _passes(_Ctx(dbsession), dep, 5)
+    assert dep.phase_message.endswith("Check the model and the runtime before you start the deployment again.")
+    assert _ENDS not in dep.phase_message
+
+
 async def test_an_engine_the_agent_stopped_for_its_listener_is_given_up_after_it_served(
     dbsession: AsyncSession, script: Script
 ) -> None:

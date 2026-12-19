@@ -381,6 +381,7 @@ class VllmMetalDeploymentManager:
                 refused=(status or {}).get("refused") == REFUSED_ENGINE_FLAG,
                 listener=(status or {}).get("refused") == STOPPED_FOR_LISTENER_FLAG,
                 packet_filter=(status or {}).get("refused") == PACKET_FILTER_FLAG,
+                outside_process=bool((status or {}).get("outside_process")),
             )
             return
         if state != "ready":
@@ -426,6 +427,7 @@ class VllmMetalDeploymentManager:
     async def _engine_down(
         self, session: Any, deployment: InferenceDeployment, native: dict[str, Any], commands: NativeCommands,
         node: Any, reason: str, *, refused: bool = False, listener: bool = False, packet_filter: bool = False,
+        outside_process: bool = False,
     ) -> None:
         """The engine is gone: schedule a restart after a back-off, or give up after the last attempt.
 
@@ -448,6 +450,8 @@ class VllmMetalDeploymentManager:
             restarts["refused"] = True
         if listener:
             restarts["listener"] = True
+        if outside_process:
+            restarts["outside_process"] = True  # the agent's status named a process of the account that is not the engine
         if packet_filter:
             restarts["packet_filter"] = True
         if refused or listener or packet_filter or restarts["count"] > MAX_RESTARTS:
@@ -540,6 +544,9 @@ class VllmMetalDeploymentManager:
                 said = said.removeprefix(prefix)
             said = said.rstrip(". ")
             ends = "End that process before you start the deployment again."
+            if restarts.get("outside_process") or "another process of this account" in said:
+                # A stop for another process; an older agent sends no field, so its sentence is the fallback.
+                return f"{said[:1].upper()}{said[1:]}. Not starting it again. {ends}"
             if "End that process" in said:  # the agent's sentence already says what to do
                 said = said.replace(" End that process before starting the deployment again", "").rstrip(". ")
                 return f"{said[:1].upper()}{said[1:]}. Not starting it again. {ends}"

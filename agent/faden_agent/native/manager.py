@@ -869,6 +869,8 @@ class NativeRuntimeManager:
                               ("state", "pid", "port", "ready_at", "exit_code", "last_error", "generation", "started_at")}}
         if "watermark_key_version" in record:
             out["watermark_key_version"] = record["watermark_key_version"]
+        if record.get("outside_process"):
+            out["outside_process"] = record["outside_process"]  # the stop was for another process of the account
         if record.get("state") in LIVE and deployment_id not in self._handles:
             out["state"] = "failed"  # nothing watches it: the agent never adopted it
             out["last_error"] = "the worker is not tracked by this agent"
