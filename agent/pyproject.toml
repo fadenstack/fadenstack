@@ -31,8 +31,9 @@ dependencies = [
   "cryptography>=42",
   # A cluster whose machines download models themselves fetches them from the
   # Hub here (hf_download.py); hf-xet, which it brings on x86_64 and aarch64,
-  # is what makes a large download fast.
-  "huggingface-hub>=0.32,<2",
+  # is what makes a large download fast. Pinned: hub_guard.py stops a
+  # download with any version it was not tested with (TESTED_VERSIONS).
+  "huggingface-hub==1.32.0",
   "certifi>=2026.10.19",  # >=2026.10.19: GHSA-6q48-6c7w-9gw2 (emSign roots with compromised intermediate keys)
 ]
 
@@ -58,7 +59,7 @@ llm = [
 ]
 # In the base dependencies since 0.2.2; kept so `faden-agent[hf]` still installs.
 hf = [
-  "huggingface-hub>=0.32,<2",
+  "huggingface-hub==1.32.0",
 ]
 build = [
   "pyinstaller>=6.0,<7.0",

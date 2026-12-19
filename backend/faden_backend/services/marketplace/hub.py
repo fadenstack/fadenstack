@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from faden_backend.services.llm import hub_guard
 from faden_backend.services.marketplace import facts
 
 log = logging.getLogger(__name__)
@@ -435,6 +436,13 @@ class HubClient:
         def run() -> dict[str, Any]:
             from huggingface_hub import hf_hub_download  # noqa: PLC0415
 
+            # config.json and README.md are downloaded only with the checks of the Hub's answers in place.
+            try:
+                hub_guard.require()
+                fetch = True
+            except hub_guard.HubGuardUnavailableError as exc:
+                log.warning("marketplace: config.json and README.md of %s not downloaded: %s", repo_id, exc)
+                fetch = False
             api = self._api()
             try:
                 info = api.model_info(repo_id, files_metadata=True)
@@ -446,7 +454,7 @@ class HubClient:
             card = card_from_dict(data)
             names = {s["name"] for s in data["siblings"]}
             config: dict[str, Any] = {}
-            if "config.json" in names:
+            if fetch and "config.json" in names:
                 try:
                     path = hf_hub_download(repo_id, "config.json", token=self.token, cache_dir=METADATA_CACHE)
                     with open(path, encoding="utf-8") as fh:
@@ -454,7 +462,7 @@ class HubClient:
                 except Exception as exc:  # noqa: BLE001 - gated or broken config: the card still stands
                     log.info("marketplace: no config.json for %s: %s", repo_id, exc)
             summary = None
-            if "README.md" in names:
+            if fetch and "README.md" in names:
                 try:
                     path = hf_hub_download(repo_id, "README.md", token=self.token, cache_dir=METADATA_CACHE)
                     with open(path, encoding="utf-8", errors="replace") as fh:

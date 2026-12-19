@@ -40,7 +40,7 @@ dependencies = [
   "taskiq-fastapi >=0.5.0,<1",  # >=0.5.0: removes app.router.startup/shutdown calls, which crash-loop workers on starlette 1.x
   "taskiq-aio-pika >=0.5.0,<0.6",  # <0.6: 0.6 drops queue_name, and the backend would share the gateway's queue
   "aiodocker >=0.23.0,<1",
-  "huggingface-hub >=0.27.0,<3",
+  "huggingface-hub ==2.8.0",  # pinned: hub_guard.py stops a download with any version it was not tested with
   "hf-xet >=1.1.0,<2",
   "httpx >=0.28.1,<1",
   "psutil >=6.0.0,<8",
