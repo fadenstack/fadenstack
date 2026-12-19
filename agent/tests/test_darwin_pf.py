@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import socket
 import subprocess
 import sys
@@ -281,7 +282,9 @@ def test_uninstall_removes_the_job_the_plist_the_folder_flushes_and_releases_tok
     for gone in (layout.pf_plist, layout.pf_dir, layout.pf_status, layout.pf_token):
         assert not gone.exists(), gone
     calls = _pfctl(mac)
-    assert ["-a", "com.apple/280.Fadenstack", "-F", "all"] in calls
+    assert ["-a", "com.apple/280.Fadenstack", "-F", "rules"] in calls
+    assert ["-a", "com.apple/280.Fadenstack", "-F", "Tables"] in calls
+    assert [c[c.index("-F") + 1] for c in calls if "-F" in c] == ["rules", "Tables"]  # never "all"
     assert ["-X", "1111"] in calls and ["-X", "2222"] in calls
     assert not any("-d" in c for c in calls)
     assert not any("still enabled" in line for line in said)
@@ -296,6 +299,25 @@ def test_uninstall_says_plainly_when_pf_stays_on_for_someone_else(
     ds.uninstall(mac, layout, say=said.append, sleep=Clock().sleep)
     assert any("pf is still enabled" in line and "left as it is" in line for line in said)
     assert not any("-d" in c for c in _pfctl(mac))
+
+
+def test_uninstall_releases_every_line_of_the_token_file_and_flushes_only_the_anchors_rules_and_tables(
+    mac: FakeMac, layout: Layout, tmp_path: Path  # noqa: F811
+) -> None:
+    _installed(mac, layout, tmp_path)
+    layout.pf_token.write_text("3333\n1111\n2222\n")
+    assert ds.uninstall(mac, layout, say=lambda _m: None, sleep=Clock().sleep) is True
+    calls = _pfctl(mac)
+    assert [c for c in calls if c[0] == "-X"] == [["-X", "3333"], ["-X", "1111"], ["-X", "2222"]]
+    flushes = [c for c in calls if "-F" in c]
+    assert flushes == [["-a", "com.apple/280.Fadenstack", "-F", "rules"], ["-a", "com.apple/280.Fadenstack", "-F", "Tables"]]
+    assert not any("all" in c for c in calls)
+
+
+@pytest.mark.parametrize("module", [pf, ds])
+def test_no_code_path_flushes_everything_pf_holds(module) -> None:  # noqa: ANN001
+    text = Path(module.__file__).read_text()
+    assert not re.search(r"""-F["',\s]+all\b""", text, re.IGNORECASE), module.__name__
 
 
 @pytest.mark.parametrize("token_file", ["missing", "empty", "junk"])
@@ -340,12 +362,14 @@ FAKE_PFCTL = textwrap.dedent(
       exit 0
     fi
     if [ "$1" = "-E" ]; then
+      if [ -e "$d/E_fails" ]; then echo "pfctl: /dev/pf: Operation not permitted" >&2; exit 1; fi
       n=$(cat "$d/counter"); n=$((n + 1)); echo $n > "$d/counter"
       echo $n >> "$d/active"; echo 1 > "$d/enabled"
       echo "pf enabled" >&2; echo "Token : $n" >&2
       exit 0
     fi
     if [ "$1" = "-X" ]; then
+      if grep -qx "$2" "$d/X_fails" 2>/dev/null; then echo "pfctl: Unable to release token" >&2; exit 1; fi
       grep -vx "$2" "$d/active" > "$d/active.new"; mv "$d/active.new" "$d/active"
       if [ ! -s "$d/active" ] && [ ! -e "$d/held_by_other" ]; then echo 0 > "$d/enabled"; fi
       exit 0
@@ -499,12 +523,78 @@ def test_pf_found_disabled_is_reported_then_reloaded_with_one_token(box: Box) ->
     assert box.active() == ["2"] and box.tokens() == ["2"]  # the old one released, only the new one held
 
 
-def test_the_old_token_is_released_before_the_new_enable(box: Box) -> None:
+def test_the_new_reference_is_taken_before_the_old_one_is_released(box: Box) -> None:
     box.run()
     (box.fake / "enabled").write_text("0\n")
     box.run()
     calls = box.calls()
-    assert calls.index("-X 1") < [i for i, c in enumerate(calls) if c == "-E"][-1] and calls.count("-E") == 2
+    enables = [i for i, c in enumerate(calls) if c == "-E"]
+    assert calls.count("-E") == 2 and calls.index("-X 1") > enables[-1]
+    assert calls.index("-a com.apple/280.Fadenstack -f " + str(box.pf_dir / "fadenstack.anchor")) < enables[0]
+    assert box.tokens() == ["2"] and box.active() == ["2"]
+
+
+def test_an_enable_that_fails_keeps_the_old_token_file_and_logs_it(box: Box) -> None:
+    box.run()
+    before = (box.state / "pf.token").read_text()
+    (box.fake / "enabled").write_text("0\n")
+    (box.fake / "E_fails").write_text("")
+    status = box.run()
+    assert (box.state / "pf.token").read_text() == before == "1\n"
+    assert not any(c.startswith("-X") for c in box.calls())  # nothing released: the old reference stays
+    assert any("gave no token" in line and "left as it was" in line for line in box.log())
+    assert status["enabled"] == "0"
+    assert oct((box.state / "pf.token").stat().st_mode & 0o777) == "0o600"
+
+
+def test_an_enable_that_gives_no_token_keeps_the_old_token_file_and_logs_it(box: Box) -> None:
+    box.run()
+    (box.fake / "enabled").write_text("0\n")
+    box.tool("pfctl", FAKE_PFCTL.replace('echo "Token : $n" >&2', 'echo "pf enabled" >&2'))
+    box.run()
+    assert box.tokens() == ["1"] and (box.state / "pf.token").read_text() == "1\n"
+    assert not any(c.startswith("-X") for c in box.calls())
+    assert any("gave no token" in line for line in box.log())
+
+
+def test_a_release_that_fails_stays_in_the_file_and_the_next_pass_tries_again(box: Box) -> None:
+    box.run()
+    (box.fake / "enabled").write_text("0\n")
+    (box.fake / "held_by_other").write_text("")
+    (box.fake / "X_fails").write_text("1\n")
+    box.run()
+    assert box.tokens() == ["2", "1"] and (box.state / "pf.token").read_text() == "2\n1\n"  # the current one is line 1
+    assert box.active() == ["1", "2"] or box.active() == ["2", "1"]
+    assert any("releasing pf token 1 failed" in line for line in box.log())
+    assert oct((box.state / "pf.token").stat().st_mode & 0o777) == "0o600"
+    before = box.calls().count("-X 1")
+    box.run()  # still failing: it tries, and keeps the line
+    assert box.calls().count("-X 1") == before + 1 and box.tokens() == ["2", "1"]
+    assert box.loads() == 2  # no reload was needed for that
+    (box.fake / "X_fails").unlink()
+    box.run()
+    assert box.tokens() == ["2"] and (box.state / "pf.token").read_text() == "2\n" and box.active() == ["2"]
+    assert oct((box.state / "pf.token").stat().st_mode & 0o777) == "0o600"
+
+
+def test_a_reload_while_a_release_is_pending_tries_the_pending_one_again_and_keeps_the_new_current(box: Box) -> None:
+    box.run()
+    (box.fake / "held_by_other").write_text("")
+    (box.fake / "X_fails").write_text("1\n")
+    (box.fake / "rules").write_text("something else\n")
+    box.run()
+    assert box.tokens() == ["2", "1"]
+    (box.fake / "rules").write_text("something else again\n")
+    box.run()  # a new reference (3); 2 is released, 1 still cannot be
+    assert box.tokens() == ["3", "1"] and "2" not in box.active()
+
+
+def test_a_token_file_that_others_can_write_is_not_read(box: Box) -> None:
+    box.run()
+    (box.state / "pf.token").write_text("1\n77\n")
+    (box.state / "pf.token").chmod(0o666)
+    box.run()
+    assert not any(c == "-X 77" for c in box.calls())
 
 
 def test_many_reloads_never_hold_more_than_one_token(box: Box) -> None:

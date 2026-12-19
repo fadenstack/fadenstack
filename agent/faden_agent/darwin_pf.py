@@ -225,22 +225,62 @@ difference() {
   [ "$(table_of faden_callers)" = "$("$SORT" "$CALLERS")" ] || { printf 'callers table differs'; return; }
 }
 
-release_tokens() {
-  [ -r "$TOKENS" ] || return 0
+# The token file (root only, 0600): line 1 is the reference this job holds now, the lines after it are older
+# references that could not be released yet. Only digits are read, and only from a file that root owns alone.
+token_lines() {
+  owned_by_root "$TOKENS" && owned_by_root "$STATE_DIR" || return 0
   while IFS= read -r t; do
     case $t in ''|*[!0-9]*) continue ;; esac
-    "$PFCTL" -X "$t" >/dev/null 2>&1
+    printf '%s\n' "$t"
   done < "$TOKENS"
 }
 
+store_tokens() { ( umask 077; put "$TOKENS" "$1
+" ); }
+
+# Release the tokens given, except the one in $KEEP_TOKEN; print each that could not be released.
+release_older() {
+  for t in "$@"; do
+    [ "$t" = "$KEEP_TOKEN" ] && continue
+    "$PFCTL" -X "$t" >/dev/null 2>&1 || { log "releasing pf token $t failed: it stays in the token file for the next pass"; printf '%s\n' "$t"; }
+  done
+}
+
+# The file's content: $1 as the current token, then each token still to be released.
+token_text() {
+  text="$1"
+  shift
+  for t in "$@"; do text="$text
+$t"; done
+  printf '%s' "$text"
+}
+
+# Every pass first tries to release the references that an earlier pass could not.
+release_pending() {
+  set -- $(token_lines)
+  [ $# -gt 1 ] || return 0
+  current=$1
+  shift
+  KEEP_TOKEN=$current
+  kept=$(release_older "$@")
+  store_tokens "$(token_text "$current" $kept)"
+}
+
+# Load the anchor; enable pf and take the new reference; only then keep it as the current one and release the older
+# ones. With no new token the token file stays as it was (the old reference still holds pf on).
 load_and_enable() {
   "$PFCTL" -a "$ANCHOR" -f "$ANCHOR_FILE" >/dev/null 2>&1 || log "loading the anchor failed"
-  release_tokens
   out=$("$PFCTL" -E 2>&1)
+  rc=$?
   token=$(printf '%s\n' "$out" | "$SED" -n 's/^Token : *//p' | "$SORT" | { read -r first; printf '%s' "$first"; })
-  umask 077
-  if [ -n "$token" ]; then put "$TOKENS" "$token
-"; else put "$TOKENS" ""; log "pf was enabled but gave no token"; fi
+  case $token in ''|*[!0-9]*)
+    log "pfctl -E gave no token (exit $rc): the token file is left as it was"
+    return ;;
+  esac
+  set -- $(token_lines)
+  KEEP_TOKEN=$token
+  kept=$(release_older "$@")
+  store_tokens "$(token_text "$token" $kept)"
 }
 
 umask 022
@@ -253,6 +293,7 @@ fi
 
 reason=""
 if [ "$inputs" = 1 ]; then
+  release_pending
   reason=$(difference)
   if [ -n "$reason" ]; then
     log "$reason: loading the anchor and enabling pf"

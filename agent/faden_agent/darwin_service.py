@@ -976,9 +976,11 @@ def remove_packet_filter(
         layout.pf_plist.unlink(missing_ok=True)
     except OSError as exc:
         left.append(f"{layout.real(layout.pf_plist)} ({exc.strerror})")
-    flush = runner.run([PFCTL, "-a", darwin_pf.ANCHOR, "-F", "all"])
-    if flush.returncode != 0:
-        left.append(f"the rules of anchor {darwin_pf.ANCHOR} ({(flush.stderr or flush.stdout).strip() or flush.returncode})")
+    # The anchor's own rules and tables only: never everything pf holds (other users of pf keep theirs).
+    for what, text in (("rules", "rules"), ("Tables", "tables")):
+        flush = runner.run([PFCTL, "-a", darwin_pf.ANCHOR, "-F", what])
+        if flush.returncode != 0:
+            left.append(f"the {text} of anchor {darwin_pf.ANCHOR} ({(flush.stderr or flush.stdout).strip() or flush.returncode})")
     try:
         tokens = darwin_pf.parse_tokens(layout.pf_token.read_text(encoding="utf-8"))
     except OSError:
