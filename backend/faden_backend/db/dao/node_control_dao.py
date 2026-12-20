@@ -296,6 +296,25 @@ class NodeControlDAO:
     async def close_session(self, session: InfraNodeSession) -> None:
         session.disconnected_at = datetime.now(tz=UTC)
 
+    async def close_node_sessions(self, node_id: uuid.UUID) -> int:
+        """Close every stream session of the node that is still open; the number closed."""
+        result = await self.session.execute(
+            update(InfraNodeSession)
+            .where(InfraNodeSession.node_id == node_id, InfraNodeSession.disconnected_at.is_(None))
+            .values(disconnected_at=datetime.now(tz=UTC))
+            .execution_options(synchronize_session="fetch"),
+        )
+        return int(result.rowcount or 0)
+
+    async def session_is_open(self, session_id: uuid.UUID) -> bool:
+        """Whether the stream session exists and is not closed, as the database has it now."""
+        row = (
+            await self.session.execute(
+                select(InfraNodeSession.disconnected_at).where(InfraNodeSession.id == session_id),
+            )
+        ).first()
+        return row is not None and row[0] is None
+
     async def count_active_sessions(self, *, node_id: uuid.UUID) -> int:
         """Return the number of stream sessions still connected for a node."""
         result = await self.session.execute(

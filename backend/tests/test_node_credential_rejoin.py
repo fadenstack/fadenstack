@@ -6,7 +6,8 @@ of an old one (an earlier install, a rebuilt box, a disk image) went on acting
 as the machine. Now a rejoin revokes the machine's other credentials, on both
 ways in (enrolment token and approval in the browser), and a stream still open
 on a revoked credential is closed before anything more is sent on it
-(ASVS 5.0 V7.4.1).
+(ASVS 5.0 V7.4.1). A rotation revokes the old credential too, but the agent
+that rotated keeps its stream: only a rejoin closes the machine's sessions.
 """
 
 from __future__ import annotations
@@ -308,7 +309,7 @@ async def _stream(
     dbsession: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    revoke_while_open: bool,
+    while_open: str | None,
 ) -> tuple[InfraNode, _Socket]:
     from faden_backend.web.api.admin.system.views import system_node_stream
 
@@ -329,7 +330,7 @@ async def _stream(
     monkeypatch.setattr(NodeControlService, "authenticate_agent", authenticate)
 
     async def revoke() -> None:
-        # What a rejoin commits from another session: the handler's objects are not told.
+        # Committed from another session: the handler's objects are not told.
         await dbsession.execute(
             update(InfraNodeCredential)
             .where(InfraNodeCredential.id == credential.id)
@@ -337,16 +338,27 @@ async def _stream(
             .execution_options(synchronize_session=False),
         )
 
-    socket = _Socket(dbsession, [HEARTBEAT], hook=revoke if revoke_while_open else None)
+    async def rejoin() -> None:
+        # What a rejoin commits: the machine's credentials revoked, its open sessions closed.
+        await revoke()
+        await dbsession.execute(
+            update(InfraNodeSession)
+            .where(InfraNodeSession.node_id == node.id, InfraNodeSession.disconnected_at.is_(None))
+            .values(disconnected_at=InfraNodeSession.connected_at)
+            .execution_options(synchronize_session=False),
+        )
+
+    hooks = {"rejoin": rejoin, "rotation": revoke, None: None}
+    socket = _Socket(dbsession, [HEARTBEAT], hook=hooks[while_open])
     await system_node_stream(socket)  # type: ignore[arg-type]
     return node, socket
 
 
-async def test_a_stream_whose_credential_is_revoked_is_closed_and_sent_nothing_more(
+async def test_a_stream_ended_by_a_rejoin_is_closed_and_sent_nothing_more(
     dbsession: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    node, socket = await _stream(dbsession, monkeypatch, revoke_while_open=True)
+    node, socket = await _stream(dbsession, monkeypatch, while_open="rejoin")
 
     assert [frame["type"] for frame in socket.sent] == ["hello_ack"]
     assert socket.closed is not None and socket.closed[0] == 4401
@@ -367,8 +379,42 @@ async def test_a_stream_whose_credential_still_works_is_left_open(
     dbsession: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    node, socket = await _stream(dbsession, monkeypatch, revoke_while_open=False)
+    node, socket = await _stream(dbsession, monkeypatch, while_open=None)
 
     assert socket.closed is None  # the agent left (disconnect); the server closed nothing
     await dbsession.refresh(node)
     assert node.last_seen is not None
+
+
+async def test_a_rotation_leaves_the_stream_of_the_agent_that_rotated_open(
+    dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The agent rotates every 12 hours on an open stream. Closing it would mark
+    # the machine offline each time; it connects with the new credential next time.
+    node, socket = await _stream(dbsession, monkeypatch, while_open="rotation")
+
+    assert socket.closed is None
+    await dbsession.refresh(node)
+    assert node.last_seen is not None, "the heartbeat after the rotation was applied"
+
+
+async def test_a_rejoin_closes_the_machines_open_stream_sessions(
+    dbsession: AsyncSession, wakes: _Wakes
+) -> None:
+    service = _service(dbsession)
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    old = await _by_token(service, agent_id)
+    node, credential = await service.authenticate_agent(authorization=f"Bearer {old['credential']}")
+    first = await service.create_stream_session(node=node, credential=credential)
+    rotated = await service.rotate_credential(authorization=f"Bearer {old['credential']}")
+    # A stream opened before the rotation stays open on the old credential...
+    assert await NodeControlDAO(dbsession).session_is_open(first.id)
+    assert not await service.stream_credential_was_revoked(credential_id=credential.id, session_id=first.id)
+
+    await _by_approval(service, agent_id)
+
+    # ...until the machine joins again: then every open session of it ends.
+    assert not await NodeControlDAO(dbsession).session_is_open(first.id)
+    assert await service.stream_credential_was_revoked(credential_id=credential.id, session_id=first.id)
+    assert not await _works(service, rotated["credential"])

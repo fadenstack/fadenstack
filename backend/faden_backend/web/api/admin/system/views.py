@@ -1236,6 +1236,7 @@ async def system_node_stream(websocket: WebSocket) -> None:
         # Don't overwrite node.host on connect; wait for the first
         # heartbeat which carries advertise_host from the agent.
         stream_session = await service.create_stream_session(node=node, credential=credential)
+        _session_id = stream_session.id
         # What the agent says it is still running: the rest of what it had
         # accepted died with its last connection -- which this process may
         # never have seen close, if it is a new one after a restart.
@@ -1302,11 +1303,11 @@ async def system_node_stream(websocket: WebSocket) -> None:
                 await websocket.close(code=4408, reason="Idle timeout")
                 break
 
-            # The credential is checked again on every frame and every wake-up,
-            # before anything is sent: one revoked while the stream was open (a
-            # rejoin revokes the machine's others and wakes this loop) ends the
-            # stream, and no command goes out on it. ASVS 5.0 V7.4.1.
-            if not await service.credential_is_active(_credential_id):
+            # Checked on every frame and every wake-up, before anything is sent:
+            # a rejoin revokes the machine's credentials, closes its open
+            # sessions and wakes this loop, so the stream ends here and no
+            # command goes out on it. ASVS 5.0 V7.4.1.
+            if await service.stream_credential_was_revoked(credential_id=_credential_id, session_id=_session_id):
                 logging.getLogger(__name__).info(
                     "Node agent %s: the credential of its stream was revoked; closing the stream.", _node_id,
                 )

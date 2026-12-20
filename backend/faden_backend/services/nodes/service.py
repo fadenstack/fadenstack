@@ -181,10 +181,12 @@ class NodeControlService:
             node.status = "healthy"
             node.last_seen = datetime.now(tz=UTC)
             # A machine that joins again gets one credential: the new one. Any
-            # it held before stops working here, and a stream still open on one
-            # of them is woken on commit and closed (``credential_is_active``).
-            # ASVS 5.0 V7.4.1.
-            if await self._dao.revoke_node_credentials(node.id):
+            # it held before stops working here. Its open stream sessions are
+            # closed too, and their streams are woken on commit and end
+            # (``stream_credential_was_revoked``). ASVS 5.0 V7.4.1.
+            revoked = await self._dao.revoke_node_credentials(node.id)
+            closed = await self._dao.close_node_sessions(node.id)
+            if revoked or closed:
                 await get_command_notifier().notify(self._dao.session, node.id)
 
         credential_id = uuid.uuid4()
@@ -416,9 +418,18 @@ class NodeControlService:
             "credential": f"{credential_id}.{secret}",
         }
 
-    async def credential_is_active(self, credential_id: uuid.UUID) -> bool:
-        """Whether the credential a stream connected with still works (not revoked, not expired)."""
-        return await self._dao.get_active_credential(credential_id) is not None
+    async def stream_credential_was_revoked(self, *, credential_id: uuid.UUID, session_id: uuid.UUID) -> bool:
+        """Whether a stream must end: its credential no longer works and its session was closed.
+
+        A rejoin does both (``_provision_node``), and so does removing the
+        machine. A rotation revokes the credential a stream connected with but
+        leaves its session open: the agent that rotated keeps this stream and
+        uses the new credential when it next connects. The stale-session
+        reaper closes a session but revokes nothing; the heartbeat handles that.
+        """
+        if await self._dao.get_active_credential(credential_id) is not None:
+            return False
+        return not await self._dao.session_is_open(session_id)
 
     async def create_stream_session(self, *, node: InfraNode, credential: InfraNodeCredential) -> InfraNodeSession:
         return await self._dao.create_session(node_id=node.id, credential_id=credential.id)
