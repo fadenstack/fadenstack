@@ -180,6 +180,12 @@ class NodeControlService:
             node.capabilities_json = capabilities
             node.status = "healthy"
             node.last_seen = datetime.now(tz=UTC)
+            # A machine that joins again gets one credential: the new one. Any
+            # it held before stops working here, and a stream still open on one
+            # of them is woken on commit and closed (``credential_is_active``).
+            # ASVS 5.0 V7.4.1.
+            if await self._dao.revoke_node_credentials(node.id):
+                await get_command_notifier().notify(self._dao.session, node.id)
 
         credential_id = uuid.uuid4()
         secret = random_secret(32)
@@ -409,6 +415,10 @@ class NodeControlService:
             "node_id": str(node.id),
             "credential": f"{credential_id}.{secret}",
         }
+
+    async def credential_is_active(self, credential_id: uuid.UUID) -> bool:
+        """Whether the credential a stream connected with still works (not revoked, not expired)."""
+        return await self._dao.get_active_credential(credential_id) is not None
 
     async def create_stream_session(self, *, node: InfraNode, credential: InfraNodeCredential) -> InfraNodeSession:
         return await self._dao.create_session(node_id=node.id, credential_id=credential.id)

@@ -1,0 +1,374 @@
+"""A machine that joins again keeps one credential: the new one.
+
+Enrolment upserts the machine by ``agent_id`` and mints it a credential. It used
+to leave the machine's earlier credentials working, with no expiry, so a copy
+of an old one (an earlier install, a rebuilt box, a disk image) went on acting
+as the machine. Now a rejoin revokes the machine's other credentials, on both
+ways in (enrolment token and approval in the browser), and a stream still open
+on a revoked credential is closed before anything more is sent on it
+(ASVS 5.0 V7.4.1).
+"""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_backend.db.dao.node_control_dao import NodeControlDAO
+from faden_backend.db.dependencies import get_db_session
+from faden_backend.db.models.node_control import InfraNode, InfraNodeCredential, InfraNodeSession
+from faden_backend.services.nodes import service as service_module
+from faden_backend.services.nodes.service import NodeControlService
+from faden_backend.settings import settings
+
+pytestmark = pytest.mark.anyio()
+
+
+def _service(session: AsyncSession) -> NodeControlService:
+    return NodeControlService(
+        NodeControlDAO(session),
+        pepper=settings.machine_pepper,
+        enrollment_ttl_minutes=60,
+        default_command_timeout_sec=60,
+    )
+
+
+def _caps() -> dict[str, Any]:
+    return {"machine": "aarch64", "gpu_count": 1}
+
+
+async def _by_token(service: NodeControlService, agent_id: str, host: str = "192.0.2.10") -> dict[str, Any]:
+    token = await service.create_enrollment_token(issued_by=None, note=None)
+    return await service.enroll_node(
+        enrollment_token=token["token"],
+        agent_id=agent_id,
+        host=host,
+        capabilities=_caps(),
+        version="0.3.0",
+    )
+
+
+async def _by_approval(
+    service: NodeControlService, agent_id: str, host: str = "192.0.2.20"
+) -> dict[str, Any]:
+    asked = await service.request_join(
+        agent_id=agent_id,
+        host=host,
+        capabilities=_caps(),
+        version="0.3.0",
+        source_ip=host,
+    )
+    await service.decide_join_request(request_id=uuid.UUID(asked["id"]), approve=True, decided_by=None)
+    return await service.collect_join_result(
+        request_id=uuid.UUID(asked["id"]), poll_secret=asked["poll_secret"]
+    )
+
+
+async def _works(service: NodeControlService, credential: str) -> bool:
+    try:
+        await service.authenticate_agent(authorization=f"Bearer {credential}")
+    except PermissionError:
+        return False
+    return True
+
+
+class _Wakes:
+    """Stands in for the command notifier: records which machines' streams were woken."""
+
+    def __init__(self) -> None:
+        self.nodes: list[str] = []
+
+    async def notify(self, session: AsyncSession, node_id: uuid.UUID | str) -> None:
+        self.nodes.append(str(node_id))
+
+
+@pytest.fixture
+def wakes(monkeypatch: pytest.MonkeyPatch) -> _Wakes:
+    recorder = _Wakes()
+    monkeypatch.setattr(service_module, "get_command_notifier", lambda: recorder)
+    return recorder
+
+
+# ── both ways in ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (_by_token, _by_token),
+        (_by_approval, _by_approval),
+        (_by_token, _by_approval),
+        (_by_approval, _by_token),
+    ],
+)
+async def test_a_rejoin_revokes_the_machines_earlier_credential(
+    dbsession: AsyncSession,
+    wakes: _Wakes,
+    first: Any,
+    second: Any,
+) -> None:
+    service = _service(dbsession)
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    old = await first(service, agent_id)
+    assert await _works(service, old["credential"])
+
+    new = await second(service, agent_id, host="192.0.2.99")
+
+    assert new["node_id"] == old["node_id"], "the machine comes back as itself"
+    assert await _works(service, new["credential"])
+    assert not await _works(service, old["credential"]), "the earlier credential must stop working"
+    # Its stream, if one is open, is woken to find that out.
+    assert wakes.nodes == [old["node_id"]]
+
+
+async def test_every_earlier_credential_goes_not_just_the_last(
+    dbsession: AsyncSession, wakes: _Wakes
+) -> None:
+    service = _service(dbsession)
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    first = await _by_token(service, agent_id)
+    # A rotation leaves the machine one active credential; a stray second one is made by hand here.
+    node = (await dbsession.execute(select(InfraNode).where(InfraNode.agent_id == agent_id))).scalar_one()
+    await NodeControlDAO(dbsession).create_credential(
+        node_id=node.id,
+        credential_id=uuid.uuid4(),
+        secret_hash="x" * 64,
+    )
+    await _by_approval(service, agent_id)
+
+    active = (
+        (
+            await dbsession.execute(
+                select(InfraNodeCredential).where(
+                    InfraNodeCredential.node_id == node.id,
+                    InfraNodeCredential.revoked_at.is_(None),
+                ),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(active) == 1
+    assert not await _works(service, first["credential"])
+
+
+async def test_a_first_join_revokes_nothing_and_wakes_nothing(dbsession: AsyncSession, wakes: _Wakes) -> None:
+    service = _service(dbsession)
+    joined = await _by_token(service, f"box-{uuid.uuid4().hex[:8]}")
+    assert await _works(service, joined["credential"])
+    assert wakes.nodes == []
+
+
+async def test_another_machines_credential_is_untouched(dbsession: AsyncSession, wakes: _Wakes) -> None:
+    service = _service(dbsession)
+    other = await _by_token(service, f"other-{uuid.uuid4().hex[:8]}")
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    await _by_token(service, agent_id)
+    await _by_approval(service, agent_id)
+    assert await _works(service, other["credential"])
+
+
+async def test_a_revoked_credential_cannot_rotate_itself_into_a_fresh_one(
+    dbsession: AsyncSession,
+    wakes: _Wakes,
+) -> None:
+    service = _service(dbsession)
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    old = await _by_token(service, agent_id)
+    await _by_token(service, agent_id)
+    with pytest.raises(PermissionError):
+        await service.rotate_credential(authorization=f"Bearer {old['credential']}")
+
+
+# ── what a revoked credential can still reach over HTTP: nothing ──
+
+
+class _SessionScope:
+    """``app.state.db_session_factory`` for the node-file routes, on the test's session."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def __aenter__(self) -> AsyncSession:
+        return self._session
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+@pytest.fixture
+async def machine_routes(dbsession: AsyncSession, wakes: _Wakes) -> Any:
+    from faden_backend.web.api.admin.system.views import router as system_router
+    from faden_backend.web.api.node_files.views import router as node_files_router
+
+    app = FastAPI()
+    app.include_router(system_router, prefix="/api/admin/system")
+    app.include_router(node_files_router, prefix="/api")
+    app.dependency_overrides[get_db_session] = lambda: dbsession
+    app.state.db_session_factory = lambda: _SessionScope(dbsession)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+async def test_after_a_rejoin_the_old_credential_is_refused_by_the_machine_routes(
+    dbsession: AsyncSession,
+    machine_routes: AsyncClient,
+) -> None:
+    service = _service(dbsession)
+    agent_id = f"box-{uuid.uuid4().hex[:8]}"
+    old = await _by_token(service, agent_id)
+    new = await _by_approval(service, agent_id)
+    await dbsession.commit()
+
+    def auth(credential: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {credential}"}
+
+    # The new credential works: the control for the refusals below.
+    assert (
+        await machine_routes.get("/api/node-files/whoami", headers=auth(new["credential"]))
+    ).status_code == 200
+
+    old_auth = auth(old["credential"])
+    assert (await machine_routes.get("/api/node-files/whoami", headers=old_auth)).status_code == 401
+    assert (await machine_routes.get("/api/node-files/server-trust", headers=old_auth)).status_code == 401
+    assert (await machine_routes.get("/api/node-files/hf-token", headers=old_auth)).status_code == 401
+    rotate = await machine_routes.post("/api/admin/system/nodes/credentials/rotate", headers=old_auth)
+    assert rotate.status_code == 401
+    # Refused before the reference is even looked at: any reference will do.
+    secret = await machine_routes.get("/api/admin/system/nodes/secrets/raycp:any", headers=old_auth)
+    assert secret.status_code == 401
+
+
+# ── a stream that is open when its credential is revoked ──────────
+
+
+class _HandlerSession:
+    """The test's database session as the stream handler's own: commit flushes, close does nothing."""
+
+    def __init__(self, inner: AsyncSession) -> None:
+        self._inner = inner
+        self.expire_on_commit = False
+
+    def __getattr__(self, name: str):  # noqa: ANN204
+        return getattr(self._inner, name)
+
+    async def commit(self) -> None:
+        await self._inner.flush()
+
+    async def rollback(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
+class _Socket:
+    """A websocket that runs *hook* before handing over its first frame, then disconnects."""
+
+    def __init__(self, session: AsyncSession, frames: list[dict], hook: Any = None) -> None:
+        self.app = SimpleNamespace(state=SimpleNamespace(db_session_factory=lambda: _HandlerSession(session)))
+        self.headers = {"authorization": "Bearer test"}
+        self.client = None
+        self.sent: list[dict] = []
+        self.closed: tuple[int, str] | None = None
+        self._frames = list(frames)
+        self._hook = hook
+
+    async def accept(self) -> None:
+        return None
+
+    async def send_json(self, data: dict) -> None:
+        self.sent.append(data)
+
+    async def receive_json(self) -> dict:
+        from fastapi import WebSocketDisconnect
+
+        if self._hook is not None:
+            hook, self._hook = self._hook, None
+            await hook()
+        if not self._frames:
+            raise WebSocketDisconnect(code=1000)
+        return self._frames.pop(0)
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        self.closed = (code, reason)
+
+
+HEARTBEAT = {"type": "heartbeat", "seq": 1, "status": "healthy", "version": "0.3.0", "capabilities": {}}
+
+
+async def _stream(
+    dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    revoke_while_open: bool,
+) -> tuple[InfraNode, _Socket]:
+    from faden_backend.web.api.admin.system.views import system_node_stream
+
+    dao = NodeControlDAO(dbsession)
+    node = InfraNode(
+        agent_id=f"agent-{uuid.uuid4().hex[:8]}", host="192.0.2.80", status="healthy", capabilities_json={}
+    )
+    dbsession.add(node)
+    await dbsession.flush()
+    credential = await dao.create_credential(
+        node_id=node.id, credential_id=uuid.uuid4(), secret_hash="x" * 64
+    )
+    await dbsession.flush()
+
+    async def authenticate(self: NodeControlService, *, authorization: str | None) -> Any:
+        return node, credential
+
+    monkeypatch.setattr(NodeControlService, "authenticate_agent", authenticate)
+
+    async def revoke() -> None:
+        # What a rejoin commits from another session: the handler's objects are not told.
+        await dbsession.execute(
+            update(InfraNodeCredential)
+            .where(InfraNodeCredential.id == credential.id)
+            .values(revoked_at=InfraNodeCredential.issued_at)
+            .execution_options(synchronize_session=False),
+        )
+
+    socket = _Socket(dbsession, [HEARTBEAT], hook=revoke if revoke_while_open else None)
+    await system_node_stream(socket)  # type: ignore[arg-type]
+    return node, socket
+
+
+async def test_a_stream_whose_credential_is_revoked_is_closed_and_sent_nothing_more(
+    dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    node, socket = await _stream(dbsession, monkeypatch, revoke_while_open=True)
+
+    assert [frame["type"] for frame in socket.sent] == ["hello_ack"]
+    assert socket.closed is not None and socket.closed[0] == 4401
+    # The heartbeat that arrived on the revoked credential was not applied.
+    await dbsession.refresh(node)
+    assert node.last_seen is None
+    sessions = (
+        (await dbsession.execute(select(InfraNodeSession).where(InfraNodeSession.node_id == node.id)))
+        .scalars()
+        .all()
+    )
+    for row in sessions:
+        await dbsession.refresh(row)
+    assert all(row.disconnected_at is not None for row in sessions)
+
+
+async def test_a_stream_whose_credential_still_works_is_left_open(
+    dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    node, socket = await _stream(dbsession, monkeypatch, revoke_while_open=False)
+
+    assert socket.closed is None  # the agent left (disconnect); the server closed nothing
+    await dbsession.refresh(node)
+    assert node.last_seen is not None

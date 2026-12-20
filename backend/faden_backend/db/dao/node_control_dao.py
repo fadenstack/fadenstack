@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import Depends
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dependencies import get_db_session
@@ -272,6 +272,16 @@ class NodeControlDAO:
 
     async def revoke_credential(self, credential: InfraNodeCredential) -> None:
         credential.revoked_at = datetime.now(tz=UTC)
+
+    async def revoke_node_credentials(self, node_id: uuid.UUID) -> int:
+        """Revoke every credential of the node that is still active; the number revoked."""
+        result = await self.session.execute(
+            update(InfraNodeCredential)
+            .where(InfraNodeCredential.node_id == node_id, InfraNodeCredential.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(tz=UTC))
+            .execution_options(synchronize_session="fetch"),
+        )
+        return int(result.rowcount or 0)
 
     async def create_session(self, *, node_id: uuid.UUID, credential_id: uuid.UUID) -> InfraNodeSession:
         session = InfraNodeSession(node_id=node_id, credential_id=credential_id, last_heartbeat_at=datetime.now(tz=UTC))

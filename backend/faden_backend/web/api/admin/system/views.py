@@ -1215,6 +1215,7 @@ async def system_node_stream(websocket: WebSocket) -> None:
         return
 
     _node_id = node.id  # cache before any commit may expire the object
+    _credential_id = credential.id
     # Signed with the credential this agent connected with, when it checks.
     signing_key = command_signing.stream_key(websocket.headers, websocket.headers.get("authorization"))
     # Capture the real client IP for host updates.
@@ -1299,6 +1300,17 @@ async def system_node_stream(websocket: WebSocket) -> None:
                 # for a silent one -- and a genuinely silent node still times
                 # out on schedule however often we were woken.
                 await websocket.close(code=4408, reason="Idle timeout")
+                break
+
+            # The credential is checked again on every frame and every wake-up,
+            # before anything is sent: one revoked while the stream was open (a
+            # rejoin revokes the machine's others and wakes this loop) ends the
+            # stream, and no command goes out on it. ASVS 5.0 V7.4.1.
+            if not await service.credential_is_active(_credential_id):
+                logging.getLogger(__name__).info(
+                    "Node agent %s: the credential of its stream was revoked; closing the stream.", _node_id,
+                )
+                await websocket.close(code=4401, reason="Credential revoked")
                 break
 
             if payload is None:
