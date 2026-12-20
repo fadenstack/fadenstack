@@ -205,3 +205,65 @@ def test_unsigned_pkg_stages_only_the_binary_as_root(tmp_path: Path) -> None:
         [".", "./Library", "./Library/Fadenstack", "./Library/Fadenstack/staging",
          "./Library/Fadenstack/staging/faden-agent-9.9.9"]
     )
+
+
+# --- format: the secrets' shape, checked before anything uses them ---
+
+KEY_ID = "ABCDE12345"
+ISSUER = "69a6de70-03db-47e3-e053-5b8c7c11a4d1"
+FORMAT_GOOD = {
+    "APPLE_NOTARY_KEY_ID": KEY_ID,
+    "APPLE_NOTARY_ISSUER_ID": ISSUER,
+    "FADEN_MAC_CODESIGN_IDENTITY": APP,
+    "FADEN_MAC_INSTALLER_IDENTITY": INSTALLER,
+    "FADEN_MAC_EXPECTED_CODESIGN_IDENTITY": APP,
+    "FADEN_MAC_EXPECTED_INSTALLER_IDENTITY": INSTALLER,
+}
+
+
+def test_format_passes_good_values() -> None:
+    result = _run(PACKAGE, "format", env=_env(**FORMAT_GOOD))
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "bad", "marker"),
+    [
+        ("APPLE_NOTARY_KEY_ID", "ABCDEqrst5", "qrst5"),
+        ("APPLE_NOTARY_KEY_ID", "ABCDE123456", "123456"),
+        ("APPLE_NOTARY_ISSUER_ID", "69a6de70-03db-47e3-e053-5b8c7c11zzzz", "zzzz"),
+        ("APPLE_NOTARY_ISSUER_ID", "69a6de7003db47e3e0535b8c7c11a4d1xyzxyz", "xyzxyz"),
+        ("FADEN_MAC_CODESIGN_IDENTITY", "Developer ID Application: Other Org (ZZZZZ99999)", "ZZZZZ99999"),
+        ("FADEN_MAC_INSTALLER_IDENTITY", "Developer ID Installer: Other Org (YYYYY88888)", "YYYYY88888"),
+    ],
+)
+def test_format_refuses_a_bad_value_and_prints_none_of_it(name: str, bad: str, marker: str) -> None:
+    result = _run(PACKAGE, "format", env=_env(**{**FORMAT_GOOD, name: bad}))
+    assert result.returncode != 0
+    assert name in result.stdout + result.stderr
+    assert marker not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("name", ["FADEN_MAC_EXPECTED_CODESIGN_IDENTITY", "FADEN_MAC_EXPECTED_INSTALLER_IDENTITY"])
+def test_format_needs_the_expected_identities(name: str) -> None:
+    env = _env(**FORMAT_GOOD)
+    del env[name]
+    result = _run(PACKAGE, "format", env=env)
+    assert result.returncode != 0
+    assert name in result.stderr
+    assert "Fadenstack Test" not in result.stdout + result.stderr
+
+
+def test_the_package_script_never_traces() -> None:
+    assert "set -x" not in PACKAGE.read_text(encoding="utf-8")
+
+
+def test_the_g2_intermediate_matches_the_pinned_digest() -> None:
+    import hashlib
+    import re
+
+    want = "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
+    pinned = re.search(r'^G2_CA_SHA256="([0-9a-f]{64})"$', PACKAGE.read_text(encoding="utf-8"), re.MULTILINE)
+    assert pinned is not None
+    assert pinned.group(1) == want
+    assert hashlib.sha256((AGENT / "macos" / "DeveloperIDG2CA.cer").read_bytes()).hexdigest() == want

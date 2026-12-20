@@ -5,6 +5,7 @@
 #
 #   sh macos-package.sh secrets            # the developer-id inputs: 0 all set and well-formed,
 #                                          #   1 none set, 3 some set or malformed (never ad hoc)
+#   sh macos-package.sh format             # the secrets' format only (key id, issuer id, identities); prints no value
 #   sh macos-package.sh keychain           # CI: an ephemeral keychain holding the Developer ID identities
 #   sh macos-package.sh verify BINARY      # signed by FADEN_MAC_CODESIGN_IDENTITY's Developer ID and team
 #   sh macos-package.sh pkg [--unsigned]   # dist/faden-agent-macos-arm64.pkg
@@ -18,6 +19,8 @@
 #                                 one .p12 holding both identities (keychain)
 #   APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER_ID, APPLE_NOTARY_KEY_P8_BASE64
 #                                 an App Store Connect API key (notarize)
+#   FADEN_MAC_EXPECTED_CODESIGN_IDENTITY, FADEN_MAC_EXPECTED_INSTALLER_IDENTITY
+#                                 what the two identities must read (format); the workflow sets them
 #
 # The pkg carries the verified binary to /Library/Fadenstack/staging/ and
 # nothing else: no scripts. Joining and activation stay with the generated
@@ -35,6 +38,9 @@ ARTIFACT="faden-agent-macos-arm64"
 BIN="$SRC/dist/$ARTIFACT"
 PKG="$SRC/dist/$ARTIFACT.pkg"
 PKG_ID="com.fadenstack.agent.pkg"
+#: Apple's Developer ID G2 intermediate certificate, imported next to the .p12 so the chain builds.
+G2_CA="$SRC/macos/DeveloperIDG2CA.cer"
+G2_CA_SHA256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
 STAGING="Library/Fadenstack/staging"
 WORK="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 KEYCHAIN="${FADEN_MAC_KEYCHAIN:-$WORK/faden-signing.keychain-db}"
@@ -91,6 +97,42 @@ cmd_secrets() {
   echo "developer-id: all inputs present, team $app_team"
 }
 
+# The secrets' format, nothing more. A failure names the secret and prints no
+# value, no part of one, no length and no hash.
+cmd_format() {
+  # A fixed alphabet, whatever the locale: [A-Z] can be widened by a locale.
+  export LC_ALL=C
+  upper="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  hex="0123456789abcdefABCDEF"
+  bad=""
+  key=${APPLE_NOTARY_KEY_ID:-}
+  if [ "${#key}" -ne 10 ] || [ -n "$(printf '%s' "$key" | tr -d "$upper")" ]; then
+    bad="$bad APPLE_NOTARY_KEY_ID"
+  fi
+  issuer=${APPLE_NOTARY_ISSUER_ID:-}
+  # 8-4-4-4-12 hex digits: the dashes are in place and everything else is hex.
+  case "$issuer" in
+    ????????-????-????-????-????????????) ;;
+    *) bad="$bad APPLE_NOTARY_ISSUER_ID" ;;
+  esac
+  if [ -n "$(printf '%s' "$issuer" | tr -d "$hex-")" ] || [ "${#issuer}" -ne 36 ]; then
+    case " $bad " in *" APPLE_NOTARY_ISSUER_ID "*) ;; *) bad="$bad APPLE_NOTARY_ISSUER_ID" ;; esac
+  fi
+  gaps=$(missing FADEN_MAC_EXPECTED_CODESIGN_IDENTITY FADEN_MAC_EXPECTED_INSTALLER_IDENTITY)
+  if [ -n "$gaps" ]; then
+    die "$(echo $gaps | sed 's/ /, /g') must be set."
+  fi
+  [ "${FADEN_MAC_CODESIGN_IDENTITY:-}" = "$FADEN_MAC_EXPECTED_CODESIGN_IDENTITY" ] || bad="$bad FADEN_MAC_CODESIGN_IDENTITY"
+  [ "${FADEN_MAC_INSTALLER_IDENTITY:-}" = "$FADEN_MAC_EXPECTED_INSTALLER_IDENTITY" ] || bad="$bad FADEN_MAC_INSTALLER_IDENTITY"
+  if [ -n "$bad" ]; then
+    for name in $bad; do
+      echo "ERROR: $name does not have the expected format." >&2
+    done
+    exit 1
+  fi
+  echo "format: the secrets have the expected format"
+}
+
 # A release binary carries the Developer ID it claims, of its team, under the
 # hardened runtime: --verify and the runtime flag alone pass for ad hoc too.
 cmd_verify() {
@@ -116,11 +158,16 @@ cmd_keychain() {
   trap 'rm -f "$p12"' EXIT
   printf '%s' "$APPLE_CERTIFICATES_P12_BASE64" | base64 -D > "$p12"
   security create-keychain -p "$pass" "$KEYCHAIN"
-  # Long enough to outlast notarize's 30-minute wait after the build.
+  # Long enough to outlast notarize's wait (up to 90 minutes); signing itself
+  # happens before notarize.
   security set-keychain-settings -lut 7200 "$KEYCHAIN"
   security unlock-keychain -p "$pass" "$KEYCHAIN"
   security import "$p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATES_P12_PASSWORD" \
     -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/productsign
+  # The G2 intermediate, so the chain of both identities builds; pinned by its digest.
+  [ -f "$G2_CA" ] || die "$G2_CA is missing."
+  [ "$(shasum -a 256 "$G2_CA" | awk '{print $1}')" = "$G2_CA_SHA256" ] || die "$G2_CA is not the pinned certificate."
+  security import "$G2_CA" -k "$KEYCHAIN"
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$KEYCHAIN" >/dev/null
   # shellcheck disable=SC2046  # the list is one path per line, none with spaces on a runner
   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
@@ -201,7 +248,7 @@ cmd_notarize() {
   trap 'rm -f "$key"' EXIT
   (umask 077 && printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | base64 -D > "$key")
   xcrun notarytool submit "$PKG" --key "$key" --key-id "$APPLE_NOTARY_KEY_ID" \
-    --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 30m --output-format json > "$SRC/dist/notary.json"
+    --issuer "$APPLE_NOTARY_ISSUER_ID" --wait --timeout 90m --output-format json > "$SRC/dist/notary.json"
   status=$(sed -n 's/.*"status" *: *"\([^"]*\)".*/\1/p' "$SRC/dist/notary.json")
   if [ "$status" != Accepted ]; then
     id=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' "$SRC/dist/notary.json")
@@ -219,11 +266,12 @@ cmd_notarize() {
 
 case "${1:-}" in
   secrets) cmd_secrets ;;
+  format) cmd_format ;;
   keychain) cmd_keychain ;;
   cleanup|keychain-delete) cmd_cleanup ;;
   verify) shift; cmd_verify "$@" ;;
   pkg) shift; cmd_pkg "$@" ;;
   notarize) cmd_notarize ;;
   -h|--help|"") sed -n "2,$(($(grep -n '^set -eu' "$0" | head -1 | cut -d: -f1) - 1))p" "$0" ;;
-  *) die "unknown command $1 (secrets, keychain, verify, pkg, notarize, cleanup)" ;;
+  *) die "unknown command $1 (secrets, format, keychain, verify, pkg, notarize, cleanup)" ;;
 esac

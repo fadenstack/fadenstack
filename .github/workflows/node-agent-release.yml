@@ -17,16 +17,20 @@
 # newer glibc and fails on older nodes (the DGX Sparks run glibc 2.39; many
 # servers run older).
 #
-# The Mac build runs natively on macos-26 (Apple Silicon), the oldest macOS
-# the agent supports (MIN_MACOS_MAJOR in the backend), unpacked (no UPX).
+# The Mac build runs natively on the macos-26 runner (GitHub's Apple-silicon
+# runner), unpacked (no UPX). The agent itself needs macOS 27 (MIN_MACOS_MAJOR
+# in the backend), which the install line checks.
 # Its signature (build-binary.sh, FADEN_MAC_SIGNING):
 #   - developer-id when the Apple secrets are set: Developer ID with the
-#     hardened runtime, plus a notarized, stapled faden-agent-macos-arm64.pkg
-#     (macos-package.sh). The release pins both.
+#     hardened runtime, plus a notarised, stapled faden-agent-macos-arm64.pkg
+#     (macos-package.sh). The release pins both. The step summary and the
+#     release say:
+#       Mac build: signed with the Developer ID of Emagin8 UG (haftungsbeschränkt), which codesign shows as "Developer ID Application: Emagin8 UG (haftungsbeschrankt) (MK48G695FY)". Only the installer package (.pkg) is notarised.
 #   - adhoc, only when chosen: on a tag, with no Apple secrets, the job fails
 #     unless the repository variable FADEN_MAC_SIGNING is "adhoc". The curl
 #     install runs it as it is (curl sets no quarantine flag); the release
-#     pins the binary only and says "ad-hoc signed (not notarized)".
+#     pins the binary only and says:
+#       Mac build: ad-hoc signed (not notarised).
 #   A partial or misnamed set of Apple secrets always fails the job.
 # The secrets are environment secrets of apple-signing (repository settings:
 # deployment policy node-agent-v* tags). workflow_dispatch can force a mode,
@@ -176,6 +180,9 @@ jobs:
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          # What the two identities must read, as codesign shows them.
+          FADEN_MAC_EXPECTED_CODESIGN_IDENTITY: "Developer ID Application: Emagin8 UG (haftungsbeschrankt) (MK48G695FY)"
+          FADEN_MAC_EXPECTED_INSTALLER_IDENTITY: "Developer ID Installer: Emagin8 UG (haftungsbeschrankt) (MK48G695FY)"
         working-directory: ${{ env.AGENT_DIR }}
         run: |
           set -euo pipefail
@@ -191,7 +198,7 @@ jobs:
             if [ "$complete" = 1 ]; then
               mode=developer-id
             elif [ "$IS_TAG" = true ] && [ "$ADHOC_OPT_IN" != adhoc ]; then
-              echo "::error::No Apple signing secrets. To release the Mac build ad hoc (not notarized), set the repository variable FADEN_MAC_SIGNING=adhoc."
+              echo "::error::No Apple signing secrets. To release the Mac build ad hoc (not notarised), set the repository variable FADEN_MAC_SIGNING=adhoc."
               exit 1
             else
               mode=adhoc
@@ -205,9 +212,16 @@ jobs:
             echo "::error::hardened-adhoc is a test build; it is never released."
             exit 1
           fi
+          # The secrets' format, before anything else uses them.
+          if [ "$mode" = developer-id ]; then
+            sh macos-package.sh format
+          fi
           case "$mode" in
-            developer-id) line="Mac build: signed with a Developer ID and notarized (faden-agent-macos-arm64.pkg)." ;;
-            *) line="Mac build: ad-hoc signed (not notarized)." ;;
+            developer-id) line='Mac build: signed with the Developer ID of Emagin8 UG (haftungsbeschränkt), which codesign shows as "Developer ID Application: Emagin8 UG (haftungsbeschrankt) (MK48G695FY)". Only the installer package (.pkg) is notarised.' ;;
+            *) line="Mac build: ad-hoc signed (not notarised)." ;;
+          esac
+          case "$line" in
+            *'[['*) echo "::error::The signing line contains a placeholder marker."; exit 1 ;;
           esac
           [ "$mode" = developer-id ] || echo "::warning::$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
@@ -295,42 +309,61 @@ jobs:
     permissions:
       contents: write  # creates the release
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: release/node-agent-notes
+
+      # After the checkout, which cleans the workspace.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: How the Mac build is signed
-        id: mac
+      - name: Release notes
+        shell: bash
         run: |
-          if [ -f artifacts/faden-agent-macos-arm64.SIGNING.txt ]; then
-            echo "line=$(cat artifacts/faden-agent-macos-arm64.SIGNING.txt)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          pkg=artifacts/faden-agent-macos-arm64.pkg
+          sig=artifacts/faden-agent-macos-arm64.SIGNING.txt
+          if [ -f "$pkg" ]; then
+            kind=developer-id
+          elif [ -f "$sig" ]; then
+            kind=adhoc
           else
-            echo "line=No Mac build in this release: the first is agent 0.3.0." >> "$GITHUB_OUTPUT"
+            kind=linux-only
           fi
+          if [ -f "$sig" ]; then
+            # One line, and no placeholder marker in it.
+            if [ "$(grep -c '' "$sig")" != 1 ]; then
+              echo "::error::$sig must hold exactly one line."
+              exit 1
+            fi
+            case "$(cat "$sig")" in
+              *'[['*) echo "::error::$sig contains a placeholder marker."; exit 1 ;;
+            esac
+          elif [ "$kind" != linux-only ]; then
+            echo "::error::The Mac build has no SIGNING.txt; the notes need its line."
+            exit 1
+          fi
+          notes=$(cat "release/node-agent-notes/$kind.md")
+          if [ "$kind" != linux-only ]; then
+            line=$(cat "$sig")
+            # The replacement is quoted: an & in it is then a plain character.
+            notes=${notes//'[[mac-line]]'/"$line"}
+          fi
+          case "$notes" in
+            *'[['*) echo "::error::The release notes still contain a placeholder marker."; exit 1 ;;
+          esac
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
+          echo "Release notes: $kind"
 
       - name: Create release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: node-agent-v${{ needs.version.outputs.version }}
           name: "Node Agent v${{ needs.version.outputs.version }}"
-          generate_release_notes: true
-          body: |
-            Fadenstack-authored agent code is licensed under Apache-2.0.
-            Bundled dependencies retain their own licenses: each binary's
-            `.THIRD-PARTY-NOTICES.txt` carries their texts, and
-            `faden-agent license --third-party` prints the same.
-
-            Standalone agent binaries for Linux and for Macs with Apple Silicon, no
-            Python needed. Machines normally get them through the install line on
-            the Fadenstack **Machines → Add a machine** page, which checks the
-            SHA-256 against the server's own copy.
-
-            Linux builds are made in Debian bookworm (glibc 2.36), so they run on that
-            and newer. The Mac build (`faden-agent-macos-arm64`, and a notarized
-            `.pkg` when the release carries one) runs on macOS 26 and newer.
-
-            ${{ steps.mac.outputs.line }}
+          generate_release_notes: false
+          body_path: ${{ runner.temp }}/notes.md
           files: artifacts/*
 
   pypi:
