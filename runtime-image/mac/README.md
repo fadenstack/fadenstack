@@ -141,39 +141,75 @@ and the OpenVEX document that `vex-stamp` writes. `sbom-native` also adds one
 component per entry of `native-libraries.json`, with the purl that `native-scan`
 reports, so the SBOM names every library a statement can name.
 
-The statements in `.vex/openvex.json` name the digest-less Mac product and
-always a subcomponent. `vex-stamp` takes those statements, requires each
-subcomponent purl (with its version) in this build's SBOM, and writes one
-document for the digest with its own id, `version` 1 and timestamp, then prints
-its SHA-256. A purl that this build does not have fails with the vulnerability
-id and the purl. Statements for other digests stay in the repository file and
-are not carried over. A rebuild has a new digest and goes through stamp and
-gate again.
+**Stamping VEX for one build.** Each statement in `.vex/openvex.json` names two things: the Mac product, with no digest,
+and a subcomponent. `vex-stamp` turns them into one document for one build. It needs `--commit`: 40 lowercase
+hexadecimal characters. The workflow reads it from the build's `release-record.json`, key `commit`.
 
-`vex-stamp` also checks the core code that statement texts cite, and needs
-`--repo <path>`: a git work tree or repository that holds the build commit
-(`--commit`) and every cited commit; the stamp fails, naming the commit, when
-one is missing. A citation binds one path to one commit, written exactly as
-`<path>[:<N>[-<M>]] at core <40 hex>` or `<path>::<name> at core <40 hex>`;
-only the characters `` ` `` and `*` are ignored. In every statement for the Mac
-product, `at core` followed by anything but 40 lowercase hex characters, a
-commit with no path directly before it, and a core path (first segment is a
-top-level entry of the build commit's tree) without a commit are refused;
-paths of upstream sources are not checked. Each citation is checked at its own
-commit only: the commit is the build commit or an ancestor of it, the path
-exists at both, and the file is the same at both (the lines, when given; for
-`::<name>`, the file must also define that `def`, `async def` or `class` at
-both, and the stamp prints each checked test on stderr). Every failure is
-printed, and no output file is written; a person fixes it with a new citation
-at the build commit.
+`vex-stamp` refuses a Mac statement that names no subcomponent. Each subcomponent purl needs its version and must match
+exactly one component in this build's SBOM.
 
-`supply_chain.py gate` needs `--digests` and covers a finding only by a
-statement for exactly that digest's product id. It also reads `--known`
-(`known-issues.json`: entries with `id`, `aliases`, `library`, `version`,
-`purl`, `severity`, `source`, `reason`) for issues the scan does not report,
-and treats each as one more finding. Findings above medium and findings of
-unknown severity block unless covered. Each report line ends with the source of
-the finding: `osv-scanner`, `native-scan` or `known`.
+**The source-commit check.** Every `source commit` in a statement's `impact_statement`, `status_notes` or
+`action_statement` must name this commit. The phrase is found in any case, with spaces, a line break or one hyphen
+between the words. Before the check, `vex-stamp` reads these characters as spaces: `*`, `_`, `` ` ``, `(`, `)`, `[`,
+`]`, `"`, `'`, `@` and `:`. So markup does not hide a commit. The word `sha` or `id` may stand between the phrase and
+the commit. A hex token of 7 or more characters must then equal the full build commit.
+
+Three cases are not caught. One is any other word or character between the phrase and the token, such as `#`, `<`, `=`,
+`is` or `hash`. The second is a hex token shorter than 7 characters. The third is a hex token that runs straight on into
+another letter or digit, as in `source commit 1a2b3c4dz`. Other commits in these texts, such as an upstream fix commit,
+are not checked.
+
+**Citations of core code.** `vex-stamp` also checks the core code that statement texts cite. It needs `--repo <path>`: a
+git work tree or repository that holds the build commit (`--commit`) and every cited commit. When a commit is missing,
+the stamp fails and names it. A citation binds one path to one commit, written exactly as
+`<path>[:<N>[-<M>]] at core <40 hex>` or `<path>::<name> at core <40 hex>`. In a citation, only the characters `` ` ``
+and `*` are ignored.
+
+**What a citation must meet.** In every statement for the Mac product, `vex-stamp` refuses four things. The first is
+`at core` followed by anything but 40 lowercase hex characters. The second is a commit with no path directly before it.
+The third is a core path without a commit, and the fourth a core path that contains `..`. A path counts as a core path
+when it starts with a top-level folder of the build commit's tree, case ignored. So does a path whose part after any `/`
+starts with one. A path that is exactly a top-level file name counts too. Paths of upstream sources are not checked.
+
+Each citation is checked at its own commit only. That commit must be the build commit or an ancestor of it. The path
+must exist at both, and the file must be the same at both. When the citation gives lines, only those lines are compared.
+For `::<name>`, the file must also define that `def`, `async def` or `class` at both, and the stamp prints each checked
+test on stderr. Every failure is printed, and no output file is written. A person fixes it with a new citation at the
+build commit.
+
+**What `vex-stamp` writes.** It first removes its output file. On any problem it exits with 1 and writes no file. A purl
+that this build does not have, or a wrong source commit, fails with the vulnerability id and the purl or commit.
+Otherwise `vex-stamp` writes one document for the digest, with its own id, `version` 1 and a timestamp, and prints its
+SHA-256.
+
+**Other digests and rebuilds.** Statements for other digests stay in the repository file and are not carried over. A
+rebuild has a new digest and goes through stamp and gate again.
+
+A build without `release-record.json` fails before `vex-stamp`. That is the workflow's build path, which does not use
+`--release`. Build the image on a workstation with `--release` and use the prebuilt path.
+
+**The release gate.** `supply_chain.py gate` needs `--digests`. It covers a finding only by a statement for exactly
+that digest's product id. It also reads `--known` (`known-issues.json`) for issues the scan does not report, and treats
+each as one more finding.
+
+An entry has `id`, `aliases`, `library`, `version`, `purl`, `severity`, `source`, `reason` and a required `fixed`. That
+is the fixed version or commit as a string, or `null`. A `null` needs `fixed_checked` with a `date` (YYYY-MM-DD) and a
+`source`. For each of these, the gate prints `<id> no fix known as of <date> (<source>): re-check at the release build`.
+
+**When the gate blocks.** An uncovered finding blocks when a fix is known for it, at any severity. Without a known fix,
+it blocks when its severity is above medium or unknown.
+
+One exception: a RUSTSEC "unmaintained" notice does not block. Four conditions must hold. All of the finding's ids start
+with `RUSTSEC-`. The package's `affected` entry marks it as informational `unmaintained`. It has no score, and no fix is
+known. The gate lists it with `RUSTSEC unmaintained notice: no statement needed, list it in the release record`.
+`--unmaintained-list <file>` writes these notices as a JSON list. It refuses an existing file.
+
+A fix is known in two cases. In the first, a record with the finding's id or an alias has a `fixed` event in any range
+of its `affected` list. The gate looks in every report it is given. The event can name a version or a commit, in any
+range type; `last_affected` and `limit` are not a fix. In the second, a known issue has a string in `fixed`.
+
+Each finding's line, except the unmaintained one, ends with its source: `osv-scanner`, `native-scan` or `known`. A
+finding with a known fix reads `not covered, fix known (<source>)`.
 
 The stamped document is uploaded only after the gate passed on it, and the
 push is a separate job that runs only after that. The Mac line has no
