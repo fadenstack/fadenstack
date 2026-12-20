@@ -270,6 +270,24 @@ class NodeControlDAO:
         )
         return result.scalar_one_or_none()
 
+    async def lock_active_credential(self, credential_id: uuid.UUID) -> InfraNodeCredential | None:
+        """The credential if it still works, its row locked until the transaction ends.
+
+        Revoking takes the same row lock. So a stream session made while it is
+        held is committed before a rejoin's session close runs (which then
+        closes it), or the rejoin committed first and nothing is made.
+        """
+        result = await self.session.execute(
+            select(InfraNodeCredential)
+            .where(
+                InfraNodeCredential.id == credential_id,
+                InfraNodeCredential.revoked_at.is_(None),
+                or_(InfraNodeCredential.expires_at.is_(None), InfraNodeCredential.expires_at > datetime.now(tz=UTC)),
+            )
+            .with_for_update(),
+        )
+        return result.scalar_one_or_none()
+
     async def revoke_credential(self, credential: InfraNodeCredential) -> None:
         credential.revoked_at = datetime.now(tz=UTC)
 

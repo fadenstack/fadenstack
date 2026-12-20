@@ -1235,7 +1235,12 @@ async def system_node_stream(websocket: WebSocket) -> None:
     try:
         # Don't overwrite node.host on connect; wait for the first
         # heartbeat which carries advertise_host from the agent.
-        stream_session = await service.create_stream_session(node=node, credential=credential)
+        try:
+            stream_session = await service.create_stream_session(node=node, credential=credential)
+        except PermissionError:
+            # Revoked since the sign-in above (a rejoin): no session, no hello_ack.
+            await websocket.close(code=4401, reason="Credential revoked")
+            return
         _session_id = stream_session.id
         # What the agent says it is still running: the rest of what it had
         # accepted died with its last connection -- which this process may

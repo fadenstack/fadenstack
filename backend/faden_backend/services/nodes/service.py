@@ -432,6 +432,14 @@ class NodeControlService:
         return not await self._dao.session_is_open(session_id)
 
     async def create_stream_session(self, *, node: InfraNode, credential: InfraNodeCredential) -> InfraNodeSession:
+        """Open a stream session, checking the credential again under its row lock.
+
+        A rejoin between the stream's sign-in and this point would otherwise
+        leave a session it never saw, on a credential it revoked. Raises
+        PermissionError when the credential no longer works.
+        """
+        if await self._dao.lock_active_credential(credential.id) is None:
+            raise PermissionError("Credential revoked.")
         return await self._dao.create_session(node_id=node.id, credential_id=credential.id)
 
     async def close_stream_session(self, *, session: InfraNodeSession) -> None:

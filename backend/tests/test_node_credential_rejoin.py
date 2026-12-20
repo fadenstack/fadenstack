@@ -12,6 +12,7 @@ that rotated keeps its stream: only a rejoin closes the machine's sessions.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -19,8 +20,8 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.dependencies import get_db_session
@@ -310,6 +311,7 @@ async def _stream(
     monkeypatch: pytest.MonkeyPatch,
     *,
     while_open: str | None,
+    revoke_before_session: bool = False,
 ) -> tuple[InfraNode, _Socket]:
     from faden_backend.web.api.admin.system.views import system_node_stream
 
@@ -349,6 +351,9 @@ async def _stream(
         )
 
     hooks = {"rejoin": rejoin, "rotation": revoke, None: None}
+    if revoke_before_session:
+        # Signed in (``authenticate`` above hands back the credential), then revoked before the session is made.
+        await revoke()
     socket = _Socket(dbsession, [HEARTBEAT], hook=hooks[while_open])
     await system_node_stream(socket)  # type: ignore[arg-type]
     return node, socket
@@ -399,6 +404,22 @@ async def test_a_rotation_leaves_the_stream_of_the_agent_that_rotated_open(
     assert node.last_seen is not None, "the heartbeat after the rotation was applied"
 
 
+async def test_a_stream_whose_credential_was_revoked_since_its_sign_in_gets_no_session(
+    dbsession: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    node, socket = await _stream(dbsession, monkeypatch, while_open=None, revoke_before_session=True)
+
+    assert socket.sent == [], "no hello_ack, so no queued command goes out"
+    assert socket.closed is not None and socket.closed[0] == 4401
+    sessions = (
+        (await dbsession.execute(select(InfraNodeSession).where(InfraNodeSession.node_id == node.id)))
+        .scalars()
+        .all()
+    )
+    assert sessions == []
+
+
 async def test_a_rejoin_closes_the_machines_open_stream_sessions(
     dbsession: AsyncSession, wakes: _Wakes
 ) -> None:
@@ -418,3 +439,84 @@ async def test_a_rejoin_closes_the_machines_open_stream_sessions(
     assert not await NodeControlDAO(dbsession).session_is_open(first.id)
     assert await service.stream_credential_was_revoked(credential_id=credential.id, session_id=first.id)
     assert not await _works(service, rotated["credential"])
+
+
+# ── a rejoin racing a stream that is being opened (two real connections) ──
+
+
+async def _committed_machine(maker: async_sessionmaker[AsyncSession]) -> tuple[uuid.UUID, uuid.UUID]:
+    async with maker() as setup:
+        node = InfraNode(
+            agent_id=f"race-{uuid.uuid4().hex[:8]}", host="192.0.2.81", status="healthy", capabilities_json={}
+        )
+        setup.add(node)
+        await setup.flush()
+        credential = await NodeControlDAO(setup).create_credential(
+            node_id=node.id, credential_id=uuid.uuid4(), secret_hash="x" * 64
+        )
+        await setup.commit()
+        return node.id, credential.id
+
+
+async def _rejoin(session: AsyncSession, node_id: uuid.UUID) -> tuple[int, int]:
+    """What ``_provision_node`` does to a known machine, in that order, then commits."""
+    dao = NodeControlDAO(session)
+    revoked = await dao.revoke_node_credentials(node_id)
+    closed = await dao.close_node_sessions(node_id)
+    await session.commit()
+    return revoked, closed
+
+
+async def _drop(maker: async_sessionmaker[AsyncSession], node_id: uuid.UUID) -> None:
+    async with maker() as cleanup:
+        await cleanup.execute(delete(InfraNode).where(InfraNode.id == node_id))
+        await cleanup.commit()
+
+
+async def test_a_rejoin_waits_for_a_session_being_opened_and_then_closes_it(_engine: AsyncEngine) -> None:
+    maker = async_sessionmaker(_engine, expire_on_commit=False)
+    node_id, credential_id = await _committed_machine(maker)
+    stream, rejoin = maker(), maker()
+    try:
+        dao = NodeControlDAO(stream)
+        assert await dao.lock_active_credential(credential_id) is not None
+        opened = await dao.create_session(node_id=node_id, credential_id=credential_id)
+        await stream.flush()
+
+        racing = asyncio.create_task(_rejoin(rejoin, node_id))
+        await asyncio.sleep(0.5)
+        assert not racing.done(), "the rejoin must wait for the credential row the stream holds"
+
+        await stream.commit()
+        assert await asyncio.wait_for(racing, timeout=10) == (1, 1), (
+            "it then sees the new session and closes it"
+        )
+        async with maker() as check:
+            assert not await NodeControlDAO(check).session_is_open(opened.id)
+    finally:
+        for session in (stream, rejoin):
+            await session.rollback()
+            await session.close()
+        await _drop(maker, node_id)
+
+
+async def test_a_stream_opened_while_a_rejoin_commits_is_refused(_engine: AsyncEngine) -> None:
+    maker = async_sessionmaker(_engine, expire_on_commit=False)
+    node_id, credential_id = await _committed_machine(maker)
+    stream, rejoin = maker(), maker()
+    try:
+        rejoin_dao = NodeControlDAO(rejoin)
+        assert await rejoin_dao.revoke_node_credentials(node_id) == 1  # holds the row until it commits
+
+        racing = asyncio.create_task(NodeControlDAO(stream).lock_active_credential(credential_id))
+        await asyncio.sleep(0.5)
+        assert not racing.done(), "the stream must wait for the rejoin"
+
+        await rejoin_dao.close_node_sessions(node_id)
+        await rejoin.commit()
+        assert await asyncio.wait_for(racing, timeout=10) is None, "then the credential no longer works"
+    finally:
+        for session in (stream, rejoin):
+            await session.rollback()
+            await session.close()
+        await _drop(maker, node_id)
