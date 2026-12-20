@@ -12,6 +12,7 @@ image with this configuration is part of the model-TLS end-to-end kit.)
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,12 @@ class _Runtime:
     log_text = ""
 
 
+@pytest.fixture(autouse=True)
+def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests cover the container nginx backend, which is what Linux uses (on a Mac, test_native_proxy.py)."""
+    monkeypatch.setattr(sys, "platform", "linux")
+
+
 @pytest.fixture
 def pinned(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     layers = ["sha256:aaa", "sha256:bbb"]
@@ -164,6 +171,13 @@ def test_the_configuration_puts_tls_and_the_gateway_check_in_front_of_loopback()
     assert "proxy_buffering off;" in conf, "streamed tokens must not wait in a buffer"
     assert "listen 8010;" not in conf, "no plain listener"
     assert "[::]" not in render_conf({8010: 28010}, client_name="g", ipv6=False)
+
+
+def test_the_proxy_drops_the_cors_headers_serve_sends() -> None:
+    """Serve's model app allows any origin with credentials: no browser is told so (ASVS 5.0 V3.4.2)."""
+    conf = render_conf({8010: 28010, 8000: 28000}, client_name="fadenstack-gateway", ipv6=False)
+    for name in ("Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Access-Control-Allow-Methods"):
+        assert conf.count(f"proxy_hide_header {name};") == 2, name
 
 
 # ── the certificate ──────────────────────────────────────────────────────

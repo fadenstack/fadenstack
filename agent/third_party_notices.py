@@ -26,7 +26,14 @@ them, and only those packages are listed: PyInstaller, uv and pip-licenses
 build the binary but are not in it. pip-licenses runs from a venv of its own
 and reads this interpreter's packages, so its own dependencies stay out too.
 
-Linux (Debian) only: the system libraries come from dpkg's database.
+Linux (Debian): the system libraries come from dpkg's database. macOS has no
+such database. There, the Python is python-build-standalone's (uv's), whose
+extension modules -- and the libraries they need: OpenSSL, SQLite, xz, bzip2,
+libffi, expat, libmpdec -- are linked statically into libpython. Their texts
+come from release/licenses/ (the CLI's binaries use the same ones), chosen by
+which of those modules this interpreter has built in. The rest it links --
+libz, libncurses, libedit, the frameworks -- is macOS's own and not
+distributed. ``check`` fails on any other dylib the binary carries.
 """
 
 from __future__ import annotations
@@ -41,18 +48,48 @@ import sysconfig
 from importlib import metadata
 from pathlib import Path
 
+#: The texts for libraries linked into a macOS libpython, shared with the CLI's
+#: binaries (release/binary_notices.py).
+LICENCE_TEXTS = Path(__file__).resolve().parents[1] / "release" / "licenses"
+
+# python-build-standalone builds these modules into libpython, each with the
+# library it needs linked statically. {module: licence text in LICENCE_TEXTS}.
+MAC_STATIC = {
+    "_ssl": "openssl",
+    "_hashlib": "openssl",
+    "_sqlite3": "sqlite",
+    "_lzma": "xz",
+    "_bz2": "bzip2",
+    "_ctypes": "libffi",
+    "pyexpat": "expat",
+    "_decimal": "libmpdec",
+}
+
 # The Debian packages whose libraries the binary carries. `check` keeps this
-# honest: a library from any other package fails the build.
+# honest: a library from any other package fails the build. libgcc-s1 is
+# GPL-3.0-or-later with the GCC Runtime Library Exception, which permits
+# shipping it with a program; the others are not GPL or LGPL.
 DEBIAN_PACKAGES = (
     "libssl3",
     "zlib1g",
     "liblzma5",
     "libbz2-1.0",
-    "libuuid1",
     "libsqlite3-0",
     "libgcc-s1",
     "libffi8",
 )
+
+# Packages whose libraries hold GPL or LGPL code, which the binary must not
+# carry: they would need their source offered with it. libreadline and
+# libgdbm are GPL-3.0-or-later; Debian's libuuid carries util-linux's
+# lib/randutils.c, which is LGPL (node_agent.spec excludes _uuid, its user).
+MUST_STAY_OUT = re.compile(r"^(libreadline|libhistory|libgdbm|libuuid)")
+
+# Debian's copyright files often name a licence and point to its full text in
+# /usr/share/common-licenses instead of quoting it. A machine that is not
+# Debian has no such folder, so the texts they point to go into the notices.
+COMMON_LICENSES = "/usr/share/common-licenses"
+_COMMON_LICENCE = re.compile(re.escape(COMMON_LICENSES) + r"/([A-Za-z0-9][A-Za-z0-9.+_-]*[A-Za-z0-9+])")
 
 _LICENCE_FILE = re.compile(r"LICEN[CS]E|COPYING|NOTICE|AUTHORS", re.IGNORECASE)
 
@@ -71,12 +108,61 @@ contains the software below, each part under its own licence:
 """
 
 
+# Python's LICENSE.txt covers Python itself. The software built into it
+# (libmpdec in _decimal, expat, SipHash and others) has its licences in a
+# section of Python's documentation, kept per Python version in licenses/
+# (licenses/SOURCES says where each copy is from).
+LICENSES = Path(__file__).resolve().parent / "licenses"
+
+
+def python_incorporated(version: str, root: Path = LICENSES) -> str:
+    """The licences of the software that Python ``version`` (major.minor) incorporates."""
+    path = root / f"cpython-incorporated-{version}.txt"
+    if not path.is_file():
+        sys.exit(
+            f"No list of the software Python {version} incorporates: add licenses/{path.name}"
+            " (see licenses/SOURCES)"
+        )
+    return _read(path)
+
+
+def python_hacl(root: Path = LICENSES) -> str:
+    """The notices of HACL*, which Python's hashlib modules are built from and its list leaves out."""
+    path = root / "hacl-star.txt"
+    if not path.is_file():
+        sys.exit(f"No notices for HACL*, which Python incorporates: add licenses/{path.name} (see licenses/SOURCES)")
+    return _read(path)
+
+
 def _heading(title: str) -> str:
     return f"\n\n{title}\n{'=' * len(title)}\n\n"
 
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").rstrip() + "\n"
+
+
+def common_licences(copyright_text: str) -> set[str]:
+    """The names of the /usr/share/common-licenses texts a copyright file points to."""
+    return set(_COMMON_LICENCE.findall(copyright_text))
+
+
+def common_licence_texts(names: set[str], root: Path = Path(COMMON_LICENSES)) -> str:
+    """Each text once, headed by the names that point to it (LGPL is a link to LGPL-3)."""
+    by_file: dict[Path, set[str]] = {}
+    for name in sorted(names):
+        path = root / name
+        if not path.is_file():
+            sys.exit(
+                f"A Debian copyright file points to {COMMON_LICENSES}/{name}, which this machine lacks"
+            )
+        by_file.setdefault(path.resolve(), set()).add(name)
+    parts = []
+    for target, aliases in sorted(by_file.items(), key=lambda item: min(item[1])):
+        label = ", ".join(sorted(aliases | {target.name}))
+        parts.append(f"\n--- {label} ({COMMON_LICENSES}) ---\n\n")
+        parts.append(_read(target))
+    return "".join(parts)
 
 
 def _requirement_names(requirements: Path) -> list[str]:
@@ -148,21 +234,31 @@ def write(requirements: Path, out: Path, pip_licenses: str) -> None:
     parts.append(_heading(f"2. Python {platform.python_version()}"))
     parts.append("The interpreter and its standard library.\n\n")
     parts.append(_read(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"))
+    parts.append("\n\n" + python_incorporated(f"{sys.version_info.major}.{sys.version_info.minor}"))
+    parts.append("\n\n" + python_hacl())
 
     parts.append(_heading("3. System libraries"))
-    parts.append(
-        "Shared libraries from the Debian build environment, which Python's\n"
-        "extension modules link against. Their Debian copyright files follow.\n"
-    )
-    for package in DEBIAN_PACKAGES:
-        version = subprocess.run(
-            ["dpkg-query", "--show", "--showformat=${Version}", package],
-            check=True,
-            capture_output=True,
-            encoding="utf-8",
-        ).stdout
-        parts.append(f"\n--- {package} {version} ---\n\n")
-        parts.append(_read(Path("/usr/share/doc", package, "copyright")))
+    if sys.platform == "darwin":
+        parts.extend(_mac_libraries())
+    else:
+        parts.append(
+            "Shared libraries from the Debian build environment, which Python's\n"
+            "extension modules link against. Their Debian copyright files follow, then\n"
+            f"the texts in {COMMON_LICENSES} that those files point to.\n"
+        )
+        referred: set[str] = set()
+        for package in DEBIAN_PACKAGES:
+            version = subprocess.run(
+                ["dpkg-query", "--show", "--showformat=${Version}", package],
+                check=True,
+                capture_output=True,
+                encoding="utf-8",
+            ).stdout
+            copyright_text = _read(Path("/usr/share/doc", package, "copyright"))
+            parts.append(f"\n--- {package} {version} ---\n\n")
+            parts.append(copyright_text)
+            referred |= common_licences(copyright_text)
+        parts.append(common_licence_texts(referred))
 
     pyinstaller = metadata.distribution("pyinstaller")
     parts.append(_heading("4. PyInstaller's bootloader"))
@@ -181,6 +277,41 @@ def write(requirements: Path, out: Path, pip_licenses: str) -> None:
     print(f"Wrote {out} ({len(names)} packages)")
 
 
+def _mac_libraries() -> list[str]:
+    """Part 3 on macOS: what libpython links in statically, and what it only links to."""
+    builtin = set(sys.builtin_module_names)
+    licences: dict[str, list[str]] = {}
+    for module, licence in MAC_STATIC.items():
+        if module in builtin:
+            licences.setdefault(licence, []).append(module)
+    parts = [
+        "Python's native code comes from python-build-standalone, which links the\n"
+        "libraries below statically into libpython, the one library this binary\n"
+        "carries. Their licences follow.\n"
+    ]
+    for licence, modules in sorted(licences.items()):
+        text = LICENCE_TEXTS / f"{licence}.txt"
+        if not text.is_file():
+            sys.exit(f"No licence text {text} for {', '.join(modules)}: build from a full checkout")
+        parts.append(f"\n--- {licence} (in {', '.join(sorted(modules))}) ---\n\n")
+        parts.append(_read(text))
+    libpython = Path(sysconfig.get_config_var("LIBDIR") or "") / str(sysconfig.get_config_var("LDLIBRARY") or "")
+    linked = _system_links(libpython) if libpython.is_file() else []
+    if linked:
+        parts.append(
+            "\nLinked from macOS itself and not distributed with this binary:\n"
+            + "".join(f"  {path}\n" for path in linked)
+        )
+    return parts
+
+
+def _system_links(library: Path) -> list[str]:
+    """The macOS libraries and frameworks *library* loads from the system."""
+    listing = subprocess.run(["otool", "-L", str(library)], check=True, capture_output=True, encoding="utf-8")
+    paths = [line.strip().split(" (")[0] for line in listing.stdout.splitlines()[1:]]
+    return sorted(p for p in paths if p.startswith(("/usr/lib/", "/System/")))
+
+
 def _debian_package(library: str) -> str | None:
     found = subprocess.run(
         ["dpkg", "--search", f"*/{library}"], capture_output=True, encoding="utf-8"
@@ -196,22 +327,37 @@ def _normalise(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def check(binary: Path, requirements: Path) -> None:
-    from PyInstaller.archive.readers import CArchiveReader
+def library_problems(names: list[str], owner=_debian_package) -> list[str]:
+    """The system libraries in a binary's archive that the notices do not cover.
 
-    archive = CArchiveReader(str(binary))
-    uncovered = []
-
-    # System libraries sit at the top level; extension modules and what
-    # wheels vendor sit under their package, covered by its licence.
-    for name in sorted(archive.toc):
+    They sit at the top level; extension modules and what wheels vendor sit
+    under their package, covered by its licence. A Mac build carries libpython
+    only (MAC_STATIC covers what is linked into it); any other dylib is a
+    library the notices do not name.
+    """
+    problems = [
+        f"{name} (a macOS library the notices do not cover)"
+        for name in sorted(names)
+        if "/" not in name and name.endswith(".dylib") and not name.startswith("libpython")
+    ]
+    for name in sorted(names):
         if "/" in name or not re.match(r"lib.+\.so(\.|$)", name):
             continue
         if name.startswith("libpython"):
             continue  # Python's own: part 2
-        package = _debian_package(name)
-        if package not in DEBIAN_PACKAGES:
-            uncovered.append(f"{name} (from {package or 'no Debian package'})")
+        package = owner(name)
+        if package and MUST_STAY_OUT.match(package):
+            problems.append(f"{name} (from {package}: GPL or LGPL code, which must stay out)")
+        elif package not in DEBIAN_PACKAGES:
+            problems.append(f"{name} (from {package or 'no Debian package'})")
+    return problems
+
+
+def check(binary: Path, requirements: Path) -> None:
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(str(binary))
+    uncovered = library_problems(list(archive.toc))
 
     # Python code: the standard library, the agent, PyInstaller's run-time
     # modules (part 4), or a package the notices list. Anything else got in
