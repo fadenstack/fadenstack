@@ -1,0 +1,116 @@
+{
+  "schema_version": "1.1.0",
+  "runtime_id": "faden-native-vllm-metal-darwin-arm64-vllm0.35.0",
+  "flavor": "darwin-arm64",
+  "release_tag": "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.35.0-metal0.35.0-1",
+  "native": {
+    "kind": "python-venv",
+    "oci_image": "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.35.0-metal0.35.0-1",
+    "digest": "sha256:ed0e1ac267021a8b7a94dae190ee12402e48ffa4d58f1bf7ff18a1380d7be7e5",
+    "config_digest": "sha256:82e98d0f2d195bc5b5adf886a3306ed6eb777699dc91842d5a370f516780d393",
+    "layer_digest": "sha256:7fdd9e3dca2f872adf2a6898a1e6e80b5dd184b694e4277c540a9f0f6f49e76f",
+    "rootfs_digest": "sha256:8adffc46122f5403017a236b33bcfacec2c3c9f085056f6da49ae672591c859e",
+    "size_bytes": 451206678,
+    "unpacked_size_bytes": 1730877440,
+    "interpreter": {
+      "abi": "cp312",
+      "implementation": "cpython",
+      "path": "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12",
+      "version": "3.12.16"
+    },
+    "venv": "venv",
+    "entrypoint": [
+      "venv/bin/vllm",
+      "serve"
+    ],
+    "engines": {
+      "mlx": "0.32.5",
+      "mlx_lm": "0.32.3.dev12+g4cfc64784",
+      "vllm": "0.35.0+cpu",
+      "vllm_metal": "0.35.0"
+    },
+    "patches": {
+      "mlx_lm_fd_cap_raise_only": true,
+      "records": {
+        "transformers_no_repository_code": {
+          "wheel": "transformers-5.25.1-py3-none-any.whl",
+          "wheel_sha256": "9fa2d4745d7adc0162afcd0a9b520dd8eed3b1e354c44e820c637abc1c0d821c",
+          "patch": "transformers-5.25.1-no-repository-code.patch",
+          "patch_sha256": "92630a7738ad5c4df37669cfcc61b203c31adb397ba7f3df5178171ec5209128"
+        },
+        "vllm_metal_text_and_images_only": {
+          "wheel": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+          "wheel_sha256": "71ae9c25f49e533e223bd4e1a7abababe79c968ec80389b7acd899ea66e352dc",
+          "patch": "vllm-metal-0.35.0-text-and-images-only.patch",
+          "patch_sha256": "7a43bfc880bf9aed468a098d8ff9e6a7670eecad367bbab27f4f356e000eddb2"
+        },
+        "vllm_metal_text_watermark": {
+          "wheel": "vllm_metal-0.35.0-cp312-cp312-macosx_15_0_arm64.whl",
+          "wheel_sha256": "71ae9c25f49e533e223bd4e1a7abababe79c968ec80389b7acd899ea66e352dc",
+          "patch": "vllm-metal-0.35.0-text-watermark.patch",
+          "patch_sha256": "3e1aa4d891be8f96a2dc94d6340544ab68bf590ddd037e146704b317ec20b591"
+        },
+        "vllm_text_and_images_only": {
+          "wheel": "vllm-0.35.0+cpu-cp38-abi3-macosx_11_0_arm64.whl",
+          "wheel_sha256": "31e7b8ca7809374be4040c48911f433a8e8a1a27909e7f96231585a0388653c7",
+          "patch": "vllm-0.35.0-text-and-images-only.patch",
+          "patch_sha256": "3d20f272c18c70682276f3915b98e79b9dda06128359f0ff2ec06025a8313bef"
+        }
+      }
+    },
+    "pyvenv_home_rewrite": true
+  },
+  "runtime_capabilities": {
+    "text_watermark": true
+  },
+  "unpacked_size_bytes": 1730877440,
+  "lock_sha256": "2118ffa2e4d7daf2c6fa8288ef59e3e9f4bfdffa0fae4cc4eca19430275f9523",
+  "target_hardware": {
+    "platform": "Apple Silicon Mac",
+    "gpu": "Apple (Metal)",
+    "architecture": "arm64",
+    "min_os": "macOS 27",
+    "min_os_version": "27.0"
+  },
+  "stack_components": {
+    "python": "3.12.16",
+    "vllm": "0.35.0",
+    "vllm_metal": "0.35.0",
+    "mlx": "0.32.5",
+    "torch": "2.16.0.dev20261130",
+    "transformers": "5.25.1"
+  },
+  "certification": {
+    "overall_status": "uncertified",
+    "channel": "stable",
+    "hardware_target": "Apple Silicon (macOS 27)",
+    "timestamp": "2026-12-20T00:12:42+00:00",
+    "checks": [
+      {
+        "name": "import vllm, vllm_metal, mlx",
+        "status": "PASS",
+        "detail": "smoke import in the built tree"
+      },
+      {
+        "name": "metal available",
+        "status": "PASS",
+        "detail": "mlx.core.metal.is_available()"
+      },
+      {
+        "name": "mlx_lm does not lower RLIMIT_NOFILE",
+        "status": "PASS",
+        "detail": "[1048576, 9223372036854775807] -> [1048576, 9223372036854775807]"
+      },
+      {
+        "name": "relocatable",
+        "status": "PASS",
+        "detail": "tree copied to another path imports vllm_metal"
+      },
+      {
+        "name": "vllm-metal text watermark patch",
+        "status": "PASS",
+        "detail": "official wheel 71ae9c25f49e, patch 3e1aa4d891be: anchors and patched files checked by sha256; JIT kernel ran: keyed draws repeat"
+      }
+    ]
+  }
+}
