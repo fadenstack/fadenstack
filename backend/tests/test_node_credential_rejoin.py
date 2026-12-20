@@ -13,7 +13,10 @@ that rotated keeps its stream: only a rejoin closes the machine's sessions.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -520,3 +523,90 @@ async def test_a_stream_opened_while_a_rejoin_commits_is_refused(_engine: AsyncE
             await session.rollback()
             await session.close()
         await _drop(maker, node_id)
+
+
+# ── the one-time migration for machines that joined again before this release ──
+
+MIGRATION = (
+    Path(__file__).resolve().parent.parent
+    / "faden_backend"
+    / "db"
+    / "migrations"
+    / "versions"
+    / "2026-12-20-17-00_cr3d0n3.py"
+)
+
+
+async def _migrate(dbsession: AsyncSession, step: str) -> None:
+    """Run the migration's *step* on the test database, inside the test's transaction."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    spec = importlib.util.spec_from_file_location("cr3d0n3", MIGRATION)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert (migration.revision, migration.down_revision) == ("cr3d0n3", "gr4nt3d")
+
+    def run(sync_conn: Any) -> None:
+        with Operations.context(MigrationContext.configure(sync_conn)):
+            getattr(migration, step)()
+
+    connection = await dbsession.connection()
+    await connection.run_sync(run)
+
+
+async def test_the_migration_keeps_each_machines_newest_credential_and_closes_the_rest(
+    dbsession: AsyncSession,
+) -> None:
+    dao = NodeControlDAO(dbsession)
+    now = datetime.now(tz=UTC)
+    rejoined = InfraNode(
+        agent_id=f"old-{uuid.uuid4().hex[:8]}", host="192.0.2.90", status="healthy", capabilities_json={}
+    )
+    single = InfraNode(
+        agent_id=f"one-{uuid.uuid4().hex[:8]}", host="192.0.2.91", status="healthy", capabilities_json={}
+    )
+    dbsession.add_all([rejoined, single])
+    await dbsession.flush()
+
+    def credential(node: InfraNode, days_ago: int, *, revoked: bool = False) -> InfraNodeCredential:
+        when = now - timedelta(days=days_ago)
+        row = InfraNodeCredential(
+            id=uuid.uuid4(),
+            node_id=node.id,
+            secret_hash="x" * 64,
+            issued_at=when,
+            revoked_at=when if revoked else None,
+        )
+        dbsession.add(row)
+        return row
+
+    oldest, older, newest = credential(rejoined, 30), credential(rejoined, 10), credential(rejoined, 1)
+    long_gone = credential(rejoined, 40, revoked=True)
+    only = credential(single, 50)
+    await dbsession.flush()
+    on_older = await dao.create_session(node_id=rejoined.id, credential_id=older.id)
+    on_newest = await dao.create_session(node_id=rejoined.id, credential_id=newest.id)
+    await dbsession.flush()
+    long_gone_at = long_gone.revoked_at
+
+    async def revoked_at(row: InfraNodeCredential) -> datetime | None:
+        query = select(InfraNodeCredential.revoked_at).where(InfraNodeCredential.id == row.id)
+        return (await dbsession.execute(query)).scalar_one()
+
+    await _migrate(dbsession, "upgrade")
+
+    assert await revoked_at(newest) is None, "the machine keeps its newest credential"
+    assert await revoked_at(only) is None, "a machine with one credential is left alone, however old it is"
+    assert await revoked_at(oldest) is not None
+    assert await revoked_at(older) is not None
+    assert await revoked_at(long_gone) == long_gone_at, "an earlier revocation keeps its time"
+    assert not await dao.session_is_open(on_older.id), "a session on a revoked credential is closed"
+    assert await dao.session_is_open(on_newest.id)
+
+    # Running it again changes nothing, and the downgrade gives no credential back.
+    await _migrate(dbsession, "upgrade")
+    assert await revoked_at(newest) is None
+    await _migrate(dbsession, "downgrade")
+    assert await revoked_at(older) is not None
