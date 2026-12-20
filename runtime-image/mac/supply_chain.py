@@ -912,7 +912,15 @@ def _check_sbom(sbom: Path, lock: Path, removed_record: Path | None = None, runt
     if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.6":
         print("Expected CycloneDX 1.6")
         return 1
-    components = {(_package_name(item["name"]), item["version"]) for item in document.get("components", [])}
+    components = set()
+    for item in document.get("components", []):
+        if "version" not in item:
+            # syft also lists plain files (type "file") with neither version nor purl; they name no package.
+            if item.get("type") == "file" and "purl" not in item:
+                continue
+            print(f"No version: {item.get('name')}")
+            return 1
+        components.add((_package_name(item["name"]), item["version"]))
     required = set()
     for line_number, raw_line in enumerate(lock.read_text(encoding="utf-8").splitlines(), start=1):
         line = raw_line.strip()

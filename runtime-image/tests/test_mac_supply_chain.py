@@ -230,6 +230,43 @@ def test_check_sbom_lists_missing_lock_package(tmp_path: Path) -> None:
     assert result.stdout.splitlines() == ["Missing: other==2.0"]
 
 
+def test_check_sbom_skips_file_components_without_version(tmp_path: Path) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text("example==1.2\n", encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [
+            {"name": "example", "version": "1.2", "purl": PURL},
+            {"type": "file", "name": "/licenses/proofs/example-1.2/Cargo.lock"},
+        ],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize("component", [
+    {"type": "library", "name": "unversioned", "purl": "pkg:pypi/unversioned"},
+    {"type": "library", "name": "unversioned"},
+    {"type": "file", "name": "/bin/tool", "purl": "pkg:generic/tool"},
+])
+def test_check_sbom_fails_on_other_components_without_version(tmp_path: Path, component: dict) -> None:
+    lock = tmp_path / "requirements-lock.txt"
+    lock.write_text("example==1.2\n", encoding="utf-8")
+    sbom = _write_json(tmp_path / "sbom.json", {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{"name": "example", "version": "1.2", "purl": PURL}, component],
+    })
+
+    result = _run("check-sbom", sbom, lock)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == [f"No version: {component['name']}"]
+
+
 def test_check_sbom_compares_names_per_pep_503(tmp_path: Path) -> None:
     lock = tmp_path / "requirements-lock.txt"
     lock.write_text("Example._-Package==1.2\n", encoding="utf-8")
