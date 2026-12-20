@@ -12,6 +12,10 @@ from pathlib import Path
 import pytest
 
 MAC = Path(__file__).resolve().parents[1] / "mac"
+needs_clang = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("clang") is None,
+                                 reason="needs macOS with clang")
+needs_dyld = pytest.mark.skipif(sys.platform != "darwin",
+                                reason="the Pillow check script loads libraries through dyld, macOS only")
 
 
 def load_module(name):
@@ -1376,6 +1380,7 @@ def site_sha256(site):
     return hashlib.sha256((site / TARGET).read_bytes()).hexdigest()
 
 
+@needs_dyld
 def test_the_pillow_check_script_passes_for_the_swapped_file_and_records_what_pillow_reports(tmp_path):
     swaps = load_module("native_swaps")
     site = fake_pillow_site(tmp_path)
@@ -1389,6 +1394,7 @@ def test_the_pillow_check_script_passes_for_the_swapped_file_and_records_what_pi
     assert listing(site) == before
 
 
+@needs_dyld
 @pytest.mark.parametrize(("load", "fault", "step", "message"), [
     ("none", "none", "(a) loaded libjpeg image", "expected only"),
     ("other", "none", "(a) loaded libjpeg image", "expected only"),
@@ -1412,6 +1418,7 @@ def test_the_pillow_check_script_refuses_each_failure_and_names_the_step(tmp_pat
     assert listing(site) == before
 
 
+@needs_dyld
 def test_the_pillow_check_refuses_the_old_file_because_its_sha256_is_not_the_swapped_files(tmp_path):
     """Run before the swap, the check sees the old bytes and must fail."""
     swaps = load_module("native_swaps")
@@ -1756,6 +1763,7 @@ def _signature_verifies(path):
     return subprocess.run(["codesign", "--verify", str(path)], capture_output=True).returncode == 0
 
 
+@needs_clang
 def test_strip_rpaths_removes_the_outside_paths_and_keeps_the_rest(tmp_path):
     import base64
 
@@ -1810,6 +1818,7 @@ def test_strip_rpaths_removes_the_outside_paths_and_keeps_the_rest(tmp_path):
     assert len(json.loads(report.read_text())) == 2
 
 
+@needs_clang
 def test_strip_rpaths_clears_both_slices_of_a_universal_file(tmp_path):
     swaps = load_module("native_swaps")
     runtime, site = _tree_with_record(tmp_path)
@@ -1828,6 +1837,7 @@ def test_strip_rpaths_clears_both_slices_of_a_universal_file(tmp_path):
     swaps.check_tree(runtime)
 
 
+@needs_clang
 def test_check_tree_refuses_a_search_path_outside_the_bundle_and_the_system(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -1855,6 +1865,7 @@ def test_search_path_rule(rpath, allowed):
     assert load_module("native_swaps").allowed_rpath(rpath) is allowed
 
 
+@needs_clang
 def test_strip_rpaths_command_runs_on_a_tree_given_on_the_command_line(tmp_path):
     runtime, site = _tree_with_record(tmp_path)
     target = site / "pkg" / "ext.dylib"
@@ -1885,6 +1896,7 @@ def _linked_dylib(tmp_path, name, install_name, how):
 LOAD_KINDS = [("plain", "LC_LOAD_DYLIB"), ("weak", "LC_LOAD_WEAK_DYLIB"), ("reexport", "LC_REEXPORT_DYLIB"), ("upward", "LC_LOAD_UPWARD_DYLIB")]
 
 
+@needs_clang
 @pytest.mark.parametrize("how, command", LOAD_KINDS)
 def test_check_tree_refuses_an_absolute_load_outside_the_system_for_each_kind_of_load_command(tmp_path, how, command):
     swaps = load_module("native_swaps")
@@ -1899,6 +1911,7 @@ def test_check_tree_refuses_an_absolute_load_outside_the_system_for_each_kind_of
     assert f"{runtime / 'loads.dylib'}: disallowed Mach-O dependency {outside}" in str(refusal.value)
 
 
+@needs_clang
 @pytest.mark.parametrize("how, command", LOAD_KINDS)
 def test_check_tree_lets_an_at_rpath_load_pass_for_each_kind_of_load_command(tmp_path, how, command):
     swaps = load_module("native_swaps")
@@ -1918,6 +1931,7 @@ def _clang_program(tmp_path, name, rpaths):
     return target
 
 
+@needs_clang
 def test_check_tree_lets_a_climbing_loader_path_that_stays_inside_the_runtime_pass(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -1926,6 +1940,7 @@ def test_check_tree_lets_a_climbing_loader_path_that_stays_inside_the_runtime_pa
     swaps.check_tree(runtime)
 
 
+@needs_clang
 def test_check_tree_stops_a_climbing_loader_path_that_leaves_the_runtime(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -1950,6 +1965,7 @@ def test_a_symlinked_folder_that_leads_out_is_caught_without_dots_in_a_search_pa
     assert swaps.relative_target_stays(name.replace("lnk", "lnk2"), runtime / "a" / "up.dylib", runtime)
 
 
+@needs_clang
 def test_check_tree_stops_a_search_path_through_a_symlinked_folder_that_leads_out(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -1966,6 +1982,7 @@ def test_check_tree_stops_a_search_path_through_a_symlinked_folder_that_leads_ou
         swaps.check_tree(runtime)
 
 
+@needs_clang
 def test_check_tree_stops_a_loader_path_load_that_climbs_out_of_the_runtime(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2012,6 +2029,7 @@ def test_check_tree_lets_relative_symlinks_that_stay_inside_pass_also_when_they_
     swaps.check_tree(runtime)
 
 
+@needs_clang
 def test_check_tree_stops_an_executable_path_search_path_in_a_library(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2023,6 +2041,7 @@ def test_check_tree_stops_an_executable_path_search_path_in_a_library(tmp_path):
     assert f"{bad}: disallowed Mach-O library search path @executable_path/../lib" in str(refusal.value)
 
 
+@needs_clang
 def test_check_tree_lets_an_executable_path_search_path_pass_in_a_program_inside_the_runtime(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2031,6 +2050,7 @@ def test_check_tree_lets_an_executable_path_search_path_pass_in_a_program_inside
     swaps.check_tree(runtime)
 
 
+@needs_clang
 def test_check_tree_stops_an_executable_path_search_path_in_a_program_that_leaves_the_runtime(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2050,6 +2070,7 @@ def _linked_program(tmp_path, name, install_name):
     return target
 
 
+@needs_clang
 def test_check_tree_stops_an_executable_path_load_in_a_library(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2061,6 +2082,7 @@ def test_check_tree_stops_an_executable_path_load_in_a_library(tmp_path):
     assert f"{bad}: disallowed Mach-O dependency @executable_path/../lib/dep.dylib" in str(refusal.value)
 
 
+@needs_clang
 def test_check_tree_lets_an_executable_path_load_pass_in_a_program_and_stops_one_that_leaves_the_runtime(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2074,6 +2096,7 @@ def test_check_tree_lets_an_executable_path_load_pass_in_a_program_and_stops_one
     assert "disallowed Mach-O dependency @executable_path/../../x/dep.dylib" in str(refusal.value)
 
 
+@needs_clang
 def test_check_tree_stops_an_rpath_load_with_dots_and_lets_one_without_pass(tmp_path):
     swaps = load_module("native_swaps")
     runtime = tmp_path / "runtime"
@@ -2115,10 +2138,6 @@ def test_system_search_path_rule(rpath, allowed):
 def test_system_load_rule(tmp_path, name, allowed):
     swaps = load_module("native_swaps")
     assert swaps.allowed_load(name, tmp_path / "x.dylib", tmp_path) is allowed
-
-
-needs_clang = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("clang") is None,
-                                 reason="needs macOS with clang")
 
 
 @needs_clang
