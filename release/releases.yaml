@@ -25,6 +25,28 @@
 series: []
 
 releases:
+  - version: 0.7.4
+    channel: stable
+    date: ""
+    severity: critical
+    summary: >-
+      0.7.4 fixes nine security flaws, two of them critical. Upgrade, then do the steps below that apply to your server.
+    highlights:
+      - "During the update, runtimes on Local Docker are made again, reachable only from the server. Running ones restart once and load their model again. If one fails, its message says to save it once."
+      - "On Linux servers, Prometheus no longer collects metrics from runtimes on Local Docker, so their Grafana panels stay empty. On Docker Desktop (Windows, Mac), and for runtimes on machines and clusters, metrics work as before."
+      - "Mac runtime preview: a Mac with Apple silicon and macOS 27 or newer can join as a machine. It serves one model at a time, for text and images."
+      - "On a Mac, a packet-filter rule lets only the server and added callers reach the agent's model and metrics ports from the network. Stop the Mac's deployments before you run the install line again."
+      - "Fixed: a deployment whose change could not be applied kept serving its previous version while it read Failed. Now it gets no requests, and the chat does not offer it, until it is fixed."
+      - "Fixed: after the upgrade, the server stops sending requests to deployments that were already Failed, at its first check. The audit log records each one as inference.deployment.unrouted. Check Deployments after upgrading."
+      - "Fixed: “The provider marks its models' text itself” can be set for every provider at a remote endpoint, and only there. A notice names providers on Local Docker or a cluster that still have it."
+      - "Known limit: in a standard install (Docker Compose), runtimes on Local Docker answer no chats, because the gateway's container cannot reach the server's 127.0.0.1. They do with `faden dev`. Use a joined machine instead."
+    fixes:
+      - id: FS-2026-4
+        severity: critical
+        summary: "9 flaws up to 0.7.3 (critical, 9.1 of 10). Some non-administrator roles could run code on GPU machines or the server. Update the machines' agents too. Then have an administrator save refused runtimes and the listed deployments. Encrypt model traffic where it is off, then save each single-GPU-machine model and any model refused at start. Review the console's admin-role notice. Stop and start clusters with their own variables. Save and restart deployments with speculative decoding. Join offline machines again. For old machine copies, see the notice. Details: https://fadenstack.com/security/notices/fs-2026-4/"
+    upgrade_from: 0.4.0
+    components:
+      agent: 0.3.0
   - version: 0.7.3
     channel: stable
     date: "2026-12-15"
