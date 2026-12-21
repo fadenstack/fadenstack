@@ -150,6 +150,9 @@ the cluster's token. Still, on every other network a machine is on (the office n
 block Ray's ports with the machine's own firewall: let only the server through there, to the ports the table above
 lists for it (the serving port, a routed vLLM's port, Ray's metrics ports), and ssh for whoever manages the machine.
 
+The engine (vLLM) also opens ports for its traffic between the machines. So on a machine's other networks, block every
+port except those the paragraph above lets through, not only Ray's.
+
 A machine added to a running cluster is checked first: it must reach the head on the cluster's network (see
 [Clusters](clusters.md#add-machines-to-a-running-cluster)).
 
