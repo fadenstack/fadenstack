@@ -52,6 +52,8 @@ lesen können. Es lädt den Agent herunter, installiert ihn und stellt eine Beit
 eigene Kopie der Agent-Builds bereithält, wird der Download gegen sie geprüft (siehe
 [Maschinen ohne Internetzugang](#machines-without-internet-access)).
 
+Tritt eine Maschine erneut bei, enden die Zugangsdaten, die sie vorher hatte.
+
 Solange der Server ein selbst erstelltes Zertifikat verwendet, ist die Zeile in der Konsole länger: Sie ruft zuerst
 die Zertifizierungsstelle des Servers ab und prüft sie gegen einen Fingerabdruck, der in der Zeile steht, sodass
 nichts als vertrauenswürdig gilt, was nicht von Ihrem Server stammt (siehe

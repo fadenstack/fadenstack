@@ -45,6 +45,8 @@ server expects. It lands on disk before it runs, so you can read it first. It do
 and asks to join. When the server holds its own copy of the agent builds, the download is checked against it (see
 [Machines without internet access](#machines-without-internet-access)).
 
+Joining a machine again ends the credentials it had before.
+
 While the server uses a certificate it made itself, the console's line is longer: it first fetches the server's
 certificate authority and checks it against a fingerprint written into the line, so nothing is trusted that did
 not come from your server (see [HTTPS and trust](https.md#the-machines)).
