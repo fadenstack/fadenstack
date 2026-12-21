@@ -12,7 +12,7 @@ The console calls them **Machines**. The agent, the API and some messages still 
 - You are signed in to the console as an administrator.
 - The machine meets the [System requirements](requirements.md#gpu-machines): Linux on x86_64 with an NVIDIA GPU,
   or an NVIDIA DGX Spark, with Docker or Podman.
-- Or it is a Mac with Apple Silicon (M1 or newer) on macOS 26 or newer (see [A Mac](#a-mac)).
+- Or it is a Mac with Apple Silicon (M1 or newer) on macOS 27 or newer (see [A Mac](#a-mac)).
 - `nvidia-smi` on the machine prints your card. A machine that cannot see its GPU still joins, but cannot be put
   in a cluster.
 - The machine can reach the server at an address you know, such as `https://ai.example.internal`.
@@ -66,12 +66,23 @@ If your user has passwordless `sudo` but you want a user service anyway, add `--
 ### A Mac
 
 !!! note "Preview"
-    A server offers the Mac agent only when it carries a Mac build of it. Released servers do not carry one yet.
+    From version 0.7.4 on, the server offers the Mac agent as a [preview](preview.md).
 
-A Mac with Apple Silicon on macOS 26 or newer joins with the same line, run in Terminal by a user who may use
+A Mac with Apple Silicon on macOS 27 or newer joins with the same line. Run it in Terminal as a user who may use
 `sudo` (an administrator). `sudo` asks for that user's password. An Intel Mac and older macOS versions are refused
-before anything is downloaded, and the line without `sudo` stops and asks for it: on a Mac the agent always runs
-as a system service.
+before anything is downloaded. Without `sudo`, the line stops and asks for it: on a Mac the agent always runs as a
+system service.
+
+The machine and its cluster are named after the Mac's hostname. By default, that is the local hostname, and macOS
+usually puts the user's first name in it. The console, the logs and the audit entries show the name. To see it, run
+`hostname` in Terminal: the agent takes exactly that name. If it contains a person's name, change it before you
+install the agent. Renaming the Mac later changes neither the machine's name nor the entries already written.
+
+To change it, open **General** > **Sharing** in **System Settings**, select **Edit…** for **Local hostname**, and
+confirm with **OK**. Or run `sudo scutil --set LocalHostName <name>`. Then run `hostname` again. If it still shows
+the old name, check two settings in the same sheet. A name in **Hostname** wins over the local hostname: change it
+too, or run `sudo scutil --set HostName <name>`. With **Use dynamic global hostname** on, the Mac may take its name
+from the network.
 
 The installer creates a hidden account for the agent, `_fadenagent`, that cannot log in and is no administrator.
 After you approve the machine, the agent runs as the system service `com.fadenstack.agent` under that account, from
@@ -94,6 +105,55 @@ On a Mac every agent command that changes the service needs `sudo`: `sudo faden-
 `sudo faden-agent stop`, and `sudo faden-agent uninstall`, which removes the service, the `_fadenagent` account,
 the state and the logs. To update it, run the install line again: when the new agent does not keep running, the
 Mac goes back to the one before.
+
+!!! warning "Stop the deployments first"
+    Before you run the install line again or `sudo faden-agent join`, select **Stop** for each deployment on the Mac.
+    Start the deployments again once it is done.
+
+    Both set up the agent's packet-filter job again while the agent runs (see
+    [The packet-filter rule](#the-packet-filter-rule)). If the agent checks the rule at that moment, it stops every
+    deployment, even on a Mac that is still a member of the server. The install may have to join the Mac again while the
+    agent still runs, for example when the server cannot be reached. The agent then ends the join step, because that
+    step connects to the server under the agent's account. The install fails, and the deployments stop with **Failed**.
+    The agent can end the install's check of whether the Mac is still a member in the same way.
+
+    Do not run your own tools as `_fadenagent` either, for example with `sudo -u`. The agent detects a tool that
+    listens on a port (also only within the Mac), connects off the Mac or has sockets it cannot read. It ends that
+    tool and stops the deployment.
+
+#### The packet-filter rule
+
+The install turns on the Mac's packet filter, `pf`, and adds a rule for the agent's account. The agent's programs accept
+incoming TCP connections only on ports 8100 to 8999 (model traffic) and 9468 (metrics). Only the server's host and hosts
+you add as callers may connect. Other incoming TCP and UDP traffic from outside the Mac to them is dropped. The rule
+does not filter outgoing traffic.
+
+The rule has its own anchor, `com.apple/280.Fadenstack`. The install leaves `/etc/pf.conf` and your other
+rules unchanged. While the agent is installed, a root job checks the filter about every 10 seconds and logs to
+`/var/log/fadenstack/pf.log`. If someone switches the filter off, for example with `sudo pfctl -d`, or changes
+the rule, the job puts both back. The deployment may stop before that.
+
+While the rule is not active, the agent stops the deployment and refuses starts. To check it, run
+`sudo faden-agent status`. See
+[When the agent stops a deployment](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
+
+`sudo faden-agent uninstall` removes only the agent's own rules and tables, and ends that job. The packet filter
+is then off again, unless something else keeps it on.
+
+#### Who can reach a model on the Mac
+
+Another host, for example a gateway or Prometheus, reaches ports 8100 to 8999 and 9468 only if you add it as a caller.
+That only lets it through the packet filter: ports 8100 to 8999 still require mutual TLS with the server's client
+certificate. Port 9468 serves only aggregate metrics, with no prompt text. To add callers, run
+`sudo faden-agent join <server> --caller HOST` on the Mac, with one `--caller` for each host. Each join replaces the
+list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
+extra callers. Stop the deployments first, as the warning above says.
+
+On the Mac itself, the engine answers on a loopback port without a sign-in. That port is the deployment's port plus
+20000, for example 28100. Other machines cannot reach it. Anyone with an account on that Mac, though, can use the
+model directly. These requests bypass the gateway's sign-in, policies, limits,
+[AI-marking checks and receipts](../administer/content-marking.md). The request log and **Usage** figures miss them.
+Give accounts on that Mac only to the people who manage it.
 
 For a Mac mini as an always-on node (FileVault, power settings, network, model store), see
 [Serve models on a Mac](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).
@@ -221,7 +281,7 @@ it did the first time.
 | **`ERROR: this backend publishes no agent build for linux-…`** | There is no agent build for this machine: on Linux, the agent runs on x86_64 and aarch64 only. |
 | **`ERROR: the download does not match the expected digest.`** | The download is not the build the server expects, usually because the copy in `~/fadenstack/agent-binaries/` is from an older release. Replace it with the current release's builds. |
 | **`ERROR: this backend publishes no agent build for darwin-arm64.`** | This server carries no Mac build of the agent yet (see the preview note under [A Mac](#a-mac)). |
-| **`ERROR: this is an Intel Mac.`** or **`… needs macOS 26 or newer.`** | The agent runs on Macs with Apple Silicon on macOS 26 or newer only. |
+| **`ERROR: this is an Intel Mac.`** or **`… needs macOS 27 or newer.`** | The agent runs on Macs with Apple Silicon on macOS 27 or newer only. |
 | **`ERROR: on a Mac the agent installs as a system service. Run this with sudo`** | Run the line as the console gives it, with `sudo`, as a user who may use `sudo`. |
 | **`… _fadenagent … Refusing to continue`** on a Mac | An account of that name exists that Fadenstack did not create, or that changed since. Nothing was changed; ask whoever manages the Mac. |
 | The machine never shows up for approval | A request expires if nobody approves it in time; run the line again for a new code. If the machine cannot reach the server at all, the installer says `could not reach` with the address: pick another address in **Add a machine**. |

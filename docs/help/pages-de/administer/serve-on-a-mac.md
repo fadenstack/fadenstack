@@ -68,7 +68,7 @@ jemand sie entsperrt. Sie haben drei Möglichkeiten:
 
 | Möglichkeit | Vorgehen | Nachteil |
 |---|---|---|
-| Per SSH entsperren | **Entfernte Anmeldung** einschalten (Systemeinstellungen, Allgemein, Teilen). Nach einem Neustart verbinden Sie sich über das Netzwerk und geben das Passwort ein; danach startet der Mac fertig. Setzt einen Mac mit Apple-Silicon und macOS 26 oder neuer sowie eine Netzwerkverbindung voraus. | Jemand muss das Passwort haben und erreichbar sein. Entsperrt wird mit Passwort: Schlüssel funktionieren in dieser Phase nicht. Tastatur und Bildschirm sind nicht nötig. |
+| Per SSH entsperren | **Entfernte Anmeldung** einschalten (Systemeinstellungen, Allgemein, Teilen). Nach einem Neustart verbinden Sie sich über das Netzwerk und geben das Passwort ein; danach startet der Mac fertig. Macs mit Apple Silicon bieten dieses Entsperren ab macOS 26. Es setzt eine Netzwerkverbindung voraus. | Jemand muss das Passwort haben und erreichbar sein. Entsperrt wird mit Passwort: Schlüssel funktionieren in dieser Phase nicht. Tastatur und Bildschirm sind nicht nötig. |
 | `sudo fdesetup authrestart` | Für Neustarts, die Sie selbst auslösen. Der Mac startet neu und überspringt die Entsperrung einmal. | Gilt nur für geplante Neustarts, nicht für Stromausfall oder Absturz. Der Schutz durch FileVault ist für diesen einen Neustart verringert. Es funktioniert nicht auf jedem Mac. |
 | FileVault aus | Der Mac startet nach jedem Neustart direkt in den Agenten. | Das Volume ist nicht mit Ihrem Passwort verschlüsselt. Wer den Mac mitnimmt, kann es lesen, auch die Zugangsdaten des Agenten und die geladenen Modelle. Wählen Sie das nur, wenn der Diebstahl des Macs nicht zu Ihrem Bedrohungsmodell gehört. |
 
@@ -148,11 +148,64 @@ FADEN_NODE_AGENT_ADVERTISE_HOST=192.0.2.10
 Ein Modell kann noch nicht mehrere Macs umfassen. Ein Modell läuft auf einem Mac. Für mehr Macs stellen Sie auf
 jedem ein Modell bereit.
 
+## Was ein Mac beantwortet
+
+In der [Preview](../operate/preview.md) beantwortet ein Mac mit Apple Silicon nur Text und Bilder.
+
+| Anfrage | Ergebnis |
+|---|---|
+| Text | Beantwortet |
+| Bilder in einem der Formate unten, an ein Modell, das Bilder liest | Beantwortet |
+| Bilder an ein Modell, das Bilder und Video als eine gemeinsame Eingabe nimmt | HTTP 400: „This model takes images and video as one combined input, which this engine does not accept. Send text only.“ Textanfragen funktionieren weiter. |
+| JPEG 2000 (auch als PNG oder JPEG gekennzeichnet), Audio, Video sowie Embeddings von Audio, Video oder Bildern | HTTP 400: „This engine accepts text and images only.“ |
+| Ein Speech-to-Text-Modell, etwa whisper | Es startet nicht: „This engine accepts text and images only; speech-to-text models are not served.“ |
+
+Bildformate: AVIF, BLP, BMP, CUR, DCX, DDS, DIB, FITS, FLI, FTEX, GBR, GIF, ICO, IM, IMT, IPTC, JPEG, MCIDAS, MSP, PCD, PCX, PIXAR, PNG, PPM, PSD, QOI, SGI, SPIDER, SUN, TGA, TIFF, WEBP, XBM, XPM, XVTHUMB.
+
+Die Mac-Engine der Preview wird auf einer Workstation gebaut, nicht in der CI, und hat keine Build-Provenienz.
+
+Auf einem Mac kann ein Superuser das [Wasserzeichen](content-marking.md#the-runtime-decides) nicht für
+eine einzelne Bereitstellung ausschalten. Ein Administrator kann für einen Provider weiterhin
+[Antworten ohne Kennzeichnung erlauben](content-marking.md#models-that-cannot-mark-their-answers).
+
 ## Was ein Mac nicht kann
 
 - Ein Modell zur Zeit, auf einem Mac. Löschen Sie die laufende Bereitstellung, bevor Sie ein anderes bereitstellen.
 - Keine Skalierung, keine Kopien auf anderen Maschinen, kein Entleeren und kein Netzwerkplan: das sind Funktionen von Clustern.
-- GPTQ-Modelle werden abgelehnt; AWQ- und MLX-Modelle funktionieren. Ein quantisierter KV-Cache, ein Limit für Denk-Tokens,
-  Prefix-Caching, spekulatives Dekodieren und Modelle, die Code aus ihrem Repository ausführen, werden nicht angeboten.
+- GPTQ-Modelle werden abgelehnt; AWQ- und MLX-Modelle funktionieren. Ein quantisierter KV-Cache, ein Limit für
+  Denk-Tokens, Prefix-Caching und spekulatives Dekodieren werden nicht angeboten.
+- Ein Mac führt keinen eigenen Code aus dem Repository eines Modells aus: **Eigenen Code des Modells ausführen**
+  ist ausgeschaltet und gesperrt. Ein Modell, dessen Dateien Code mitbringen, wird beim Start abgelehnt und nicht erneut gestartet.
 - Angeboten werden nur der Tool-Call-Parser `hermes` und der Reasoning-Parser `qwen3`. Weitere folgen nach ihrer Prüfung.
 - Ein Mac kann nicht gleichzeitig Mitglied eines Clusters sein und allein bereitstellen.
+
+??? info "Mehr zu Modellen, die Code mitbringen"
+    Beim Start prüft der Agent den Modellordner und alle Unterordner. Er lehnt das Modell ab, wenn einer dieser
+    Punkte zutrifft:
+
+    - Eine Datei oder ein Link hat einen Namen, der auf `.py` oder `.pyc` endet.
+    - Eine `*config.json` enthält irgendwo den Schlüssel `auto_map`.
+    - Die `config.json` im Modellordner selbst hat auf ihrer obersten Ebene den Schlüssel `model_file`.
+    - Eine `*config.json` enthält irgendwo einen der Schlüssel `model_type`, `speculators_model_type`,
+      `chat_template_type` oder `tool_parser_type`, und sein Wert ist kein einfacher Name: nur Buchstaben,
+      Ziffern, `_` und `-`.
+    - Ein Link führt aus dem Modellspeicher des Agenten hinaus oder zu einem Ordner, oder sein Ziel lässt sich
+      nicht finden.
+    - Eine `*config.json` ist größer als 4 MiB, nicht lesbar oder kein gültiges JSON.
+
+    Die Meldung nennt eine solche Datei. Sie beginnt mit „model files bring code“ oder „model files cannot be
+    checked for code“.
+
+## Wenn der Agent eine Bereitstellung stoppt {#when-the-agent-stops-a-deployment}
+
+Der Agent stoppt die Bereitstellung, wenn seine Paketfilter-Regel nicht aktiv ist. Er stoppt sie auch, wenn ein
+Programm unter seinem Konto auf einem Port lauscht oder sich nach außerhalb verbindet. Ebenso, wenn er die
+Sockets eines Programms unter seinem Konto nicht lesen kann. Die Bereitstellung zeigt dann **Fehlgeschlagen**
+und eine Meldung mit dem Grund. Bis Sie sie wieder starten, ist sie nicht veröffentlicht und erhält keinen
+Verkehr. Bereitstellungen anderer Maschinen sind nicht betroffen.
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| Eine Meldung mit der PID eines Prozesses und dem Satz: „End that process before you start the deployment again.“ | Beenden Sie ihn, etwa mit `sudo kill <PID>`. Starten Sie dann die Bereitstellung wieder. |
+| Dieselbe Meldung mit `faden-agent`, direkt nach erneutem Ausführen der Installationszeile | Der Agent hat den Beitrittsschritt beendet, also ist auch die Installation fehlgeschlagen. Stoppen Sie die Bereitstellungen, führen Sie die Installationszeile erneut aus und starten Sie sie dann wieder. |
+| „The packet-filter rule for the Fadenstack service account on `<machine>` is not active: `<reason>`. The deployment stays stopped. Run `sudo faden-agent status` on that Mac. When it shows "Packet filter: active", start the deployment again.“ | Sie wird nicht automatisch neu gestartet. Siehe [Die Paketfilter-Regel](../operate/machines.md#the-packet-filter-rule). |

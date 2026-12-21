@@ -14,7 +14,7 @@ ist dasselbe.
 - Sie sind in der Konsole als Administrator angemeldet.
 - Die Maschine erfüllt die [Systemanforderungen](requirements.md#gpu-machines): Linux auf x86_64 mit einer
   NVIDIA-GPU oder eine NVIDIA DGX Spark, mit Docker oder Podman.
-- Oder sie ist ein Mac mit Apple Silicon (M1 oder neuer) unter macOS 26 oder neuer (siehe [Ein Mac](#a-mac)).
+- Oder sie ist ein Mac mit Apple Silicon (M1 oder neuer) unter macOS 27 oder neuer (siehe [Ein Mac](#a-mac)).
 - `nvidia-smi` gibt auf der Maschine Ihre Karte aus. Eine Maschine, die ihre GPU nicht sieht, tritt trotzdem bei,
   kann aber keinem Cluster hinzugefügt werden.
 - Die Maschine erreicht den Server unter einer Adresse, die Sie kennen, z. B. `https://ai.example.internal`.
@@ -77,13 +77,25 @@ die Zeile um `--user`, weiterhin ohne `sudo`.
 ### Ein Mac {#a-mac}
 
 !!! note "Vorschau"
-    Ein Server bietet den Mac-Agent nur an, wenn er einen Mac-Build davon bereithält. Veröffentlichte Server
-    halten noch keinen bereit.
+    Ab Version 0.7.4 bietet der Server den Mac-Agent als [Preview](preview.md) an.
 
-Ein Mac mit Apple Silicon unter macOS 26 oder neuer tritt mit derselben Zeile bei, im Terminal ausgeführt von einem
-Benutzer, der `sudo` verwenden darf (einem Administrator). `sudo` fragt nach dessen Passwort. Ein Intel-Mac und
-ältere macOS-Versionen werden abgelehnt, bevor etwas heruntergeladen wird, und die Zeile ohne `sudo` bricht ab und
+Ein Mac mit Apple Silicon unter macOS 27 oder neuer tritt mit derselben Zeile bei. Führen Sie sie im Terminal als
+Benutzer aus, der `sudo` verwenden darf (ein Administrator). `sudo` fragt nach dessen Passwort. Ein Intel-Mac und
+ältere macOS-Versionen werden abgelehnt, bevor etwas heruntergeladen wird. Ohne `sudo` bricht die Zeile ab und
 verlangt es: Auf einem Mac läuft der Agent immer als Systemdienst.
+
+Die Maschine und ihr Cluster erhalten den Hostnamen des Macs als Namen. Voreingestellt ist das der lokale Hostname,
+und macOS nimmt dafür meist den Vornamen des Benutzers. Die Konsole, die Protokolle und die Einträge im Audit-Log
+zeigen diesen Namen. Um ihn zu sehen, führen Sie im Terminal `hostname` aus: Genau diesen Namen übernimmt der Agent.
+Enthält er den Namen einer Person, ändern Sie ihn, bevor Sie den Agent installieren. Ein späteres Umbenennen ändert
+weder den Namen der Maschine noch Einträge, die schon geschrieben sind.
+
+Zum Ändern öffnen Sie in den **Systemeinstellungen** **Allgemein** > **Teilen**, wählen bei **Lokaler Hostname**
+**Bearbeiten …** und bestätigen mit **OK**. Oder führen Sie `sudo scutil --set LocalHostName <name>` aus. Führen
+Sie danach noch einmal `hostname` aus. Zeigt der Befehl noch den alten Namen, prüfen Sie zwei Einstellungen im selben
+Fenster. Ein Name unter **Hostname** hat Vorrang vor dem lokalen Hostnamen: Ändern Sie ihn ebenfalls, oder führen Sie
+`sudo scutil --set HostName <name>` aus. Ist **Dynamischen, globalen Hostnamen verwenden** an, nimmt der Mac seinen
+Namen vielleicht aus dem Netzwerk.
 
 Das Installationsprogramm legt für den Agent ein verborgenes Konto an, `_fadenagent`, das sich nicht anmelden kann
 und kein Administrator ist. Nachdem Sie die Maschine genehmigt haben, läuft der Agent unter diesem Konto als
@@ -106,6 +118,59 @@ Auf einem Mac brauchen alle Agent-Befehle, die den Dienst ändern, `sudo`: `sudo
 `sudo faden-agent stop` und `sudo faden-agent uninstall`, das den Dienst, das Konto `_fadenagent`, den Zustand und
 die Protokolle entfernt. Zum Aktualisieren führen Sie die Installationszeile erneut aus: Läuft der neue Agent nicht
 stabil, kehrt der Mac zum vorherigen zurück.
+
+!!! warning "Zuerst die Bereitstellungen stoppen"
+    Bevor Sie die Installationszeile erneut ausführen oder `sudo faden-agent join` aufrufen, wählen Sie für jede
+    Bereitstellung auf dem Mac **Stopp**. Starten Sie die Bereitstellungen wieder, sobald das erledigt ist.
+
+    Beide richten den Paketfilter-Job des Agenten neu ein, während der Agent läuft (siehe
+    [Die Paketfilter-Regel](#the-packet-filter-rule)). Prüft der Agent die Regel in diesem Moment, stoppt er jede
+    Bereitstellung, auch auf einem Mac, der noch Mitglied des Servers ist. Unter Umständen muss der Mac bei der
+    Installation erneut beitreten, während der Agent noch läuft, etwa weil der Server nicht erreichbar ist. Der Agent
+    beendet dann den Beitrittsschritt, weil dieser sich unter dem Konto des Agenten mit dem Server verbindet. Die
+    Installation schlägt fehl, und die Bereitstellungen werden gestoppt und zeigen **Fehlgeschlagen**. Auf dieselbe
+    Weise kann der Agent auch die Prüfung beenden, ob der Mac noch Mitglied ist.
+
+    Führen Sie auch keine eigenen Tools als `_fadenagent` aus, etwa mit `sudo -u`. Der Agent erkennt Tools,
+    die auf einem Port lauschen (auch nur innerhalb des Macs) oder sich nach außerhalb verbinden. Ebenso erkennt er
+    Tools mit Sockets, die er nicht lesen kann. Er beendet sie und stoppt die Bereitstellung.
+
+#### Die Paketfilter-Regel {#the-packet-filter-rule}
+
+Die Installation schaltet den Paketfilter des Macs ein, `pf`, und legt eine Regel für das Konto des Agenten an. Die
+Programme des Agenten nehmen eingehende TCP-Verbindungen nur auf den Ports 8100 bis 8999 (Modellverkehr) und 9468
+(Metriken) an. Verbinden dürfen sich nur der Host des Servers und Hosts, die Sie als Aufrufer hinzufügen. Anderer
+eingehender TCP- und UDP-Verkehr von außerhalb des Macs an sie wird verworfen. Ausgehenden Verkehr filtert die Regel
+nicht.
+
+Die Regel hat einen eigenen Anker, `com.apple/280.Fadenstack`. Die Installation lässt `/etc/pf.conf` und Ihre
+übrigen Regeln unverändert. Solange der Agent installiert ist, prüft ein Root-Job den Filter etwa alle 10 Sekunden
+und protokolliert in `/var/log/fadenstack/pf.log`. Schaltet jemand den Filter aus,
+etwa mit `sudo pfctl -d`, oder ändert die Regel, stellt der Job beides wieder her. Die Bereitstellung kann
+vorher schon stoppen.
+
+Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. Zum Prüfen führen
+Sie `sudo faden-agent status` aus. Siehe
+[Wenn der Agent eine Bereitstellung stoppt](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
+
+`sudo faden-agent uninstall` entfernt nur die eigenen Regeln und Tabellen des Agenten und beendet diesen Job. Der
+Paketfilter ist dann wieder aus, sofern ihn nichts anderes eingeschaltet hält.
+
+#### Wer ein Modell auf dem Mac erreicht {#who-can-reach-a-model-on-the-mac}
+
+Ein anderer Host, etwa ein Gateway oder Prometheus, erreicht die Ports 8100 bis 8999 und 9468 nur, wenn Sie ihn als
+Aufrufer hinzufügen. Damit kommt er nur durch den Paketfilter: Die Ports 8100 bis 8999 verlangen weiterhin gegenseitiges
+TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Um
+Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
+pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusätzlichen Aufrufer an. Ein Beitritt ohne
+`--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
+Bereitstellungen, wie die Warnung oben sagt.
+
+Auf dem Mac selbst antwortet die Engine auf einem Loopback-Port ohne Anmeldung. Dieser Port ist der Port der
+Bereitstellung plus 20000, zum Beispiel 28100. Andere Maschinen erreichen ihn nicht. Wer aber ein Konto auf diesem
+Mac hat, kann das Modell direkt nutzen. Diese Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md). Sie fehlen im Anfrageprotokoll und in
+den Zahlen unter **Nutzung**. Geben Sie Konten auf diesem Mac nur den Personen, die ihn verwalten.
 
 Zu einem Mac mini als dauerhaft laufendem Knoten (FileVault, Energieeinstellungen, Netzwerk, Modellspeicher) siehe
 [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).
@@ -238,7 +303,7 @@ erneut auf ihr aus; sie stellt dann wie beim ersten Mal eine Beitrittsanfrage.
 | **`ERROR: this backend publishes no agent build for linux-…`** | Für diese Maschine gibt es keinen Agent-Build: Unter Linux läuft der Agent nur auf x86_64 und aarch64. |
 | **`ERROR: the download does not match the expected digest.`** | Der Download ist nicht der Build, den der Server erwartet, meist weil die Kopie in `~/fadenstack/agent-binaries/` aus einem älteren Release stammt. Ersetzen Sie sie durch die Builds des aktuellen Releases. |
 | **`ERROR: this backend publishes no agent build for darwin-arm64.`** | Dieser Server hält noch keinen Mac-Build des Agents bereit (siehe den Vorschau-Hinweis unter [Ein Mac](#a-mac)). |
-| **`ERROR: this is an Intel Mac.`** oder **`… needs macOS 26 or newer.`** | Der Agent läuft nur auf Macs mit Apple Silicon unter macOS 26 oder neuer. |
+| **`ERROR: this is an Intel Mac.`** oder **`… needs macOS 27 or newer.`** | Der Agent läuft nur auf Macs mit Apple Silicon unter macOS 27 oder neuer. |
 | **`ERROR: on a Mac the agent installs as a system service. Run this with sudo`** | Führen Sie die Zeile so aus, wie die Konsole sie anzeigt, mit `sudo`, als Benutzer, der `sudo` verwenden darf. |
 | **`… _fadenagent … Refusing to continue`** auf einem Mac | Es gibt ein Konto dieses Namens, das Fadenstack nicht angelegt hat oder das sich seitdem verändert hat. Es wurde nichts geändert; fragen Sie, wer den Mac verwaltet. |
 | Die Maschine erscheint nie zur Genehmigung | Eine Anfrage läuft ab, wenn sie niemand rechtzeitig genehmigt; führen Sie die Zeile erneut aus, um einen neuen Code zu erhalten. Kann die Maschine den Server überhaupt nicht erreichen, meldet das Installationsprogramm `could not reach` mit der Adresse: Wählen Sie in **Maschine hinzufügen** eine andere Adresse. |

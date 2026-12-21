@@ -68,7 +68,7 @@ three choices:
 
 | Choice | How | Trade-off |
 |---|---|---|
-| Unlock over SSH | Turn on **Remote Login** (System Settings, General, Sharing). After a restart you connect over the network and type the password; the Mac then finishes starting. Needs an Apple silicon Mac on macOS 26 or later and a network connection. | Someone must hold the password and be available. The unlock is by password: keys do not work at that stage. It needs no keyboard or display. |
+| Unlock over SSH | Turn on **Remote Login** (System Settings, General, Sharing). After a restart you connect over the network and type the password; the Mac then finishes starting. Apple silicon Macs offer this unlock from macOS 26 on. It needs a network connection. | Someone must hold the password and be available. The unlock is by password: keys do not work at that stage. It needs no keyboard or display. |
 | `sudo fdesetup authrestart` | For restarts you start yourself. The Mac restarts and skips the unlock once. | Covers planned restarts only, not a power cut or a crash. FileVault protection is reduced for that one restart. It may not work on every Mac. |
 | FileVault off | The Mac starts straight into the agent after any restart. | The disk is not encrypted with your password. Anyone who takes the Mac can read it, including the agent's credential and the downloaded models. Choose this only if theft of the Mac is not in your threat model. |
 
@@ -145,11 +145,62 @@ FADEN_NODE_AGENT_ADVERTISE_HOST=192.0.2.10
 
 One model cannot yet span several Macs. A model runs on one Mac. To use more Macs, host a model on each.
 
+## What a Mac serves
+
+In the [preview](../operate/preview.md), a Mac with Apple silicon answers text and images only.
+
+| Request | Result |
+|---|---|
+| Text | Answered |
+| Images in a format listed below, to a model that reads images | Answered |
+| Images to a model that takes images and video as one combined input | HTTP 400: "This model takes images and video as one combined input, which this engine does not accept. Send text only." Text requests still work. |
+| JPEG 2000 (also labelled as PNG or JPEG), audio, video, and audio, video or image embeddings | HTTP 400: "This engine accepts text and images only." |
+| A speech-to-text model, such as whisper | It does not start: "This engine accepts text and images only; speech-to-text models are not served." |
+
+Image formats: AVIF, BLP, BMP, CUR, DCX, DDS, DIB, FITS, FLI, FTEX, GBR, GIF, ICO, IM, IMT, IPTC, JPEG, MCIDAS, MSP, PCD, PCX, PIXAR, PNG, PPM, PSD, QOI, SGI, SPIDER, SUN, TGA, TIFF, WEBP, XBM, XPM, XVTHUMB.
+
+The preview's Mac engine is built on a workstation, not on CI, and has no build provenance.
+
+On a Mac, a superuser cannot [switch the watermark off](content-marking.md#the-runtime-decides) for
+one deployment. An administrator can still
+[allow answers without a mark](content-marking.md#models-that-cannot-mark-their-answers) for a
+provider.
+
 ## What a Mac does not do
 
 - One model at a time, on one Mac. Delete the running deployment before hosting another.
 - No scaling, no copies on other machines, no draining, and no network plan: those belong to clusters.
 - GPTQ models are refused; AWQ models and MLX models work. A quantized KV cache, a limit on thinking tokens, prefix
-  caching, speculative decoding and models that run code from their repository are not offered.
+  caching and speculative decoding are not offered.
+- A Mac does not run a model repository's own code: **Run the model's own code** is off and locked. A model
+  whose files bring code is refused at start and not started again.
 - Only the tool-call parser `hermes` and the reasoning parser `qwen3` are offered. Others appear once they have been tested.
 - A Mac cannot be a member of a cluster while it serves on its own, and the other way round.
+
+??? info "More about models that bring code"
+    At start, the agent checks the model folder and all its subfolders. It refuses the model if one of these
+    holds:
+
+    - A file or link has a name ending in `.py` or `.pyc`.
+    - A `*config.json` has an `auto_map` key anywhere in it.
+    - The top-level `config.json` has a `model_file` key at its top level.
+    - A `*config.json` has a `model_type`, `speculators_model_type`, `chat_template_type` or `tool_parser_type`
+      key anywhere in it whose value is not a plain name: letters, digits, `_` and `-` only.
+    - A link leads outside the agent's model store or to a folder, or its target cannot be found.
+    - A `*config.json` is larger than 4 MiB, cannot be read, or is not valid JSON.
+
+    The message names one such file. It starts with "model files bring code" or "model files cannot be checked
+    for code".
+
+## When the agent stops a deployment
+
+The agent stops the Mac's deployment when its packet-filter rule is not active. It also stops it for a program
+under its account that listens on a port, connects off the Mac or has sockets it cannot read. The deployment
+then shows **Failed**, with a message that says why. Until you start it again, it is no longer published and its
+endpoint gets no traffic. Other machines' deployments are not affected.
+
+| You see | What to do |
+|---|---|
+| A message that names a process by its PID and says "End that process before you start the deployment again." | End it, for example with `sudo kill <PID>`. Then start the deployment again. |
+| The same message right after you ran the install line again, naming `faden-agent` | The agent ended the install's join step, so the install failed too. Stop the Mac's deployments, run the install line again, then start them again. |
+| "The packet-filter rule for the Fadenstack service account on `<machine>` is not active: `<reason>`. The deployment stays stopped. Run `sudo faden-agent status` on that Mac. When it shows "Packet filter: active", start the deployment again." | The agent does not try to restart it. See [The packet-filter rule](../operate/machines.md#the-packet-filter-rule). |

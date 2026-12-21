@@ -237,3 +237,17 @@ rule = "competitor-names"
 path = "docs/help/pages-de/operate/third-party.md"
 text = "(`vllm/vllm-openai`, sein CUDA-13-Build"
 reason = "The name of vLLM's own image, the German of the English row."
+
+# The Mac Help placed at the 0.7.4 cut (checked against the code).
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/machines.md"
+text = "on a Mac the agent always runs as a"
+reason = "The installer refuses to run on a Mac without root and has no per-user variant (backend install/__init__.py:438-441), so the agent runs only as the system service."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/machines.md"
+text = "Geben Sie also jedes Mal alle"
+reason = "An instruction: each join builds the caller list from the server's host and that join's --caller hosts only and replaces the earlier list (agent __main__.py:1315, :1589-1600)."
