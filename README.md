@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/banner-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/banner-light.png">
-    <img src="docs/images/readme/banner-dark.png" width="100%" alt="fadenstack: one AI system for your whole organization. Three stacked layers: chat, agents and apps on top, Fadenstack in the middle, your GPU machines below, with one thread running through them.">
+    <img src="docs/images/readme/banner-dark.png" width="100%" alt="fadenstack: Your AI. Your rules. Local and private AI for home and work. Three stacked layers: chat, agents and apps on top, Fadenstack in the middle, your GPU machines below, with one thread running through them.">
   </picture>
 </p>
 
