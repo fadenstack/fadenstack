@@ -406,8 +406,9 @@ class ModelArtifactCoordinator:
 
         on_machines = machine_downloads.enabled(environment)
         if on_machines:
-            # Each machine downloads the model from the Hub itself; the server
-            # neither downloads it nor sends it.
+            # Each machine downloads the model from the Hub itself, and the server
+            # sends it nothing. A model hosted from the marketplace may still be
+            # downloaded to the server's own store; this path does not wait for it.
             sync_payload = machine_downloads.sync_payload(model)
             if sync_payload is None:
                 readiness.blockers.append(

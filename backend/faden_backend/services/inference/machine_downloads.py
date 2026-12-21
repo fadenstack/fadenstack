@@ -13,6 +13,12 @@ server's Hugging Face token for a gated one. The engine stays offline either
 way: it loads what is in the store. The switch can be turned on only when
 every machine of the cluster can reach the Hub -- each is asked
 (``CHECK_INTERNET``) -- and runs an agent that knows how.
+
+The server then sends the machines nothing (``artifacts.py``). It can still keep a
+copy of its own: hosting a model from the marketplace starts the server's download
+whatever the switch says (``marketplace/host.py`` calls ``LLMService.start_download``),
+unless the server already keeps that model at that revision. That download runs beside the machines'
+own, and the deployment does not wait for it.
 """
 
 from __future__ import annotations

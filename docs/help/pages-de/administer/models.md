@@ -190,7 +190,7 @@ zugangsbeschränkte Modelle lassen sich dann nicht mehr herunterladen.
 | | Wie | Internetzugang der Maschinen |
 |---|---|---|
 | **Standardmäßig** | Der Server lädt ein Modell einmal herunter, und jede Maschine des Clusters kopiert es vom Server. Über eine langsame Verbindung zwischen Server und Maschinen dauert ein großes Modell dann zweimal so lange. | Nicht nötig. |
-| **Maschinen laden Modelle selbst herunter** (ein Schalter auf der Seite des Clusters) | Jede Maschine lädt Modelle selbst von Hugging Face herunter, bei einem zugangsbeschränkten Modell mit dem Token des Servers. Der Schalter gilt für das nächste Modell, das auf den Cluster kommt. | Jede Maschine muss Hugging Face erreichen. |
+| **Maschinen laden Modelle selbst herunter** (ein Schalter auf der Seite des Clusters) | Jede Maschine lädt Modelle selbst von Hugging Face herunter, bei einem zugangsbeschränkten Modell mit dem Token des Servers. Der Schalter gilt für das nächste Modell, das auf den Cluster kommt. Der Server kopiert nichts auf die Maschinen, behält aber selbst eine Kopie der Modelle, die Sie aus dem Marktplatz bereitstellen. | Jede Maschine muss Hugging Face erreichen. |
 
 Siehe [Cluster](../operate/clusters.md#where-the-machines-get-models).
 

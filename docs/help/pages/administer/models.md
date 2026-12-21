@@ -179,7 +179,7 @@ gated models can then no longer be downloaded.
 | | How | Internet access on the machines |
 |---|---|---|
 | **By default** | The server downloads a model once, and each machine of the cluster copies it from the server. Over a slow link between server and machines, a large model then takes that long twice. | Not needed. |
-| **Machines download models themselves** (a switch on the cluster's page) | Each machine downloads models from Hugging Face itself, with the server's token for a gated model. It applies to the next model placed on the cluster. | Every machine must reach Hugging Face. |
+| **Machines download models themselves** (a switch on the cluster's page) | Each machine downloads models from Hugging Face itself, with the server's token for a gated model. It applies to the next model placed on the cluster. The server copies nothing to the machines, but keeps its own copy of a model you host from the marketplace. | Every machine must reach Hugging Face. |
 
 See [Clusters](../operate/clusters.md#where-the-machines-get-models).
 

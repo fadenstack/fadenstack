@@ -246,6 +246,11 @@ themselves**: each machine downloads from Hugging Face into its own store, with 
 for a gated model. This needs every machine to reach Hugging Face; the card checks them and names any that
 cannot. The change applies to the next model placed on the cluster.
 
+With **Machines download models themselves** on, the server copies nothing to the machines. It still keeps its own
+copy of a model you host from the marketplace. For that, it needs room in its store and its own access to Hugging
+Face. Once no deployment uses the model, you can delete the server's copy under **On this server**. That changes
+nothing on the machines.
+
 ## Models running without a deployment
 
 A deployment deleted while its cluster's head machine was away can leave its model running: it holds GPUs and

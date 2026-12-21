@@ -262,6 +262,11 @@ einem zugangsbeschränkten Modell mit dem Hugging-Face-Token des Servers. Dafür
 erreichen; die Karte prüft das und nennt alle, die es nicht können. Die Änderung gilt für das nächste Modell, das auf
 den Cluster kommt.
 
+Ist **Maschinen laden Modelle selbst herunter** eingeschaltet, kopiert der Server nichts auf die Maschinen. Von einem
+Modell, das Sie aus dem Marktplatz bereitstellen, behält er trotzdem eine eigene Kopie. Dafür braucht er Platz in
+seinem Speicher und selbst Zugang zu Hugging Face. Sobald keine Bereitstellung das Modell mehr nutzt, können Sie die
+Kopie des Servers unter **Auf diesem Server** löschen. Auf den Maschinen ändert das nichts.
+
 ## Modelle, die ohne Bereitstellung laufen {#models-running-without-a-deployment}
 
 Eine Bereitstellung, die gelöscht wurde, während die Head-Maschine ihres Clusters nicht erreichbar war, kann ihr
