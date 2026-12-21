@@ -429,6 +429,17 @@ Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seit
 Ein Cluster, der nach der Sicherung erstellt wurde, läuft auf seinen Maschinen weiter; übernehmen Sie ihn, statt
 ihn neu zu erstellen (siehe [Cluster übernehmen](taking-over.md)).
 
+**Modelle, die nach der Sicherung heruntergeladen wurden,** behalten ihre Dateien im Modellspeicher, aber die Seite
+Modelle führt sie nicht mehr. Sie belegen weiter Speicherplatz. Um sie zu entfernen, wählen Sie auf dem Reiter
+[**Auf diesem Server**](../administer/models.md#on-this-server)
+**Nach Modellen suchen, die schon auf diesem Server liegen**. Das legt für jedes heruntergeladene Modell, dessen
+Dateien keinen Eintrag haben, einen an. **Löschen** Sie dann die Modelle, die Sie nicht brauchen, mit
+**Auch seine Dateien auf diesem Server löschen**. Tun Sie das, während dieses Modell weder heruntergeladen noch an
+Maschinen übertragen noch bereitgestellt wird. Löschen Sie Modellordner nicht von Hand: Die Ordner enthalten nur
+Verweise, und die Dateien bleiben liegen. Ein Modell, das nach der Sicherung gelöscht wurde, kann als Eintrag ohne
+Dateien zurückkommen. Löschen Sie diesen Eintrag, und laden Sie das Modell erneut herunter, bevor Sie es
+bereitstellen.
+
 ## Wenn es nicht funktioniert {#when-it-does-not-work}
 
 | Sie sehen | Was Sie tun |
