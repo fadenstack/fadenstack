@@ -75,7 +75,7 @@ async def test_the_answer_leaves_before_anything_is_done_for_the_address(
     fastapi_app: FastAPI, dbsession: AsyncSession, mail_on: RecordingMailSender,
     monkeypatch: pytest.MonkeyPatch, who: str,
 ) -> None:
-    """An active account costs a hash and writes; any other address none. Both after the answer (ASVS 5.0 6.3.8)."""
+    """Every address costs the same hash; only an active account writes. All after the answer (ASVS 5.0 6.3.8)."""
     user = await _person(dbsession)
     user.is_active = who != "inactive"
     await dbsession.flush()
@@ -105,7 +105,7 @@ async def test_the_answer_leaves_before_anything_is_done_for_the_address(
     async with AsyncClient(transport=ASGITransport(app=noted), base_url="http://test") as client:
         sent = await client.post("/api/auth/forgot-password", json={"email": email})
     assert sent.status_code == 202
-    assert order == (["answer", "lookup", "hash"] if who == "active" else ["answer", "lookup"])
+    assert order == ["answer", "lookup", "hash"]
     assert len(await _resets(dbsession, email)) == (1 if who == "active" else 0)
 
 
