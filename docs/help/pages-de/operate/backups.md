@@ -198,7 +198,7 @@ andere `.env` geschrieben oder nicht lesbar), ob die Schlüssel die gespeicherte
 Sicherungsschlüssels.
 
 Jede Sicherung enthält das Verzeichnis neben der `.env.bak` (als `.faden-keys.json`, mit ihrer Prüfsumme im
-Manifest), und eine Wiederherstellung legt es mit der `.env` zurück. Eine Sicherung aus der Zeit vor Release 0.7.3
+Manifest), und eine Wiederherstellung legt es mit der `.env` zurück. Eine Sicherung aus der Zeit vor Release 0.7.5
 hat keines: Die Wiederherstellung schreibt es dann aus der wiederhergestellten `.env`, sobald die Schlüssel die
 wiederhergestellten Daten öffnen.
 

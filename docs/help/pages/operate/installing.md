@@ -186,7 +186,7 @@ FADEN_LOG_MAX_FILE=5
 Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. The logs you read in Grafana
 are kept in Loki, which keeps them for 7 days and then deletes them. They are not lost to Docker's rotation: Alloy reads
 each container's log through Docker, which carries on across a rotation. Keep the limits generous, as Docker keeps
-only what fits in them and Alloy has to be running to collect a line. Before release 0.7.3, Loki deleted nothing and
+only what fits in them and Alloy has to be running to collect a line. Before release 0.7.5, Loki deleted nothing and
 its volume grew without end.
 
 ### Redis memory

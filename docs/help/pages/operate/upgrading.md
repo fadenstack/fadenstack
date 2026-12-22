@@ -196,9 +196,9 @@ Or switch the check off: **Updates** still shows what each part of the install r
     `chat.*` permissions. After the upgrade, an account you gave only other roles, such as `operator` or
     `viewer`, no longer chats: tick `default_user` for it as well (see [Users](../administer/users.md)).
 
-!!! note "Logs are kept 7 days from 0.7.3"
-    Loki, which keeps the logs you read in Grafana, deletes log lines older than 7 days. Before 0.7.3 it deleted
-    nothing. After you upgrade to 0.7.3 it removes the older logs within a few hours: export what you need first.
+!!! note "Logs are kept 7 days from 0.7.5"
+    Loki, which keeps the logs you read in Grafana, deletes log lines older than 7 days. Before 0.7.5 it deleted
+    nothing. After you upgrade to 0.7.5 it removes the older logs within a few hours: export what you need first.
 
 !!! warning
     An upgrade only moves forward: the databases are migrated to the new release. The tool refuses to move an
@@ -363,7 +363,7 @@ and every model on the cluster loads again. Plan a window for it.
     whole server taken before the upgrade: a virtual machine snapshot or a disk image.
 
 Every upgrade leaves a backup in `~/fadenstack/backups/<time>/` and names it. To go back to the release before
-this one (0.7.2), restore that backup with the `faden` you have now. Then install that release's `faden` and run
+this one (0.7.4), restore that backup with the `faden` you have now. Then install that release's `faden` and run
 `faden deploy` with it: three steps in all. Everything done after the backup is lost: chats, usage, approvals
 given since.
 
@@ -372,7 +372,7 @@ The upgrade's backup is encrypted: the upgrade makes the backup key first when t
 `~/fadenstack/backup-recovery-key.txt`), and asks for it otherwise. `--key-file PATH` reads it from a file (see
 [Encrypted backups](backups.md#encrypted-backups)). A failed upgrade prints the steps to go back.
 
-!!! warning "Earlier releases do not have the security fixes of 0.7.3"
+!!! warning "Earlier releases do not have the security fixes of 0.7.5"
     Upgrade again as soon as you can. Keys and passwords that you replaced after the backup are the old ones
     again. Replace them once more (see [Rotating the keys](rotating-keys.md)).
 
@@ -392,7 +392,7 @@ The upgrade's backup is encrypted: the upgrade makes the backup key first when t
     It starts the earlier release, which the backup's `.env` names (`VERSION`). Its images must be on the server
     or in the registry the `.env` names. The restore also records that release as the one the install runs. The
     earlier release's `faden` then accepts the install as its own. The summary at the end names the release
-    (**.env: restored (release 0.7.2)**) and what is still to do.
+    (**.env: restored (release 0.7.4)**) and what is still to do.
     The earlier release's services cannot check their keys yet, and the restore says so.
 
     A `faden` refuses a backup of a release newer than itself (see [Restore](backups.md#restore)). Going back
@@ -402,8 +402,8 @@ The upgrade's backup is encrypted: the upgrade makes the backup key first when t
    `.env` says which). If the summary names another release, use that one in the command:
 
     ```bash
-    pipx install --force fadenstack==0.7.2      # installed with pipx
-    uv tool install --force fadenstack==0.7.2   # installed with uv
+    pipx install --force fadenstack==0.7.4      # installed with pipx
+    uv tool install --force fadenstack==0.7.4   # installed with uv
     faden --version
     ```
 

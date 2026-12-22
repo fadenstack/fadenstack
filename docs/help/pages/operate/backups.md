@@ -186,7 +186,7 @@ record follows.
 or does not read), whether the keys open the stored data, and the state of the backup key.
 
 Every backup carries the record beside `.env.bak` (as `.faden-keys.json`, with its checksum in the manifest), and a
-restore puts it back with the `.env`. A backup from before release 0.7.3 has none: the restore then writes the record
+restore puts it back with the `.env`. A backup from before release 0.7.5 has none: the restore then writes the record
 from the restored `.env`, once the keys open the restored data.
 
 While `.env` lacks a key the record lists, or holds another value of one, a backup (`faden backup`, the nightly

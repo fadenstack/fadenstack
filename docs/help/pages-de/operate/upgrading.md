@@ -214,9 +214,9 @@ Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z.
     `operator` oder `viewer`, nicht mehr: Kreuzen Sie dafür zusätzlich `default_user` an (siehe
     [Benutzer](../administer/users.md)).
 
-!!! note "Logs werden ab 0.7.3 7 Tage aufbewahrt"
-    Loki, das die Logs aufbewahrt, die Sie in Grafana lesen, löscht Logzeilen, die älter als 7 Tage sind. Vor 0.7.3
-    hat es nichts gelöscht. Nach dem Upgrade auf 0.7.3 entfernt es die älteren Logs innerhalb weniger Stunden:
+!!! note "Logs werden ab 0.7.5 7 Tage aufbewahrt"
+    Loki, das die Logs aufbewahrt, die Sie in Grafana lesen, löscht Logzeilen, die älter als 7 Tage sind. Vor 0.7.5
+    hat es nichts gelöscht. Nach dem Upgrade auf 0.7.5 entfernt es die älteren Logs innerhalb weniger Stunden:
     Exportieren Sie vorher, was Sie brauchen.
 
 !!! warning
@@ -396,7 +396,7 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.2) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+diesem (0.7.4) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
 Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
 Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
 
@@ -406,7 +406,7 @@ Server liegt (in `~/fadenstack/backup-recovery-key.txt`), und fragt sonst danach
 aus einer Datei (siehe [Verschlüsselte Sicherungen](backups.md#encrypted-backups)). Ein fehlgeschlagenes
 Upgrade nennt die Schritte zurück.
 
-!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.3 nicht"
+!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.5 nicht"
     Führen Sie das Upgrade so bald wie möglich erneut aus. Schlüssel und Passwörter, die Sie nach der Sicherung
     ersetzt haben, sind wieder die alten. Ersetzen Sie sie noch einmal (siehe
     [Schlüssel erneuern](rotating-keys.md)).
@@ -429,7 +429,7 @@ Upgrade nennt die Schritte zurück.
     Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
     müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
     dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
-    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.2)**) und was noch zu
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.4)**) und was noch zu
     tun ist.
     Die Dienste des früheren Releases können ihre Schlüssel noch nicht prüfen, und die Wiederherstellung sagt das.
 
@@ -442,8 +442,8 @@ Upgrade nennt die Schritte zurück.
    dieses im Befehl:
 
     ```bash
-    pipx install --force fadenstack==0.7.2      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.2   # mit uv installiert
+    pipx install --force fadenstack==0.7.4      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.4   # mit uv installiert
     faden --version
     ```
 

@@ -25,7 +25,7 @@ schema_config:
         period: 24h
 
 limits_config:
-  # Logs are kept 7 days. Only the compactor below deletes: without it (before 0.7.3) Loki kept every log for
+  # Logs are kept 7 days. Only the compactor below deletes: without it (before 0.7.5) Loki kept every log for
   # ever, whatever this said, and the volume grew without end.
   retention_period: 168h
 

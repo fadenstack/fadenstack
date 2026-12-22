@@ -200,7 +200,7 @@ Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container
 die Sie in Grafana lesen, liegen in Loki, das sie 7 Tage aufbewahrt und dann löscht. Die Rotation von Docker
 verliert sie nicht: Alloy liest das Log jedes Containers über Docker und liest über eine Rotation hinweg weiter.
 Wählen Sie die Grenzen großzügig, denn Docker behält nur, was hineinpasst, und Alloy muss laufen, um eine Zeile zu
-sammeln. Vor Release 0.7.3 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
+sammeln. Vor Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}
 
