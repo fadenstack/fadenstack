@@ -24,7 +24,7 @@ from pathlib import Path
 
 import click
 
-from faden_cli.core import backup_crypto, backup_key, key_check, maintenance, restore_swap, secret_files
+from faden_cli.core import backup_crypto, key_check, maintenance, restore_swap, secret_files
 from faden_cli.core.key_record import KeyRecordError
 from faden_cli.core.backup import (
     FilesNotKept,
@@ -100,39 +100,25 @@ def restore_cmd(
     # An encrypted backup names its release in the clear (its index): a newer one is refused before the key is
     # asked for.
     _refuse_newer(backup_crypto.read_index(backup_path) or {})
-    opened = _open(backup_path, key_file)
-    try:
-        _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
-    finally:
-        backup_crypto.close_backup(backup_path)
-
-
-#: Recovery keys typed wrong before the restore stops.
-_KEY_ATTEMPTS = 3
+    # A closed terminal or a kill removes the decrypted copy before the process ends (a Ctrl+C reaches finally).
+    with backup_crypto.closed_on_signals(backup_path):
+        opened = _open(backup_path, key_file)
+        try:
+            _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
+        finally:
+            backup_crypto.close_backup(backup_path)
 
 
 def _open(backup_path: Path, key_file: Path | None) -> Path:
     """Decrypt the encrypted backup with the recovery key: from --key-file, still on the server, or asked."""
-    from faden_cli.commands.backup import key_text  # noqa: PLC0415
+    from faden_cli.commands.backup import with_recovery_key  # noqa: PLC0415
 
-    index = backup_crypto.read_index(backup_path) or {}
-    info(f"This backup is encrypted to the backup key {index.get('key_id') or 'unknown'}.")
+    def open_it(key: backup_crypto.RecoveryKey) -> Path:
+        info("Opening the backup…")
+        return backup_crypto.open_backup(backup_path, key)
+
     cfg = load_config()
-    left = backup_key.pending(cfg.install_path) if cfg.install_dir else None
-    given = key_file or left
-    if left is not None and key_file is None:
-        info(f"Using the recovery key still on this server ({left}).")
-    for attempt in range(1, _KEY_ATTEMPTS + 1):
-        text = key_text(given.read_text(encoding="utf-8")) if given else click.prompt("Recovery key", hide_input=True)
-        try:
-            key = backup_crypto.RecoveryKey.from_text(text)
-            info("Opening the backup…")
-            return backup_crypto.open_backup(backup_path, key)
-        except (backup_crypto.KeyTextError, backup_crypto.OpenError) as exc:
-            error(f"The backup does not open with that key: {exc}")
-            if given or attempt == _KEY_ATTEMPTS:
-                sys.exit(1)
-    sys.exit(1)
+    return with_recovery_key(backup_path, key_file, cfg.install_path if cfg.install_dir else None, open_it)
 
 
 def _refuse_newer(manifest: dict) -> None:

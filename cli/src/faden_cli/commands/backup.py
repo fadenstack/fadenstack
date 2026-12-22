@@ -10,21 +10,24 @@ Examples:
     faden backup schedule --off           # stop the nightly backup
     faden backup key create               # encrypt backups; the recovery key is shown once
     faden backup key check                # does a kept copy of the recovery key still match?
+    faden backup env <folder> --only KEY  # one line of a backup's .env, also of an encrypted one
 """
 
 from __future__ import annotations
 
+import getpass
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import click
 
-from faden_cli.core import backup_key
-from faden_cli.core.backup import BACKUP_KINDS, DEFAULT_KIND, create_backup
+from faden_cli.core import backup_crypto, backup_key
+from faden_cli.core.backup import BACKUP_KINDS, DEFAULT_KIND, create_backup, is_backup
 from faden_cli.core.backup_crypto import KeyTextError
 from faden_cli.core.compose import build_context_from_config
 from faden_cli.core.console import console, error, info, success, warning
-from faden_cli.core.private_files import private_dir
+from faden_cli.core.private_files import private_dir, write_private
 from faden_cli.core.settings import load_config
 
 
@@ -94,18 +97,25 @@ def backup_cmd(
             abort=True,
         )
 
-    result = create_backup(
-        ctx,
-        output_dir=output_path,
-        include_volumes=include_volumes,
-        db_only=db_only,
-        retain=retain,
-        kind=kind,
-    )
+    try:
+        result = create_backup(
+            ctx,
+            output_dir=output_path,
+            include_volumes=include_volumes,
+            db_only=db_only,
+            retain=retain,
+            kind=kind,
+        )
+    except (Exception, SystemExit) as exc:
+        # Stopped on the way (a key file that differs, a full disk): recorded too, by the exception's kind only.
+        if not (isinstance(exc, SystemExit) and exc.code in (0, None)):
+            record_failure(kind, [f"stopped: {type(exc).__name__}"])
+        raise
 
     if not result.ok:
         for msg in result.errors:
             error(msg)
+        record_failure(kind, result.errors)
         sys.exit(1)
 
     console.print()
@@ -150,6 +160,7 @@ def backup_cmd(
         console.print(f"  Encrypted to the backup key {result.encrypted_to}: restoring it takes the recovery key.")
     if note := backup_key.reminder(cfg.install_path):
         warning(note)
+    warn_leftover_copies(output_path)
     if result.rotation_held:
         # Exit 1 so the nightly unit shows failed and someone looks: the backup itself is kept.
         error(
@@ -181,6 +192,7 @@ def schedule_cmd(*, at: str, retain: int, off: bool) -> None:
             success("Nightly backup stopped.")
         else:
             info("No nightly backup was scheduled.")
+        record_schedule(on=False)
         return
     try:
         hour, minute = (int(part) for part in at.split(":", 1))
@@ -203,6 +215,7 @@ def schedule_cmd(*, at: str, retain: int, off: bool) -> None:
         error(f"Could not schedule the backup: {exc}")
         sys.exit(1)
     success(f"Backing up every night at {hour:02d}:{minute:02d}, keeping {retain}: {backups} ({how})")
+    record_schedule(on=True, at=f"{hour:02d}:{minute:02d}", retain=retain)
     for message in warnings:
         warning(message)
     warning("The backups are on the same disk as the data; copy them elsewhere too.")
@@ -223,6 +236,147 @@ def key_text(content: str) -> str:
     """The key in a file's or a prompt's *content*: its last line that is not empty (a key file explains itself)."""
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     return lines[-1] if lines else ""
+
+
+#: The failure messages a failed backup's audit event keeps, and how much of each.
+_REASONS, _REASON_CHARS = 5, 300
+
+
+def record_failure(kind: str, errors: list[str]) -> None:
+    """Record a backup that failed in the audit trail: the console tells administrators of a failed nightly one.
+
+    The messages name databases, files and paths, never a key or a value.
+    """
+    from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
+
+    record_event(
+        "backup.failed", "install", kind,
+        metadata={"kind": kind, "errors": [message[:_REASON_CHARS] for message in errors[:_REASONS]]},
+        severity="high",
+    )
+
+
+def record_schedule(*, on: bool, at: str = "", retain: int = 0) -> None:
+    """Record that the nightly backup was switched on or off: the console then tells of a night without one."""
+    from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
+
+    record_event(
+        "backup.schedule", "install", "nightly",
+        metadata={"on": on, **({"at": at, "retain": retain} if on else {})}, severity="normal",
+    )
+
+
+def warn_leftover_copies(backups_root: Path) -> list[Path]:
+    """Name each decrypted copy a restore that did not end left in a backup, with the command that removes it."""
+    found = backup_crypto.leftover_copies(backups_root)
+    for path in found:
+        warning(
+            f"A restore that did not end left a decrypted copy of an encrypted backup: {path}. It holds every key "
+            f"and database of that backup in plain form. Unless a restore is running now, remove it: rm -rf {path}"
+        )
+    return found
+
+
+#: Recovery keys typed wrong before the command stops.
+KEY_ATTEMPTS = 3
+
+
+def with_recovery_key[Opened](
+    backup_path: Path, key_file: Path | None, install: Path | None,
+    use: Callable[[backup_crypto.RecoveryKey], Opened],
+) -> Opened:
+    """Call *use* with the recovery key of the encrypted backup: from *key_file*, still on the server, or asked.
+
+    *install* is the install whose recovery key may still be on the server (None: no install here).
+    """
+    index = backup_crypto.read_index(backup_path) or {}
+    info(f"This backup is encrypted to the backup key {index.get('key_id') or 'unknown'}.")
+    left = backup_key.pending(install) if install is not None else None
+    given = key_file or left
+    if left is not None and key_file is None:
+        info(f"Using the recovery key still on this server ({left}).")
+    for attempt in range(1, KEY_ATTEMPTS + 1):
+        text = key_text(given.read_text(encoding="utf-8")) if given else click.prompt("Recovery key", hide_input=True)
+        try:
+            return use(backup_crypto.RecoveryKey.from_text(text))
+        except (backup_crypto.KeyTextError, backup_crypto.OpenError) as exc:
+            error(f"The backup does not open with that key: {exc}")
+            if given or attempt == KEY_ATTEMPTS:
+                sys.exit(1)
+    sys.exit(1)
+
+
+def _name(line: str) -> str:
+    """The name a ``.env`` line sets (also after ``export``)."""
+    name = line.split("=", 1)[0].strip()
+    return name.removeprefix("export ").strip()
+
+
+def _who() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:  # no login name (a service account): say so rather than fail
+        return "unknown"
+
+
+@backup_cmd.command("env")
+@click.argument("backup_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option(
+    "--key-file", type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
+    help="Read the recovery key from this file instead of asking for it (an encrypted backup).",
+)
+@click.option("--only", "only", multiple=True, metavar="NAME", help="Show just the line of NAME (repeatable).")
+@click.option(
+    "--output", type=click.Path(dir_okay=False, path_type=Path), default=None,
+    help="Save it to this new file, readable by you only, instead of showing it.",
+)
+def env_cmd(*, backup_dir: Path, key_file: Path | None, only: tuple[str, ...], output: Path | None) -> None:
+    """Show or save the .env of a backup, also of an encrypted one, without restoring anything.
+
+    An encrypted backup's .env is decrypted in memory, with the recovery key; nothing else of the backup is
+    opened, and nothing is written but the file --output names. The audit trail records who read which
+    backup's .env, never a value.
+    """
+    backup_path = backup_dir.resolve()
+    if not is_backup(backup_path):
+        error(f"{backup_path} is not a backup: it has no manifest.json and no {backup_crypto.INDEX}.")
+        sys.exit(1)
+    if output is not None and output.exists():
+        error(f"{output} exists already. Name a new file.")
+        sys.exit(1)
+    encrypted = backup_crypto.is_encrypted(backup_path)
+    # Told before the recovery key is asked for.
+    if not (backup_path / (".env.bak" + (backup_crypto.SUFFIX if encrypted else ""))).is_file():
+        error("This backup holds no .env (it was made with --db-only).")
+        sys.exit(1)
+    cfg = load_config()
+    if encrypted:
+        data = with_recovery_key(
+            backup_path, key_file, cfg.install_path if cfg.install_dir else None,
+            lambda key: backup_crypto.read_file(backup_path, ".env.bak", key),
+        )
+    else:
+        data = (backup_path / ".env.bak").read_bytes()
+    text = data.decode("utf-8", errors="replace")
+    if only:
+        wanted = set(only)
+        lines = [line for line in text.splitlines() if _name(line) in wanted]
+        missing = sorted(wanted - {_name(line) for line in lines})
+        if missing:
+            warning(f"Not in this .env: {', '.join(missing)}.")
+        text = "".join(line + "\n" for line in lines)
+    from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
+
+    # Who read it, before it is shown. Not recorded when the backend is not running (a server being rebuilt): said.
+    record_event(
+        "backup.env.read", "backup", backup_path.name,
+        metadata={"by": _who(), "lines": sorted(only) or "all", "saved": output is not None, "encrypted": encrypted},
+    )
+    if output is not None:
+        write_private(output, text.encode("utf-8"))
+        success(f"Saved to {output}, readable by you only. It holds keys: delete it once you are done.")
+        return
+    click.echo(text, nl=False)
 
 
 @backup_cmd.group("key")

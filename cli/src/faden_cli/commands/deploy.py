@@ -1127,6 +1127,9 @@ def deploy_cmd(
                 )
                 for note in notes:
                     warning(note)
+                from faden_cli.commands.backup import record_schedule  # noqa: PLC0415
+
+                record_schedule(on=True, at="03:00", retain=7)
 
     # The console's setting, now that the backend runs (an administrator changes it there later).
     apply_retention(retention_days)

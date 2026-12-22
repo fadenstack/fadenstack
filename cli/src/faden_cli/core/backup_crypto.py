@@ -20,10 +20,14 @@ A backup made before a key existed stays as it is, and is restored as before.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
+import signal
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -340,3 +344,59 @@ def close_backup(backup_dir: Path) -> None:
     opened = backup_dir / OPENED
     if opened.exists():
         shutil.rmtree(opened, ignore_errors=os.name == "nt")
+
+
+#: What a closed terminal (1, SIGHUP) and a plain ``kill`` (15, SIGTERM) send; Windows has the second only.
+CLOSING_SIGNALS: tuple[int, ...] = tuple(
+    getattr(signal, name) for name in ("SIGHUP", "SIGTERM") if hasattr(signal, name)
+)
+
+
+@contextmanager
+def closed_on_signals(backup_dir: Path) -> Iterator[None]:
+    """While a restore uses *backup_dir*'s decrypted copy, a closed terminal or a kill removes the copy first.
+
+    The process then ends as the signal ends it, at once, as before: only the copy is removed on the way out.
+    Without this the copy stayed in the backup folder, every key in plain form, until a later restore.
+    """
+    if threading.current_thread() is not threading.main_thread():  # signal handlers live in the main thread
+        yield
+        return
+
+    def remove_and_end(signum: int, _frame: object) -> None:
+        close_backup(backup_dir)
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    previous = {sig: signal.signal(sig, remove_and_end) for sig in CLOSING_SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def leftover_copies(backups_root: Path) -> list[Path]:
+    """The decrypted copies (``.opened``) in the backups below *backups_root* that a restore left behind."""
+    try:
+        folders = sorted(d for d in Path(backups_root).iterdir() if d.is_dir())
+    except OSError:
+        return []
+    return [folder / OPENED for folder in folders if (folder / OPENED).is_dir()]
+
+
+def read_file(backup_dir: Path, name: str, key: RecoveryKey) -> bytes:
+    """Decrypt the one file *name* of the encrypted backup *backup_dir* into memory: nothing goes to disk."""
+    index = read_index(backup_dir) or {}
+    wanted = str(index.get("key_id") or "")
+    if wanted and wanted != key_id(key.private.public_key()):
+        raise OpenError(
+            f"This backup was encrypted to the key {wanted}; the key given is {key_id(key.private.public_key())}."
+        )
+    sealed = backup_dir / (name + SUFFIX)
+    if not sealed.is_file():
+        raise FileNotFoundError(f"This backup holds no {name}.")
+    target = io.BytesIO()
+    with sealed.open("rb") as source:
+        decrypt_stream(source, target, key)
+    return target.getvalue()

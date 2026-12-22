@@ -77,9 +77,22 @@ faden backup schedule --at 01:30 --retain 14
 faden backup schedule --off
 ```
 
-Its output goes to `~/fadenstack/backups/backup.log`. Read that log now and then: a backup that fails at night
-says so only there. While the install has no backup key, the log says **`This nightly backup is NOT encrypted`** for
-each run, and the audit trail records it.
+Its output goes to `~/fadenstack/backups/backup.log`. While the install has no backup key, the log says
+**`This nightly backup is NOT encrypted`** for each run.
+
+Each run is recorded in the audit trail. The console shows administrators a notice at the top of every admin page
+while:
+
+- the latest nightly backup failed. This is an error, and it stays until the next one is made;
+- the latest one is not encrypted, because the install has no backup key;
+- the latest one was made, but no older backup was removed, because `.env` disagrees with the key record (see
+  [The key record](#the-key-record));
+- no nightly backup was recorded for two days. The schedule may have stopped or the server was off. Or the backend
+  was not running when the backup ran, so its record failed.
+
+The log and the audit trail give the reason a backup failed. A notice goes once a nightly backup is made and
+recorded. After `faden backup schedule --off` the console expects no nightly backup. If you stopped it with an
+earlier release, run `faden backup schedule --off` once more.
 
 ??? info "How the nightly backup is started"
     It runs as a systemd user timer (`systemctl --user list-timers`), or from your crontab where there is no
@@ -142,19 +155,23 @@ encrypted ones exist.
 
 ### Reading .env from an encrypted backup {#env-from-an-encrypted-backup}
 
-To read a line of `.env` from an encrypted backup, start a restore and answer No when it asks.
+`faden backup env` shows the `.env` of a backup and restores nothing. For an encrypted backup it asks for the
+recovery key. It also takes the key that is still on the server, or the file that `--key-file` names. It decrypts
+only the `.env`, in memory, and writes nothing to disk.
 
-!!! warning
-    Yes replaces the databases with those in the backup. Everything changed since the backup is then lost. With `-y`, that happens at once, without a question. So leave out `-y`.
+```bash
+faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY
+```
 
-1. Run `faden restore <backup folder>`. It opens the backup with the recovery key. If the key is no longer on the server, type it in or name its file with `--key-file`.
-2. Wait for the question `Proceed with restore?` and do not answer yet.
-3. Open a second terminal as the same user. Read the line you need in `<backup folder>/.opened/.env.bak`.
-4. In the first terminal, press Enter. That means No. The command prints `Aborted!`, restores nothing and deletes the opened copy.
+| Option | What it does |
+|---|---|
+| `--only NAME` | Shows only the line of `NAME`. Repeat it for more lines |
+| `--output FILE` | Saves to a new file that only you can read, instead of showing it. It never replaces an existing file |
+| `--key-file FILE` | Reads the recovery key from this file |
 
-The opened copy needs about as much disk space as the backup.
-
-Do not close the first terminal while the command asks. Otherwise the whole backup stays in `.opened`, decrypted. To delete that copy, run `faden restore <backup folder> --verify-only`.
+The lines are keys. On screen they stay in the terminal's scrollback, so prefer `--only`. Delete a saved file once
+you are done. The audit trail records who read which backup's `.env` and whether it was saved, never a value. When
+the backend is not running, the command says that it could not record this.
 
 Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse keys](rotating-keys.md#langfuse-keys) says what to do then.
 
@@ -269,6 +286,11 @@ faden restore ~/fadenstack/backups/<time>
 
 It asks for confirmation (`-y` skips it). An encrypted backup asks for the recovery key first, unless the recovery
 key is still on the server (see [Encrypted backups](#encrypted-backups)): then the restore uses it.
+
+The restore opens an encrypted backup into `.opened` in the backup folder, which only you can read. It deletes that
+folder when it ends, also when the terminal closes or the command is stopped (Ctrl+C, `kill`). Only a hard stop, such
+as `kill -9` or a power cut, leaves the folder. `faden backup` and `faden secrets status` then name it, with the
+command that deletes it.
 
 A backup of a newer release than the `faden` that restores it is refused before anything is changed. It goes by the
 release the backup holds (shown as **Backup of release …**), not by the `faden` that took it. A backup that does not

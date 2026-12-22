@@ -109,6 +109,9 @@ def status_cmd() -> None:
     if env.get(ALLOW_PUBLISHED_KEYS) == "true":
         warning(f"{ALLOW_PUBLISHED_KEYS}=true: the services start with a published key and warn at every start.")
 
+    from faden_cli.commands.backup import warn_leftover_copies  # noqa: PLC0415
+
+    warn_leftover_copies(cfg.install_path / "backups")
     unfinished = [s.scope.name for s in states if s.unfinished]
     if unfinished:
         warning(f"Unfinished rotation ({', '.join(unfinished)}). Finish it: faden secrets rotate --resume")
