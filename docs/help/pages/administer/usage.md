@@ -226,8 +226,9 @@ three for `-tokens` (the reset as OpenAI writes it, for example `12s`).
 
 - **Tokens** are what the model's provider reported for the request. Where it reports none, Fadenstack counts
   them itself or estimates them; the request log says which (`provider`, `counted` or `estimated`). When a
-  client leaves before its answer is done, Fadenstack estimates the tokens sent to the model. For a streamed
-  answer, it also estimates the tokens written by then. For an answer that is not streamed, each round the model
+  client leaves before its answer is done, Fadenstack estimates the tokens of the request sent to the model. For a
+  streamed answer, it also estimates the text the client got by then. If the stream had tool rounds, their tool
+  calls and the requests after them are not counted. For an answer that is not streamed, each round the model
   finished between tool calls counts too. Fadenstack uses the model's own figures for it, or an estimate where
   the model gave none.
 - **Costs** are estimates: the tokens at the price set for the model when the request ran. They do not change
