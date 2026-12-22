@@ -273,19 +273,21 @@ def test_shipped_runtime_manifests_classify_by_target(
     _use(monkeypatch, FakeDocker(manifests=manifests))
 
     images = {image.manifest: image for image in rt.pinned("backend:x")}
-    mac_manifest = "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json"
-    mac = images[mac_manifest]
-    assert (mac.target, mac.platform) == ("darwin-arm64", "linux/arm64")
-    assert mac.rootfs_digest == manifests[mac_manifest]["native"]["rootfs_digest"]
-    assert {name: image.target for name, image in images.items() if name != mac_manifest} == {
+    mac_manifests = {
+        "runtime-manifest-darwin-arm64-vllm-metal0.34.0.json",
+        "runtime-manifest-darwin-arm64-vllm-metal0.35.0.json",
+    }
+    for mac_manifest in mac_manifests:
+        mac = images[mac_manifest]
+        assert (mac.target, mac.platform) == ("darwin-arm64", "linux/arm64")
+        assert mac.rootfs_digest == manifests[mac_manifest]["native"]["rootfs_digest"]
+    assert {name: image.target for name, image in images.items() if name not in mac_manifests} == {
         "runtime-manifest-gb10-vllm0.29.0.json": "aarch64",
         "runtime-manifest-gb10-vllm0.31.0.json": "aarch64",
         "runtime-manifest-x86_64-vllm0.31.0.json": "x86_64",
         "runtime-manifest-x86_64.json": "x86_64",
     }
-    assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == {
-        mac_manifest,
-    }
+    assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == mac_manifests
 
 
 MAC = "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1"
