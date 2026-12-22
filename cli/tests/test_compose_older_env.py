@@ -24,9 +24,10 @@ from faden_cli.core import env_gen
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE = REPO / "shared" / "docker-compose.yaml"
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
-#: The release before this one, and the oldest one with a tag of those an upgrade starts from (upgrade_from is
-#: 0.4.0; 0.4.2 is the oldest tagged, and has neither a pepper nor provenance keys).
-BEFORE, OLDEST = "v0.7.2", "v0.4.2"
+#: The release before this one and the one before it (going back to either runs its .env on this compose file),
+#: and the oldest one with a tag of those an upgrade starts from (upgrade_from is 0.4.0; 0.4.2 is the oldest
+#: tagged, and has neither a pepper nor provenance keys).
+BEFORE, OLDEST = ("v0.7.4", "v0.7.3"), "v0.4.2"
 
 _WRITE_ENV = r"""
 import sys
@@ -77,8 +78,9 @@ def _config(env: Path, project: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_the_compose_file_takes_the_env_of_the_release_before_as_it_is(tmp_path: Path) -> None:
-    env = _env_of(BEFORE, tmp_path)
+@pytest.mark.parametrize("tag", BEFORE)
+def test_the_compose_file_takes_the_env_of_the_release_before_as_it_is(tmp_path: Path, tag: str) -> None:
+    env = _env_of(tag, tmp_path)
     result = _config(env, tmp_path)
     assert result.returncode == 0, result.stderr
 
