@@ -43,6 +43,8 @@ Run `faden doctor` after installing the tool to check the host first.
     (`LANGFUSE_INIT_USER_EMAIL` in `.env`: Langfuse takes no address without a domain such as example.com, so an
     address such as `admin@localhost` gets `.local` added, also on `faden upgrade`); an install made before this
     release has the console password it was deployed with in those three places, and `.env` holds what each runs on.
+    `faden upgrade` gives each of them a password of its own (see
+    [Passwords of their own](upgrading.md#passwords-of-their-own)).
 
 ### What it asks
 

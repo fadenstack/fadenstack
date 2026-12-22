@@ -47,6 +47,8 @@ Führen Sie nach der Installation des Werkzeugs `faden doctor` aus, um zuerst de
     Domain wie example.com, daher bekommt eine Adresse wie `admin@localhost` ein `.local` angehängt, auch bei
     `faden upgrade`); eine vor diesem Release angelegte Installation hat an diesen drei Stellen das
     Konsolen-Passwort, mit dem sie eingerichtet wurde, und die `.env` enthält, womit jeder Dienst läuft.
+    `faden upgrade` gibt jedem davon ein eigenes Passwort (siehe
+    [Eigene Passwörter](upgrading.md#passwords-of-their-own)).
 
 ### Was der Befehl fragt {#what-it-asks}
 
