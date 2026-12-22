@@ -46,7 +46,7 @@ from faden_backend.services.llm.hub_repo import is_hub_repo_id
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
-from faden_backend.services.llm import port_bind, runtime_guard
+from faden_backend.services.llm import port_bind, runtime_guard, runtime_network
 from faden_backend.services.llm.provider_keys import seal_provider_key
 from faden_backend.services.llm.scanner import scan_model_directory
 from faden_backend.services.nodes import NodeControlService
@@ -720,9 +720,7 @@ class LLMService:
                 ipc_mode=spec.ipc_mode,
                 auto_start=True,
             )
-            container_id = container_info.get("Id", "")
-            # Determine endpoint URL from port bindings
-            endpoint_url = self._extract_endpoint(container_info)
+            container_id, endpoint_url = await self._place_container(container_info, runtime.id)
             await runtime_dao.set_container_ref(runtime.id, container_id, endpoint_url)
             await runtime_dao.set_status(runtime.id, RuntimeStatus.STARTING)
             # Publish to gateway with unknown health — will be promoted
@@ -1150,11 +1148,41 @@ class LLMService:
             ipc_mode=spec.ipc_mode,
             auto_start=True,
         )
-        container_id = container_info.get("Id", "")
-        endpoint_url = self._extract_endpoint(container_info)
+        container_id, endpoint_url = await self._place_container(container_info, runtime.id)
         await runtime_dao.set_container_ref(runtime.id, container_id, endpoint_url)
         await runtime_dao.set_status(runtime.id, RuntimeStatus.STARTING)
+        # The new container may have another address; the gateway kept the old one.
+        await self.gateway_sync.set_instance_base_url(runtime_id=runtime.id, base_url=endpoint_url)
         return runtime
+
+    async def _place_container(
+        self, container_info: dict[str, Any], runtime_id: uuid.UUID,
+    ) -> tuple[str, str | None]:
+        """A new runtime container's id and address.
+
+        On the runtimes network the address is the engine's name there; without one, its port
+        binding on 127.0.0.1 (runtime_network.py).
+        """
+        container_id = container_info.get("Id", "")
+        address = await self._join_runtime_network(container_id, runtime_id)
+        return container_id, address or self._extract_endpoint(container_info)
+
+    async def _join_runtime_network(self, container_id: str, runtime_id: uuid.UUID) -> str | None:
+        """Put a new runtime container on the runtimes network; its address there, or ``None`` without one.
+
+        A container that cannot join is removed again (best effort) and the error raised: a runtime the
+        gateway cannot reach should not be left running as if it could (runtime_network.py).
+        """
+        try:
+            return await runtime_network.join(self.docker, container_id, runtime_id)
+        except Exception:
+            try:
+                await self.docker.delete(container_id, force=True)
+            except Exception:  # the join's error is the one to report
+                log.warning(
+                    "Could not remove the runtime container that did not join %s", runtime_network.network(),
+                )
+            raise
 
     async def delete_runtime(
         self,
@@ -1272,6 +1300,9 @@ class LLMService:
         # local Docker — skip here to avoid bogus warnings.
         if runtime.execution_target == "node":
             return
+        # The gateway stops routing to it first: once the container is gone, its address leads nowhere
+        # (runtime_network.py). A save makes the next one, and the reconcile marks that one healthy.
+        await self.gateway_sync.set_instance_health(runtime_id=runtime.id, health_status="unhealthy")
         try:
             await self.docker.stop(runtime.container_ref)
         except Exception:
@@ -1290,7 +1321,7 @@ class LLMService:
 
         Handles the following transitions:
         - STARTING → RUNNING  when container is healthy
-        - STARTING/RUNNING → ERROR  when container is dead/exited
+        - STARTING/RUNNING → ERROR  when container is dead/exited, or gone
         - CREATING → ERROR  when container never started
         """
         # Remote runtimes (no container) — nothing to reconcile
@@ -1363,9 +1394,13 @@ class LLMService:
                 await self.gateway_sync.set_instance_health(
                     runtime_id=runtime.id, health_status="unhealthy",
                 )
-        except Exception:
-            # Container doesn't exist at all — mark as error
-            if runtime.status in (RuntimeStatus.CREATING, RuntimeStatus.STARTING):
+        except Exception as exc:
+            # Container doesn't exist at all — mark as error. A running one too, when Docker says it has
+            # none (404): its address must not stay routed (runtime_network.py, ASVS 5.0 V16.5.3).
+            gone = isinstance(exc, DockerError) and exc.status == 404
+            if runtime.status in (RuntimeStatus.CREATING, RuntimeStatus.STARTING) or (
+                gone and runtime.status == RuntimeStatus.RUNNING
+            ):
                 runtime.status_message = f"Container {runtime.container_ref} not found"
                 await runtime_dao.set_status(runtime.id, RuntimeStatus.ERROR)
                 log.warning(

@@ -201,6 +201,12 @@ class Settings(BaseSettings):
     # ``FADEN_BACKEND_MODEL_STORE_ROOT``.
     model_store_root: str = _default_model_store_root()
 
+    # The Docker network a runtime on this server's Docker joins, so the
+    # gateway, the backend and its worker reach its engine by name
+    # (services/llm/runtime_network.py). Compose sets "faden-runtimes";
+    # empty (faden dev, where they run on the host) keeps 127.0.0.1.
+    runtime_network: str = ""
+
     # Where this deployment keeps its own copies of the node agent, served by
     # /api/install/binary/<platform>. A node with no internet downloads the
     # agent from here instead of the published release, with the same command

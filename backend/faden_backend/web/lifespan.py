@@ -787,22 +787,35 @@ def _start_runtime_image_exports(app: FastAPI) -> None:
 async def _move_runtime_ports(app: FastAPI) -> None:
     """Make Local Docker runtimes published on the network again, on 127.0.0.1 (services/llm/port_move.py).
 
+    Then bring them onto the runtimes network, so the gateway reaches them by
+    name (services/llm/runtime_network.py).
+
     Every uvicorn worker starts this; the one that holds the lock does it, and
     a worker that finds nothing left to move does nothing.
     """
     from sqlalchemy import text  # noqa: PLC0415
 
-    from faden_backend.services.llm import port_move  # noqa: PLC0415
+    from faden_backend.services.llm import port_move, runtime_network  # noqa: PLC0415
 
     docker = getattr(app.state, "docker", None)
     if docker is None:
         return
+    gateway_sync = getattr(getattr(app.state, "llm_service", None), "gateway_sync", None)
+
+    async def join(session: Any) -> None:
+        if gateway_sync is None:
+            return
+        joined = await runtime_network.join_existing(session, docker, gateway_sync)
+        if joined:
+            log.info("Runtimes on the runtimes network: %d", len(joined))
+
     lock_sql = "hashtext('faden.runtime_port_move')"
     try:
         engine = app.state.db_engine
         if engine.dialect.name != "postgresql":
             async with app.state.db_session_factory() as session:
                 await port_move.move_runtime_ports(session, docker)
+                await join(session)
             return
         async with engine.connect() as lock_conn:
             acquired = (await lock_conn.execute(text(f"SELECT pg_try_advisory_lock({lock_sql})"))).scalar()
@@ -815,11 +828,13 @@ async def _move_runtime_ports(app: FastAPI) -> None:
                 if moved:
                     log.info("Runtime ports moved to 127.0.0.1: %d, failed: %d",
                              sum(1 for m in moved if not m.error), sum(1 for m in moved if m.error))
+                async with app.state.db_session_factory() as session:
+                    await join(session)
             finally:
                 await lock_conn.execute(text(f"SELECT pg_advisory_unlock({lock_sql})"))
                 await lock_conn.commit()
     except Exception:  # the backend serves on; a runtime's start still refuses such a container
-        log.exception("Could not move the Local Docker runtimes' ports to 127.0.0.1")
+        log.exception("Could not move the Local Docker runtimes' ports to 127.0.0.1 or onto their network")
 
 
 def _start_runtime_port_move(app: FastAPI) -> None:
