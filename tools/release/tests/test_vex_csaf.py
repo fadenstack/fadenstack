@@ -309,8 +309,9 @@ def test_an_owner_exception_lets_an_affected_flaw_through_until_its_end() -> Non
 def test_an_owner_exception_needs_an_affected_statement_with_an_action() -> None:
     for f in (finding(fixed=LATER), judged(finding(fixed=LATER), said("under_investigation"))):
         assert vc.stops_release(excepted(date(2027, 1, 1), f)).endswith("needs a statement that says affected for this version")
-    bare = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), said("affected")))
-    assert vc.stops_release(bare).endswith("needs an action_statement in the affected statement")
+    for bare in (said("affected"), said("affected", action_statement=" ")):
+        f = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), bare))
+        assert vc.stops_release(f).endswith("needs an action_statement in the affected statement")
     fixed = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), said("fixed")))
     assert vc.stops_release(fixed) == "the statement says fixed, but the scan still finds it"
 
@@ -329,6 +330,10 @@ def test_an_owner_exception_dated_in_the_future_or_older_than_the_newest_does_no
     for order in ((old, new), (new, old)):
         f = excepted(date(2027, 1, 10), None, *order)
         assert f.exception == new and vc.stops_release(f).endswith("ended on 2026-12-23")
+    long, short = entry(until="2027-03-01"), entry(until="2026-12-23")
+    for order in ((long, short), (short, long)):
+        f = excepted(date(2027, 1, 10), None, *order)
+        assert f.exception == short and vc.stops_release(f).endswith("ended on 2026-12-23")
 
 
 def test_an_owner_exception_covers_the_version_it_names_only() -> None:
@@ -359,6 +364,10 @@ DROP = object()
     ({"line": "7.5.22"}, "line must be the start of 7.5.22, shorter than it"),
     ({"line": "8"}, "line must be the start of 7.5.22"),
     ({"fixed_in": ["7.6.0", "8.0.1"]}, "7.6.0 is on our line 7; take that fix"),
+    ({"fixed_in": ["after 7.5.22"]}, "fixed_in must be a list of versions"),
+    ({"fixed_in": ["commit abcdef123456"]}, "fixed_in must be a list of versions"),
+    ({"package": "pkg:golang/example.com/x@v7.5.22", "line": "v7", "fixed_in": ["7.5.23"]}, "7.5.23 is on our line v7"),
+    ({"package": "pkg:golang/example.com/x@v7.5.22", "line": "7", "fixed_in": ["v7.5.23"]}, "v7.5.23 is on our line 7"),
     ({"until": "2026-12-21"}, "ends before it was decided"),
     ({"until": "2027-03-23"}, "runs longer than 90 days"),
     ({"until": "14.01.2027"}, "until must be a date as YYYY-MM-DD"),
@@ -394,6 +403,7 @@ def at(moment: datetime) -> type[datetime]:
     class Frozen(datetime):
         @classmethod
         def now(cls, tz: object = None) -> datetime:  # type: ignore[override]
+            assert tz is UTC, "the run's day is taken in UTC"
             return moment
     return Frozen
 
@@ -427,6 +437,7 @@ def test_main_lets_an_excepted_finding_through_until_the_end_of_its_day_in_utc(
     csaf = json.loads((tmp_path / "o" / "p-1_0_0-cve-2014-0012.csaf.json").read_text(encoding="utf-8"))
     vuln = csaf["vulnerabilities"][0]
     assert any(n.get("title") == "Owner's exception" for n in vuln["notes"])
+    assert vuln["remediations"][0]["category"] == "none_available"
     assert "Upstream versions with a fix:" in vuln["remediations"][0]["details"]
     monkeypatch.setattr(vc, "datetime", at(datetime(2027, 1, 15, 0, 1, tzinfo=UTC)))
     assert vc.main(args) == 1

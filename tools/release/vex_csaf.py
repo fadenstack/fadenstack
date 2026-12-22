@@ -38,7 +38,8 @@ An owner's exception is an entry in the exceptions file (``--exceptions``,
                      "decided": "2026-12-22", "until": "2027-01-14"}]}
 
 ``line`` is the start of the installed version that names our line ("7" for
-7.5.22, "3.13" for CPython 3.13.18); no fix the entry names may be on it, and
+7.5.22, "3.13" for CPython 3.13.18). The fixes the entry names are versions,
+none of them on that line (a leading "v" does not count), and
 ``until`` is at most 90 days (EXCEPTION_DAYS) after ``decided`` (dates as YYYY-MM-DD).
 An entry that breaks this, or lacks a field, fails the run. An exception lets
 the release through only while all of this holds: a statement says
@@ -81,6 +82,8 @@ EXCEPTION_KEYS = ("vulnerability", "package", "line", "fixed_in", "reason", "dec
 # The longest an owner's exception may run, from the day it was decided.
 EXCEPTION_DAYS = 90
 DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+# A version as an exception names a fix: not "after <version>" or "commit <hash>", which say nothing about a line.
+VERSION_RE = re.compile(r"^v?[0-9][0-9A-Za-z.+~:_-]*$")
 CVE_RE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
 # A Linux system's own id for one CVE, for a record that does not say so itself.
 SYSTEM_CVE_RE = re.compile(r"^[A-Z]+-(CVE-[0-9]{4}-[0-9]{4,})$")
@@ -287,9 +290,14 @@ def load_statements(path: Path | None) -> list[dict[str, Any]]:
     return list(statements)
 
 
+def _parts(version: str) -> list[str]:
+    """A version's dot-separated components, without a leading "v" (Go writes v1.8.0, OSV 1.8.0)."""
+    return version.removeprefix("v").split(".")
+
+
 def _on_line(version: str, line: list[str]) -> bool:
     """True when a version starts with the components of a line ("7.5.23" is on "7" and on "7.5")."""
-    return version.split(".")[: len(line)] == line
+    return _parts(version)[: len(line)] == line
 
 
 def _day(entry: dict[str, Any], key: str, name: object) -> date:
@@ -318,13 +326,13 @@ def load_exceptions(path: Path | None) -> list[dict[str, Any]]:
             if not isinstance(entry[key], str) or not entry[key].strip():
                 raise ValueError(f"the exception for {name}: {key} must be text")
         fixed = entry["fixed_in"]
-        if not isinstance(fixed, list) or not fixed or not all(isinstance(v, str) and v.strip() for v in fixed):
+        if not isinstance(fixed, list) or not fixed or not all(isinstance(v, str) and VERSION_RE.match(v) for v in fixed):
             raise ValueError(f"the exception for {name}: fixed_in must be a list of versions")
         version = _purl_parts(entry["package"])[1]
         if not version:
             raise ValueError(f"the exception for {name} must name the package's version")
-        line = entry["line"].split(".")
-        if len(line) >= len(version.split(".")) or not _on_line(version, line):
+        line = _parts(entry["line"])
+        if len(line) >= len(_parts(version)) or not _on_line(version, line):
             raise ValueError(f"the exception for {name}: line must be the start of {version}, shorter than it")
         ours = [v for v in fixed if _on_line(v, line)]
         if ours:
@@ -435,13 +443,14 @@ def apply_exceptions(findings: list[Finding], exceptions: list[dict[str, Any]], 
         ]
         if not about:
             continue
-        entry = max(about, key=lambda e: date.fromisoformat(e["decided"]))
+        # The newest decision counts; of two on the same day, the one that ends first.
+        entry = max(about, key=lambda e: (date.fromisoformat(e["decided"]), -date.fromisoformat(e["until"]).toordinal()))
         finding.exception = entry
         others = sorted(set(finding.fixed_in) - set(entry["fixed_in"]))
         gone = sorted(set(entry["fixed_in"]) - set(finding.fixed_in))
         if finding.status != "affected":
             finding.exception_refused = "an owner's exception needs a statement that says affected for this version"
-        elif not (finding.statement or {}).get("action_statement"):
+        elif not str((finding.statement or {}).get("action_statement") or "").strip():
             finding.exception_refused = "an owner's exception needs an action_statement in the affected statement"
         elif date.fromisoformat(entry["decided"]) > today:
             finding.exception_refused = f"the owner's exception is dated {entry['decided']}, after today"
@@ -530,7 +539,7 @@ def build_csaf(
         "product_status": {"known_affected": [pid]},
         "notes": notes,
         "remediations": [{
-            "category": "vendor_fix" if stmt.get("action_statement") else "none_available",
+            "category": "vendor_fix" if stmt.get("action_statement") and not exception_note(finding) else "none_available",
             "details": details,
             "product_ids": [pid],
         }],
