@@ -23,6 +23,7 @@ from faden_mcp.db import crypto
 from faden_mcp.db.connection_budget import check_connection_budget
 from faden_mcp.db.session import engine
 from faden_mcp.settings import settings
+from faden_mcp.web import otlp
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +44,14 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
     )
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=True,
+            otlp.WithoutQueries(
+                OTLPSpanExporter(
+                    endpoint=settings.opentelemetry_endpoint,
+                    insecure=otlp.plain(
+                        settings.opentelemetry_endpoint,
+                        insecure=settings.opentelemetry_insecure,
+                    ),
+                ),
             ),
         ),
     )

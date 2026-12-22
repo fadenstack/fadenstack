@@ -54,6 +54,7 @@ from faden_backend.services.observability.live import LiveTraces
 from faden_backend.services.tls import build_asyncpg_ssl, build_redis_ssl_kwargs
 from faden_backend.settings import settings
 from faden_backend.tkq import broker
+from faden_backend.web import otlp
 from faden_backend.services.tls import default_httpx_verify
 
 log = logging.getLogger(__name__)
@@ -157,6 +158,10 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
     """
     if not settings.opentelemetry_endpoint:
         return
+    # Encrypted unless on this machine or allowed in plain; no queries (web/otlp.py).
+    insecure = otlp.plain(
+        settings.opentelemetry_endpoint, insecure=settings.opentelemetry_insecure,
+    )
 
     otlp_resource = Resource(
         attributes={
@@ -170,10 +175,9 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
 
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=settings.opentelemetry_insecure,
-            )
+            otlp.WithoutQueries(
+                OTLPSpanExporter(endpoint=settings.opentelemetry_endpoint, insecure=insecure),
+            ),
         )
     )
     trace.set_tracer_provider(tracer_provider=tracer_provider)
@@ -185,7 +189,7 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
                 PeriodicExportingMetricReader(
                     OTLPMetricExporter(
                         endpoint=settings.opentelemetry_endpoint,
-                        insecure=settings.opentelemetry_insecure,
+                        insecure=insecure,
                     ),
                 )
             ),
@@ -195,16 +199,16 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
 
     logger_provider = LoggerProvider(resource=otlp_resource)
     logger_provider.add_log_record_processor(
-        BatchLogRecordProcessor(
-            OTLPLogExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=settings.opentelemetry_insecure,
+        otlp.LogsWithoutQueries(
+            BatchLogRecordProcessor(
+                OTLPLogExporter(endpoint=settings.opentelemetry_endpoint, insecure=insecure),
             ),
         ),
     )
     logging.getLogger().addHandler(
         LoggingHandler(
-            level=logging.NOTSET,
+            # As the service's own log, not every debug line.
+            level=logging.getLevelNamesMapping()[settings.log_level.value],
             logger_provider=logger_provider,
         ),
     )

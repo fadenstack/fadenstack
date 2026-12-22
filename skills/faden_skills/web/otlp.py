@@ -1,0 +1,106 @@
+"""What the tracing export sends, and how (OpenTelemetry; off without an endpoint).
+
+An administrator turns it on with ``FADEN_SKILLS_OPENTELEMETRY_ENDPOINT``. Then:
+
+- The export is encrypted, unless the address is on this machine (loopback) or the
+  administrator sets ``FADEN_SKILLS_OPENTELEMETRY_INSECURE=true``. An ``https://``
+  address is always encrypted (ASVS 5.0 V12.3.1).
+- Spans and their events keep no query of an address, as error reports keep none: a
+  query can carry a token, a name or a search.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+from urllib.parse import urlsplit
+
+from opentelemetry.sdk.trace import Event, ReadableSpan
+from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.trace import Status
+
+#: The query of an address in a text, such as a called address or an error message.
+QUERY = re.compile(r"\?\S+")
+#: Attributes that hold nothing but a query or a fragment.
+QUERY_KEYS = frozenset({"http.query", "http.fragment", "url.query", "url.fragment"})
+
+
+def plain(endpoint: str, *, insecure: bool) -> bool:
+    """Whether the export to *endpoint* may go unencrypted.
+
+    Never to an ``https://`` address. Otherwise only to an address on this
+    machine, or where the administrator set *insecure*.
+    """
+    parts = urlsplit(endpoint if "//" in endpoint else f"//{endpoint}")
+    if parts.scheme == "https":
+        return False
+    if insecure:
+        return True
+    host = (parts.hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def without_query(value: Any) -> Any:
+    """*value* with the query of each address in its texts cut off."""
+    if isinstance(value, str):
+        return QUERY.sub("", value)
+    if isinstance(value, (list, tuple)):
+        return type(value)(without_query(item) for item in value)
+    return value
+
+
+def _attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
+    return {
+        key: without_query(value)
+        for key, value in (attributes or {}).items()
+        if key not in QUERY_KEYS
+    }
+
+
+def _span(span: ReadableSpan) -> ReadableSpan:
+    status = span.status
+    if status.description:
+        status = Status(status.status_code, QUERY.sub("", status.description))
+    return ReadableSpan(
+        name=QUERY.sub("", span.name),
+        context=span.context,
+        parent=span.parent,
+        resource=span.resource,
+        attributes=_attributes(span.attributes),
+        events=[
+            Event(event.name, _attributes(event.attributes), event.timestamp)
+            for event in span.events
+        ],
+        links=span.links,
+        kind=span.kind,
+        status=status,
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )
+
+
+class WithoutQueries(SpanExporter):
+    """Hands each span to *exporter* without the queries of addresses."""
+
+    def __init__(self, exporter: SpanExporter) -> None:
+        self._exporter = exporter
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        """Export *spans* without queries."""
+        return self._exporter.export([_span(span) for span in spans])
+
+    def shutdown(self) -> None:
+        """Shut the wrapped exporter or processor down."""
+        self._exporter.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        """Flush the wrapped exporter or processor."""
+        return self._exporter.force_flush(timeout_millis)
