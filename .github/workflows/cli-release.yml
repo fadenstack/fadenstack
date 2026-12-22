@@ -36,6 +36,12 @@
 # commit and from the release's published wheel (checked against the digest GitHub recorded), never replaces an
 # asset, and then adds SHA256SUMS, the SBOM and the supply chain over the published files. The wheel, the sdist,
 # PyPI and the feed are not touched.
+#
+# A published release whose supply chain stopped before signing (job supply-chain-again): run this workflow by hand on
+# main with supply_chain_tag (e.g. v0.7.4), once the stop is answered, for example by a statement in .vex/openvex.json.
+# Nothing is built: it checks that the release has all its files, that they are as published and that none of the
+# supply chain's own files exist yet, then runs the supply chain on the release's files and images with this branch's
+# VEX file.
 
 name: Release CLI
 
@@ -48,6 +54,10 @@ on:
         default: ""
       assets_tag:
         description: "Only finish this published release (e.g. v0.7.4): its missing standalone programs from the tag's commit, then SHA256SUMS, SBOM and supply chain. Never replaces an asset."
+        required: false
+        default: ""
+      supply_chain_tag:
+        description: "Only run the supply chain again for this published release (e.g. v0.7.4): its files and images as published, with this branch's VEX file. Builds nothing; replaces no asset."
         required: false
         default: ""
   push:
@@ -65,7 +75,7 @@ env:
 jobs:
   build:
     # Not for a feed-only run (feed-again) or a finish run (finish, which uses the published wheel instead).
-    if: ${{ !inputs.feed_version && !inputs.assets_tag }}
+    if: ${{ !inputs.feed_version && !inputs.assets_tag && !inputs.supply_chain_tag }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -275,7 +285,7 @@ jobs:
     # Only by hand with assets_tag, for a release that is already published. Nothing is built again here: the
     # executables below are built from the release's published wheel, checked against the digest GitHub recorded,
     # and from the tag's own commit.
-    if: ${{ inputs.assets_tag }}
+    if: ${{ inputs.assets_tag && !inputs.supply_chain_tag }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -754,6 +764,47 @@ jobs:
           cmp feed/index.json feed-live.json
           cmp feed/index.json.sig feed-live.json.sig
 
+  supply-chain-again:
+    # Only by hand with supply_chain_tag. Nothing is built or replaced: the supply chain below reads the release's
+    # files and the published images, and its uploads only add files that this job has checked do not exist yet.
+    if: ${{ inputs.supply_chain_tag && !inputs.assets_tag && !inputs.feed_version }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: The release is complete, as published, and not yet signed
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.supply_chain_tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a final release tag (vX.Y.Z)."; exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
+          [ "$(gh api "$api" --jq .draft)" = false ] || { echo "::error::$TAG has no published release."; exit 1; }
+          gh api "$api" --jq '.assets[] | "\(.name) \(.digest)"' > digests
+          names=$(cut -d' ' -f1 digests)
+          for need in SHA256SUMS faden-linux-amd64 faden-macos-arm64 faden-windows-amd64.exe; do
+            grep -qxF "$need" <<< "$names" || { echo "::error::$TAG lacks $need."; exit 1; }
+          done
+          # The supply chain uploads with --clobber, so none of its own files may exist yet.
+          signed=$(grep -E '\.(sigstore\.json|intoto\.jsonl?|cdx\.json|openvex\.json|csaf\.json)$' <<< "$names" || true)
+          [ -z "$signed" ] || { echo "::error::$TAG already has: $signed"; exit 1; }
+          mkdir files && cd files
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"
+          for f in *; do
+            want=$(awk -v n="$f" '$1 == n {print $2}' ../digests)
+            got="sha256:$(sha256sum -- "$f" | cut -d' ' -f1)"
+            [ "$want" = "$got" ] || { echo "::error::$f is $got; the release says ${want:-nothing}."; exit 1; }
+          done
+          sha256sum --check --strict SHA256SUMS
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
   sbom:
     needs: [build, executables, finish]
     if: ${{ !cancelled() && needs.executables.result == 'success' }}
@@ -772,8 +823,8 @@ jobs:
   # After the release files and the checksums: it reads them from the release. The engine's image is its own
   # repository's to sign.
   supply-chain:
-    needs: [build, executables, checksums, finish]
-    if: ${{ !cancelled() && needs.checksums.result == 'success' }}
+    needs: [build, executables, checksums, finish, supply-chain-again]
+    if: ${{ !cancelled() && (needs.checksums.result == 'success' || needs.supply-chain-again.result == 'success') }}
     permissions:
       contents: write
       id-token: write
@@ -783,21 +834,21 @@ jobs:
     uses: fadenstack/fadenstack/.github/workflows/release-supply-chain.yml@7bf0761d77770d9f2ecb7eab5e15f8124512ea82
     with:
       product: fadenstack
-      version: ${{ needs.build.outputs.version || needs.finish.outputs.version }}
-      release_tag: ${{ inputs.assets_tag || github.ref_name }}
+      version: ${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+      release_tag: ${{ inputs.supply_chain_tag || inputs.assets_tag || github.ref_name }}
       supplier_name: Emagin8 UG (haftungsbeschränkt)
       supplier_url: https://fadenstack.com
       licence: Apache-2.0
       images: |
-        ghcr.io/fadenstack/base:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/gateway:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/backend:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/frontend:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}-cpu
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}-gpu
-        ghcr.io/fadenstack/mcp:${{ needs.build.outputs.version || needs.finish.outputs.version }}
-        ghcr.io/fadenstack/skills:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/base:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/gateway:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/backend:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/frontend:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}-cpu
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}-gpu
+        ghcr.io/fadenstack/mcp:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
+        ghcr.io/fadenstack/skills:${{ needs.build.outputs.version || needs.finish.outputs.version || needs.supply-chain-again.outputs.version }}
       signing: keyless
       attest: true
       dry_run: false
