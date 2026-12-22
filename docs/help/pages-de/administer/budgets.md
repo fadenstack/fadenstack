@@ -117,15 +117,21 @@ Budgets folgen dem Teambaum (siehe [Teams als Baum](users.md#teams-in-a-tree)):
 
 Kann der Server ein Budget nicht prüfen, lehnt ein hartes Budget die Anfragen ab, für die es gilt. Ein weiches oder
 Schatten-Budget lässt sie durch. Der Server kann ein Budget nicht prüfen, wenn er seine Zähler (Redis) nicht erreicht
-oder kein Redis hat. Ebenso, wenn er die frühere Nutzung nicht lesen kann, aus der ein Zähler entsteht. Benutzer sehen
+oder kein Redis hat. Ebenso, wenn er die frühere Nutzung nicht lesen kann, aus der ein Zähler entsteht. Das gilt auch,
+wenn ein anderer Worker des Gateways länger als etwa sechs Sekunden braucht, um einen Zähler anzulegen. Benutzer sehen
 dann auf Englisch, dass das Budget gerade nicht geprüft werden kann. Das Anfrageprotokoll zeigt den Code
-`budget_unavailable`. Ein hartes Budget kann trotzdem in zwei Fällen überschritten werden. Ein Worker-Prozess des
-Gateways, der die Budgets seit seinem Start nicht lesen konnte, lässt Anfragen durch. War Redis weg, als eine Antwort
-endete, zählt ihre Nutzung, sobald der Zähler neu aus dem Anfrageprotokoll entsteht, innerhalb von 15 Minuten.
+`budget_unavailable`.
 
-Kann der Server das Team einer Person nicht abrufen, nimmt er das Team, das er zuletzt für diese Person gefunden hat.
-Jeder Worker-Prozess des Gateways merkt sich seit seinem Start das letzte Team von bis zu 10.000 Personen. Hat der
-Prozess für die Person kein Team gemerkt, lehnt er die Anfrage ab, solange die Organisation irgendein hartes
+Ein hartes Budget kann trotzdem überschritten werden, solange der Server die Budgets selbst nicht lesen kann. Ein
+Worker-Prozess des Gateways, der sie seit seinem Start nicht lesen konnte, lässt Anfragen durch. Ein Worker, der sie
+schon gelesen hat, behält diese Liste. Ein Budget, das inzwischen angelegt oder geändert wurde, gilt dann erst, wenn
+die Liste wieder lesbar ist. Nutzung kann außerdem spät oder gar nicht zählen. War Redis weg, als eine Antwort endete,
+zählt ihre Nutzung, sobald der Zähler neu aus dem Anfrageprotokoll entsteht, innerhalb von 15 Minuten. Eine Anfrage,
+deren Protokollzeile nicht geschrieben werden konnte, zählt nicht.
+
+Kann der Server das Team einer Person nicht abrufen, nimmt er die Antwort, die er zuletzt für diese Person bekommen
+hat. Jeder Worker-Prozess des Gateways merkt sich seit seinem Start die letzte Antwort für bis zu 10.000 Personen. Hat
+der Prozess für die Person keine frühere Antwort, lehnt er die Anfrage ab, solange die Organisation irgendein hartes
 Team-Budget hat. Sonst gelten die Budgets ihres Teams und der Teams darüber für die Anfrage nicht, und sie zählt zu
 keinem Team. Wurde die Person in ein anderes Team verschoben, während Abrufe scheitern, gelten die Budgets des alten
 Teams, bis ein Abruf wieder gelingt. Nutzen Sie einen externen Anbieter, legen Sie auch dort ein Ausgabenlimit fest.
@@ -142,6 +148,10 @@ Anwendungen und Agenten erhalten die Antwort, die die API von OpenAI für ein Ko
 mit `error.type` `insufficient_quota`, `error.code` `budget_exceeded` und der Art des Budgets in `error.param`
 (`personal`, `team`, `agent` oder `organisation`), `Retry-After` mit den Sekunden bis zum Ende des Zeitraums und
 `x-should-retry: false`, sodass die Client-Bibliotheken von OpenAI es nicht von selbst erneut versuchen.
+
+Kann ein hartes Budget nicht geprüft werden, erhalten Anwendungen und Agenten HTTP-Status `503` mit `error.type`
+`server_error`, `error.code` `budget_unavailable` und `Retry-After: 30`. Die Client-Bibliotheken von OpenAI versuchen
+es dann von selbst erneut. `error.param` nennt die Art des Budgets, außer wenn das Team der Person nicht bekannt ist.
 
 ## Benachrichtigungen und wer sie erhält {#alerts-and-who-gets-them}
 
