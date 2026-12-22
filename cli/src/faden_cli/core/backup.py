@@ -345,6 +345,12 @@ def snapshot_key_record(env_path: Path, backup_dir: Path) -> str:
     return KEY_RECORD_SNAPSHOT
 
 
+def _plain_name(name: str) -> bool:
+    """Whether *name* is a file name of the backup folder itself: no folder, no drive, no ``..``."""
+    return bool(name) and Path(name).name == name and name not in {".", ".."} and "\\" not in name \
+        and "/" not in name and ":" not in name
+
+
 def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") -> bool:
     """Restore the .env snapshot from a backup, readable by its owner only, and the key record with it.
 
@@ -367,7 +373,8 @@ def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") 
         return False
     before = read_env_file(env_path) if env_path.is_file() else {}
     replace_file(env_path, src.read_bytes())
-    record = backup_dir / key_record_file if key_record_file else None
+    # Only a file of the backup's own folder, whatever the manifest says (verify_backup refuses the backup too).
+    record = backup_dir / key_record_file if _plain_name(key_record_file) else None
     if record is not None and record.is_file():
         replace_file(key_record.path_for(env_path), record.read_bytes())
     else:
@@ -1182,10 +1189,11 @@ def verify_backup(backup_dir: Path, manifest: dict) -> list[str]:
         elif _sha256(env_path) != env_expected:
             errors.append(f"Checksum mismatch for {env_snapshot}")
     record, record_expected = str(manifest.get("key_record") or ""), str(manifest.get("key_record_sha256") or "")
-    if record and record_expected:
-        if Path(record).name != record or record in {".", ".."} or "\\" in record:
-            errors.append(f"The manifest names {record!r} as the key record: not a file of the backup")
-        elif not (backup_dir / record).is_file():
+    # The name is checked whenever there is one: restore_env reads the file the manifest names.
+    if record and not _plain_name(record):
+        errors.append(f"The manifest names {record!r} as the key record: not a file of the backup")
+    elif record and record_expected:
+        if not (backup_dir / record).is_file():
             errors.append(f"Missing key record: {record}")
         elif _sha256(backup_dir / record) != record_expected:
             errors.append(f"Checksum mismatch for {record}")
