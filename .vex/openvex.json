@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 9,
-  "last_updated": "2026-12-15T08:46:00Z",
+  "version": 10,
+  "last_updated": "2026-12-22T09:31:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -17450,6 +17450,53 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The defect is in http.cookies.Morsel.js_output (and BaseCookie.js_output), which builds an inline script snippet. The name js_output appears in no file of venv/lib/python3.12/site-packages and in the standard library only in python/cpython-3.12.16-macos-aarch64-none/lib/python3.12/http/cookies.py, where it is defined (lines 391, 536 and 541). Nothing calls it: the engine returns JSON and event streams, never HTML with an inline script."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-p9cj-vqc4-6qf6",
+        "aliases": [
+          "CVE-2026-145808"
+        ]
+      },
+      "timestamp": "2026-12-22T09:31:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/transformers@5.16.1"
+            },
+            {
+              "@id": "pkg:pypi/transformers@5.20.1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "transformers is in the PII image as a library: 5.16.1 in the image for CPUs, 5.20.1 in the one for GPUs. The flaw is in the handlers of the `transformers serve` command. The image starts only the PII service (`python -m faden_pii`), and no code in it starts `transformers serve`. The service loads its models from its own catalogue, with Hugging Face offline, and takes no model name from a request."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-fc4x-77cm-c82f",
+        "aliases": [
+          "CVE-2026-127109"
+        ]
+      },
+      "timestamp": "2026-12-22T09:31:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/promzard@3.0.1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool. Only `npm init` and `npm create` load it. The image starts the MCP service (`python -m faden_mcp`). It starts the configured MCP servers with npx, node, python or uv, and npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
     }
   ]
 }
