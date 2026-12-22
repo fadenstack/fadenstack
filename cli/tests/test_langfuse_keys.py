@@ -63,6 +63,22 @@ def test_what_it_seals_opens_under_its_key_only() -> None:
     assert langfuse_keys.seal("a secret", "ab" * 32) != sealed, "a new iv each time"
 
 
+def test_a_value_that_holds_no_text_is_sealed_again_byte_for_byte(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not UTF-8: it neither stops the upgrade (Langfuse is stopped by then) nor is left under the old key."""
+    raw = b"\xff\xfe not text"
+    value = langfuse_keys._sealed(raw, ZEROS)  # noqa: SLF001
+    column = langfuse_keys.Column("llm_api_keys", "secret_key", "text")
+    monkeypatch.setattr(langfuse_keys, "columns", lambda db, docker="docker": [column])
+    monkeypatch.setattr(langfuse_keys, "sealed_in", lambda col, db, docker="docker": [value])
+
+    found = langfuse_keys.survey("langfuse", ZEROS, "ab" * 32)
+
+    assert langfuse_keys.open_value(value, ZEROS) is None, "no text: open_value says so, it does not raise"
+    assert (found.moved, found.other) == (1, 0)
+    (_, old, again), = found.replacements
+    assert old == value and langfuse_keys._opened(again, "ab" * 32) == raw  # noqa: SLF001
+
+
 def test_the_published_values_are_env_gens() -> None:
     for name, value in langfuse_keys.PUBLISHED.items():
         assert env_gen.PUBLISHED_DATA_KEYS[name] == value
@@ -220,15 +236,16 @@ def test_a_failed_write_changes_nothing(
 
 
 @needs_docker
+@pytest.mark.parametrize("error", [PermissionError, RuntimeError], ids=["os-error", "any-other"])
 def test_when_env_cannot_be_written_the_values_are_sealed_under_the_old_key_again(
-    db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception],  # noqa: F811
 ) -> None:
     _langfuse_tables(db)
     env_path = _write_env(tmp_path / ".env", PUBLISHED_ENV)
     env_before = env_path.read_bytes()
 
     def fails(*_: Any, **__: Any) -> None:
-        raise PermissionError
+        raise error
 
     monkeypatch.setattr(langfuse_keys, "set_env_values", fails)
 

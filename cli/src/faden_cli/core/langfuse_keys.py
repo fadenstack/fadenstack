@@ -80,23 +80,36 @@ def new_value() -> str:
     return secrets.token_hex(32)
 
 
-def open_value(sealed: str, key_hex: str) -> str | None:
-    """The text *sealed* holds where *key_hex* opens it, else ``None``."""
+def _opened(sealed: str, key_hex: str) -> bytes | None:
+    """The bytes *sealed* holds where *key_hex* opens it, else ``None``."""
     iv, ciphertext, tag = sealed.split(":")
     try:
-        plain = AESGCM(bytes.fromhex(key_hex)).decrypt(
+        return AESGCM(bytes.fromhex(key_hex)).decrypt(
             bytes.fromhex(iv), bytes.fromhex(ciphertext) + bytes.fromhex(tag), None,
         )
     except (InvalidTag, ValueError):
         return None
-    return plain.decode("utf-8")
+
+
+def _sealed(plain: bytes, key_hex: str) -> str:
+    """*plain* sealed under *key_hex* the way Langfuse seals it (``iv:ciphertext:tag``, hex)."""
+    iv = os.urandom(_IV_BYTES)
+    out = AESGCM(bytes.fromhex(key_hex)).encrypt(iv, plain, None)
+    return f"{iv.hex()}:{out[:-_TAG_BYTES].hex()}:{out[-_TAG_BYTES:].hex()}"
+
+
+def open_value(sealed: str, key_hex: str) -> str | None:
+    """The text *sealed* holds where *key_hex* opens it, else ``None`` (also when it holds no UTF-8 text)."""
+    plain = _opened(sealed, key_hex)
+    try:
+        return None if plain is None else plain.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def seal(plain: str, key_hex: str) -> str:
     """*plain* sealed under *key_hex* the way Langfuse seals it (``iv:ciphertext:tag``, hex)."""
-    iv = os.urandom(_IV_BYTES)
-    out = AESGCM(bytes.fromhex(key_hex)).encrypt(iv, plain.encode("utf-8"), None)
-    return f"{iv.hex()}:{out[:-_TAG_BYTES].hex()}:{out[-_TAG_BYTES:].hex()}"
+    return _sealed(plain.encode("utf-8"), key_hex)
 
 
 def columns(db: str, docker: str = "docker") -> list[Column]:
@@ -136,16 +149,19 @@ def sealed_in(column: Column, db: str, docker: str = "docker") -> list[str]:
 
 
 def survey(db: str, old_key: str, new_key: str, docker: str = "docker") -> Sealed:
-    """Every value in *db* that *old_key* opens, sealed again under *new_key* and checked; writes nothing."""
+    """Every value in *db* that *old_key* opens, sealed again under *new_key* and checked; writes nothing.
+
+    Byte for byte: a value that holds no UTF-8 text is sealed again as it is, as Langfuse sealed it.
+    """
     found = Sealed()
     for column in columns(db, docker):
         for value in sealed_in(column, db, docker):
-            plain = open_value(value, old_key)
+            plain = _opened(value, old_key)
             if plain is None:
                 found.other += 1
                 continue
-            again = seal(plain, new_key)
-            if open_value(again, new_key) != plain:  # pragma: no cover -- AES-GCM round trip
+            again = _sealed(plain, new_key)
+            if _opened(again, new_key) != plain:  # pragma: no cover -- AES-GCM round trip
                 raise KeysNotReplaced("A value sealed under the new key did not open again.")
             found.replacements.append((column, value, again))
     found.moved = len(found.replacements)
@@ -195,7 +211,7 @@ def replace_keys(env_path: Path, *, docker: str = "docker") -> Sealed:
         raise KeysNotReplaced(f"Langfuse's stored values could not be sealed again: {why}") from None
     try:
         set_env_values(env_path, new)
-    except OSError as exc:
+    except Exception as exc:  # noqa: BLE001 -- any failure to save the new keys puts the old seal back
         if done.replacements:
             back = [(column, again, value) for column, value, again in done.replacements]
             try:
