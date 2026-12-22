@@ -868,6 +868,26 @@ async def test_grants_and_members_are_labelled_and_principals_found_by_agent_man
     assert r.status_code == status.HTTP_403_FORBIDDEN
 
 
+async def test_who_sees_agents_but_grants_nothing_finds_a_person_by_the_whole_address_only(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    """``agents:read`` (operators) grants nothing: no list of everyone (GDPR Art. 5(1)(c), 25(2))."""
+    person = await _user(dbsession)
+    team = await _team(dbsession, person)
+    signed_in.user = operator = await _user(dbsession)
+    await _give_role(dbsession, operator, "operator")
+    part = await client.get("/api/agents/principals", params={"q": person.email[:6]})
+    assert part.status_code == status.HTTP_200_OK and part.json() == [], "a part of an address finds nobody"
+    assert (await client.get("/api/agents/principals", params={"q": team.name[:4]})).json() == []
+    whole = (await client.get("/api/agents/principals", params={"q": person.email.upper()})).json()
+    assert [p["label"] for p in whole] == [person.email]
+
+    signed_in.user = creator = await _user(dbsession)
+    await _give_role(dbsession, creator, "creator", ("agents", "create"))
+    found = (await client.get("/api/agents/principals", params={"q": person.email[:6]})).json()
+    assert {"type": "user", "id": str(person.id), "label": person.email} in found, "who grants searches"
+
+
 # -- tokens --------------------------------------------------------------------------------
 
 
