@@ -22,7 +22,7 @@ from faden_backend.settings import settings
 from faden_backend.web.api.llm.dependencies import get_llm_service
 
 
-@pytest.mark.parametrize("cell", ["=1+1", "+cmd", "-2+3", "@SUM(A1)", "\tx", "\rx"])
+@pytest.mark.parametrize("cell", ["=1+1", "+cmd", "-2+3", "@SUM(A1)", "\tx", "\rx", "\n=1+1", "\0=1+1"])
 def test_text_that_starts_like_a_formula_is_quoted(cell: str) -> None:
     assert _csv_cell(cell) == "'" + cell
 

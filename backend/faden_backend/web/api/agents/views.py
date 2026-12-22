@@ -328,14 +328,19 @@ async def list_principals(
 ) -> list[PrincipalOption]:
     """Users and teams to grant an agent to, make its members or check the access of.
 
-    For those who manage agents or are members of one (maintainers; e.g. auditors, for the access check).
-    ``q`` searches e-mail addresses and group names; ``ids`` (``user:<id>,group:<id>``) names them. Those who
-    grant nothing (auditors) name a person by their whole address and a team by its whole name: they check
-    access one person at a time and need no list of everyone (GDPR Art. 5(1)(c), 25(2)).
+    For those who see agents (``agents:read``), manage them or are members of one (maintainers; e.g. auditors,
+    for the access check). ``q`` searches e-mail addresses and group names; ``ids`` (``user:<id>,group:<id>``)
+    names them. Only those who grant (``agents:create`` or ``manage``, or a maintainer) search by part of a
+    name. Everyone else names a person by their whole address and a team by its whole name: they check access
+    one person at a time and need no list of everyone (GDPR Art. 5(1)(c), 25(2)).
     """
-    rights = [await _has(rbac, user, action) for action in ("read", "create", "manage")]
-    grants = any(rights) or await dao.maintains_any(user.id)
-    if not grants and not await dao.member_of_any(user.id, registry.member_roles):
+    grants = (
+        await _has(rbac, user, "create")
+        or await _has(rbac, user, "manage")
+        or await dao.maintains_any(user.id)
+    )
+    sees = grants or await _has(rbac, user, "read") or await dao.member_of_any(user.id, registry.member_roles)
+    if not sees:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not manage agents.")
     return await find_principals(dao.session, q=q, ids=ids, exact=not grants)
 

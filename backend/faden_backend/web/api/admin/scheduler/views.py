@@ -8,15 +8,18 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dao.llm_dao import DownloadJobDAO, ModelDAO
 from faden_backend.db.dao.rag_lite_dao import RagLiteIngestJobDAO
+from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.llm import DownloadJobStatus, ModelStatus
-from faden_backend.db.models.rag_lite import RagLiteJobStatus
+from faden_backend.db.models.rag_lite import RagLiteIngestJob, RagLiteJobStatus
 from faden_backend.db.models.users import User
+from faden_backend.services.knowledge_access import readable_documents, reader_for
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.dependencies import audit_action
 from faden_backend.web.api.rbac import require_permission
@@ -112,6 +115,7 @@ async def list_all_jobs(
             limit=200,
             status_filter=rag_status,
         )
+        rag_jobs = await _readable_ingest_jobs(rag_job_dao.session, user, rag_jobs)
 
         # Resolve document names in bulk
         from faden_backend.db.dao.rag_lite_dao import RagLiteDocumentDAO  # noqa: PLC0415
@@ -258,6 +262,23 @@ async def retry_job(
 
 
 # ── Internal helpers ─────────────────────────────────────────────────
+
+
+async def _readable_ingest_jobs(
+    session: AsyncSession, user: User, jobs: list[RagLiteIngestJob],
+) -> list[RagLiteIngestJob]:
+    """The ingest jobs *user* may see, as the knowledge base's own job list shows them.
+
+    A job is labelled with its document's file name. A document in a collection closed to *user* is left out,
+    and every ingest job is left out for whoever may not read the knowledge base (``rag.search:read``).
+    """
+    if not jobs:
+        return jobs
+    if not user.is_superuser and not await RbacDAO(session).has_permission(user.id, "rag.search", "read"):
+        return []
+    reader = await reader_for(session, user)
+    readable = await readable_documents(session, reader, {j.document_id for j in jobs})
+    return [j for j in jobs if j.document_id in readable]
 
 def _reverse_dl_status(normalised: str) -> DownloadJobStatus | None:
     """Map a normalised status string back to DownloadJobStatus."""

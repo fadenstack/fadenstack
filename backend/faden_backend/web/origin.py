@@ -69,6 +69,23 @@ CROSS_SITE_POSTS: tuple[CrossSitePost, ...] = (
     ),
 )
 
+#: The posts that sign this browser in to the console: they set the sign-in cookie, so their check cannot wait
+#: for one. Without it, another site's page could sign a signed-out visitor in to an account of its own choosing,
+#: and what the visitor then typed would land in that account (ASVS 5.0 3.5.1). The SAML answer, which signs in
+#: too, is in ``CROSS_SITE_POSTS`` with its own proof.
+SIGN_IN_POSTS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\A/api/auth/cookie/login\Z"),
+    re.compile(rf"\A/api/auth/sso/{_PROVIDER_KEY}/password\Z"),
+    re.compile(r"\A/api/auth/sso/link/with-(?:password|code)\Z"),
+    re.compile(r"\A/api/auth/dev-login\Z"),
+)
+
+
+def _signs_in(scope: Scope) -> bool:
+    """Whether *scope* is one of ``SIGN_IN_POSTS``, by its method and its whole path."""
+    return scope["method"] == "POST" and any(path.search(scope["path"]) for path in SIGN_IN_POSTS)
+
+
 # A hostname, IPv4 address or bracketed IPv6 address, with an optional port.
 _HOST_RE = re.compile(
     r"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -118,6 +135,8 @@ def origin_is_this_site(origin: str, headers: Mapping[str, str]) -> bool:
 class CsrfMiddleware:
     """Refuse a state-changing request that carries the sign-in cookie from another site's page.
 
+    The posts in ``SIGN_IN_POSTS`` are checked with or without the cookie: they are what sets it.
+
     Only a request the cookie alone signs in is checked: one with an ``Authorization`` header is signed in by
     that token (an app, a script; a page of another site cannot add the header without a CORS preflight the
     backend never grants), so there is nothing to forge. Safe methods change nothing and pass.
@@ -151,7 +170,7 @@ class CsrfMiddleware:
         headers = Headers(scope=scope)
         if headers.get("authorization"):
             return False
-        if SIGN_IN_COOKIE not in cookie_parser(headers.get("cookie", "")):
+        if SIGN_IN_COOKIE not in cookie_parser(headers.get("cookie", "")) and not _signs_in(scope):
             return False
         claimed = headers.get("origin") or headers.get("referer")
         if claimed is None:

@@ -1,7 +1,6 @@
-import contextlib
 from datetime import datetime
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi_users import exceptions
 from pydantic import BaseModel, Field
@@ -42,16 +41,37 @@ reset_router.routes[:] = [r for r in reset_router.routes if getattr(r, "name", "
 @reset_router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED, name="reset:forgot_password")
 async def forgot_password(
     request: Request,
+    background: BackgroundTasks,
     email: str = Body(..., embed=True, min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$"),
     user_manager: UserManager = Depends(get_user_manager),
 ) -> None:
-    """Mail a reset link to the account with *email*, if there is one; 202 either way."""
+    """Mail a reset link to the account with *email*, if there is one; 202 either way.
+
+    The answer goes out before anything is done for the address. For an active account the link's token
+    costs a password hash, and the mail and the audit entry are written. Done before the answer, that
+    difference in time would tell whether the address has an account (ASVS 5.0 6.3.8).
+    """
+    background.add_task(_send_reset_link, user_manager, email, request)
+
+
+#: Hashed for an address with no active account, in place of the account's stored hash (as long as one).
+_NO_ACCOUNT = "x" * 97
+
+
+async def _send_reset_link(user_manager: UserManager, email: str, request: Request) -> None:
+    """After the answer: the reset link for the account with *email*, if there is an active one.
+
+    Any other address costs the same password hash as the link's token. The hash holds this worker's event
+    loop, so a request that follows the answer would otherwise wait longer only for an account
+    (ASVS 5.0 6.3.8).
+    """
     try:
         user = await user_manager.get_by_email(email)
-    except exceptions.UserNotExists:
-        return
-    with contextlib.suppress(exceptions.UserInactive):
         await user_manager.forgot_password(user, request)
+    except (exceptions.UserNotExists, exceptions.UserInactive):
+        user_manager.password_helper.hash(_NO_ACCOUNT)
+    # The request's session was committed when the answer started; what was written since is committed here.
+    await user_manager.user_db.session.commit()
 
 
 router.include_router(reset_router, prefix="/auth", tags=["auth"])

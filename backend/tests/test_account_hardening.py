@@ -54,6 +54,32 @@ async def test_a_post_from_another_site_with_the_cookie_is_refused(client: Async
 
 
 @pytest.mark.anyio
+async def test_another_sites_page_cannot_sign_a_signed_out_browser_in(
+    client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    """The posts that set the sign-in cookie are checked without one (ASVS 5.0 3.5.1)."""
+    person = await _person(dbsession)
+    form = {"username": person.email, "password": PASSWORD}
+    for path in (
+        "/api/auth/cookie/login", "/api/auth/sso/corp/password", "/api/auth/sso/link/with-password",
+        "/api/auth/sso/link/with-code", "/api/auth/dev-login",
+    ):
+        for headers in ({"Origin": "https://evil.example"}, {"Origin": "null"}, {"Referer": "https://evil.example/"}):
+            r = await client.post(path, data=form, headers=headers)
+            assert r.status_code == 403, (path, headers, r.text)
+            assert "fapiauth" not in r.cookies
+    assert not client.cookies
+
+    own_page = await client.post("/api/auth/cookie/login", data=form, headers={"Origin": "http://test"})
+    assert own_page.status_code == 204 and "fapiauth" in own_page.cookies, "the console's own page"
+    client.cookies.clear()
+    assert (await client.post("/api/auth/cookie/login", data=form)).status_code == 204, "a script sends no Origin"
+    client.cookies.clear()
+    app = await client.post("/api/auth/jwt/login", data=form, headers={"Origin": "chrome-extension://abcdef"})
+    assert app.status_code == 200, "a token sign-in sets no cookie and stays open to apps"
+
+
+@pytest.mark.anyio
 async def test_the_console_its_proxy_and_plain_clients_are_let_through(
     client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
