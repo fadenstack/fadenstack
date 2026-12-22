@@ -1907,6 +1907,7 @@
     "f_tenant": "Tenant",
     "f_group": "Usage group",
     "f_agent": "Agent",
+    "too_few_people": "Not shown: too few people",
     "f_turn": "Turn",
     "f_skills": "Skills",
     "f_rag": "Knowledge (RAG)",

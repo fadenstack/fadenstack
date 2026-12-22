@@ -106,7 +106,8 @@ _DEFAULT_ROLES: dict[str, dict[str, list[str]]] = {
         "llm.runtimes": ["read", "start", "stop", "restart"],
         "llm.jobs": ["read"],
         "llm.settings": ["read"],
-        "llm.graph": ["read"],
+        # No llm.graph: LLM Calls is for administrators and auditors (taken from existing installs by
+        # c4llr0l).
         "inference.control_planes": ["read", "operate"],
         # Operators run the inference lifecycle the same way they run
         # ``llm.runtimes`` (start/stop/restart): they create environments and
@@ -149,7 +150,6 @@ _DEFAULT_ROLES: dict[str, dict[str, list[str]]] = {
         "llm.runtimes": ["read"],
         "llm.jobs": ["read"],
         "llm.settings": [],
-        "llm.graph": ["read"],
         "inference.control_planes": ["read"],
         "inference.environments": ["read"],
         "inference.deployments": ["read"],
@@ -213,6 +213,9 @@ _DEFAULT_ROLES: dict[str, dict[str, list[str]]] = {
         # The aggregate usage figures, as a data protection officer or works council reads them (S05); never
         # the usage of named people.
         **USAGE_READ,
+        # LLM Calls, which names no person, and an agent or team only when k people hold it
+        # (services/llm/calls_people.py).
+        "llm.graph": ["read"],
         **CONTENT_CHECK,
     },
     # The usage of named people, and the aggregates the Usage page opens with; assigned to nobody at install

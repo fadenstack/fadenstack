@@ -124,7 +124,7 @@ const Row = memo(function Row({
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const failed = isErrorCall(call);
-  const agent = isAgentCall(call.endpoint, call.agent_id);
+  const agent = isAgentCall(call.endpoint, call.agent_id, call.agent_hidden);
   return (
     <TableRow
       hover

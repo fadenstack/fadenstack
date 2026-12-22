@@ -69,8 +69,8 @@ export function callName(endpoint: string): string {
 }
 
 /** Whether the call went through an agent's endpoint. */
-export function isAgentCall(endpoint: string, agentId?: string | null): boolean {
-  return Boolean(agentId) || /\/agents\/[^/]+\//.test(endpoint);
+export function isAgentCall(endpoint: string, agentId?: string | null, agentHidden?: boolean): boolean {
+  return Boolean(agentId) || Boolean(agentHidden) || /\/agents\/[^/]+\//.test(endpoint);
 }
 
 /** The latency band a call falls in, for colouring. */

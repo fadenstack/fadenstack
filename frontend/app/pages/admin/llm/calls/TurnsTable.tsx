@@ -182,7 +182,7 @@ export default function TurnsTable({ turns, selectedId, onSelect, p95LatencyMs, 
           const kidList = Array.isArray(kids) ? kids : [];
           const selected = turn.last_call_id === selectedId || kidList.some((c) => c.id === selectedId);
           const multi = turn.calls > 1;
-          const agent = isAgentCall(turn.endpoint, turn.agent_id);
+          const agent = isAgentCall(turn.endpoint, turn.agent_id, turn.agent_hidden);
           const failed = turn.errors > 0;
           return (
             <Fragment key={turn.key}>

@@ -1902,6 +1902,7 @@
     "f_tenant": "Inquilino",
     "f_group": "Grupo de uso",
     "f_agent": "Agente",
+    "too_few_people": "No se muestra: muy pocas personas",
     "f_turn": "Turno",
     "f_skills": "Skills",
     "f_rag": "Conocimiento (RAG)",

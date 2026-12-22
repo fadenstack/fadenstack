@@ -1902,6 +1902,7 @@
     "f_tenant": "Mandant",
     "f_group": "Nutzungsgruppe",
     "f_agent": "Agent",
+    "too_few_people": "Nicht angezeigt: zu wenige Personen",
     "f_turn": "Runde",
     "f_skills": "Skills",
     "f_rag": "Wissen (RAG)",
