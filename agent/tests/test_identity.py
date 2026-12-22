@@ -40,7 +40,7 @@ def _machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 def test_the_name_comes_from_the_machine_id_and_holds_neither_it_nor_the_host_name() -> None:
     name = identity.default_agent_id()
-    assert re.fullmatch(r"machine-[0-9a-f]{8}", name)
+    assert re.fullmatch(r"machine-[0-9a-f]{12}", name)
     assert name == identity.default_agent_id(), "the same machine, the same name"
     assert "anna" not in name and MACHINE_ID[:8] not in name
 
@@ -56,7 +56,7 @@ def test_a_mac_is_named_from_its_platform_uuid(monkeypatch: pytest.MonkeyPatch) 
     out = '  "IOPlatformUUID" = "4A1C3B2D-0000-4E5F-8A9B-0123456789AB"\n'
     monkeypatch.setattr(identity.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=out))
     name = identity.default_agent_id()
-    assert re.fullmatch(r"mac-[0-9a-f]{8}", name)
+    assert re.fullmatch(r"mac-[0-9a-f]{12}", name)
     assert identity.machine_id() == "4a1c3b2d-0000-4e5f-8a9b-0123456789ab"
 
 
@@ -67,7 +67,7 @@ def test_a_mac_whose_uuid_cannot_be_read_still_gets_no_host_name(monkeypatch: py
         raise subprocess.TimeoutExpired("ioreg", 10)
 
     monkeypatch.setattr(identity.subprocess, "run", fails)
-    assert re.fullmatch(r"mac-[0-9a-f]{8}", identity.default_agent_id())
+    assert re.fullmatch(r"mac-[0-9a-f]{12}", identity.default_agent_id())
 
 
 def test_containers_from_one_image_on_two_hosts_get_two_names(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

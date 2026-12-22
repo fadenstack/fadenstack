@@ -37,8 +37,8 @@ ist dasselbe.
 Die Maschine wird als **healthy** aufgeführt, und ihre Seite zeigt ihre GPUs. Als Nächstes: Nehmen Sie sie in einen
 [Cluster](clusters.md) auf.
 
-Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und acht
-Zeichen unter Linux, `mac-` und acht Zeichen auf einem Mac, etwa `mac-3f9a2c1b`. Der Name enthält nichts vom
+Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und zwölf
+Zeichen unter Linux, `mac-` und zwölf Zeichen auf einem Mac, etwa `mac-3f9a2c1b7d04`. Der Name enthält nichts vom
 Hostnamen der Maschine, der oft den Namen einer Person trägt. Ist in der Konfiguration des Agents eine Agent-ID
 gesetzt, gilt diese. Eine Maschine, die vor 0.7.5 beigetreten ist, behält den Namen, unter dem sie beigetreten ist.
 
@@ -95,7 +95,8 @@ Ein Mac tritt unter einem Namen bei, der aus seiner Maschinen-ID gebildet wird, 
 macOS meist aus dem Vornamen des Benutzers bildet. Ein Mac, der vor 0.7.5 beigetreten ist, behält den Namen, unter
 dem er beigetreten ist, und die Konsole, die Protokolle und die Einträge im Audit-Log zeigen ihn. Seine Umgebung zum
 Bereitstellen von Modellen heißt stattdessen nach der ID des Macs in Fadenstack, außer Sie geben ihr im Assistenten
-unter „Cluster“ einen Namen (siehe [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md)).
+unter „Cluster“ einen Namen (siehe [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md)). Eine
+Umgebung, die vor 0.7.5 angelegt wurde, behält ihren Namen und ihre Beschreibung, die den Hostnamen enthalten können.
 
 Das Installationsprogramm legt für den Agent ein verborgenes Konto an, `_fadenagent`, das sich nicht anmelden kann
 und kein Administrator ist. Nachdem Sie die Maschine genehmigt haben, läuft der Agent unter diesem Konto als

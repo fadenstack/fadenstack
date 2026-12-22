@@ -13,7 +13,7 @@ from faden_backend.db.models.inference import InferenceEnvironment
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal
 
 #: The name agent 0.3.x and later gives a Mac by default: from its machine id, no host name in it.
-_NEUTRAL_MAC_NAME = re.compile(r"mac-[0-9a-f]{8}")
+_NEUTRAL_MAC_NAME = re.compile(r"mac-[0-9a-f]{12}")
 
 
 def default_name(node: object, node_id: uuid.UUID) -> str:

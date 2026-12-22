@@ -260,7 +260,7 @@ async def switch(
             metadata_json=json.dumps({"on": on}),
         )
         log.info(
-            "Cluster %s: machines %s", env.name,
+            "Cluster %s: machines %s", env.id,
             "download models from Hugging Face themselves" if on else "copy models from the server again",
         )
     return await environment_status(session, gateway, env.id)

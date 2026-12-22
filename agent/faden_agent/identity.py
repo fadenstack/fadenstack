@@ -5,7 +5,7 @@ the local host name. A machine that joined under it showed that name in the
 console, the logs and the audit entries, for as long as it stayed a member.
 
 The default name is made from the machine's own id instead: ``mac-`` or
-``machine-`` and eight hex digits. The id is hashed with a key of this
+``machine-`` and twelve hex digits (48 bits: two machines rarely share one). The id is hashed with a key of this
 application's own (as machine-id(5) asks), so the name is stable for the
 machine and does not give its id away. An operator can still choose a name:
 ``FADEN_NODE_AGENT_AGENT_ID``, or ``faden-agent config --set AGENT_ID=<name>``
@@ -78,7 +78,7 @@ def _in_container() -> bool:
 
 
 def default_agent_id() -> str:
-    """``mac-`` or ``machine-`` and eight hex digits from the machine's id: no host name in it.
+    """``mac-`` or ``machine-`` and twelve hex digits from the machine's id: no host name in it.
 
     In a container the image's machine id can be the same on every host, so the
     container's own host name (its id) goes into the hash too. A machine with no
@@ -87,7 +87,7 @@ def default_agent_id() -> str:
     raw = machine_id() or f"node:{uuid.getnode():012x}"
     if _in_container():
         raw = f"{raw}:{socket.gethostname()}"
-    digest = hashlib.sha256(_KEY + raw.encode()).hexdigest()[:8]
+    digest = hashlib.sha256(_KEY + raw.encode()).hexdigest()[:12]
     return f"{'mac' if sys.platform == 'darwin' else 'machine'}-{digest}"
 
 

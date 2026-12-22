@@ -31,10 +31,10 @@ The console calls them **Machines**. The agent, the API and some messages still 
 
 The machine is listed as **healthy**, and its page shows its GPUs. Next: put it in a [cluster](clusters.md).
 
-From 0.7.5, a machine joins under a name made from its machine ID: `machine-` and eight characters on Linux, `mac-`
-and eight characters on a Mac, such as `mac-3f9a2c1b`. The name holds nothing of the machine's hostname, which often
-carries a person's name. An agent ID set in the agent's configuration takes its place. A machine that joined before
-0.7.5 keeps the name it joined under.
+From 0.7.5, a machine joins under a name made from its machine ID: `machine-` and twelve characters on Linux, `mac-`
+and twelve characters on a Mac, such as `mac-3f9a2c1b7d04`. The name holds nothing of the machine's hostname, which
+often carries a person's name. An agent ID set in the agent's configuration takes its place. A machine that joined
+before 0.7.5 keeps the name it joined under.
 
 ??? info "More about the server's addresses"
     Each address is listed with its network interface; the command changes with your choice.
@@ -83,7 +83,8 @@ system service.
 A Mac joins under a name made from its machine ID, not under its hostname, which macOS usually builds from the user's
 first name. A Mac that joined before 0.7.5 keeps the name it joined under, and the console, the logs and the audit
 entries show it. Its environment for serving models is named after the Mac's ID in Fadenstack instead, unless you
-name the environment in the Clusters wizard (see [Serve models on a Mac](../administer/serve-on-a-mac.md)).
+name the environment in the Clusters wizard (see [Serve models on a Mac](../administer/serve-on-a-mac.md)). An
+environment made before 0.7.5 keeps its name and description, which can hold the hostname.
 
 The installer creates a hidden account for the agent, `_fadenagent`, that cannot log in and is no administrator.
 After you approve the machine, the agent runs as the system service `com.fadenstack.agent` under that account, from

@@ -51,10 +51,10 @@ async def test_the_environment_is_never_named_after_the_mac_s_host_name(dbsessio
 
     # A Mac that joined under the agent's own default name (machine id) gives its environment that name.
     neutral = await _node(dbsession, MAC, host="10.0.0.11")
-    neutral.agent_id = "mac-3f9a2c1b"
+    neutral.agent_id = "mac-3f9a2c1b7d04"
     await dbsession.flush()
     env, _ = await create_environment_per_machine(dbsession, neutral.id)
-    assert env.name == "mac-3f9a2c1b"
+    assert env.name == "mac-3f9a2c1b7d04"
 
     # The administrator's name wins.
     chosen = await _node(dbsession, MAC, host="10.0.0.12")
