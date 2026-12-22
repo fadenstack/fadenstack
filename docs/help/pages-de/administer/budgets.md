@@ -115,11 +115,13 @@ Budgets folgen dem Teambaum (siehe [Teams als Baum](users.md#teams-in-a-tree)):
 | **Weich** | Nichts wird abgelehnt. Die Benachrichtigungen gehen hinaus, und der Balken bleibt rot. | Kosten im Blick behalten, ohne jemanden aufzuhalten. |
 | **Schatten** | Nichts wird abgelehnt. Die Liste zählt, wie viele Anfragen ein hartes Budget abgelehnt hätte. | Einen Betrag erproben, bevor Sie das Budget auf **Hart** stellen. |
 
-Ein hartes Budget kann überschritten werden, solange der Server es nicht prüfen kann. Erreicht der Server seine
-Zähler (Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, nimmt er das Team, das er
-zuletzt für diese Person gefunden hat. Hat er ihr Team seit seinem letzten Start noch nicht abgerufen, gelten das
-Budget dieses Teams und die Budgets der Teams darüber für die Anfrage nicht, und die Anfrage zählt zu keinem Team.
-Nutzen Sie einen externen Anbieter, legen Sie auch dort ein Ausgabenlimit fest.
+Ein hartes Budget kann überschritten werden, solange der Server es nicht prüfen kann. Erreicht der Server seine Zähler
+(Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, nimmt er das Team, das er zuletzt
+für diese Person gefunden hat. Jeder Worker-Prozess des Gateways merkt sich seit seinem Start das letzte Team von bis zu
+10.000 Personen. Hat der Prozess für die Person kein Team gemerkt, gelten die Budgets ihres Teams und der Teams darüber
+für die Anfrage nicht. Die Anfrage zählt dann zu keinem Team. Wurde die Person in ein anderes Team verschoben, während
+Abrufe scheitern, gelten die Budgets des alten Teams, bis ein Abruf wieder gelingt. Nutzen Sie einen externen Anbieter,
+legen Sie auch dort ein Ausgabenlimit fest.
 
 ### Was Benutzer sehen, wenn ein Budget ablehnt {#what-people-see-when-a-budget-refuses}
 

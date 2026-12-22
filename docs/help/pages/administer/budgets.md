@@ -110,11 +110,12 @@ Budgets follow the team tree (see [Teams in a tree](users.md#teams-in-a-tree)):
 | **Soft** | Nothing is refused. The alerts go out, and the bar stays red. | Watching costs without stopping anyone. |
 | **Shadow** | Nothing is refused. The list counts how many requests a hard budget would have refused. | Trying out an amount before you switch the budget to **Hard**. |
 
-A hard budget can be exceeded while the server cannot check it. When the server cannot reach its counters (Redis),
-it lets requests through. When it cannot look up a person's team, it uses the team it last found for that person. If
-it has not looked up their team since it last started, the budgets of that team and of the teams above it do not
-apply to the request, and its use counts toward no team. If you use an outside provider, set a spending limit there
-too.
+A hard budget can be exceeded while the server cannot check it. When the server cannot reach its counters (Redis), it
+lets requests through. When it cannot look up a person's team, it uses the team it last found for that person. Each of
+the gateway's worker processes keeps the last team of up to 10,000 people since it started. If the process kept no team
+for the person, their team's budgets and those of the teams above do not apply. Its use then counts toward no team. If
+the person was moved to another team while lookups fail, the old team's budgets apply until one works again. If you use
+an outside provider, set a spending limit there too.
 
 ### What people see when a budget refuses
 
