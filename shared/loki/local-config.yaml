@@ -31,6 +31,9 @@ limits_config:
   # Only the compactor below deletes: without it (before 0.7.5) Loki kept every log for ever, whatever this
   # said, and the volume grew without end.
   retention_period: ${FADEN_LOG_RETENTION_DAYS:-7}d
+  # The compactor below also serves Loki's delete API (/loki/api/v1/delete), which takes no sign-in here.
+  # Nothing in Fadenstack deletes by request, so it stays shut (403); retention works without it.
+  deletion_mode: disabled
 
 # Applies retention_period: marks chunks past it and deletes them retention_delete_delay later. Runs in the
 # single Loki process; its working files sit in the same volume as the logs.

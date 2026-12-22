@@ -108,6 +108,7 @@ def test_loki_takes_the_days_from_env_which_upgrade_keeps_while_it_replaces_the_
     config = yaml.safe_load(LOKI_CONFIG.read_text(encoding="utf-8"))
     assert config["limits_config"]["retention_period"] == "${FADEN_LOG_RETENTION_DAYS:-7}d"
     assert config["compactor"]["retention_enabled"] is True, "only the compactor deletes"
+    assert config["limits_config"]["deletion_mode"] == "disabled", "the compactor's delete API stays shut"
     loki = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["loki"]
     assert "-config.expand-env=true" in loki["command"].split()
     assert loki["environment"] == {"FADEN_LOG_RETENTION_DAYS": "${FADEN_LOG_RETENTION_DAYS:-7}"}
