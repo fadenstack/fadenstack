@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 10,
-  "last_updated": "2026-12-22T09:31:00Z",
+  "version": 11,
+  "last_updated": "2026-12-22T09:59:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -17497,6 +17497,98 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool. Only `npm init` and `npm create` load it. The image starts the MCP service (`python -m faden_mcp`). It starts the configured MCP servers with npx, node, python or uv, and npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137940",
+        "aliases": [
+          "GHSA-rr9w-vmjp-9cg9"
+        ]
+      },
+      "timestamp": "2026-12-22T09:59:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pillow@13.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in the integer divide and modulo operators of Pillow's ImageMath, which only PIL.ImageMath loads. Nothing in this image calls ImageMath: the Fadenstack repository names it nowhere, and we found no ImageMath call in the engine packages that handle a request's pictures (vllm 0.35.0, vllm-metal 0.35.0, transformers, mlx-lm, mlx-vlm, mistral-common). A picture in a request is decoded and converted by Pillow's image plugins and ImageOps, which run no ImageMath expression, and no request text becomes one."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-python-2026-124249",
+          "BIT-libpython-2026-124249",
+          "BIT-python-min-2026-124249"
+        ]
+      },
+      "timestamp": "2026-12-22T09:59:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.12.16"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in http.cookiejar: an expired Set-Cookie in a server's response can delete cookies of other domains from a shared cookie jar. The engine in this image makes no outgoing HTTP request, so no response reaches a cookie jar. The agent starts the engine offline, with model downloads, telemetry and usage statistics off (agent/faden_agent/native/worker.py:431-437 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5), and with a media list that matches no address, so pictures arrive only inside the request (agent/faden_agent/native/worker.py:404 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). By default the engine also runs in a sandbox that allows outgoing traffic only to its own loopback port (agent/faden_agent/native/sandbox.py:111-113 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-python-2026-147483",
+          "BIT-libpython-2026-147483",
+          "BIT-python-min-2026-147483"
+        ]
+      },
+      "timestamp": "2026-12-22T09:59:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.12.16"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in http.client's parsing of a server response with several Content-Length headers. The engine in this image parses no HTTP response from another party: it makes no outgoing request. The agent starts the engine offline, with model downloads, telemetry and usage statistics off (agent/faden_agent/native/worker.py:431-437 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5), and with a media list that matches no address, so pictures arrive only inside the request (agent/faden_agent/native/worker.py:404 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). By default the engine also runs in a sandbox that allows outgoing traffic only to its own loopback port (agent/faden_agent/native/sandbox.py:111-113 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). Requests the engine receives are parsed by its own HTTP server (uvicorn), not by http.client."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-149818",
+        "aliases": [
+          "GHSA-7cp4-9h55-9589"
+        ]
+      },
+      "timestamp": "2026-12-22T09:59:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/gRPC@1.86.0?file_name=venv%2Flib%2Fpython3.12%2Fsite-packages%2Fgrpc%2F_cython%2Fcygrpc.cpython-312-darwin.so&vcs_url=https%3A%2F%2Fgithub.com%2Fgrpc%2Fgrpc"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in the AsyncIO server of gRPC Python (grpc.aio). Nothing in this image starts a gRPC server. grpcio 1.86.0 is installed for the OpenTelemetry OTLP gRPC exporter, which is a client. vllm 0.35.0 creates its only grpc.aio server when it is started with --grpc, which also needs packages this image does not contain (smg-grpc-servicer, grpcio-reflection, grpcio-health-checking). The agent starts the engine with a fixed command line (agent/faden_agent/native/worker.py:398-413 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). It refuses every extra argument that is not on its list, and the list has no gRPC option (agent/faden_agent/native/worker.py:29-40 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5, agent/faden_agent/native/worker.py:137 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). Its list of environment keys has none either (agent/faden_agent/native/worker.py:42-51 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5)."
     }
   ]
 }
