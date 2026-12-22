@@ -2,9 +2,9 @@
   "commands": [
     {
       "command_type": "start_native_worker",
-      "idempotency_key": "standalone:deployment:<id:1>:start:bd6ca73ff163b4b9",
+      "idempotency_key": "standalone:deployment:<id:1>:start:5a2a8b96c6060e8b",
       "payload": {
-        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.34.0",
+        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.35.0",
         "deployment_id": "<id:1>",
         "env": {
           "VLLM_LOGGING_LEVEL": "WARNING"
@@ -17,7 +17,7 @@
         "generation": 1,
         "gpu_memory_utilization": 0.8,
         "host": "127.0.0.1",
-        "layer_digest": "sha256:3ec621d251a5fa13ee147c7f4bab02aad94c4d9ce8bc01c9356711bfed66af10",
+        "layer_digest": "sha256:7fdd9e3dca2f872adf2a6898a1e6e80b5dd184b694e4277c540a9f0f6f49e76f",
         "max_model_len": null,
         "model": {
           "hf_repo_id": "Qwen/Qwen3-0.6B",

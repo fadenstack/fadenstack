@@ -1,16 +1,25 @@
 {
   "body": {
-    "applied": true,
-    "restarting": false,
+    "applied": false,
+    "restarting": true,
     "runs": [
       "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
     ],
     "runtimes": [
       {
-        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.34.0",
+        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.35.0",
         "certification_status": "uncertified",
         "channel": "stable",
         "default": true,
+        "image": "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.35.0-metal0.35.0-1",
+        "runtime_version": "",
+        "vllm_version": "0.35.0"
+      },
+      {
+        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.34.0",
+        "certification_status": "uncertified",
+        "channel": "stable",
+        "default": false,
         "image": "ghcr.io/fadenstack/mac-runtime-arm64:vllm0.34.0-metal0.34.0-1",
         "runtime_version": "",
         "vllm_version": "0.34.0"
@@ -19,7 +28,7 @@
     "settings_applying": false,
     "settings_pending": false,
     "settings_reasons": [],
-    "update": null,
+    "update": "faden-native-vllm-metal-darwin-arm64-vllm0.35.0",
     "withdrawn": []
   },
   "status": 200

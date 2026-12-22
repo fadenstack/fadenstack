@@ -2,18 +2,18 @@
   "commands": [
     {
       "command_type": "stage_native_runtime",
-      "idempotency_key": "standalone:environment:<id:1>:stage:47bdcad2b6cd2f50",
+      "idempotency_key": "standalone:environment:<id:1>:stage:df1a9ef5c1b3ea0e",
       "payload": {
-        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.34.0",
-        "config_digest": "sha256:869d90bfb3d4f3844df791913acf75810a9cfc3685813fb5e9d16ac5584d5494",
-        "interpreter_path": "python/cpython-3.12.12-macos-aarch64-none/bin/python3.12",
-        "layer_digest": "sha256:3ec621d251a5fa13ee147c7f4bab02aad94c4d9ce8bc01c9356711bfed66af10",
+        "bundle_id": "faden-native-vllm-metal-darwin-arm64-vllm0.35.0",
+        "config_digest": "sha256:82e98d0f2d195bc5b5adf886a3306ed6eb777699dc91842d5a370f516780d393",
+        "interpreter_path": "python/cpython-3.12.16-macos-aarch64-none/bin/python3.12",
+        "layer_digest": "sha256:7fdd9e3dca2f872adf2a6898a1e6e80b5dd184b694e4277c540a9f0f6f49e76f",
         "oci_image": "ghcr.io/fadenstack/mac-runtime-arm64",
         "pyvenv_home_rewrite": true,
-        "rootfs_digest": "sha256:ec889e68956f1957834152dac38e7e9548fe1370dd374e3ad07280d88ca1c1de",
-        "size_bytes": 591633190,
-        "tag": "vllm0.34.0-metal0.34.0-1",
-        "unpacked_size_bytes": 2158704640
+        "rootfs_digest": "sha256:8adffc46122f5403017a236b33bcfacec2c3c9f085056f6da49ae672591c859e",
+        "size_bytes": 451206678,
+        "tag": "vllm0.35.0-metal0.35.0-1",
+        "unpacked_size_bytes": 1730877440
       }
     },
     {
