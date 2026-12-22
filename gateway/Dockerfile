@@ -11,6 +11,12 @@ COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --inexact --no-dev
 
+# Pillow's wheel bundles Brotli 1.2.0 for WOFF2 fonts; swap in 1.2.1, built from the base image's pinned source
+# (shared/base/pillow_brotli). The script stops the build when Pillow ships Brotli 1.2.1 or later: then drop this.
+RUN test -f /usr/local/share/faden/pillow-brotli/swap_pillow_brotli.py \
+      || { echo 'the base image has no Brotli swap: build shared/base of this commit first' >&2; exit 1; } \
+    && python /usr/local/share/faden/pillow-brotli/swap_pillow_brotli.py
+
 # LiteLLM uses the model price list it ships instead of fetching one from
 # GitHub on every start, and the list of Anthropic beta headers it ships
 # instead of fetching one on the first request to a Claude model.

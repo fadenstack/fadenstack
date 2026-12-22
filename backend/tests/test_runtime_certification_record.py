@@ -111,3 +111,23 @@ def test_a_build_starts_uncertified_under_the_name_of_its_base(rebuild, tmp_path
     assert (written["runtime_id"], written["flavor"]) == (flavor.runtime_id, "gb10")
     cert = _catalogued(tmp_path / "m.json").certification
     assert (cert.status, cert.channel, cert.checks_total) == ("uncertified", "stable", 0)
+
+
+def test_a_new_build_of_a_release_is_a_runtime_of_its_own(rebuild, tmp_path: Path) -> None:
+    """Clusters see a new runtime id as an update; a new build under the old id would reach them unannounced."""
+    flavor = rebuild.FLAVORS["x86_64"]
+    assert rebuild.revised(flavor, None) is flavor
+    again = rebuild.revised(flavor, 2)
+    assert again.runtime_id == flavor.runtime_id + "-2"
+    assert again.default_tag == flavor.default_tag + "-2"
+    assert again.manifest == flavor.manifest.removesuffix(".json") + "-2.json"
+    assert (again.name, again.dockerfile, again.hardware_target) == (flavor.name, flavor.dockerfile, flavor.hardware_target)
+    with pytest.raises(SystemExit, match="starts at 2"):
+        rebuild.revised(flavor, 1)
+    written = rebuild.write_manifest(
+        tmp_path / again.manifest, again.default_tag, again,
+        {"image_id": "sha256:" + "cd" * 32, "rootfs_layers": LAYERS, "repo_digest": None},
+        {"ray": "2.58.0", "vllm": "0.31.0", "cuda": "12.9"}, {},
+    )
+    assert (written["runtime_id"], written["release_tag"], written["flavor"]) == (again.runtime_id, again.default_tag, "x86_64")
+    assert _catalogued(tmp_path / again.manifest).certification.status == "uncertified"
