@@ -105,9 +105,10 @@ Infrastructure → Machines**. **Models on this Mac** lists the models in its st
 icon next to a model, then **Delete**. The Mac deletes the model's files, and each shared file that no other model on
 it uses. If a deployment needs the model later, it is copied or downloaded again.
 
-A model that a deployment on the Mac serves cannot be deleted: stop the deployment first. If the Mac refuses, the
-reason shows under the model. Deleting needs the `system.node_commands` permission with `manage`, which the built-in
-`admin` role has. A Mac whose agent comes from before Fadenstack 0.7.5 shows no bin icon: update its agent first.
+A model whose files a deployment on the Mac uses cannot be deleted: stop the deployment first. If the Mac refuses,
+the reason shows under the model. Deleting needs the `system.node_commands` permission with `manage`, which the
+built-in `admin` role has. A Mac whose agent comes from before Fadenstack 0.7.5 shows no bin icon: update its agent
+first.
 
 The agent uses another folder, set with `FADEN_NODE_AGENT_MODEL_STORE` in `/Library/Fadenstack/agent.env`, only
 if it is an absolute path to an existing folder that is owned by `_fadenagent` and has mode 0700. Folders in a home

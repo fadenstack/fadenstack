@@ -6159,7 +6159,7 @@
     "models_title": "Modelle auf diesem Mac",
     "models_empty": "Auf diesem Mac ist kein Modell gespeichert.",
     "models_not_removable": "Der Agent dieses Macs kann keine Modelle über die Konsole löschen. Aktualisieren Sie den Agent, um sie hier zu löschen.",
-    "models_in_use": "Eine Bereitstellung auf diesem Mac nutzt dieses Modell. Stoppen Sie sie zuerst.",
+    "models_in_use": "Eine Bereitstellung auf diesem Mac nutzt die Dateien dieses Modells. Stoppen Sie sie zuerst.",
     "models_delete": "{{name}} von diesem Mac löschen",
     "models_delete_title": "{{name}} von diesem Mac löschen?",
     "models_delete_message": "Der Mac löscht die Dateien des Modells und jede gemeinsame Datei, die kein anderes Modell auf ihm nutzt. Braucht eine Bereitstellung das Modell später, wird es erneut kopiert oder heruntergeladen.",

@@ -12,6 +12,12 @@ the model's folder and each shared file no other model links to, and refuses
 while a worker serves the model. The row goes when the agent reports success;
 a failure is written on the row and the copy stays listed.
 
+The machine's folder is named after the Hugging Face repository, and several
+model records can share one (a revision each, or the same name in another
+case: a Mac's disk ignores case). So the checks and the clean-up go by
+repository: a model is in use when any model from its repository is, and a
+delete forgets every such copy on that machine.
+
 ASVS 5.0 V8.2.1 (the route checks the permission on every request) and V16.3.3
 (the request is recorded in the audit log, with who asked).
 """
@@ -25,7 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select
 
 from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.models.containers import AuditResult
@@ -88,10 +94,15 @@ def can_remove(node: InfraNode) -> bool:
         return False
 
 
-async def _models_in_use(session: AsyncSession, node_id: uuid.UUID) -> set[uuid.UUID]:
-    """The models a deployment on one of this machine's clusters serves, or is meant to."""
+def _repo_key(repo: str | None) -> str:
+    return (repo or "").strip().lower()
+
+
+async def _repos_in_use(session: AsyncSession, node_id: uuid.UUID) -> set[str]:
+    """The repositories a deployment on one of this machine's clusters serves, or is meant to."""
     rows = await session.execute(
-        select(InferenceDeployment.model_id)
+        select(LLMModel.hf_repo_id)
+        .join(InferenceDeployment, InferenceDeployment.model_id == LLMModel.id)
         .join(
             InferenceEnvironmentNode,
             InferenceEnvironmentNode.environment_id == InferenceDeployment.environment_id,
@@ -104,7 +115,14 @@ async def _models_in_use(session: AsyncSession, node_id: uuid.UUID) -> set[uuid.
             ),
         )
     )
-    return {model_id for (model_id,) in rows.all()}
+    return {_repo_key(repo) for (repo,) in rows.all() if repo}
+
+
+async def _same_repo(session: AsyncSession, repo: str) -> list[uuid.UUID]:
+    """Every model whose files the machine keeps in the same folder as *repo*'s."""
+    same = func.lower(LLMModel.hf_repo_id) == _repo_key(repo)
+    rows = await session.execute(select(LLMModel.id).where(same))
+    return list(rows.scalars().all())
 
 
 async def _node(session: AsyncSession, node_id: uuid.UUID) -> InfraNode:
@@ -123,7 +141,7 @@ async def list_models(session: AsyncSession, node_id: uuid.UUID) -> tuple[bool, 
         .where(ModelAvailability.node_id == node_id)
         .order_by(LLMModel.display_name)
     )
-    in_use = await _models_in_use(session, node_id)
+    in_use = await _repos_in_use(session, node_id)
     models = [
         MachineModel(
             model_id=model.id,
@@ -133,7 +151,7 @@ async def list_models(session: AsyncSession, node_id: uuid.UUID) -> tuple[bool, 
             size_bytes=int(row.size_bytes or 0),
             status_message=row.status_message,
             updated_at=row.updated_at,
-            in_use=model.id in in_use,
+            in_use=_repo_key(model.hf_repo_id) in in_use,
         )
         for row, model in rows.all()
     ]
@@ -168,8 +186,11 @@ async def remove(
         raise MachineModelsError(
             409, "This model has no Hugging Face name, so the machine cannot find its folder.",
         )
-    if model_id in await _models_in_use(session, node_id):
-        raise MachineModelsError(409, "A deployment on this machine serves this model. Stop it first.")
+    if _repo_key(model.hf_repo_id) in await _repos_in_use(session, node_id):
+        raise MachineModelsError(
+            409,
+            "A deployment on this machine serves this model, or another with the same files. Stop it first.",
+        )
 
     command = await node_control.issue_command(
         node_id=node_id,
@@ -196,18 +217,28 @@ async def remove(
 async def record_result(
     session: AsyncSession, *, command: InfraNodeCommand, success: bool, payload: dict[str, Any],
 ) -> None:
-    """The machine answered ``remove_model``: forget the copy, or say why it stayed."""
+    """The machine answered ``remove_model``: forget the copies, or say why they stayed.
+
+    The machine's own error text is not stored: it can name paths on the machine.
+    """
+    sent = command.payload_json or {}
     try:
-        model_id = uuid.UUID(str((command.payload_json or {}).get("model_id")))
+        model_id = uuid.UUID(str(sent.get("model_id")))
     except ValueError:
         log.warning("remove_model command %s names no model", command.id)
         return
-    where = (ModelAvailability.node_id == command.node_id, ModelAvailability.model_id == model_id)
+    repo = str(sent.get("hf_repo_id") or "")
+    models = (await _same_repo(session, repo) if repo else []) or [model_id]
+    where = (ModelAvailability.node_id == command.node_id, ModelAvailability.model_id.in_(models))
     if success:
         await session.execute(delete(ModelAvailability).where(*where))
         return
-    error = str(payload.get("error_message") or payload.get("error_code") or "no reason given")
-    row = (await session.execute(select(ModelAvailability).where(*where))).scalar_one_or_none()
-    if row is not None:
-        row.status_message = f"Not deleted: {error}"[:2000]
-        await session.flush()
+    error = str(payload.get("error_message") or "")
+    reason = (
+        "a worker on the machine still uses the model"
+        if error.startswith("model_in_use")
+        else "the machine refused; its agent log says why"
+    )
+    for row in (await session.execute(select(ModelAvailability).where(*where))).scalars():
+        row.status_message = f"Not deleted: {reason}."
+    await session.flush()

@@ -6159,7 +6159,7 @@
     "models_title": "此 Mac 上的模型",
     "models_empty": "此 Mac 上未存储任何模型。",
     "models_not_removable": "此 Mac 的代理无法从控制台删除模型。请先更新代理，再在此处删除。",
-    "models_in_use": "此 Mac 上的一个部署正在使用此模型。请先停止该部署。",
+    "models_in_use": "此 Mac 上的一个部署正在使用此模型的文件。请先停止该部署。",
     "models_delete": "从此 Mac 删除 {{name}}",
     "models_delete_title": "从此 Mac 删除 {{name}}？",
     "models_delete_message": "Mac 会删除该模型的文件，以及该 Mac 上没有其他模型使用的每个共享文件。之后如有部署需要该模型，会重新复制或下载。",

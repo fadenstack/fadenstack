@@ -101,7 +101,7 @@ async def _actor(session: AsyncSession) -> User:
 
 async def test_the_list_names_each_copy_and_what_a_deployment_still_uses(dbsession: AsyncSession) -> None:
     mac = await _mac(dbsession)
-    idle, served, stopped = await _model(dbsession), await _model(dbsession), await _model(dbsession)
+    idle, served, stopped = [await _model(dbsession, f"org/{name}") for name in ("idle", "served", "stopped")]
     for model in (idle, served, stopped):
         await _copy(dbsession, mac, model)
     await _deploy(dbsession, mac, served, desired=DeploymentDesiredState.ACTIVE.value, phase=DeploymentPhase.RUNNING.value)
@@ -188,7 +188,32 @@ async def test_a_failed_delete_keeps_the_copy_and_says_why(dbsession: AsyncSessi
     )
     (listed,) = (await machine_models.list_models(dbsession, mac.id))[1]
     assert listed.status == "ready"
-    assert listed.status_message == "Not deleted: model_in_use: a native worker is using it; stop it first."
+    # The machine's own text can name paths on it: a fixed sentence is stored instead.
+    assert listed.status_message == "Not deleted: a worker on the machine still uses the model."
+
+
+async def test_models_sharing_a_repository_are_checked_and_forgotten_together(dbsession: AsyncSession) -> None:
+    """The machine keeps one folder per repository, and a Mac's disk ignores case."""
+    mac = await _mac(dbsession)
+    model, twin = await _model(dbsession, "org/tiny"), await _model(dbsession, "Org/Tiny")
+    await _copy(dbsession, mac, model)
+    await _copy(dbsession, mac, twin)
+    deployment = await _deploy(
+        dbsession, mac, twin, desired=DeploymentDesiredState.ACTIVE.value, phase=DeploymentPhase.PENDING.value,
+    )
+    assert {m.model_id: m.in_use for m in (await machine_models.list_models(dbsession, mac.id))[1]} == {
+        model.id: True, twin.id: True,
+    }
+    with pytest.raises(machine_models.MachineModelsError, match="same files"):
+        await _command(dbsession, mac, model)
+    deployment.desired_state = DeploymentDesiredState.STOPPED.value
+    deployment.phase = DeploymentPhase.STOPPED.value
+    await dbsession.flush()
+    command = await _command(dbsession, mac, model)
+    await _control(dbsession).record_command_result(
+        node_id=mac.id, command_id=command.id, payload={"success": True, "result": {"removed": True}},
+    )
+    assert (await machine_models.list_models(dbsession, mac.id))[1] == []
 
 
 async def test_the_routes_list_and_delete(fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession) -> None:

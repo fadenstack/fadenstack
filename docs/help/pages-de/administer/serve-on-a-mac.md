@@ -107,7 +107,7 @@ mit ihrer Größe auf. Wählen Sie das Papierkorbsymbol neben einem Modell und d
 Dateien des Modells und jede gemeinsame Datei, die kein anderes Modell auf ihm nutzt. Braucht eine Bereitstellung das
 Modell später, wird es erneut kopiert oder heruntergeladen.
 
-Ein Modell, das eine Bereitstellung auf dem Mac nutzt, lässt sich nicht löschen: Stoppen Sie zuerst die
+Ein Modell, dessen Dateien eine Bereitstellung auf dem Mac nutzt, lässt sich nicht löschen: Stoppen Sie zuerst die
 Bereitstellung. Lehnt der Mac ab, steht der Grund unter dem Modell. Zum Löschen brauchen Sie die Berechtigung
 `system.node_commands` mit `manage`; die eingebaute Rolle `admin` hat sie. Ein Mac, dessen Agent älter als Fadenstack
 0.7.5 ist, zeigt kein Papierkorbsymbol: Aktualisieren Sie zuerst seinen Agent.
