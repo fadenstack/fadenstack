@@ -16,6 +16,7 @@ Examples:
 from __future__ import annotations
 
 import getpass
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -27,7 +28,7 @@ from faden_cli.core.backup import BACKUP_KINDS, DEFAULT_KIND, create_backup, is_
 from faden_cli.core.backup_crypto import KeyTextError
 from faden_cli.core.compose import build_context_from_config
 from faden_cli.core.console import console, error, info, success, warning
-from faden_cli.core.private_files import private_dir, write_private
+from faden_cli.core.private_files import private_dir, write_new_private
 from faden_cli.core.settings import load_config
 
 
@@ -313,9 +314,18 @@ def _name(line: str) -> str:
 
 
 def _who() -> str:
+    """The account that runs the command, for the audit trail.
+
+    On POSIX from the user database by the effective user id: ``getpass.getuser()`` takes LOGNAME or USER
+    first, which the caller sets. Windows has no such database; there it is the login name.
+    """
     try:
+        if os.name != "nt":
+            import pwd  # noqa: PLC0415 -- POSIX only
+
+            return pwd.getpwuid(os.geteuid()).pw_name
         return getpass.getuser()
-    except Exception:  # no login name (a service account): say so rather than fail
+    except Exception:  # no name for the id (a container's user, a service account): say so rather than fail
         return "unknown"
 
 
@@ -367,15 +377,25 @@ def env_cmd(*, backup_dir: Path, key_file: Path | None, only: tuple[str, ...], o
         text = "".join(line + "\n" for line in lines)
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
-    # Who read it, before it is shown. Not recorded when the backend is not running (a server being rebuilt): said.
-    record_event(
-        "backup.env.read", "backup", backup_path.name,
-        metadata={"by": _who(), "lines": sorted(only) or "all", "saved": output is not None, "encrypted": encrypted},
-    )
+    def record(saved: bool) -> None:
+        # Not recorded when the backend is not running (a server being rebuilt): said.
+        record_event(
+            "backup.env.read", "backup", backup_path.name,
+            metadata={"by": _who(), "lines": sorted(only) or "all", "saved": saved, "encrypted": encrypted},
+        )
+
     if output is not None:
-        write_private(output, text.encode("utf-8"))
+        # A new file only: something that appeared since the check above, or a link, is not written through.
+        try:
+            write_new_private(output, text.encode("utf-8"))
+        except OSError as exc:
+            record(saved=False)
+            error(f"{output} could not be written ({type(exc).__name__}). Name a new file.")
+            sys.exit(1)
+        record(saved=True)
         success(f"Saved to {output}, readable by you only. It holds keys: delete it once you are done.")
         return
+    record(saved=False)  # who read it, before it is shown
     click.echo(text, nl=False)
 
 

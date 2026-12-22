@@ -168,7 +168,7 @@ wie sie sind, und werden wie bisher wiederhergestellt; löschen Sie sie, sobald 
 `faden backup env` zeigt die `.env` einer Sicherung und stellt nichts wieder her. Bei einer verschlüsselten
 Sicherung fragt der Befehl nach dem Wiederherstellungsschlüssel. Er nimmt auch den Schlüssel, der noch auf dem
 Server liegt, oder die Datei, die `--key-file` nennt. Er entschlüsselt nur die `.env`, im Arbeitsspeicher, und
-schreibt nichts auf die Festplatte.
+schreibt nur dann etwas auf die Festplatte, wenn `--output` eine Datei nennt.
 
 ```bash
 faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY

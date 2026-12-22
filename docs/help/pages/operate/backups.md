@@ -157,7 +157,7 @@ encrypted ones exist.
 
 `faden backup env` shows the `.env` of a backup and restores nothing. For an encrypted backup it asks for the
 recovery key. It also takes the key that is still on the server, or the file that `--key-file` names. It decrypts
-only the `.env`, in memory, and writes nothing to disk.
+only the `.env`, in memory, and writes nothing to disk unless `--output` names a file.
 
 ```bash
 faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY
