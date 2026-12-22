@@ -83,6 +83,12 @@ _DONE = b"data: [DONE]\n\n"
 _MAY_BE_VLLM = frozenset({ProviderType.VLLM, ProviderType.REMOTE_OPENAI, ProviderType.REMOTE_CUSTOM})
 
 
+def _add_salt(kwargs: dict[str, Any], provider_type: ProviderType, cache_salt: str | None) -> None:
+    """One prompt cache per person or team (cache_salt.py); another server would refuse an unknown field."""
+    if provider_type == ProviderType.VLLM and cache_salt:
+        kwargs[_CACHE_SALT] = cache_salt
+
+
 def _check_schema_budget(
     provider_type: ProviderType,
     kwargs: dict[str, Any],
@@ -943,9 +949,7 @@ class LLMAdapter:
                 logit_bias_max=request_fields.LOGIT_BIAS_MAX if provider_type == ProviderType.VLLM else None,
             )
         _check_schema_budget(provider_type, kwargs, schema_max_cost=settings.schema_max_cost)
-        if provider_type == ProviderType.VLLM and cache_salt:
-            # One prompt cache per person or team. Another server would refuse an unknown field.
-            kwargs[_CACHE_SALT] = cache_salt
+        _add_salt(kwargs, provider_type, cache_salt)
 
         if stream:
             # Request token usage in the final streaming chunk (OpenAI-compatible).
@@ -1264,9 +1268,9 @@ class LLMAdapter:
         )
         _apply_tls(kwargs, tls, provider_type=provider_type, instance_id=instance_id, native=native)
 
-        result = await self._embed(kwargs)
-        unsalted = _salt_refused(result.status_code, json.dumps(result.payload), kwargs, model_name)
-        return result if unsalted is None else await self._embed(unsalted)
+        # No vLLM refuses the salt on an embedding (cache_salt.py): a refusal that names it is passed on,
+        # and the request is not sent without it (ASVS 5.0 V8.2.2).
+        return await self._embed(kwargs)
 
     async def _embed(self, kwargs: dict[str, Any]) -> CompletionResult:
         """One embedding request through LiteLLM, its failures as results."""
@@ -1468,11 +1472,8 @@ class LLMAdapter:
         inner = kwargs.get("client") or http_handler.get_async_httpx_client(
             llm_provider=litellm.LlmProviders("hosted_vllm"),
         )
-        result = await self._rerank({**kwargs, "client": _salted_rerank()(inner, cache_salt)})
-        if not _refuses_salt(result.status_code, json.dumps(result.payload), kwargs):
-            return result
-        _say_unsalted(model_name)
-        return await self._rerank(kwargs)
+        # As an embedding's: a refusal is passed on, and the rerank is not sent without the salt.
+        return await self._rerank({**kwargs, "client": _salted_rerank()(inner, cache_salt)})
 
     async def _rerank(self, kwargs: dict[str, Any]) -> CompletionResult:
         """One rerank request through LiteLLM, its failures as results."""

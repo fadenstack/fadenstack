@@ -28,13 +28,13 @@ salts: each cache starts empty once. Data of one person stays apart from another
 
 Not covered: a remote server added as ``remote_custom`` or ``remote_openai`` gets no salt, even when it runs
 vLLM. Older vLLM cannot keep caches apart: before 0.9 it ignores the field, and 0.9 and 0.10 refuse it on
-their V0 engine, which they run on a GPU below compute capability 8.0; the request then goes again without
-it (``llm_adapter._salt_refused``, which takes only vLLM's own sentence, for a request that does not name
-the field itself). Embedding and rerank requests take the field from vLLM 0.16 (``PoolingBasicRequestMixin``);
-older versions ignore it. Such an engine shares its prefix cache if that is on. Local Docker's image for
-GPUs below compute capability 8.0, vLLM 0.6.6, has it off unless the engine arguments switch it on. The
-console's own calls straight to an engine (RAG Lite: searches, and documents as they are read in) carry no
-salt; they meet only other unsalted requests. Ray's
+their V0 engine, which they run on a GPU below compute capability 8.0; the request then goes again without it
+(``llm_adapter._salt_refused``, which takes only vLLM's own sentence, for a request that does not name the
+field itself). Embedding and rerank requests take the field from vLLM 0.16 (``PoolingBasicRequestMixin``);
+older versions ignore it, and none refuses it, so these are never sent again without it. Such an engine shares
+its prefix cache if that is on. Local Docker's image for GPUs below compute capability 8.0, vLLM 0.6.6, has it
+off unless the engine arguments switch it on. The console's own calls straight to an engine (RAG Lite:
+searches, and documents as they are read in) carry no salt; they meet only other unsalted requests. Ray's
 prefix-aware router (``replica_routing.strategy: prefix_affinity``) still picks a copy by the prompt alone;
 the copy it picks has no cached blocks under another person's salt.
 """

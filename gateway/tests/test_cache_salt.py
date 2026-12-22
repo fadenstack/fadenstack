@@ -3,8 +3,9 @@
 vLLM reuses the cached start of an earlier request only for a request with the same ``cache_salt``. These
 tests hold the salt to what vLLM 0.31.0 takes, keep people (and teams) apart, and check that it reaches the
 engine on both paths -- straight to vLLM and through LiteLLM -- and nowhere else: chats, embeddings and
-reranks alike. An engine that refuses the field (vLLM 0.9 and 0.10 on their V0 engine) is asked again
-without it -- but a client cannot make a refusal look like that one.
+reranks alike. An engine that refuses the field (vLLM 0.9 and 0.10 on their V0 engine) is asked for the
+chat again without it -- but a client cannot make a refusal look like that one. No vLLM refuses it on an
+embedding or a rerank, so these are never sent without it.
 """
 
 from __future__ import annotations
@@ -287,12 +288,12 @@ async def test_litellm_sends_the_embedding_salt_in_the_body() -> None:
 
 
 @pytest.mark.anyio
-async def test_an_engine_that_refuses_the_salt_embeds_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Versions 0.9 and 0.10 of vLLM refuse the field on their V0 engine (a GPU below compute capability 8.0)."""
+async def test_an_embedding_refused_for_its_salt_is_not_sent_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No vLLM refuses the field on an embedding: such a refusal is passed on, not obeyed."""
     calls = _embeddings(monkeypatch, refuse_salt=True)
     result = await _embed(cache_salt="f" * 64)
-    assert result.status_code == 200
-    assert [("cache_salt" in (c.get("extra_body") or {})) for c in calls] == [True, False]
+    assert result.status_code == 400
+    assert [("cache_salt" in (c.get("extra_body") or {})) for c in calls] == [True]
 
 
 def _reranker(monkeypatch: pytest.MonkeyPatch, *, refuse_salt: bool = False) -> list[dict[str, Any]]:
@@ -341,11 +342,11 @@ async def test_no_other_reranker_is_sent_the_salt(provider: ProviderType, monkey
 
 
 @pytest.mark.anyio
-async def test_a_reranker_that_refuses_the_salt_scores_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_rerank_refused_for_its_salt_is_not_sent_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
     seen = _reranker(monkeypatch, refuse_salt=True)
     result = await _rerank(cache_salt="g" * 64)
-    assert result.status_code == 200, result.payload
-    assert ["cache_salt" in body for body in seen] == [True, False]
+    assert result.status_code == 400, result.payload
+    assert ["cache_salt" in body for body in seen] == [True]
 
 
 # ── An engine that refuses the salt ─────────────────────────────────
