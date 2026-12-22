@@ -69,7 +69,8 @@ def log_retention_problem(env: dict[str, str]) -> str | None:
 
     raw = (env.get("FADEN_LOG_RETENTION_DAYS") or "").strip()
     days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
-    if days.isdigit() and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+    # ASCII digits only: str.isdigit() takes "³" too, which int() then refuses.
+    if re.fullmatch(r"[0-9]+", days) and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
         return None
     return (
         f"FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days from {MIN_LOG_RETENTION_DAYS}"

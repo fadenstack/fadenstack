@@ -147,6 +147,8 @@ def test_compose_hands_loki_the_days_from_env(tmp_path: Path, line: str, days: s
         ("", True, "kept 7 days"),
         ("FADEN_LOG_RETENTION_DAYS=0\n", False, "is not a whole number of days from 1 to 3650"),
         ("FADEN_LOG_RETENTION_DAYS=30d\n", False, "Loki does not start with it"),
+        ("FADEN_LOG_RETENTION_DAYS=\u00b3\n", False, "is not a whole number of days"),  # a digit to isdigit()
+        ("FADEN_LOG_RETENTION_DAYS=\u0663\u0660\n", False, "is not a whole number of days"),  # Arabic-Indic 30
     ],
 )
 def test_doctor_says_how_long_logs_are_kept(
