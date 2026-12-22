@@ -117,3 +117,13 @@ def test_a_restore_whose_services_do_not_start_goes_back(tmp_path: Path, install
     assert (install.root / ".env").read_text(encoding="utf-8") == LIVE_ENV
     written = [step[2]["RABBITMQ_API_PASS"] for step in install.steps if step[0] == "rabbitmq users"]
     assert written == ["restored-api", "live-api"], "RabbitMQ's users written again from the .env before"
+
+
+def test_rabbitmqs_health_check_has_time_for_its_own_erlang_vm() -> None:
+    """With one CPU, the check takes 3-7 s on a busy host; a 3 s timeout kept RabbitMQ "starting" past a restore."""
+    import yaml  # noqa: PLC0415
+
+    compose = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+    rmq = yaml.safe_load(compose.read_text(encoding="utf-8"))["services"]["faden-rmq"]
+    assert rmq["healthcheck"]["timeout"] == "10s"
+    assert rmq["deploy"]["resources"]["limits"]["cpus"] == "1", "the timeout was set for one CPU"

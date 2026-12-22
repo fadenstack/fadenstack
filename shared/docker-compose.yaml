@@ -358,7 +358,9 @@ services:
     healthcheck:
       test: rabbitmq-diagnostics check_running -q
       interval: 3s
-      timeout: 3s
+      # The check starts an Erlang VM of its own inside the one CPU above: on a busy host it takes 3-7 s. With a
+      # shorter timeout every check fails, RabbitMQ stays "starting", and deploy, upgrade or restore give up on it.
+      timeout: 10s
       retries: 50
 
   faden-gateway-migrator:
