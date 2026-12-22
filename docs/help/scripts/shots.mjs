@@ -3,7 +3,7 @@
 // neutral examples of STYLE.md, so no real install shows in a public page.
 //
 //   HELP_SHOTS_BASE=https://console.example     the install
-//   HELP_SHOTS_COOKIE_FILE=path                 a signed-in admin's `fapiauth` cookie value
+//   HELP_SHOTS_COOKIE_FILE=path                 a signed-in admin's `fapiauth` cookie value (`__Host-fapiauth` over HTTPS)
 //   HELP_SHOTS_MAP=path                         JSON [[from, to], ...]: the install's own names (kept outside
 //                                               the repo, since they are what must not be published)
 //   HELP_SHOTS_IDS=path                         JSON {"cluster": id, "deployment": id, "machine": id, "worker": name};
@@ -675,7 +675,9 @@ const browser = await pw.chromium.launch();
 const context = await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, locale: LANG === "de" ? "de-DE" : "en-US", colorScheme: "dark",
 });
-await context.addCookies([{ name: "fapiauth", value: COOKIE, url: BASE }]);
+// Over HTTPS the console's sign-in cookie is __Host-fapiauth (backend web/middleware.py).
+const SIGN_IN_COOKIE = BASE.startsWith("https:") ? "__Host-fapiauth" : "fapiauth";
+await context.addCookies([{ name: SIGN_IN_COOKIE, value: COOKIE, url: BASE }]);
 await context.addInitScript((lang) => {
   try { localStorage.setItem("i18nextLng", lang); } catch {}
 }, LANG);

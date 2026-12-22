@@ -20,7 +20,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from faden_backend.services.sign_in.contract import KEY_PATTERN
 from faden_backend.settings import settings
 
-#: The console's sign-in cookie (``cookie_transport`` in ``db/models/users.py``).
+#: The console's sign-in cookie (``cookie_transport`` in ``db/models/users.py``). Over HTTPS the browser
+#: holds it as ``__Host-fapiauth`` (``web/middleware.py``); the request reaches the routes as this name.
 SIGN_IN_COOKIE = "fapiauth"
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

@@ -45,7 +45,7 @@ test("a found container is routed as it is, answers through the gateway, and is 
   await provider.screenshot({ path: `${SHOTS}/found-provider.png` });
 
   // A real request through the gateway, under the name it was given.
-  const token = (await page.context().cookies()).find((c) => c.name === "fapiauth")?.value;
+  const token = (await page.context().cookies()).find((c) => c.name === "fapiauth" || c.name === "__Host-fapiauth")?.value;
   const started = Date.now();
   const reply = await page.request.post(`${GATEWAY}/v1/embeddings`, {
     headers: { Authorization: `Bearer ${token}` },
