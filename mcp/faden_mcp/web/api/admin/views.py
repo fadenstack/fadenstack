@@ -11,9 +11,10 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_mcp.db.crypto import is_unreadable, unreadable_message
 from faden_mcp.db.session import get_db_session
 from faden_mcp.services import outbound
-from faden_mcp.services.connection_manager import MCPConnectionManager
+from faden_mcp.services.connection_manager import MCPConnectionManager, why_unreadable
 from faden_mcp.services.dao import MCPDao
 from faden_mcp.services.discovery import discover_tools
 from faden_mcp.services.privacy_proxy import default_pii_mode
@@ -135,11 +136,14 @@ def _server_to_response(
     warnings: list[str] | None = None,
 ) -> ServerResponse:
     tools = [_tool_to_response(t) for t in (server.tools or [])]
+    # Listed all the same, marked, when a stored value cannot be read.
+    why = why_unreadable(server)
+    sealed = why is not None
     return ServerResponse(
         id=str(server.id),
         name=server.name,
         transport=server.transport,
-        status=server.status,
+        status="error" if sealed else server.status,
         url=server.url,
         command=server.command_json,
         args=server.args_json,
@@ -150,17 +154,33 @@ def _server_to_response(
         timeout_sec=server.timeout_sec,
         heartbeat_interval_sec=server.heartbeat_interval_sec,
         tenant_id=server.tenant_id,
-        header_names=sorted(server.headers_json_encrypted or {}),
-        env_names=sorted(server.env_json_encrypted or {}),
+        header_names=_names(server.headers_json_encrypted),
+        env_names=_names(server.env_json_encrypted),
         discovered_tools=len(tools),
         has_settings=server.settings_schema_json is not None,
         created_at=server.created_at,
         updated_at=server.updated_at,
         last_discovery_at=server.last_discovery_at,
-        last_error=server.last_error,
+        last_error=why if sealed else server.last_error,
+        unreadable=sealed,
         tools=tools,
         warnings=warnings or [],
     )
+
+
+def _refuse_merging_into_unreadable(server: Any, body: UpdateServerRequest) -> None:
+    """409 for a change to headers or env that cannot be read: it is merged in."""
+    if body.headers is not None and is_unreadable(server.headers_json_encrypted):
+        why = unreadable_message(server.headers_json_encrypted)
+        raise HTTPException(status_code=409, detail=why)
+    if body.env is not None and is_unreadable(server.env_json_encrypted):
+        why = unreadable_message(server.env_json_encrypted)
+        raise HTTPException(status_code=409, detail=why)
+
+
+def _names(stored: Any) -> list[str]:
+    """The names of the headers or env set; none known when they open with no key."""
+    return [] if is_unreadable(stored) else sorted(stored or {})
 
 
 async def _increment_catalog_version(
@@ -362,6 +382,7 @@ async def update_server(
         update_data["command_json"] = body.command
     if body.args is not None:
         update_data["args_json"] = body.args
+    _refuse_merging_into_unreadable(server, body)
     if body.headers is not None:
         update_data["headers_json_encrypted"] = _merged(
             server.headers_json_encrypted, body.headers,

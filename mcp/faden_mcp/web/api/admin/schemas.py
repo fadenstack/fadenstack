@@ -108,6 +108,9 @@ class ServerResponse(BaseModel):
     last_discovery_at: datetime | None = None
     #: Why the last connect or discovery failed, when it did.
     last_error: str | None = None
+    #: Its headers or env open with no key in .env (db/crypto.py): it is not
+    #: connected, the names are not known, and last_error says what to do.
+    unreadable: bool = False
     tools: list[ToolResponse] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 

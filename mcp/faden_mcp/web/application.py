@@ -13,6 +13,7 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from sentry_sdk.types import Event, Hint
 
+from faden_mcp.db.crypto import UnreadableValueError
 from faden_mcp.log import configure_logging
 from faden_mcp.settings import settings
 from faden_mcp.web.api.router import api_router
@@ -101,6 +102,7 @@ def get_app() -> FastAPI:
 
     app.include_router(router=api_router, prefix="/api")
     app.add_exception_handler(RequestValidationError, _unreadable_request)  # type: ignore[arg-type]
+    app.add_exception_handler(UnreadableValueError, _unopened_value)  # type: ignore[arg-type]
 
     static_dir = APP_ROOT / "static"
     if static_dir.exists():
@@ -113,6 +115,13 @@ def get_app() -> FastAPI:
 #: Not ``input``, the value sent (a server's headers or token, a tool's arguments),
 #: nor ``ctx``, which may quote it.
 _PROBLEM_KEYS = ("type", "loc", "msg")
+
+
+async def _unopened_value(
+    _request: Request, exc: UnreadableValueError,
+) -> JSONResponse:
+    """409 with what to do, wherever a value no key opens was used (db/crypto.py)."""
+    return JSONResponse(status_code=409, content={"detail": exc.message})
 
 
 async def _unreadable_request(
