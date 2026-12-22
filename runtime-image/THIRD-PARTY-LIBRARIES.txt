@@ -4,6 +4,7 @@ Each section names the library, its version, where it is in the images, and its 
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
 Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-x86_64:2.58.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0.
+Part K covers runtime images built with rebuild_runtime_image.py --revision 2 or later, from 0.7.4.1 on.
 
 TABLE OF CONTENTS
 
@@ -203,6 +204,7 @@ TABLE OF CONTENTS
 194. darts-clone (in sentencepiece) | copy in third_party/darts_clone of sentencepiece 0.2.2 | Part J | BSD 3-Clause (LICENSE)
 195. esaxx (in sentencepiece) | copy in third_party/esaxx of sentencepiece 0.2.2 | Part J | MIT (LICENSE)
 196. crc32c (google/crc32c) | 1.1.2 (commit 02e65f4fd3065d27b2e29324800ca6d04df16126) | Part J | BSD 3-Clause (LICENSE)
+197. Brotli (in Pillow, built from source for these images) | 1.2.1 | Part K | MIT licence (LICENSE)
     Appendix A. Full texts of licences that several libraries use (4 texts)
 
 Part A: libraries inside the Python package av (folder av.libs), x86_64 images only.
@@ -215,6 +217,7 @@ Part G: libraries inside the Python packages pyarrow, triton, tokenspeed-triton 
 Part H: libraries inside vllm and its GPU kernel packages (flashinfer, tilelang, xgrammar, deep_ep and others).
 Part I: libraries inside the Python packages nixl and mooncake-transfer-engine.
 Part J: libraries inside the Python packages cryptography, hf_transfer, cffi, uvloop, sentencepiece and google-crc32c.
+Part K: the Brotli build in place of Pillow's, in the runtime images built with rebuild_runtime_image.py --revision 2 or later (from 0.7.4.1 on).
 
 A library version that several packages bring has one section, in the first Part that names it. Its Where lines name every package.
 Some packages compile in parts of the Boost C++ Libraries. The Boost Software License 1.0 does not require its text for machine-executable object code, so the file has no Boost section.
@@ -24720,3 +24723,39 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/philosophy/why-not-lgpl.html>.
+
+==============================================================================
+Library: Brotli (in Pillow, built from source for these images)
+Version: 1.2.1
+Where: ray-runtime-x86_64 and ray-runtime-gb10 built with --revision 2 or later: Python package pillow (13.0.0 in the x86_64 image), folder pillow.libs, files libbrotlicommon-*.so.1.2.0 and libbrotlidec-*.so.1.2.0. The files keep the names the wheel gives them.
+Licence: MIT licence (LICENSE)
+Source archive: brotli-1.2.1.tar.gz (GitHub archive of tag v1.2.1, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d)
+  URL: https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz
+  SHA-256: 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f
+  Verified: the image build refuses an archive with any other SHA-256 (ADD --checksum in runtime-image/Dockerfile.x86_64 and Dockerfile.gb10-vllm; PIN in runtime-image/pillow_brotli/swap_pillow_brotli.py). The Mac runtime pins the same archive (runtime-image/mac/deps.json).
+Texts:
+  brotli-1.2.1/LICENSE
+Note: Pillow is changed in these images. Its wheel bundles Brotli 1.2.0 in these two files, and Brotli 1.2.1 fixes a decoder flaw. The image build replaces both files with Brotli 1.2.1, built from the archive above. Pillow's RECORD lists the new hashes. Each image records the swap in /usr/share/faden/swaps/pillow-brotli.json and holds this licence text in /usr/share/licenses/brotli/LICENSE.
+Note: The text is byte for byte the same as runtime-image/mac/third-party/native/brotli-1.2.1/LICENSE, which the Mac runtime takes from the same archive.
+==============================================================================
+
+----- brotli-1.2.1/LICENSE -----
+Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

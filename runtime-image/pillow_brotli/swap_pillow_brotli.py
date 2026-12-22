@@ -12,9 +12,9 @@ carries that yet. So this script, run once after the image's last ``pip``/``uv``
 4. swaps the files in place and updates their lines in Pillow's RECORD;
 5. checks in a fresh interpreter that Pillow renders a WOFF2 font (faden-test.woff2, our own, see README.md)
    through the new decoder, and that the decoder says 1.2.1;
-6. writes a record of what it replaced (old and new SHA-256, the source pin, when to undo it), copies
-   Brotli's licence text from the archive, and writes a CycloneDX file that names Brotli 1.2.1 as a component
-   of its own (syft reads it with its sbom-cataloger).
+6. writes a record of what it replaced (old and new SHA-256, the highest GLIBC symbol version each file needs,
+   the source pin, when to undo it), copies Brotli's licence text from the archive, and writes a CycloneDX file
+   that names Brotli 1.2.1 as a component of its own (syft reads it with its sbom-cataloger).
 
 Undo it when Pillow ships a wheel with Brotli 1.2.1 or later: step 2 then stops the build.
 
@@ -56,6 +56,12 @@ ARCHIVE = f"brotli-{PIN['version']}.tar.gz"
 REPLACED = 0x01002000
 FIXED = 0x01002001
 UNDO_WHEN = "Pillow ships a wheel with Brotli 1.2.1 or later"
+#: A symbol version of the C library in readelf -V: GLIBC_2.14, GLIBC_2.2.5.
+GLIBC = re.compile(r"\bGLIBC_(\d+(?:\.\d+)+)\b")
+GLIBC_NOTE = (
+    "A higher floor in a new file is accepted: it is built against the image's own C library"
+    " and runs only there"
+)
 LIBRARY = re.compile(r"^pillow\.libs/libbrotli(?P<part>common|dec)-[0-9a-f]{8}\.so(\.[0-9]+)*$")
 #: --no-as-needed keeps libm in NEEDED where the originals have it, though Brotli calls nothing in it.
 #: So the new files link as the old ones did.
@@ -110,10 +116,18 @@ def decoder_version(path: Path) -> int:
     return int(library.BrotliDecoderVersion())
 
 
+def glibc_floor(path: Path) -> str:
+    """The highest GLIBC symbol version a file needs: the oldest C library it loads with. Empty for none."""
+    found = GLIBC.findall(run("readelf", "-V", "-W", str(path)))
+    versions = {tuple(int(part) for part in version.split(".")) for version in found}
+    return ".".join(str(part) for part in max(versions)) if versions else ""
+
+
 def shape(path: Path) -> dict:
     """What the dynamic linker sees of a library.
 
-    SONAME, NEEDED, RPATH and RUNPATH, machine, exported symbols.
+    SONAME, NEEDED, RPATH and RUNPATH, machine, exported symbols, and the GLIBC floor (recorded, not
+    compared).
     """
     dynamic = run("readelf", "-d", "-W", str(path))
     header = run("readelf", "-h", "-W", str(path))
@@ -128,7 +142,10 @@ def shape(path: Path) -> dict:
         for line in run("nm", "-D", "--defined-only", str(path)).splitlines()
         if line.split() and line.split()[-2] in {"T", "D", "R", "B"}
     )
-    return {**entries, "machine": machine[1].strip() if machine else "", "symbols": symbols}
+    return {
+        **entries, "machine": machine[1].strip() if machine else "", "symbols": symbols,
+        "glibc": glibc_floor(path),
+    }
 
 
 def pillow_libraries() -> tuple[metadata.Distribution, dict[str, Path]]:
@@ -268,8 +285,9 @@ def main() -> None:
         source = Path(work) / f"brotli-{PIN['version']}"
         (Path(work) / "out").mkdir()
         built = build(source, Path(work) / "out", originals, before)
+        after = {part: shape(path) for part, path in built.items()}
         for part, path in built.items():
-            check_shape(before[part], shape(path), path.name)
+            check_shape(before[part], after[part], path.name)
         if decoder_version(built["dec"]) != FIXED:
             sys.exit(f"the built decoder says {decoder_version(built['dec']):#x}, not 1.2.1")
         licence = source / "LICENSE"
@@ -308,9 +326,11 @@ def main() -> None:
                 "old_sha256": old[part][0], "old_size": old[part][1],
                 "new_sha256": new[part][0], "new_size": new[part][1],
                 "soname": before[part]["SONAME"], "needed": before[part]["NEEDED"],
+                "old_glibc_floor": before[part]["glibc"], "new_glibc_floor": after[part]["glibc"],
             }
             for part, path in originals.items()
         },
+        "glibc_floor_note": GLIBC_NOTE,
         "record_updated": record,
         "undo_when": UNDO_WHEN,
     }

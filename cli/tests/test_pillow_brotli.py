@@ -237,3 +237,29 @@ def test_the_base_image_can_build_the_swap() -> None:
     """The base's gcc needs the C library's headers and link files; the services build Brotli with it."""
     text = _text(ROOT / "shared" / "base" / "Dockerfile")
     assert re.search(r"apt-get install -y --no-install-recommends \\\n\s+gcc \\\n\s+libc6-dev \\\n", text)
+
+
+READELF_V = """
+Version symbols section '.gnu.version' contains 40 entries:
+  000:   0 (*local*)       2 (GLIBC_2.2.5)   3 (GLIBC_2.14)    1 (*global*)
+Version needs section '.gnu.version_r' contains 1 entry:
+  0x0000: Version: 1  File: libc.so.6  Cnt: 3
+  0x0010:   Name: GLIBC_2.3.4  Flags: none  Version: 4
+  0x0020:   Name: GLIBC_2.14  Flags: none  Version: 3
+  0x0030:   Name: GLIBC_2.2.5  Flags: none  Version: 2
+"""
+
+
+@pytest.mark.parametrize(("output", "floor"), [(READELF_V, "2.14"), ("No version information found.\n", "")])
+def test_the_glibc_floor_is_the_highest_version_a_file_needs(
+    monkeypatch: pytest.MonkeyPatch, output: str, floor: str
+) -> None:
+    monkeypatch.setattr(swap, "run", lambda *command: output)
+    assert swap.glibc_floor(Path("libbrotlidec.so")) == floor
+
+
+def test_the_record_holds_the_old_and_new_glibc_floor() -> None:
+    text = (BASE / "swap_pillow_brotli.py").read_text(encoding="utf-8")
+    assert '"old_glibc_floor": before[part]["glibc"], "new_glibc_floor": after[part]["glibc"]' in text
+    assert '"glibc_floor_note": GLIBC_NOTE' in text
+    assert "image's own C library" in swap.GLIBC_NOTE
