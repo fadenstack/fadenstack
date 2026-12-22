@@ -52,6 +52,11 @@ services:
       # certificate or a private CA, HSTS leaves a browser that does not trust
       # it yet no way past the warning (nginx-tls.conf, Help: HTTPS).
       FADEN_HSTS_MAX_AGE: ${FADEN_HSTS_MAX_AGE:-0}
+      # The organisation's own proxy or tunnel in front of the server, if it
+      # passes X-Forwarded-For: addresses or networks, separated by commas.
+      # Only from these does nginx take the visitor's address. Empty (none)
+      # by default (nginx/client-address.conf, Help: operate/network).
+      FADEN_TRUSTED_PROXIES: ${FADEN_TRUSTED_PROXIES:-}
     # select-config.sh installs the plain-HTTP or the HTTPS server config,
     # then nginx runs as usual (the image's own entrypoint still runs first).
     command: ["/bin/sh", "-c", "sh /etc/nginx/faden/select-config.sh && exec nginx -g 'daemon off;'"]

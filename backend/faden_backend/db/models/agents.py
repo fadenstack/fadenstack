@@ -367,6 +367,9 @@ class AgentPairing(Base):
     client_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     client_os: Mapped[str | None] = mapped_column(String(100), nullable=True)
     requester_ip: Mapped[str | None] = mapped_column(INET, nullable=True)
+    #: Whether the app's request may have come through a proxy nobody named (``pairing.via_proxy``); ``None``
+    #: for a pairing started before this was noted, which counts as "cannot tell".
+    requester_via_proxy: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     status: Mapped[AgentPairingStatus] = mapped_column(
         Enum(AgentPairingStatus, name="agent_pairing_status", values_callable=lambda e: [m.value for m in e]),
         nullable=False,

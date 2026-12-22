@@ -1241,6 +1241,11 @@ def _caller(request: Request) -> str | None:
     return pairing.address(request.client.host if request.client else None)
 
 
+def _via_proxy(request: Request) -> bool:
+    """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``)."""
+    return pairing.via_proxy(request.headers.get(pairing.VIA_PROXY_HEADER))
+
+
 @tokens_router.post(
     "/pairings",
     response_model=PairingStartDTO,
@@ -1283,6 +1288,7 @@ async def start_agent_pairing(
         client_version=payload.client.version,
         client_os=payload.client.os,
         ip=ip,
+        via_proxy=_via_proxy(request),
         now=now,
     )
     await audit.log(
@@ -1451,6 +1457,14 @@ async def lookup_agent_pairing(
     )
     response.headers["Cache-Control"] = "no-store"
     day = 86400
+    # "Cannot tell" protects as "another network" does: the console asks for the typed code.
+    networks = pairing.compare_networks(
+        row.requester_ip,
+        row.requester_via_proxy,
+        _caller(request),
+        _via_proxy(request),
+        pairing.container_gateways(),
+    )
     return PairingLookupDTO(
         agent=PairingAgentDTO(slug=entries[0].slug, name=entries[0].name),
         available=entries[0].available,
@@ -1458,7 +1472,8 @@ async def lookup_agent_pairing(
         device_label=row.device_label,
         client=PairingClient(name=row.client_name, version=row.client_version, os=row.client_os),
         requester_ip=str(row.requester_ip) if row.requester_ip is not None else None,
-        same_network=pairing.same_network(row.requester_ip, _caller(request)),
+        same_network=networks == "same",
+        network=networks,
         created_at=row.created_at,
         expires_at=row.expires_at,
         sign_in_lasts=SignInLastsDTO(

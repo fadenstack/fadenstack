@@ -47,12 +47,25 @@ export interface PairingLookup {
   device_label: string;
   client: PairingClient;
   requester_ip: string | null;
-  /** Whether the app asked from the network this browser is in. */
+  /** Whether the app asked from the network this browser is in; false when the server cannot tell. */
   same_network: boolean;
+  /**
+   * The same network, another one, or `unknown` when the server cannot tell (a proxy, or Docker's own one, in
+   * front). Absent from a server that knows only `same_network`.
+   */
+  network?: PairingNetwork;
   created_at: string;
   expires_at: string;
   /** How long the sign-in stays: idle, and at most. */
   sign_in_lasts: { idle_days: number; max_days: number };
+}
+
+/** What the server could tell about the app's network against this browser's. */
+export type PairingNetwork = "same" | "other" | "unknown";
+
+/** The lookup's network, from `same_network` where an older server sends nothing more. */
+export function pairingNetwork(found: Pick<PairingLookup, "same_network" | "network">): PairingNetwork {
+  return found.network ?? (found.same_network ? "same" : "other");
 }
 
 /** A refused lookup, approval or denial. Its message names the status only, never the code. */
