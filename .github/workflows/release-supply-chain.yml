@@ -58,8 +58,9 @@
 #                   missing file means no statements.
 #   exceptions_file the owner's recorded exceptions (default .vex/exceptions.json);
 #                   a missing file means none. An exception lets a flaw through
-#                   only with an `affected` statement, only for the fixes it
-#                   names, and only until its end date (vex_csaf.py).
+#                   only with an `affected` statement, only while OSV lists the
+#                   fixes it names, none of them on our line, and only until its
+#                   end date, at most 90 days on (vex_csaf.py).
 #   scorecard       run OpenSSF Scorecard (default true).
 #   dry_run         default TRUE. See "Dry run".
 #   tools_ref       the full commit SHA of fadenstack/fadenstack that holds
@@ -375,7 +376,9 @@ jobs:
       - name: Check out the calling repository (the VEX file)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: ${{ inputs.vex_file }}
+          sparse-checkout: |
+            ${{ inputs.vex_file }}
+            ${{ inputs.exceptions_file }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

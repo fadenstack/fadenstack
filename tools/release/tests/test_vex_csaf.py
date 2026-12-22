@@ -281,35 +281,54 @@ def test_empty_osv_result(tmp_path: Path) -> None:
     assert doc["statements"] == []
 
 
-# The owner's exception (apply_exceptions)
+
+# The owner's exception (load_exceptions, apply_exceptions)
 
 LATER = ("8.0.1",)
+PLAN = {"action_statement": "Move to tar 8 by the end date."}
 
 
-def excepted(day: date, f: vc.Finding | None = None, **change: object) -> vc.Finding:
-    entry = {"vulnerability": "CVE-2026-1", "package": TAR, "fixed_in": ["8.0.1"], "reason": "Only on the 8 line.",
-             "decided": "2026-12-22", "until": "2027-01-14", **change}
-    f = f or judged(finding(fixed=LATER), said("affected"))
-    vc.apply_exceptions([f], [entry], day)
+def entry(**change: object) -> dict:
+    return {"vulnerability": "CVE-2026-1", "package": TAR, "line": "7", "fixed_in": ["8.0.1"],
+            "reason": "Only on the 8 line.", "decided": "2026-12-22", "until": "2027-01-14", **change}
+
+
+def excepted(day: date, f: vc.Finding | None = None, *entries: dict, **change: object) -> vc.Finding:
+    f = f or judged(finding(fixed=LATER), said("affected", **PLAN))
+    vc.apply_exceptions([f], list(entries) or [entry(**change)], day)
     return f
 
 
 def test_an_owner_exception_lets_an_affected_flaw_through_until_its_end() -> None:
-    assert vc.stops_release(judged(finding(fixed=LATER), said("affected"))) == "a fix exists: 8.0.1"
+    assert vc.stops_release(judged(finding(fixed=LATER), said("affected", **PLAN))) == "a fix exists: 8.0.1"
+    assert vc.stops_release(excepted(date(2026, 12, 22))) == ""
     assert vc.stops_release(excepted(date(2027, 1, 14))) == ""
     assert vc.stops_release(excepted(date(2027, 1, 15))) == "a fix exists: 8.0.1; the owner's exception ended on 2027-01-14"
 
 
-def test_an_owner_exception_needs_an_affected_statement() -> None:
+def test_an_owner_exception_needs_an_affected_statement_with_an_action() -> None:
     for f in (finding(fixed=LATER), judged(finding(fixed=LATER), said("under_investigation"))):
         assert vc.stops_release(excepted(date(2027, 1, 1), f)).endswith("needs a statement that says affected for this version")
+    bare = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), said("affected")))
+    assert vc.stops_release(bare).endswith("needs an action_statement in the affected statement")
     fixed = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), said("fixed")))
     assert vc.stops_release(fixed) == "the statement says fixed, but the scan still finds it"
 
 
-def test_a_fix_the_exception_does_not_name_stops_the_release_again() -> None:
-    f = excepted(date(2027, 1, 1), judged(finding(fixed=("7.5.23", "8.0.1")), said("affected")))
+def test_an_owner_exception_holds_only_for_the_fixes_osv_lists() -> None:
+    f = excepted(date(2027, 1, 1), judged(finding(fixed=("7.5.23", "8.0.1")), said("affected", **PLAN)))
     assert vc.stops_release(f) == "a fix exists: 7.5.23, 8.0.1; the owner's exception does not name the fix 7.5.23"
+    f = excepted(date(2027, 1, 1), fixed_in=["8.0.1", "9.0.0"])
+    assert vc.stops_release(f).endswith("the owner's exception names fixes OSV does not list: 9.0.0")
+
+
+def test_an_owner_exception_dated_in_the_future_or_older_than_the_newest_does_not_count() -> None:
+    assert vc.stops_release(excepted(date(2026, 12, 21))).endswith("is dated 2026-12-22, after today")
+    old = entry(decided="2026-12-01", until="2027-02-01")
+    new = entry(decided="2026-12-22", until="2026-12-23")
+    for order in ((old, new), (new, old)):
+        f = excepted(date(2027, 1, 10), None, *order)
+        assert f.exception == new and vc.stops_release(f).endswith("ended on 2026-12-23")
 
 
 def test_an_owner_exception_covers_the_version_it_names_only() -> None:
@@ -319,35 +338,95 @@ def test_an_owner_exception_covers_the_version_it_names_only() -> None:
     assert f.exception is None and vc.stops_release(f) == "a fix exists: 8.0.1"
 
 
-def test_the_summary_names_each_exception_with_its_end() -> None:
-    f = excepted(date(2027, 1, 1))
+def test_the_summary_names_each_exception_with_its_end_as_plain_text() -> None:
+    f = excepted(date(2027, 1, 1), reason="Only on 8 <!-- |x\ny")
     text = vc.summary_markdown("x", [f], vc.evaluate([f]), dry_run=False)
     assert "Let through by an owner's exception: 1. Each ends on its date:" in text
-    assert "- CVE-2026-1 (tar 7.5.22): until 2027-01-14, decided 2026-12-22: Only on the 8 line." in text
+    assert "- CVE-2026-1 (tar 7.5.22): until 2027-01-14, decided 2026-12-22: Only on 8 &lt;!-- \\|x y" in text
     assert "No finding stops the release." in text
 
 
+DROP = object()
+
+
 @pytest.mark.parametrize(("change", "error"), [
-    ({"reason": ""}, "lacks reason"),
-    ({"until": None}, "lacks until"),
+    ({"reason": ""}, "reason must be text"),
+    ({"reason": True}, "reason must be text"),
+    ({"until": DROP}, "lacks until"),
     ({"package": "pkg:npm/tar"}, "must name the package's version"),
     ({"fixed_in": "8.0.1"}, "fixed_in must be a list"),
+    ({"fixed_in": []}, "fixed_in must be a list"),
+    ({"line": "7.5.22"}, "line must be the start of 7.5.22, shorter than it"),
+    ({"line": "8"}, "line must be the start of 7.5.22"),
+    ({"fixed_in": ["7.6.0", "8.0.1"]}, "7.6.0 is on our line 7; take that fix"),
     ({"until": "2026-12-21"}, "ends before it was decided"),
-    ({"until": "14.01.2027"}, "Invalid isoformat"),
+    ({"until": "2027-03-23"}, "runs longer than 90 days"),
+    ({"until": "14.01.2027"}, "until must be a date as YYYY-MM-DD"),
+    ({"decided": "20261222"}, "decided must be a date as YYYY-MM-DD"),
+    ({"until": "2027-W02-4"}, "until must be a date as YYYY-MM-DD"),
 ])
-def test_an_incomplete_exception_is_an_error(tmp_path: Path, change: dict, error: str) -> None:
-    entry = {"vulnerability": "CVE-2026-1", "package": TAR, "fixed_in": ["8.0.1"], "reason": "r",
-             "decided": "2026-12-22", "until": "2027-01-14", **change}
+def test_an_exception_that_breaks_the_rules_is_an_error(tmp_path: Path, change: dict, error: str) -> None:
+    item = {k: v for k, v in entry(**change).items() if v is not DROP}
     path = tmp_path / "exceptions.json"
-    path.write_text(json.dumps({"exceptions": [entry]}), encoding="utf-8")
+    path.write_text(json.dumps({"exceptions": [item]}), encoding="utf-8")
     with pytest.raises(ValueError, match=error):
         vc.load_exceptions(path)
     assert vc.load_exceptions(tmp_path / "none.json") == []
-    osv = tmp_path / "osv.json"
-    osv.write_text('{"results": []}', encoding="utf-8")
-    code = vc.main([
-        "--osv", str(osv), "--vex", str(tmp_path / "none.json"), "--exceptions", str(path), "--out-dir", str(tmp_path / "o"),
-        "--product", "p", "--version", "1", "--subject-purl", SUBJECT, "--author", "T", "--author-url", "https://example.invalid",
-        "--summary-file", "",
-    ])
-    assert code == 2
+    assert vc.load_exceptions(path.with_name("x.json")) == []
+    assert len(vc.load_exceptions(_write(tmp_path / "good.json", {"exceptions": [entry(until="2027-03-22")]}))) == 1
+
+
+def _write(path: Path, data: object) -> Path:
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("data", [[], {"exceptions": "abc"}, {"exceptions": ["x"]}, {}])
+def test_an_exceptions_file_of_another_shape_is_an_error(tmp_path: Path, data: object) -> None:
+    path = _write(tmp_path / "exceptions.json", data)
+    with pytest.raises(ValueError):
+        vc.load_exceptions(path)
+    assert run("openvex_repo.json", tmp_path, "--exceptions", str(path)) == 2
+    assert run("openvex_repo.json", tmp_path, "--exceptions", str(path), "--dry-run") == 2
+
+
+def at(moment: datetime) -> type[datetime]:
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:  # type: ignore[override]
+            return moment
+    return Frozen
+
+
+def test_main_lets_an_excepted_finding_through_until_the_end_of_its_day_in_utc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jinja = next(f for f in vc.parse_osv(json.loads((FIXTURES / "osv_findings.json").read_text(encoding="utf-8")))
+                 if "CVE-2014-0012" in f.ids)
+    assert jinja.fixed_in and not any(v.startswith("2.4.") for v in jinja.fixed_in)
+    vex = json.loads((FIXTURES / "openvex_repo.json").read_text(encoding="utf-8"))
+    vex["statements"].append({
+        "vulnerability": {"name": "CVE-2014-0012"}, "timestamp": "2026-12-22T00:00:00Z", "status": "affected",
+        "products": [{"@id": "pkg:pypi/jinja2@2.4.1"}], "action_statement": "Move to jinja2 2.7.3.",
+    })
+    _write(tmp_path / "vex.json", vex)
+    exceptions = _write(tmp_path / "exceptions.json", {"exceptions": [{
+        "vulnerability": "CVE-2014-0012", "package": "pkg:pypi/jinja2@2.4.1", "line": "2.4",
+        "fixed_in": jinja.fixed_in, "reason": "Test.", "decided": "2026-12-22", "until": "2027-01-14",
+    }]})
+    args = ["--osv", str(FIXTURES / "osv_findings.json"), "--vex", str(tmp_path / "vex.json"), "--exceptions", str(exceptions),
+            "--out-dir", str(tmp_path / "o"), "--product", "p", "--version", "1.0.0", "--subject-purl", SUBJECT,
+            "--author", "Test", "--author-url", "https://example.invalid", "--summary-file", ""]
+    monkeypatch.setattr(vc, "datetime", at(datetime(2026, 12, 21, 23, 59, tzinfo=UTC)))
+    assert vc.main(args) == 1  # the day before it was decided
+    monkeypatch.setattr(vc, "datetime", at(datetime(2027, 1, 14, 23, 59, tzinfo=UTC)))
+    assert vc.main(args) == 0
+    doc = json.loads((tmp_path / "o" / "p-1.0.0.openvex.json").read_text(encoding="utf-8"))
+    stmt = next(s for s in doc["statements"] if s["vulnerability"]["name"] == "CVE-2014-0012")
+    assert stmt["status"] == "affected" and "until 2027-01-14" in stmt["status_notes"]
+    csaf = json.loads((tmp_path / "o" / "p-1_0_0-cve-2014-0012.csaf.json").read_text(encoding="utf-8"))
+    vuln = csaf["vulnerabilities"][0]
+    assert any(n.get("title") == "Owner's exception" for n in vuln["notes"])
+    assert "Upstream versions with a fix:" in vuln["remediations"][0]["details"]
+    monkeypatch.setattr(vc, "datetime", at(datetime(2027, 1, 15, 0, 1, tzinfo=UTC)))
+    assert vc.main(args) == 1

@@ -34,14 +34,20 @@ An owner's exception is an entry in the exceptions file (``--exceptions``,
 ``.vex/exceptions.json``; a missing file means none)::
 
     {"exceptions": [{"vulnerability": "CVE-2026-1", "package": "pkg:npm/tar@7.5.22",
-                     "fixed_in": ["8.0.1"], "reason": "...", "decided": "2026-12-22",
-                     "until": "2027-01-14"}]}
+                     "line": "7", "fixed_in": ["8.0.1"], "reason": "...",
+                     "decided": "2026-12-22", "until": "2027-01-14"}]}
 
-It lets the release through only while all of this holds: a statement says
-``affected`` for that package version; every fix OSV lists is one the entry
-names, so a new fix, on our line for example, stops the release again; and the
-day of the run, in UTC, is not after ``until``. The summary names it with its
-end date (ASVS 5.0 V15.1.1, V15.2.1: remediation time frames).
+``line`` is the start of the installed version that names our line ("7" for
+7.5.22, "3.13" for CPython 3.13.18); no fix the entry names may be on it, and
+``until`` is at most 90 days (EXCEPTION_DAYS) after ``decided`` (dates as YYYY-MM-DD).
+An entry that breaks this, or lacks a field, fails the run. An exception lets
+the release through only while all of this holds: a statement says
+``affected`` for that package version, with an ``action_statement``; OSV lists
+exactly the fixes the entry names, so a new fix, on our line for example,
+stops the release again; ``decided`` is not after the day of the run, in UTC;
+and that day is not after ``until``. The summary, the OpenVEX statement and
+the CSAF document name it with its end date (ASVS 5.0 V15.1.1, V15.2.1:
+remediation time frames).
 
 A flaw without a fix passes, with or without a statement, and the summary names
 it. With ``--dry-run`` everything is reported only and the status stays 0.
@@ -71,7 +77,10 @@ SEVERITY_THRESHOLD = 7.0
 HIGH_LABELS = {"HIGH", "CRITICAL"}
 OPENVEX_CONTEXT = "https://openvex.dev/ns/v0.2.0"
 STATUSES = {"not_affected", "affected", "fixed", "under_investigation"}
-EXCEPTION_KEYS = ("vulnerability", "package", "fixed_in", "reason", "decided", "until")
+EXCEPTION_KEYS = ("vulnerability", "package", "line", "fixed_in", "reason", "decided", "until")
+# The longest an owner's exception may run, from the day it was decided.
+EXCEPTION_DAYS = 90
+DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 CVE_RE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
 # A Linux system's own id for one CVE, for a record that does not say so itself.
 SYSTEM_CVE_RE = re.compile(r"^[A-Z]+-(CVE-[0-9]{4}-[0-9]{4,})$")
@@ -278,23 +287,53 @@ def load_statements(path: Path | None) -> list[dict[str, Any]]:
     return list(statements)
 
 
+def _on_line(version: str, line: list[str]) -> bool:
+    """True when a version starts with the components of a line ("7.5.23" is on "7" and on "7.5")."""
+    return version.split(".")[: len(line)] == line
+
+
+def _day(entry: dict[str, Any], key: str, name: object) -> date:
+    value = entry[key]
+    if not isinstance(value, str) or not DAY_RE.match(value):
+        raise ValueError(f"the exception for {name}: {key} must be a date as YYYY-MM-DD")
+    return date.fromisoformat(value)
+
+
 def load_exceptions(path: Path | None) -> list[dict[str, Any]]:
-    """Read the owner's recorded exceptions; a missing file means none. An incomplete entry is an error."""
+    """Read the owner's recorded exceptions; a missing file means none. An entry that is not complete is an error."""
     if path is None or not path.is_file():
         return []
-    entries = json.loads(path.read_text(encoding="utf-8")).get("exceptions") or []
+    document = json.loads(path.read_text(encoding="utf-8"))
+    entries = document.get("exceptions") if isinstance(document, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f'{path.name}: expected an object with a list "exceptions"')
     for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(f"{path.name}: each exception must be an object")
         name = entry.get("vulnerability")
-        missing = [key for key in EXCEPTION_KEYS if not entry.get(key)]
+        missing = [key for key in EXCEPTION_KEYS if key not in entry]
         if missing:
             raise ValueError(f"the exception for {name} lacks {', '.join(missing)}")
-        if not isinstance(entry["fixed_in"], list) or not all(isinstance(v, str) for v in entry["fixed_in"]):
+        for key in ("vulnerability", "package", "line", "reason"):
+            if not isinstance(entry[key], str) or not entry[key].strip():
+                raise ValueError(f"the exception for {name}: {key} must be text")
+        fixed = entry["fixed_in"]
+        if not isinstance(fixed, list) or not fixed or not all(isinstance(v, str) and v.strip() for v in fixed):
             raise ValueError(f"the exception for {name}: fixed_in must be a list of versions")
-        if not _purl_parts(str(entry["package"]))[1]:
+        version = _purl_parts(entry["package"])[1]
+        if not version:
             raise ValueError(f"the exception for {name} must name the package's version")
-        decided, until = date.fromisoformat(str(entry["decided"])), date.fromisoformat(str(entry["until"]))
+        line = entry["line"].split(".")
+        if len(line) >= len(version.split(".")) or not _on_line(version, line):
+            raise ValueError(f"the exception for {name}: line must be the start of {version}, shorter than it")
+        ours = [v for v in fixed if _on_line(v, line)]
+        if ours:
+            raise ValueError(f"the exception for {name}: {', '.join(ours)} is on our line {entry['line']}; take that fix")
+        decided, until = _day(entry, "decided", name), _day(entry, "until", name)
         if until < decided:
             raise ValueError(f"the exception for {name} ends before it was decided")
+        if (until - decided).days > EXCEPTION_DAYS:
+            raise ValueError(f"the exception for {name} runs longer than {EXCEPTION_DAYS} days")
     return list(entries)
 
 
@@ -396,15 +435,33 @@ def apply_exceptions(findings: list[Finding], exceptions: list[dict[str, Any]], 
         ]
         if not about:
             continue
-        entry = max(about, key=lambda e: str(e["decided"]))
+        entry = max(about, key=lambda e: date.fromisoformat(e["decided"]))
         finding.exception = entry
         others = sorted(set(finding.fixed_in) - set(entry["fixed_in"]))
+        gone = sorted(set(entry["fixed_in"]) - set(finding.fixed_in))
         if finding.status != "affected":
             finding.exception_refused = "an owner's exception needs a statement that says affected for this version"
+        elif not (finding.statement or {}).get("action_statement"):
+            finding.exception_refused = "an owner's exception needs an action_statement in the affected statement"
+        elif date.fromisoformat(entry["decided"]) > today:
+            finding.exception_refused = f"the owner's exception is dated {entry['decided']}, after today"
         elif others:
             finding.exception_refused = f"the owner's exception does not name the fix {', '.join(others)}"
-        elif today > date.fromisoformat(str(entry["until"])):
+        elif gone:
+            finding.exception_refused = f"the owner's exception names fixes OSV does not list: {', '.join(gone)}"
+        elif today > date.fromisoformat(entry["until"]):
             finding.exception_refused = f"the owner's exception ended on {entry['until']}"
+
+
+def exception_note(finding: Finding) -> str:
+    """What the release's documents say of a flaw that an owner's exception lets through; "" for any other."""
+    entry = finding.exception
+    if not entry or finding.exception_refused or not finding.fixed_in:
+        return ""
+    return (
+        f"This release ships with it under an owner's exception, decided {entry['decided']}, until {entry['until']}. "
+        f"Upstream versions with a fix: {', '.join(finding.fixed_in)}. Reason: {entry['reason']}"
+    )
 
 
 def open_note(finding: Finding) -> str:
@@ -437,6 +494,8 @@ def build_openvex(
                 stmt[key] = f.statement[key]
         if f.status == "under_investigation":
             stmt["status_notes"] = str((f.statement or {}).get("status_notes") or open_note(f))
+        elif exception_note(f):
+            stmt["status_notes"] = exception_note(f)
         statements.append(stmt)
     body = json.dumps(statements, sort_keys=True).encode()
     doc_id = f"{id_base.rstrip('/')}/{product}/{version}/{hashlib.sha256(body).hexdigest()[:16]}"
@@ -459,12 +518,20 @@ def build_csaf(
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     pid = "CSAFPID-0001"
     stmt = finding.statement or {}
+    details = stmt.get("action_statement") or (
+        "This release does not include a fix." if finding.fixed_in else "No remediation is available at the time of this release."
+    )
+    if finding.fixed_in:
+        details += f" Upstream versions with a fix: {', '.join(finding.fixed_in)}."
+    notes = [{"category": "details", "text": f"{finding.package} {finding.version}: {finding.summary or finding.primary}"}]
+    if exception_note(finding):
+        notes.append({"category": "other", "title": "Owner's exception", "text": exception_note(finding)})
     vuln: dict[str, Any] = {
         "product_status": {"known_affected": [pid]},
-        "notes": [{"category": "details", "text": f"{finding.package} {finding.version}: {finding.summary or finding.primary}"}],
+        "notes": notes,
         "remediations": [{
             "category": "vendor_fix" if stmt.get("action_statement") else "none_available",
-            "details": stmt.get("action_statement") or "No remediation is available at the time of this release.",
+            "details": details,
             "product_ids": [pid],
         }],
     }
@@ -555,8 +622,8 @@ def summary_markdown(label: str, findings: list[Finding], blocking: list[Finding
     if excepted:
         lines += [f"Let through by an owner's exception: {len(excepted)}. Each ends on its date:", ""]
         lines += [
-            f"- {f.primary} ({f.package} {f.version}): until {f.exception['until']}, "
-            f"decided {f.exception['decided']}: {f.exception['reason']}"
+            _md(f"- {f.primary} ({f.package} {f.version}): until {f.exception['until']}, "
+                f"decided {f.exception['decided']}: {f.exception['reason']}")
             for f in excepted if f.exception
         ] + [""]
     if blocking:
@@ -567,6 +634,11 @@ def summary_markdown(label: str, findings: list[Finding], blocking: list[Finding
         lines.append("No finding stops the release.")
     lines.append("")
     return "\n".join(lines)
+
+
+def _md(text: str) -> str:
+    """Text from the exceptions file as one Markdown line: no line breaks, no table cells, no HTML."""
+    return " ".join(text.split()).replace("|", "\\|").replace("<", "&lt;")
 
 
 def _statement_note(finding: Finding) -> str:
