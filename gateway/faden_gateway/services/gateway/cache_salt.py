@@ -6,10 +6,13 @@ that start before (vLLM's security guide; CVE-2025-46570). The cache hands out n
 request may carry ``cache_salt``: cached blocks are reused only between requests with the same salt (it
 joins the hash of the first block, vLLM 0.31.0 ``v1/core/kv_cache_utils.py``).
 
-The gateway sets the salt on every chat it sends to its own engines (``ProviderType.VLLM``: Ray Serve LLM,
-a vLLM container, a Mac), in ``llm_adapter``. Ray Serve LLM 2.58 parses the request with vLLM's own model
-and hands it to vLLM unchanged, so the field reaches the engine there too. A client's own ``cache_salt``
-never leaves the gateway: it is not among the fields passed on (``llm_adapter._OPENAI_PARAMS``).
+The gateway sets the salt on every chat, embedding and rerank it sends to its own engines
+(``ProviderType.VLLM``: Ray Serve LLM, a vLLM container, a Mac), in ``llm_adapter``. An embedding or
+reranking model on vLLM caches too: decoder models with last-token pooling (Qwen3-Embedding,
+Qwen3-Reranker) have prefix caching on by default (vLLM 0.31.0 ``ModelConfig.is_prefix_caching_supported``).
+Ray Serve LLM 2.58 parses chat and embedding requests with vLLM's own models and hands them to vLLM
+unchanged, so the field reaches the engine there too. A client's own ``cache_salt`` never leaves the
+gateway: it is not among the fields passed on (``llm_adapter._OPENAI_PARAMS``).
 
 Scope, ``FADEN_GATEWAY_PROMPT_CACHE_SCOPE``:
 
@@ -24,8 +27,13 @@ person's. vLLM takes at most 128 characters and none of ``@``, ``/``, a backslas
 salts: each cache starts empty once. Data of one person stays apart from another's (ASVS 5.0 V8.2.2).
 
 Not covered: a remote server added as ``remote_custom`` or ``remote_openai`` gets no salt, even when it runs
-vLLM. Ray's prefix-aware router (``replica_routing.strategy: prefix_affinity``) still picks a copy by the
-prompt alone; the copy it picks has no cached blocks under another person's salt.
+vLLM. Older vLLM cannot keep caches apart: before 0.9 it ignores the field, and 0.9 and 0.10 refuse it on
+their V0 engine, which they run on a GPU below compute capability 8.0; the request then goes again without
+it (``llm_adapter._salt_refused``). Such an engine shares its prefix cache if that is on. Local Docker's
+image for those GPUs, vLLM 0.6.6, has it off unless the engine arguments switch it on. The console's own
+calls straight to an engine (RAG Lite) carry no salt; they meet only other unsalted requests. Ray's
+prefix-aware router (``replica_routing.strategy: prefix_affinity``) still picks a copy by the prompt alone;
+the copy it picks has no cached blocks under another person's salt.
 """
 
 from __future__ import annotations

@@ -1794,6 +1794,7 @@ class GatewayService:
                         adapter_result = await self.adapter.embedding(
                             **_candidate_adapter_kwargs(decision.candidate),
                             payload=req.egress_payload,
+                            cache_salt=req.cache_salt,
                         )
                     elif images is not None:
                         adapter_result = await self.adapter.image_generation(
@@ -1813,6 +1814,7 @@ class GatewayService:
                             query=query,
                             documents=documents,
                             top_n=rerank.get("top_n"),
+                            cache_salt=req.cache_salt,
                         )
                     else:
                         adapter_result = await self._whole_chat(req)

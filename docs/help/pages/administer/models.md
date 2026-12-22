@@ -155,8 +155,14 @@ A model on your own machines keeps the start of recent requests in a cache. A la
 is answered sooner. The server keeps a separate cache for each person: a request reuses only what the same person sent
 before.
 
-This applies to models that run on vLLM, on a cluster of your machines or in Local Docker. On a Mac the cache is off.
-Other engines (Ollama, llama.cpp, TGI) and remote providers get no separate cache from the server.
+This applies to chat, embedding and reranking models that run on vLLM, on a cluster of your machines or in Local
+Docker. On a Mac the cache is off. Other engines (Ollama, llama.cpp, TGI) and remote providers get no separate cache
+from the server.
+
+Older vLLM versions cannot keep the caches apart. That holds for versions before 0.9. It also holds for 0.9 and 0.10
+when they run their older engine, as they do on a GPU below compute capability 8.0. If such an engine has its cache
+switched on, everyone shares it. On these GPUs, Local Docker runs vLLM 0.6.6. Its cache stays off unless you add
+`--enable-prefix-caching` to its engine settings.
 
 To let the people of one usage group share a cache, set this in `.env`, then run `faden up`:
 

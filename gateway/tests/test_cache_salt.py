@@ -2,7 +2,9 @@
 
 vLLM reuses the cached start of an earlier request only for a request with the same ``cache_salt``. These
 tests hold the salt to what vLLM 0.31.0 takes, keep people (and teams) apart, and check that it reaches the
-engine on both paths -- straight to vLLM and through LiteLLM -- and nowhere else.
+engine on both paths -- straight to vLLM and through LiteLLM -- and nowhere else: chats, embeddings and
+reranks alike. An engine that refuses the field (vLLM 0.9 and 0.10 on their V0 engine) is asked again
+without it.
 """
 
 from __future__ import annotations
@@ -10,17 +12,21 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from typing import Any
 
 import httpx
 import jwt
+import litellm
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from litellm.llms.custom_httpx import llm_http_handler
+from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import ProviderType
-from faden_gateway.services.gateway import cache_salt
-from faden_gateway.services.gateway.llm_adapter import LLMAdapter
+from faden_gateway.services.gateway import cache_salt, llm_adapter
+from faden_gateway.services.gateway.llm_adapter import CompletionResult, LLMAdapter
 from faden_gateway.services.gateway.usage_group import UsageGroupResolver
 from faden_gateway.settings import settings
 from tests.test_gateway_pipeline_combined import ALIAS, TEST_JWT_SECRET, _seed
@@ -192,3 +198,232 @@ async def test_a_team_shares_its_salt_through_the_gateway(
     one, two, three = await _salts_sent(fastapi_app, client, ["user-1", "user-2", "user-3"])
     assert one == two == _salt("user-1", group="team-x", scope="team")
     assert three == _salt("user-3") not in (one, two)
+
+
+# ── Embeddings and rerank ───────────────────────────────────────────
+
+#: vLLM 0.9 and 0.10 on their V0 engine (protocol.py ``check_cache_salt_support``).
+V0_REFUSAL = "Parameter 'cache_salt' is not supported with this instance of vLLM, which uses engine V0."
+EMBEDDED = {
+    "object": "list", "model": "emb", "data": [{"object": "embedding", "index": 0, "embedding": [0.1, 0.2]}],
+    "usage": {"prompt_tokens": 2, "total_tokens": 2},
+}
+RANKED = {"id": "r", "model": "rr", "usage": {"total_tokens": 5},
+          "results": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.1}]}
+
+
+def _target(provider: ProviderType = ProviderType.VLLM) -> dict[str, Any]:
+    return {
+        "provider_type": provider, "base_url": "http://node:8000/v1", "api_key_encrypted": None,
+        "litellm_provider": None, "litellm_model": None,
+    }
+
+
+class _Embedded:
+    def model_dump(self) -> dict[str, Any]:
+        return EMBEDDED
+
+
+def _embeddings(monkeypatch: pytest.MonkeyPatch, *, refuse_salt: bool = False) -> list[dict[str, Any]]:
+    """LiteLLM's embedding call, kept; with *refuse_salt*, a salted one is refused as a V0 engine does."""
+    calls: list[dict[str, Any]] = []
+
+    async def aembedding(**kwargs: Any) -> _Embedded:
+        calls.append(kwargs)
+        if refuse_salt and "cache_salt" in (kwargs.get("extra_body") or {}):
+            raise litellm.exceptions.BadRequestError(V0_REFUSAL, model="emb", llm_provider="openai")
+        return _Embedded()
+
+    monkeypatch.setattr(litellm, "aembedding", aembedding)
+    return calls
+
+
+async def _embed(provider: ProviderType = ProviderType.VLLM, **changes: Any) -> Any:
+    return await LLMAdapter().embedding(**{
+        **_target(provider), "extra_params": None, "payload": {"model": "emb", "input": ["hi"]}, **changes,
+    })
+
+
+@pytest.mark.anyio
+async def test_the_salt_reaches_a_vllm_embedding_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An embedding model on vLLM caches the start of its input too (decoder models, last-token pooling)."""
+    calls = _embeddings(monkeypatch)
+    given = {"extra_body": {"truncate_prompt_tokens": 8}, "cache_salt": "shared"}
+    result = await _embed(extra_params=given, cache_salt="f" * 64)
+    assert result.status_code == 200
+    (call,) = calls
+    assert call["extra_body"] == {"truncate_prompt_tokens": 8, "cache_salt": "f" * 64}
+    assert "cache_salt" not in call
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("provider", [ProviderType.REMOTE_OPENAI, ProviderType.REMOTE_CUSTOM, ProviderType.OLLAMA])
+async def test_no_other_embedding_server_is_sent_the_salt(provider: ProviderType, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _embeddings(monkeypatch)
+    await _embed(provider, cache_salt="f" * 64)
+    (call,) = calls
+    assert "cache_salt" not in call and "cache_salt" not in (call.get("extra_body") or {})
+
+
+@pytest.mark.anyio
+async def test_litellm_sends_the_embedding_salt_in_the_body() -> None:
+    """Held against LiteLLM itself: an upgrade that drops extra_body on embeddings fails here."""
+    from openai import AsyncOpenAI  # noqa: PLC0415
+
+    seen: list[dict[str, Any]] = []
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=EMBEDDED)
+
+    openai_client = AsyncOpenAI(
+        api_key="x", base_url="http://node:8000/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(engine)),
+    )
+    await litellm.aembedding(
+        model="openai/emb", input=["hi"], api_base="http://node:8000/v1", api_key="x", client=openai_client,
+        extra_body={"cache_salt": "f" * 64},
+    )
+    assert seen[0]["cache_salt"] == "f" * 64
+
+
+@pytest.mark.anyio
+async def test_an_engine_that_refuses_the_salt_embeds_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Versions 0.9 and 0.10 of vLLM refuse the field on their V0 engine (a GPU below compute capability 8.0)."""
+    calls = _embeddings(monkeypatch, refuse_salt=True)
+    result = await _embed(cache_salt="f" * 64)
+    assert result.status_code == 200
+    assert [("cache_salt" in (c.get("extra_body") or {})) for c in calls] == [True, False]
+
+
+def _reranker(monkeypatch: pytest.MonkeyPatch, *, refuse_salt: bool = False) -> list[dict[str, Any]]:
+    """A vLLM that reranks, behind LiteLLM's real rerank path; it keeps the bodies it was sent."""
+    seen: list[dict[str, Any]] = []
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if refuse_salt and "cache_salt" in body:
+            return httpx.Response(400, json={"object": "error", "message": V0_REFUSAL, "code": 400})
+        return httpx.Response(200, json=RANKED)
+
+    handler = AsyncHTTPHandler(transport=httpx.MockTransport(engine))
+    monkeypatch.setattr(llm_adapter, "get_async_httpx_client", lambda **_: handler)
+    monkeypatch.setattr(llm_http_handler, "get_async_httpx_client", lambda **_: handler)
+    return seen
+
+
+async def _rerank(provider: ProviderType = ProviderType.VLLM, **changes: Any) -> Any:
+    return await LLMAdapter().rerank(**{
+        **_target(provider), "extra_params": None, "requested_model": "rr", "query": "When?",
+        "documents": ["Bananas.", "The launch is on 5 May."], **changes,
+    })
+
+
+@pytest.mark.anyio
+async def test_the_salt_reaches_a_vllm_reranker_through_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LiteLLM builds a vLLM rerank body from fixed fields; the salt is added on its way out."""
+    seen = _reranker(monkeypatch)
+    result = await _rerank(cache_salt="g" * 64, top_n=1)
+    assert result.status_code == 200, result.payload
+    assert [(r["index"], r["relevance_score"]) for r in result.payload["results"]] == [(1, 0.9), (0, 0.1)]
+    (body,) = seen
+    assert body["cache_salt"] == "g" * 64
+    assert body["query"] == "When?" and body["top_n"] == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("provider", [ProviderType.REMOTE_OPENAI, ProviderType.REMOTE_CUSTOM, ProviderType.LLAMACPP])
+async def test_no_other_reranker_is_sent_the_salt(provider: ProviderType, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _reranker(monkeypatch)
+    await _rerank(provider, cache_salt="g" * 64)
+    (body,) = seen
+    assert "cache_salt" not in body
+
+
+@pytest.mark.anyio
+async def test_a_reranker_that_refuses_the_salt_scores_without_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _reranker(monkeypatch, refuse_salt=True)
+    result = await _rerank(cache_salt="g" * 64)
+    assert result.status_code == 200, result.payload
+    assert ["cache_salt" in body for body in seen] == [True, False]
+
+
+# ── An engine that refuses the salt ─────────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_a_streamed_chat_goes_again_without_a_refused_salt() -> None:
+    seen: list[httpx.Request] = []
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if "cache_salt" in json.loads(request.content):
+            return httpx.Response(400, json={"object": "error", "message": V0_REFUSAL, "code": 400})
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              content=_event({"content": "ok"}) + DONE)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine)) as http:
+        chunks = await _stream(LLMAdapter(http_client=http), cache_salt="h" * 64)
+    assert ["cache_salt" in json.loads(r.content) for r in seen] == [True, False]
+    assert b'"ok"' in b"".join(chunks)
+
+
+@pytest.mark.anyio
+async def test_a_whole_answer_goes_again_without_a_refused_salt(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def answer(self: LLMAdapter, **kwargs: Any) -> CompletionResult:
+        calls.append(kwargs)
+        if "cache_salt" in (kwargs.get("extra_body") or {}):
+            return CompletionResult(status_code=400, payload={"error": {"message": V0_REFUSAL}})
+        return CompletionResult(status_code=200, payload={"choices": []})
+
+    monkeypatch.setattr(LLMAdapter, "_non_stream_completion", answer)
+    result = await LLMAdapter().completion(
+        **_target(), extra_params=None, payload={"model": "qwen", "messages": [{"role": "user", "content": "hi"}]},
+        cache_salt="i" * 64,
+    )
+    assert result.status_code == 200  # type: ignore[union-attr]
+    assert ["cache_salt" in (c.get("extra_body") or {}) for c in calls] == [True, False]
+
+
+@pytest.mark.anyio
+async def test_another_refusal_keeps_the_salt() -> None:
+    """Only the engine's refusal of the field itself drops the salt; any other refusal is the client's."""
+    seen: list[httpx.Request] = []
+    refusal = b'data: {"error": "This model\'s maximum context length is 8 tokens"}\n\n'
+    async with _engine([refusal], seen, status=400) as http:
+        await _stream(LLMAdapter(http_client=http), cache_salt="j" * 64)
+    assert len(seen) == 1 and json.loads(seen[0].content)["cache_salt"] == "j" * 64
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("endpoint", "task", "body"), [
+    ("/v1/embeddings", "embeddings", {"input": "The same long start"}),
+    ("/v1/rerank", "scoring", {"query": "The same long start", "documents": ["a", "b"]}),
+])
+async def test_each_persons_embeddings_and_reranks_carry_their_own_salt(
+    endpoint: str, task: str, body: dict[str, Any], *,
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    salts: list[str | None] = []
+
+    async def embedding(self: LLMAdapter, **kwargs: Any) -> CompletionResult:
+        salts.append(kwargs.get("cache_salt"))
+        return CompletionResult(status_code=200, payload=EMBEDDED)
+
+    async def rerank(self: LLMAdapter, **kwargs: Any) -> CompletionResult:
+        salts.append(kwargs.get("cache_salt"))
+        return CompletionResult(status_code=200, payload={
+            "id": "r", "results": [{"index": 0, "relevance_score": 0.5}, {"index": 1, "relevance_score": 0.4}],
+            "meta": {"billed_units": {"total_tokens": 3}},
+        })
+
+    monkeypatch.setattr(LLMAdapter, "embedding", embedding)
+    monkeypatch.setattr(LLMAdapter, "rerank", rerank)
+    await _seed(db_session, provider=ProviderType.VLLM, pii=None, node_metadata={"task": task})
+    for user in ("user-1", "user-2"):
+        r = await client.post(endpoint, headers={"Authorization": f"Bearer {_token_of(user)}"},
+                              json={"model": ALIAS, **body})
+        assert r.status_code == 200, r.text
+    assert salts == [_salt("user-1"), _salt("user-2")]

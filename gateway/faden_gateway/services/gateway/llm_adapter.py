@@ -21,6 +21,7 @@ from typing import Any
 
 import httpx
 import litellm
+from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, get_async_httpx_client
 
 from faden_gateway.db.crypto import decrypt_provider_key
 from faden_gateway.db.models.gateway import ProviderType
@@ -63,6 +64,10 @@ _SWITCH_TEXT_MAX = 32
 _VLLM_EFFORTS = frozenset({"low", "medium", "high"})
 #: vLLM's field for the prompt cache a request may share (cache_salt.py). Only the gateway sets it.
 _CACHE_SALT = "cache_salt"
+#: An engine that refuses the salt as a field it does not support: vLLM 0.9 and 0.10 on their V0 engine.
+_SALT_REFUSAL = re.compile(r"cache_salt\W{0,3} is not supported", re.IGNORECASE)
+#: Models that refused the salt, each said once in the log (see _salt_refused).
+_UNSALTED: set[str] = set()
 #: What the body of a direct streamed chat is made of.
 _DIRECT_BODY_KEYS = frozenset(
     {
@@ -334,8 +339,53 @@ def _effort_refused(status: int, detail: str, request: dict[str, Any], model: st
     return _with_effort(request, instead)
 
 
+def _refuses_salt(status: int, detail: str) -> bool:
+    """Whether a refusal is the engine's of ``cache_salt`` as a field it does not support."""
+    return status in (400, 422) and _SALT_REFUSAL.search(detail) is not None
+
+
+def _say_unsalted(model: str) -> None:
+    """Say once that *model*'s engine refuses the salt."""
+    if model not in _UNSALTED:
+        _UNSALTED.add(model)
+        logger.warning(
+            "%s refuses cache_salt (vLLM's V0 engine): its requests go without one, so they share the "
+            "engine's prefix cache if that is switched on",
+            model,
+        )
+
+
+def _without_salt(request: dict[str, Any]) -> dict[str, Any] | None:
+    """*request* without its cache salt, at the top or in ``extra_body``; None when it has none."""
+    extra = request.get("extra_body")
+    if isinstance(extra, dict) and _CACHE_SALT in extra:
+        return {**request, "extra_body": {k: v for k, v in extra.items() if k != _CACHE_SALT}}
+    if _CACHE_SALT in request:
+        return {k: v for k, v in request.items() if k != _CACHE_SALT}
+    return None
+
+
+def _salt_refused(status: int, detail: str, request: dict[str, Any], model: str) -> dict[str, Any] | None:
+    """The request without its cache salt, when the engine refused the field as one it does not support.
+
+    vLLM 0.9 and 0.10 refuse ``cache_salt`` on their older V0 engine, which they run on a GPU below
+    compute capability 8.0. That engine cannot keep caches apart, so the request goes again without the
+    salt instead of failing. A request without a salt meets only other unsalted entries, never a salted
+    one, so a client gains nothing by causing this.
+    """
+    if not _refuses_salt(status, detail):
+        return None
+    unsalted = _without_salt(request)
+    if unsalted is not None:
+        _say_unsalted(model)
+    return unsalted
+
+
 def _try_again(status: int, detail: str, request: dict[str, Any], model: str) -> dict[str, Any] | None:
     """The request to send again after a refusal one change may cure; None after any other."""
+    unsalted = _salt_refused(status, detail, request, model)
+    if unsalted is not None:
+        return unsalted
     moved = _late_system_refused(status, detail, request.get("messages") or [])
     if moved is not None:
         _remember_system_first(model)
@@ -1142,8 +1192,13 @@ class LLMAdapter:
         ssl_ca_bundle_pem: str | None = None,
         ssl_client_cert_pem: str | None = None,
         ssl_client_key_pem: str | None = None,
+        cache_salt: str | None = None,
     ) -> CompletionResult:
-        """Run an embedding request."""
+        """Run an embedding request.
+
+        *cache_salt* keys the prompt cache as for a chat (see :meth:`completion`): an embedding model on
+        vLLM may cache the start of its input too.
+        """
         model_name = _build_litellm_model_name(
             provider_type=provider_type,
             litellm_provider=litellm_provider,
@@ -1168,6 +1223,11 @@ class LLMAdapter:
         )
         if extra_params:
             kwargs.update(extra_params)
+        if provider_type == ProviderType.VLLM and cache_salt:
+            # As vLLM's own field through LiteLLM (see _for_litellm); the gateway's salt wins.
+            kwargs.pop(_CACHE_SALT, None)
+            given = kwargs.get("extra_body")
+            kwargs["extra_body"] = {**(given if isinstance(given, dict) else {}), _CACHE_SALT: cache_salt}
 
         try:
             tls = _provider_tls(
@@ -1190,6 +1250,12 @@ class LLMAdapter:
         )
         _apply_tls(kwargs, tls, provider_type=provider_type, instance_id=instance_id, native=native)
 
+        result = await self._embed(kwargs)
+        unsalted = _salt_refused(result.status_code, json.dumps(result.payload), kwargs, model_name)
+        return result if unsalted is None else await self._embed(unsalted)
+
+    async def _embed(self, kwargs: dict[str, Any]) -> CompletionResult:
+        """One embedding request through LiteLLM, its failures as results."""
         # The same mapping as a completion's: an embeddings request to a model
         # that cannot embed is the caller's mistake (400), not a gateway fault
         # (502), which is what it was reported as.
@@ -1324,8 +1390,12 @@ class LLMAdapter:
         ssl_ca_bundle_pem: str | None = None,
         ssl_client_cert_pem: str | None = None,
         ssl_client_key_pem: str | None = None,
+        cache_salt: str | None = None,
     ) -> CompletionResult:
         """Score *documents* against *query*: ``results`` of ``index`` and ``relevance_score``.
+
+        *cache_salt* keys the prompt cache as for a chat (see :meth:`completion`), on vLLM only: a
+        reranking model there may cache the start of what it scores.
 
         Local engines and OpenAI-compatible servers serve the Cohere / Jina
         shape at ``/v1/rerank`` (vLLM, llama.cpp, Infinity), which LiteLLM
@@ -1377,6 +1447,18 @@ class LLMAdapter:
             # Rerank goes through LiteLLM's own HTTP handler for every
             # provider, and that takes a ready-made one.
             kwargs["client"] = upstream_tls.clients.handler(tls)
+        if not (provider_type == ProviderType.VLLM and model_name.startswith("hosted_vllm/") and cache_salt):
+            return await self._rerank(kwargs)
+        own = kwargs.get("client")
+        inner = own or get_async_httpx_client(llm_provider=litellm.LlmProviders("hosted_vllm"))
+        result = await self._rerank({**kwargs, "client": _SaltedRerank(inner, cache_salt)})
+        if not _refuses_salt(result.status_code, json.dumps(result.payload)):
+            return result
+        _say_unsalted(model_name)
+        return await self._rerank(kwargs)
+
+    async def _rerank(self, kwargs: dict[str, Any]) -> CompletionResult:
+        """One rerank request through LiteLLM, its failures as results."""
         try:
             response = await litellm.arerank(**kwargs)
             return CompletionResult(status_code=200, payload=response.model_dump())  # type: ignore[union-attr]
@@ -1389,6 +1471,35 @@ class LLMAdapter:
         except Exception:
             logger.exception("LiteLLM rerank failed")
             return CompletionResult(status_code=502, payload=_error_payload("server_error", _UPSTREAM_FAILED))
+
+
+class _SaltedRerank(AsyncHTTPHandler):
+    """LiteLLM's HTTP handler for a vLLM rerank, with the cache salt added to the body it posts.
+
+    LiteLLM builds that body from fixed fields (``HostedVLLMRerankConfig``) and drops any other, so the salt
+    cannot go in as a parameter. LiteLLM posts the body through the handler it is given, and this one adds
+    the salt and hands the body on to *inner*. It has no connection of its own: *inner* is the TLS
+    setting's handler or LiteLLM's shared one, and stays open.
+    """
+
+    # No super().__init__(): it would make a client of its own.
+    def __init__(self, inner: AsyncHTTPHandler, salt: str) -> None:
+        self._inner = inner
+        self._salt = salt
+
+    def __del__(self) -> None:
+        """Nothing to close: the connection is *inner*'s."""
+
+    async def post(self, url: str, data: Any = None, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
+        """*inner*'s post, with the salt in the JSON body."""
+        if isinstance(data, (str, bytes)):
+            body = json.loads(data)
+            if isinstance(body, dict):
+                data = json.dumps({**body, _CACHE_SALT: self._salt})
+        given = kwargs.get("json")
+        if isinstance(given, dict):
+            kwargs["json"] = {**given, _CACHE_SALT: self._salt}
+        return await self._inner.post(url, data=data, **kwargs)
 
 
 #: Providers whose rerank API is the Cohere / Jina shape at ``/v1/rerank``.
