@@ -175,7 +175,8 @@ Ersetzen Sie auch diese:
 | Das Zertifikat des Servers, auf dem Server erstellt, in anderen Fällen | `faden tls renew --force` erstellt ein neues mit einem neuen Schlüssel |
 | Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und lassen Sie das alte widerrufen. Führen Sie dann `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
 | Die Verschlüsselung zwischen dem Gateway und den Maschinen | `faden tls machine-ca --replace` (siehe [Modellverkehr](https.md#model-traffic-the-gateway-and-the-machines)) |
-| Das Token und die Zertifizierungsstelle eines Clusters | Kein Befehl ersetzt sie. [Löschen Sie den Cluster](clusters.md#stop-start-and-delete) und erstellen Sie ihn neu |
+| Die Zertifizierungsstelle eines Clusters | [Löschen Sie den Cluster](clusters.md#stop-start-and-delete), erstellen Sie ihn neu und stellen Sie dann seine Modelle neu bereit |
+| Das Token, das die Cluster nutzen | Alle Cluster einer Steuerungsebene teilen ein Token, und kein Befehl ersetzt es. [Löschen Sie jeden Cluster](clusters.md#stop-start-and-delete). Wählen Sie dann unter **KI-Infrastruktur → Cluster** die Schaltfläche **Erweitert: Scheduler** und löschen Sie jede Steuerungsebene mit dem Treiber `ray` (Papierkorb-Symbol, **Löschen**). Lassen Sie die anderen stehen. Erstellen Sie die Cluster neu. Das legt eine neue Steuerungsebene mit neuem Token an. Stellen Sie danach die Modelle neu bereit |
 
 ## Schlüssel von Langfuse {#langfuse-keys}
 

@@ -165,7 +165,8 @@ Replace these as well:
 | The server's certificate, made on the server, in other cases | `faden tls renew --force` makes a new one with a new key |
 | Your own certificate | Get a new one with a new key from its issuer and have the old one revoked. Then run `faden tls use` (see [Your own certificate](https.md#your-own-certificate)) |
 | The encryption between the gateway and the machines | `faden tls machine-ca --replace` (see [Model traffic](https.md#model-traffic-the-gateway-and-the-machines)) |
-| A cluster's token and its certificate authority | No command replaces them. [Delete the cluster](clusters.md#stop-start-and-delete) and create it again |
+| A cluster's certificate authority | [Delete the cluster](clusters.md#stop-start-and-delete) and create it again, then deploy its models again |
+| The token the clusters use | All clusters on a control plane share one token, and no command replaces it. [Delete every cluster](clusters.md#stop-start-and-delete). Then, in **AI Infrastructure → Clusters**, select **Advanced: schedulers** and delete each control plane whose driver is `ray` (bin icon, **Delete**). Leave the others. Create the clusters again, which makes a new control plane with a new token, and deploy the models again |
 
 ## Langfuse keys {#langfuse-keys}
 
