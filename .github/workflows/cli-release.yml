@@ -549,13 +549,21 @@ jobs:
           from pathlib import Path
           from PyInstaller.archive.readers import CArchiveReader
           archive, out = CArchiveReader(sys.argv[1]), Path(sys.argv[2])
+          names = []
           for name in archive.toc:
               base = name.replace("\\", "/").rsplit("/", 1)[-1]
               if base.endswith(".so") or ".so." in base:
-                  (out / name.replace("/", "__")).write_bytes(archive.extract(name))
+                  (out / name.replace("\\", "/").replace("/", "__")).write_bytes(archive.extract(name))
+                  names.append(base)
+          print(f"{len(names)} bundled libraries")
+          # libpython is in every build. Without it the check would see only the bootloader.
+          if not any(n.startswith("libpython") for n in names):
+              sys.exit("No libpython among the bundled libraries: the glibc check would not see the program's own.")
           PY
-          highest=$( { objdump -T "dist/${{ matrix.artifact }}"; for f in "$out"/*; do objdump -T "$f"; done; } 2>/dev/null \
-            | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)
+          syms="$RUNNER_TEMP/glibc-symbols.txt"
+          objdump -T "dist/${{ matrix.artifact }}" > "$syms"
+          for f in "$out"/*; do objdump -T "$f" >> "$syms"; done
+          highest=$(grep -o 'GLIBC_[0-9][0-9.]*' "$syms" | sed 's/^GLIBC_//' | sort -uV | tail -1)
           echo "Highest glibc symbol version: ${highest:-none}"
           if [ -z "$highest" ] || [ "$(printf '%s\n2.38\n' "$highest" | sort -V | tail -1)" != 2.38 ]; then
             echo "::error::The program needs glibc ${highest:-?}; releases.yaml promises 2.38."; exit 1
