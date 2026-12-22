@@ -108,7 +108,8 @@ def test_the_reusable_workflow_annotates_the_index() -> None:
     inputs = workflow[True]["workflow_call"]["inputs"]  # PyYAML reads the key "on" as True
     assert inputs["title"]["required"] and inputs["description"]["required"]
     assert inputs["licenses"]["default"] == "Apache-2.0"
-    steps = workflow["jobs"]["build-and-push"]["steps"]
+    jobs = workflow["jobs"]
+    steps = jobs["prepare"]["steps"]  # once, for every platform
     meta = next(step for step in steps if step.get("id") == "meta")
     assert set(meta["env"]["DOCKER_METADATA_ANNOTATIONS_LEVELS"].split(",")) == {"manifest", "index"}
     for field in ("labels", "annotations"):
@@ -116,6 +117,22 @@ def test_the_reusable_workflow_annotates_the_index() -> None:
         assert "org.opencontainers.image.title=${{ inputs.title }}" in lines
         assert "org.opencontainers.image.description=${{ inputs.description }}" in lines
         assert "org.opencontainers.image.licenses=${{ inputs.licenses }}" in lines
-    push = next(step for step in steps if step.get("name") == "Build and push")
-    assert push["with"]["annotations"] == "${{ steps.meta.outputs.annotations }}"
-    assert push["with"]["sbom"] is True  # why the push is an index at all
+    push = next(step for step in jobs["build"]["steps"] if step.get("name") == "Build and push")
+    assert push["with"]["labels"] == "${{ needs.prepare.outputs.labels }}"
+    assert push["with"]["annotations"] == "${{ needs.prepare.outputs.annotations }}"
+    assert push["with"]["sbom"] is True  # why each platform's push is an index at all
+    assert "push-by-digest=true" in push["with"]["outputs"]
+    # The merge job writes the index annotations on the image index it tags.
+    create = next(step for step in jobs["merge"]["steps"] if "imagetools create" in step.get("run", ""))
+    assert create["env"]["ANNOTATIONS"] == "${{ needs.prepare.outputs.annotations }}"
+    assert 'index:*) args+=(--annotation "$note")' in create["run"]
+
+
+def test_each_service_finds_a_base_for_its_platforms() -> None:
+    """A service's arm64 build is FROM base:<sha>: the base must be built for every platform a service asks for."""
+    default = yaml.safe_load(REUSABLE.read_text(encoding="utf-8"))[True]["workflow_call"]["inputs"]["platforms"]["default"]
+    platforms = {image["job"]: set(image.get("platforms", default).split(",")) for image in IMAGES}
+    base = platforms.pop("base")
+    for job, wanted in platforms.items():
+        assert wanted <= base, f"{job} wants {sorted(wanted - base)}, the base is built for {sorted(base)}"
+    assert base <= {"linux/amd64", "linux/arm64"}  # the platforms the reusable workflow has a native runner for
