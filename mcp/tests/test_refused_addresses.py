@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from faden_mcp.services import connection_manager, outbound
 from faden_mcp.services.connection_manager import MCPConnectionManager
@@ -198,3 +199,68 @@ async def test_the_settings_are_asked_for_below_the_servers_path(
     )
     await views._fetch_from_server(url, "")  # noqa: SLF001
     assert asked == [asks]
+
+
+class _Refusing:
+    """A DAO whose server is an HTTP one; it fails the test if anything is stored."""
+
+    def __init__(self, _session: object) -> None:
+        pass
+
+    async def list_servers(self, **_kw: object) -> list[object]:
+        raise AssertionError("looked up before the URL was checked")
+
+    async def get_server(self, _server_id: object) -> object:
+        return SimpleNamespace(transport="streamable_http", tool_prefix="github")
+
+    async def update_server(self, *_a: object, **_kw: object) -> object:
+        raise AssertionError("stored a refused URL")
+
+
+@pytest.mark.parametrize("transport", ["sse", "streamable_http", "stdio"])
+@pytest.mark.asyncio
+async def test_a_metadata_address_is_not_registered_or_saved(
+    monkeypatch: pytest.MonkeyPatch, transport: str,
+) -> None:
+    """422 before anything is stored, also for a caller other than the backend.
+
+    A stdio server is not called at its URL, but it stores none such either.
+    """
+    monkeypatch.setattr(views, "MCPDao", _Refusing)
+    body = views.RegisterServerRequest(
+        name="metadata", transport=transport, url=METADATA, tool_prefix="meta",
+        command=["uvx", "mcp-server-time"] if transport == "stdio" else None,
+    )
+    with pytest.raises(HTTPException) as refused:
+        await views.register_server(body, None, None, None)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
+    assert "cloud metadata" in refused.value.detail
+
+    change = views.UpdateServerRequest(url="http://metadata.google.internal/mcp")
+    with pytest.raises(HTTPException) as refused:
+        await views.update_server(uuid.uuid4(), change, None, None, None)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_server_now_at_a_metadata_address_is_not_reconnected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The heartbeat and a tool call reconnect; the name is looked up again first."""
+    made: list[_Adapter] = []
+
+    def create(config: object) -> _Adapter:
+        made.append(_Adapter(config))
+        return made[-1]
+
+    monkeypatch.setattr(connection_manager, "_create_adapter", create)
+    manager = MCPConnectionManager()
+    server = _server("streamable_http", "http://mcp-github:8080/mcp")
+    await manager.start(server)  # type: ignore[arg-type]
+    assert await manager.reconnect(str(server.id)) is made[1]  # still where it was
+    ANSWERS["mcp-github"] = ["169.254.169.254"]
+    try:
+        assert await manager.reconnect(str(server.id)) is None
+    finally:
+        ANSWERS["mcp-github"] = ["172.18.0.9"]
+    assert len(made) == 2

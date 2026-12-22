@@ -1,94 +1,66 @@
-"""Shared auth dependencies for the MCP service."""
+"""Who may call the MCP service: the backend and the gateway, by the service token.
+
+Two dependencies, one per kind of route, so that each can grow on its own:
+
+- ``get_auth_context`` for the admin routes (``/admin``): the backend's admin
+  proxy, which lets only platform administrators through. A person's assertion
+  may later sit beside the token here; until then the token is the only way in.
+  A signed-in person's own token is not accepted: the routes check no role, and
+  a stdio server starts a program.
+- ``verify_service_token`` for the internal routes (``/internal``): the gateway
+  and the backend.
+
+Both fail closed: with no service token configured, every call is refused
+(ASVS 5.0 V13.2.1, V13.3.1). The token is compared in constant time.
+"""
 
 from __future__ import annotations
 
 import hmac
 from dataclasses import dataclass
-from typing import Any
 
-import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from faden_mcp.settings import settings
 
-# ── JWT-based auth (for admin endpoints) ──────────────────────────────
-
 
 @dataclass(frozen=True)
 class AuthContext:
-    """Authenticated request context extracted from JWT."""
+    """The caller of an admin route: for now always the backend, default tenant."""
 
     user_id: str
     tenant_id: str
-    raw_claims: dict[str, Any]
 
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def _is_service_token(token: str) -> bool:
-    """Whether *token* is the configured service token, compared in constant time."""
+def _check(token: str | None) -> None:
+    """Refuse unless *token* is the configured service token.
+
+    503 when none is configured, 401 when none is given, 403 for another.
+    """
     expected = settings.service_token
-    return bool(expected) and hmac.compare_digest(token.encode(), expected.encode())
-
-
-def _verify_token(token: str) -> dict[str, Any]:
-    if not settings.jwt_secret:
-        raise HTTPException(status_code=500, detail="JWT secret not configured.")
-    try:
-        decode_opts: dict[str, Any] = {
-            "algorithms": [settings.jwt_algorithm],
-        }
-        if settings.jwt_audience:
-            decode_opts["audience"] = settings.jwt_audience
-        else:
-            decode_opts["options"] = {"verify_aud": False}
-        if settings.jwt_issuer:
-            decode_opts["issuer"] = settings.jwt_issuer
-        return jwt.decode(token, settings.jwt_secret, **decode_opts)  # type: ignore[no-any-return]
-    except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=401, detail="Invalid JWT token.") from exc
+    if not expected:
+        raise HTTPException(
+            status_code=503, detail="The service token is not configured.",
+        )
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing service token.")
+    if not hmac.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(status_code=403, detail="Invalid service token.")
 
 
 async def get_auth_context(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> AuthContext:
-    """FastAPI dependency — validates JWT or service bearer token.
-
-    When the Backend admin proxy forwards a request it sends the
-    shared ``service_token`` instead of a user JWT.  We accept that
-    as a trusted internal call and synthesize an AuthContext.
-    """
-    token = credentials.credentials if credentials else None
-    if not token:
-        raise HTTPException(status_code=401, detail="Missing Authorization header.")
-
-    # Allow trusted service-token from the backend proxy.
-    if _is_service_token(token):
-        return AuthContext(
-            user_id="service",
-            tenant_id="default",
-            raw_claims={},
-        )
-
-    claims = _verify_token(token)
-    user_id = str(claims.get("sub", "")).strip()
-    if not user_id:
-        raise HTTPException(status_code=401, detail="JWT missing subject.")
-    tenant_id = str(claims.get("tenant_id", "default")).strip() or "default"
-    return AuthContext(user_id=user_id, tenant_id=tenant_id, raw_claims=claims)
-
-
-# ── Service-token auth (for internal endpoints) ──────────────────────
+    """FastAPI dependency for the admin routes: the backend, by the service token."""
+    _check(credentials.credentials if credentials else None)
+    return AuthContext(user_id="service", tenant_id="default")
 
 
 async def verify_service_token(request: Request) -> None:
-    """FastAPI dependency — validates internal service bearer token."""
-    if not settings.service_token:
-        return  # No service token configured => open (dev mode)
-    auth_header = request.headers.get("authorization", "")
-    if not auth_header.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Missing service token.")
-    if not _is_service_token(auth_header[7:]):
-        raise HTTPException(status_code=403, detail="Invalid service token.")
+    """FastAPI dependency for the internal routes: the service token, as bearer."""
+    header = request.headers.get("authorization", "")
+    _check(header[7:] if header.lower().startswith("bearer ") else None)

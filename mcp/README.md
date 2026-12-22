@@ -36,4 +36,4 @@ All settings use the `FADEN_MCP_` prefix:
 | `FADEN_MCP_REDIS_PORT`      | `6379`      | Redis port                              |
 | `FADEN_MCP_ENCRYPTION_KEY`  | ``          | Fernet master key for secret encryption |
 | `FADEN_MCP_PII_SERVICE_URL` | ``          | PII service base URL                    |
-| `FADEN_MCP_SERVICE_TOKEN`   | ``          | Shared token for internal API auth      |
+| `FADEN_MCP_SERVICE_TOKEN`   | ``          | The backend's and the gateway's token: the only way into the admin and internal API |

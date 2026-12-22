@@ -173,6 +173,16 @@ class MCPConnectionManager:
                 return None
             if stale is not None and current is not stale:
                 return current
+            # Looked up again, as on the first connection: the name may point
+            # elsewhere by now (services/outbound.py).
+            config = current.config
+            if config.transport != "stdio" and (
+                reason := await outbound.refusal(config.url)
+            ):
+                logger.warning(
+                    "Not reconnecting to MCP server %s: %s", config.name, reason,
+                )
+                return None
             fresh = _create_adapter(current.config)
             try:
                 await fresh.connect()
