@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 import shlex
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -112,17 +114,76 @@ def _derive_loki_url(backend_url: str) -> str:
     return f"{scheme}://{host}:3100"
 
 
+def _is_loopback_host(host: str) -> bool:
+    """Whether *host* only ever means this machine: ``localhost``, 127.0.0.0/8 or ``::1``."""
+    bare = host.strip().strip("[]").lower()
+    if bare == "localhost" or bare.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(bare).is_loopback
+    except ValueError:
+        return False
+
+
+def this_host_address() -> str | None:
+    """This host's address on its default route: how containers on it and other machines reach it.
+
+    Connecting a UDP socket sends nothing; the kernel only picks the route and its source address.
+    TEST-NET-1 (RFC 5737) is never a real destination. Without a default route, the first IPv4
+    address of a real interface (``tls.machine_names``) is taken.
+    """
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))
+            address = str(probe.getsockname()[0])
+        if address != "0.0.0.0" and not ipaddress.ip_address(address).is_loopback:  # noqa: S104 - compared, not bound
+            return address
+    except (OSError, ValueError):
+        pass
+    from faden_cli.core.tls import machine_names  # noqa: PLC0415
+
+    for name in machine_names():
+        try:
+            ip = ipaddress.ip_address(name)
+        except ValueError:
+            continue
+        if ip.version == 4 and not ip.is_loopback and not ip.is_link_local:  # noqa: PLR2004
+            return name
+    return None
+
+
+def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
+    """The address an agent on the server's own host advertises for the models it serves.
+
+    One given (``--local-node-advertise-host``) wins. With a backend URL another machine could use, none: the
+    agent takes its address on the route to the backend. With a loopback one -- ``https://localhost``, which
+    ``faden deploy --local-node`` hands the agent on its own host -- this host's address: the agent would
+    otherwise advertise 127.0.0.1, and the gateway, in its container, would call its own loopback for the model.
+    Empty when no address is found; the caller says so.
+    """
+    if advertise_host.strip():
+        return advertise_host.strip()
+    if not is_loopback_url(backend_url):
+        return ""
+    return this_host_address() or ""
+
+
+def is_loopback_url(url: str) -> bool:
+    """Whether *url* names this machine only (``https://localhost``, ``http://127.0.0.1:8000``)."""
+    return _is_loopback_host(urlparse(url).hostname or "")
+
+
 def _build_env_lines(
     backend_url: str,
     advertise_host: str,
     enrollment_token: str,
 ) -> list[str]:
     """Build the common env lines for all provisioning paths."""
-    loki_url = _derive_loki_url(backend_url)
-    lines = [
-        f"FADEN_NODE_AGENT_BACKEND_URL={backend_url}",
-        f"FADEN_NODE_AGENT_LOKI_URL={loki_url}",
-    ]
+    lines = [f"FADEN_NODE_AGENT_BACKEND_URL={backend_url}"]
+    # Loki serves plain HTTP on the server's loopback address. Over HTTPS the agent asks the backend where its
+    # logs go (/api/node-files/log-sink) and pushes them through it; https://<host>:3100 reached nothing.
+    if urlparse(backend_url).scheme != "https":
+        lines.append(f"FADEN_NODE_AGENT_LOKI_URL={_derive_loki_url(backend_url)}")
     if advertise_host:
         lines.append(f"FADEN_NODE_AGENT_ADVERTISE_HOST={advertise_host}")
     if enrollment_token:
