@@ -427,17 +427,32 @@ class PairingLookupDTO(BaseModel):
 
 
 class ClientEventDTO(BaseModel):
-    """One event an agent's SDK reported: names, counts, durations -- never content."""
+    """One event an agent's SDK reported: names, counts, durations -- never content. Only the caller's own."""
 
     id: uuid.UUID
     type: str
-    #: Only the caller's own; another person's events keep none.
     user_id: str | None = None
     device_id: str | None
     conversation_id: str | None
     data: dict[str, Any]
     occurred_at: datetime | None
     created_at: datetime
+
+
+class EventCountsDTO(BaseModel):
+    """An agent's events per kind and closed day, of everyone (``agent_event_counts``): counts, nobody named.
+
+    ``by_day`` holds every day of the range with its ``state`` (``closed_figures``) and, on a day shown,
+    ``events``: per kind its count, where at least ``min_group_size`` people sent that kind that day (a kind
+    missing: fewer, or none). ``totals`` add up the counts shown, a lower bound.
+    """
+
+    min_group_size: int
+    kinds: list[str]
+    by_day: list[dict[str, Any]]
+    totals: dict[str, int]
+    #: Per reason (under_k, not_counted, open, gone), the days of the range that show no counts.
+    days_left_out: dict[str, int]
 
 
 class AgentTemplateDTO(BaseModel):

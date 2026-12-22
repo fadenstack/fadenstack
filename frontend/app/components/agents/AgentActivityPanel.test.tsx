@@ -17,7 +17,14 @@ vi.mock("~/api/agents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/agents")>();
   return {
     ...actual,
-    agentsApi: { ...actual.agentsApi, usage: vi.fn(), events: vi.fn(), signIns: vi.fn(), namePrincipals: vi.fn() },
+    agentsApi: {
+      ...actual.agentsApi,
+      usage: vi.fn(),
+      eventCounts: vi.fn(),
+      events: vi.fn(),
+      signIns: vi.fn(),
+      namePrincipals: vi.fn(),
+    },
   };
 });
 
@@ -69,6 +76,13 @@ function event(overrides: Partial<ClientEvent> = {}): ClientEvent {
 beforeEach(() => {
   vi.clearAllMocks();
   api.usage.mockResolvedValue(usage());
+  api.eventCounts.mockResolvedValue({
+    min_group_size: 5,
+    kinds: [],
+    by_day: [],
+    totals: {},
+    days_left_out: { under_k: 0, not_counted: 0, open: 0, gone: 0 },
+  });
   api.events.mockResolvedValue([]);
   api.signIns.mockResolvedValue([]);
   api.namePrincipals.mockResolvedValue([{ type: "user", id: "u-me", label: "me@plant.example" }]);
@@ -95,6 +109,28 @@ describe("an agent's activity", () => {
     expect(screen.getByText("Users")).toBeInTheDocument();
     expect(container.querySelector("[data-agent-usage-k-note]")?.textContent).toMatch(
       /^Only finished days on which at least 5 people used the agent count\..*Days without figures in this period: 2\.$/,
+    );
+  });
+
+  it("shows everyone's events as counts per kind, the days under k as gaps", async () => {
+    api.eventCounts.mockResolvedValue({
+      min_group_size: 5,
+      kinds: ["tool.executed"],
+      by_day: [
+        { day: "2026-12-19", state: "shown", events: { "tool.executed": 12 } },
+        { day: "2026-12-20", state: "shown", events: {} },
+        { day: "2026-12-21", state: "open", events: null },
+      ],
+      totals: { "tool.executed": 12 },
+      days_left_out: { under_k: 0, not_counted: 0, open: 1, gone: 0 },
+    });
+    api.usage.mockResolvedValue(usage({ by_day: [] }));
+    const { container } = show();
+
+    const chart = await screen.findByRole("img", { name: /Events per day and kind/ });
+    expect(JSON.parse(chart.getAttribute("data-series")!)).toEqual([[12, null, null]]);
+    expect(container.querySelector("[data-agent-event-counts-note]")?.textContent).toMatch(
+      /at least 5 people sent that kind.*Days without figures in this period: 1\.$/,
     );
   });
 

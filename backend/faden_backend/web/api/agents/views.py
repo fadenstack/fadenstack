@@ -17,11 +17,9 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as FastAPIPath
@@ -50,7 +48,7 @@ from faden_backend.services.agents import access, app_review, app_templates, pai
 from faden_backend.services.extensions import registry
 from faden_backend.services.principals import PrincipalOption, find_principals
 from faden_backend.services.skills.client import forget_agent
-from faden_backend.services.usage import closed, closed_figures
+from faden_backend.services.usage import closed, closed_events, closed_figures
 from faden_backend.services.usage import config as usage_config
 from faden_backend.services.usage.measures import Measures
 from faden_backend.services.usage.rollups import DayRange
@@ -69,6 +67,7 @@ from faden_backend.web.api.agents.schema import (
     ClientEventDTO,
     CreateAgentRequest,
     DeviceDTO,
+    EventCountsDTO,
     GrantDTO,
     IssueTokenRequest,
     MemberDTO,
@@ -811,13 +810,7 @@ async def agent_usage(
     the range is shown. ``days_left_out``: how many days of the range show none, and why.
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
-    session = dao.session
-    config = await usage_config.read(session)
-    today = datetime.now(UTC).astimezone(config.zone).date()
-    span = DayRange(today - timedelta(days=max(1, min(days, 90)) - 1), today)
-    found, newest = await closed.load(session, span, ["agent"])
-    oldest = closed.months_before(today, config.daily_retention_months)
-    shut = closed_figures.closed_range(span, found, newest, config.k, oldest)
+    config, shut = await _closed_days(dao.session, days, ["agent"])
     per_day = closed_figures.unit_days(shut, "agent", str(agent.id))
     totals = Measures()
     users = conversations = None
@@ -855,6 +848,53 @@ async def agent_usage(
     )
 
 
+async def _closed_days(
+    session: AsyncSession, days: int, kinds: list[str],
+) -> tuple[usage_config.UsageSettings, closed_figures.Closed]:
+    """The last *days* days (1 to 90) up to today in the usage time zone, closed, with their *kinds*."""
+    config = await usage_config.read(session)
+    today = datetime.now(UTC).astimezone(config.zone).date()
+    span = DayRange(today - timedelta(days=max(1, min(days, 90)) - 1), today)
+    found, newest = await closed.load(session, span, kinds)
+    oldest = closed.months_before(today, config.daily_retention_months)
+    return config, closed_figures.closed_range(span, found, newest, config.k, oldest)
+
+
+@router.get("/{agent_ref}/event-counts", response_model=EventCountsDTO, name="agent_event_counts")
+async def agent_event_counts(
+    agent_ref: str,
+    user: Annotated[User, Depends(current_active_user)],
+    dao: AgentsDAO = Depends(),
+    rbac: RbacDAO = Depends(),
+    days: int = 30,
+) -> EventCountsDTO:
+    """What the agent's apps reported, of everyone: per kind and closed day, where k or more people sent it.
+
+    For those who may inspect the agent, as its events. No single event, no time of day, no conversation
+    and nobody named: counts frozen when the day closed (``services/usage/closed_events.py``), shown on the
+    days the usage page shows, a kind only where at least k people sent it that day (GDPR Art. 5(1)(c),
+    25(2)). The counts include the caller's own events, which ``agent_client_events`` lists one by one.
+    """
+    agent = await _inspected_agent(dao, rbac, agent_ref, user)
+    config, shut = await _closed_days(dao.session, days, [])
+    found = await closed_events.load(dao.session, str(agent.id), shut.states, config.k)
+    left_out = dict.fromkeys(("under_k", "not_counted", "open", "gone"), 0)
+    totals: dict[str, int] = {}
+    by_day: list[dict[str, Any]] = []
+    for day, state in sorted(found.states.items()):
+        if state != closed_figures.SHOWN:
+            left_out[state] += 1
+            by_day.append({"day": day.isoformat(), "state": state, "events": None})
+            continue
+        counts = found.counts.get(day, {})
+        for kind, events in counts.items():
+            totals[kind] = totals.get(kind, 0) + events
+        by_day.append({"day": day.isoformat(), "state": state, "events": counts})
+    return EventCountsDTO(
+        min_group_size=config.k, kinds=sorted(totals), by_day=by_day, totals=totals, days_left_out=left_out,
+    )
+
+
 @router.get("/{agent_ref}/events", response_model=list[ClientEventDTO], name="agent_client_events")
 async def agent_client_events(
     agent_ref: str,
@@ -866,11 +906,11 @@ async def agent_client_events(
     since: datetime | None = None,
     limit: int = 100,
 ) -> list[ClientEventDTO]:
-    """What the agent's SDKs reported (02 §9), newest first, for those who may inspect it; nobody else named.
+    """What the agent's SDKs reported (02 §9) for the caller, newest first: the caller's own events only.
 
-    An event of another person keeps no ``user_id`` (the usage of named people is seen only through
-    ``/api/admin/usage/people``), and no ``device_id``: the device names the person wherever a list shows
-    whose it is (GDPR Art. 5(1)(c), 25(2)).
+    Other people's events are not listed one by one: their time, conversation and data are a record of what
+    that person did and when (GDPR Art. 5(1)(c), 25(2)). They count in ``agent_event_counts``, per kind and
+    closed day, where k or more people sent that kind.
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
     factory = getattr(request.app.state, "llm_graph_trace_session_factory", None)
@@ -882,70 +922,18 @@ async def agent_client_events(
                 text("""
                 SELECT id, type, user_id, device_id, conversation_id, data, occurred_at, created_at
                 FROM agent_client_event
-                WHERE agent_id = :agent
+                WHERE agent_id = :agent AND user_id = :me
                   AND (CAST(:type AS TEXT) IS NULL OR type = :type)
                   AND (CAST(:since AS TIMESTAMPTZ) IS NULL OR created_at >= :since)
                 ORDER BY created_at DESC LIMIT :limit
                 """),
-                {"agent": str(agent.id), "type": type, "since": since, "limit": max(1, min(limit, 500))},
+                {
+                    "agent": str(agent.id), "me": str(user.id), "type": type, "since": since,
+                    "limit": max(1, min(limit, 500)),
+                },
             )
         ).mappings().all()
-    own = str(user.id)
-
-    def event(row: Any) -> ClientEventDTO:
-        if str(row["user_id"]) == own:
-            return ClientEventDTO(**row)
-        return ClientEventDTO(**{
-            **row, "user_id": None, "device_id": None, "data": _others_event_data(row["type"], row["data"]),
-        })
-
-    return [event(row) for row in rows]
-
-
-def _program_name(command: str) -> str | None:
-    r"""The program a command line starts, by its file name (``npx``, ``node.exe``); no folders, no arguments.
-
-    ``"C:\Program Files\nodejs\node.exe" server.js`` gives ``node.exe``: a path or an argument can name the
-    person (``C:\Users\<name>\...``).
-    """
-    command = command.strip()
-    if command and command[0] in "\"'":
-        end = command.find(command[0], 1)
-        program = command[1:end] if end > 0 else command[1:]
-    else:
-        program = command.split()[0] if command.split() else ""
-    return re.split(r"[\\/]", program)[-1] or None
-
-
-def _origin(url: str) -> str | None:
-    """*url*'s scheme, host and port: no user, path, query or fragment."""
-    try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        return None
-    if not parts.scheme or not host:
-        return None
-    host = f"[{host}]" if ":" in host else host
-    return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
-
-
-def _others_event_data(kind: str, data: Any) -> dict[str, Any]:
-    """Another person's event data without the free text that can name them.
-
-    A local MCP server's ``command`` keeps the program's file name only, as the device's own report does
-    (the gateway's ``DeviceMcpProgram``); its ``url`` keeps its origin. Names, counts, outcomes and tools
-    stay.
-    """
-    if isinstance(data, str):
-        data = json.loads(data)
-    data = dict(data or {})
-    if kind == "local_mcp.attached":
-        if isinstance(data.get("command"), str):
-            data["command"] = _program_name(data["command"])
-        if isinstance(data.get("url"), str):
-            data["url"] = _origin(data["url"])
-    return data
+    return [ClientEventDTO(**row) for row in rows]
 
 
 # -- what the apps bring ---------------------------------------------------------------

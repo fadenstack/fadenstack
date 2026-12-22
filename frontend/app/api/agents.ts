@@ -163,7 +163,20 @@ export interface AgentUsage {
   days_left_out?: UsageDaysLeftOut | null;
 }
 
-/** What the SDKs reported -- names, counts, durations, never content. */
+/**
+ * Everyone's events of an agent per kind and finished day, nobody named: a kind counts on a day only where at
+ * least `min_group_size` people sent it (a kind missing: fewer, or none). The totals add up the counts shown.
+ */
+export interface AgentEventCounts {
+  min_group_size: number;
+  kinds: string[];
+  /** Every day of the range; `events` null on a day that shows none (`state` says why). */
+  by_day: { day: string; state: UsagePeriodState; events: Record<string, number> | null }[];
+  totals: Record<string, number>;
+  days_left_out: UsageDaysLeftOut;
+}
+
+/** What the SDKs reported -- names, counts, durations, never content. Only the viewer's own. */
 export type ClientEventType =
   | "tool.executed"
   | "approval.decided"
@@ -345,6 +358,9 @@ export const agentsApi = {
     request<AgentVersion>(`${at(agent)}/apps/accept`, json("POST", payload)),
 
   usage: (agent: string, days: number) => request<AgentUsage>(`${at(agent)}/usage${query({ days })}`),
+  /** Everyone's events per kind and finished day, where at least k people sent that kind. */
+  eventCounts: (agent: string, days: number) =>
+    request<AgentEventCounts>(`${at(agent)}/event-counts${query({ days })}`),
   events: (agent: string, filter: { type?: string; limit?: number } = {}) =>
     request<ClientEvent[]>(`${at(agent)}/events${query({ type: filter.type, limit: filter.limit ?? 200 })}`),
   signIns: (agent: string) => request<AgentSignIn[]>(`${at(agent)}/sign-ins`),

@@ -46,6 +46,11 @@ class UsageClosedDay(Base):
     small: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     #: ``False`` once the day's hours are past ``usage.hourly_retention_days``.
     hours_kept: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True, server_default="true")
+    #: Whether the apps' events of the day were counted when it closed (``agent_closed_event``); ``False``
+    #: on days closed before they were.
+    events_kept: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, default=False, server_default="false",
+    )
     frozen_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
 
 
@@ -88,3 +93,23 @@ class UsageClosedUnit(Base):
         sa.BigInteger, nullable=False, default=0, server_default="0",
     )
     cost: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+
+
+class AgentClosedEvent(Base):
+    """Per closed day, agent and kind, the events the agent's apps reported and the people who sent them.
+
+    An agent's Activity tab shows other people's events only as these counts (``agents/views.py``
+    ``agent_event_counts``). A row is kept only where at least ``K_FLOOR`` (5) people sent that kind that
+    day; k is applied when it is read. Kept with its day (``usage.daily_retention_months``).
+    """
+
+    __tablename__ = "agent_closed_event"
+
+    day: Mapped[date] = mapped_column(
+        sa.Date, sa.ForeignKey("usage_closed_day.day", ondelete="CASCADE"), primary_key=True,
+    )
+    agent_id: Mapped[str] = mapped_column(sa.String(64), primary_key=True)
+    #: The event's type (``tool.executed``, ``approval.decided``, ...).
+    kind: Mapped[str] = mapped_column(sa.String(64), primary_key=True)
+    people: Mapped[int] = mapped_column(sa.Integer, nullable=False)
+    events: Mapped[int] = mapped_column(sa.Integer, nullable=False)
