@@ -591,8 +591,9 @@ export function useChatStream({
         settle();
         setPendingApproval(null);
         if ((err as Error).name === "AbortError") {
-          // Stopped: what was written stays, as the gateway keeps it.
-          if (accumulated.trim()) setMessages((prev) => [...prev, reply("stopped")]);
+          // Stopped: the reply stays with what it had, as the gateway keeps it. That holds also when it was still
+          // thinking or had written nothing yet: the gateway named its turn, so a reload would show it.
+          if (accumulated.trim() || thought.trim() || turnId) setMessages((prev) => [...prev, reply("stopped")]);
           return;
         }
         const detail = errorDetail(err, text);

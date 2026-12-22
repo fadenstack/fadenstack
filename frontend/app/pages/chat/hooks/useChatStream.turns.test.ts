@@ -94,6 +94,32 @@ describe("useChatStream", () => {
     expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", content: "Half an", status: "stopped" });
   });
 
+  // The gateway keeps a stopped reply with what it had, also with no text yet: the page shows the same, not
+  // only after a reload.
+  it.each([
+    ["while the model was still thinking", [{ turn_id: "turn-1", reasoning: "Let me think." }], { reasoning: "Let me think." }],
+    ["before it wrote a word", [{ turn_id: "turn-1" }], { reasoning: null }],
+  ])("keeps a reply stopped %s", async (_when, deltas, extra) => {
+    const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+    api.streamChat.mockReturnValue(stream(deltas, aborted));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.messages.at(-1)).toMatchObject({ id: "turn-1", content: "", status: "stopped", ...extra });
+  });
+
+  it("adds no reply when it was stopped before the gateway began one", async () => {
+    const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+    api.streamChat.mockReturnValue(stream([], aborted));
+    const { result } = renderHook(() => useChatStream({ sessionId: SID, selectedModel: "m" }));
+
+    await act(() => result.current.send("hi", "m"));
+
+    expect(result.current.messages.at(-1)).toMatchObject({ role: "user", content: "hi" });
+  });
+
   it("stops the reply at the gateway, not only the stream: it runs on its own", async () => {
     let abort!: () => void;
     const aborted = new Promise<never>((_, reject) => {
