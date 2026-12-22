@@ -75,7 +75,8 @@ def test_csaf_only_for_affected(tmp_path: Path) -> None:
         "--out-dir", str(out), "--product", "p", "--version", "1.0.0", "--subject-purl", SUBJECT,
         "--author", "Test", "--author-url", "https://example.invalid", "--summary-file", "",
     ])
-    assert code == 0  # one high finding is not_affected, the other has no fix
+    # One high finding is not_affected and the other has no fix; CVE-2014-0012 (6.9) has a fix and no statement.
+    assert code == 1
     names = sorted(p.name for p in out.iterdir())
     assert names == ["p-1.0.0.openvex.json", "p-1_0_0-cve-2023-25577.csaf.json"]
     csaf = json.loads((out / names[1]).read_text(encoding="utf-8"))
@@ -142,7 +143,15 @@ def test_a_fix_that_is_missing_stops_the_release() -> None:
 def test_a_flaw_without_a_severity_is_judged_as_a_high_one() -> None:
     assert vc.stops_release(finding(score=None))
     assert not vc.stops_release(finding(score=None, fixed=()))
-    assert not vc.stops_release(finding(score=6.9))
+    assert "OSV does not say" in vc.stops_release(finding(score=None, fixed=(), fix_known=False))
+
+
+@pytest.mark.parametrize("score", [0.1, 3.1, 5.0, 6.9])
+def test_a_fix_stops_the_release_whatever_the_severity(score: float) -> None:
+    assert vc.stops_release(finding(score=score)) == "a fix exists: 7.5.23"
+    assert vc.stops_release(judged(finding(score=score), said("affected"))) == "a fix exists: 7.5.23"
+    assert vc.stops_release(judged(finding(score=score), said("not_affected", **WHY))) == ""
+    assert vc.stops_release(finding(score=score, fixed=())) == ""
 
 
 def test_a_flaw_without_a_fix_passes_and_is_named() -> None:
@@ -168,7 +177,7 @@ def test_fixed_never_covers_what_the_scan_still_finds(f: vc.Finding) -> None:
 
 def test_fixed_in_another_version_is_no_word_about_this_one() -> None:
     f = judged(finding(score=3.1), said("fixed", "pkg:npm/tar@7.5.23"))
-    assert f.refused == "" and vc.stops_release(f) == ""
+    assert f.refused == "" and not f.addressed and vc.stops_release(f) == "a fix exists: 7.5.23"
 
 
 def test_not_affected_needs_a_reason() -> None:

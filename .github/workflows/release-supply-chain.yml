@@ -21,11 +21,12 @@
 #              repository's OpenVEX file and writes an OpenVEX document for the
 #              release (findings without a statement are under_investigation)
 #              and a CSAF 2.0 csaf_vex document for each `affected` statement.
-#              Unless dry_run, two kinds of finding fail the run: one that a
-#              statement calls `fixed` although the scan still finds it, and one
-#              with CVSS >= 7.0 (or OSV severity HIGH or CRITICAL, or none at
-#              all) for which a fix exists. Only `not_affected` with a reason
-#              passes then. A flaw without a fix passes and is named.
+#              Unless dry_run, these findings fail the run: one that a statement
+#              calls `fixed` although the scan still finds it; one for which a
+#              fix exists, whatever its severity; and one with CVSS >= 7.0 (or
+#              OSV severity HIGH or CRITICAL, or none at all) for which OSV does
+#              not say which versions are affected. Only `not_affected` with a
+#              reason passes then. A flaw without a fix passes and is named.
 #   Scorecard  OpenSSF Scorecard of the calling repository (never published).
 #   Signatures, provenance, upload (only when dry_run is false): see "Signing".
 #
@@ -112,8 +113,8 @@
 # run as usual, but nothing leaves the runner: no signing (keyless would write
 # to Rekor), no attestation, no registry push, no `gh release` write and no
 # artifact upload. The sign-and-publish job is skipped. Everything produced is
-# summarised in the job logs and in $GITHUB_STEP_SUMMARY. The high-severity
-# fail rule is reported only. A system OSV did not answer for fails a dry run
+# summarised in the job logs and in $GITHUB_STEP_SUMMARY. The fail rule is
+# reported only. A system OSV did not answer for fails a dry run
 # too.
 
 name: Release supply chain

@@ -22,9 +22,11 @@ Output, in ``--out-dir``:
 The fail rule is :func:`stops_release`. The exit status is 1 for a finding
 
 * that a statement calls ``fixed`` although the scan still finds it;
+* for which a version with a fix exists, whatever its severity;
 * with CVSS >= 7.0, an OSV severity of HIGH or CRITICAL, or no severity at all,
-  when a version with a fix exists or OSV does not say. Only ``not_affected``
-  with a reason passes.
+  when OSV does not say which versions are affected, so a fix may exist.
+
+Only ``not_affected`` with a reason passes them.
 
 A flaw without a fix passes, with or without a statement, and the summary names
 it. With ``--dry-run`` everything is reported only and the status stays 0.
@@ -440,16 +442,20 @@ def build_csaf(
 def stops_release(finding: Finding) -> str:
     """Why this finding stops a release; "" when it does not. The whole fail rule is here.
 
-    ``fixed_in`` holds the fix of every line of a package. A fix for another line than ours counts too:
-    ``not_affected`` with a reason is then the way to say that it does not help.
+    A fix stops the release whatever the flaw's severity: take the fix, or say with ``not_affected`` and a reason
+    why it does not matter here. ``fixed_in`` holds the fix of every line of a package. A fix for another line
+    than ours counts too: ``not_affected`` with a reason is then the way to say that it does not help. Where OSV
+    does not say which versions are affected, a fix may exist; that stops a high or unrated flaw only.
     """
     if "says fixed" in finding.refused:
         return finding.refused
-    if finding.status == "not_affected" or (finding.rated and not finding.high):
+    if finding.status == "not_affected":
         return ""
     if finding.fixed_in:
         return f"a fix exists: {', '.join(finding.fixed_in)}"
-    return "" if finding.fix_known else "OSV does not say which versions are affected, so a fix may exist"
+    if finding.fix_known or (finding.rated and not finding.high):
+        return ""
+    return "OSV does not say which versions are affected, so a fix may exist"
 
 
 def evaluate(findings: list[Finding]) -> list[Finding]:
