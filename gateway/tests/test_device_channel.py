@@ -27,6 +27,7 @@ from faden_gateway.services.gateway.client_ws import (
     broker_tool_call,
     handle_client_websocket,
 )
+from faden_gateway.settings import settings
 from faden_gateway.web.api.v1.devices import authenticate_device
 from tests.test_agent_routes import (  # noqa: F401
     AGENT_ID,
@@ -195,6 +196,35 @@ def test_the_route_refuses_an_unauthenticated_socket(fastapi_app: FastAPI) -> No
         assert ws.receive_json()["code"] == "missing_authorization"
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+@pytest.mark.parametrize(
+    ("origin", "listed", "passes"),
+    [
+        (None, "", True),  # the desktop app, a script: no browser page
+        ("http://testserver", "", True),  # this site
+        ("https://elsewhere.example", "", False),
+        ("https://elsewhere.example", "https://elsewhere.example/", True),
+        ("http://testserver.example", "", False),
+        ("null", "", False),  # a sandboxed frame, a file
+    ],
+)
+def test_a_page_of_another_site_cannot_open_the_channel(
+    fastapi_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
+    origin: str | None, listed: str, passes: bool,
+) -> None:
+    """Refused before the token is looked at (ASVS 5.0 V4.4.2)."""
+    fastapi_app.state.db_session_factory = lambda: pytest.fail("a refused socket touched the database")
+    monkeypatch.setattr(settings, "tls_edge_cors_origins", listed)
+    headers = {"Authorization": "Bearer nonsense"}
+    if origin is not None:
+        headers["Origin"] = origin
+    with (
+        pytest.raises(WebSocketDisconnect) as refused,
+        TestClient(fastapi_app).websocket_connect("/v1/client/ws", headers=headers),
+    ):
+        pass
+    assert refused.value.code == (4401 if passes else 4403)
 
 
 @pytest.mark.anyio

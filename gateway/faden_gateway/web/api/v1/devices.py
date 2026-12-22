@@ -7,12 +7,16 @@ Who may connect is decided here, before the device registers anything (see
   check as the agent routes); its ``did`` is the device, and the device only
   serves that agent's calls;
 - a user's own token: the device serves the user's sessions.
+
+A browser page connects only from this site or an origin the administrator
+lists for browser calls (``_origin_allowed``).
 """
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, WebSocket
 
@@ -32,6 +36,7 @@ from faden_gateway.services.gateway.auth import (
 )
 from faden_gateway.services.gateway.client_ws import DeviceIdentity, handle_client_websocket
 from faden_gateway.services.gateway.errors import GatewayError
+from faden_gateway.settings import settings
 
 router = APIRouter()
 
@@ -118,9 +123,42 @@ class _Briefly:
             return found is not None
 
 
+def _origin_allowed(ws: WebSocket) -> bool:
+    """Whether the handshake's ``Origin`` may open the channel (ASVS 5.0 V4.4.2).
+
+    A browser sends ``Origin`` on every WebSocket handshake. A client that sends
+    none is no browser page (the desktop app, a script) and passes. A page must
+    come from the host the handshake came to (nginx passes ``Host`` on, port
+    included) or from an origin in ``FADEN_GATEWAY_TLS_EDGE_CORS_ORIGINS``, the
+    administrator's list for browser calls. The channel signs in with a token,
+    never a cookie, so another site's page would need the token as well.
+    """
+    origin = ws.headers.get("origin")
+    if origin is None:
+        return True
+    origin = origin.strip().rstrip("/").lower()
+    listed = {
+        item.strip().rstrip("/").lower()
+        for item in settings.tls_edge_cors_origins.split(",")
+        if item.strip()
+    }
+    if origin in listed:
+        return True
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    host = (ws.headers.get("host") or "").strip().lower()
+    return bool(host) and parts.scheme in ("http", "https") and parts.netloc == host
+
+
 @router.websocket("/v1/client/ws")
 async def client_websocket(ws: WebSocket) -> None:
     """A device's connection: authenticated first, then its tools, then calls."""
+    if not _origin_allowed(ws):
+        # Before the handshake is accepted: the page gets a 403 and nothing more.
+        await ws.close(code=4403)
+        return
     dao = _Briefly(ws.app.state.db_session_factory)
     recorded: str | None = None
 
