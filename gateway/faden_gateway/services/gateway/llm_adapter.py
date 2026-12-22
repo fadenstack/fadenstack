@@ -21,6 +21,7 @@ from typing import Any
 
 import httpx
 import litellm
+import openai
 
 from faden_gateway.db.crypto import decrypt_provider_key
 from faden_gateway.db.models.gateway import ProviderType
@@ -543,13 +544,14 @@ _OPENAI_SDK_TYPES = frozenset({
     ProviderType.REMOTE_CUSTOM,
 })
 _OPENAI_DEFAULT_BASE = "https://api.openai.com/v1"
-#: What a whole answer is sent again after, as the OpenAI SDK would: the connection failed, the server was
-#: busy (429) or failed (5xx). Never after a timeout: each try waits non_stream_timeout_sec for an answer the
-#: model may still be writing, so three tries kept the engine busy three times as long, then failed anyway.
+#: What a whole answer is sent again after: the connection failed (``_not_reached``), or the server was
+#: busy (429) or not there (502, 503). Never after a timeout: each try waits non_stream_timeout_sec for an
+#: answer the model may still be writing, so three tries kept the engine busy three times as long, then
+#: failed anyway. Not after the engine's own 500 either (a template's refusal, Ray Serve's traceback):
+#: ``_try_again`` cures what it can, and a stream is not sent again after one.
 _WHOLE_TRY_AGAIN = (
     litellm.exceptions.APIConnectionError,
     litellm.exceptions.RateLimitError,
-    litellm.exceptions.InternalServerError,
     litellm.exceptions.ServiceUnavailableError,
     litellm.exceptions.BadGatewayError,
 )
@@ -564,6 +566,21 @@ def _whole_for_litellm(kwargs: dict[str, Any], provider_type: ProviderType) -> d
     return whole
 
 
+def _not_reached(exc: BaseException) -> bool:
+    """Whether *exc* is a connection that failed, which LiteLLM reports as a 500 of its own.
+
+    The OpenAI SDK's error is a few links down the chain; a timeout is not one of these.
+    """
+    seen: BaseException | None = exc
+    for _ in range(6):
+        seen = seen.__cause__ or seen.__context__
+        if seen is None or isinstance(seen, openai.APITimeoutError | openai.APIStatusError):
+            return False
+        if isinstance(seen, openai.APIConnectionError):
+            return True
+    return False
+
+
 async def _whole_tries(kwargs: dict[str, Any]) -> Any:
     """LiteLLM's answer to *kwargs*; tried again here when the SDK tries once (``max_retries`` 0)."""
     retries = _WHOLE_RETRIES if kwargs.get("max_retries") == 0 else 0
@@ -572,8 +589,10 @@ async def _whole_tries(kwargs: dict[str, Any]) -> Any:
             return await litellm.acompletion(**kwargs)
         except litellm.exceptions.Timeout:
             raise
-        except _WHOLE_TRY_AGAIN:
-            if tried == retries:
+        except (*_WHOLE_TRY_AGAIN, litellm.exceptions.InternalServerError) as exc:
+            if tried == retries or (
+                isinstance(exc, litellm.exceptions.InternalServerError) and not _not_reached(exc)
+            ):
                 raise
             await asyncio.sleep(0.5 * 2**tried)
     raise AssertionError("unreachable")  # pragma: no cover - the loop returns or raises

@@ -120,8 +120,8 @@ async def test_a_whole_answer_that_times_out_is_sent_once(engine: _Engine, tls: 
 
 @pytest.mark.anyio
 @TLS
-@pytest.mark.parametrize("failure", [_cannot_connect, _status(429), _status(500), _status(502), _status(503)],
-                         ids=["connection", "429", "500", "502", "503"])
+@pytest.mark.parametrize("failure", [_cannot_connect, _status(429), _status(502), _status(503)],
+                         ids=["connection", "429", "502", "503"])
 async def test_a_whole_answer_is_sent_again_after_a_passing_failure(
     engine: _Engine, tls: bool, failure: Callable[[httpx.Request], httpx.Response],
 ) -> None:
@@ -130,6 +130,15 @@ async def test_a_whole_answer_is_sent_again_after_a_passing_failure(
     assert result.status_code == 200, result.payload  # type: ignore[union-attr]
     assert result.payload["choices"][0]["message"]["content"] == "hello"  # type: ignore[union-attr]
     assert engine.tries == 2
+
+
+@pytest.mark.anyio
+@TLS
+async def test_a_500_is_the_engines_answer_and_is_not_sent_again(engine: _Engine, tls: bool) -> None:
+    engine.script = [_status(500)]
+    result = await LLMAdapter().completion(**_call(tls=tls))
+    assert result.status_code >= 500  # type: ignore[union-attr]
+    assert engine.tries == 1
 
 
 @pytest.mark.anyio
