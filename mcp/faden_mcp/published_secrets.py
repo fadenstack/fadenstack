@@ -29,7 +29,8 @@ TOKEN_REFUSED = (
     "value (openssl rand -base64 32) and start again. Nothing is stored with it, so a new value loses nothing."
 )
 TOKEN_EMPTY = (
-    "FADEN_MCP_SERVICE_TOKEN is empty: the MCP service would answer every caller without a token. "
+    "FADEN_MCP_SERVICE_TOKEN is empty: the MCP service would refuse every call, "
+    "the backend's and the gateway's too. "
     f"Set {_TOKEN_NAMES} in .env to one long random value (openssl rand -base64 32) and start again."
 )
 ENCRYPTION_KEY_REFUSED = (

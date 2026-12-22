@@ -47,15 +47,15 @@ def _connection_manager(request: Request) -> MCPConnectionManager:
 _TOOL_PREFIX = re.compile(r"[a-z0-9_-]{1,32}")
 
 
-async def _refuse_url(url: str | None, server: Any) -> None:
-    """422 for an HTTP *server*'s new *url* at a link-local or metadata address.
+async def _refuse_url(url: str | None) -> None:
+    """422 for a server's new *url* at a link-local or cloud metadata address.
 
     The backend refuses such a URL before it calls this service; the service
     checks it too, so that no caller stores one (``services/outbound.py``,
     ASVS 5.0 V1.3.6). It is looked up again before every connection.
     """
-    if url is None or server.transport == "stdio":
-        return  # no new URL, or a server that is not called at one
+    if url is None:
+        return  # the URL stays as it is
     if reason := await outbound.refusal(url):
         raise HTTPException(status_code=422, detail=reason)
 
@@ -209,7 +209,7 @@ async def register_server(
             status_code=422,
             detail="Streamable HTTP transport requires 'url'.",
         )
-    await _refuse_url(body.url, body)
+    await _refuse_url(body.url)
 
     dao = MCPDao(session)
 
@@ -342,7 +342,7 @@ async def update_server(
         raise HTTPException(status_code=404, detail="Server not found.")
     asked = server.tool_prefix if body.tool_prefix is None else body.tool_prefix
     _check_tool_prefix(asked, stored=server.tool_prefix)
-    await _refuse_url(body.url, server)
+    await _refuse_url(body.url)
 
     update_data: dict[str, Any] = {}
     for field_name in (
