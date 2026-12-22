@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi_users.password import PasswordHelper
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import cookie_parser
 
 from faden_backend.db.models.users import User, get_jwt_strategy
 from faden_backend.settings import settings
@@ -61,6 +62,17 @@ def test_the_request_hands_the_prefixed_cookie_on_and_drops_a_plain_one() -> Non
     assert out == [(b"host", b"test"), (b"cookie", b"theme=dark; fapiauth=real")]
     assert had_plain is True
     assert _handed_on([(b"cookie", b"theme=dark")]) == ([(b"cookie", b"theme=dark")], False)
+
+
+@pytest.mark.parametrize("pad", [b" ", b"\t", b"\xa0", b"\x85", b"\x1c", b"\x1f"])
+def test_no_padding_gets_a_plain_cookie_past_the_prefix(pad: bytes) -> None:
+    """A neighbouring host's ``<pad>fapiauth`` is read by Starlette as ``fapiauth``: it is dropped."""
+    sent = b"__Host-fapiauth=VICTIM; " + pad + b"fapiauth" + pad + b"=ATTACKER"
+    out, had_plain = _handed_on([(b"cookie", sent)])
+    assert had_plain is True
+    assert cookie_parser(out[0][1].decode("latin-1")) == {"fapiauth": "VICTIM"}
+    out, _ = _handed_on([(b"cookie", b"__Host-fapiauth" + pad + b"=REAL")])
+    assert cookie_parser(out[0][1].decode("latin-1")) == {"fapiauth": "REAL"}
 
 
 def test_only_the_sign_in_cookie_at_path_root_without_a_domain_is_renamed() -> None:

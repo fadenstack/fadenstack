@@ -99,7 +99,11 @@ class HostPrefixedSignInMiddleware:
 
 
 def _handed_on(headers: list[tuple[bytes, bytes]]) -> tuple[list[tuple[bytes, bytes]], bool]:
-    """*headers* with ``__Host-fapiauth`` as ``fapiauth`` and no other ``fapiauth``; whether one was sent."""
+    """*headers* with ``__Host-fapiauth`` as ``fapiauth`` and no other ``fapiauth``; whether one was sent.
+
+    A name is read as the readers read it (Starlette's ``cookie_parser``: the header as latin-1, the name
+    split at the first ``=`` and ``str.strip``-ed), so no padding around a name gets one past this.
+    """
     out: list[tuple[bytes, bytes]] = []
     had_plain = False
     for name, value in headers:
@@ -108,14 +112,15 @@ def _handed_on(headers: list[tuple[bytes, bytes]]) -> tuple[list[tuple[bytes, by
             continue
         kept: list[bytes] = []
         for raw in value.split(b";"):
-            pair = raw.strip()
-            key = pair.split(b"=", 1)[0].strip()
-            if key == _PLAIN:
+            chunk = raw.decode("latin-1")
+            key, has_value, rest = chunk.partition("=")
+            key = key.strip() if has_value else ""
+            if key == SIGN_IN_COOKIE:
                 had_plain = True
-            elif key == _HOST:
-                kept.append(_PLAIN + pair[len(key):])
-            elif pair:
-                kept.append(pair)
+            elif key == HOST_SIGN_IN_COOKIE:
+                kept.append(_PLAIN + b"=" + rest.strip().encode("latin-1"))
+            elif chunk.strip():
+                kept.append(raw.strip())
         if kept:
             out.append((name, b"; ".join(kept)))
     return out, had_plain
