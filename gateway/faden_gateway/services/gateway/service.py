@@ -35,7 +35,7 @@ from faden_gateway.services.gateway.context_assembler import (
     in_context,
 )
 from faden_gateway.services.gateway.usage_group import GroupsUnavailableError, UsageGroupResolver, usage_team
-from faden_gateway.services.gateway import approval_settings, usage_hooks, usage_settings
+from faden_gateway.services.gateway import approval_settings, cache_salt, usage_hooks, usage_settings
 from faden_gateway.services.extensions import AdmissionContext
 from faden_gateway.services.gateway.auth import AuthContext
 from faden_gateway.services.gateway import (
@@ -1484,6 +1484,8 @@ class _Prepared:
     group_path: tuple[str, ...] = ()
     #: The usage group was looked up (it may be none): its row counts for the person's team.
     team_booked: bool = False
+    #: The prompt cache the request's model calls may share (``cache_salt.py``); set with the egress payload.
+    cache_salt: str | None = None
     project_id: str | None = None  # the session's chat project, for attribution
     #: What admission reserved against the tenant's token caps (``usage.reserved_tokens``).
     estimated_tokens: int = 0
@@ -2289,6 +2291,7 @@ class GatewayService:
                     payload=req.tool_names.out(egress_payload),
                     stream=True,
                     first_token_timeout_sec=_first_token_wait(decision.candidate),
+                    cache_salt=req.cache_salt,
                 )
                 # raw_stream is a coroutine returning AsyncIterator[bytes]
                 raw_stream = await raw_stream  # type: ignore[misc]
@@ -3597,6 +3600,11 @@ class GatewayService:
             egress = answer_variety.vary(egress, req.decision.candidate)
             # vary gives the payload itself back where it adds nothing; a split request varies each answer.
             req.answer_varied = req.split_choices is not None or egress is not req.unvaried_payload
+        # Every model call of the request -- each tool round, retry and split answer -- keys the engine's
+        # prompt cache on the person, or their team (cache_salt.py); the team is known by now.
+        req.cache_salt = cache_salt.salt(
+            tenant_id=auth.tenant_id, user_id=auth.user_id, group_id=req.group_id,
+        )
         req.egress_payload = egress
         # The model call is next, and it lasts seconds.
         await self._release_request_connection()
@@ -4547,6 +4555,7 @@ class GatewayService:
             raw = await self.adapter.completion(
                 **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
                 stream=True, first_token_timeout_sec=_first_token_wait(req.decision.candidate),
+                cache_salt=req.cache_salt,
             )
             raw = self._pictures_marked(
                 req, raw, model_alias=str(payload.get("model") or ""), request_id=request_id,
@@ -4696,7 +4705,7 @@ class GatewayService:
         if req.split_choices is None or req.unvaried_payload is None:
             return await self.adapter.completion(
                 **_candidate_adapter_kwargs(candidate), payload=req.tool_names.out(req.egress_payload),
-                stream=False,
+                stream=False, cache_salt=req.cache_salt,
             )
         from faden_gateway.services.gateway.llm_adapter import CompletionResult  # noqa: PLC0415
 
@@ -4707,6 +4716,7 @@ class GatewayService:
             return await self.adapter.completion(
                 **_candidate_adapter_kwargs(candidate),
                 payload=req.tool_names.out(answer_variety.one_of(unvaried, candidate, index)), stream=False,
+                cache_salt=req.cache_salt,
             )
 
         def failed(result: Any) -> bool:
@@ -4736,7 +4746,7 @@ class GatewayService:
         )
         adapter_result = await self.adapter.completion(
             **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
-            stream=False,
+            stream=False, cache_salt=req.cache_salt,
         )
         assert isinstance(adapter_result, CompletionResult)  # noqa: S101
         req.tool_names.answer_back(adapter_result.payload)

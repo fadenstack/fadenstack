@@ -149,6 +149,25 @@ of a chat request may hold outside the text of the chat. If a field goes over a 
 400 (`field_not_accepted`), names the field and says what to shorten. The requests of our apps and SDKs stay below
 these limits in our tests.
 
+## Who shares a model's cache {#who-shares-a-models-cache}
+
+A model on your own machines keeps the start of recent requests in a cache. A later request that starts the same way
+is answered sooner. The server keeps a separate cache for each person: a request reuses only what the same person sent
+before.
+
+This applies to models that run on vLLM, on a cluster of your machines or in Local Docker. On a Mac the cache is off.
+Other engines (Ollama, llama.cpp, TGI) and remote providers get no separate cache from the server.
+
+To let the people of one usage group share a cache, set this in `.env`, then run `faden up`:
+
+```bash
+FADEN_GATEWAY_PROMPT_CACHE_SCOPE=team
+```
+
+A team then shares a long start, such as an agent's instructions, and gets its answers sooner. Its people could tell
+from the answer time whether a colleague sent the same start before. A person without a usage group keeps a cache of
+their own. So does a person whose usage group the server cannot read at that moment. The default is `person`.
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from

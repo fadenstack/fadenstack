@@ -61,9 +61,14 @@ _TEMPLATE_SWITCHES = frozenset(
 _SWITCH_TEXT_MAX = 32
 #: The ``reasoning_effort`` values vLLM accepts: it validates the field.
 _VLLM_EFFORTS = frozenset({"low", "medium", "high"})
+#: vLLM's field for the prompt cache a request may share (cache_salt.py). Only the gateway sets it.
+_CACHE_SALT = "cache_salt"
 #: What the body of a direct streamed chat is made of.
 _DIRECT_BODY_KEYS = frozenset(
-    {"messages", "stream", "stream_options", "reasoning_effort", _TEMPLATE_KWARGS, *_OPENAI_PARAMS},
+    {
+        "messages", "stream", "stream_options", "reasoning_effort", _TEMPLATE_KWARGS, _CACHE_SALT,
+        *_OPENAI_PARAMS,
+    },
 )
 _DONE = b"data: [DONE]\n\n"
 #: The providers that may be a vLLM server, whose requests are checked first (``request_fields``): the
@@ -167,7 +172,8 @@ def _for_litellm(kwargs: dict[str, Any], provider_type: ProviderType) -> dict[st
     """The fields of vLLM's own go to LiteLLM as ``extra_body``: it would drop them as unknown parameters."""
     if provider_type != ProviderType.VLLM:
         return kwargs
-    own = {key: kwargs.pop(key) for key in ("reasoning_effort", _TEMPLATE_KWARGS) if key in kwargs}
+    fields = ("reasoning_effort", _TEMPLATE_KWARGS, _CACHE_SALT)
+    own = {key: kwargs.pop(key) for key in fields if key in kwargs}
     if own:
         kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), **own}
     return kwargs
@@ -786,6 +792,7 @@ class LLMAdapter:
         ssl_client_cert_pem: str | None = None,
         ssl_client_key_pem: str | None = None,
         first_token_timeout_sec: float | None = None,
+        cache_salt: str | None = None,
     ) -> CompletionResult | AsyncIterator[Any]:
         """Run a chat completion (streaming or non-streaming).
 
@@ -793,6 +800,9 @@ class LLMAdapter:
         iterator of ``ModelResponse`` chunks for streaming.
         *first_token_timeout_sec* is the model's own wait for a streamed
         reply to start (see :meth:`_stream_direct`).
+        *cache_salt* keys the prompt cache of the gateway's own engines
+        (``cache_salt.py``); it goes to ``ProviderType.VLLM`` only, and
+        replaces any value an instance's extra parameters gave.
         Raises ``GatewayError`` (400) for a request whose fields or
         guided-output schema must not go to a model server as they are
         (``request_fields``, ``request_schemas``).
@@ -869,6 +879,9 @@ class LLMAdapter:
                 logit_bias_max=request_fields.LOGIT_BIAS_MAX if provider_type == ProviderType.VLLM else None,
             )
         _check_schema_budget(provider_type, kwargs, schema_max_cost=settings.schema_max_cost)
+        if provider_type == ProviderType.VLLM and cache_salt:
+            # One prompt cache per person or team. Another server would refuse an unknown field.
+            kwargs[_CACHE_SALT] = cache_salt
 
         if stream:
             # Request token usage in the final streaming chunk (OpenAI-compatible).
