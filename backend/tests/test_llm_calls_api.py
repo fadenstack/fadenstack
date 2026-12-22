@@ -8,6 +8,7 @@ conversation, and where each model name was routed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections.abc import AsyncGenerator
@@ -22,6 +23,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_backend.services.llm import calls_service
 from faden_backend.services.llm.calls_service import CallFilters, LLMCallsService, _turn_key
 from faden_backend.services.llm.graph_service import ProviderOwners
 
@@ -409,6 +411,36 @@ async def test_no_answer_carries_an_id_that_stands_for_a_person(gateway: AsyncSe
     rows = [*answers[0]["items"], *answers[1]["items"], detail["call"], *detail["related"], *detail["turn_calls"]]
     assert all(not set(ids) & set(row) for row in rows), "not even the keys"
     assert len(detail["related"]) == 2, "the calls of one conversation still link"
+
+
+async def test_a_turns_key_cannot_be_tested_against_a_list_of_people(
+    gateway: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A turn carries its turn id and last call, and user ids can be listed elsewhere (GDPR Art. 4(5)).
+
+    Hashing each listed person with what the turn shows must match no key: the key needs the backend's secret.
+    """
+    people = ["u1", "u2", str(uuid.uuid4())]
+    last = await _call(gateway, user_id="u1", agent_id="a1", turn_id="t1", age_sec=20)
+    lone = await _call(gateway, user_id="u2", age_sec=10)
+
+    svc = LLMCallsService(_factory(gateway))
+    turns = (await svc.list_turns(_window()))["items"]
+    shown = {t["key"] for t in turns}
+    assert len(shown) == 2
+
+    def plain(person: str, turn: str) -> set[str]:
+        digest = hashlib.sha256(f"{person}:{turn}".encode()).hexdigest()
+        return {digest, digest[:32]}
+
+    tried = set().union(*(plain(p, s) for p in people for t in turns for s in (t["turn_id"], t["last_call_id"])))
+    assert not shown & tried, "a person cannot be found by hashing them with the turn"
+    assert shown == {_turn_key("u1", "t1"), _turn_key("u2", ROW_IDS[lone])}, "stable for the page's refresh"
+    assert ROW_IDS[last] in {t["last_call_id"] for t in turns}
+
+    monkeypatch.setattr(calls_service.settings, "users_secret", "another-installs-secret")
+    assert {t["key"] for t in (await svc.list_turns(_window()))["items"]}.isdisjoint(shown), "keyed by the secret"
 
 
 async def test_the_api_has_no_filter_by_agent_or_session(
