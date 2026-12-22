@@ -49,9 +49,13 @@ fixed revision and checks it against its checksum. Both models are under the Apa
 DeBERTa V3 models from Microsoft, which are under the MIT licence.
 
 The `faden` tool carries the deployment files; pip installs its Python dependencies, which keep their own
-licences. The standalone `faden` and `faden-agent` binaries bundle their Python dependencies, the Python
-itself and the native libraries it uses (OpenSSL, zlib, libffi, xz and others): each release attaches their
-licence texts next to the binary. The images the deployment files name are downloaded separately
+licences.
+The standalone `faden` and `faden-agent` binaries bundle their Python dependencies, the Python itself and the native
+libraries it uses (OpenSSL, zlib, libffi, xz and others). From `faden-agent` 0.2.9 and `faden` 0.4.4, each release
+attaches their notices next to the binary. From `faden` 0.7.4 and `faden-agent` 0.3.0 on, these hold the
+full text of every licence they refer to. For earlier releases, see
+[GNU GPL and LGPL parts in the binaries](#gpl-and-lgpl-binaries).
+The images the deployment files name are downloaded separately
 and keep their own terms.
 
 ## On the GPU machines
@@ -131,6 +135,33 @@ The package pyzmq brings libzmq, which is under MPL-2.0. The file also says wher
 
 We also provide the source of every part of our images under the GNU GPL or LGPL on request. This offer lasts three
 years after each release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
+
+## GNU GPL and LGPL parts in the faden and faden-agent binaries {#gpl-and-lgpl-binaries}
+
+The Linux binaries of `faden` and `faden-agent` bundle libraries from the system they were built on. Earlier
+releases may include these:
+
+| Library | Binaries and releases | Licence |
+|---|---|---|
+| libuuid (`libuuid.so.1`, from util-linux), for Python's `_uuid` module | `faden-agent` 0.2.7 to 0.2.12, `faden` 0.4.2 to 0.7.3 | Partly the GNU LGPL with no version named, so any version may be chosen: LGPL-2.1 and LGPL-3.0 |
+| GNU readline | `faden-agent` 0.2.7 and 0.2.8, `faden` 0.4.2 and 0.4.3 | GPL-3.0 |
+| libgcc_s | `faden-agent` 0.2.7 to 0.2.12, `faden` 0.4.2 to 0.7.3 | GPL-3.0 with the GCC Runtime Library Exception 3.1 |
+
+From `faden-agent` 0.2.9 and `faden` 0.4.4, the notices next to these binaries hold the packages' copyright files.
+Some point to `/usr/share/common-licenses` instead of holding the licence text. Here are those texts:
+[common-licenses at v0.7.4](https://github.com/fadenstack/fadenstack/tree/af855de89aeed8bb40fa7102a3fbd54e719dec96/release/licenses/common-licenses).
+
+`faden-agent` 0.2.7 and 0.2.8 and `faden` 0.4.2 and 0.4.3 had no third-party notices next to them. Their notices,
+with every licence text in full, are here: [THIRD-PARTY-NOTICES.txt](https://github.com/fadenstack/fadenstack/blob/af855de89aeed8bb40fa7102a3fbd54e719dec96/release/licenses/earlier-binaries/THIRD-PARTY-NOTICES.txt).
+
+Anyone who has one of these binaries can get from us, at no charge, the complete corresponding source of libuuid and,
+where it is included, readline. This holds for at least three years after each release named here. For libuuid, that is the
+util-linux source as built. Where readline is included, it also covers our program's source at the release tag, the
+build script, and the sources of Python and readline. Ask through
+[emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
+
+From `faden` 0.7.4 and `faden-agent` 0.3.0 on, the binaries leave out libuuid. They keep
+libgcc_s, and each release attaches the full text of every licence its notices refer to.
 
 ## Sources
 
