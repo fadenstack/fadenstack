@@ -174,7 +174,8 @@ A machine that runs it joins on its own, with nothing to approve.
 
 The installer tries the project's published release first and falls back to the server's own copy of the agent.
 A server holds a copy when you put the builds in `~/fadenstack/agent-binaries/`: `faden-agent-linux-x86_64` and
-`faden-agent-linux-aarch64`, with their `.sha256` files, from the project's releases page. Replace them after every
+`faden-agent-linux-aarch64`, and `faden-agent-macos-arm64` for a Mac, with their `.sha256` files, from the
+project's releases page. Replace them after every
 server upgrade.
 
 ??? info "How the installer checks the download against the server's copy"

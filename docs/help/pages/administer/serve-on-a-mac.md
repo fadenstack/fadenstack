@@ -19,7 +19,9 @@ a Mac does not do.
 
 1. Open the Mac under **AI Infrastructure → Machines**.
 2. Select **Serve models**. This creates an environment for this Mac alone and opens it. Doing it again
-   opens the same environment.
+   opens the same environment. You can also pick the Mac in **AI Infrastructure → Clusters → Create a cluster**:
+   the wizard creates the same environment under the name you give it (see
+   [Clusters](../operate/clusters.md#pick-a-mac)).
 3. Deploy a model as usual (see [Deployments](deployments.md)). The first deployment fetches the runtime to the Mac,
    which takes a few minutes.
 

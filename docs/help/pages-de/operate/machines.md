@@ -192,8 +192,9 @@ Eine Maschine, die ihn ausführt, tritt von selbst bei; es gibt nichts zu genehm
 
 Das Installationsprogramm versucht zuerst das veröffentlichte Release des Projekts und greift andernfalls auf die
 eigene Kopie des Agents auf dem Server zurück. Der Server hat eine solche Kopie, wenn Sie die Builds in
-`~/fadenstack/agent-binaries/` ablegen: `faden-agent-linux-x86_64` und `faden-agent-linux-aarch64` mit ihren
-`.sha256`-Dateien, von der Release-Seite des Projekts. Ersetzen Sie sie nach jedem Upgrade des Servers.
+`~/fadenstack/agent-binaries/` ablegen: `faden-agent-linux-x86_64` und `faden-agent-linux-aarch64`, für einen Mac
+`faden-agent-macos-arm64`, mit ihren `.sha256`-Dateien, von der Release-Seite des Projekts. Ersetzen Sie sie nach
+jedem Upgrade des Servers.
 
 ??? info "Wie das Installationsprogramm den Download gegen die Kopie des Servers prüft"
     Mit dieser Kopie wird jeder Download, aus welcher Quelle auch immer, gegen sie geprüft. Eine Kopie, die nicht
