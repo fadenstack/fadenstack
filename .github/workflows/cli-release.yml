@@ -30,6 +30,12 @@
 # workflow by hand on the branch that holds the corrected release/releases.yaml, with feed_version (e.g. 0.7.1).
 # Nothing else runs: the feed is built from that branch, signed, checked, it replaces the release's index.json and
 # index.json.sig, and goes to fadenstack.com/updates/v1/ as the feed job puts it.
+#
+# A published release whose own run could not attach its standalone programs (job finish): run this workflow by
+# hand on main with assets_tag (e.g. v0.7.4). It builds only the programs the release lacks, from the tag's own
+# commit and from the release's published wheel (checked against the digest GitHub recorded), never replaces an
+# asset, and then adds SHA256SUMS, the SBOM and the supply chain over the published files. The wheel, the sdist,
+# PyPI and the feed are not touched.
 
 name: Release CLI
 
@@ -38,6 +44,10 @@ on:
     inputs:
       feed_version:
         description: "Only build and sign the feed again for this released version (e.g. 0.7.1), from this branch's release/releases.yaml"
+        required: false
+        default: ""
+      assets_tag:
+        description: "Only finish this published release (e.g. v0.7.4): its missing standalone programs from the tag's commit, then SHA256SUMS, SBOM and supply chain. Never replaces an asset."
         required: false
         default: ""
   push:
@@ -54,8 +64,8 @@ env:
 
 jobs:
   build:
-    # Not for a feed-only run (feed-again); every other job needs this one, so they are skipped with it.
-    if: ${{ !inputs.feed_version }}
+    # Not for a feed-only run (feed-again) or a finish run (finish, which uses the published wheel instead).
+    if: ${{ !inputs.feed_version && !inputs.assets_tag }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -261,9 +271,67 @@ jobs:
           body_path: release-body.md
           files: dist/*
 
+  finish:
+    # Only by hand with assets_tag, for a release that is already published. Nothing is built again here: the
+    # executables below are built from the release's published wheel, checked against the digest GitHub recorded,
+    # and from the tag's own commit.
+    if: ${{ inputs.assets_tag }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      commit: ${{ steps.release.outputs.commit }}
+    steps:
+      - name: The tag is a published release that lacks only what this run adds
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.assets_tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a final release tag (vX.Y.Z)."; exit 1
+          fi
+          draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)
+          [ "$draft" = false ] || { echo "::error::$TAG has no published release."; exit 1; }
+          # SHA256SUMS and the SBOMs are written whole: if the release has any of them, this run would replace it.
+          present=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' \
+            | grep -E '^SHA256SUMS$|\.spdx\.json$|\.cdx\.json$' || true)
+          [ -z "$present" ] || { echo "::error::$TAG already has: $present"; exit 1; }
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "$TAG is commit $commit"
+
+      - name: The published wheel, checked against the release's digest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.assets_tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          wheel="fadenstack-${VERSION}-py3-none-any.whl"
+          mkdir dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$wheel" --dir dist
+          want=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$wheel\") | .digest")
+          got="sha256:$(sha256sum "dist/$wheel" | cut -d' ' -f1)"
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "::error::$wheel is $got; the release says ${want:-nothing}."; exit 1
+          fi
+          echo "$wheel $got"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: python-dist
+          path: dist/
+
   executables:
-    needs: [build, publish]
-    if: startsWith(github.ref, 'refs/tags/')
+    # On a tag: after publish. By hand with assets_tag: after finish, and only what the release lacks.
+    needs: [build, publish, finish]
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.finish.result == 'success') }}
     permissions:
       contents: write  # attaches the binaries to the release
     runs-on: ${{ matrix.os }}
@@ -271,30 +339,65 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Ubuntu 24.04 (glibc 2.39): the Linux program must run on glibc 2.38 (releases.yaml), checked below.
+          # ubuntu-latest became Ubuntu 26.04 in December 2026.
+          - os: ubuntu-24.04
             name: faden-linux-amd64
             artifact: faden-linux-amd64
           - os: windows-latest
             name: faden-windows-amd64
             artifact: faden-windows-amd64.exe
-          - os: macos-latest
+          - os: macos-15
             name: faden-macos-arm64
             artifact: faden-macos-arm64
     steps:
+      - name: Missing from the release?
+        id: need
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.assets_tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$TAG" ] && gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' \
+              | grep -qxF "${{ matrix.artifact }}"; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "${{ matrix.artifact }} is already attached to $TAG; it is not built again."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.need.outputs.build == 'true'
         with:
+          ref: ${{ needs.finish.outputs.commit || github.sha }}
           sparse-checkout: release
 
+      - name: The checkout is the tag's commit
+        if: steps.need.outputs.build == 'true' && inputs.assets_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.assets_tag }}
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          [ "$head" = "$tagged" ] || { echo "::error::The checkout is $head; $TAG is $tagged."; exit 1; }
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: steps.need.outputs.build == 'true'
         with:
           name: python-dist
           path: dist
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.need.outputs.build == 'true'
         with:
           python-version: "3.13"
 
       - name: Build executable
+        if: steps.need.outputs.build == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -433,15 +536,44 @@ jobs:
           fi
           cp THIRD-PARTY-NOTICES.txt "dist/${{ matrix.name }}.THIRD-PARTY-NOTICES.txt"
 
-      # The release exists (job publish). A runner that loses api.github.com for a moment tries again rather than
-      # failing the release (0.4.5's macOS upload hit a 10 s connect timeout).
+      # Every library the program bundles, the bootloader included, must run on glibc 2.38 (releases.yaml).
+      - name: The Linux program needs no glibc newer than 2.38
+        if: steps.need.outputs.build == 'true' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/bundled"
+          mkdir -p "$out"
+          python - "dist/${{ matrix.artifact }}" "$out" <<'PY'
+          import sys
+          from pathlib import Path
+          from PyInstaller.archive.readers import CArchiveReader
+          archive, out = CArchiveReader(sys.argv[1]), Path(sys.argv[2])
+          for name in archive.toc:
+              base = name.replace("\\", "/").rsplit("/", 1)[-1]
+              if base.endswith(".so") or ".so." in base:
+                  (out / name.replace("/", "__")).write_bytes(archive.extract(name))
+          PY
+          highest=$( { objdump -T "dist/${{ matrix.artifact }}"; for f in "$out"/*; do objdump -T "$f"; done; } 2>/dev/null \
+            | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -uV | tail -1)
+          echo "Highest glibc symbol version: ${highest:-none}"
+          if [ -z "$highest" ] || [ "$(printf '%s\n2.38\n' "$highest" | sort -V | tail -1)" != 2.38 ]; then
+            echo "::error::The program needs glibc ${highest:-?}; releases.yaml promises 2.38."; exit 1
+          fi
+
+      # The release exists (job publish or finish). A runner that loses api.github.com for a moment tries again
+      # rather than failing the release (0.4.5's macOS upload hit a 10 s connect timeout). A finish run never
+      # replaces an asset: without --clobber, an existing name fails the upload.
       - name: Upload to GitHub Release
+        if: steps.need.outputs.build == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.assets_tag || github.ref_name }}
+          CLOBBER: ${{ inputs.assets_tag == '' && '--clobber' || '' }}
         run: |
           for attempt in 1 2 3 4; do
-            gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" --clobber \
+            gh release upload "$TAG" --repo "${{ github.repository }}" ${CLOBBER:+"$CLOBBER"} \
               "dist/${{ matrix.artifact }}" "dist/${{ matrix.name }}.THIRD-PARTY-NOTICES.txt" && exit 0
             echo "::warning::upload attempt $attempt failed; trying again"
             sleep $((attempt * 20))
@@ -449,9 +581,10 @@ jobs:
           exit 1
 
   checksums:
-    # One SHA256SUMS for the wheel, the sdist and the executables, so a download can be checked.
-    needs: [build, executables]
-    if: startsWith(github.ref, 'refs/tags/')
+    # One SHA256SUMS for the wheel, the sdist and the executables, so a download can be checked. It covers the
+    # files as the release serves them: each one's bytes against the digest GitHub recorded.
+    needs: [build, executables, finish]
+    if: ${{ !cancelled() && needs.executables.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write  # uploads SHA256SUMS to the release
@@ -460,14 +593,24 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.assets_tag || github.ref_name }}
+          CLOBBER: ${{ inputs.assets_tag == '' && '--clobber' || '' }}
         run: |
           set -euo pipefail
           mkdir assets && cd assets
-          gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+          gh release download "$TAG" --repo "${{ github.repository }}" \
             --pattern 'fadenstack-*' --pattern 'faden-*'
+          gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.assets[] | "\(.name) \(.digest)"' > ../digests
+          for f in *; do
+            want=$(awk -v n="$f" '$1 == n {print $2}' ../digests)
+            got="sha256:$(sha256sum -- "$f" | cut -d' ' -f1)"
+            if [ "$want" != "$got" ]; then
+              echo "::error::$f is $got; the release says ${want:-nothing}."; exit 1
+            fi
+          done
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-          gh release upload "${{ github.ref_name }}" SHA256SUMS --repo "${{ github.repository }}" --clobber
+          gh release upload "$TAG" SHA256SUMS --repo "${{ github.repository }}" ${CLOBBER:+"$CLOBBER"}
 
   feed:
     # The release feed installs read once a day (release/update_feed.py): built from
@@ -604,16 +747,16 @@ jobs:
           cmp feed/index.json.sig feed-live.json.sig
 
   sbom:
-    needs: [build, executables]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, executables, finish]
+    if: ${{ !cancelled() && needs.executables.result == 'success' }}
     permissions:
       contents: write
       packages: read
     uses: ./.github/workflows/sbom-release.yml
     with:
       kind: cli
-      version: ${{ needs.build.outputs.version }}
-      release_tag: ${{ github.ref_name }}
+      version: ${{ needs.build.outputs.version || needs.finish.outputs.version }}
+      release_tag: ${{ inputs.assets_tag || github.ref_name }}
 
   # The shared release supply chain (fadenstack/fadenstack's release-supply-chain.yml, by commit): an SBOM per
   # release file and per image in CycloneDX 1.6 for BSI TR-03183-2, the OSV scan with OpenVEX and CSAF
@@ -621,8 +764,8 @@ jobs:
   # After the release files and the checksums: it reads them from the release. The engine's image is its own
   # repository's to sign.
   supply-chain:
-    needs: [build, executables, checksums]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, executables, checksums, finish]
+    if: ${{ !cancelled() && needs.checksums.result == 'success' }}
     permissions:
       contents: write
       id-token: write
@@ -632,21 +775,21 @@ jobs:
     uses: fadenstack/fadenstack/.github/workflows/release-supply-chain.yml@7bf0761d77770d9f2ecb7eab5e15f8124512ea82
     with:
       product: fadenstack
-      version: ${{ needs.build.outputs.version }}
-      release_tag: ${{ github.ref_name }}
+      version: ${{ needs.build.outputs.version || needs.finish.outputs.version }}
+      release_tag: ${{ inputs.assets_tag || github.ref_name }}
       supplier_name: Emagin8 UG (haftungsbeschränkt)
       supplier_url: https://fadenstack.com
       licence: Apache-2.0
       images: |
-        ghcr.io/fadenstack/base:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/gateway:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/backend:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/frontend:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version }}-cpu
-        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version }}-gpu
-        ghcr.io/fadenstack/mcp:${{ needs.build.outputs.version }}
-        ghcr.io/fadenstack/skills:${{ needs.build.outputs.version }}
+        ghcr.io/fadenstack/base:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/gateway:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/backend:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/frontend:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}-cpu
+        ghcr.io/fadenstack/pii:${{ needs.build.outputs.version || needs.finish.outputs.version }}-gpu
+        ghcr.io/fadenstack/mcp:${{ needs.build.outputs.version || needs.finish.outputs.version }}
+        ghcr.io/fadenstack/skills:${{ needs.build.outputs.version || needs.finish.outputs.version }}
       signing: keyless
       attest: true
       dry_run: false
