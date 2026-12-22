@@ -171,7 +171,9 @@ export interface ClientEvent {
 export interface AgentSignIn {
   device_id: string;
   agent_id: string;
-  user_id: string;
+  /** In an agent's list only the caller's own sign-ins name them; another person's are null. */
+  user_id: string | null;
+  /** As the app named the device; in an agent's list null on another person's sign-in. */
   device_label: string | null;
   created_at: string;
   last_used_at: string | null;

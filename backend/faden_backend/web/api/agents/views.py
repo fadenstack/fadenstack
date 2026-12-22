@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi import Path as FastAPIPath
@@ -867,10 +869,11 @@ async def agent_client_events(
     since: datetime | None = None,
     limit: int = 100,
 ) -> list[ClientEventDTO]:
-    """What the agent's SDKs reported (02 §9), newest first, for its maintainers; nobody else named.
+    """What the agent's SDKs reported (02 §9), newest first, for those who may inspect it; nobody else named.
 
     An event of another person keeps no ``user_id`` (the usage of named people is seen only through
-    ``/api/admin/usage/people``).
+    ``/api/admin/usage/people``), and no ``device_id``: the device names the person wherever a list shows
+    whose it is (GDPR Art. 5(1)(c), 25(2)).
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
     factory = getattr(request.app.state, "llm_graph_trace_session_factory", None)
@@ -891,10 +894,61 @@ async def agent_client_events(
             )
         ).mappings().all()
     own = str(user.id)
-    return [
-        ClientEventDTO(**{**row, "user_id": row["user_id"] if str(row["user_id"]) == own else None})
-        for row in rows
-    ]
+
+    def event(row: Any) -> ClientEventDTO:
+        if str(row["user_id"]) == own:
+            return ClientEventDTO(**row)
+        return ClientEventDTO(**{
+            **row, "user_id": None, "device_id": None, "data": _others_event_data(row["type"], row["data"]),
+        })
+
+    return [event(row) for row in rows]
+
+
+def _program_name(command: str) -> str | None:
+    r"""The program a command line starts, by its file name (``npx``, ``node.exe``); no folders, no arguments.
+
+    ``"C:\Program Files\nodejs\node.exe" server.js`` gives ``node.exe``: a path or an argument can name the
+    person (``C:\Users\<name>\...``).
+    """
+    command = command.strip()
+    if command and command[0] in "\"'":
+        end = command.find(command[0], 1)
+        program = command[1:end] if end > 0 else command[1:]
+    else:
+        program = command.split()[0] if command.split() else ""
+    return re.split(r"[\\/]", program)[-1] or None
+
+
+def _origin(url: str) -> str | None:
+    """*url*'s scheme, host and port: no user, path, query or fragment."""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if not parts.scheme or not host:
+        return None
+    host = f"[{host}]" if ":" in host else host
+    return f"{parts.scheme}://{host}" + (f":{port}" if port is not None else "")
+
+
+def _others_event_data(kind: str, data: Any) -> dict[str, Any]:
+    """Another person's event data without the free text that can name them.
+
+    A local MCP server's ``command`` keeps the program's file name only, as the device's own report does
+    (the gateway's ``DeviceMcpProgram``); its ``url`` keeps its origin. Names, counts, outcomes and tools
+    stay.
+    """
+    if isinstance(data, str):
+        data = json.loads(data)
+    data = dict(data or {})
+    if kind == "local_mcp.attached":
+        if isinstance(data.get("command"), str):
+            data["command"] = _program_name(data["command"])
+        if isinstance(data.get("url"), str):
+            data["url"] = _origin(data["url"])
+    return data
 
 
 # -- what the apps bring ---------------------------------------------------------------
@@ -1039,12 +1093,21 @@ async def _devices(request: Request, rows: list[Any]) -> dict[tuple[str, str], D
         }
 
 
-def _sign_in(row: Any, devices: dict[tuple[str, str], DeviceDTO] | None = None) -> SignInDTO:
+def _sign_in(
+    row: Any, devices: dict[tuple[str, str], DeviceDTO] | None = None, *, viewer: uuid.UUID | None = None,
+) -> SignInDTO:
+    """One sign-in; for a *viewer* who is not its person, without whose it is.
+
+    Another person's sign-in keeps no ``user_id`` and no ``device_label`` (an SDK may name the device after
+    the computer, ``Environment.MachineName``, which often names its person). Their device is still listed,
+    with what it last reported, and can be signed out.
+    """
+    named = viewer is None or row.user_id == viewer
     return SignInDTO(
         device_id=row.family_id,
         agent_id=row.agent_id,
-        user_id=row.user_id,
-        device_label=row.device_label,
+        user_id=row.user_id if named else None,
+        device_label=row.device_label if named else None,
         created_at=row.created_at,
         last_used_at=row.last_used_at,
         expires_at=row.expires_at,
@@ -1061,11 +1124,17 @@ async def list_agent_sign_ins(
     dao: AgentsDAO = Depends(),
     rbac: RbacDAO = Depends(),
 ) -> list[SignInDTO]:
-    """The devices signed in to the agent, for its maintainers; each with what it last reported."""
+    """The devices signed in to the agent, each with what it last reported; the caller's own named.
+
+    For those who may inspect the agent (``agents:read``, its maintainers, a seeing member role). Other
+    people's devices are listed without whose they are (``_sign_in``): with the events' ``conversation_id``
+    and what the devices report, a named list would name the person behind each event (GDPR Art. 5(1)(c),
+    25(2)). Each person sees their own sign-ins, named, in their profile (``/api/agent-tokens/mine``).
+    """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
     rows = await dao.active_families(now=datetime.now(UTC), agent_id=agent.id)
     devices = await _devices(request, rows)
-    return [_sign_in(r, devices) for r in rows]
+    return [_sign_in(r, devices, viewer=user.id) for r in rows]
 
 
 # -- tokens --------------------------------------------------------------------------
