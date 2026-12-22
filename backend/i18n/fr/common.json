@@ -5669,6 +5669,10 @@
       "other_row_hint": "Tous les groupes de moins de personnes, réunis ; la ligne elle-même couvre au moins {{k}} personnes",
       "other_people": "{{k}} ou plus",
       "hour_suppressed": "Les heures avec moins de {{k}} personnes sont omises.",
+      "lower_bound": "Seuls les jours terminés comptent, et seulement ceux où au moins {{k}} personnes ont utilisé l'instance. Un jour est terminé environ deux jours après sa fin. Les totaux sont donc une borne inférieure et peuvent être inférieurs à la facture.",
+      "days_left_out": "Jours non comptés sur cette période : {{total}}. Moins de {{k}} personnes : {{under_k}}. Pas encore terminés : {{open}}. Autour d'un changement de fuseau horaire : {{not_counted}}. Plus anciens que la durée de conservation des chiffres journaliers : {{gone}}.",
+      "hours_gone": "Les heures plus anciennes que la durée de conservation des chiffres horaires sont omises.",
+      "hours_not_counted": "Les heures sont omises les jours où leur somme ne correspond pas au chiffre du jour, par exemple dans les fuseaux horaires décalés d'une demi-heure.",
       "group_by_label": "Grouper par",
       "group_by": {
         "team": "Groupe d'usage",

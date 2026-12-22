@@ -84,6 +84,20 @@ describe("Usage (administrators)", () => {
     expect(within(table).getByText("Smaller teams and others")).toBeInTheDocument();
     expect(within(table).getByText("5 or more")).toBeInTheDocument();
     expect(container.querySelector("[data-usage-small-instance]")).toBeNull();
+    expect(container.querySelector("[data-usage-days-left-out]")?.textContent).toMatch(
+      /Only finished days count.*the totals are a lower bound/,
+    );
+  });
+
+  it("says how many days of the period count in no figure, and why", async () => {
+    usage.admin.mockResolvedValue(adminUsage({ days_left_out: { under_k: 3, not_counted: 1, open: 2, gone: 4 } }));
+    const { container } = view();
+
+    await screen.findByRole("heading", { name: "Usage" });
+    expect(container.querySelector("[data-usage-days-left-out]")?.textContent).toContain(
+      "Days not counted in this period: 10. Fewer than 5 people: 3. Not finished yet: 2. " +
+        "Around a change of the time zone: 1. Older than the daily figures are kept: 4.",
+    );
   });
 
   it("lists groups by name, the merged row last, and offers no sorting by usage (M11)", async () => {
@@ -140,8 +154,13 @@ describe("Usage (administrators)", () => {
       adminUsage({
         bucket: "hour",
         series: [
-          { period: "2026-10-28T08:00:00Z", suppressed: false, ...measures({ input_tokens: 100, output_tokens: 10 }) },
-          { period: "2026-10-28T09:00:00Z", suppressed: true, ...hiddenMeasures() },
+          {
+            period: "2026-10-28T08:00:00Z",
+            suppressed: false,
+            state: "shown",
+            ...measures({ input_tokens: 100, output_tokens: 10 }),
+          },
+          { period: "2026-10-28T09:00:00Z", suppressed: true, state: "under_k", ...hiddenMeasures() },
         ],
       }),
     );

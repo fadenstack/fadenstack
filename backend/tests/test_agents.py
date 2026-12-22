@@ -541,11 +541,14 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); one credential per machine (``cr3d0n3``) is the one head."""
+    """It follows the local skills migration (``l0c4lsk``); closed usage days (``fr0z3nd``) are the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["cr3d0n3"]
+    assert scripts.get_heads() == ["fr0z3nd"]
+    assert scripts.get_revision("fr0z3nd").down_revision == "c4llr0l"
+    assert scripts.get_revision("c4llr0l").down_revision == "p41rv14"
+    assert scripts.get_revision("p41rv14").down_revision == "cr3d0n3"
     assert scripts.get_revision("cr3d0n3").down_revision == "gr4nt3d"
     assert scripts.get_revision("gr4nt3d").down_revision == "0ffsw1t"
     assert scripts.get_revision("0ffsw1t").down_revision == "pl41nht"

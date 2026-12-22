@@ -119,6 +119,19 @@ export default function UsagePage() {
     if (next !== structure) setUnhideReason(null);
     setStructure(next);
   };
+  const leftOut = data
+    ? data.days_left_out.under_k + data.days_left_out.not_counted + data.days_left_out.open + data.days_left_out.gone
+    : 0;
+  const hourNote =
+    data?.bucket === "hour"
+      ? [
+          data.series.some((p) => p.state === "under_k") ? t("usage.admin.hour_suppressed", { k }) : "",
+          data.series.some((p) => p.state === "gone") ? t("usage.admin.hours_gone") : "",
+          data.series.some((p) => p.state === "not_counted") ? t("usage.admin.hours_not_counted") : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
   // Hours are never shown about fewer than k people, reason or not (the server refuses that too).
   const mayUnhide = Boolean(data?.can_view_people && data.small_instance && isHidden(data.totals) && !data.unhidden) &&
     bucket !== "hour";
@@ -200,6 +213,14 @@ export default function UsagePage() {
       {data && (
         <Alert severity="info" variant="outlined" data-usage-k-rule>
           {t("usage.admin.k_rule", { k })}
+          {!data.unhidden && (
+            <Box component="span" data-usage-days-left-out>
+              {" "}
+              {t("usage.admin.lower_bound", { k })}
+              {leftOut > 0 &&
+                ` ${t("usage.admin.days_left_out", { k, total: leftOut, ...data.days_left_out })}`}
+            </Box>
+          )}
         </Alert>
       )}
 
@@ -230,11 +251,7 @@ export default function UsagePage() {
         <Box sx={FULL_ROW}>
           <WidgetCard
             title={t("usage.series_title")}
-            subtitle={
-              data?.bucket === "hour" && data.series.some((p) => p.suppressed)
-                ? t("usage.admin.hour_suppressed", { k })
-                : undefined
-            }
+            subtitle={hourNote || undefined}
             status={{ loading: loadingFirst, hasData: Boolean(data) }}
             empty={data && data.series.length === 0 ? <WidgetEmpty message={t("usage.no_data")} /> : undefined}
           >
