@@ -60,7 +60,8 @@
 #                   a missing file means none. An exception lets a flaw through
 #                   only with an `affected` statement, only while OSV lists the
 #                   fixes it names, none of them on our line, and only until its
-#                   end date, at most 90 days on (vex_csaf.py).
+#                   end date: at most 90 days on, 30 for a high, critical or
+#                   unrated flaw (vex_csaf.py).
 #   scorecard       run OpenSSF Scorecard (default true).
 #   dry_run         default TRUE. See "Dry run".
 #   tools_ref       the full commit SHA of fadenstack/fadenstack that holds

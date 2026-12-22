@@ -336,6 +336,20 @@ def test_an_owner_exception_dated_in_the_future_or_older_than_the_newest_does_no
         assert f.exception == short and vc.stops_release(f).endswith("ended on 2026-12-23")
 
 
+def test_an_owner_exception_for_a_high_or_unrated_flaw_runs_at_most_30_days(tmp_path: Path) -> None:
+    for score in (7.5, None):
+        month = excepted(date(2027, 1, 1), judged(finding(score=score, fixed=LATER), said("affected", **PLAN)),
+                         entry(until="2027-01-21"))  # 30 days after 2026-12-22
+        assert vc.stops_release(month) == ""
+        longer = excepted(date(2027, 1, 1), judged(finding(score=score, fixed=LATER), said("affected", **PLAN)),
+                          entry(until="2027-01-22"))
+        assert vc.stops_release(longer).endswith("for a high, critical or unrated flaw runs at most 30 days")
+    low = judged(finding(score=6.9, fixed=LATER), said("affected", **PLAN))
+    assert vc.stops_release(excepted(date(2027, 1, 1), low, entry(until="2027-03-22"))) == ""
+    python = entry(package="pkg:pypi/torch@2.9.1", line="2.9", fixed_in=["2.10.0"])
+    assert vc.load_exceptions(_write(tmp_path / "python.json", {"exceptions": [python]})) == [python]
+
+
 def test_an_owner_exception_covers_the_version_it_names_only() -> None:
     f = excepted(date(2027, 1, 1), package="pkg:npm/tar@7.5.21")
     assert f.exception is None and vc.stops_release(f) == "a fix exists: 8.0.1"
@@ -364,6 +378,8 @@ DROP = object()
     ({"line": "7.5.22"}, "line must be the start of 7.5.22, shorter than it"),
     ({"line": "8"}, "line must be the start of 7.5.22"),
     ({"fixed_in": ["7.6.0", "8.0.1"]}, "7.6.0 is on our line 7; take that fix"),
+    ({"line": "7.5", "fixed_in": ["7.6.0"]}, "the line of 7.5.22 is 7 [(]the major version; for 0.x the minor[)]"),
+    ({"package": "pkg:npm/x@0.4.2", "line": "0", "fixed_in": ["0.5.0"]}, "the line of 0.4.2 is 0.4"),
     ({"fixed_in": ["after 7.5.22"]}, "fixed_in must be a list of versions"),
     ({"fixed_in": ["commit abcdef123456"]}, "fixed_in must be a list of versions"),
     ({"package": "pkg:golang/example.com/x@v7.5.22", "line": "v7", "fixed_in": ["7.5.23"]}, "7.5.23 is on our line v7"),

@@ -37,11 +37,16 @@ An owner's exception is an entry in the exceptions file (``--exceptions``,
                      "line": "7", "fixed_in": ["8.0.1"], "reason": "...",
                      "decided": "2026-12-22", "until": "2027-01-14"}]}
 
-``line`` is the start of the installed version that names our line ("7" for
-7.5.22, "3.13" for CPython 3.13.18). The fixes the entry names are versions,
-none of them on that line (a leading "v" does not count), and
-``until`` is at most 90 days (EXCEPTION_DAYS) after ``decided`` (dates as YYYY-MM-DD).
-An entry that breaks this, or lacks a field, fails the run. An exception lets
+``line`` is the upstream's maintained release line that the installed version
+is on: the major version for semver packages (the minor for 0.x), checked for
+npm, cargo and Go; the minor line for Python and torch ("7" for tar 7.5.22,
+"3.13" for CPython 3.13.18). The fixes the entry names are versions, none of
+them on that line (a leading "v" does not count). ``until`` is at most 90 days
+(EXCEPTION_DAYS) after ``decided``, and at most 30 (EXCEPTION_DAYS_HIGH) for a
+high, critical or unrated flaw; dates are YYYY-MM-DD. The reason and the
+statement's action_statement are published, so they are written for the
+public. An entry that breaks this, or lacks a field, fails the run or does not
+count. An exception lets
 the release through only while all of this holds: a statement says
 ``affected`` for that package version, with an ``action_statement``; OSV lists
 exactly the fixes the entry names, so a new fix, on our line for example,
@@ -81,6 +86,10 @@ STATUSES = {"not_affected", "affected", "fixed", "under_investigation"}
 EXCEPTION_KEYS = ("vulnerability", "package", "line", "fixed_in", "reason", "decided", "until")
 # The longest an owner's exception may run, from the day it was decided.
 EXCEPTION_DAYS = 90
+# The same for a flaw with CVSS >= 7.0, HIGH or CRITICAL, or no severity at all.
+EXCEPTION_DAYS_HIGH = 30
+# Package types whose line is the major version (the minor for 0.x).
+SEMVER_TYPES = ("pkg:npm/", "pkg:cargo/", "pkg:golang/")
 DAY_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 # A version as an exception names a fix: not "after <version>" or "commit <hash>", which say nothing about a line.
 VERSION_RE = re.compile(r"^v?[0-9][0-9A-Za-z.+~:_-]*$")
@@ -334,6 +343,12 @@ def load_exceptions(path: Path | None) -> list[dict[str, Any]]:
         line = _parts(entry["line"])
         if len(line) >= len(_parts(version)) or not _on_line(version, line):
             raise ValueError(f"the exception for {name}: line must be the start of {version}, shorter than it")
+        if entry["package"].startswith(SEMVER_TYPES):
+            want = _parts(version)[: 2 if _parts(version)[0] == "0" else 1]
+            if line != want:
+                raise ValueError(
+                    f"the exception for {name}: the line of {version} is {'.'.join(want)} (the major version; for 0.x the minor)"
+                )
         ours = [v for v in fixed if _on_line(v, line)]
         if ours:
             raise ValueError(f"the exception for {name}: {', '.join(ours)} is on our line {entry['line']}; take that fix")
@@ -458,6 +473,12 @@ def apply_exceptions(findings: list[Finding], exceptions: list[dict[str, Any]], 
             finding.exception_refused = f"the owner's exception does not name the fix {', '.join(others)}"
         elif gone:
             finding.exception_refused = f"the owner's exception names fixes OSV does not list: {', '.join(gone)}"
+        elif (finding.high or not finding.rated) and (
+            date.fromisoformat(entry["until"]) - date.fromisoformat(entry["decided"])
+        ).days > EXCEPTION_DAYS_HIGH:
+            finding.exception_refused = (
+                f"an owner's exception for a high, critical or unrated flaw runs at most {EXCEPTION_DAYS_HIGH} days"
+            )
         elif today > date.fromisoformat(entry["until"]):
             finding.exception_refused = f"the owner's exception ended on {entry['until']}"
 
