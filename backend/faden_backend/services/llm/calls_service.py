@@ -17,6 +17,7 @@ one person's calls. The ids still tie a call to its conversation's other calls a
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import uuid
 from collections.abc import Callable
@@ -26,6 +27,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_backend.settings import settings
 
 if TYPE_CHECKING:
     # Typing only: graph_service imports the API package, whose views import this module.
@@ -145,9 +148,19 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+#: What the turn keys' own key is derived for: one purpose, never the backend's secret itself.
+_TURN_KEY_LABEL = b"faden.llm-calls.turn-key"
+
+
 def _turn_key(user_id: object, turn: object) -> str:
-    """A turn's key in the answers: stable, and without the person's id in it."""
-    return hashlib.sha256(f"{user_id}:{turn}".encode()).hexdigest()[:32]
+    """A turn's key in the answers: stable, and not to be traced back to the person.
+
+    The answer carries the turn, and user ids can be listed elsewhere. A plain hash of the two could be
+    recomputed for each person until one matches. An HMAC under a key from the backend's secret cannot
+    (GDPR Art. 4(5), 25(2); ASVS 5.0 V11.4.1).
+    """
+    key = hmac.new(settings.users_secret.encode(), _TURN_KEY_LABEL, hashlib.sha256).digest()
+    return hmac.new(key, f"{user_id}:{turn}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def _num(value: object) -> float | None:
