@@ -132,6 +132,9 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     # ── The keys against the stored data, the key record, the backup key ──
     keys_ok = _keys_check(docker_running=docker.daemon_running)
 
+    # ── How long the logs in Grafana are kept ──
+    logs_ok = _logs_check()
+
     # ── Verdict ───────────────────────────────────────────────────
     all_ok = (
         docker.installed
@@ -141,6 +144,7 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
         and disk_ok
         and not conflicts
         and keys_ok
+        and logs_ok
     )
     console.print()
     if all_ok:
@@ -286,6 +290,31 @@ _RECORD_STATES = {
     ),
     "unreadable": (False, "does not read: move it aside, then `faden up` writes it again"),
 }
+
+
+def _logs_check() -> bool:
+    """How long Loki keeps the logs Grafana shows (FADEN_LOG_RETENTION_DAYS in .env); whether the value works.
+
+    Loki reads it through the compose file (shared/loki/local-config.yaml). A value that is not a whole number
+    of days stops Loki from starting, and 0 makes it keep every log for ever: both are reported.
+    """
+    from faden_cli.commands.deploy import MAX_LOG_RETENTION_DAYS, MIN_LOG_RETENTION_DAYS  # noqa: PLC0415
+    from faden_cli.core.env_gen import DEPLOY_SETTINGS, read_env_file  # noqa: PLC0415
+
+    _, env_path = _install_compose()
+    if env_path is None or not env_path.is_file():
+        return True
+    raw = (read_env_file(env_path).get("FADEN_LOG_RETENTION_DAYS") or "").strip()
+    days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
+    if not days.isdigit() or not MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+        console.print(
+            f"{_check_mark(False)}  Logs: FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days "
+            f"from {MIN_LOG_RETENTION_DAYS} to {MAX_LOG_RETENTION_DAYS}. Loki does not start with it, or keeps "
+            "every log for ever (0). Set it, then run `faden up`."
+        )
+        return False
+    console.print(f"{_check_mark(True)}  Logs in Grafana: kept {days} days, then deleted for good")
+    return True
 
 
 def _keys_check(*, docker_running: bool) -> bool:

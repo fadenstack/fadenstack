@@ -65,7 +65,9 @@ SECRET_KEYS: frozenset[str] = frozenset({
 #: ``faden deploy``. Without it bootstrap is refused: the first admin went to whoever asked first.
 #: Settings deploy writes with their defaults and upgrade adds to an older .env (the compose file has the same
 #: fallbacks). Rotation of every container's Docker log: the largest file and how many are kept per container,
-#: so 50m x 5 is at most 250 MB each. FADEN_REDIS_MAXMEMORY: the most memory Redis uses; at it Redis refuses
+#: so 50m x 5 is at most 250 MB each. FADEN_LOG_RETENTION_DAYS: how many days Loki keeps the logs Grafana shows
+#: before it deletes them for good (shared/loki/local-config.yaml reads it; whole days, at least 1).
+#: FADEN_REDIS_MAXMEMORY: the most memory Redis uses; at it Redis refuses
 #: writes (noeviction) rather than the host running out (see the redis service in the compose file).
 #: FADEN_DATA_DIR: empty keeps the company data (chat attachments and knowledge files, nothing else: see
 #: ``DATA_DIR_VOLUMES``) in Docker named volumes; a directory puts it there instead (Help: Installing, Where the
@@ -73,6 +75,7 @@ SECRET_KEYS: frozenset[str] = frozenset({
 DEPLOY_SETTINGS: dict[str, str] = {
     "FADEN_LOG_MAX_SIZE": "50m",
     "FADEN_LOG_MAX_FILE": "5",
+    "FADEN_LOG_RETENTION_DAYS": "7",
     "FADEN_REDIS_MAXMEMORY": "1gb",
     "FADEN_DATA_DIR": "",
 }

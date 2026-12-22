@@ -183,11 +183,25 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. The logs you read in Grafana
-are kept in Loki, which keeps them for 7 days and then deletes them. They are not lost to Docker's rotation: Alloy reads
-each container's log through Docker, which carries on across a rotation. Keep the limits generous, as Docker keeps
-only what fits in them and Alloy has to be running to collect a line. Before release 0.7.5, Loki deleted nothing and
-its volume grew without end.
+Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. Docker's rotation does not lose
+the logs you read in Grafana: Alloy reads each container's log through Docker, which carries on across a rotation.
+Keep the limits generous, as Docker keeps only what fits in them and Alloy has to be running to collect a line.
+
+### Log retention
+
+The logs you read in Grafana are kept in Loki. Loki keeps them for 7 days, then deletes them. A deleted log line is
+gone for good. A default backup holds no logs; only a backup with `--include-volumes` does (see
+[Backups](backups.md)). To keep them longer, set the number of days in `.env`, or use
+`faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=7
+```
+
+Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650.
+`faden upgrade` keeps it, as it keeps the rest of `.env`. `faden doctor` shows how long the logs are kept. It also
+flags a value Loki cannot use. More days take more disk space. Before release 0.7.5, Loki deleted nothing and its
+volume grew without end.
 
 ### Redis memory
 

@@ -198,7 +198,10 @@ Or switch the check off: **Updates** still shows what each part of the install r
 
 !!! note "Logs are kept 7 days from 0.7.5"
     Loki, which keeps the logs you read in Grafana, deletes log lines older than 7 days. Before 0.7.5 it deleted
-    nothing. After you upgrade to 0.7.5 it removes the older logs within a few hours: export what you need first.
+    nothing. After you upgrade to 0.7.5, it removes the older logs within a few hours. They are gone for good, as
+    neither a default backup nor the upgrade's own backup holds logs. To keep them longer, add
+    `FADEN_LOG_RETENTION_DAYS=90` (or the days you need) to `.env` before you upgrade; `faden upgrade` keeps it.
+    Export what you need first. See [Log retention](installing.md#log-retention).
 
 !!! warning
     An upgrade only moves forward: the databases are migrated to the new release. The tool refuses to move an

@@ -1,9 +1,10 @@
-"""Chat attachments live on a volume, and Docker's logs rotate.
+"""Chat attachments live on a volume, Docker's logs rotate, and Loki keeps the logs a set number of days.
 
 The gateway kept chat attachments in its container layer (``/data/faden/chat-files``, no mount): every upgrade
 and restore replaced the container and lost them. No service set ``logging:``, so the json-file logs grew
-until the disk was full. Both are settings in ``.env`` (``FADEN_DATA_DIR``, ``FADEN_LOG_MAX_SIZE``,
-``FADEN_LOG_MAX_FILE``), written by deploy and added by upgrade.
+until the disk was full. Loki's retention period was a line of its config file, which every upgrade replaces.
+All are settings in ``.env`` (``FADEN_DATA_DIR``, ``FADEN_LOG_MAX_SIZE``, ``FADEN_LOG_MAX_FILE``,
+``FADEN_LOG_RETENTION_DAYS``), written by deploy and added by upgrade, which keeps the operator's values.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 
 import click
 import pytest
+import yaml
 
 from faden_cli.commands import upgrade
 from faden_cli.commands.deploy import set_deploy_options
@@ -33,12 +35,15 @@ from faden_cli.core.env_gen import (
 )
 
 COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
+LOKI_CONFIG = COMPOSE.parent / "loki" / "local-config.yaml"
+REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 
 
 def test_deploy_writes_the_defaults() -> None:
     env = default_env_vars()
     assert env["FADEN_LOG_MAX_SIZE"] == "50m"
     assert env["FADEN_LOG_MAX_FILE"] == "5"
+    assert env["FADEN_LOG_RETENTION_DAYS"] == "7"
     assert env["FADEN_DATA_DIR"] == ""
 
 
@@ -50,6 +55,7 @@ def test_upgrade_adds_them_to_an_older_env_and_keeps_the_operators(tmp_path: Pat
     values = read_env_file(env)
     assert values["FADEN_LOG_MAX_SIZE"] == "10m"  # the operator's value stays
     assert values["FADEN_LOG_MAX_FILE"] == "5"  # added
+    assert values["FADEN_LOG_RETENTION_DAYS"] == "7"  # added: what Loki kept before the setting
     assert values["FADEN_DATA_DIR"] == ""
     assert set(DEPLOY_SETTINGS) <= set(values)
 
@@ -57,11 +63,12 @@ def test_upgrade_adds_them_to_an_older_env_and_keeps_the_operators(tmp_path: Pat
 def test_deploy_options_set_the_values(tmp_path: Path) -> None:
     env = tmp_path / ".env"
     env.write_text("FADEN_LOG_MAX_SIZE=50m\n", encoding="utf-8")
-    set_deploy_options(env, data_dir="/srv/fadenstack", log_max_size="100M", log_max_file=3)
+    set_deploy_options(env, data_dir="/srv/fadenstack", log_max_size="100M", log_max_file=3, log_retention_days=90)
     values = read_env_file(env)
     assert values["FADEN_DATA_DIR"] == "/srv/fadenstack"
     assert values["FADEN_LOG_MAX_SIZE"] == "100m"
     assert values["FADEN_LOG_MAX_FILE"] == "3"
+    assert values["FADEN_LOG_RETENTION_DAYS"] == "90"
     set_deploy_options(env, data_dir=None, log_max_size=None, log_max_file=None)  # nothing given
 
     assert read_env_file(env) == values
@@ -69,12 +76,13 @@ def test_deploy_options_set_the_values(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{"data_dir": "C:\\data"}, {"data_dir": "relative"}, {"log_max_size": "big"}, {"log_max_size": "0m"}],
+    [{"data_dir": "C:\\data"}, {"data_dir": "relative"}, {"log_max_size": "big"}, {"log_max_size": "0m"},
+     {"log_retention_days": 0}, {"log_retention_days": 3651}],
 )
 def test_deploy_options_refuse_nonsense(tmp_path: Path, kwargs: dict[str, str]) -> None:
     env = tmp_path / ".env"
     env.write_text("", encoding="utf-8")
-    args = {"data_dir": None, "log_max_size": None, "log_max_file": None, **kwargs}
+    args = {"data_dir": None, "log_max_size": None, "log_max_file": None, "log_retention_days": None, **kwargs}
     with pytest.raises(click.BadParameter):
         set_deploy_options(env, **args)  # type: ignore[arg-type]
 
@@ -93,6 +101,65 @@ def test_every_service_rotates_its_log_and_the_gateway_mounts_the_chat_files() -
     assert 'max-file: "${FADEN_LOG_MAX_FILE:-5}"' in text
     assert "${FADEN_DATA_DIR:-faden_chat_files}${FADEN_DATA_DIR:+/chat-files}:/data/faden/chat-files" in text
     assert "\n  faden_chat_files:\n" in text
+
+
+def test_loki_takes_the_days_from_env_which_upgrade_keeps_while_it_replaces_the_config_file(tmp_path: Path) -> None:
+    """The retention period is read from the environment, so it lives in .env, not in the file an upgrade replaces."""
+    config = yaml.safe_load(LOKI_CONFIG.read_text(encoding="utf-8"))
+    assert config["limits_config"]["retention_period"] == "${FADEN_LOG_RETENTION_DAYS:-7}d"
+    assert config["compactor"]["retention_enabled"] is True, "only the compactor deletes"
+    loki = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["loki"]
+    assert "-config.expand-env=true" in loki["command"].split()
+    assert loki["environment"] == {"FADEN_LOG_RETENTION_DAYS": "${FADEN_LOG_RETENTION_DAYS:-7}"}
+
+    # An upgrade's .env refresh keeps the operator's value.
+    env = tmp_path / ".env"
+    keys = "".join(f"{key}=own-{key.lower()}\n" for key in (CHAT_KEY, *PUBLISHED_DATA_KEYS))
+    env.write_text(f"{keys}FADEN_LOG_RETENTION_DAYS=90\n", encoding="utf-8")
+    fill_required_env(env)
+    assert read_env_file(env)["FADEN_LOG_RETENTION_DAYS"] == "90"
+
+
+@pytest.mark.parametrize(("line", "days"), [("FADEN_LOG_RETENTION_DAYS=90\n", "90"), ("", "7")])
+def test_compose_hands_loki_the_days_from_env(tmp_path: Path, line: str, days: str) -> None:
+    docker = __import__("shutil").which("docker")
+    if docker is None:
+        pytest.skip("needs the docker CLI (not its daemon)")
+    env = tmp_path / ".env"
+    env.write_text("".join(f"{key}={value}\n" for key, value in default_env_vars().items()
+                           if key != "FADEN_LOG_RETENTION_DAYS") + line, encoding="utf-8")
+    result = REAL_RUN(
+        [docker, "compose", "-f", str(COMPOSE), "--env-file", str(env), "--project-directory", str(tmp_path),
+         "config", "--format", "json", "loki"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    import json  # noqa: PLC0415
+
+    assert json.loads(result.stdout)["services"]["loki"]["environment"]["FADEN_LOG_RETENTION_DAYS"] == days
+
+
+@pytest.mark.parametrize(
+    ("line", "ok", "said"),
+    [
+        ("FADEN_LOG_RETENTION_DAYS=30\n", True, "Logs in Grafana: kept 30 days, then deleted for good"),
+        ("", True, "kept 7 days"),
+        ("FADEN_LOG_RETENTION_DAYS=0\n", False, "is not a whole number of days from 1 to 3650"),
+        ("FADEN_LOG_RETENTION_DAYS=30d\n", False, "Loki does not start with it"),
+    ],
+)
+def test_doctor_says_how_long_logs_are_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], line: str, ok: bool,
+    said: str,
+) -> None:
+    from faden_cli.commands import doctor  # noqa: PLC0415
+
+    env = tmp_path / ".env"
+    env.write_text("FADEN_LOG_MAX_SIZE=50m\n" + line, encoding="utf-8")
+    monkeypatch.setattr(doctor, "_install_compose", lambda: (tmp_path / "docker-compose.yaml", env))
+
+    assert doctor._logs_check() is ok  # noqa: SLF001
+    assert said in " ".join(capsys.readouterr().out.split())
 
 
 def test_the_backup_takes_the_chat_files() -> None:

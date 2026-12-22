@@ -196,11 +196,26 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die Logs,
-die Sie in Grafana lesen, liegen in Loki, das sie 7 Tage aufbewahrt und dann löscht. Die Rotation von Docker
-verliert sie nicht: Alloy liest das Log jedes Containers über Docker und liest über eine Rotation hinweg weiter.
-Wählen Sie die Grenzen großzügig, denn Docker behält nur, was hineinpasst, und Alloy muss laufen, um eine Zeile zu
-sammeln. Vor Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
+Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die
+Rotation von Docker verliert die Logs nicht, die Sie in Grafana lesen: Alloy liest das Log jedes Containers über
+Docker und liest über eine Rotation hinweg weiter. Wählen Sie die Grenzen großzügig, denn Docker behält nur, was
+hineinpasst, und Alloy muss laufen, um eine Zeile zu sammeln.
+
+### Aufbewahrung der Logs {#log-retention}
+
+Die Logs, die Sie in Grafana lesen, liegen in Loki. Loki bewahrt sie 7 Tage auf und löscht sie dann. Eine gelöschte
+Logzeile ist endgültig weg. Eine normale Sicherung enthält keine Logs, nur eine Sicherung mit `--include-volumes`
+(siehe [Sicherungen](backups.md)). Um sie länger aufzubewahren, setzen Sie die Zahl der Tage in der `.env` oder
+nutzen `faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=7
+```
+
+Führen Sie danach `faden up` aus, damit Loki damit neu startet. Der Wert ist eine ganze Zahl von Tagen von 1 bis
+3650. `faden upgrade` behält ihn, wie den Rest der `.env`. `faden doctor` zeigt, wie lange die Logs aufbewahrt
+werden. Es meldet auch einen Wert, mit dem Loki nicht starten kann. Mehr Tage brauchen mehr Speicherplatz. Vor
+Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}
 

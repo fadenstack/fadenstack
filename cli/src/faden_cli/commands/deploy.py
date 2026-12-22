@@ -52,10 +52,20 @@ from faden_cli.core.settings import FadenConfig, load_config, save_config
 from faden_cli.core.tune import tune_env
 
 
+#: How long Loki keeps the logs Grafana shows (FADEN_LOG_RETENTION_DAYS). At least a day: Loki's index has one
+#: table per day, and 0 would make it keep every log for ever.
+MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS = 1, 3650
+
+
 def set_deploy_options(
-    env_path: Path, *, data_dir: str | None, log_max_size: str | None, log_max_file: int | None
+    env_path: Path,
+    *,
+    data_dir: str | None,
+    log_max_size: str | None,
+    log_max_file: int | None,
+    log_retention_days: int | None = None,
 ) -> None:
-    """Write the data location and the log rotation the operator chose into ``.env``; what is not given stays."""
+    """Write the data location, the log rotation and how long logs are kept into ``.env``; what is not given stays."""
     values: dict[str, str] = {}
     if data_dir is not None:
         # The path goes into a compose volume line, where ':' separates fields: POSIX style (/srv/x, /c/Users/x).
@@ -70,6 +80,13 @@ def set_deploy_options(
         values["FADEN_LOG_MAX_SIZE"] = log_max_size.lower()
     if log_max_file is not None:
         values["FADEN_LOG_MAX_FILE"] = str(log_max_file)
+    if log_retention_days is not None:
+        if not MIN_LOG_RETENTION_DAYS <= log_retention_days <= MAX_LOG_RETENTION_DAYS:
+            raise click.BadParameter(
+                f"a whole number of days from {MIN_LOG_RETENTION_DAYS} to {MAX_LOG_RETENTION_DAYS}",
+                param_hint="--log-retention-days",
+            )
+        values["FADEN_LOG_RETENTION_DAYS"] = str(log_retention_days)
     if values:
         set_env_values(env_path, values)
         info("Set in .env: " + ", ".join(values))
@@ -432,6 +449,12 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     help="Rotated log files kept per container (default 5; FADEN_LOG_MAX_FILE).",
 )
 @click.option(
+    "--log-retention-days",
+    type=click.IntRange(MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS),
+    default=None,
+    help="Days the logs Grafana shows are kept, then deleted for good (default 7; FADEN_LOG_RETENTION_DAYS).",
+)
+@click.option(
     "--tls",
     "tls_mode",
     type=click.Choice(["off", "generate", "own"]),
@@ -557,6 +580,7 @@ def deploy_cmd(
     data_dir: str | None,
     log_max_size: str | None,
     log_max_file: int | None,
+    log_retention_days: int | None,
     tls_mode: str | None,
     tls_cert: Path | None,
     tls_key: Path | None,
@@ -745,7 +769,10 @@ def deploy_cmd(
         env_vars = default_env_vars(profiles=sorted(profiles))
         write_env_file(env_path, env_vars, preserve_secrets=not force_env)
         success(f"Environment file written to {env_path}")
-    set_deploy_options(env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file)
+    set_deploy_options(
+        env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file,
+        log_retention_days=log_retention_days,
+    )
     # The backend creates the first administrator only for whoever sends this; an .env from before it
     # existed gets one, so a deploy that stopped before the administrator was made can finish.
     if ensure_bootstrap_token(env_path):

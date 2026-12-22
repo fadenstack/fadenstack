@@ -216,8 +216,11 @@ Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z.
 
 !!! note "Logs werden ab 0.7.5 7 Tage aufbewahrt"
     Loki, das die Logs aufbewahrt, die Sie in Grafana lesen, löscht Logzeilen, die älter als 7 Tage sind. Vor 0.7.5
-    hat es nichts gelöscht. Nach dem Upgrade auf 0.7.5 entfernt es die älteren Logs innerhalb weniger Stunden:
-    Exportieren Sie vorher, was Sie brauchen.
+    hat es nichts gelöscht. Nach dem Upgrade auf 0.7.5 entfernt es die älteren Logs innerhalb weniger Stunden. Sie
+    sind dann endgültig weg, denn weder eine normale Sicherung noch die Sicherung des Upgrades enthält Logs. Um sie
+    länger aufzubewahren, tragen Sie vor dem Upgrade `FADEN_LOG_RETENTION_DAYS=90` (oder die Tage, die Sie brauchen)
+    in die `.env` ein; `faden upgrade` behält den Wert. Exportieren Sie vorher, was Sie brauchen. Siehe
+    [Aufbewahrung der Logs](installing.md#log-retention).
 
 !!! warning
     Ein Upgrade geht nur vorwärts: Die Datenbanken werden auf das neue Release migriert. Das Werkzeug weigert

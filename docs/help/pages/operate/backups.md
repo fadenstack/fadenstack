@@ -17,7 +17,7 @@ when you install.
 | Files uploaded to the knowledge base | With `--include-volumes` | Without it, only the text read from them is in the backup, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `knowledge` folder |
 | Files attached to chats | With `--include-volumes` | Without it, only the text read from them is in the database, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `chat-files` folder |
 | Models | No | They can be downloaded again. Keep a copy of models you imported rather than downloaded |
-| Logs, metrics, traces | With `--include-volumes`, except metrics | They are kept on the server for viewing (the logs for 7 days); a backup without them loses nothing the server needs |
+| Logs, metrics, traces | With `--include-volumes`, except metrics | They are kept on the server for viewing (the logs for `FADEN_LOG_RETENTION_DAYS` days, 7 by default, then deleted for good); a backup without them loses nothing the server needs |
 | Runtime images | No | `faden runtime-images` fetches them again |
 | The GPU machines | Nothing to back up | They hold no state the server needs; their clusters keep running if the server is lost |
 
