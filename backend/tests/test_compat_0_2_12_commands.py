@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.models.inference import EnvironmentStatus
 from faden_backend.db.models.node_control import NodeCommandType
 from faden_backend.services.inference import reconciliation
+from faden_backend.services.nodes import machine_models
 from tests.test_compat_0_2_12_nodes import NODES_0_2_12
 from tests.test_standalone_driver import (  # noqa: F401  (fixtures)
     Script,
@@ -47,15 +49,22 @@ GATED_NEW_COMMANDS = {
     "stage_native_runtime", "native_runtime_status", "start_native_worker",
     "native_worker_status", "stop_native_worker", "native_worker_logs",
 }
+#: Added since 0.2.12, sent only to an agent reporting ``model_remove`` 2 or later (machine_models.can_remove).
+MODEL_REMOVE_COMMANDS = {"remove_model"}
 
 
 def test_a_new_command_type_is_a_compat_decision() -> None:
     backend = {c.value for c in NodeCommandType}
     assert AGENT_0_2_12_COMMANDS <= backend, "a command 0.2.12 agents rely on was removed"
-    assert backend - AGENT_0_2_12_COMMANDS == GATED_NEW_COMMANDS, (
+    assert backend - AGENT_0_2_12_COMMANDS == GATED_NEW_COMMANDS | MODEL_REMOVE_COMMANDS, (
         "a new command type reaches old agents as 'Unsupported command type' unless it is capability-gated: "
-        "gate it, then list it in GATED_NEW_COMMANDS"
+        "gate it, then list it in GATED_NEW_COMMANDS or MODEL_REMOVE_COMMANDS"
     )
+
+
+@pytest.mark.parametrize("name", sorted(NODES_0_2_12))
+def test_no_0_2_12_machine_is_asked_to_remove_a_model(name: str) -> None:
+    assert not machine_models.can_remove(SimpleNamespace(capabilities_json=NODES_0_2_12[name]))  # type: ignore[arg-type]
 
 
 def test_the_native_commands_are_built_only_by_the_standalone_driver() -> None:
