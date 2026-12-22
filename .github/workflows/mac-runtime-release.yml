@@ -32,7 +32,9 @@
 # Why a fetch job: GitHub shows draft releases and their assets only to a token with push access, so the
 # download needs `contents: write`. That token lives in this one job, which has no checkout and no action but
 # the pinned upload-artifact, executes and unpacks nothing it downloads, and uses the protected environment
-# mac-runtime-release like the push job: no write-scoped token exists until the owner approves the run. The
+# mac-runtime-release like the push job. That environment needs the owner's review, accepts runs from main only
+# and lets no administrator bypass it (repository settings, as for apple-signing), so no write-scoped token
+# exists until the owner approves the run. The
 # repository cites no ASVS 5.0 requirement for least privilege in its workflows, so none is quoted here; the
 # rule followed is the minimum scope for one job, and the repository's own rule (AGENTS.md) to measure
 # security decisions against ASVS 5.0 is why the scope is explained here.
@@ -307,8 +309,8 @@ jobs:
             ${{ runner.temp }}/build/native-osv.json
             ${{ runner.temp }}/build/native-swaps.json
 
-  # Runs only after the build job passed the gate. The only job that can write packages, and the
-  # only one with the environment (its required reviewer is set in the repository settings).
+  # Runs only after the build job passed the gate. The only job that can write packages. Like fetch, it uses
+  # the environment mac-runtime-release, so it waits for the owner's approval.
   push:
     needs: build
     if: ${{ inputs.push }}
@@ -338,6 +340,8 @@ jobs:
         with:
           go-version: "1.26.12"
           cache: false
+          # Go 1.26.12 is in the tool cache; the action gets no token, the job's token stays with the push step.
+          token: ""
 
       - name: Push to GHCR
         env:
