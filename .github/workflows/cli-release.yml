@@ -119,8 +119,9 @@ jobs:
               fi ;;
           esac
           echo "version=$PYPROJECT" >> "$GITHUB_OUTPUT"
-          # 0.5.0rc1, 0.5.0b2, ...: a pre-release, for the preview channel only.
-          if [[ "$PYPROJECT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          # 0.5.0rc1, 0.5.0b2, ...: a pre-release, for the preview channel only. 0.7.4 and a fix release of it
+          # (0.7.4.1) are final.
+          if [[ "$PYPROJECT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -301,8 +302,8 @@ jobs:
           TAG: ${{ inputs.assets_tag }}
         run: |
           set -euo pipefail
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::$TAG is not a final release tag (vX.Y.Z)."; exit 1
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not a final release tag (vX.Y.Z or vX.Y.Z.N)."; exit 1
           fi
           draft=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .draft)
           [ "$draft" = false ] || { echo "::error::$TAG has no published release."; exit 1; }
@@ -727,8 +728,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::feed_version must be a released version such as 0.7.1"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::feed_version must be a released version such as 0.7.1 or 0.7.4.1"
             exit 1
           fi
           if [ -z "$UPDATE_FEED_SIGNING_KEY" ]; then
@@ -785,8 +786,8 @@ jobs:
           set -euo pipefail
           # The VEX statements come from the branch this runs on; only main's are reviewed.
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this from main, not $GITHUB_REF."; exit 1; }
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::$TAG is not a final release tag (vX.Y.Z)."; exit 1
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::$TAG is not a final release tag (vX.Y.Z or vX.Y.Z.N)."; exit 1
           fi
           api="repos/$GITHUB_REPOSITORY/releases/tags/$TAG"
           [ "$(gh api "$api" --jq .draft)" = false ] || { echo "::error::$TAG has no published release."; exit 1; }
