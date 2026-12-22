@@ -168,10 +168,12 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
        Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
        Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
        gespeicherte Daten versiegelt, hält das Upgrade vor Schritt 1 an und ändert nichts (siehe
-       [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen. Mit
+       [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen, beide nur, solange das
+       [Schlüsselverzeichnis](backups.md#the-key-record) den Schlüssel nicht führt. Mit
        `FADEN_ALLOW_PUBLISHED_KEYS=true` trägt es den veröffentlichten Wert ein, außer beim Chat-Schlüssel. Ist MCP
        ausgeschaltet, erhält ein fehlender `FADEN_MCP_ENCRYPTION_KEY` einen neuen Zufallswert. Haben Sie MCP früher
-       genutzt, tragen Sie vorher den alten Wert wieder ein;
+       genutzt, tragen Sie vorher den alten Wert wieder ein. Führt das Schlüsselverzeichnis den Schlüssel, hält das
+       Upgrade stattdessen nach Schritt 2 an, und nichts hat sich geändert;
     6. lädt die Images des neuen Release herunter;
     7. kopiert hinter der Wartungsseite zuerst die Chat-Anhänge, die eine Installation aus der Zeit vor Release
        0.4.4 im Gateway-Container hält, in ihr Volume und vergleicht jede Datei anhand ihres SHA-256-Hashs. Lässt
