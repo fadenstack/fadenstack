@@ -132,7 +132,8 @@ class Api:
                 return json.load(r)
 
     def token(self) -> str:
-        return next(c.value for c in self.jar if c.name == "fapiauth")
+        # Over HTTPS the browser holds it as __Host-fapiauth (web/middleware.py).
+        return next(c.value for c in self.jar if c.name in ("fapiauth", "__Host-fapiauth"))
 
     def chat(self, model: str) -> str:
         body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Say OK"}], "max_tokens": 3})

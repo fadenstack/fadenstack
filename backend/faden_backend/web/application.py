@@ -20,7 +20,7 @@ from faden_backend.services.system_settings.runtime_sync import FollowSettings
 from faden_backend.settings import settings
 from faden_backend.web.api.router import api_router
 from faden_backend.web.lifespan import lifespan_setup
-from faden_backend.web.middleware import SecureCookiesMiddleware
+from faden_backend.web.middleware import HostPrefixedSignInMiddleware, SecureCookiesMiddleware
 from faden_backend.web.origin import CsrfMiddleware
 
 APP_ROOT = Path(__file__).parent.parent
@@ -127,6 +127,8 @@ def get_app() -> FastAPI:
     app.add_middleware(CsrfMiddleware)
     # Who asks from where, for the audit trail (services/audit/context.py).
     app.add_middleware(AuditContextMiddleware)
+    # Over HTTPS the sign-in cookie is __Host-fapiauth; everything inside reads it as fapiauth.
+    app.add_middleware(HostPrefixedSignInMiddleware)
 
     # EE plugin routes are included FIRST so they shadow Core 402-gated
     # endpoints with enterprise implementations.
