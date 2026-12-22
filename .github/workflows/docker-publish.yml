@@ -18,6 +18,11 @@
 # equal. The three PII images share one package (ghcr.io/fadenstack/pii): its page
 # shows the text of the image pushed last.
 #
+# Platforms: base, gateway, backend, frontend, pii, mcp and skills are built for
+# linux/amd64 and linux/arm64, each on a runner of its own processor, and pushed
+# as one image index per tag (docker-build-reusable.yml). The base is multi-platform
+# first, so that each service's arm64 build finds an arm64 base:<sha>.
+#
 # Prerequisites:
 #   1. Ensure the repo has packages:write permission (automatic with GITHUB_TOKEN)
 #   2. Images are published to ghcr.io/fadenstack/<service>
@@ -122,6 +127,7 @@ jobs:
       service: base
       context: shared/base
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack base
       description: >-
         The base image of the Fadenstack services: Python 3.13 on Debian bookworm (slim) with uv and gcc, and the
@@ -148,6 +154,7 @@ jobs:
       target: prod
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack gateway
       description: >-
         The Fadenstack LLM gateway: the OpenAI-compatible API through which the console's chat, apps and agents
@@ -176,6 +183,7 @@ jobs:
       # The runtime manifests the Dockerfile copies in.
       build-contexts: runtime_manifests=runtime-image
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack backend
       description: >-
         The Fadenstack backend: the API behind the Fadenstack console. It keeps the installation's people, teams,
@@ -200,6 +208,7 @@ jobs:
       # Help, built into the image and served at /help.
       build-contexts: docs=docs
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack console
       description: >-
         The Fadenstack console: the web interface for chat and for administering a Fadenstack installation, served
@@ -225,6 +234,7 @@ jobs:
       target: prod
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack PII
       description: >-
         The Fadenstack PII module: finds personal data in text, such as names, e-mail addresses, phone numbers and
@@ -270,6 +280,7 @@ jobs:
       target: prod-${{ matrix.variant }}
       tag-suffix: -${{ matrix.variant }}
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
+      # amd64 only: neither variant has been built and tested on arm64 yet.
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
       title: ${{ matrix.title }}
       description: ${{ matrix.description }}
@@ -294,6 +305,7 @@ jobs:
       target: prod
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack MCP
       description: >-
         The Fadenstack MCP module: registers Model Context Protocol servers (stdio, SSE and streamable HTTP) and
@@ -320,6 +332,7 @@ jobs:
       target: prod
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+      platforms: linux/amd64,linux/arm64
       title: Fadenstack skills
       description: >-
         The Fadenstack skills module: stores skills, reusable instruction packs in the Agent Skills format, with
