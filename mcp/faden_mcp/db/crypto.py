@@ -4,6 +4,14 @@ Provides EncryptedText and EncryptedJSON TypeDecorators that encrypt
 values at rest using Fernet with HKDF-derived per-purpose subkeys.
 
 Mirrors the pattern from faden_gateway.db.crypto.
+
+A stored value that no key opens -- a ciphertext under another key, a
+ciphertext with no key set, or one that does not open into JSON -- reads as
+:class:`Unreadable`, never as the stored text or None: whatever uses it
+(connecting, listing its names, merging a change into it) gets
+:class:`UnreadableValueError`, and it is never written back. A query of many
+rows still loads, so one such server does not hide the others. Plain values
+from before encryption read as before.
 """
 
 from __future__ import annotations
@@ -25,6 +33,43 @@ _key_provider: Callable[[str], bytes] | None = None
 # The key from before `faden secrets rotate`, while a rotation is unfinished.
 _previous_provider: Callable[[str], bytes] | None = None
 _FERNET_PREFIX = b"gAAAAA"
+
+
+class UnreadableValueError(RuntimeError):
+    """A stored value that no key in ``.env`` opens was used."""
+
+    MESSAGE = (
+        "A stored value of this MCP server does not open with the keys in .env. "
+        "Put back the .env it was saved with, or run faden secrets clear-unreadable "
+        "and enter the server's headers again (Help: Backups, The key record)."
+    )
+
+    def __init__(self, purpose: str) -> None:
+        super().__init__(self.MESSAGE)
+        self.purpose = purpose
+
+
+class Unreadable:
+    """In place of a stored value no key opens: any use raises UnreadableValueError."""
+
+    __slots__ = ("purpose",)
+
+    def __init__(self, purpose: str) -> None:
+        self.purpose = purpose
+
+    def _refuse(self, *_args: object, **_kwargs: object) -> Any:
+        raise UnreadableValueError(self.purpose)
+
+    __bool__ = __len__ = __iter__ = __getitem__ = __contains__ = _refuse
+    keys = values = items = get = encode = _refuse
+
+    def __repr__(self) -> str:
+        return f"<unreadable {self.purpose}>"
+
+
+def is_unreadable(value: object) -> bool:
+    """Whether *value* is a stored value no key opened."""
+    return isinstance(value, Unreadable)
 
 
 def derive_key(master_key: str, purpose: str) -> bytes:
@@ -98,22 +143,29 @@ class EncryptedText(TypeDecorator):
     def process_bind_param(self, value: str | None, dialect: Any) -> str | None:
         if value is None:
             return None
+        if is_unreadable(value):
+            raise UnreadableValueError(self._purpose)
         f = _fernet_for(self._purpose)
         if f is None:
             return value
         return f.encrypt(value.encode("utf-8")).decode("ascii")
 
-    def process_result_value(self, value: str | None, dialect: Any) -> str | None:
+    def process_result_value(
+        self, value: str | None, dialect: Any,
+    ) -> str | Unreadable | None:
         if value is None:
             return None
+        if not _is_ciphertext(value):
+            return value  # plain, from before encryption
         f = _fernet_for(self._purpose)
-        if f is None or not _is_ciphertext(value):
-            return value
+        if f is None:
+            logger.warning("An EncryptedText value is sealed, and no key is set")
+            return Unreadable(self._purpose)
         try:
             return f.decrypt(value.encode("ascii")).decode("utf-8")
-        except InvalidToken:
-            logger.warning("Failed to decrypt EncryptedText — returning raw value")
-            return value
+        except (InvalidToken, UnicodeDecodeError):
+            logger.warning("An EncryptedText value opens with no key in .env")
+            return Unreadable(self._purpose)
 
 
 class EncryptedJSON(TypeDecorator):
@@ -133,6 +185,8 @@ class EncryptedJSON(TypeDecorator):
     ) -> str | None:
         if value is None:
             return None
+        if is_unreadable(value):
+            raise UnreadableValueError(self._purpose)
         raw = json.dumps(value, separators=(",", ":"), sort_keys=True)
         f = _fernet_for(self._purpose)
         if f is None:
@@ -143,19 +197,21 @@ class EncryptedJSON(TypeDecorator):
         self,
         value: str | None,
         dialect: Any,
-    ) -> dict[str, Any] | list[Any] | None:
+    ) -> dict[str, Any] | list[Any] | Unreadable | None:
         if value is None:
             return None
-        f = _fernet_for(self._purpose)
-        if f is not None and _is_ciphertext(value):
+        if _is_ciphertext(value):
+            f = _fernet_for(self._purpose)
+            if f is None:
+                logger.warning("An EncryptedJSON value is sealed, and no key is set")
+                return Unreadable(self._purpose)
             try:
                 value = f.decrypt(value.encode("ascii")).decode("utf-8")
-            except InvalidToken:
-                logger.warning(
-                    "Failed to decrypt EncryptedJSON — attempting JSON parse",
-                )
+            except (InvalidToken, UnicodeDecodeError):
+                logger.warning("An EncryptedJSON value opens with no key in .env")
+                return Unreadable(self._purpose)
         try:
             return json.loads(value)  # type: ignore[no-any-return]
         except json.JSONDecodeError:
-            logger.warning("Failed to parse EncryptedJSON — returning None")
-            return None
+            logger.warning("An EncryptedJSON value is no JSON")
+            return Unreadable(self._purpose)

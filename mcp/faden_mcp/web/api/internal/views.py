@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_mcp.db.crypto import UnreadableValueError
 from faden_mcp.db.session import get_db_session
 from faden_mcp.services.arguments import coerce_to_schema
-from faden_mcp.services.connection_manager import MCPConnectionManager
+from faden_mcp.services.connection_manager import MCPConnectionManager, unreadable
 from faden_mcp.services.dao import MCPDao
 from faden_mcp.services.privacy_proxy import (
     CHECK_UNAVAILABLE,
@@ -226,7 +227,12 @@ async def call_tool(
     if adapter is None:
         raise HTTPException(
             status_code=502,
-            detail="Server not connected.",
+            # Why it is not: a stored value no key opens (db/crypto.py).
+            detail=(
+                UnreadableValueError.MESSAGE
+                if unreadable(server)
+                else "Server not connected."
+            ),
         )
 
     # A number or boolean the model quoted, in its declared type
