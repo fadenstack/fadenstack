@@ -102,6 +102,9 @@ class ComposeContext:
     env_file: Path | None = None
     project_dir: Path | None = None
     profiles: list[str] = field(default_factory=list)
+    #: A restore's copy of the sealing keys' files as they were (name: value), so their files may take the
+    #: backup's values: the restore puts them back if it goes back (core/secret_files.py).
+    kept_key_files: dict[str, str] = field(default_factory=dict)
 
     def write_secret_files(self) -> list[str]:
         """Write the content keys' files from .env, for a compose file that mounts them; the required keys missing.
@@ -116,7 +119,9 @@ class ComposeContext:
         if not secret_files.uses_secret_files(self.compose_files):
             return []
         try:
-            return secret_files.write(Path(str(self.project_dir)), Path(str(self.env_file)))
+            return secret_files.write(
+                Path(str(self.project_dir)), Path(str(self.env_file)), kept=self.kept_key_files,
+            )
         except (secret_files.SecretFileError, OSError) as exc:
             error(f"The keys' files could not be written: {exc}")
             sys.exit(1)

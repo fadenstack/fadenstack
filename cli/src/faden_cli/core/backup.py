@@ -1593,6 +1593,9 @@ class Kept:
     env: bytes | None = None
     #: The key record beside ``.env`` (core/key_record.py), kept and put back with it.
     key_record: bytes | None = None
+    #: The sealing keys' files in ``secrets/`` (``None``: no file), kept and put back with ``.env``: they can hold a
+    #: key's last copy, and the services take the backup's keys from the restored ``.env`` (core/secret_files.py).
+    key_files: dict[str, bytes | None] = field(default_factory=dict)
     rabbitmq_path: Path | None = None
     rabbitmq: bytes | None = None
     rabbitmq_mode: int = 0o644
@@ -1620,8 +1623,9 @@ def keep_before_restore(
 ) -> Kept:
     """Keep what a restore of *manifest* will replace, before it does; owner-only in *work_dir*.
 
-    ``.env`` and RabbitMQ's users (written from it) when the backup's ``.env`` goes in; the certificate files
-    the backup holds; an archive of each volume it replaces, every one of them, or :class:`FilesNotKept`.
+    ``.env``, its key record, the sealing keys' files and RabbitMQ's users (written from it) when the backup's
+    ``.env`` goes in; the certificate files the backup holds; an archive of each volume it replaces, every one of
+    them, or :class:`FilesNotKept`.
     """
     private_dir(work_dir)
     kept = Kept(work_dir=work_dir)
@@ -1638,6 +1642,14 @@ def keep_before_restore(
         if kept.key_record is not None:
             write_private(work_dir / (key_record.FILE + ".before"), kept.key_record)
         if install is not None:
+            from faden_cli.core import secret_files  # noqa: PLC0415
+
+            kept.key_files = secret_files.kept_values(install)
+            held = {name: data for name, data in kept.key_files.items() if data is not None}
+            if held:
+                folder = private_dir(work_dir / "key-files.before")
+                for name, data in held.items():
+                    write_private(folder / name, data)
             kept.rabbitmq_path = install / RABBITMQ_DEFINITIONS
             if kept.rabbitmq_path.is_file():
                 kept.rabbitmq = kept.rabbitmq_path.read_bytes()
@@ -1654,8 +1666,8 @@ def keep_before_restore(
         if missing:
             raise FilesNotKept(f"The volumes {', '.join(missing)} could not be copied before the restore.")
         kept.volumes = made
-    # The install's own .env and key record, kept here, are its way back while the restore runs: on disk before
-    # the backup's go in, like an upgrade's backup before the upgrade changes anything.
+    # The install's own .env, key record and key files, kept here, are its way back while the restore runs: on disk
+    # before the backup's go in, like an upgrade's backup before the upgrade changes anything.
     private_files.sync_tree(work_dir)
     return kept
 
@@ -1686,6 +1698,14 @@ def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
                 f"{key_record.FILE}: {exc} (the install's own is in "
                 f"{kept.work_dir / (key_record.FILE + '.before')})"
             )
+        if kept.key_files and ctx.project_dir is not None:
+            from faden_cli.core import secret_files  # noqa: PLC0415
+
+            try:
+                secret_files.put_back(Path(str(ctx.project_dir)), kept.key_files)
+            except (OSError, secret_files.SecretFileError) as exc:
+                problems.append(f"{secret_files.FOLDER}/: {exc} (the install's own are in "
+                                f"{kept.work_dir / 'key-files.before'})")
     if kept.rabbitmq_path is not None:
         try:
             if kept.rabbitmq is None:

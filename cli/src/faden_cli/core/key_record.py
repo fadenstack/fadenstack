@@ -316,10 +316,34 @@ _WHAT = {
 }
 
 
+def _held_as_recorded(env_path: Path, names: list[str]) -> list[str]:
+    """The keys among *names* whose own file in ``secrets/`` (core/secret_files.py) holds the recorded value."""
+    record = load(env_path)
+    if record is None:
+        return []
+    held: list[str] = []
+    for name in names:
+        try:
+            value = (Path(env_path).parent / "secrets" / name).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if value and record.keys.get(name) == fingerprint(value):
+            held.append(name)
+    return held
+
+
 def refusal(env_path: Path, found: list[Violation]) -> str:
-    """Why a write of ``.env`` was refused, and where to take the key from: names only, never a value."""
+    """Why a write of ``.env`` was refused, and where to take the key from: names only, never a value.
+
+    The key's own file comes first when it holds the recorded value: it is the newest copy. The newest backup's
+    ``.env`` holds an older one after a rotation, until a backup is taken.
+    """
     parts = [_WHAT[v.what].format(name=v.name) if v.what in _WHAT else f"{v.what} of {v.name}" for v in found]
     names = sorted({v.name for v in found})
+    try:
+        held = _held_as_recorded(Path(env_path), names)
+    except KeyRecordError:
+        held = []
     newest = newest_backup(Path(env_path).parent)
     where = (
         f"The newest backup is {newest}: its .env.bak holds the keys as they were (an encrypted backup's "
@@ -327,13 +351,25 @@ def refusal(env_path: Path, found: list[Violation]) -> str:
         if newest is not None
         else "Every backup holds .env (.env.bak)."
     )
+    source = (
+        f"  {Path(env_path).parent / 'secrets'} holds the recorded value of {', '.join(held)}: copy the file's "
+        "content into .env as the key's value.\n"
+        if held
+        else ""
+    )
+    rest = [name for name in names if name not in held]
+    backup = (
+        f"  Put the recorded value of {', '.join(rest)} back into .env from the .env of a backup made while it "
+        f"was there. {where}\n"
+        if rest
+        else ""
+    )
     return (
         f"Stopped before writing .env: it would {'; '.join(parts)}. "
         f"{', '.join(names)} {'seals' if len(names) == 1 else 'seal'} stored data, and the key record "
         f"({path_for(env_path).name}, beside .env) says which value; a new one leaves that data unreadable. "
         "Nothing was changed.\n"
-        "  Put the recorded value back into .env from the .env of a backup made while it was there. "
-        f"{where}\n"
+        f"{source}{backup}"
         "  Then run this command again (Help: Backups, The key record)."
     )
 

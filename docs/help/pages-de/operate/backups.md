@@ -187,9 +187,17 @@ Von da an legt kein `faden`-Befehl einen dieser Schlüssel an, ersetzt oder entf
 (siehe [Schlüssel erneuern](rotating-keys.md)) und der Umgang von `faden` selbst mit den Provenance-Schlüsseln
 ändern sie, und das Verzeichnis folgt.
 
+Die Dienste lesen die einwertigen Schlüssel aus eigenen Dateien in `secrets/` im Installationsordner. `faden` schreibt
+diese Dateien aus der `.env`, bevor es die Dienste startet. Es schreibt keinen anderen Wert über den, den die Datei
+eines Schlüssels enthält, außer die `.env` behält diesen Wert ebenfalls (als `..._PREVIOUS` während einer
+Erneuerung): Die Datei enthält den Schlüssel, mit dem die Dienste zuletzt gestartet sind. Das gilt mit und ohne
+Schlüsselverzeichnis. Eine Wiederherstellung darf die Schlüssel der Sicherung in die Dateien schreiben; geht sie
+zurück, legt sie die eigenen des Servers zurück.
+
 | Sie sehen | Was Sie tun |
 |---|---|
-| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (oder **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nichts wurde geändert. Die Meldung nennt die neueste Sicherung: Ihre `.env.bak` enthält den Schlüssel. Tragen Sie den Wert wieder in die `.env` ein und führen Sie den Befehl erneut aus. |
+| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (oder **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nichts wurde geändert. Nennt die Meldung eine Datei in `secrets/`, enthält diese Datei den verzeichneten Wert: Kopieren Sie ihren Inhalt als Wert des Schlüssels in die `.env`. Sonst nennt die Meldung die neueste Sicherung: Ihre `.env.bak` enthält den Schlüssel. Tragen Sie den Wert wieder in die `.env` ein und führen Sie den Befehl erneut aus. |
+| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, bei einem Befehl, der die Dienste startet | Nichts wurde geschrieben. Die Datei enthält den Schlüssel, mit dem die Dienste zuletzt gestartet sind, und seither gespeicherte Daten sind mit ihm versiegelt. Die Zeile in der `.env` kam aus einer Sicherung von vor einer Schlüsselerneuerung oder hat einen neuen Wert bekommen. Kopieren Sie den Inhalt der Datei als Wert des Schlüssels in die `.env`. Nur wenn die `.env` den richtigen Wert enthält und keine gespeicherten Daten den Wert der Datei mehr brauchen, verschieben Sie die Datei aus `secrets/`. Führen Sie den Befehl danach erneut aus. |
 | **`--force-env writes .env anew, with new keys ...`**, bei `faden deploy --force-env` oder `faden up --env-gen` | Bei einer Installation mit Schlüsselverzeichnis abgelehnt. Nur wenn die Daten endgültig verloren sind und Sie neue Schlüssel wollen, entfernen Sie zuerst `.faden-keys.json` und führen Sie den Befehl dann erneut aus. |
 | **`The keys in .env do not open the data they sealed ...`**, bei `faden up` (Exit-Code 1) | Die `.env` ist nicht die, mit der die Daten versiegelt wurden. Legen Sie die `.env` zurück, mit der sie versiegelt wurden, etwa die `.env.bak` einer Sicherung, und führen Sie `faden up` erneut aus: Die Daten sind, wie sie waren. Hat keine Sicherung diese `.env`, siehe [Wenn keine Sicherung die richtige .env hat](#when-no-backup-holds-the-right-env). |
 

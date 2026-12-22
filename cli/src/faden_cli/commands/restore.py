@@ -24,7 +24,7 @@ from pathlib import Path
 
 import click
 
-from faden_cli.core import backup_crypto, backup_key, key_check, maintenance, restore_swap
+from faden_cli.core import backup_crypto, backup_key, key_check, maintenance, restore_swap, secret_files
 from faden_cli.core.key_record import KeyRecordError
 from faden_cli.core.backup import (
     FilesNotKept,
@@ -392,6 +392,10 @@ def _swap_in(
     except (FilesNotKept, OSError) as exc:
         shutil.rmtree(work_dir, ignore_errors=True)  # partial copies; nothing of the install was replaced yet
         return _go_back(ctx, cfg, names, swapped, None, result, f"What the restore replaces could not be kept: {exc}")
+    # Kept, the key files may take the backup's keys from here on; going back puts them back (core/secret_files.py).
+    ctx.kept_key_files = {
+        name: data.decode("utf-8", errors="replace") for name, data in kept.key_files.items() if data is not None
+    }
 
     # The backup's files: .env (with its key record), the volumes, the certificate material.
     if kept.env_path is not None:
@@ -429,8 +433,17 @@ def _swap_in(
             from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
 
             provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
+        if result.env_restored and ctx.project_dir:
+            _refuse_made_up_keys(Path(str(ctx.project_dir)), kept.env_path or Path(str(ctx.env_file)), source)
     except KeyRecordError as exc:
         why = f"A write of the restored .env was refused: {exc.message}"
+        return _go_back(ctx, cfg, names, swapped, kept, result, why)
+    except secret_files.KeyFileDiffers as exc:
+        why = (
+            f"The backup's .env has no value for {', '.join(exc.names)}, and a new one would replace the key in "
+            f"{Path(str(ctx.project_dir)) / secret_files.FOLDER} that this server's data is sealed with. "
+            "Restore with --skip-env, which keeps this server's .env"
+        )
         return _go_back(ctx, cfg, names, swapped, kept, result, why)
 
     console.print("\n[bold cyan]Starting all services…[/bold cyan]")
@@ -459,7 +472,22 @@ def _swap_in(
     _sync_env(ctx)
     left = restore_swap.drop_old(swapped)
     kept.discard()
+    ctx.kept_key_files = {}
     return Outcome(True, result=result, left=left, unchecked=unchecked)
+
+
+def _refuse_made_up_keys(install: Path, env_path: Path, source: Path) -> None:
+    """Raise :class:`secret_files.KeyFileDiffers` if the restored ``.env`` has a sealing key the backup's had not.
+
+    Such a value was made up after the restore (``fill_required_env``: MCP's key while MCP is off, a published
+    key with ``FADEN_ALLOW_PUBLISHED_KEYS``), while this server's key file can hold the key its data is sealed
+    with. The backup's own values may replace the files: the restore puts their data in.
+    """
+    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+
+    backup_env = source / ".env.bak"
+    taking = read_env_file(backup_env) if backup_env.is_file() else {}
+    secret_files.check(install, env_path, taking=taking)
 
 
 def _sync_env(ctx: ComposeContext) -> None:

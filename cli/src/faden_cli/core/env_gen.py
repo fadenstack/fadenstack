@@ -553,15 +553,24 @@ class DataKeysLost(RuntimeError):  # noqa: N818 -- named like restore_swap's Res
     def __init__(self, env_path: Path, keys: list[str]) -> None:
         self.keys = keys
         exported = [key for key in keys if _is_exported(read_env_file(env_path), key)]
-        held = [key for key in keys if _file_value(env_path.parent / "secrets" / key)]
+        folder = env_path.parent / "secrets"
+        # The key's own file (core/secret_files.py) outlives its line: it holds the value the services last started
+        # with, which a backup from before a key rotation does not.
+        held = [key for key in keys if key not in exported and _file_value(folder / key)]
+        rest = [key for key in keys if key not in exported and key not in held]
         lines = [f"{env_path} has no value for {', '.join(keys)}."]
         lines.append("  Data on this server is sealed with it and opens with no other value. Nothing was changed.")
         if exported:
             lines.append(f"  Written as `export NAME=value`: {', '.join(exported)}. Remove the word export.")
         if held:
-            lines.append(f"  {env_path.parent / 'secrets'} still holds a value for {', '.join(held)}, maybe the old one.")
-        if len(exported) < len(keys):
-            lines.append("  Put the old line back from a backup (its .env.bak), then run the command again.")
+            lines.append(
+                f"  {folder} still holds a value for {', '.join(held)}: the one the services last started with. It is "
+                "newer than a backup taken before a key rotation. Copy the file's content into .env as the key's value."
+            )
+        if rest:
+            lines.append(f"  Put the line of {', '.join(rest)} back from a backup (its .env.bak).")
+        if held or rest:
+            lines.append("  Then run the command again.")
         lines.append("  Installed by hand before release 0.4.2? See Help: Installing, Secrets in .env.")
         super().__init__("\n".join(lines))
 

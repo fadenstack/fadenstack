@@ -176,9 +176,16 @@ From then on no `faden` command creates, replaces or removes one of these keys. 
 [Rotating the keys](rotating-keys.md)) and the handling of the provenance keys by `faden` itself change them, and the
 record follows.
 
+The services read the single-valued keys from their own files in `secrets/` in the install folder. `faden` writes
+these files from `.env` before it starts the services. It does not write another value over the one a key's file
+holds, unless `.env` keeps that value too (as `..._PREVIOUS` during a rotation): the file holds the key the services
+last started with. This holds with and without a key record. A restore may put the backup's keys into the files; if it
+goes back, it puts the server's own back.
+
 | You see | What to do |
 |---|---|
-| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (or **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nothing was changed. The message names the newest backup: its `.env.bak` holds the key. Put the value back into `.env` and run the command again. |
+| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (or **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nothing was changed. If the message names a file in `secrets/`, that file holds the recorded value: copy its content into `.env` as the key's value. Otherwise the message names the newest backup: its `.env.bak` holds the key. Put the value back into `.env` and run the command again. |
+| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, from a command that starts the services | Nothing was written. The file holds the key the services last started with, and data stored since then is sealed with it. The line in `.env` was put back from a backup older than a key rotation, or was given a new value. Copy the file's content into `.env` as the key's value. Only if `.env` holds the right value and no stored data needs the file's value, move the file out of `secrets/`. Then run the command again. |
 | **`--force-env writes .env anew, with new keys ...`**, from `faden deploy --force-env` or `faden up --env-gen` | Refused on an install with a key record. Only when the data is gone for good and you want new keys, remove `.faden-keys.json` first, then run the command again. |
 | **`The keys in .env do not open the data they sealed ...`**, from `faden up` (exit code 1) | The `.env` is not the one the data was sealed with. Put back the `.env` it was sealed with, such as the `.env.bak` of a backup, then run `faden up` again: the data is as it was. If no backup holds that `.env`, see [When no backup holds the right .env](#when-no-backup-holds-the-right-env). |
 

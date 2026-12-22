@@ -11,10 +11,17 @@ same way.
 The folder is the install user's only (0700); the files in it are 0644, so a service that does not run as
 root can read the one it is given, while nobody else on the server reaches them. Each is rewritten in place:
 a mounted file keeps showing the file it was mounted from.
+
+A key the key record lists (one that seals stored data, and the pepper) is never written over another value its
+file holds, unless ``.env`` keeps that value too (a rotation's ``..._PREVIOUS``) or a restore kept it to put it
+back (:attr:`ComposeContext.kept_key_files`). The file holds the key the services last started with, and can be
+its last copy: after ``.env``'s line was put back from a backup older than a rotation, or replaced with a new
+value. :class:`KeyFileDiffers` names the file, and nothing is written (ASVS 5.0 V13.3.1).
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from faden_cli.core.env_gen import read_env_file
@@ -51,6 +58,24 @@ class SecretFileError(RuntimeError):
     """A key's file cannot be written."""
 
 
+class KeyFileDiffers(SecretFileError):  # noqa: N818 -- named like env_gen's DataKeysLost
+    """A sealing key's file holds another value than ``.env``, which keeps it nowhere: nothing was written."""
+
+    def __init__(self, folder: Path, env_file: Path, names: list[str]) -> None:
+        self.names = names
+        files = ", ".join(str(folder / name) for name in names)
+        super().__init__(
+            f"{files} {'holds' if len(names) == 1 else 'hold'} another value than {env_file} has for "
+            f"{', '.join(names)}, and .env keeps that value nowhere else. Nothing was written.\n"
+            "  The file holds the key the services last started with: data stored since then is sealed with it.\n"
+            "  If the line in .env was put back from a backup older than a key rotation, or is a new value, copy the "
+            "file's content into .env as the key's value instead.\n"
+            "  If .env holds the right value and no stored data needs the file's value any more, move the file out of "
+            "the folder.\n"
+            "  Then run the command again (Help: Backups, The key record)."
+        )
+
+
 def uses_secret_files(compose_files: list[Path]) -> bool:
     """Whether the compose files mount the keys as files (an older compose file passes them as environment)."""
     for path in compose_files:
@@ -73,25 +98,99 @@ def _clear_docker_folder(path: Path) -> None:
         ) from exc
 
 
-def write(project_dir: Path, env_file: Path) -> list[str]:
+def _guarded() -> tuple[str, ...]:
+    """The keys whose file can hold the last copy of a value stored data is sealed with: the key record's."""
+    from faden_cli.core.key_record import recorded_names  # noqa: PLC0415
+
+    return recorded_names()
+
+
+def _held(path: Path) -> bytes | None:
+    """What the file at *path* holds; ``None`` when there is none or it cannot be read."""
+    try:
+        return path.read_bytes() if path.is_file() else None
+    except OSError:
+        return None
+
+
+def replaced(
+    project_dir: Path,
+    values: Mapping[str, str],
+    *,
+    kept: Mapping[str, str] | None = None,
+    taking: Mapping[str, str] | None = None,
+) -> list[str]:
+    """The sealing keys whose file a write of *values* would change from one value to another that is kept nowhere.
+
+    A value is kept when ``.env`` holds it under any name (a rotation's ``..._PREVIOUS``, the pepper that took the
+    master key's value) or when it is the one *kept* lists for the key (a restore's copy). *taking* lists the
+    values that may replace a file's value: a restore's backup, whose data the restore puts in.
+    """
+    folder = project_dir / FOLDER
+    in_env = {value.strip() for value in values.values() if value.strip()}
+    found: list[str] = []
+    for name in _guarded():
+        new = values.get(name, "").strip()
+        old = (_held(folder / name) or b"").decode("utf-8", errors="replace").strip()
+        if not new or not old or new == old or old in in_env:
+            continue
+        if (kept or {}).get(name, "").strip() == old or (taking or {}).get(name, "").strip() == new:
+            continue
+        found.append(name)
+    return found
+
+
+def check(
+    project_dir: Path,
+    env_file: Path,
+    *,
+    kept: Mapping[str, str] | None = None,
+    taking: Mapping[str, str] | None = None,
+) -> None:
+    """Raise :class:`KeyFileDiffers` if writing the files from *env_file* would lose a sealing key's value."""
+    values = read_env_file(env_file) if env_file.is_file() else {}
+    if found := replaced(project_dir, values, kept=kept, taking=taking):
+        raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
+
+
+def kept_values(project_dir: Path) -> dict[str, bytes | None]:
+    """What the sealing keys' files hold now (``None``: no file), for a restore to keep and put back."""
+    folder = project_dir / FOLDER
+    return {name: _held(folder / name) for name in _guarded()}
+
+
+def put_back(project_dir: Path, files: Mapping[str, bytes | None]) -> None:
+    """Write the sealing keys' files back as :func:`kept_values` read them (a restore going back)."""
+    folder = private_dir(project_dir / FOLDER)
+    for name, data in files.items():
+        path = folder / name
+        if path.is_dir():
+            _clear_docker_folder(path)
+        if data is None:
+            path.unlink(missing_ok=True)
+        elif _held(path) != data:
+            write_private(path, data, mode=_READABLE)
+
+
+def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None = None) -> list[str]:
     """Write every key's file from *env_file* into ``<project_dir>/secrets/``; the required keys .env lacks.
 
     Those keep the file they have: it can be the last copy of a key whose line was lost, and an empty one would
-    stop the service that reads it.
+    stop the service that reads it. A sealing key's file that holds another value, kept nowhere, stops the
+    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back).
     """
     from faden_cli.core.registry import SECRET_FILE_KEYS  # noqa: PLC0415 -- an add-on's keys, added at start
 
     values = read_env_file(env_file) if env_file.is_file() else {}
+    if found := replaced(project_dir, values, kept=kept):
+        raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     folder = private_dir(project_dir / FOLDER)
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):
         path = folder / name
         if path.is_dir():
             _clear_docker_folder(path)
         data = values.get(name, "").encode("utf-8")
-        try:
-            current = path.read_bytes() if path.is_file() else None
-        except OSError:
-            current = None
+        current = _held(path)
         if name in REQUIRED and not data.strip() and current:
             continue
         if current != data:

@@ -13,7 +13,9 @@ administrator leaving). Rotating replaces it without losing a single value:
    each opens with the new key alone before it commits (``faden_backend.tools.rotate_keys`` and the
    gateway's and MCP's equivalents, run as one-off containers);
 5. only when every job has succeeded does ``.env`` lose the previous key (and ``FADEN_ALLOW_PUBLISHED_KEYS``,
-   when no published key is left), and the services restart once more.
+   when no published key is left), and the services restart once more;
+6. a backup that holds the new keys. Until there is one, every backup holds the old keys only: a lost line put
+   back from one brings an old key back.
 
 ``.env`` is the record of how far it got: a previous key still in it means the rotation is unfinished, and
 running the command again picks up from there. A failure at any step leaves every service running with both
@@ -332,8 +334,8 @@ def rotate(
     say("Taking a backup first (it holds the current .env)...")
     try:
         where = ops.backup()
-    except RotationError:
-        raise
+    except RotationError as exc:
+        raise RotationError(f"{exc} Nothing was changed.") from exc
     except Exception as exc:  # noqa: BLE001
         raise RotationError(f"The backup failed ({exc}); nothing was changed.") from exc
     say(f"Backup: {where}")
@@ -407,6 +409,16 @@ def rotate(
                 "Every value is re-sealed and the previous keys are gone from .env, but the backend is not healthy "
                 "yet. Check: faden logs backend"
             )
+
+    say("Taking a backup with the new keys...")
+    try:
+        where = ops.backup()
+    except Exception as exc:  # noqa: BLE001
+        raise RotationError(
+            f"Every value is re-sealed with the new keys, but the backup after the rotation failed ({exc}). "
+            "No backup holds the new keys yet: run faden backup now."
+        ) from exc
+    say(f"Backup with the new keys: {where}")
     return results
 
 
@@ -475,7 +487,7 @@ class ComposeOperations:
         # A backup kind "rotate" is not in this release: the normal backup (databases, .env, certificates).
         result = create_backup(self.ctx, output_dir=self.install_dir / "backups")
         if not result.ok:
-            raise RotationError("The backup failed, so nothing was changed: " + "; ".join(result.errors))
+            raise RotationError("The backup failed: " + "; ".join(result.errors) + ".")
         return str(result.backup_dir)
 
     def maintenance(self) -> AbstractContextManager[Any]:

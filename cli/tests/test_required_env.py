@@ -140,8 +140,11 @@ def test_the_message_says_where_a_value_is_still_held(tmp_path: Path) -> None:
     (tmp_path / "secrets").mkdir()
     (tmp_path / "secrets" / CHAT_KEY).write_text(value, encoding="utf-8")
 
-    with pytest.raises(DataKeysLost, match=r"secrets.* still holds a value for FADEN_GATEWAY_ENCRYPTION_KEY"):
+    with pytest.raises(DataKeysLost, match=r"secrets.* still holds a value for FADEN_GATEWAY_ENCRYPTION_KEY") as caught:
         fill_required_env(env)
+    # The file is the right source: newer than a backup from before a rotation (which would bring an old key back).
+    assert "the one the services last started with" in str(caught.value)
+    assert "from a backup" not in str(caught.value) and value not in str(caught.value)
 
 
 def test_an_install_allowed_to_run_on_the_published_keys_keeps_them(tmp_path: Path) -> None:
