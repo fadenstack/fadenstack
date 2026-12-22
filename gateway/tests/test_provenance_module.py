@@ -23,7 +23,7 @@ from faden_gateway.services.gateway.provenance_client import (
 )
 from faden_gateway.services.registry import ServiceRegistry, ServiceStatus, service_registry
 from faden_gateway.settings import Settings, settings
-from faden_gateway.web.lifespan import _setup_provenance, _setup_service_registry
+from faden_gateway.web.lifespan import PROVENANCE_OFF, _setup_provenance, _setup_service_registry
 
 TOKEN = "provenance-token"
 WRONG_TOKEN = "a-wrong-token"
@@ -242,6 +242,24 @@ async def test_start_up_leaves_the_module_off_when_it_is_off(module_settings: Ca
     assert app.state.provenance_client is None
     assert service_registry.is_enabled("provenance") is False
     assert service_registry.get_info("provenance").status is ServiceStatus.DISABLED  # type: ignore[union-attr]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_start_up_warns_once_while_the_module_is_off(
+    enabled: bool, module_settings: Callable[..., None], caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Content that leaves unmarked is said at start: one warning, naming the command that switches it on."""
+    module_settings(enabled=enabled)
+    with caplog.at_level(logging.WARNING, logger="faden_gateway.web.lifespan"):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_engine())) as http:
+            _start(http)
+    said = [r for r in caplog.records if r.getMessage() == PROVENANCE_OFF]
+    if enabled:
+        assert said == []
+    else:
+        assert len(said) == 1 and said[0].levelno == logging.WARNING
+        assert "under Modules in the console" in PROVENANCE_OFF and "Art. 50(2)" in PROVENANCE_OFF
 
 
 @pytest.mark.anyio
