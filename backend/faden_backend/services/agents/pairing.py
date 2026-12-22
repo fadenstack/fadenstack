@@ -54,6 +54,7 @@ records keep the address.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -220,7 +221,7 @@ def _gateways_v4(text: str) -> set[str]:
             continue
         gateway = int(fields[2], 16)
         if gateway:
-            found.add(socket.inet_ntoa(struct.pack("<L", gateway)))
+            found.add(socket.inet_ntoa(struct.pack("=L", gateway)))  # host order, as the kernel wrote it
     return found
 
 
@@ -252,10 +253,18 @@ def container_gateways(routes_v4: Path = _ROUTES_V4, routes_v6: Path = _ROUTES_V
             continue
         read = True
     if not read:
-        # One line, without an address or a code: the check is left out, the result is as before it.
-        log.warning("Pairing: the container network's gateway could not be read; the check leaves it out")
+        _say_routes_unreadable()
         return None
     return frozenset(found)
+
+
+@functools.cache
+def _say_routes_unreadable() -> None:
+    """One line per process, without an address or a code: the check is left out, the result is as before it.
+
+    Once: a backend outside a container (``faden dev`` on macOS or Windows) has no such tables at any lookup.
+    """
+    log.warning("Pairing: the container network's gateway could not be read; the check leaves it out")
 
 
 def compare_networks(

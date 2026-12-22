@@ -96,14 +96,19 @@ FADEN_TRUSTED_PROXIES=192.0.2.10
 
 Separate several entries with commas. Fadenstack takes a visitor's address only from a named proxy, and only from
 `X-Forwarded-For`. It ignores the same header from any other address. Name only proxies you run, and only their own
-addresses: a named proxy can pass on any address it likes. At start, `faden logs nginx` lists the named proxies, or
-says why an entry was left out.
+addresses: a named proxy can pass on any address it likes. Any host in a named network can do the same. Fadenstack
+leaves out an entry that names too many addresses: an IPv4 network larger than /8, or an IPv6 network larger than
+/16. It also leaves out an entry that holds the gateway of its own container network. Docker hands on connections
+from anywhere through that address. At start, `faden logs nginx` lists the named proxies, or says why an entry was
+left out.
 
 The sign-in page still cannot tell the network in these cases:
 
 - a request carries proxy headers (`X-Forwarded-For`, `Forwarded`, `Via` or `X-Real-IP`) but did not come from a
   named proxy;
-- a named proxy passes on no address, or more than one;
+- a named proxy passes on no address, more than one, or a value that is not an address;
+- the proxy runs on the server itself: it reaches Fadenstack through the container network's gateway, so it cannot be
+  named;
 - the request reached the server through Docker's own proxy, for example over IPv6 when the server's container
   network has IPv4 only.
 

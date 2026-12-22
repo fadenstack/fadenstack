@@ -100,13 +100,19 @@ FADEN_TRUSTED_PROXIES=192.0.2.10
 Trennen Sie mehrere Einträge mit Kommas. Fadenstack übernimmt die Adresse eines Besuchers nur von einem benannten
 Proxy und nur aus `X-Forwarded-For`. Denselben Header von jeder anderen Adresse beachtet es nicht. Benennen Sie nur
 Proxys, die Sie selbst betreiben, und nur deren eigene Adressen: Ein benannter Proxy kann jede beliebige Adresse
-weitergeben. Beim Start nennt `faden logs nginx` die benannten Proxys oder sagt, warum ein Eintrag ausgelassen wurde.
+weitergeben. Jeder Rechner in einem benannten Netzwerk kann das ebenso. Fadenstack lässt einen Eintrag aus, der zu
+viele Adressen nennt: ein IPv4-Netzwerk größer als /8 oder ein IPv6-Netzwerk größer als /16. Es lässt auch einen
+Eintrag aus, der das Gateway seines eigenen Container-Netzwerks enthält. Über diese Adresse reicht Docker
+Verbindungen von überall weiter. Beim Start nennt `faden logs nginx` die benannten Proxys oder sagt, warum ein
+Eintrag ausgelassen wurde.
 
 In diesen Fällen kann die Anmeldeseite das Netzwerk weiterhin nicht erkennen:
 
 - Eine Anfrage trägt Proxy-Header (`X-Forwarded-For`, `Forwarded`, `Via` oder `X-Real-IP`), kam aber nicht von einem
   benannten Proxy.
-- Ein benannter Proxy gibt keine Adresse weiter, oder mehr als eine.
+- Ein benannter Proxy gibt keine Adresse weiter, mehr als eine oder einen Wert, der keine Adresse ist.
+- Der Proxy läuft auf dem Server selbst. Er erreicht Fadenstack über das Gateway des Container-Netzwerks und lässt sich
+  deshalb nicht benennen.
 - Die Anfrage kam über Dockers eigenen Proxy zum Server, zum Beispiel über IPv6, wenn das Container-Netzwerk des
   Servers nur IPv4 hat.
 

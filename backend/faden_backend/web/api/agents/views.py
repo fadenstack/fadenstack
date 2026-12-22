@@ -1278,6 +1278,7 @@ async def start_agent_pairing(
             metadata_json=json.dumps({"ip": ip, "retry_after": wait}),
         )
         raise _too_many(wait, "Too many sign-in requests from this address; try again later.")
+    via_proxy = _via_proxy(request)
     started = await pairing.start(
         dao.session,
         secret=await _secret(dao.session),
@@ -1288,15 +1289,19 @@ async def start_agent_pairing(
         client_version=payload.client.version,
         client_os=payload.client.os,
         ip=ip,
-        via_proxy=_via_proxy(request),
+        via_proxy=via_proxy,
         now=now,
     )
+    # Whether the address could be trusted, so the record says what the sign-in page compared later
+    # (ASVS 5.0 V16.2.1).
     await audit.log(
         action="agent_pairing.start",
         target_type="agent_pairing",
         target_id=str(started.pairing.id),
         result=AuditResult.ALLOW,
-        metadata_json=json.dumps({"agent": payload.agent, "agents": payload.agent_refs(), "ip": ip}),
+        metadata_json=json.dumps(
+            {"agent": payload.agent, "agents": payload.agent_refs(), "ip": ip, "via_proxy": via_proxy},
+        ),
     )
     response.headers["Cache-Control"] = "no-store"
     page = f"{public_origin(request)}{PAIRING_PAGE}"

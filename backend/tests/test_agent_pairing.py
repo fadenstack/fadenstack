@@ -234,10 +234,12 @@ def test_unreadable_routes_leave_the_gateway_out_with_one_line_that_names_no_add
     broken = tmp_path / "route"
     broken.write_text("Iface\tDestination\tGateway\neth0\t00000000\tnot-hex\t0003\t0\t0\t0\t00000000\n", encoding="ascii")
     caplog.set_level(logging.WARNING, logger=pairing.__name__)
+    pairing._say_routes_unreadable.cache_clear()  # noqa: SLF001 - another test may have said it already
     assert _CONTAINER_GATEWAYS(broken, tmp_path / "missing") is None
     assert _CONTAINER_GATEWAYS(tmp_path / "none", tmp_path / "missing") is None
     lines = [r.getMessage() for r in caplog.records if r.name == pairing.__name__]
-    assert len(lines) == 2 and all("gateway could not be read" in line for line in lines)
+    # Said once per process, not at every lookup.
+    assert len(lines) == 1 and "gateway could not be read" in lines[0]
     assert not any(ch.isdigit() for line in lines for ch in line), "no address in the line"
     # Then the result is as before the check.
     assert pairing.compare_networks("198.51.100.7", False, "198.51.100.7", False, None) == "same"
@@ -648,6 +650,9 @@ async def test_a_request_through_a_proxy_nobody_named_cannot_be_told(
     assert (await _pairing_row(dbsession, started)).requester_via_proxy is True
     seen = (await _console(client, "lookup", started["user_code"])).json()
     assert seen["network"] == "unknown" and seen["same_network"] is False
+    # The trail says which of the two it was (ASVS 5.0 V16.2.1).
+    flags = [json.loads(e.metadata_json or "{}")["via_proxy"] for e in await _events(dbsession, "agent_pairing.start")]
+    assert sorted(flags) == [False, True]
 
 
 async def test_a_pairing_started_before_the_server_noted_the_proxy_cannot_be_told(
