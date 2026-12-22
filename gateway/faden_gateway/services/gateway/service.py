@@ -61,6 +61,7 @@ from faden_gateway.services.gateway import grants
 from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.agents import AgentRequest
+from faden_gateway.services.gateway.lease import ClientWait
 from faden_gateway.services.gateway.llm_adapter import CONTEXT_OVERFLOW, LLMAdapter, reasoning_of
 from faden_gateway.services.gateway.observability import (
     GatewayObservability,
@@ -1469,6 +1470,9 @@ class _Prepared:
     #: The gateway's own id for the request (never the client's ``x-request-id``): what the admission checks
     #: key their reservations on, in ``AdmissionContext`` and ``UsageRecord`` alike.
     reservation_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: A whole answer's later rounds, its tool loop's: what each sent the model, and its answer once back
+    #: (``None`` while on its way). A client that leaves is booked on every round (``_left_usage``).
+    later_rounds: list[tuple[dict[str, Any], dict[str, Any] | None]] = field(default_factory=list)
     pii_scope: str = ""
     #: The media URLs the client sent, fetched by the gateway: (url, kind) -> data: URL (media_fetch.py).
     media: dict[tuple[str, str], str] = field(default_factory=dict)
@@ -2009,10 +2013,9 @@ class GatewayService:
             await self._release(req)
             if status_code >= 400:
                 await self._mark_turn(req, TurnStatus.FAILED.value)
-            metered, source = _metered(
-                usage, reached=req.decision is not None, status_code=status_code,
-                input_obj=_input_of(req.egress_payload or payload),
-                answer=_answer_text(result.payload) if result is not None and images is None else None,
+            metered, source = _whole_metered(
+                req, usage, status_code=status_code, input_obj=_input_of(req.egress_payload or payload),
+                answer=result.payload if result is not None else None, picture=images is not None,
             )
             await self._settle(req, metered)
             await self._book_team(req, auth)
@@ -2376,6 +2379,8 @@ class GatewayService:
                 handed = ToolCalls()
                 closing = False
                 failure: bytes | None = None
+                # Set while the client has not taken a piece: one that takes nothing for long keeps no slot.
+                waiting = req.decision.client_wait if req.decision is not None else ClientWait()
                 try:
                     async for chunk in wrapped_stream:
                         # The closing [DONE] is held back until the answer is
@@ -2392,7 +2397,9 @@ class GatewayService:
                         # Push to reconnection buffer
                         if _sbuf and _sbuf_sid:
                             _sbuf.push(_sbuf_sid, piece)
+                        waiting.since = time.monotonic()
                         yield piece
+                        waiting.since = None
                 except asyncio.CancelledError:
                     # Starlette stops the stream when its client leaves; the call to the model ends with it.
                     stream_status_code, stream_error_code = CLIENT_CLOSED, CLIENT_CLOSED_CODE
@@ -4563,6 +4570,7 @@ class GatewayService:
                 payload={**result.payload, "usage": used},
                 headers=result.headers,
             )
+        req.later_rounds.clear()  # the answer carries them from here
         return result
 
     async def _stream_tool_rounds(
@@ -4786,11 +4794,13 @@ class GatewayService:
         call = req.steps.start(
             "model.call", parent=req.tools_step or STEP_ROOT, attrs={"round": req.tool_iterations + 1},
         )
+        req.later_rounds.append((payload, None))
         adapter_result = await self.adapter.completion(
             **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
             stream=False,
         )
         assert isinstance(adapter_result, CompletionResult)  # noqa: S101
+        req.later_rounds[-1] = (payload, adapter_result.payload)
         req.tool_names.answer_back(adapter_result.payload)
         req.steps.end(
             call, "error" if adapter_result.status_code >= 400 else "ok",
@@ -5595,15 +5605,19 @@ def _input_of(payload: dict[str, Any]) -> Any:
 
 
 def _answer_text(payload: Any) -> str:
-    """A whole answer's text, for an estimate of its tokens when the model reported none."""
+    """A whole answer's text and tool calls, for an estimate of its tokens when the model reported none."""
     choices = (payload or {}).get("choices") if isinstance(payload, dict) else None
     texts: list[str] = []
     for choice in choices or []:
-        content = (choice.get("message") or {}).get("content") if isinstance(choice, dict) else None
+        message = (choice.get("message") or {}) if isinstance(choice, dict) else {}
+        content = message.get("content")
         if isinstance(content, str):
             texts.append(content)
         elif isinstance(content, list):
             texts.extend(str(p.get("text", "")) for p in content if isinstance(p, dict))
+        for call in message.get("tool_calls") or []:
+            function = (call.get("function") or {}) if isinstance(call, dict) else {}
+            texts.extend(str(function.get(part) or "") for part in ("name", "arguments"))
     return "".join(texts)
 
 
@@ -5614,14 +5628,54 @@ def _metered(
 
     What the provider reported; for an answer the model gave without counts, the gateway's estimate
     (four characters to a token); nothing for a request that was refused or did not reach a model. A
-    request whose client left (``CLIENT_CLOSED``) is booked too: what the model was sent, and the
-    answer as far as it went where that is known (a stream's; a whole answer's is not).
+    request whose client left (``CLIENT_CLOSED``) is booked too: what the model was sent, and a stream's
+    answer as far as it went (a whole answer's rounds: ``_left_usage``).
     """
     if usage.reported:
         return usage, "provider"
     if reached and (status_code < 400 or status_code == CLIENT_CLOSED):
         return estimated_usage(input_obj, answer), "estimated"
     return usage, None
+
+
+def _whole_metered(
+    req: _Prepared, usage: Usage, *, status_code: int, input_obj: Any, answer: dict[str, Any] | None,
+    picture: bool,
+) -> tuple[Usage, str | None]:
+    """The usage a whole answer's row keeps (:func:`_metered`); for a client that left, every round's."""
+    if status_code == CLIENT_CLOSED and not usage.reported and req.decision is not None and not picture:
+        return _left_usage(input_obj, answer, req.later_rounds)
+    return _metered(
+        usage, reached=req.decision is not None, status_code=status_code, input_obj=input_obj,
+        answer=_answer_text(answer) if answer is not None and not picture else None,
+    )
+
+
+def _left_usage(
+    first_input: Any, first_answer: dict[str, Any] | None,
+    later: list[tuple[dict[str, Any], dict[str, Any] | None]],
+) -> tuple[Usage, str]:
+    """What a whole answer whose client left is booked on: each round the model was sent, its tool loop's too.
+
+    A round's own counts where it reported them; else the gateway's estimate of what it was sent, and of its
+    answer once back, tool calls included. Only the rounds' own counts are ``provider``. Each round was
+    processed, so each counts, as when the answer is whole (ASVS 5.0 V2.4.1).
+    """
+    total: dict[str, Any] = {}
+    estimated = False
+    rounds = [(first_input, first_answer), *((_input_of(sent), back) for sent, back in later)]
+    for input_obj, answer in rounds:
+        counted = usage_from_payload(answer) if answer is not None else NO_USAGE
+        if counted.reported:
+            _add_usage(total, answer["usage"])  # type: ignore[index]
+            continue
+        guess = estimated_usage(input_obj, _answer_text(answer) if answer is not None else None)
+        _add_usage(total, {
+            "prompt_tokens": guess.prompt_tokens, "completion_tokens": guess.completion_tokens,
+            "total_tokens": guess.total_tokens,
+        })
+        estimated = True
+    return usage_from_payload({"usage": total}), "estimated" if estimated else "provider"
 
 
 def _usage_fields(usage: Usage, source: str | None) -> dict[str, Any]:

@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO, RoutedInstance
 from faden_gateway.db.models.gateway import LLMModelAlias
 from faden_gateway.db.storable import storable
 from faden_gateway.services.gateway.errors import GatewayError
-from faden_gateway.services.gateway.lease import LeaseManager
+from faden_gateway.services.gateway.lease import ClientWait, LeaseManager
 
 if TYPE_CHECKING:
     from faden_gateway.services.cache.protocol import CacheBackend
@@ -24,6 +25,11 @@ class RoutingDecision:
 
     candidate: RoutedInstance
     request_id: str
+    #: The slot's id in its instance's set: the gateway's own, never the client's ``x-request-id``. Requests
+    #: that share one would count as one slot, and the first to end would free it for all (ASVS 5.0 V2.4.1).
+    lease_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: Since when the request has waited on its client to take what it streams (``lease.ClientWait``).
+    client_wait: ClientWait = field(default_factory=ClientWait, compare=False, repr=False)
 
 
 class RouterService:
@@ -112,7 +118,7 @@ class RouterService:
         """Take *decision*'s slot again after it was released, if its instance has room now."""
         return await self.lease_manager.try_acquire(
             instance_id=decision.candidate.instance_id,
-            request_id=decision.request_id,
+            request_id=decision.lease_id,
             max_concurrency=decision.candidate.max_concurrency,
             holder=decision,
         )
@@ -133,7 +139,7 @@ class RouterService:
             decision = RoutingDecision(candidate=candidate, request_id=request_id)
             acquired = await self.lease_manager.try_acquire(
                 instance_id=candidate.instance_id,
-                request_id=request_id,
+                request_id=decision.lease_id,
                 max_concurrency=candidate.max_concurrency,
                 holder=decision,
             )
@@ -145,7 +151,7 @@ class RouterService:
         """Release lease associated with routing decision."""
         await self.lease_manager.release(
             instance_id=decision.candidate.instance_id,
-            request_id=decision.request_id,
+            request_id=decision.lease_id,
         )
 
     async def _active_counts(self, candidates: list[RoutedInstance]) -> dict[str, int]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 import weakref
 from typing import TYPE_CHECKING
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Each instance's requests in flight are a sorted set of request ids, scored
+# Each instance's requests in flight are a sorted set of slot ids, scored
 # by when their slot was last renewed. A slot is free again when its request
 # releases it, or when nobody renewed it for the lease's time -- whichever
 # comes first.
@@ -70,6 +71,27 @@ if redis.call('EXISTS', key) == 1 then
 end
 return table.concat(lost, '\\n')
 """
+
+class ClientWait:
+    """Since when a slot's request has waited on its client to take what it sent (``time.monotonic()``).
+
+    ``None`` while it is not waiting. A stream whose client takes nothing, or a byte now and then, held its
+    slot long after the model was done; once it has waited longer than a renewal period, its slot is not
+    renewed and runs out within the lease (ASVS 5.0 V2.4.1). A client that takes the answer again before
+    then keeps the slot.
+    """
+
+    __slots__ = ("since",)
+
+    def __init__(self) -> None:
+        self.since: float | None = None
+
+
+def _waiting_on_client(holder: object, now: float, longer_than: float) -> bool:
+    """Whether *holder*'s request has waited on its client for longer than *longer_than* seconds."""
+    since = getattr(getattr(holder, "client_wait", None), "since", None)
+    return since is not None and now - since > longer_than
+
 
 #: The slots this process holds: (instance key, request id) -> what holds it, weakly. A holder that nothing
 #: refers to any more can never release its slot -- a stream that never started, say -- so its slot is no
@@ -134,18 +156,23 @@ class LeaseManager:
         _HELD.pop((key, request_id), None)
         await self.cache.eval_lua(_RELEASE_LUA, 1, key, request_id)
 
-    async def renew(self) -> int:
+    async def renew(self, *, stalled_after_sec: float = 15.0) -> int:
         """Renew the slots this process holds, one script per instance; how many were lost.
 
-        A slot whose holder is gone is left to run out. A slot that was lost (it ran out before this
-        renewal, or Redis lost it) is not taken back: its request goes on uncounted, and the log says so.
+        A slot whose holder is gone is left to run out, and so is one whose request has waited on its
+        client for longer than *stalled_after_sec* (:class:`ClientWait`). A slot that was lost (it ran out
+        before this renewal, or Redis lost it) is not taken back: its request goes on uncounted, and the log
+        says so.
         """
         ids_of: dict[str, list[str]] = {}
-        for (key, request_id), holder in list(_HELD.items()):
-            if holder() is None:
+        now = time.monotonic()
+        for (key, request_id), ref in list(_HELD.items()):
+            holder = ref()
+            if holder is None:
                 del _HELD[(key, request_id)]
                 continue
-            ids_of.setdefault(key, []).append(request_id)
+            if not _waiting_on_client(holder, now, stalled_after_sec):
+                ids_of.setdefault(key, []).append(request_id)
         lost = 0
         for key, request_ids in ids_of.items():
             answer = await self.cache.eval_lua(_RENEW_LUA, 1, key, str(self.ttl_sec), *request_ids)
@@ -177,7 +204,7 @@ async def renew_loop(cache: CacheBackend, *, ttl_sec: int, every_sec: float) -> 
     while True:
         await asyncio.sleep(every_sec)
         try:
-            await manager.renew()
+            await manager.renew(stalled_after_sec=every_sec)
         except Exception:
             log.warning("Renewing the model slots in flight failed; the next round tries again",
                         exc_info=True)

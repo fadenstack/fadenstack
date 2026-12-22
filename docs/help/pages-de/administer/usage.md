@@ -242,7 +242,9 @@ schreibt, z. B. `12s`).
 - **Tokens** sind, was der Provider des Modells für die Anfrage gemeldet hat. Meldet er keine, zählt Fadenstack
   sie selbst oder schätzt sie; das Anfrageprotokoll hält fest, welches davon (`provider`, `counted` oder
   `estimated`). Geht ein Client, bevor seine Antwort fertig ist, schätzt Fadenstack die Tokens, die an das Modell
-  gingen. Bei einer gestreamten Antwort schätzt es auch die bis dahin geschriebenen Tokens.
+  gingen. Bei einer gestreamten Antwort schätzt es auch die bis dahin geschriebenen Tokens. Bei einer Antwort, die
+  nicht gestreamt wird, zählt auch jede Runde, die das Modell zwischen Tool-Aufrufen beendet hat. Fadenstack nimmt
+  dafür die Zahlen des Modells oder schätzt, wo es keine genannt hat.
 - **Kosten** sind Schätzungen: die Tokens zu dem Preis, der für das Modell galt, als die Anfrage lief. Sie
   ändern nichts an dem, was ein Provider Ihnen in Rechnung stellt. Ein Modell ohne Preis verursacht keine
   Kosten; Zahlen in mehreren Währungen erscheinen je Währung, nie umgerechnet.

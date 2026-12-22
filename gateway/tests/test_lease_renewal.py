@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import logging
+import time
 from typing import Any
 
 import pytest
@@ -39,6 +40,13 @@ RENEW_LUA = lease._RENEW_LUA  # noqa: SLF001
 
 class _Holder:
     """Stands for a request's routing decision: what holds its slot."""
+
+
+class _Streaming:
+    """A stream's routing decision: it says since when its client has taken nothing."""
+
+    def __init__(self) -> None:
+        self.client_wait = lease.ClientWait()
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +104,33 @@ async def test_a_slot_nothing_can_release_is_no_longer_renewed(manager: LeaseMan
     await _run_for(1.5, manager, renewing=True)
     assert await manager.in_flight(MODEL) == 0
     assert HELD == {}
+
+
+@pytest.mark.anyio
+async def test_a_slot_whose_client_takes_nothing_is_left_to_run_out(manager: LeaseManager) -> None:
+    """A stream read a byte now and then held its slot for good, while the model was long done (ASVS 5.0 V2.4.1)."""
+    stalled, reading = _Streaming(), _Streaming()
+    assert await manager.try_acquire(instance_id=MODEL, request_id="stalled", max_concurrency=2, holder=stalled)
+    assert await manager.try_acquire(instance_id=MODEL, request_id="reading", max_concurrency=2, holder=reading)
+    stalled.client_wait.since = time.monotonic()
+    for _ in range(5):
+        await asyncio.sleep(0.3)
+        await manager.renew(stalled_after_sec=0.2)
+    assert await manager.in_flight(MODEL) == 1, "the stream that reads keeps its slot; the other's ran out"
+
+
+@pytest.mark.anyio
+async def test_a_client_that_takes_the_answer_again_in_time_keeps_its_slot(manager: LeaseManager) -> None:
+    slow = _Streaming()
+    assert await _take(manager, "slow", slow)
+    slow.client_wait.since = time.monotonic()
+    await asyncio.sleep(0.5)
+    await manager.renew(stalled_after_sec=0.2)  # not renewed: it has waited longer than that
+    slow.client_wait.since = None  # its client took the piece
+    for _ in range(4):
+        await asyncio.sleep(0.3)
+        await manager.renew(stalled_after_sec=0.2)
+    assert await manager.in_flight(MODEL) == 1
 
 
 @pytest.mark.anyio
@@ -204,7 +239,9 @@ async def test_the_router_holds_each_slot_by_its_decision(manager: LeaseManager)
     router = RouterService(dao=None, cache=manager.cache, lease_manager=manager, capacity_wait_sec=0)  # type: ignore[arg-type]
     decision = await router._try_candidates([_Candidate()], "routed")  # type: ignore[list-item]  # noqa: SLF001
     assert isinstance(decision, RoutingDecision)
-    assert HELD[(LeaseManager.active_key(MODEL), "routed")]() is decision
+    # Under its own id, not the request's: requests may share one (test_gateway_mixed_models).
+    assert decision.lease_id != "routed"
+    assert HELD[(LeaseManager.active_key(MODEL), decision.lease_id)]() is decision
     await router.release(decision)
     assert HELD == {}
 
