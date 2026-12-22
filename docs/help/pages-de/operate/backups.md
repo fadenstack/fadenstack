@@ -352,7 +352,7 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
        Namen in einem Schritt: Jede laufende Datenbank wird zu `<name>__old`, jede Kopie bekommt ihren Namen;
     9. bewahrt eine Kopie der `.env`, der Volumes, die die Sicherung enthält, und der Zertifikatsdateien auf und setzt
        dann die der Sicherung ein (sofern nicht anders angegeben), mit ihrem Schlüsselverzeichnis;
-    10. startet alles. Sobald jeder Dienst gesund ist (innerhalb von drei Minuten), prüft sie, ob die Schlüssel der
+    10. startet alles. Sobald jeder Dienst gesund ist (innerhalb von zehn Minuten), prüft sie, ob die Schlüssel der
         wiederhergestellten `.env` die wiederhergestellten Daten öffnen (sie liest einen gespeicherten Wert jeder
         Spalte, die sie versiegeln, und zeigt keinen). Eine Sicherung ohne Schlüsselverzeichnis bekommt jetzt eines,
         geschrieben aus der wiederhergestellten `.env`;

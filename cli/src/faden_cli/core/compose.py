@@ -25,6 +25,11 @@ from faden_cli.core.console import console, error, info, warning
 if TYPE_CHECKING:
     from faden_cli.core.settings import FadenConfig
 
+#: How long a whole stack may take to become healthy (deploy, upgrade, restore, `faden up`). Langfuse's web
+#: container applies its database migrations before it answers its health check, over 400 on a first start, and
+#: its worker waits for it (docker-compose.yaml); on a slow or busy host that takes minutes.
+HEALTHY_WITHIN = 600
+
 
 # ── GPU detection ─────────────────────────────────────────────────
 

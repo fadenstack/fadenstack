@@ -320,7 +320,7 @@ before the restore.
        names in one step: each live database becomes `<name>__old`, each copy takes its name;
     9. keeps a copy of the `.env`, the volumes the backup holds and the certificate files, then puts in the
        backup's (unless told otherwise), with its key record;
-    10. starts everything. Once every service is healthy (within three minutes), it checks that the keys of the
+    10. starts everything. Once every service is healthy (within ten minutes), it checks that the keys of the
         restored `.env` open the restored data (it reads one stored value of each column they seal, and shows
         none). A backup without a key record gets one now, written from the restored `.env`;
     11. only then drops the `__old` databases and the kept copies, takes the maintenance page down and says
