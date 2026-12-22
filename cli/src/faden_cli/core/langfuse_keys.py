@@ -212,6 +212,13 @@ def replace_keys(env_path: Path, *, docker: str = "docker") -> Sealed:
     try:
         set_env_values(env_path, new)
     except Exception as exc:  # noqa: BLE001 -- any failure to save the new keys puts the old seal back
+        if _holds(env_path, new):
+            # .env took the new keys and only a step after it failed (its key record, written next): the
+            # stored values match .env as they are, and sealing them under the old key again would not.
+            from faden_cli.core.console import warning  # noqa: PLC0415
+
+            warning(f".env holds Langfuse's new keys, but a step after writing it failed ({type(exc).__name__}).")
+            return done
         if done.replacements:
             back = [(column, again, value) for column, value, again in done.replacements]
             try:
@@ -226,6 +233,15 @@ def replace_keys(env_path: Path, *, docker: str = "docker") -> Sealed:
     return done
 
 
+def _holds(env_path: Path, values: dict[str, str]) -> bool:
+    """Whether the ``.env`` at *env_path* holds every one of *values*; ``False`` when it cannot be read."""
+    try:
+        env = read_env_file(env_path)
+    except (OSError, UnicodeDecodeError):
+        return False
+    return all(env.get(name) == value for name, value in values.items())
+
+
 def replace_step(ctx: object, env_path: Path, *, backed_up: bool) -> bool:
     """``faden upgrade``, before the services start on the new ``.env``: :func:`replace_keys`, said.
 
@@ -233,7 +249,7 @@ def replace_step(ctx: object, env_path: Path, *, backed_up: bool) -> bool:
     """
     from faden_cli.core.compose import stop as compose_stop  # noqa: PLC0415
     from faden_cli.core.console import info, success, warning  # noqa: PLC0415
-    from faden_cli.core.langfuse_db import SERVICES  # noqa: PLC0415
+    from faden_cli.core.langfuse_db import SERVER, SERVICES, runs_on_server_database  # noqa: PLC0415
 
     if not env_path.exists():
         return False
@@ -247,6 +263,15 @@ def replace_step(ctx: object, env_path: Path, *, backed_up: bool) -> bool:
             f"{which} still hold Langfuse's published values. This upgrade took no backup (--no-backup), "
             "so it leaves them: run `faden upgrade` without --no-backup to replace them "
             "(Help: Rotating keys, Langfuse keys)."
+        )
+        return False
+    if runs_on_server_database(env):
+        # Its tables could not be moved into their own database (langfuse_db.move_step said why). A backup
+        # leaves the server's own out, so it would not hold the stored values as the old key sealed them.
+        warning(
+            f"{which} still hold Langfuse's published values. Langfuse still runs on the database {SERVER}, "
+            "which the upgrade's backup leaves out, so this upgrade leaves them. The next `faden upgrade` "
+            "replaces them once Langfuse's tables are in their own database (Help: Backups)."
         )
         return False
     info(f"Replacing Langfuse's published {which}; the upgrade's backup holds the old values…")
