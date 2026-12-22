@@ -168,9 +168,10 @@ class Settings(BaseSettings):
     # Grpc endpoint for opentelemetry.
     # E.G. http://localhost:4317
     opentelemetry_endpoint: str | None = None
-    # When True, the OTLP exporter is created with insecure=True
-    # (no TLS). Set to False for TLS-protected collectors.
-    opentelemetry_insecure: bool = True
+    # True: the export may go unencrypted to an address on another machine.
+    # False (the default): only to this machine (loopback); elsewhere it is
+    # encrypted. An https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     # ── Edge TLS material ──────────────────────────────────────────────
     # Where the admin "TLS activate" endpoint writes the decrypted edge

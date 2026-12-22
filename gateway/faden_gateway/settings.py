@@ -144,8 +144,10 @@ class Settings(BaseSettings):
     # Grpc endpoint for opentelemetry.
     # E.G. http://localhost:4317
     opentelemetry_endpoint: Optional[str] = None
-    # When True, OTLP exporter uses insecure=True (no TLS).
-    opentelemetry_insecure: bool = True
+    #: True: the export may go unencrypted to an address on another machine.
+    #: False: only to this machine (loopback); elsewhere it is encrypted. An
+    #: https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     # JWT settings (compatible with backend-issued tokens)
     jwt_secret: str = ""

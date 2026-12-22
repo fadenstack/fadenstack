@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     sentry_dsn: Optional[str] = None
     sentry_sample_rate: float = 1.0
     opentelemetry_endpoint: Optional[str] = None
+    #: True: the export may go unencrypted to an address on another machine.
+    #: False: only to this machine (loopback); elsewhere it is encrypted. An
+    #: https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     @property
     def db_url(self) -> URL:

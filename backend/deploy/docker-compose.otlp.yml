@@ -3,10 +3,14 @@ services:
     environment:
       # Adds opentelemetry endpoint.
       FADEN_BACKEND_OPENTELEMETRY_ENDPOINT: "http://otel-collector:4317"
+      # The collector beside it on this compose network takes plain gRPC.
+      FADEN_BACKEND_OPENTELEMETRY_INSECURE: "true"
   taskiq-worker:
     environment:
       # Adds opentelemetry endpoint.
       FADEN_BACKEND_OPENTELEMETRY_ENDPOINT: "http://otel-collector:4317"
+      # The collector beside it on this compose network takes plain gRPC.
+      FADEN_BACKEND_OPENTELEMETRY_INSECURE: "true"
 
   otel-stack:
     image: grafana/otel-lgtm
