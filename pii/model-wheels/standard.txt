@@ -1,0 +1,5 @@
+# spaCy's English model for Presidio in the standard PII image (pii/Dockerfile, stage prod) and in CI.
+# It is not on PyPI, so uv.lock cannot pin it. The hash is the wheel checksum Explosion publishes with the release.
+# Installed with: uv pip install --no-deps --require-hashes -r model-wheels/standard.txt
+en_core_web_lg @ https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl \
+    --hash=sha256:293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63
