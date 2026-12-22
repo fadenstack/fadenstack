@@ -771,6 +771,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      packages: read  # when each image's digest was made
     outputs:
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -782,6 +783,8 @@ jobs:
           TAG: ${{ inputs.supply_chain_tag }}
         run: |
           set -euo pipefail
+          # The VEX statements come from the branch this runs on; only main's are reviewed.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run this from main, not $GITHUB_REF."; exit 1; }
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::$TAG is not a final release tag (vX.Y.Z)."; exit 1
           fi
@@ -804,6 +807,39 @@ jobs:
           done
           sha256sum --check --strict SHA256SUMS
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # The supply chain signs the digest each tag names when it runs. Each must be the one published with the release:
+      # made no later than the release.
+      - name: The images are the ones published with the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.supply_chain_tag }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .published_at)
+          while read -r name tag; do
+            found=$(gh api "orgs/$GITHUB_REPOSITORY_OWNER/packages/container/$name/versions?per_page=100" \
+              --jq ".[] | select(.metadata.container.tags | index(\"$tag\")) | \"\(.name) \(.created_at)\"")
+            digest=${found%% *}
+            created=${found#* }
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest holds $name:$tag."; exit 1; }
+            if [[ "$created" > "$published" ]]; then
+              echo "::error::$name:$tag is $digest, made $created, after the release ($published)."; exit 1
+            fi
+            echo "$name:$tag $digest $created"
+          done <<LIST
+          base $version
+          gateway $version
+          backend $version
+          frontend $version
+          pii $version
+          pii $version-cpu
+          pii $version-gpu
+          mcp $version
+          skills $version
+          LIST
 
   sbom:
     needs: [build, executables, finish]
