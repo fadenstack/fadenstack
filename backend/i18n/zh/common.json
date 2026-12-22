@@ -3637,6 +3637,10 @@
       "working_members": "正在添加机器…",
       "working_replan": "机器的网络已变化——正在重新检查…",
       "replanned": "在您选择时有机器上报了新的网络信息，因此选项已刷新。请确认以继续。",
+      "serves_alone": "Mac：独立提供服务",
+      "alone_chosen": "{{name}} 独立提供模型服务：一次一个模型，无需集群，也没有网络步骤。不能同时选择其他机器。",
+      "alone_existing": "{{name}} 已在独立提供服务。“提供模型”会打开它的环境，沿用其现有名称。",
+      "working_alone": "正在设置该 Mac…",
       "submit": "创建集群"
     },
     "deployments": {

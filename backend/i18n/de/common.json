@@ -3637,6 +3637,10 @@
       "working_members": "Maschinen werden hinzugefügt…",
       "working_replan": "Die Netzwerke der Maschinen haben sich geändert – erneute Prüfung…",
       "replanned": "Eine Maschine hat während Ihrer Auswahl neue Netzwerkdaten gemeldet, daher wurden die Optionen aktualisiert. Bestätigen Sie, um fortzufahren.",
+      "serves_alone": "ein Mac: stellt allein bereit",
+      "alone_chosen": "{{name}} stellt Modelle allein bereit: ein Modell zur Zeit, ohne Cluster und ohne Netzwerkschritt. Keine andere Maschine lässt sich dazu wählen.",
+      "alone_existing": "{{name}} stellt bereits allein bereit. „Modelle bereitstellen“ öffnet seine Umgebung unter dem Namen, den sie schon hat.",
+      "working_alone": "Der Mac wird eingerichtet…",
       "submit": "Cluster erstellen"
     },
     "deployments": {
