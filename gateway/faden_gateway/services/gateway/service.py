@@ -642,6 +642,18 @@ def _scan_units(content: str) -> tuple[list[str], Callable[[list[str]], str]]:
     return [node[key] for node, key in places], rebuild
 
 
+def _parts_text(content: list[Any]) -> str:
+    """The text of a message's text parts, joined by spaces.
+
+    A part whose text is not a string (``null``, say) has none. The model server decides about such a part;
+    the gateway's own steps (the question to look up, the session's copy) go on without it.
+    """
+    return " ".join(
+        p["text"] for p in content
+        if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+    )
+
+
 def _last_user_text(payload: dict[str, Any]) -> str:
     """The text of the last user message: what RAG and skills look up."""
     for msg in reversed(payload.get("messages") or []):
@@ -650,10 +662,7 @@ def _last_user_text(payload: dict[str, Any]) -> str:
             if isinstance(content, str):
                 return content
             if isinstance(content, list):
-                return " ".join(
-                    p.get("text", "") for p in content
-                    if isinstance(p, dict) and p.get("type") == "text"
-                )
+                return _parts_text(content)
             return ""
     return ""
 
@@ -3990,10 +3999,7 @@ class GatewayService:
             first_cur = current_messages[0]
             cur_content = first_cur.get("content", "")
             if isinstance(cur_content, list):
-                cur_content = " ".join(
-                    p.get("text", "") for p in cur_content
-                    if isinstance(p, dict) and p.get("type") == "text"
-                ) or ""
+                cur_content = _parts_text(cur_content)
 
             def same(message: Any) -> bool:
                 return message.role == first_cur.get("role") and message.content == cur_content
@@ -4061,10 +4067,7 @@ class GatewayService:
                 content_parts_json = None
                 if isinstance(content, list):
                     content_parts_json = content
-                    content = " ".join(
-                        p.get("text", "") for p in content
-                        if isinstance(p, dict) and p.get("type") == "text"
-                    ) or ""
+                    content = _parts_text(content)
                 stored = await self.session_dao.append_message(
                     session_id=sid,
                     role=msg["role"],
@@ -5038,10 +5041,7 @@ class GatewayService:
         content_parts_json = None
         if isinstance(content, list):
             content_parts_json = content
-            content = " ".join(
-                p.get("text", "") for p in content
-                if isinstance(p, dict) and p.get("type") == "text"
-            ) or ""
+            content = _parts_text(content)
 
         usage = response_payload.get("usage", {})
         tokens = usage.get("completion_tokens")
