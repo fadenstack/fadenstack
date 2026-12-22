@@ -7,7 +7,7 @@ person's, and asks for the typed code. A pairing started before this revision ha
 
 Downgrade drops the column: the comparison is then as before this revision.
 
-Revision ID: v14pr0x
+Revision ID: p41rv14
 Revises: cr3d0n3
 Create Date: 2026-12-22 18:00:00
 """
@@ -15,7 +15,7 @@ Create Date: 2026-12-22 18:00:00
 import sqlalchemy as sa
 from alembic import op
 
-revision = "v14pr0x"
+revision = "p41rv14"
 down_revision = "cr3d0n3"
 branch_labels = None
 depends_on = None

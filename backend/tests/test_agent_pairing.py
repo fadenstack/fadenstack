@@ -46,7 +46,7 @@ MIGRATION = (
     / "faden_backend" / "db" / "migrations" / "versions" / "2026-11-12-09-00_p41r1ng.py"
 )
 MIGRATION_AGENTS = MIGRATION.with_name("2026-11-12-15-00_p41r4gs.py")
-MIGRATION_VIA_PROXY = MIGRATION.with_name("2026-12-22-18-00_v14pr0x.py")
+MIGRATION_VIA_PROXY = MIGRATION.with_name("2026-12-22-18-00_p41rv14.py")
 
 
 class _As:
@@ -791,10 +791,10 @@ async def test_the_migrations_upgrade_and_downgrade(dbsession: AsyncSession) -> 
     from faden_backend.db.meta import meta
 
     migration, several = _load(MIGRATION, "p41r1ng"), _load(MIGRATION_AGENTS, "p41r4gs")
-    via_proxy = _load(MIGRATION_VIA_PROXY, "v14pr0x")
+    via_proxy = _load(MIGRATION_VIA_PROXY, "p41rv14")
     assert (migration.revision, migration.down_revision) == ("p41r1ng", "st3pup0")
     assert (several.revision, several.down_revision) == ("p41r4gs", "p41r1ng")
-    assert (via_proxy.revision, via_proxy.down_revision) == ("v14pr0x", "cr3d0n3")
+    assert (via_proxy.revision, via_proxy.down_revision) == ("p41rv14", "cr3d0n3")
     ours = {"agent_pairings", "agent_pairing_failures", "agent_pairing_agent"}
 
     def run(sync_conn: Any) -> None:

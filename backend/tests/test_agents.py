@@ -541,12 +541,12 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); the pairing's proxy note (``v14pr0x``) is the one head."""
+    """It follows the local skills migration (``l0c4lsk``); the pairing's proxy note (``p41rv14``) is the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["v14pr0x"]
-    assert scripts.get_revision("v14pr0x").down_revision == "cr3d0n3"
+    assert scripts.get_heads() == ["p41rv14"]
+    assert scripts.get_revision("p41rv14").down_revision == "cr3d0n3"
     assert scripts.get_revision("cr3d0n3").down_revision == "gr4nt3d"
     assert scripts.get_revision("gr4nt3d").down_revision == "0ffsw1t"
     assert scripts.get_revision("0ffsw1t").down_revision == "pl41nht"
