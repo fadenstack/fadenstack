@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from starlette import status
 from starlette.websockets import WebSocketDisconnect
 
+from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.users import User
 from faden_backend.settings import settings
 from faden_backend.web.api.console_sign_in import (
@@ -39,6 +40,14 @@ _RATE_LIMIT_PER_MINUTE = 120
 #: How often an open tail checks its caller again: sign-in valid, person active, ``logs:read`` held.
 RECHECK_SEC = 60.0
 _WS_LOGS_PERMISSION = ("logs", "read")
+
+#: Each audit event is also written to the log as one line, ``AUDIT {...}`` (``services/audit/chain.py``,
+#: ``_copy``), with the person's e-mail and IP address. ``logs:read`` alone does not show those lines: they
+#: are for those who may read the audit log (``audit:read``; ASVS 5.0 V8.2.2, GDPR Art. 5(1)(c), 25(2)).
+_AUDIT_READ = ("audit", "read")
+AUDIT_LINE_MARK = "AUDIT {"
+#: A line filter put right after each stream selector of a query for someone without ``audit:read``.
+_AUDIT_LINE_FILTER = f' != "{AUDIT_LINE_MARK}"'
 
 
 class _WsRefusedError(Exception):
@@ -77,6 +86,27 @@ async def _ws_verify(websocket: WebSocket, token: str | None) -> User:
         raise _WsRefusedError(4000 + exc.status, exc.reason) from None
 
 
+async def _ws_verify_audit(websocket: WebSocket, token: str | None) -> None:
+    """Whether the sign-in still holds ``audit:read``; ``_WsRefusedError`` when not."""
+    try:
+        await verify_sign_in(websocket.app.state.db_session_factory, token, _AUDIT_READ)
+    except SignInRefusedError as exc:
+        raise _WsRefusedError(4000 + exc.status, exc.reason) from None
+
+
+#: Why ``_ws_may_read_audit`` says no: refused, or not checked.
+_NOT_SURE: tuple[type[BaseException], ...] = (_WsRefusedError, *UNCHECKED_ERRORS)
+
+
+async def _ws_may_read_audit(websocket: WebSocket, token: str | None) -> bool:
+    """Whether the tail may show the audit log's lines. A check that cannot run says no."""
+    try:
+        await _ws_verify_audit(websocket, token)
+    except _NOT_SURE:
+        return False
+    return True
+
+
 async def _ws_authenticate(websocket: WebSocket) -> User | None:
     """Origin, sign-in and ``logs:read`` before the socket is accepted; ``None`` once it was refused."""
     try:
@@ -88,9 +118,12 @@ async def _ws_authenticate(websocket: WebSocket) -> User | None:
         return None
 
 
-async def _ws_recheck(websocket: WebSocket, token: str | None, upstream: Any) -> None:
+async def _ws_recheck(
+    websocket: WebSocket, token: str | None, upstream: Any, *, with_audit: bool = False
+) -> None:
     """While the tail is open, check the caller every ``RECHECK_SEC``; close both sockets when it fails.
 
+    A tail opened *with_audit* (the audit log's lines included) also needs ``audit:read`` to stay open.
     A database that cannot be reached (``UNCHECKED_ERRORS``) says nothing about the caller, so one such round
     in a row is skipped. ``MAX_UNCHECKED`` in a row close with 1011, and so does any other error: a check
     that could not run is no yes (ASVS 5.0 V16.5.3).
@@ -100,6 +133,8 @@ async def _ws_recheck(websocket: WebSocket, token: str | None, upstream: Any) ->
         await asyncio.sleep(RECHECK_SEC)
         try:
             await _ws_verify(websocket, token)
+            if with_audit:
+                await _ws_verify_audit(websocket, token)
         except _WsRefusedError as exc:
             code, reason = exc.code, exc.reason
         except UNCHECKED_ERRORS:
@@ -254,6 +289,98 @@ def _enforce_query_allowlist(query: str) -> None:
         )
 
 
+#: A string as Loki's formatter writes one: double quotes with Go escapes, or backticks.
+_FORMATTED_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|`[^`]*`', re.DOTALL)
+
+
+class _UnreadableQueryError(Exception):
+    """A formatted query whose stream selectors cannot be found for sure."""
+
+
+def _filter_each_selector(query: str) -> str:
+    """*query* with ``_AUDIT_LINE_FILTER`` right after each of its stream selectors.
+
+    *query* is Loki's own formatting (:func:`_without_audit_lines`): no comments, every string closed. The
+    line filter runs before any other stage of its selector's pipeline, so no parser, ``line_format``, label
+    filter or metric reaches an audit line. Anything that does not read as such a query is refused, never
+    passed on: a comment, a single-quoted or unclosed string, an unbalanced brace, no selector at all.
+    """
+    out: list[str] = []
+    depth = 0
+    selectors = 0
+    for tok in _LOGQL_TOKEN.findall(query):
+        if tok.startswith(("#", "'")):
+            raise _UnreadableQueryError(tok[:1])
+        if tok[0] in '"`' and not _FORMATTED_STRING.fullmatch(tok):
+            raise _UnreadableQueryError("string")
+        out.append(tok)
+        if tok == "{":
+            depth += 1
+        elif tok == "}":
+            if depth == 0:
+                raise _UnreadableQueryError("}")
+            depth -= 1
+            if depth == 0:
+                selectors += 1
+                out.append(_AUDIT_LINE_FILTER)
+    if depth or not selectors:
+        raise _UnreadableQueryError("selector")
+    return "".join(out)
+
+
+async def _without_audit_lines(query: str) -> str:
+    """*query* as Loki reads it, with the audit log's lines filtered out of every stream it selects.
+
+    Loki formats the query first (``/loki/api/v1/format_query``), so its selectors are found by Loki's own
+    parser, not by a second reading of the raw text that a comment or an odd quote could mislead. A query
+    Loki cannot read fails there (``LokiUpstreamError``); one whose formatting cannot be read for sure is
+    refused with 400.
+    """
+    payload = await _request_loki_json("/loki/api/v1/format_query", params={"query": query})
+    formatted = payload.get("data")
+    if not isinstance(formatted, str) or not formatted.strip():
+        raise LokiUpstreamError("Loki did not format the query.")
+    try:
+        return _filter_each_selector(formatted)
+    except _UnreadableQueryError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The query could not be read; use a stream selector and a pipeline.",
+        ) from None
+
+
+def _is_audit_line(line: object) -> bool:
+    return not isinstance(line, str) or AUDIT_LINE_MARK in line
+
+
+def _frame_without_audit_lines(message: str) -> str | None:
+    """A tail frame from Loki without the audit log's lines; ``None`` when nothing is left to send.
+
+    The line filter in the query already keeps them out; this is the second check. A frame that cannot be
+    read is not sent.
+    """
+    try:
+        frame = json.loads(message)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(frame, dict):
+        return None
+    streams: list[dict[str, Any]] = []
+    for stream in frame.get("streams") or []:
+        if not isinstance(stream, dict):
+            continue
+        values = [
+            v
+            for v in stream.get("values") or []
+            if isinstance(v, list) and len(v) == 2 and not _is_audit_line(v[1])
+        ]
+        if values:
+            streams.append({**stream, "values": values})
+    if not streams and not frame.get("dropped_entries"):
+        return None
+    return json.dumps({**frame, "streams": streams})
+
+
 def _parse_time_to_ns(value: str) -> int:
     if value.isdigit():
         return int(value)
@@ -292,7 +419,12 @@ def _maybe_parse_structured(line: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _normalize_query_range(payload: dict[str, Any]) -> dict[str, Any]:
+def _normalize_query_range(payload: dict[str, Any], *, hide_audit: bool = False) -> dict[str, Any]:
+    """Loki's answer for the console.
+
+    *hide_audit* drops the audit log's lines (a second check after the query's line filter), and a stream
+    left with none of its lines.
+    """
     data = payload.get("data", {})
     streams_out: list[dict[str, Any]] = []
     for stream_item in data.get("result", []):
@@ -300,6 +432,11 @@ def _normalize_query_range(payload: dict[str, Any]) -> dict[str, Any]:
         entries: list[dict[str, Any]] = []
 
         values = stream_item.get("values", [])
+        if hide_audit and data.get("resultType", "streams") == "streams":
+            kept = [v for v in values if not _is_audit_line(v[1])]
+            if values and not kept:
+                continue
+            values = kept
         for raw_ts, line in values:
             entry: dict[str, Any] = {
                 "ts": _ns_to_rfc3339nano(str(raw_ts)),
@@ -513,13 +650,18 @@ async def query_range(
     end: str | None = Query(default=None),
     limit: int | None = Query(default=None, ge=1),
     direction: Literal["BACKWARD", "FORWARD"] = Query(default="BACKWARD"),
-    _user: User = Depends(require_permission("logs", "read")),
+    user: User = Depends(require_permission("logs", "read")),
+    rbac_dao: RbacDAO = Depends(),
 ) -> dict[str, Any]:
-    """Proxy Loki query_range and normalize response for frontend consumption."""
+    """Proxy Loki query_range and normalize response for frontend consumption.
+
+    Without ``audit:read`` the audit log's lines are left out (``_without_audit_lines``).
+    """
     correlation_id = _get_correlation_id(request)
     _enforce_rate_limit(request, "query_range")
     _enforce_query_length(query)
     _enforce_query_allowlist(query)
+    hide_audit = not (user.is_superuser or await rbac_dao.has_permission(user.id, *_AUDIT_READ))
 
     now = datetime.now(tz=UTC)
     default_end_ns = int(now.timestamp() * 1_000_000_000)
@@ -544,11 +686,13 @@ async def query_range(
     }
 
     try:
+        if hide_audit:
+            params["query"] = await _without_audit_lines(query)
         payload = await _request_loki_json("/loki/api/v1/query_range", params=params)
     except LokiUpstreamError as exc:
         _raise_bad_gateway(exc, correlation_id)
 
-    normalized = _normalize_query_range(payload)
+    normalized = _normalize_query_range(payload, hide_audit=hide_audit)
     log.info(
         "logs.query_range correlation_id=%s direction=%s limit=%s streams=%s",
         correlation_id,
@@ -557,6 +701,18 @@ async def query_range(
         len(normalized.get("streams", [])),
     )
     return normalized
+
+
+async def _ws_tail_query(websocket: WebSocket, query: str) -> str | None:
+    """*query* without the audit log's lines; ``None`` once the socket was closed because it could not be."""
+    try:
+        return await _without_audit_lines(query)
+    except LokiUpstreamError as exc:
+        log.warning("logs.tail query not formatted: %s", exc.message)
+        await websocket.close(code=1011, reason="Loki could not read the query.")
+    except HTTPException as exc:
+        await websocket.close(code=4400, reason=str(exc.detail))
+    return None
 
 
 @router.websocket("/tail")
@@ -568,7 +724,8 @@ async def tail_logs(
     Stream tail messages from Loki to the browser via backend websocket proxy.
 
     Loki currently publishes JSON frames for tail updates. The endpoint forwards
-    each frame as-is so the frontend can parse/shape it as needed.
+    each frame as-is so the frontend can parse/shape it as needed. Without
+    ``audit:read`` the audit log's lines are left out, in the query and in each frame.
     """
     user = await _ws_authenticate(websocket)
     if user is None:
@@ -576,18 +733,22 @@ async def tail_logs(
     _enforce_query_length(query)
     _enforce_query_allowlist(query)
     token = websocket.cookies.get("fapiauth")
+    with_audit = await _ws_may_read_audit(websocket, token)
+    sent: str | None = query if with_audit else await _ws_tail_query(websocket, query)
+    if sent is None:
+        return
     await websocket.accept()
 
-    ws_url = _loki_ws_url("/loki/api/v1/tail", {"query": query})
+    ws_url = _loki_ws_url("/loki/api/v1/tail", {"query": sent})
     watch: asyncio.Task[None] | None = None
     try:
         async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as loki_ws:
-            watch = asyncio.create_task(_ws_recheck(websocket, token, loki_ws))
+            watch = asyncio.create_task(_ws_recheck(websocket, token, loki_ws, with_audit=with_audit))
             async for message in loki_ws:
-                if isinstance(message, bytes):
-                    await websocket.send_text(message.decode("utf-8", errors="replace"))
-                else:
-                    await websocket.send_text(message)
+                text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+                frame = text if with_audit else _frame_without_audit_lines(text)
+                if frame is not None:
+                    await websocket.send_text(frame)
     except WebSocketDisconnect:
         return
     except Exception as exc:
