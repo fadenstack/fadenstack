@@ -950,6 +950,15 @@ def deploy_cmd(
         else:
             success("All images pulled successfully.")
 
+    # Every image against this host's processor: one with no build for it would stop its service later with
+    # "exec format error", or not start at all (core/image_platform.py).
+    from faden_cli.core import image_platform  # noqa: PLC0415
+
+    host_arch = image_platform.host_arch()
+    if not image_platform.report(image_platform.mismatches(image_platform.compose_images(ctx), host_arch), host_arch):
+        error(f"Some images cannot run on this linux/{host_arch} host, so nothing was started.")
+        sys.exit(1)
+
     # ── 6. Start services ─────────────────────────────────────────
     console.print("\n[bold cyan]Step 5: Starting services…[/bold cyan]")
 
