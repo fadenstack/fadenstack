@@ -543,6 +543,40 @@ _OPENAI_SDK_TYPES = frozenset({
     ProviderType.REMOTE_CUSTOM,
 })
 _OPENAI_DEFAULT_BASE = "https://api.openai.com/v1"
+#: What a whole answer is sent again after, as the OpenAI SDK would: the connection failed, the server was
+#: busy (429) or failed (5xx). Never after a timeout: each try waits non_stream_timeout_sec for an answer the
+#: model may still be writing, so three tries kept the engine busy three times as long, then failed anyway.
+_WHOLE_TRY_AGAIN = (
+    litellm.exceptions.APIConnectionError,
+    litellm.exceptions.RateLimitError,
+    litellm.exceptions.InternalServerError,
+    litellm.exceptions.ServiceUnavailableError,
+    litellm.exceptions.BadGatewayError,
+)
+_WHOLE_RETRIES = 2
+
+
+def _whole_for_litellm(kwargs: dict[str, Any], provider_type: ProviderType) -> dict[str, Any]:
+    """A whole answer's call: one try a call in the OpenAI SDK, which tries a timeout again too."""
+    whole = _for_litellm(kwargs, provider_type)
+    if provider_type in _OPENAI_SDK_TYPES:
+        whole["max_retries"] = 0  # _whole_tries tries again, after anything but a timeout
+    return whole
+
+
+async def _whole_tries(kwargs: dict[str, Any]) -> Any:
+    """LiteLLM's answer to *kwargs*; tried again here when the SDK tries once (``max_retries`` 0)."""
+    retries = _WHOLE_RETRIES if kwargs.get("max_retries") == 0 else 0
+    for tried in range(retries + 1):
+        try:
+            return await litellm.acompletion(**kwargs)
+        except litellm.exceptions.Timeout:
+            raise
+        except _WHOLE_TRY_AGAIN:
+            if tried == retries:
+                raise
+            await asyncio.sleep(0.5 * 2**tried)
+    raise AssertionError("unreachable")  # pragma: no cover - the loop returns or raises
 _WARNED_NO_CLIENT_CERT: set[str] = set()
 
 
@@ -720,8 +754,9 @@ def _apply_tls(
     provider_type: ProviderType,
     instance_id: uuid.UUID | None,
     native: dict[str, Any],
+    whole: bool = False,
 ) -> None:
-    """Give LiteLLM a client that carries *tls*, where it takes one.
+    """Give LiteLLM a client that carries *tls*, where it takes one (a *whole* answer's of its own).
 
     The OpenAI-compatible types get an ``AsyncOpenAI`` over a client made with
     the setting's own SSL context -- the only way the CA and the client
@@ -735,6 +770,7 @@ def _apply_tls(
     if provider_type in _OPENAI_SDK_TYPES:
         kwargs["client"] = upstream_tls.clients.openai(
             tls, base_url=str(kwargs.get("api_base") or _OPENAI_DEFAULT_BASE), api_key=kwargs.get("api_key"),
+            whole=whole,
         )
         return
     kwargs.update(native)
@@ -881,8 +917,10 @@ class LLMAdapter:
             _apply_tls(kwargs, tls, provider_type=provider_type, instance_id=instance_id, native=native)
             return self._stream_completion(**_for_litellm(kwargs, provider_type))
 
-        _apply_tls(kwargs, tls, provider_type=provider_type, instance_id=instance_id, native=native)
-        return await self._whole_answer(_for_litellm(kwargs, provider_type))
+        _apply_tls(
+            kwargs, tls, provider_type=provider_type, instance_id=instance_id, native=native, whole=True,
+        )
+        return await self._whole_answer(_whole_for_litellm(kwargs, provider_type))
 
     def _goes_direct(
         self,
@@ -1037,7 +1075,7 @@ class LLMAdapter:
         """
         kwargs.setdefault("timeout", settings.non_stream_timeout_sec)
         try:
-            response = await litellm.acompletion(**kwargs)
+            response = await _whole_tries(kwargs)
             # LiteLLM returns a ModelResponse — convert to dict
             payload = response.model_dump()  # type: ignore[union-attr]
             return CompletionResult(status_code=200, payload=payload)
