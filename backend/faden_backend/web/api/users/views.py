@@ -3,6 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi_users import exceptions
+from fastapi_users.jwt import generate_jwt
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
@@ -76,11 +77,48 @@ async def _send_reset_link(user_manager: UserManager, email: str, request: Reque
 
 router.include_router(reset_router, prefix="/auth", tags=["auth"])
 
-router.include_router(
-    api_users.get_verify_router(UserRead),
-    prefix="/auth",
-    tags=["auth"],
+verify_router = api_users.get_verify_router(UserRead)
+# Answers first, as forgot-password does; after the answer every address costs the same.
+verify_router.routes[:] = [
+    r for r in verify_router.routes if getattr(r, "name", "") != "verify:request-token"
+]
+
+
+@verify_router.post(
+    "/request-verify-token", status_code=status.HTTP_202_ACCEPTED, name="verify:request-token",
 )
+async def request_verify_token(
+    request: Request,
+    background: BackgroundTasks,
+    email: str = Body(..., embed=True, min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+$"),
+    user_manager: UserManager = Depends(get_user_manager),
+) -> None:
+    """Make a verification token for the unverified account with *email*, if there is one; 202 either way.
+
+    The answer goes out before anything is done for the address (ASVS 5.0 6.3.8).
+    """
+    background.add_task(_request_verify, user_manager, email, request)
+
+
+async def _request_verify(user_manager: UserManager, email: str, request: Request) -> None:
+    """After the answer: the token for the account with *email*, if it is active and not yet verified.
+
+    Any other address costs the same token, which is thrown away.
+    """
+    try:
+        user = await user_manager.get_by_email(email)
+        await user_manager.request_verify(user, request)
+    except (exceptions.UserNotExists, exceptions.UserInactive, exceptions.UserAlreadyVerified):
+        generate_jwt(
+            {"sub": "", "email": "", "aud": user_manager.verification_token_audience},
+            user_manager.verification_token_secret,
+            user_manager.verification_token_lifetime_seconds,
+        )
+    # Only read; the request's session ends its transaction here.
+    await user_manager.user_db.session.rollback()
+
+
+router.include_router(verify_router, prefix="/auth", tags=["auth"])
 
 users_router = api_users.get_users_router(UserRead, UserUpdate)
 # Not the stock PATCH and DELETE of another account (/users/{id}): they can deactivate, demote or delete any
