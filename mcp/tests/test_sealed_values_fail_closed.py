@@ -37,7 +37,12 @@ TOKEN = {"Authorization": "Bearer t0ken"}
 MESSAGE = (
     "A stored value of this MCP server does not open with the keys in .env. "
     "Put back the .env it was saved with, or run faden secrets clear-unreadable "
-    "and enter the server's headers again (Help: Backups, The key record)."
+    "and enter the server's headers or environment again "
+    "(Help: Backups, The key record)."
+)
+DAMAGED = (
+    "A stored value of this MCP server (headers or environment) is damaged "
+    "and cannot be read. Delete the server and add it again."
 )
 
 
@@ -59,6 +64,29 @@ def _sealed_under(key: str) -> tuple[str, str]:
 def test_the_message_is_the_agreed_one() -> None:
     """Word for word as agreed, with the command and the Help pages."""
     assert UnreadableValueError.MESSAGE == MESSAGE
+    assert UnreadableValueError.DAMAGED == DAMAGED
+
+
+def test_a_value_that_opens_into_no_utf8_or_no_json_is_damaged() -> None:
+    """The key check does not count these: they say to add the server again."""
+    crypto.configure("the key")
+    fernet = crypto._fernet_for("mcp-server-headers")  # noqa: SLF001
+    assert fernet is not None
+    no_utf8 = fernet.encrypt(b"\xff\xfe").decode("ascii")
+    no_json = fernet.encrypt(b"not json").decode("ascii")
+    for value in (
+        EncryptedJSON("mcp-server-headers").process_result_value(no_utf8, None),
+        EncryptedJSON("mcp-server-headers").process_result_value(no_json, None),
+        EncryptedJSON("mcp-server-headers").process_result_value("not json", None),
+        EncryptedText("mcp-server-headers").process_result_value(no_utf8, None),
+    ):
+        assert isinstance(value, Unreadable) and value.damaged
+        with pytest.raises(UnreadableValueError, match="Delete the server"):
+            dict(value)  # type: ignore[call-overload]
+    sealed, _ = _sealed_under("another key")
+    crypto.configure("the key")
+    other = EncryptedJSON("mcp-server-headers").process_result_value(sealed, None)
+    assert isinstance(other, Unreadable) and not other.damaged
 
 
 @pytest.mark.parametrize("later", ["another key", ""])
@@ -158,13 +186,14 @@ async def test_the_server_is_not_connected_with_what_is_left(
     """No adapter is made; the reason is the message."""
     made: list[object] = []
     monkeypatch.setattr(connection_manager, "_create_adapter", made.append)
-    for sealed in (
-        {"headers_json_encrypted": Unreadable("h")},
-        {"env_json_encrypted": Unreadable("e")},
+    for sealed, said in (
+        ({"headers_json_encrypted": Unreadable("h")}, MESSAGE),
+        ({"env_json_encrypted": Unreadable("e")}, MESSAGE),
+        ({"env_json_encrypted": Unreadable("e", damaged=True)}, DAMAGED),
     ):
         with pytest.raises(MCPConnectError) as refused:
             await MCPConnectionManager().start(_server(**sealed))  # type: ignore[arg-type]
-        assert str(refused.value) == MESSAGE
+        assert str(refused.value) == said
     assert made == []
     assert admin._reason(MCPConnectError(MESSAGE), _server()) == MESSAGE  # noqa: SLF001  (recorded as is)
 
@@ -184,6 +213,13 @@ def test_the_admin_list_still_shows_it_marked() -> None:
         MESSAGE,
     )
     assert marked.header_names == [] and marked.env_names == []
+    damaged = admin._server_to_response(  # noqa: SLF001
+        _server(
+            headers_json_encrypted=Unreadable("h"),
+            env_json_encrypted=Unreadable("e", damaged=True),
+        ),
+    )
+    assert (damaged.unreadable, damaged.last_error) == (True, DAMAGED)
 
 
 class _Dao:
@@ -233,6 +269,18 @@ async def test_a_change_is_not_merged_into_what_nothing_opens(
     assert (refused.value.status_code, refused.value.detail) == (409, MESSAGE)
     assert dao.updated is False
 
+    dao.server.headers_json_encrypted = Unreadable("h", damaged=True)
+    dao.server.env_json_encrypted = Unreadable("e", damaged=True)
+    with pytest.raises(HTTPException) as damaged:
+        await admin.update_server(
+            uuid.uuid4(),
+            UpdateServerRequest(**body),
+            SimpleNamespace(),
+            SimpleNamespace(),
+            SimpleNamespace(),  # type: ignore[arg-type]
+        )
+    assert (damaged.value.status_code, damaged.value.detail) == (409, DAMAGED)
+
 
 @pytest.mark.asyncio
 async def test_a_call_to_it_fails_with_what_to_do(
@@ -280,3 +328,8 @@ async def test_any_other_use_answers_409_with_what_to_do() -> None:
     answer = await _unopened_value(SimpleNamespace(), UnreadableValueError("h"))  # type: ignore[arg-type]
     assert answer.status_code == 409
     assert MESSAGE.encode() in answer.body
+    damaged = await _unopened_value(
+        SimpleNamespace(),  # type: ignore[arg-type]
+        UnreadableValueError("h", damaged=True),
+    )
+    assert DAMAGED.encode() in damaged.body

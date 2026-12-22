@@ -121,7 +121,7 @@ async def _unopened_value(
     _request: Request, exc: UnreadableValueError,
 ) -> JSONResponse:
     """409 with what to do, wherever a value no key opens was used (db/crypto.py)."""
-    return JSONResponse(status_code=409, content={"detail": exc.MESSAGE})
+    return JSONResponse(status_code=409, content={"detail": exc.message})
 
 
 async def _unreadable_request(

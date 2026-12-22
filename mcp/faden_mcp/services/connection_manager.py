@@ -11,7 +11,7 @@ import anyio
 import httpx2
 from mcp.shared.exceptions import MCPError
 
-from faden_mcp.db.crypto import UnreadableValueError, is_unreadable
+from faden_mcp.db.crypto import is_unreadable, unreadable_message
 from faden_mcp.db.models.mcp import MCPServerModel
 from faden_mcp.services import outbound
 from faden_mcp.services.transport.base import (
@@ -24,10 +24,15 @@ logger = logging.getLogger(__name__)
 
 
 def unreadable(server: Any) -> bool:
-    """Whether a stored value of *server* (headers or env) opens with no key in .env."""
+    """Whether a stored value of *server* (headers or env) cannot be read."""
     return is_unreadable(server.headers_json_encrypted) or is_unreadable(
         server.env_json_encrypted,
     )
+
+
+def why_unreadable(server: Any) -> str | None:
+    """What to do about *server*'s headers or env that cannot be read; else None."""
+    return unreadable_message(server.headers_json_encrypted, server.env_json_encrypted)
 
 
 def _server_config_from_model(server: MCPServerModel) -> MCPServerConfig:
@@ -36,8 +41,9 @@ def _server_config_from_model(server: MCPServerModel) -> MCPServerConfig:
     Raises ``MCPConnectError`` when its headers or env open with no key in .env
     (``db/crypto.py``): it is not connected with what is left.
     """
-    if unreadable(server):
-        raise MCPConnectError(UnreadableValueError.MESSAGE)
+    why = why_unreadable(server)
+    if why:
+        raise MCPConnectError(why)
     headers = None
     if server.headers_json_encrypted:
         try:
