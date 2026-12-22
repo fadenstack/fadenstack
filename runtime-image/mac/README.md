@@ -384,6 +384,16 @@ Nothing from the image is run. The job then runs the SBOM, the SBOM check (every
 (the owner sets the required reviewer in the repository settings); only that job has
 `packages: write`, and nothing needed for the push is on the Mac.
 
+**Package visibility.** The push job runs on a GitHub-hosted Linux runner (`ubuntu-latest`). It needs no Mac and does
+not wait for a macOS runner. Just before the push, it checks that the package `ghcr.io/fadenstack/mac-runtime-arm64`
+exists and is private. It stops when the package is missing, is not private, or cannot be read with the job's token. It
+also refuses to move a tag that already names another image. After the push, it checks the package's visibility again
+and reports a change made in between. A package comes into being with its first push and then takes this repository's
+visibility, which is public. GitHub cannot make a public package private again, so the job does not push into a package
+that is missing at its check. For a new package, the owner makes the first push with a token of their own and checks in
+the package's settings that it is private. The owner then gives this repository write access to it (Manage Actions
+access).
+
 **Engine input check in a release build.** `--release` also needs `--inputs-model <folder>`, a local model snapshot
 (nothing is downloaded). After the smoke tests, `engine_check_inputs.py` starts the built engine with
 `--enable-scale-out`, `--limit-mm-per-prompt` video, audio and image 1 and `VLLM_METAL_MULTIMODAL_MODE=multimodal-native`
