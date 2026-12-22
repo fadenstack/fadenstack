@@ -47,8 +47,8 @@ def _as_float(value: object) -> float | None:
         return None
 
 
-#: A spreadsheet reads a cell that starts with one of these as a formula.
-_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+#: A spreadsheet reads a cell that starts with one of these as a formula (ASVS 5.0 V1.2.10).
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r", "\n", "\0")
 
 
 def _csv_cell(value: object) -> str:
