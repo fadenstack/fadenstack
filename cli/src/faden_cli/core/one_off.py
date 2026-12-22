@@ -80,7 +80,7 @@ def specs(
     run = runner or subprocess.run
     env = {**os.environ, **({"VERSION": version} if version else {})}
     proc = run(
-        [*ctx.base_cmd(), "config", "--format", "json"],
+        [*ctx.base_cmd(starts=False), "config", "--format", "json"],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, env=env,
     )
     if proc.returncode != 0:

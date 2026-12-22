@@ -10,6 +10,7 @@ rotation (the old value kept as ``..._PREVIOUS``) and a restore (the old files k
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,6 +78,24 @@ def test_every_compose_command_stops_before_it_runs(tmp_path: Path, monkeypatch:
 
     assert caught.value.code == 1 and ran == []
     assert _file(tmp_path, MASTER) == "master-key-now"
+
+
+@pytest.mark.parametrize("command", ["stop", "down", "logs"])
+def test_a_command_that_starts_nothing_goes_on_with_the_files_as_they_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str,
+) -> None:
+    """`faden logs`, `faden down` and a backup's `config` are not stopped: the running containers keep their files."""
+    ran: list[list[str]] = []
+    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: ran.append(cmd) or SimpleNamespace(returncode=0))
+    ctx = _install(tmp_path, KEYS)
+    write_env_file(tmp_path / ".env", {**KEYS, MASTER: "a-new-master-key"})
+
+    getattr(compose, command)(ctx)
+
+    assert len(ran) == 1 and command in ran[0]
+    assert _file(tmp_path, MASTER) == "master-key-now", "left as it is"
+    said = " ".join(capsys.readouterr().out.split())
+    assert "left as they are" in said and "a-new-master-key" not in said and "master-key-now" not in said
 
 
 def test_a_rotation_writes_the_new_key_while_env_keeps_the_old_one(tmp_path: Path) -> None:

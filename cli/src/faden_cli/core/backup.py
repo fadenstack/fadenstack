@@ -746,7 +746,7 @@ def _helper_image(docker: str, ctx: object | None = None) -> str:
             return image
     if ctx is not None:
         proc = subprocess.run(  # noqa: S603
-            [*ctx.base_cmd(), "config", "--images"], capture_output=True, text=True, check=False  # type: ignore[attr-defined]
+            [*ctx.base_cmd(starts=False), "config", "--images"], capture_output=True, text=True, check=False  # type: ignore[attr-defined]
         )
         for line in (proc.stdout or "").splitlines():
             if proc.returncode == 0 and "/backend:" in line.strip():
