@@ -135,6 +135,9 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     # ── How long the logs in Grafana are kept ──
     logs_ok = _logs_check()
 
+    # ── Content marking: off only with a recorded decision ──
+    marking_ok = _marking_check()
+
     # ── Verdict ───────────────────────────────────────────────────
     all_ok = (
         docker.installed
@@ -145,6 +148,7 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
         and not conflicts
         and keys_ok
         and logs_ok
+        and marking_ok
     )
     console.print()
     if all_ok:
@@ -314,6 +318,27 @@ def _logs_check() -> bool:
         )
         return False
     console.print(f"{_check_mark(True)}  Logs in Grafana: kept {days} days, then deleted for good")
+    return True
+
+
+def _marking_check() -> bool:
+    """Content marking in the install's ``.env``, and faden.yaml's record when it is off; whether all is well.
+
+    Off without a recorded decision fails the check and names the commands that settle it (core/marking.py).
+    """
+    from faden_cli.core import marking  # noqa: PLC0415
+    from faden_cli.core.settings import load_config  # noqa: PLC0415
+
+    found = marking.state(load_config())
+    if found is None:
+        return True
+    if not found.off:
+        console.print(f"{_check_mark(True)}  AI marking: switched on in .env")
+    elif found.unrecorded:
+        console.print(f"{_check_mark(False)}  {found.problem()}")
+        return False
+    else:
+        console.print(f"[cyan]i[/cyan]  {found.note()}")
     return True
 
 

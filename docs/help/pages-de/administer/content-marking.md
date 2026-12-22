@@ -273,6 +273,14 @@ Auf dem Server tut `faden module disable provenance` dasselbe: Es erklärt, was 
 fragt nach einer Bestätigung und hält fest, wer es wann ausgeschaltet hat; `faden up` setzt es danach um, und
 `faden module enable provenance` schaltet es wieder ein. Ein Upgrade lässt das Modul, wie es war: ein oder aus.
 
+`faden doctor` und `faden status` lesen außerdem die beiden Schalter in der `.env`:
+`FADEN_GATEWAY_PROVENANCE_ENABLED` und `FADEN_BACKEND_PROVENANCE_ENABLED`. Ist einer davon aus oder fehlt er, zeigen
+sie, wer die Kennzeichnung wann ausgeschaltet hat, wie es in faden.yaml festgehalten ist. Fehlt dort ein solcher
+Eintrag, warnen sie, und `faden doctor` meldet die Prüfung als nicht bestanden. Schalten Sie die Kennzeichnung dann
+mit `faden module enable provenance` und `faden up` wieder ein. Oder halten Sie mit `faden module disable provenance`
+fest, dass sie aus bleibt. Ein **Stopp** in der Konsole ändert die `.env` nicht; diese beiden Befehle zeigen ihn
+deshalb nicht.
+
 ??? info "Was ausbleibt, solange es aus ist"
     Bilder gehen ungekennzeichnet hinaus, Antworten bekommen keinen Beleg, Modelle, die ab dann starten, starten
     ohne das Text-Wasserzeichen, und **Inhalte prüfen** verschwindet aus Chat und Konsole. Was vorher festgehalten

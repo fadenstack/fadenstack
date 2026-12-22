@@ -242,6 +242,13 @@ On the server, `faden module disable provenance` does the same: it explains what
 confirm and records who switched it off and when; `faden up` then applies it, and
 `faden module enable provenance` switches it on again. Upgrades keep the module as it was, on or off.
 
+`faden doctor` and `faden status` also read the two switches in `.env`: `FADEN_GATEWAY_PROVENANCE_ENABLED` and
+`FADEN_BACKEND_PROVENANCE_ENABLED`. If either is off or missing, they show who switched marking off and when, as
+recorded in faden.yaml. If faden.yaml has no such record, they warn, and `faden doctor` fails the check. You can
+then switch marking on with `faden module enable provenance` and `faden up`, or keep it off on record with
+`faden module disable provenance`. A **Stop** in the console leaves `.env` unchanged, so these two commands do not
+show it.
+
 ??? info "What stops while it is off"
     Pictures leave unmarked, answers get no receipt, models that start from then on start without the text
     watermark, and **Check content** disappears from the chat and the console. What was recorded before is kept.
