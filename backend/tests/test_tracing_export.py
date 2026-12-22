@@ -107,6 +107,32 @@ def test_a_span_keeps_no_query() -> None:
         assert word not in text
 
 
+def test_a_query_with_an_encoded_space_goes_whole() -> None:
+    """The instrumentation decodes ``%20`` into the address: nothing after it stays."""
+    words = [secrets.token_hex(8) for _ in range(3)]
+    kept = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(otlp.WithoutQueries(kept)))
+    app = FastAPI()
+
+    @app.get("/look")
+    async def look() -> dict[str, bool]:
+        return {"ok": True}
+
+    FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    path = f"/look?q=a%20{words[0]}%20b&api-key={words[1]}%09{words[2]}"
+    assert asyncio.run(_status(app, path)) == 200
+    tracer = provider.get_tracer("test")
+    with tracer.start_as_current_span("call") as span:
+        span.set_attribute("other.address", f"http://other/o?q=a {words[2]}")
+        span.add_event(f"sent /o?k={words[0]}", {"url.full": f"/o?q=x {words[1]}"})
+
+    text = _spans(kept)
+    assert "/look" in text
+    for word in words:
+        assert word not in text
+
+
 def test_a_log_line_goes_out_from_the_log_level_up_without_queries() -> None:
     """Not a debug line under INFO; an access line and an error without the query."""
     words = [secrets.token_hex(8) for _ in range(3)]

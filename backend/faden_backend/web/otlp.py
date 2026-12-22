@@ -22,12 +22,17 @@ from urllib.parse import urlsplit
 from opentelemetry.sdk._logs import LogRecordProcessor, ReadWriteLogRecord
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import Status
+from opentelemetry.trace import Link, Status
 
 #: The query of an address in a text, such as a called address or an error message.
 QUERY = re.compile(r"\?\S+")
 #: Attributes that hold nothing but a query or a fragment.
 QUERY_KEYS = frozenset({"http.query", "http.fragment", "url.query", "url.fragment"})
+#: Attributes that hold an address. The ASGI instrumentation decodes the query
+#: into them, so it can hold spaces: everything from the first ``?`` goes.
+ADDRESS_KEYS = frozenset({"http.url", "http.target", "url.full", "url.original"})
+#: A text that is an address as a whole (a URL or a path): cut the same way.
+ADDRESS = re.compile(r"\A(?:[A-Za-z][A-Za-z0-9+.-]*://|/)")
 
 
 def plain(endpoint: str, *, insecure: bool) -> bool:
@@ -50,18 +55,25 @@ def plain(endpoint: str, *, insecure: bool) -> bool:
         return False
 
 
-def without_query(value: Any) -> Any:
-    """*value* with the query of each address in its texts cut off."""
+def without_query(value: Any, key: str | None = None) -> Any:
+    """*value* with the query of each address in its texts cut off.
+
+    An address attribute (*key* in ``ADDRESS_KEYS``) or a text that is an
+    address loses everything from its first ``?``; in other texts each query
+    goes up to the next space.
+    """
     if isinstance(value, str):
+        if key in ADDRESS_KEYS or ADDRESS.match(value):
+            return value.split("?", 1)[0]
         return QUERY.sub("", value)
     if isinstance(value, (list, tuple)):
-        return type(value)(without_query(item) for item in value)
+        return type(value)(without_query(item, key) for item in value)
     return value
 
 
 def _attributes(attributes: Mapping[str, Any] | None) -> dict[str, Any]:
     return {
-        key: without_query(value)
+        key: without_query(value, key)
         for key, value in (attributes or {}).items()
         if key not in QUERY_KEYS
     }
@@ -78,10 +90,14 @@ def _span(span: ReadableSpan) -> ReadableSpan:
         resource=span.resource,
         attributes=_attributes(span.attributes),
         events=[
-            Event(event.name, _attributes(event.attributes), event.timestamp)
+            Event(
+                QUERY.sub("", event.name),
+                _attributes(event.attributes),
+                event.timestamp,
+            )
             for event in span.events
         ],
-        links=span.links,
+        links=[Link(link.context, _attributes(link.attributes)) for link in span.links],
         kind=span.kind,
         status=status,
         start_time=span.start_time,
@@ -125,7 +141,7 @@ class LogsWithoutQueries(LogRecordProcessor):
                 if key in QUERY_KEYS:
                     del attributes[key]  # type: ignore[attr-defined]
                 else:
-                    attributes[key] = without_query(attributes[key])  # type: ignore[index]
+                    attributes[key] = without_query(attributes[key], key)  # type: ignore[index]
         self._processor.on_emit(log_record)
 
     def shutdown(self) -> None:
