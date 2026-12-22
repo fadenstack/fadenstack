@@ -174,7 +174,11 @@ class Settings(BaseSettings):
 
     # Gateway behavior
     http_timeout_sec: float = 30.0
+    # A model slot runs out when its worker has not renewed it for this long.
     lease_ttl_sec: int = 90
+    # How often each worker renews the slots of its requests in flight (at most a third of lease_ttl_sec),
+    # so a request that runs longer than the lease keeps counting against its model's max_concurrency.
+    lease_renew_sec: float = 15.0
     # How long a request waits for a free slot on its model before it is
     # refused with 503. 0 refuses at once, as it used to.
     capacity_wait_sec: float = 30.0

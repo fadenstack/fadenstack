@@ -501,6 +501,16 @@ async def lifespan_setup(
 
     pricing_task = asyncio.create_task(_pricing_refresh_loop())
     turn_sweep_task = asyncio.create_task(_turn_sweep_loop(app), name="turn_sweep")
+    # The model slots of this worker's requests in flight, renewed while they run (services/gateway/lease.py).
+    from faden_gateway.services.gateway.lease import renew_loop  # noqa: PLC0415
+
+    lease_renew_task = asyncio.create_task(
+        renew_loop(
+            app.state.cache_backend, ttl_sec=settings.lease_ttl_sec,
+            every_sec=min(settings.lease_renew_sec, settings.lease_ttl_sec / 3),
+        ),
+        name="lease_renew",
+    )
     # Chats people deleted are erased after the retention (features/admin-guardrails.md, phase 5).
     purge_task = asyncio.create_task(_purge_loop(app), name="purge_deleted_chats")
     # Usage summed per hour and day from the request log, and purged after its retention (M09, M10).
@@ -538,6 +548,7 @@ async def lifespan_setup(
     await device_hub.stop()
     pricing_task.cancel()
     turn_sweep_task.cancel()
+    lease_renew_task.cancel()
     purge_task.cancel()
     if usage_rollup_task is not None:
         usage_rollup_task.cancel()

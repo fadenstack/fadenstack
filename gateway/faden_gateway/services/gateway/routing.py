@@ -15,9 +15,12 @@ if TYPE_CHECKING:
     from faden_gateway.services.cache.protocol import CacheBackend
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, weakref_slot=True)
 class RoutingDecision:
-    """Chosen route target with acquired lease."""
+    """Chosen route target with acquired lease.
+
+    It holds the lease: while anything refers to it, its slot is renewed (``lease.py``).
+    """
 
     candidate: RoutedInstance
     request_id: str
@@ -105,6 +108,15 @@ class RouterService:
             await asyncio.sleep(delay)
             delay = min(delay * 2, 0.5)
 
+    async def lease_again(self, decision: RoutingDecision) -> bool:
+        """Take *decision*'s slot again after it was released, if its instance has room now."""
+        return await self.lease_manager.try_acquire(
+            instance_id=decision.candidate.instance_id,
+            request_id=decision.request_id,
+            max_concurrency=decision.candidate.max_concurrency,
+            holder=decision,
+        )
+
     async def _try_candidates(
         self, candidates: list[RoutedInstance], request_id: str,
     ) -> RoutingDecision | None:
@@ -118,13 +130,15 @@ class RouterService:
             ),
         )
         for candidate in ordered:
+            decision = RoutingDecision(candidate=candidate, request_id=request_id)
             acquired = await self.lease_manager.try_acquire(
                 instance_id=candidate.instance_id,
                 request_id=request_id,
                 max_concurrency=candidate.max_concurrency,
+                holder=decision,
             )
             if acquired:
-                return RoutingDecision(candidate=candidate, request_id=request_id)
+                return decision
         return None
 
     async def release(self, decision: RoutingDecision) -> None:

@@ -3641,6 +3641,38 @@ class GatewayService:
             req.released = True
             await self.router.release(req.decision)
 
+    async def _set_slot_aside(self, req: _Prepared) -> bool:
+        """Give the request's model slot back while it waits on a person; whether it held one."""
+        held = req.decision is not None and not req.released
+        await self._release(req)
+        return held
+
+    async def _take_slot_back(self, req: _Prepared) -> AsyncIterator[bytes]:
+        """Take the slot set aside back on the same instance, waiting for it as a new request would.
+
+        Keep-alives go out while it waits. Should no slot come free within ``capacity_wait_sec``, the
+        answer goes on without one rather than failing after the person's answer; the log says so.
+        """
+        decision = req.decision
+        if decision is None:
+            return
+        started = quiet = time.monotonic()
+        delay = 0.05
+        while not await self.router.lease_again(decision):
+            now = time.monotonic()
+            if now - started >= max(settings.capacity_wait_sec, 0.0):
+                logger.warning(
+                    "No slot came free on %s within %s s after an approval; the answer goes on uncounted",
+                    decision.candidate.instance_id, settings.capacity_wait_sec,
+                )
+                return
+            if now - quiet >= settings.governance_approval_keepalive_s:
+                quiet = now
+                yield gov.KEEPALIVE
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 0.5)
+        req.released = False
+
     async def _session_pii_override(self, session_id: str | None, auth: AuthContext) -> Any | None:
         """The PII settings a user chose for this chat session, if any."""
         if not session_id:
@@ -4624,10 +4656,18 @@ class GatewayService:
                 if not any(_tool_name(c) in req.client_tools for c in calls.calls()):
                     await self._read_tool_policy(req, auth)
                     screened = await self._screen_calls(req, calls.calls(), auth=auth, request_id=request_id)
+                    aside = False
                     async for asking in self._ask_approvals(
                         req, calls.calls(), screened, answered, auth=auth, request_id=request_id,
                     ):
+                        if not aside:
+                            # A person decides now, for up to governance_approval_timeout_s a question: the
+                            # model is not in use meanwhile, so its slot goes to other requests (lease.py).
+                            aside = await self._set_slot_aside(req)
                         yield asking
+                    if aside:
+                        async for waiting in self._take_slot_back(req):
+                            yield waiting
                     if answered:
                         changed = await self._recheck_after_wait(
                             req, calls.calls(), screened, answered, auth=auth, request_id=request_id,
