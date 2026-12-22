@@ -9,6 +9,7 @@ turns on only when every machine answers that it reaches the Hub.
 
 from __future__ import annotations
 
+import json
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,8 +17,10 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.inference import (
     InferenceControlPlane,
     InferenceEnvironment,
@@ -25,6 +28,7 @@ from faden_backend.db.models.inference import (
 )
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
+from faden_backend.db.models.users import User
 from faden_backend.services.inference import machine_downloads
 from faden_backend.services.inference.artifacts import ModelArtifactCoordinator
 
@@ -165,6 +169,44 @@ async def test_switching_on_asks_again_and_keeps_the_rest_of_the_config(dbsessio
 
     status = await machine_downloads.switch(dbsession, machines, env.id, on=False)
     assert status["on"] is False and machine_downloads.enabled(env) is False
+
+
+async def test_each_switch_is_recorded_with_its_direction_and_who_made_it(dbsession: AsyncSession) -> None:
+    """On, the machines connect to Hugging Face themselves: an audit entry of its own, not the generic one."""
+    env, nodes = await _cluster(dbsession, {"192.0.2.71": 1})
+    machines = _Machines({"192.0.2.71": REACHES})
+    machines.know(nodes[0])
+    user = User(email=f"admin-{uuid.uuid4().hex}@test.local", hashed_password="x", is_verified=True)  # noqa: S106
+    dbsession.add(user)
+    await dbsession.flush()
+    admin = user.id
+
+    await machine_downloads.switch(dbsession, machines, env.id, on=True, actor_id=admin)
+    await machine_downloads.switch(dbsession, machines, env.id, on=True, actor_id=admin)  # no change
+    await machine_downloads.switch(dbsession, machines, env.id, on=False, actor_id=admin)
+
+    events = (await dbsession.execute(
+        select(AuditEvent).where(
+            AuditEvent.action == machine_downloads.AUDIT_ACTION, AuditEvent.target_id == str(env.id),
+        ).order_by(AuditEvent.seq),
+    )).scalars().all()
+    assert [json.loads(e.metadata_json or "{}") for e in events] == [{"on": True}, {"on": False}]
+    assert {e.actor_id for e in events} == {admin}
+    assert [e.severity for e in events] == ["high", "normal"]
+    # The cluster by its id only: its name can hold a machine's host name.
+    assert all(env.name not in (e.metadata_json or "") for e in events)
+
+
+async def test_a_refused_switch_records_nothing(dbsession: AsyncSession) -> None:
+    env, nodes = await _cluster(dbsession, {"192.0.2.71": 1})
+    machines = _Machines({"192.0.2.71": BLOCKED})
+    machines.know(nodes[0])
+    with pytest.raises(machine_downloads.MachineDownloadsError):
+        await machine_downloads.switch(dbsession, machines, env.id, on=True, actor_id=uuid.uuid4())
+    events = (await dbsession.execute(
+        select(AuditEvent).where(AuditEvent.action == machine_downloads.AUDIT_ACTION, AuditEvent.target_id == str(env.id)),
+    )).scalars().all()
+    assert events == []
 
 
 async def test_only_a_machine_of_such_a_cluster_gets_the_token(dbsession: AsyncSession) -> None:

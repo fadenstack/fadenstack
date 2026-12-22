@@ -24,6 +24,7 @@ own, and the deployment does not wait for it.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -34,7 +35,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
+from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.inference import InferenceEnvironment, InferenceEnvironmentNode
 from faden_backend.db.models.node_control import InfraNode, NodeCommandType
 
@@ -217,8 +220,19 @@ async def environment_status(
     }
 
 
-async def switch(session: AsyncSession, gateway: Any, environment_id: Any, *, on: bool) -> dict[str, Any]:
-    """Have the cluster's machines download models themselves, or copy them from the server again."""
+#: The audit action for turning the switch on or off.
+AUDIT_ACTION = "inference.machine_downloads"
+
+
+async def switch(
+    session: AsyncSession, gateway: Any, environment_id: Any, *, on: bool, actor_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    """Have the cluster's machines download models themselves, or copy them from the server again.
+
+    A change is recorded with its direction and who made it (ASVS 5.0 V16.3.3): on, the machines
+    connect to Hugging Face themselves. The record names the cluster by its id only: a cluster's
+    name can hold a machine's host name.
+    """
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
     env = await session.get(InferenceEnvironment, environment_id)
@@ -236,6 +250,15 @@ async def switch(session: AsyncSession, gateway: Any, environment_id: Any, *, on
         env.config_json = config
         await session.flush()
         wake_reconciler_after_commit(session)
+        await AuditDAO(session).log(
+            action=AUDIT_ACTION,
+            target_type="inference_environment",
+            target_id=str(env.id),
+            result=AuditResult.ALLOW,
+            actor_id=actor_id,
+            severity="high" if on else "normal",
+            metadata_json=json.dumps({"on": on}),
+        )
         log.info(
             "Cluster %s: machines %s", env.name,
             "download models from Hugging Face themselves" if on else "copy models from the server again",
