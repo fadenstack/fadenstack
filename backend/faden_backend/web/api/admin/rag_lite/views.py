@@ -35,6 +35,7 @@ from faden_backend.services.knowledge_access import (
     KnowledgeReader,
     knowledge_reader,
     may_read,
+    readable_documents,
     search_scope,
     visible_collections,
 )
@@ -686,19 +687,8 @@ async def list_jobs(
     limit: int = 50,
 ) -> list[RagLiteJobDTO]:
     jobs = await job_dao.list_recent(limit=limit)
-    scope = await search_scope(job_dao.session, reader)
-    if scope is not None and jobs:
-        readable = set(
-            (
-                await job_dao.session.execute(
-                    select(RagLiteDocument.id).where(
-                        RagLiteDocument.id.in_({j.document_id for j in jobs}), scope.documents(),
-                    ),
-                )
-            ).scalars(),
-        )
-        jobs = [j for j in jobs if j.document_id in readable]
-    return [_job_to_dto(j) for j in jobs]
+    readable = await readable_documents(job_dao.session, reader, {j.document_id for j in jobs})
+    return [_job_to_dto(j) for j in jobs if j.document_id in readable]
 
 
 @router.get("/jobs/{job_id}", response_model=RagLiteJobDTO)
