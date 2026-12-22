@@ -1,7 +1,9 @@
 {
-  "version": "0.2.12",
+  "version": "0.3.0",
   "sha256": {
-    "linux-x86_64": "8f62a66dd8ec194f05ba57c38305a98a636af7f74661b8b9efc562c7d623e4e0",
-    "linux-aarch64": "7e26f3501864b7d1f91405a72266b6104b9d44fba6279cc75c7128e6ac36aa56"
+    "linux-x86_64": "1b171735eedf6ecf80342cfebff76187b62374424eee2b2aeab1d23f01229733",
+    "linux-aarch64": "9ac648149d2ddf33e1bf211e6d1e74d2e9f9966c1cd6628f2f99852fc9be4c8f",
+    "macos-arm64": "e8dc3ab3e4187294269c07dda5360cae849d6a9408b888872bbddab5257675be",
+    "macos-arm64-pkg": "8b02f74944bbba068871a4c90ecf11c5ebe5c1ffa4bf337ecbd53d6e5e86a240"
   }
 }
