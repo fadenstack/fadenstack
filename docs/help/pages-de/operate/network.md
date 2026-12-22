@@ -77,7 +77,40 @@ Seine Verbindungen ins Internet baut der Server selbst auf
     oder ein VPN zu.
 
     Fadenstack sieht dann für alle, die über den Proxy kommen, dessen Adresse. Die Grenzen für Anmeldeversuche zählen
-    diese Benutzer zusammen, und das Audit-Protokoll zeigt die Adresse des Proxys.
+    diese Benutzer zusammen, und das Audit-Protokoll zeigt die Adresse des Proxys. Um das zu ändern, benennen Sie den
+    Proxy (siehe [Ein Proxy oder Tunnel vor dem Server](#a-proxy-or-tunnel-in-front-of-the-server)).
+
+### Ein Proxy oder Tunnel vor dem Server {#a-proxy-or-tunnel-in-front-of-the-server}
+
+Ein Proxy, ein Load Balancer oder ein Tunnel vor dem Server gibt Fadenstack für alle, die darüber kommen, seine eigene
+Adresse weiter. Fadenstack kann diese Benutzer dann nicht an ihrer Adresse unterscheiden:
+
+- Die Grenzen für Anmeldeversuche zählen sie zusammen.
+- Das Audit-Protokoll zeigt die Adresse des Proxys.
+- Meldet jemand eine App an, kann die Seite nicht erkennen, aus welchem Netzwerk die App gefragt hat. Sie bittet
+  deshalb darum, den Code einzugeben, den die App zeigt.
+
+Gibt der Proxy die Adresse der Besucher in `X-Forwarded-For` weiter, benennen Sie ihn. Tragen Sie seine Adresse oder
+sein Netzwerk in `~/fadenstack/.env` ein und übernehmen Sie die Einstellung mit `faden up nginx`:
+
+```bash
+FADEN_TRUSTED_PROXIES=192.0.2.10
+```
+
+Trennen Sie mehrere Einträge mit Kommas. Fadenstack übernimmt die Adresse eines Besuchers nur von einem benannten
+Proxy und nur aus `X-Forwarded-For`. Denselben Header von jeder anderen Adresse beachtet es nicht. Benennen Sie nur
+Proxys, die Sie selbst betreiben, und nur deren eigene Adressen: Ein benannter Proxy kann jede beliebige Adresse
+weitergeben. Beim Start nennt `faden logs nginx` die benannten Proxys oder sagt, warum ein Eintrag ausgelassen wurde.
+
+In diesen Fällen kann die Anmeldeseite das Netzwerk weiterhin nicht erkennen:
+
+- Eine Anfrage trägt Proxy-Header (`X-Forwarded-For`, `Forwarded`, `Via` oder `X-Real-IP`), kam aber nicht von einem
+  benannten Proxy.
+- Ein benannter Proxy gibt keine Adresse weiter, oder mehr als eine.
+- Die Anfrage kam über Dockers eigenen Proxy zum Server, zum Beispiel über IPv6, wenn das Container-Netzwerk des
+  Servers nur IPv4 hat.
+
+Einen Proxy, der gar keinen Header hinzufügt, bemerkt Fadenstack nicht.
 
 ## Benutzer und der Server {#users-and-the-server}
 
