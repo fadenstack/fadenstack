@@ -333,6 +333,12 @@ jobs:
           [[ "$TYPED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "prebuilt_sha256 must be 64 lowercase hex characters"; exit 1; }
           echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -
 
+      # The hosted macOS images keep Go in the tool cache only, not on the PATH. crane runs with go run.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: false
+
       - name: Push to GHCR
         env:
           TAG: ${{ inputs.tag }}
