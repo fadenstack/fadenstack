@@ -115,13 +115,20 @@ Budgets folgen dem Teambaum (siehe [Teams als Baum](users.md#teams-in-a-tree)):
 | **Weich** | Nichts wird abgelehnt. Die Benachrichtigungen gehen hinaus, und der Balken bleibt rot. | Kosten im Blick behalten, ohne jemanden aufzuhalten. |
 | **Schatten** | Nichts wird abgelehnt. Die Liste zählt, wie viele Anfragen ein hartes Budget abgelehnt hätte. | Einen Betrag erproben, bevor Sie das Budget auf **Hart** stellen. |
 
-Ein hartes Budget kann überschritten werden, solange der Server es nicht prüfen kann. Erreicht der Server seine Zähler
-(Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, nimmt er das Team, das er zuletzt
-für diese Person gefunden hat. Jeder Worker-Prozess des Gateways merkt sich seit seinem Start das letzte Team von bis zu
-10.000 Personen. Hat der Prozess für die Person kein Team gemerkt, gelten die Budgets ihres Teams und der Teams darüber
-für die Anfrage nicht. Die Anfrage zählt dann zu keinem Team. Wurde die Person in ein anderes Team verschoben, während
-Abrufe scheitern, gelten die Budgets des alten Teams, bis ein Abruf wieder gelingt. Nutzen Sie einen externen Anbieter,
-legen Sie auch dort ein Ausgabenlimit fest.
+Kann der Server ein Budget nicht prüfen, lehnt ein hartes Budget die Anfragen ab, für die es gilt. Ein weiches oder
+Schatten-Budget lässt sie durch. Der Server kann ein Budget nicht prüfen, wenn er seine Zähler (Redis) nicht erreicht
+oder kein Redis hat. Ebenso, wenn er die frühere Nutzung nicht lesen kann, aus der ein Zähler entsteht. Benutzer sehen
+dann auf Englisch, dass das Budget gerade nicht geprüft werden kann. Das Anfrageprotokoll zeigt den Code
+`budget_unavailable`. Ein hartes Budget kann trotzdem in zwei Fällen überschritten werden. Ein Worker-Prozess des
+Gateways, der die Budgets seit seinem Start nicht lesen konnte, lässt Anfragen durch. War Redis weg, als eine Antwort
+endete, zählt ihre Nutzung, sobald der Zähler neu aus dem Anfrageprotokoll entsteht, innerhalb von 15 Minuten.
+
+Kann der Server das Team einer Person nicht abrufen, nimmt er das Team, das er zuletzt für diese Person gefunden hat.
+Jeder Worker-Prozess des Gateways merkt sich seit seinem Start das letzte Team von bis zu 10.000 Personen. Hat der
+Prozess für die Person kein Team gemerkt, lehnt er die Anfrage ab, solange die Organisation irgendein hartes
+Team-Budget hat. Sonst gelten die Budgets ihres Teams und der Teams darüber für die Anfrage nicht, und sie zählt zu
+keinem Team. Wurde die Person in ein anderes Team verschoben, während Abrufe scheitern, gelten die Budgets des alten
+Teams, bis ein Abruf wieder gelingt. Nutzen Sie einen externen Anbieter, legen Sie auch dort ein Ausgabenlimit fest.
 
 ### Was Benutzer sehen, wenn ein Budget ablehnt {#what-people-see-when-a-budget-refuses}
 

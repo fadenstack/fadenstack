@@ -110,12 +110,19 @@ Budgets follow the team tree (see [Teams in a tree](users.md#teams-in-a-tree)):
 | **Soft** | Nothing is refused. The alerts go out, and the bar stays red. | Watching costs without stopping anyone. |
 | **Shadow** | Nothing is refused. The list counts how many requests a hard budget would have refused. | Trying out an amount before you switch the budget to **Hard**. |
 
-A hard budget can be exceeded while the server cannot check it. When the server cannot reach its counters (Redis), it
-lets requests through. When it cannot look up a person's team, it uses the team it last found for that person. Each of
-the gateway's worker processes keeps the last team of up to 10,000 people since it started. If the process kept no team
-for the person, their team's budgets and those of the teams above do not apply. Its use then counts toward no team. If
-the person was moved to another team while lookups fail, the old team's budgets apply until one works again. If you use
-an outside provider, set a spending limit there too.
+When the server cannot check a budget, a hard budget refuses the requests it applies to. A soft or shadow budget lets
+them through. The server cannot check a budget when it cannot reach its counters (Redis) or has no Redis. The same
+holds when it cannot read the past use a counter is made from. People then see, in English, that the budget cannot be
+checked right now. The request log shows the code `budget_unavailable`. A hard budget can still be exceeded in two
+cases. A gateway worker process that could not read the budgets since it started lets requests through. If Redis was
+away when an answer ended, its use counts once the counter is made again from the request log, within 15 minutes.
+
+When the server cannot look up a person's team, it uses the team it last found for that person. Each of the gateway's
+worker processes keeps the last team of up to 10,000 people since it started. If the process kept no team for the
+person, it refuses the request while the organisation has any hard team budget. Otherwise their team's budgets and
+those of the teams above do not apply, and the use counts toward no team. If the person was moved to another team
+while lookups fail, the old team's budgets apply until one works again. If you use an outside provider, set a spending
+limit there too.
 
 ### What people see when a budget refuses
 
