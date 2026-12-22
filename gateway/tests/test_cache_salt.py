@@ -4,7 +4,7 @@ vLLM reuses the cached start of an earlier request only for a request with the s
 tests hold the salt to what vLLM 0.31.0 takes, keep people (and teams) apart, and check that it reaches the
 engine on both paths -- straight to vLLM and through LiteLLM -- and nowhere else: chats, embeddings and
 reranks alike. An engine that refuses the field (vLLM 0.9 and 0.10 on their V0 engine) is asked again
-without it.
+without it -- but a client cannot make a refusal look like that one.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import litellm
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from litellm.llms.custom_httpx import llm_http_handler
+from litellm.llms.custom_httpx import http_handler, llm_http_handler
 from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -307,7 +307,7 @@ def _reranker(monkeypatch: pytest.MonkeyPatch, *, refuse_salt: bool = False) -> 
         return httpx.Response(200, json=RANKED)
 
     handler = AsyncHTTPHandler(transport=httpx.MockTransport(engine))
-    monkeypatch.setattr(llm_adapter, "get_async_httpx_client", lambda **_: handler)
+    monkeypatch.setattr(http_handler, "get_async_httpx_client", lambda **_: handler)
     monkeypatch.setattr(llm_http_handler, "get_async_httpx_client", lambda **_: handler)
     return seen
 
@@ -395,6 +395,59 @@ async def test_another_refusal_keeps_the_salt() -> None:
     async with _engine([refusal], seen, status=400) as http:
         await _stream(LLMAdapter(http_client=http), cache_salt="j" * 64)
     assert len(seen) == 1 and json.loads(seen[0].content)["cache_salt"] == "j" * 64
+
+
+def test_only_vllms_own_refusal_of_the_field_drops_the_salt() -> None:
+    refuses = llm_adapter._refuses_salt  # noqa: SLF001
+    salted = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "extra_body": {"cache_salt": "x" * 64}}
+    assert refuses(400, V0_REFUSAL, salted)
+    assert refuses(400, V0_REFUSAL, {**salted, "extra_body": None, "cache_salt": "x" * 64})
+    assert not refuses(500, V0_REFUSAL, salted)
+    assert not refuses(400, "Field cache_salt is not supported.", salted)
+    assert not refuses(400, V0_REFUSAL.upper(), salted)
+    named = {**salted, "messages": [{"role": "user", "content": "What is a CACHE_SALT?"}]}
+    assert not refuses(400, V0_REFUSAL, named), "the request names the field itself"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("content", "refusal"), [
+    # vLLM repeats a content part type it does not know: here, the client's copy of the V0 sentence.
+    ([{"type": V0_REFUSAL}], f"Unsupported chat content part type: {V0_REFUSAL!r}"),
+    ("hi", "Field cache_salt is not supported."),
+])
+async def test_a_client_cannot_talk_the_gateway_out_of_the_salt(content: Any, refusal: str) -> None:
+    """A refusal that is not vLLM's own of the field leaves the salt on (ASVS 5.0 V8.2.2).
+
+    Without the salt the request would meet the cache of every request that has none.
+    """
+    seen: list[httpx.Request] = []
+
+    def engine(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(400, json={"object": "error", "message": refusal, "code": 400})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine)) as http:
+        await _stream(
+            LLMAdapter(http_client=http), cache_salt="k" * 64,
+            payload={"model": "qwen", "messages": [{"role": "user", "content": content}]},
+        )
+    assert seen
+    assert all(json.loads(r.content)["cache_salt"] == "k" * 64 for r in seen)
+
+
+@pytest.mark.anyio
+async def test_a_rerank_body_that_cannot_take_the_salt_is_not_sent() -> None:
+    """Should LiteLLM post a rerank another way, it fails instead of going out without its salt."""
+    sent: list[dict[str, Any]] = []
+
+    class _Inner:
+        async def post(self, url: str, **kwargs: Any) -> None:
+            sent.append(kwargs)
+
+    salted = llm_adapter._salted_rerank()(_Inner(), "l" * 64)  # noqa: SLF001
+    with pytest.raises(RuntimeError, match="cache salt"):
+        await salted.post("http://node:8000/v1/rerank", content=b'{"query": "When?"}')
+    assert sent == []
 
 
 @pytest.mark.anyio

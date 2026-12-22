@@ -17,11 +17,11 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 import httpx
 import litellm
-from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler, get_async_httpx_client
 
 from faden_gateway.db.crypto import decrypt_provider_key
 from faden_gateway.db.models.gateway import ProviderType
@@ -64,8 +64,10 @@ _SWITCH_TEXT_MAX = 32
 _VLLM_EFFORTS = frozenset({"low", "medium", "high"})
 #: vLLM's field for the prompt cache a request may share (cache_salt.py). Only the gateway sets it.
 _CACHE_SALT = "cache_salt"
-#: An engine that refuses the salt as a field it does not support: vLLM 0.9 and 0.10 on their V0 engine.
-_SALT_REFUSAL = re.compile(r"cache_salt\W{0,3} is not supported", re.IGNORECASE)
+#: vLLM 0.9 and 0.10 refusing the salt on their V0 engine (``check_cache_salt_support``), word for word.
+_SALT_REFUSAL = re.compile(
+    r"cache_salt\W{0,3} is not supported with this instance of vLLM, which uses engine V0",
+)
 #: Models that refused the salt, each said once in the log (see _salt_refused).
 _UNSALTED: set[str] = set()
 #: What the body of a direct streamed chat is made of.
@@ -339,9 +341,21 @@ def _effort_refused(status: int, detail: str, request: dict[str, Any], model: st
     return _with_effort(request, instead)
 
 
-def _refuses_salt(status: int, detail: str) -> bool:
-    """Whether a refusal is the engine's of ``cache_salt`` as a field it does not support."""
-    return status in (400, 422) and _SALT_REFUSAL.search(detail) is not None
+def _refuses_salt(status: int, detail: str, request: dict[str, Any]) -> bool:
+    """Whether a refusal is the engine's of ``cache_salt`` as a field it does not support.
+
+    A refusal can repeat what the request said, so a request whose own text names ``cache_salt`` -- the
+    client's words, a document put into it -- is never taken for one: it cannot talk the gateway into
+    sending it without its salt (ASVS 5.0 V8.2.2).
+    """
+    if status not in (400, 422) or _SALT_REFUSAL.search(detail) is None:
+        return False
+    skip = {_CACHE_SALT, "extra_body", "client"}
+    unsalted = {key: value for key, value in request.items() if key not in skip}
+    extra = request.get("extra_body")
+    if isinstance(extra, dict):
+        unsalted["extra_body"] = {key: value for key, value in extra.items() if key != _CACHE_SALT}
+    return _CACHE_SALT not in json.dumps(unsalted, default=repr).lower()
 
 
 def _say_unsalted(model: str) -> None:
@@ -370,10 +384,10 @@ def _salt_refused(status: int, detail: str, request: dict[str, Any], model: str)
 
     vLLM 0.9 and 0.10 refuse ``cache_salt`` on their older V0 engine, which they run on a GPU below
     compute capability 8.0. That engine cannot keep caches apart, so the request goes again without the
-    salt instead of failing. A request without a salt meets only other unsalted entries, never a salted
-    one, so a client gains nothing by causing this.
+    salt instead of failing. Only vLLM's own sentence counts, and only for a request that does not name
+    the field itself (see _refuses_salt).
     """
-    if not _refuses_salt(status, detail):
+    if not _refuses_salt(status, detail, request):
         return None
     unsalted = _without_salt(request)
     if unsalted is not None:
@@ -1449,10 +1463,13 @@ class LLMAdapter:
             kwargs["client"] = upstream_tls.clients.handler(tls)
         if not (provider_type == ProviderType.VLLM and model_name.startswith("hosted_vllm/") and cache_salt):
             return await self._rerank(kwargs)
-        own = kwargs.get("client")
-        inner = own or get_async_httpx_client(llm_provider=litellm.LlmProviders("hosted_vllm"))
-        result = await self._rerank({**kwargs, "client": _SaltedRerank(inner, cache_salt)})
-        if not _refuses_salt(result.status_code, json.dumps(result.payload)):
+        from litellm.llms.custom_httpx import http_handler  # noqa: PLC0415 - as upstream_tls: on first use
+
+        inner = kwargs.get("client") or http_handler.get_async_httpx_client(
+            llm_provider=litellm.LlmProviders("hosted_vllm"),
+        )
+        result = await self._rerank({**kwargs, "client": _salted_rerank()(inner, cache_salt)})
+        if not _refuses_salt(result.status_code, json.dumps(result.payload), kwargs):
             return result
         _say_unsalted(model_name)
         return await self._rerank(kwargs)
@@ -1473,33 +1490,43 @@ class LLMAdapter:
             return CompletionResult(status_code=502, payload=_error_payload("server_error", _UPSTREAM_FAILED))
 
 
-class _SaltedRerank(AsyncHTTPHandler):
-    """LiteLLM's HTTP handler for a vLLM rerank, with the cache salt added to the body it posts.
+@lru_cache(maxsize=1)
+def _salted_rerank() -> type[Any]:
+    """The class of LiteLLM's HTTP handler for a vLLM rerank, with the cache salt added to the body it posts.
 
     LiteLLM builds that body from fixed fields (``HostedVLLMRerankConfig``) and drops any other, so the salt
     cannot go in as a parameter. LiteLLM posts the body through the handler it is given, and this one adds
     the salt and hands the body on to *inner*. It has no connection of its own: *inner* is the TLS
-    setting's handler or LiteLLM's shared one, and stays open.
+    setting's handler or LiteLLM's shared one, and stays open. Made on first use, as LiteLLM's HTTP module
+    is imported only then (``upstream_tls.handler`` does the same).
     """
+    from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler  # noqa: PLC0415
 
-    # No super().__init__(): it would make a client of its own.
-    def __init__(self, inner: AsyncHTTPHandler, salt: str) -> None:
-        self._inner = inner
-        self._salt = salt
+    class SaltedRerank(AsyncHTTPHandler):
+        # No super().__init__(): it would make a client of its own.
+        def __init__(self, inner: AsyncHTTPHandler, salt: str) -> None:
+            self._inner = inner
+            self._salt = salt
 
-    def __del__(self) -> None:
-        """Nothing to close: the connection is *inner*'s."""
+        def __del__(self) -> None:
+            """Nothing to close: the connection is *inner*'s."""
 
-    async def post(self, url: str, data: Any = None, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
-        """*inner*'s post, with the salt in the JSON body."""
-        if isinstance(data, (str, bytes)):
-            body = json.loads(data)
-            if isinstance(body, dict):
-                data = json.dumps({**body, _CACHE_SALT: self._salt})
-        given = kwargs.get("json")
-        if isinstance(given, dict):
-            kwargs["json"] = {**given, _CACHE_SALT: self._salt}
-        return await self._inner.post(url, data=data, **kwargs)
+        async def post(self, url: str, data: Any = None, **kwargs: Any) -> httpx.Response:  # type: ignore[override]
+            """*inner*'s post, with the salt in the JSON body; refused when the body cannot take it."""
+            salted = False
+            if isinstance(data, (str, bytes)):
+                body = json.loads(data)
+                if isinstance(body, dict):
+                    data, salted = json.dumps({**body, _CACHE_SALT: self._salt}), True
+            given = kwargs.get("json")
+            if isinstance(given, dict):
+                kwargs["json"], salted = {**given, _CACHE_SALT: self._salt}, True
+            if not salted:
+                # LiteLLM posts the body another way now: no rerank goes out without its salt.
+                raise RuntimeError("the rerank body could not take the cache salt")
+            return await self._inner.post(url, data=data, **kwargs)
+
+    return SaltedRerank
 
 
 #: Providers whose rerank API is the Cohere / Jina shape at ``/v1/rerank``.

@@ -159,10 +159,14 @@ This applies to chat, embedding and reranking models that run on vLLM, on a clus
 Docker. On a Mac the cache is off. Other engines (Ollama, llama.cpp, TGI) and remote providers get no separate cache
 from the server.
 
-Older vLLM versions cannot keep the caches apart. That holds for versions before 0.9. It also holds for 0.9 and 0.10
-when they run their older engine, as they do on a GPU below compute capability 8.0. If such an engine has its cache
-switched on, everyone shares it. On these GPUs, Local Docker runs vLLM 0.6.6. Its cache stays off unless you add
+Older vLLM versions cannot keep the caches apart. For chat models, that holds for versions before 0.9. It also holds
+for 0.9 and 0.10 when they run their older engine, as they do on a GPU below compute capability 8.0. Embedding and
+reranking models need vLLM 0.16 or newer. If an older engine has its cache switched on, everyone shares it. On GPUs
+below compute capability 8.0, Local Docker runs vLLM 0.6.6. Its cache stays off unless you add
 `--enable-prefix-caching` to its engine settings.
+
+The knowledge base (RAG Lite) sends its own requests straight to the models, for searches and when it reads in
+documents. These requests share one cache. Each person's own cache stays apart from it.
 
 To let the people of one usage group share a cache, set this in `.env`, then run `faden up`:
 

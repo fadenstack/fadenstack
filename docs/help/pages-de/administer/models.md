@@ -167,10 +167,14 @@ Das gilt für Chat-, Embedding- und Reranking-Modelle auf vLLM, in einem Cluster
 Auf einem Mac ist der Cache aus. Andere Engines (Ollama, llama.cpp, TGI) und externe Provider bekommen vom Server
 keinen getrennten Cache.
 
-Ältere vLLM-Versionen können die Caches nicht trennen. Das gilt für Versionen vor 0.9. Es gilt auch für 0.9 und 0.10,
-wenn sie ihre ältere Engine nutzen, wie auf einer GPU unter Compute Capability 8.0. Ist bei einer solchen Engine der
-Cache eingeschaltet, teilen ihn alle. Auf diesen GPUs nutzt Local Docker vLLM 0.6.6. Dessen Cache bleibt aus, solange
-Sie `--enable-prefix-caching` nicht in seine Engine-Einstellungen eintragen.
+Ältere vLLM-Versionen können die Caches nicht trennen. Für Chat-Modelle gilt das für Versionen vor 0.9. Es gilt auch
+für 0.9 und 0.10, wenn sie ihre ältere Engine nutzen, wie auf einer GPU unter Compute Capability 8.0. Embedding- und
+Reranking-Modelle brauchen vLLM 0.16 oder neuer. Ist bei einer älteren Engine der Cache eingeschaltet, teilen ihn
+alle. Auf GPUs unter Compute Capability 8.0 nutzt Local Docker vLLM 0.6.6. Dessen Cache bleibt aus, solange Sie
+`--enable-prefix-caching` nicht in seine Engine-Einstellungen eintragen.
+
+Die Wissensdatenbank (RAG Lite) sendet ihre eigenen Anfragen direkt an die Modelle, für Suchen und beim Einlesen von
+Dokumenten. Diese Anfragen teilen sich einen Cache. Die Caches der einzelnen Personen bleiben davon getrennt.
 
 Damit die Personen einer Nutzungsgruppe einen Cache teilen, setzen Sie in `.env` diesen Wert und führen Sie dann
 `faden up` aus:
