@@ -12,7 +12,6 @@ import platform
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -24,7 +23,8 @@ from typing import Any
 import psutil
 
 from faden_agent import __version__
-from faden_agent.config import AgentConfig, _default_state_path
+from faden_agent.config import AgentConfig, _default_state_path, _detect_routable_ip
+from faden_agent.identity import default_agent_id
 from faden_agent import darwin_pf, darwin_service, server_trust
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
@@ -255,6 +255,11 @@ def _load_env_file() -> dict[str, str]:
     return merged
 
 
+def _routable_ip(backend_url: str | None) -> str | None:
+    """The address the route toward *backend_url* leaves from, or ``None`` (config._detect_routable_ip)."""
+    return _detect_routable_ip(backend_url) if backend_url else None
+
+
 def _effective_env() -> dict[str, str]:
     """The configuration as the agent will actually see it.
 
@@ -386,13 +391,11 @@ def _show_config() -> dict[str, str]:
     if not found_any:
         _warn(f"No config file found (checked {', '.join(str(p) for p in config_paths)})")
 
-    import socket
-    hostname = socket.gethostname()
-
+    # Neither defaults to the host name, which often carries a person's name (identity.py).
     fields = [
         ("BACKEND_URL", "http://127.0.0.1:8000"),
-        ("AGENT_ID", hostname),
-        ("HOST", hostname),
+        ("AGENT_ID", default_agent_id()),
+        ("HOST", "the address toward the backend"),
         ("ADVERTISE_HOST", ""),
         ("ADVERTISE_SCHEME", "http"),
         ("ENROLLMENT_TOKEN", ""),
@@ -633,13 +636,11 @@ def cmd_configure() -> None:
 
     _section("Identity")
 
-    import socket
-    hostname = socket.gethostname()
-
-    agent_id = _prompt("Agent ID", default=_cur("AGENT_ID") or hostname)
+    # Not the host name by default: it often carries a person's name (identity.py).
+    agent_id = _prompt("Agent ID", default=_cur("AGENT_ID") or default_agent_id())
     env[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
 
-    host = _prompt("Host identifier", default=_cur("HOST") or hostname)
+    host = _prompt("Host identifier", default=_cur("HOST") or _routable_ip(_cur("BACKEND_URL")) or agent_id)
     env[f"{_ENV_PREFIX}HOST"] = host
 
     advertise_host = _prompt(
@@ -1303,9 +1304,13 @@ def cmd_join(
         # "192.0.2.220:8000" is what a person types; accept it.
         backend = f"http://{backend}"
 
-    hostname = socket.gethostname()
-    agent_id = merged.get(f"{_ENV_PREFIX}AGENT_ID") or hostname
-    host = merged.get(f"{_ENV_PREFIX}ADVERTISE_HOST") or merged.get(f"{_ENV_PREFIX}HOST") or hostname
+    # Neither defaults to the host name, which often carries a person's name (identity.py): the
+    # name comes from the machine's id, the address is the one the route to the backend leaves from.
+    agent_id = merged.get(f"{_ENV_PREFIX}AGENT_ID") or default_agent_id()
+    host = (
+        merged.get(f"{_ENV_PREFIX}ADVERTISE_HOST") or merged.get(f"{_ENV_PREFIX}HOST")
+        or _routable_ip(backend) or agent_id
+    )
 
     _section("This machine")
     _kv("Name", agent_id)

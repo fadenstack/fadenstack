@@ -40,6 +40,28 @@ async def test_one_call_makes_the_environment_and_a_second_returns_it(dbsession:
     assert second.id != env.id and second.control_plane_id == env.control_plane_id  # one plane, one env per Mac
 
 
+async def test_the_environment_is_never_named_after_the_mac_s_host_name(dbsession: AsyncSession) -> None:
+    """A Mac that joined under its host name keeps it as its agent id; its environment does not take it."""
+    named = await _node(dbsession, MAC)
+    named.agent_id = "annas-macbook-pro"
+    await dbsession.flush()
+    env, _ = await create_environment_per_machine(dbsession, named.id)
+    assert env.name == f"mac-{str(named.id)[:8]}"
+    assert "anna" not in f"{env.name} {env.description}"
+
+    # A Mac that joined under the agent's own default name (machine id) gives its environment that name.
+    neutral = await _node(dbsession, MAC, host="10.0.0.11")
+    neutral.agent_id = "mac-3f9a2c1b"
+    await dbsession.flush()
+    env, _ = await create_environment_per_machine(dbsession, neutral.id)
+    assert env.name == "mac-3f9a2c1b"
+
+    # The administrator's name wins.
+    chosen = await _node(dbsession, MAC, host="10.0.0.12")
+    env, _ = await create_environment_per_machine(dbsession, chosen.id, "studio")
+    assert env.name == "studio"
+
+
 async def test_a_mac_whose_agent_cannot_serve_gets_a_sentence(dbsession: AsyncSession) -> None:
     old = await _node(dbsession, {k: v for k, v in MAC.items() if k != "native_runtime"})
     with pytest.raises(ConflictError, match="native model runtime"):
