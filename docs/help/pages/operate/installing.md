@@ -119,6 +119,7 @@ Next: [add the GPU machines](machines.md).
 |---|---|
 | `~/fadenstack/` | The deployment: compose file, `.env`, service configuration |
 | `~/fadenstack/.env` | Every password, key and setting, readable by you only. Keep it private, and keep a copy with your backups |
+| `~/fadenstack/.faden-keys.json` | The key record: the names and fingerprints of the keys that seal stored data, never the keys. Readable by you only. See [The key record](backups.md#the-key-record) |
 | `~/fadenstack/tls/`, `~/fadenstack/tls-ca/` | The served certificate, and the server's own certificate authority with its key |
 | `~/fadenstack/backups/` | Backups |
 | `~/fadenstack/backup-key.pub` | The public half of the backup key: backups are encrypted to it. It opens nothing |
@@ -182,9 +183,25 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. The logs you read in Grafana
-are kept in Loki and are not rotated away: Alloy reads each container's log through Docker, which carries on across
-a rotation. Keep the limits generous, as Docker keeps only what fits in them and Alloy has to be running to collect a line.
+Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. Docker's rotation does not lose
+the logs you read in Grafana: Alloy reads each container's log through Docker, which carries on across a rotation.
+Keep the limits generous, as Docker keeps only what fits in them and Alloy has to be running to collect a line.
+
+### Log retention
+
+The logs you read in Grafana are kept in Loki. Loki keeps them for 7 days, then deletes them. A deleted log line is
+gone for good. A default backup holds no logs; only a backup with `--include-volumes` does (see
+[Backups](backups.md)). To keep them longer, set the number of days in `.env`, or use
+`faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=7
+```
+
+Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650.
+`faden upgrade` keeps it, as it keeps the rest of `.env`. `faden doctor` shows how long the logs are kept. It also
+flags a value Loki cannot use. More days take more disk space. Before release 0.7.5, Loki deleted nothing and its
+volume grew without end.
 
 ### Redis memory
 
@@ -225,6 +242,7 @@ Started by hand with `docker compose` instead, set them yourself, each to a long
 | `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `CLICKHOUSE_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | The stores and Grafana. Grafana reads its password when it first starts, so changing it later in `.env` does not change it in Grafana |
 | `LANGFUSE_INIT_USER_PASSWORD` | The password of Langfuse's first user (`LANGFUSE_INIT_USER_EMAIL`, normally the administrator's e-mail). Langfuse reads it once, when it creates the user: change it in Langfuse after that, and note the new one in `.env` |
 | `RABBITMQ_ADMIN_PASS`, `RABBITMQ_BACKEND_PASS`, `RABBITMQ_API_PASS`, `RABBITMQ_PII_PASS` | The message broker. Its users come from `rabbitmq/definitions.json`, which `faden deploy` writes from these |
+| `.faden-keys.json` (a file beside `.env`, not a variable) | Which of these keys seal stored data. From then on `faden` refuses to create, replace or remove one of them by itself, so a wrong `.env` cannot quietly lock you out of your own data. See [The key record](backups.md#the-key-record) |
 
 Outside development, the backend, the gateway and the MCP and skills services do not start on the development
 values that are published with the source code, and say what to set.

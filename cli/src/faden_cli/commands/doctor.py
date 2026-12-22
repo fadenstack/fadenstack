@@ -129,6 +129,12 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     # ── Release ───────────────────────────────────────────────────
     _release_check()
 
+    # ── The keys against the stored data, the key record, the backup key ──
+    keys_ok = _keys_check(docker_running=docker.daemon_running)
+
+    # ── How long the logs in Grafana are kept ──
+    logs_ok = _logs_check()
+
     # ── Verdict ───────────────────────────────────────────────────
     all_ok = (
         docker.installed
@@ -137,6 +143,8 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
         and ram_ok
         and disk_ok
         and not conflicts
+        and keys_ok
+        and logs_ok
     )
     console.print()
     if all_ok:
@@ -267,6 +275,79 @@ def _release_check() -> None:
         f"{f' ({found.severity})' if found.severity != 'normal' else ''}"
         " -- faden version shows how to upgrade"
     )
+
+
+#: How doctor shows each state of the key record.
+_RECORD_STATES = {
+    "fresh": (True, "written for the .env there is"),
+    "missing": (True, "none yet: `faden up` writes it once the keys open the stored data"),
+    "stale": (
+        True,
+        (
+            "written for another .env (changed outside faden): `faden up` writes it again once the keys open "
+            "the stored data, and refuses if they do not"
+        ),
+    ),
+    "unreadable": (False, "does not read: move it aside, then `faden up` writes it again"),
+}
+
+
+def _logs_check() -> bool:
+    """How long Loki keeps the logs Grafana shows (FADEN_LOG_RETENTION_DAYS in .env); whether the value works.
+
+    Loki reads it through the compose file (shared/loki/local-config.yaml). A value that is not a whole number
+    of days stops Loki from starting, and 0 makes it keep every log for ever: both are reported.
+    """
+    from faden_cli.commands.deploy import MAX_LOG_RETENTION_DAYS, MIN_LOG_RETENTION_DAYS  # noqa: PLC0415
+    from faden_cli.core.env_gen import DEPLOY_SETTINGS, read_env_file  # noqa: PLC0415
+
+    _, env_path = _install_compose()
+    if env_path is None or not env_path.is_file():
+        return True
+    raw = (read_env_file(env_path).get("FADEN_LOG_RETENTION_DAYS") or "").strip()
+    days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
+    if not days.isdigit() or not MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+        console.print(
+            f"{_check_mark(False)}  Logs: FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days "
+            f"from {MIN_LOG_RETENTION_DAYS} to {MAX_LOG_RETENTION_DAYS}. Loki does not start with it, or keeps "
+            "every log for ever (0). Set it, then run `faden up`."
+        )
+        return False
+    console.print(f"{_check_mark(True)}  Logs in Grafana: kept {days} days, then deleted for good")
+    return True
+
+
+def _keys_check(*, docker_running: bool) -> bool:
+    """The key check in the running services, the key record's state, and the backup key; whether all is well.
+
+    Reports only: the record is written by ``faden up``, ``deploy``, ``upgrade`` and ``restore``.
+    """
+    from faden_cli.core import backup_key, key_check, key_record  # noqa: PLC0415
+    from faden_cli.core.settings import load_config  # noqa: PLC0415
+
+    cfg = load_config()
+    if not cfg.install_dir or not cfg.env_path.is_file():
+        return True
+    ok = True
+    state = key_record.state(cfg.env_path)
+    fine, said = _RECORD_STATES[state]
+    ok &= fine
+    console.print(f"\n{_check_mark(fine)}  Key record ({key_record.FILE}): {said}")
+    if docker_running:
+        result = key_check.run(cfg.profiles)
+        for line in result.failed:
+            console.print(f"{_check_mark(False)}  Keys: {line}")
+        if result.failed:
+            console.print(f"[dim]  {key_check.REMEDY}[/dim]")
+            ok = False
+        for line in result.lines()[len(result.failed):]:
+            console.print(f"[cyan]i[/cyan]  Keys: {line}")
+        if result.passed and not result.failed:
+            console.print(f"{_check_mark(True)}  Keys open the stored data: {', '.join(result.passed)}")
+    note = backup_key.reminder(cfg.install_path)
+    said = note or "made, its recovery key kept off this server"
+    console.print(f"{_check_mark(note is None)}  Backup key: {said}")
+    return ok
 
 
 def _https_check() -> None:

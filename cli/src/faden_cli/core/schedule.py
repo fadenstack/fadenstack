@@ -27,6 +27,8 @@ from pathlib import Path
 MARK = "# faden-backup"
 #: The systemd user units of the backup.
 UNIT = "faden-backup"
+#: The mode of the systemd user units written (they hold no secret).
+UNIT_MODE = 0o644
 #: The systemd user units (and crontab mark) of the daily ``faden tls renew``.
 TLS_UNIT = "faden-tls-renew"
 
@@ -195,8 +197,11 @@ def install_job(job: Job) -> tuple[str, list[str]]:
     if _systemd_user():
         directory = _unit_dir()
         directory.mkdir(parents=True, exist_ok=True)
+        # Durable: a unit file left empty by a power loss stops the nightly backup without a word.
+        from faden_cli.core.private_files import write_durable  # noqa: PLC0415
+
         for name, text in job_units(job, config).items():
-            (directory / name).write_text(text, encoding="utf-8")
+            write_durable(directory / name, text.encode("utf-8"), mode=UNIT_MODE)
         _run(["systemctl", "--user", "daemon-reload"])
         enabled = _run(["systemctl", "--user", "enable", "--now", f"{job.unit}.timer"])
         if enabled.returncode != 0:

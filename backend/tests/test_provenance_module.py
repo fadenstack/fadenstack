@@ -99,6 +99,7 @@ def test_a_published_service_token_is_refused_outside_development() -> None:
             "environment": "production", "settings_master_key": "a-key-of-this-install-0123456789-abcdefghij",
             "mcp_enabled": False, "skills_enabled": False, "allow_published_keys": False,
             "provenance_service_token": "a-token-of-this-install",
+            "credential_pepper": "a-pepper-of-this-install-0123456789",
         }
         return Settings(**{**base, **values})  # type: ignore[arg-type]
 

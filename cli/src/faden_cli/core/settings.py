@@ -43,6 +43,8 @@ def _default_config_dir() -> Path:
 
 _DEFAULT_CONFIG_DIR = _default_config_dir()
 _DEFAULT_CONFIG_FILE = _DEFAULT_CONFIG_DIR / "faden.yaml"
+#: The mode a new faden.yaml gets (one that exists keeps its own): as the default umask left it before.
+CONFIG_MODE = 0o644
 
 
 @dataclass
@@ -141,8 +143,12 @@ def save_config(cfg: FadenConfig) -> Path:
     """Write the config to disk.  Creates parent dirs as needed."""
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.dump(_to_dict(cfg), default_flow_style=False, sort_keys=False), encoding="utf-8")
-    return path
+    # Durable, its mode kept: without it faden no longer finds the install (install_dir) after a power loss.
+    from faden_cli.core.private_files import write_durable  # noqa: PLC0415
+
+    mode = path.stat().st_mode & 0o777 if path.is_file() else CONFIG_MODE
+    text = yaml.dump(_to_dict(cfg), default_flow_style=False, sort_keys=False)
+    return write_durable(path, text.encode("utf-8"), mode=mode)
 
 
 # ── Serialisation helpers ─────────────────────────────────────────

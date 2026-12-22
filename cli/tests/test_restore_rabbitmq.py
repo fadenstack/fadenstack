@@ -40,7 +40,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     ctx = SimpleNamespace(project_dir=root, env_file=root / ".env")
     state = SimpleNamespace(root=root, started=0, steps=[])
 
-    def fake_restore_env(_backup: Path, env_path: Path) -> bool:
+    def fake_restore_env(_backup: Path, env_path: Path, **_: object) -> bool:
         env_path.write_text(RESTORED_ENV, encoding="utf-8")
         return True
 

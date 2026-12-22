@@ -54,6 +54,73 @@ def write_private(path: Path, data: bytes, *, mode: int = PRIVATE_FILE) -> Path:
     return path
 
 
+#: How a folder is opened to fsync it (POSIX only).
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+
+
+def sync_dir(path: Path) -> None:
+    """Make the folder *path*'s entries durable: a file created, renamed or removed in it survives a power loss.
+
+    POSIX only: a folder cannot be opened for this on Windows, where NTFS journals the rename itself.
+    """
+    if not _posix():
+        return
+    fd = os.open(str(path), _DIR_FLAGS)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_file(path: Path) -> None:
+    """Make the content of the existing file *path* durable (fsync); it is not changed."""
+    flags = (os.O_RDWR if not _posix() else os.O_RDONLY) | getattr(os, "O_BINARY", 0)  # Windows needs write access
+    fd = os.open(str(path), flags)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_tree(root: Path) -> None:
+    """Make everything below *root* durable: each file, then each folder from the deepest up, then *root*'s parent.
+
+    For a backup: the way back for an upgrade must be on disk before the upgrade changes anything.
+    """
+    root = Path(root)
+    folders: list[Path] = []
+    for current, _dirs, files in os.walk(root):
+        here = Path(current)
+        folders.append(here)
+        for name in files:
+            sync_file(here / name)
+    for folder in reversed(folders):
+        sync_dir(folder)
+    sync_dir(root.parent)
+
+
+def write_durable(path: Path, data: bytes, *, mode: int = PRIVATE_FILE) -> Path:
+    """Write *data* to *path* so a crash, a full disk or a power loss leaves the old file or the new, never half.
+
+    Staged beside it (``<name>.writing``, *mode* from the first byte), flushed and fsynced, moved over *path*,
+    and on POSIX the folder fsynced too. A rename alone is atomic but not durable: after a power loss a
+    filesystem such as XFS can show the new name with no content, and an empty ``.env`` loses every key. For
+    the files that hold keys (``.env``, the key record, the backup key, a recovery key left on the server).
+    """
+    path = Path(path)
+    staged = path.with_name(path.name + ".writing")
+    try:
+        with open_private(staged, mode=mode) as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+    sync_dir(path.parent)
+    return path
+
+
 def make_private(path: Path, *, mode: int = PRIVATE_FILE) -> bool:
     """Give an existing file *mode*; ``False`` when it could not be changed (another user's file)."""
     if not _posix() or not path.is_file() or path.is_symlink():

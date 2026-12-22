@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
-import os
 import socket
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -238,18 +237,16 @@ def _issued_by_current_ca(install_dir: Path, cert: x509.Certificate) -> bool:
 
 
 def _write(path: Path, data: bytes, *, mode: int) -> None:
-    """Write *data* with *mode* from the start, so a key is never readable by others."""
+    """Write *data* with *mode* from the start, so a key is never readable by others; durable.
+
+    Staged, fsynced, renamed, its folder fsynced (``private_files.write_durable``): a CA key lost to a power
+    loss means issuing every certificate again, and machines trusting a new authority. ``tls/`` is mounted as a
+    folder, so the rename reaches the containers like the file it replaces.
+    """
+    from faden_cli.core.private_files import write_durable  # noqa: PLC0415
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    # O_BINARY: Windows' C runtime would otherwise turn every newline into CRLF.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
-    fd = os.open(str(tmp), flags, mode)
-    try:
-        os.write(fd, data)
-    finally:
-        os.close(fd)
-    tmp.chmod(mode)
-    tmp.replace(path)
+    write_durable(path, data, mode=mode)
 
 
 def chose_off(install_dir: Path) -> bool:

@@ -69,6 +69,14 @@ class ProvenanceKeyError(ValueError):
     """A provenance key in ``.env`` does not read; the message names the key, never its value."""
 
 
+def is_placeholder(value: str) -> bool:
+    """Whether *value* stands for a key kept in OpenBao (``openbao:<path>``, written by a later release).
+
+    It counts as present: nothing here issues, adds to or merges a key in its place.
+    """
+    return value.strip().startswith("openbao:")
+
+
 # ── Versioned keys: the hash keys and the watermark keys ──────────
 
 
@@ -296,6 +304,8 @@ def signer_due(install_dir: Path, env: dict[str, str], *, now: datetime | None =
     from faden_cli.core import tls  # noqa: PLC0415
 
     now = now or datetime.now(UTC)
+    if any(is_placeholder(env.get(key, "")) for key in SIGNER_KEYS):
+        return None  # kept in OpenBao (a later release): present, and not this release's to issue again
     if not env.get(SIGNING_KEY) or not env.get(SIGNING_CERTS):
         return "there was none"
     found = _signer_in(env)
@@ -360,12 +370,15 @@ def ensure(install_dir: Path, env_path: Path, *, now: datetime | None = None) ->
             values[name] = add_version("", name)
             done.made.append(name)
             continue
+        if is_placeholder(env[name]):
+            continue  # kept in OpenBao: present
         try:
             parse_versions(env[name], name)
         except ProvenanceKeyError as exc:
             done.problems.append(f"{exc} It is left as it is; the provenance engine cannot use it so.")
     if values:
-        rewrite_env(env_path, set_values=values, header=ENV_HEADER)
+        # One of the writers allowed to change what the key record lists: it adds versions, never drops one.
+        rewrite_env(env_path, set_values=values, header=ENV_HEADER, keys_changed=True)
     return done
 
 
@@ -415,8 +428,8 @@ def keep_after_restore(env_path: Path, before: dict[str, str]) -> list[str]:
     notes: list[str] = []
     for name in VERSIONED_KEYS:
         kept, restored = before.get(name, ""), restored_env.get(name, "")
-        if not kept:
-            continue
+        if not kept or is_placeholder(kept) or is_placeholder(restored):
+            continue  # a placeholder (a key kept in OpenBao) is present, and never merged here
         if not restored:
             merged: str | None = kept  # nothing restored in its place: the install's value, as it was
         else:
@@ -428,7 +441,8 @@ def keep_after_restore(env_path: Path, before: dict[str, str]) -> list[str]:
         if merged is not None and merged != restored:
             values[name] = merged
     if values:
-        rewrite_env(env_path, set_values=values, header=ENV_HEADER)
+        # Allowed to change what the key record lists: the merged versions keep every key either side had.
+        rewrite_env(env_path, set_values=values, header=ENV_HEADER, keys_changed=True)
     return notes
 
 

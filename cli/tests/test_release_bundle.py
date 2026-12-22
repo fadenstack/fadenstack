@@ -142,7 +142,8 @@ def test_an_upgrade_moves_a_release_install_to_this_release(
     assert "REDIS_AUTH" in env, "keys a release introduces are added"
     assert env["FADEN_BACKEND_BOOTSTRAP_TOKEN"], "an install from before the bootstrap token gets one"
     # Pulled, not built; then the front door restarts first, and the rest.
-    assert calls == ["pull", "up", "up", "runtime images"], "published images are pulled, not built"
+    # PostgreSQL first, for the key check before the upgrade (its images are answered by conftest).
+    assert calls == ["up", "pull", "up", "up", "runtime images"], "published images are pulled, not built"
     assert bundle.installed_release(install) == __version__
 
 

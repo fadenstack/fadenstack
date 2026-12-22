@@ -121,6 +121,18 @@ class ComposeContext:
             error(f"The keys' files could not be written: {exc}")
             sys.exit(1)
 
+    def recorded_keys(self) -> set[str]:
+        """The keys the install's key record lists (core/key_record.py); empty without a record."""
+        from faden_cli.core import key_record  # noqa: PLC0415
+
+        if self.env_file is None:
+            return set()
+        try:
+            record = key_record.load(Path(str(self.env_file)))
+        except key_record.KeyRecordError:
+            return set()
+        return set(record.keys) if record is not None else set()
+
     def extension_overlays(self) -> list[Path]:
         """The add-ons' compose files beside the main one that exist (``registry.extend_compose_files``)."""
         from faden_cli.core.registry import COMPOSE_OVERLAYS  # noqa: PLC0415
@@ -154,6 +166,18 @@ class ComposeContext:
         for p in self.profiles:
             cmd.extend(["--profile", p])
         return cmd
+
+
+def _missing_hint(ctx: ComposeContext, missing: list[str]) -> str:
+    """What to do about required keys ``.env`` lacks: put back a recorded one, or ``faden upgrade`` writes it."""
+    recorded = sorted(ctx.recorded_keys() & set(missing))
+    if recorded:
+        return (
+            f"the key record lists {', '.join(recorded)}: stored data is sealed with "
+            f"{'it' if len(recorded) == 1 else 'them'}, and no faden command makes a new one. Put the recorded "
+            "value back into .env from a backup's .env (.env.bak) (Help: Backups, The key record)."
+        )
+    return "`faden upgrade` writes the ones an install lacks (Help, Installing, Secrets in .env)."
 
 
 # ── Constants ─────────────────────────────────────────────────────
@@ -256,8 +280,8 @@ def up(
     """
     if missing := ctx.write_secret_files():
         error(
-            f"Not set in .env: {', '.join(missing)}. The services cannot start without them; `faden upgrade` "
-            "writes the ones an install lacks (Help, Installing, Secrets in .env)."
+            f"Not set in .env: {', '.join(missing)}. The services cannot start without them; "
+            f"{_missing_hint(ctx, missing)}"
         )
         return 1
     if "pii" in ctx.profiles and not build and (services is None or "faden-pii" in services):

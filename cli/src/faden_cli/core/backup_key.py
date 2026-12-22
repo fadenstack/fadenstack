@@ -21,10 +21,12 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
 from faden_cli.core import backup_crypto
 from faden_cli.core.backup_crypto import RecoveryKey
 from faden_cli.core.console import console, info, success, warning
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 
 PUBLIC_FILE = "backup-key.pub"
 PENDING_FILE = "backup-recovery-key.txt"
+#: The public key is no secret; it was written with the default mode before.
+PUBLIC_MODE = 0o644
 #: Groups asked for, and wrong answers before the key is shown again from the start.
 ASKED_GROUPS = 2
 ATTEMPTS = 3
@@ -104,7 +106,7 @@ def ceremony(key: RecoveryKey, install_dir: Path, *, write_to: Path | None = Non
     if write_to is not None:
         if _inside(write_to, install_dir):
             raise click.UsageError(f"{write_to} is inside the install folder: the key has to be kept off it.")
-        write_private(write_to, (key.secret + "\n").encode("utf-8"))
+        write_durable(write_to, (key.secret + "\n").encode("utf-8"))
         if RecoveryKey.from_text(write_to.read_text(encoding="utf-8")).secret != key.secret:
             raise click.ClickException(f"The key read back from {write_to} is not the key written.")
         success(f"Recovery key written to {write_to}. Keep that copy off this server.")
@@ -131,7 +133,7 @@ def create(
         )
     key = RecoveryKey.generate()
     if unattended and write_to is None:
-        write_private(
+        write_durable(
             install_dir / PENDING_FILE,
             (
                 "Fadenstack backup recovery key. It opens every backup of this install.\n"
@@ -141,7 +143,8 @@ def create(
         )
     else:
         ceremony(key, install_dir, write_to=write_to)
-    (install_dir / PUBLIC_FILE).write_text(key.public + "\n", encoding="utf-8")
+    # The public half, which every backup is encrypted to: durable like the recovery key beside it, readable.
+    write_durable(install_dir / PUBLIC_FILE, (key.public + "\n").encode("utf-8"), mode=PUBLIC_MODE)
     return key
 
 
@@ -181,6 +184,44 @@ def key_step(install_dir: Path, *, yes: bool, deploy: bool) -> None:
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
     record_event("backup.key.create", "install", key.id, metadata={"replaced": False, "left_on_server": False})
+
+
+def upgrade_step(install_dir: Path, *, yes: bool) -> None:
+    """The backup key in ``faden upgrade``, before its backup: made when the install has none.
+
+    The upgrade's backup holds every key and database of the install, and it is what going back restores: from
+    this release on it is encrypted, so an install without a backup key gets one first. Someone at the terminal
+    keeps its recovery key now; unattended (``-y``), or when they would rather not now, the recovery key is
+    left on the server (owner-only) until ``faden backup key confirm``, with a warning, and the upgrade goes on
+    (D48: unattended upgrades keep working). A restore finds a recovery key left on the server by itself.
+    """
+    if recipient(install_dir) is not None or pending(install_dir) is not None:
+        if note := reminder(install_dir):
+            warning(note)
+        return
+    console.print("\n[bold cyan]Backup encryption[/bold cyan]")
+    console.print(
+        "  The upgrade's backup, and every backup from now on, is encrypted to a backup key, made now. It opens\n"
+        "  only with its recovery key, which belongs off this server (a password manager, a sheet in a safe)."
+    )
+    left = yes or not click.confirm("  Show the recovery key now, to keep it off this server?", default=True)
+    if not left:
+        try:
+            key = create(install_dir, unattended=False)
+        except click.Abort:
+            left = True
+        else:
+            success(f"The upgrade's backup and every backup from now on are encrypted to the backup key {key.id}.")
+    if left:
+        key = create(install_dir, unattended=True)
+        info(f"The upgrade's backup and every backup from now on are encrypted to the backup key {key.id}.")
+        warning(reminder(install_dir) or "")
+    from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
+
+    record_event(
+        "backup.key.create", "install", key.id,
+        metadata={"replaced": False, "left_on_server": left, "by": "upgrade"},
+    )
 
 
 def confirm(install_dir: Path) -> bool:

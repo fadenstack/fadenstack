@@ -7,7 +7,6 @@ The user can then override individual values via ``faden config set``.
 
 from __future__ import annotations
 
-import os
 import secrets
 import string
 from pathlib import Path
@@ -15,7 +14,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from faden_cli.core import provenance_keys
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 from faden_cli.core.registry import BUILTIN_MODULES, MODULES, module_env_vars
 from faden_cli.core.sysinfo import calculate_tune_profile
 
@@ -66,7 +65,9 @@ SECRET_KEYS: frozenset[str] = frozenset({
 #: ``faden deploy``. Without it bootstrap is refused: the first admin went to whoever asked first.
 #: Settings deploy writes with their defaults and upgrade adds to an older .env (the compose file has the same
 #: fallbacks). Rotation of every container's Docker log: the largest file and how many are kept per container,
-#: so 50m x 5 is at most 250 MB each. FADEN_REDIS_MAXMEMORY: the most memory Redis uses; at it Redis refuses
+#: so 50m x 5 is at most 250 MB each. FADEN_LOG_RETENTION_DAYS: how many days Loki keeps the logs Grafana shows
+#: before it deletes them for good (shared/loki/local-config.yaml reads it; whole days, at least 1).
+#: FADEN_REDIS_MAXMEMORY: the most memory Redis uses; at it Redis refuses
 #: writes (noeviction) rather than the host running out (see the redis service in the compose file).
 #: FADEN_DATA_DIR: empty keeps the company data (chat attachments and knowledge files, nothing else: see
 #: ``DATA_DIR_VOLUMES``) in Docker named volumes; a directory puts it there instead (Help: Installing, Where the
@@ -74,6 +75,7 @@ SECRET_KEYS: frozenset[str] = frozenset({
 DEPLOY_SETTINGS: dict[str, str] = {
     "FADEN_LOG_MAX_SIZE": "50m",
     "FADEN_LOG_MAX_FILE": "5",
+    "FADEN_LOG_RETENTION_DAYS": "7",
     "FADEN_REDIS_MAXMEMORY": "1gb",
     "FADEN_DATA_DIR": "",
 }
@@ -139,6 +141,36 @@ MCP_KEY = "FADEN_MCP_ENCRYPTION_KEY"
 _TOKEN_GROUPS: tuple[tuple[str, ...], ...] = tuple(
     module.service_token_keys for module in _MODULES if module.service_token_keys
 )
+
+
+def write_env_bytes(env_path: Path, data: bytes, *, keys_changed: bool = False) -> Path:
+    """Write *data* as the install's ``.env``: every write of ``.env`` by this CLI goes through here.
+
+    Atomic: the new content is written owner-only next to ``.env`` and moved over it (``Path.replace``), so a
+    crash or a full disk leaves the old file or the new one, never half of either: a truncated ``.env`` lost
+    every key of the install. ``secrets/`` is not written this way: compose bind-mounts those files, and a
+    mounted file keeps showing the one it was mounted from.
+
+    The key record (:mod:`faden_cli.core.key_record`) guards it: a write that would create a key the record
+    lists but ``.env`` lacks, replace one, or remove one is refused with ``KeyRecordError`` before anything is
+    written. *keys_changed* is for the three writers allowed to change a recorded key (``faden secrets
+    rotate``, ``provenance_keys.ensure``, ``provenance_keys.keep_after_restore``): their write is not refused,
+    and the record takes the new fingerprints.
+    """
+    from faden_cli.core import key_record  # noqa: PLC0415 -- it reads the provenance keys, which import this
+
+    env_path = Path(env_path)
+    before = env_path.read_bytes() if env_path.is_file() else None
+    if not keys_changed:
+        key_record.guard(env_path, data)
+    replace_file(env_path, data)
+    key_record.carry(env_path, before, data, keys_changed=keys_changed)
+    return env_path
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    """Write *data* to *path* owner-only and durably: the old file or the new, never half (``write_durable``)."""
+    write_durable(path, data)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -479,8 +511,7 @@ def write_env_file(
 
     # Always write LF line endings — .env is consumed by Linux containers.
     # Readable by its owner only: it holds every password and key of the install.
-    write_private(output_path, "\n".join(lines).encode("utf-8"))
-    return output_path
+    return write_env_bytes(output_path, "\n".join(lines).encode("utf-8"))
 
 
 def _keep_provenance_keys(existing: dict[str, str], variables: dict[str, str], *, signer: bool) -> None:
@@ -647,7 +678,7 @@ def _put_env(env_path: Path, values: dict[str, str], *, header: str) -> None:
             lines.append("")
         lines += [f"# ── {header} ──", *appended]
     # LF and owner-only, like write_env_file.
-    write_private(env_path, ("\n".join(lines) + "\n").encode("utf-8"))
+    write_env_bytes(env_path, ("\n".join(lines) + "\n").encode("utf-8"))
 
 
 def rewrite_env(
@@ -656,13 +687,14 @@ def rewrite_env(
     set_values: dict[str, str],
     remove: tuple[str, ...] = (),
     header: str = "Key rotation (faden secrets rotate)",
+    keys_changed: bool = False,
 ) -> None:
     """Set and remove keys in an install's ``.env`` in one atomic step, the rest of the file as it is.
 
     For ``faden secrets rotate``, whose steps each rest on what ``.env`` says, and for the provenance keys
-    (core/provenance_keys.py): the new file is written owner-only next to the old one and moved over it, so a
-    crash leaves the old file or the new one, never half of either. A key it removes loses its line; a key it
-    sets keeps its place, and one it adds goes under *header*.
+    (core/provenance_keys.py), through :func:`write_env_bytes`. A key it removes loses its line; a key it sets
+    keeps its place, and one it adds goes under *header*. *keys_changed*: the caller is one of the writers
+    allowed to change a key the key record lists, and the record follows (see :func:`write_env_bytes`).
     """
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
     where = _key_lines(lines)
@@ -676,13 +708,8 @@ def rewrite_env(
         if lines and lines[-1].strip():
             lines.append("")
         lines += [f"# ── {header} ──", *appended]
-    staged = env_path.with_name(env_path.name + ".rotating")
-    try:
-        # LF and owner-only from the first byte, like write_env_file.
-        write_private(staged, ("\n".join(lines) + "\n").encode("utf-8"))
-        os.replace(staged, env_path)
-    finally:
-        staged.unlink(missing_ok=True)
+    # LF and owner-only from the first byte, like write_env_file.
+    write_env_bytes(env_path, ("\n".join(lines) + "\n").encode("utf-8"), keys_changed=keys_changed)
 
 
 def set_module_env(
@@ -720,7 +747,7 @@ def set_module_env(
             lines.append("")
         lines += ["# ── Modules (faden module enable) ──", *appended]
     # LF, like write_env_file: the file is read by Linux containers. Owner-only, like write_env_file.
-    write_private(env_path, ("\n".join(lines) + "\n").encode("utf-8"))
+    write_env_bytes(env_path, ("\n".join(lines) + "\n").encode("utf-8"))
     return list(changes)
 
 

@@ -112,13 +112,27 @@ def backup_cmd(
     success(f"Backup created: {result.backup_dir}")
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
+    # A nightly backup nobody watches, written in plain form: said in its log and, more loudly, in the audit
+    # trail administrators read in the console, every night until the install has a backup key.
+    unencrypted_nightly = kind == "nightly" and not result.encrypted_to
+    if unencrypted_nightly:
+        warning(
+            "This nightly backup is NOT encrypted: the install has no backup key. It holds every key and database "
+            "of the install in plain form. Make the key: faden backup key create"
+        )
     record_event(
         "backup.create", "install", Path(str(result.backup_dir)).name,
         metadata={
             "kind": kind, "databases": len(result.databases), "volumes": list(result.volumes or []),
             "encrypted_to": result.encrypted_to or None,
+            **(
+                {"warning": "not encrypted: no backup key (faden backup key create)"}
+                if unencrypted_nightly else {}
+            ),
+            # Names only: the recorded keys .env lacked or held with another value, so nothing was rotated.
+            **({"rotation_held": list(result.rotation_held)} if result.rotation_held else {}),
         },
-        severity="normal",
+        severity="high" if unencrypted_nightly or result.rotation_held else "normal",
     )
     console.print(f"  Databases: {', '.join(result.databases)}")
     if result.env_snapshot:
@@ -136,6 +150,14 @@ def backup_cmd(
         console.print(f"  Encrypted to the backup key {result.encrypted_to}: restoring it takes the recovery key.")
     if note := backup_key.reminder(cfg.install_path):
         warning(note)
+    if result.rotation_held:
+        # Exit 1 so the nightly unit shows failed and someone looks: the backup itself is kept.
+        error(
+            f"The backup was kept ({Path(str(result.backup_dir)).name}), but no older backup was rotated away: .env "
+            f"disagrees with the key record ({', '.join(result.rotation_held)}). Exit code 1 until .env holds the "
+            "recorded keys again (Help: Backups, The key record)."
+        )
+        sys.exit(1)
 
 
 @backup_cmd.command("schedule")

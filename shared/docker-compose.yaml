@@ -1165,7 +1165,11 @@ services:
     # deliberately if you need to expose it behind a firewall/proxy.
     ports:
       - "${LOKI_BIND:-127.0.0.1}:3100:3100"
-    command: -config.file=/etc/loki/local-config.yaml
+    # -config.expand-env: the config file takes how long logs are kept from here, so the setting is in .env
+    # and survives `faden upgrade`, which replaces the config file.
+    command: -config.file=/etc/loki/local-config.yaml -config.expand-env=true
+    environment:
+      FADEN_LOG_RETENTION_DAYS: ${FADEN_LOG_RETENTION_DAYS:-7}
     volumes:
       - ./loki/local-config.yaml:/etc/loki/local-config.yaml:ro
       - loki_data:/loki

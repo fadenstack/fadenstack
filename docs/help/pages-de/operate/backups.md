@@ -11,12 +11,13 @@ her; die Wiederherstellung wird noch getestet (siehe [Wiederherstellen](#restore
 | Jede Datenbank im Postgres des Servers | Ja | Benutzer, Einstellungen, Provider, Maschinen, Cluster, Bereitstellungen, Chats, das Anfrageprotokoll |
 | Benutzer, Projekte, API-Schlüssel und Prompts von Langfuse | Ja, ab Release 0.7.1 | Vorher hat Langfuse sie in der eigenen Datenbank des Servers, `postgres`, abgelegt, die eine Sicherung auslässt. `faden upgrade` auf 0.7.1 verschiebt sie in eine eigene Datenbank; bis dahin meldet `faden backup`, dass es sie auslässt. Die Traces von Langfuse liegen in ClickHouse (siehe **Logs, Metriken, Traces** weiter unten) |
 | `.env` | Ja, außer mit `--db-only` | Sie enthält den Schlüssel, mit dem die Chats verschlüsselt sind, und die Schlüssel, die gespeicherte Geheimnisse verschlüsseln (das Hugging-Face-Token, geheime Einstellungen, die Zugangsdaten der MCP-Server). Eine Datenbank, die ohne ihre `.env` wiederhergestellt wird, enthält Chats und Geheimnisse, die niemand lesen kann |
+| Das Schlüsselverzeichnis (`.faden-keys.json`) | Ja, außer mit `--db-only` | Die Namen und Fingerabdrücke der Schlüssel, die gespeicherte Daten verschlüsseln, nie die Schlüssel selbst. Eine Wiederherstellung legt es mit der `.env` zurück (siehe [Das Schlüsselverzeichnis](#the-key-record)) |
 | Zertifikatsmaterial (`tls/`, `tls-ca/`) | Ja, außer mit `--db-only` | Das ausgelieferte Zertifikat und die eigene Zertifizierungsstelle des Servers mit ihrem privaten Schlüssel. Damit ist ein neu aufgesetzter Server einer, dem die Maschinen weiterhin vertrauen |
 | Das Release, Migrationsversionen und Prüfsummen | Ja | Das Release, das die Installation ausführte, und die `faden`-Version, mit der die Sicherung angelegt wurde; `faden restore` zeigt beide. Es prüft die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien, bevor es etwas ändert |
 | Dateien, die in die Wissensdatenbank hochgeladen wurden | Mit `--include-volumes` | Ohne diese Option enthält die Sicherung nur den daraus gelesenen Text, nicht die Dateien selbst. Ist `FADEN_DATA_DIR` gesetzt, liest die Sicherung den Ordner `knowledge` (und eine Wiederherstellung schreibt ihn) |
 | Dateien, die an Chats angehängt wurden | Mit `--include-volumes` | Ohne diese Option liegt nur der daraus gelesene Text in der Datenbank, nicht die Dateien selbst. Ist `FADEN_DATA_DIR` gesetzt, liest die Sicherung den Ordner `chat-files` (und eine Wiederherstellung schreibt ihn) |
 | Modelle | Nein | Sie lassen sich erneut herunterladen. Bewahren Sie eine Kopie der Modelle auf, die Sie importiert statt heruntergeladen haben |
-| Logs, Metriken, Traces | Mit `--include-volumes`, außer Metriken | Sie werden zum Ansehen auf dem Server aufbewahrt; eine Sicherung ohne sie verliert nichts, was der Server braucht |
+| Logs, Metriken, Traces | Mit `--include-volumes`, außer Metriken | Sie werden zum Ansehen auf dem Server aufbewahrt (die Logs `FADEN_LOG_RETENTION_DAYS` Tage, ohne Angabe 7, danach endgültig gelöscht); eine Sicherung ohne sie verliert nichts, was der Server braucht |
 | Runtime-Images | Nein | `faden runtime-images` holt sie erneut |
 | Die GPU-Maschinen | Nichts zu sichern | Sie halten keinen Zustand, den der Server braucht; ihre Cluster laufen weiter, wenn der Server verloren geht |
 
@@ -54,6 +55,12 @@ nichts zurück, und keine ältere Sicherung wird gelöscht:
 | `--include-volumes` | Auch die Dateien, die in die Wissensdatenbank hochgeladen wurden, die an Chats angehängten Dateien, die Logs, die Traces und Grafanas eigene Daten. Nicht die Modelle |
 | `-y` | Nicht nachfragen |
 
+Eine Sicherung entsteht nur, wenn sich jede Datenbank dumpen ließ. Lässt sich eine nicht dumpen, schlägt die Sicherung fehl, und nichts von ihr bleibt:
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| **`pg_dump failed for <database>: <reason>`**, dann **`The backup failed: not every database could be dumped. The incomplete backup was removed (<time>).`** | Der Grund sagt, warum: meist eine volle Festplatte oder ein Postgres, das nicht erreichbar ist. Beheben Sie ihn und sichern Sie erneut. Die früheren Sicherungen bleiben unberührt. Bei `faden upgrade` hält derselbe Fehler das Upgrade an, bevor etwas geändert wird. |
+
 ??? info "Wie `--retain` zählt"
     Jede Sicherung vermerkt, wer sie angelegt hat: der nächtliche Timer, Sie mit `faden backup` oder
     `faden upgrade`. `--retain` zählt und löscht nur Sicherungen der eigenen Art. Ein von Hand gestartetes
@@ -74,7 +81,8 @@ faden backup schedule --off
 ```
 
 Ihre Ausgabe geht nach `~/fadenstack/backups/backup.log`. Lesen Sie dieses Log ab und zu: Eine Sicherung, die
-nachts fehlschlägt, meldet das nur dort.
+nachts fehlschlägt, meldet das nur dort. Solange die Installation keinen Sicherungsschlüssel hat, steht bei jedem
+Lauf **`This nightly backup is NOT encrypted`** im Log, und das Audit-Protokoll vermerkt es.
 
 ??? info "Wie die nächtliche Sicherung gestartet wird"
     Sie läuft als systemd-Timer Ihres Benutzers (`systemctl --user list-timers`) oder, wo es kein systemd gibt, aus
@@ -93,8 +101,17 @@ für den öffentlichen Teil des Schlüssels verschlüsselt, der auf dem Server b
 also von allein. Nur der **Wiederherstellungsschlüssel** öffnet eine Sicherung: Ohne ihn liest sie niemand, weder
 wer die Sicherungsplatte hat noch wer diesen Server verwaltet. Fadenstack bewahrt keine Kopie davon auf.
 
-`faden deploy` legt den Schlüssel an. `faden upgrade` bietet es einmal an, wenn jemand am Terminal sitzt;
-`faden upgrade -y` lässt die Sicherungen, wie sie waren. So legen Sie ihn selbst an:
+`faden deploy` legt den Schlüssel an. `faden upgrade` legt ihn auch an, wenn die Installation keinen hat, vor seiner
+Sicherung, sodass die Sicherung eines Upgrades immer verschlüsselt ist (auch mit `--no-backup`: Der Schlüssel wird
+trotzdem angelegt). Wer am Terminal sitzt, wird gefragt: **Show the recovery key now, to keep it off this server?**
+
+- **Ja** zeigt den Wiederherstellungsschlüssel einmal und prüft zwei Gruppen davon, wie es `faden backup key create`
+  tut (siehe unten).
+- **Nein**, oder `-y`, lässt den Wiederherstellungsschlüssel auf dem Server, in
+  `~/fadenstack/backup-recovery-key.txt`, lesbar nur für den Benutzer, der `faden` ausführt. Das Upgrade warnt und
+  läuft weiter.
+
+So legen Sie den Schlüssel selbst an:
 
 ```bash
 faden backup key create
@@ -109,12 +126,13 @@ faden backup key create
 Mit `--write-to PATH` landet der Schlüssel stattdessen in einer Datei, etwa auf einem USB-Stick (nie im
 Installationsordner), und wird zur Prüfung zurückgelesen.
 
-??? info "Nach einer unbeaufsichtigten Installation (`faden deploy -y`)"
+??? info "Nach einer unbeaufsichtigten Installation (`faden deploy -y`) oder einem Upgrade, das den Schlüssel liegen ließ"
     Niemand ist da, der den Schlüssel sehen könnte. Er bleibt deshalb in `~/fadenstack/backup-recovery-key.txt`,
     lesbar nur für den Benutzer, der `faden` ausführt. Solange er dort liegt, liegt der Schlüssel auf demselben
     Server wie die Sicherungen: `faden backup`, `faden upgrade` und `faden backup key status` erinnern Sie daran,
     bis Sie ihn vom Server kopiert und `faden backup key confirm` ausgeführt haben. Der Befehl fragt nach zwei
-    Gruppen aus Ihrer Kopie und löscht dann die Datei.
+    Gruppen aus Ihrer Kopie und löscht dann die Datei. `faden restore` verwendet einen Wiederherstellungsschlüssel, der
+    noch auf dem Server liegt, von selbst; sonst fragt es danach.
 
 | Befehl | Was er tut |
 |---|---|
@@ -123,7 +141,7 @@ Installationsordner), und wird zur Prüfung zurückgelesen.
 | `faden backup key create --replace` | Ein neuer Schlüssel. Die bisherigen Sicherungen brauchen weiterhin den alten Wiederherstellungsschlüssel |
 
 In einer verschlüsselten Sicherung bleibt nur eine kleine `backup.json` lesbar: wann sie angelegt wurde, von wem,
-und welcher Schlüssel sie öffnet. Sicherungen aus der Zeit, bevor die Installation einen Schlüssel hatte, bleiben,
+welches Release sie enthält und welcher Schlüssel sie öffnet. Sicherungen aus der Zeit, bevor die Installation einen Schlüssel hatte, bleiben,
 wie sie sind, und werden wie bisher wiederhergestellt; löschen Sie sie, sobald es verschlüsselte gibt.
 
 !!! warning
@@ -148,6 +166,112 @@ Schließen Sie das erste Terminal nicht, solange der Befehl fragt. Sonst bleibt 
 
 Ohne den Wiederherstellungsschlüssel lässt sich die Sicherung nicht öffnen. Was dann bei Langfuse hilft, steht unter [Schlüssel von Langfuse](rotating-keys.md#langfuse-keys).
 
+## Das Schlüsselverzeichnis {#the-key-record}
+
+Manche Schlüssel in der `.env` verschlüsseln Daten, die in den Datenbanken liegen:
+`FADEN_BACKEND_SETTINGS_MASTER_KEY`, `FADEN_GATEWAY_ENCRYPTION_KEY`, `FADEN_MCP_ENCRYPTION_KEY`, das Pepper
+`FADEN_BACKEND_CREDENTIAL_PEPPER` und jede Version der Provenance-Schlüssel für Hash und Wasserzeichen
+(`FADEN_PROVENANCE_HASH_KEYS`, `FADEN_PROVENANCE_WATERMARK_KEYS`). Ein Schlüssel, der verloren geht oder durch einen
+neuen ersetzt wird, öffnet nicht mehr, was er versiegelt hat. Damit das nicht aus Versehen geschieht, führt `faden`
+ein **Schlüsselverzeichnis**, `.faden-keys.json`, neben der `.env` im Installationsordner, nur für Sie lesbar.
+
+Es listet jeden dieser Schlüssel mit Namen und Fingerabdruck (die ersten 16 Hexziffern seines SHA-256), nie den
+Schlüssel selbst, und den SHA-256 der `.env`, für die es geschrieben wurde. `faden` schreibt es erst, wenn es geprüft
+hat, dass die Schlüssel in der `.env` die gespeicherten Daten öffnen: am Ende von `faden upgrade` und `faden deploy`,
+durch `faden up`, wenn es noch keines gibt oder die `.env` außerhalb von `faden` geändert wurde (von Hand oder durch
+die Wiederherstellung eines älteren `faden`), und durch `faden restore`, bevor es die alten Datenbanken löscht. Eine
+Installation, die von einem alten Release aus aktualisiert wurde, bekommt die Schlüssel, die ihr fehlen, wie bisher
+und danach ihr Verzeichnis.
+
+Von da an legt kein `faden`-Befehl einen dieser Schlüssel an, ersetzt oder entfernt ihn. Nur `faden secrets rotate`
+(siehe [Schlüssel erneuern](rotating-keys.md)) und der Umgang von `faden` selbst mit den Provenance-Schlüsseln
+ändern sie, und das Verzeichnis folgt.
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (oder **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nichts wurde geändert. Die Meldung nennt die neueste Sicherung: Ihre `.env.bak` enthält den Schlüssel. Tragen Sie den Wert wieder in die `.env` ein und führen Sie den Befehl erneut aus. |
+| **`--force-env writes .env anew, with new keys ...`**, bei `faden deploy --force-env` oder `faden up --env-gen` | Bei einer Installation mit Schlüsselverzeichnis abgelehnt. Nur wenn die Daten endgültig verloren sind und Sie neue Schlüssel wollen, entfernen Sie zuerst `.faden-keys.json` und führen Sie den Befehl dann erneut aus. |
+| **`The keys in .env do not open the data they sealed ...`**, bei `faden up` (Exit-Code 1) | Die `.env` ist nicht die, mit der die Daten versiegelt wurden. Legen Sie die `.env` zurück, mit der sie versiegelt wurden, etwa die `.env.bak` einer Sicherung, und führen Sie `faden up` erneut aus: Die Daten sind, wie sie waren. Hat keine Sicherung diese `.env`, siehe [Wenn keine Sicherung die richtige .env hat](#when-no-backup-holds-the-right-env). |
+
+`faden doctor` zeigt den Stand des Verzeichnisses (für die vorhandene `.env` geschrieben, noch keines, für eine
+andere `.env` geschrieben oder nicht lesbar), ob die Schlüssel die gespeicherten Daten öffnen, und den Stand des
+Sicherungsschlüssels.
+
+Jede Sicherung enthält das Verzeichnis neben der `.env.bak` (als `.faden-keys.json`, mit ihrer Prüfsumme im
+Manifest), und eine Wiederherstellung legt es mit der `.env` zurück. Eine Sicherung aus der Zeit vor Release 0.7.5
+hat keines: Die Wiederherstellung schreibt es dann aus der wiederhergestellten `.env`, sobald die Schlüssel die
+wiederhergestellten Daten öffnen.
+
+Solange der `.env` ein Schlüssel fehlt, den das Verzeichnis nennt, oder sie einen anderen Wert davon hat, wird eine
+Sicherung (`faden backup`, die nächtliche, die des Upgrades) weiterhin angelegt und aufbewahrt, entfernt aber keine
+ältere: Sie sind vielleicht die einzigen, deren `.env.bak` den verzeichneten Wert noch enthält. Sie sagt das, nennt
+die Schlüssel und die neueste Sicherung, die sie enthält, und `faden backup` endet mit Exit-Code 1, sodass die
+nächtliche Sicherung als fehlgeschlagen erscheint. Tragen Sie den verzeichneten Wert aus dieser Sicherung wieder in die
+`.env` ein; dann rotieren die Sicherungen wieder. Eine verschlüsselte Sicherung nennt die Schlüssel, die sie enthält,
+mit ihren Fingerabdrücken im Klartext.
+
+### Wenn keine Sicherung die richtige .env hat {#when-no-backup-holds-the-right-env}
+
+Ältere Releases konnten einen Schlüssel ersetzen (`faden deploy --force-env`, `faden up --env-gen`, eine ältere
+`.env` zurückgelegt), und was vorher mit dem Schlüssel versiegelt war, blieb in der Datenbank, für niemanden lesbar.
+Die Schlüsselprüfung hält dann `faden upgrade` an, bevor es beginnt, und `faden up` und `faden deploy`, nachdem sie die
+Dienste gestartet haben. Suchen Sie zuerst die `.env`, mit der diese Werte versiegelt wurden: Jede Sicherung enthält
+eine (`.env.bak`), auch ältere. Hat keine sie, kann diese Werte niemand mehr öffnen, und Sie können sie endgültig
+löschen:
+
+```bash
+faden secrets clear-unreadable
+```
+
+1. Der Befehl listet je Dienst, Schlüssel und Spalte auf, wie viele gespeicherte Werte sich mit keinem Schlüssel der
+   `.env` öffnen lassen, und was das Löschen mit ihnen tut. Werte, die sich öffnen lassen, stehen nicht in der
+   Liste und bleiben, wie sie sind.
+2. Sie tippen **`clear <Anzahl>`**, mit der angezeigten Zahl, in einem Terminal. Es gibt kein `-y`, und er liest
+   die Antwort nicht aus einer Pipe oder einem Skript: Ohne Terminal hält er an, bevor etwas geschieht. Alles andere
+   ändert nichts.
+3. Er legt eine verschlüsselte Sicherung an, die keine Rotation entfernt (ihre Art ist `kept`), sodass die Werte aus
+   ihr noch zurückkommen können, wenn die richtige `.env` später auftaucht. Er braucht den Sicherungsschlüssel
+   (`faden backup key create`); eine Sicherung, die unverschlüsselt herauskam, wird wieder entfernt, und nichts
+   wird gelöscht.
+4. Jeder Dienst löscht genau die Werte, die er aufgelistet hat, Zeile für Zeile, hinter der Wartungsseite; haben
+   sich die Zahlen seit der Liste geändert, löscht er nichts. Die Dienste starten neu.
+5. Er vermerkt das Löschen im Audit-Protokoll mit Schweregrad hoch: wer, wie viele Werte welcher Spalten und die
+   Sicherung. Dieselbe Zeile geht in das Log des Backends, das die Logs in Grafana aufbewahren. Hält er mittendrin
+   an (ein Dienst scheitert, oder er wird unterbrochen), nennt der Eintrag, was bis dahin gelöscht wurde, und warum
+   er anhielt.
+6. Er prüft die Schlüssel erneut, mit denselben Images, und jeder Dienst muss bestehen: Dann schreibt er das
+   Schlüsselverzeichnis. Alles andere endet mit Exit-Code 1, und das Schlüsselverzeichnis wird nicht geschrieben.
+
+Er nimmt die Images des `faden`, das ihn ausführt (heruntergeladen, wenn sie nicht auf dem Server liegen), und
+funktioniert deshalb auch auf einer Installation, die noch ein früheres Release ausführt, und während das Backend
+nicht startet.
+
+Was das Löschen tut, und was Sie wieder eingeben:
+
+| Gespeichert wo | Was mit einem Wert geschieht, den kein Schlüssel öffnet | Was Sie tun |
+|---|---|---|
+| API-Schlüssel der Anbieter (die Anbieter des Backends und die Kopie im Gateway) und die TLS-Einstellungen eines Anbieters (CA-Bündel, Client-Zertifikat und -Schlüssel) | Entfernt | Geben Sie sie beim Anbieter in der Konsole erneut ein |
+| Die gespeicherten Geheimnisse der Konsole | Die Einstellung ist wieder nicht gesetzt. Die Anmeldegeheimnisse werden beim nächsten Start des Backends neu erzeugt: Alle werden abgemeldet, und API-Tokens, die mit dem alten Geheimnis signiert wurden, enden. Ein in der Konsole gespeichertes Passwort oder Token eines Dienstes fällt auf seinen Wert in der `.env` oder seinen Standard zurück | Geben Sie das Hugging-Face-Token erneut ein und laden Sie ein hochgeladenes TLS-Zertifikat mit Schlüssel erneut hoch; geben Sie die Passwörter und Tokens der Dienste erneut ein, die Sie in der Konsole gesetzt hatten. Das Token eines Ray-Clusters entsteht beim nächsten Abgleich neu: Starten Sie den Cluster neu, damit er es übernimmt |
+| Die Zertifizierungsstelle der Maschinen und das Client-Zertifikat des Gateways | Gelöscht; das Backend legt bei seinem nächsten Start eine neue Stelle an und stellt das Zertifikat des Gateways neu aus | Nichts: Die Maschinen holen innerhalb einer Minute neue Zertifikate. Bis dahin ist der Modellverkehr über TLS unterbrochen |
+| Die Ray-Zertifizierungsstelle eines Clusters | Gelöscht; eine neue entsteht, wenn ein Knoten des Clusters das nächste Mal ein Zertifikat anfordert | Starten Sie einen laufenden Ray-Cluster neu, damit er der neuen beitritt |
+| Chats: Nachrichten, Zusammenfassungen, Gedächtnis, Dateinamen von Anhängen, Projektnamen | Durch einen leeren Wert ersetzt, mit dem aktuellen Schlüssel versiegelt: Die Nachricht liest sich leer, der Chat bleibt | Den Text bringt nur die aufbewahrte Sicherung mit der richtigen `.env` zurück |
+| Die übrigen versiegelten Felder: Chat-Titel, Tool-Aufrufe und ihre Ergebnisse, Text von Anhängen, Beschreibungen und Anweisungen von Projekten, die Nachweise von Freigaben, Fehlertexte von Tool-Aufrufen | Entfernt | Wie oben |
+| Die Schlüssel der Inhalts-Hashes blockierter Nachrichten | Gelöscht; beim nächsten Bedarf neu angelegt. Hashes mit dem alten Schlüssel passen nicht mehr | Nichts |
+| Header und Umgebung von MCP-Servern | Entfernt: Der Server wird ohne sie aufgerufen | Geben Sie sie beim Server in der Konsole erneut ein |
+| Werte einer Erweiterung (Geheimnisse der Anmeldeanbieter) | Gezählt und belassen | Fragen Sie den Support der Erweiterung |
+
+An Chats angehängte Dateien werden hier weder geprüft noch gelöscht; sie bleiben, wie sie sind, auf der Platte.
+
+| Sie sehen | Was Sie tun |
+|---|---|
+| **`Not confirmed: nothing was changed.`** | Tippen Sie genau `clear <Anzahl>` mit der angezeigten Zahl, oder lassen Sie es. |
+| **`... the install has no backup key ...`** | Legen Sie ihn zuerst an: `faden backup key create`. |
+| **`These values open with no key in .env, and clearing them would break the install`** | Nichts wurde geändert. Suchen Sie erneut die `.env`, mit der sie versiegelt wurden: Diese Spalten löscht kein Werkzeug. |
+| **`... needs a terminal, to type the confirmation: nothing was changed.`** | Führen Sie ihn in einem Terminal aus (auch über SSH), nicht aus einem Skript oder mit umgeleiteter Eingabe. |
+| **`The backup was not encrypted, so it was removed ...`** | Prüfen Sie den Sicherungsschlüssel: `faden backup key status`. Nichts wurde gelöscht. |
+| **`... value(s) were cleared, the clearing is in the audit trail ... but the services did not all come back after clearing`** (Exit-Code 1) | Das Löschen ist erledigt und vermerkt, und das Schlüsselverzeichnis ist geschrieben; die danach neu gestarteten Dienste laufen nicht. Sehen Sie in `faden status` und `faden logs <service>` nach, beheben Sie, was sie zeigen, und führen Sie dann `faden up` aus. |
+| **`The keys do not pass the check after clearing, so the key record was not written`** | Die Zeilen darunter nennen den Dienst und den Grund: ein Schlüssel, der etwas nicht öffnet, das geschrieben wurde, während er lief, oder eine Prüfung, die nicht laufen konnte. Führen Sie ihn erneut aus; was gelöscht wurde, steht im Audit-Protokoll und in der aufbewahrten Sicherung. |
+
 ## Wiederherstellen {#restore}
 
 !!! warning "Wird noch getestet"
@@ -159,7 +283,13 @@ faden restore ~/fadenstack/backups/<time>
 ```
 
 Der Befehl fragt nach einer Bestätigung (`-y` überspringt sie). Eine verschlüsselte Sicherung fragt zuerst nach
-dem Wiederherstellungsschlüssel.
+dem Wiederherstellungsschlüssel, außer er liegt noch auf dem Server (siehe
+[Verschlüsselte Sicherungen](#encrypted-backups)): Dann verwendet die Wiederherstellung ihn.
+
+Die Sicherung eines neueren Releases als das des `faden`, das sie wiederherstellt, wird abgelehnt, bevor etwas
+geändert wird. Maßgeblich ist das Release, das die Sicherung enthält (angezeigt als **Backup of release …**), nicht
+das `faden`, das sie angelegt hat. Eine Sicherung, die ihr Release nicht vermerkt (aus der Zeit vor 0.7.0), wird
+nicht abgelehnt.
 
 **Jede Datenbank, die die Sicherung enthält, wird genau die der Sicherung.** Was nach der Sicherung hinzukam, ist
 danach weg, auch Tabellen, die ein neueres Release angelegt hat. Die Datenbanken werden zuerst neben den laufenden
@@ -168,28 +298,36 @@ gestoppt und die Kopien an ihre Stelle gesetzt. Schlägt vorher etwas fehl, hat 
 Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherstellung war.
 
 ??? info "Was die Wiederherstellung tut, der Reihe nach"
-    1. öffnet eine verschlüsselte Sicherung mit dem Wiederherstellungsschlüssel, in einen Ordner in ihr, den nur Sie
+    1. liest das Release, das die Sicherung enthält, und bricht ab, wenn es neuer ist als dieses `faden`. Bei einer
+       verschlüsselten Sicherung liest sie es aus der lesbaren `backup.json`, das geschieht also, bevor nach dem
+       Wiederherstellungsschlüssel gefragt wird;
+    2. öffnet eine verschlüsselte Sicherung mit dem Wiederherstellungsschlüssel, in einen Ordner in ihr, den nur Sie
        lesen können und der am Ende der Wiederherstellung gelöscht wird;
-    2. zeigt das Datum der Sicherung, das Release, das sie enthält, die `faden`-Version, mit der sie angelegt wurde,
+    3. zeigt das Datum der Sicherung, das Release, das sie enthält, die `faden`-Version, mit der sie angelegt wurde,
        und was sie enthält;
-    3. prüft die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien gegen die Prüfsummen in der
+    4. prüft die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien gegen die Prüfsummen in der
        Sicherung und bricht ab, wenn eine nicht passt;
-    4. fragt nach einer Bestätigung (`-y` überspringt sie);
-    5. prüft, ob Platz für eine Kopie der Datenbanken und der Volumes ist, die sie ersetzt (siehe unten), und bricht
+    5. fragt nach einer Bestätigung (`-y` überspringt sie);
+    6. prüft, ob Platz für eine Kopie der Datenbanken und der Volumes ist, die sie ersetzt (siehe unten), und bricht
        sonst ab;
-    6. stellt jede Datenbank der Sicherung in eine neue neben der laufenden wieder her (`<name>__restore`), während
+    7. stellt jede Datenbank der Sicherung in eine neue neben der laufenden wieder her (`<name>__restore`), während
        die Installation weiterläuft. Die ganze Ausgabe von pg_restore steht in
        `~/fadenstack/logs/restore-<time>.log`. Ein Fehler beendet die Wiederherstellung hier: Die Kopien werden
        gelöscht, die laufenden Datenbanken und die Dienste wurden nicht angetastet;
-    7. schaltet die Wartungsseite ein, stoppt alle Dienste außer dem Eingangstor (nginx) und Postgres und tauscht die
+    8. schaltet die Wartungsseite ein, stoppt alle Dienste außer dem Eingangstor (nginx) und Postgres und tauscht die
        Namen in einem Schritt: Jede laufende Datenbank wird zu `<name>__old`, jede Kopie bekommt ihren Namen;
-    8. bewahrt eine Kopie der `.env`, der Volumes, die die Sicherung enthält, und der Zertifikatsdateien auf und setzt
-       dann die der Sicherung ein (sofern nicht anders angegeben);
-    9. startet alles. Sobald jeder Dienst gesund ist (innerhalb von drei Minuten), löscht sie die `__old`-Datenbanken
-       und die aufbewahrten Kopien, nimmt die Wartungsseite weg und meldet **Restore complete**;
-    10. werden sie nicht gesund, stoppt sie sie, setzt die Datenbanken von vor der Wiederherstellung wieder an ihre
-        Stelle, ebenso die `.env`, die Volumes und die Zertifikatsdateien, startet das und endet mit einem Fehler,
-        der die nicht gesunden Dienste nennt und alles, was nicht zurückgesetzt werden konnte.
+    9. bewahrt eine Kopie der `.env`, der Volumes, die die Sicherung enthält, und der Zertifikatsdateien auf und setzt
+       dann die der Sicherung ein (sofern nicht anders angegeben), mit ihrem Schlüsselverzeichnis;
+    10. startet alles. Sobald jeder Dienst gesund ist (innerhalb von drei Minuten), prüft sie, ob die Schlüssel der
+        wiederhergestellten `.env` die wiederhergestellten Daten öffnen (sie liest einen gespeicherten Wert jeder
+        Spalte, die sie versiegeln, und zeigt keinen). Eine Sicherung ohne Schlüsselverzeichnis bekommt jetzt eines,
+        geschrieben aus der wiederhergestellten `.env`;
+    11. erst dann löscht sie die `__old`-Datenbanken und die aufbewahrten Kopien, nimmt die Wartungsseite weg und
+        meldet **Restore complete**. Danach kann eine Wiederherstellung nicht mehr zurückgehen;
+    12. werden die Dienste nicht gesund oder öffnen die Schlüssel die Daten nicht, stoppt sie sie, setzt die
+        Datenbanken von vor der Wiederherstellung wieder an ihre Stelle, ebenso die `.env`, die Volumes und die
+        Zertifikatsdateien, startet das und endet mit einem Fehler, der die nicht gesunden Dienste nennt, oder den
+        Schlüssel und die Spalten, die er nicht öffnet, und alles, was nicht zurückgesetzt werden konnte.
 
 | Eine Wiederherstellung ersetzt | Eine Wiederherstellung behält |
 |---|---|
@@ -218,11 +356,17 @@ neben der Installation. Sonst nennt die Wiederherstellung, wie viel sie braucht,
     Eine Wiederherstellung ersetzt die aktuellen Datenbanken. Alles, was seit der Sicherung geschehen ist, geht
     verloren: Chats, Benutzer, Einstellungen, seitdem genehmigte Maschinen.
 
+Bei einer Installation aus den veröffentlichten Images vermerkt eine Wiederherstellung, die die `.env` der Sicherung
+zurücklegt, außerdem das Release der Sicherung als das Release, das die Installation ausführt (sie meldet **Release:
+<x>, as the backup's .env pins it**). `faden upgrade` mit einem neueren `faden` aktualisiert sie dann erneut.
+
 | Sie sehen | Was es bedeutet |
 |---|---|
 | **`Not enough room for the restore ...`** | Nichts wurde geändert. Machen Sie den genannten Platz frei, oder stellen Sie auf einem Server mit mehr Platz wieder her. |
 | **`The restore failed: pg_restore failed for <database>`** | Nichts wurde geändert; die Installation läuft wie zuvor. Das genannte Log enthält die ganze Ausgabe von pg_restore. |
 | **`The restored install did not become healthy ...`** | Alles ist so zurückgesetzt, wie es vor der Wiederherstellung war, und läuft wieder. Lesen Sie `faden logs <service>` für die genannten Dienste. |
+| **`This backup is of release <X>, newer than this faden (<Y>): nothing was changed. Restore it with the faden of that release (or newer): <install command>`** | Installieren Sie das `faden`, das die Meldung nennt, und stellen Sie damit wieder her. |
+| **`The keys in the restored .env do not open the restored data: ...`**, mit dem Schlüssel und den Spalten, die er nicht öffnet | Die Schlüssel der `.env` aus der Sicherung öffnen die damit wiederhergestellten Daten nicht. Alles ist so zurückgesetzt, wie es vor der Wiederherstellung war, und läuft wieder. Prüfen Sie, dass die `.env` in der Sicherung die ist, mit der die Daten versiegelt wurden (siehe [Das Schlüsselverzeichnis](#the-key-record)). |
 | **`An earlier restore left <name>__old ...`** | Eine Wiederherstellung hat nach dem Tausch aufgehört, bevor sie die Datenbanken von vorher löschen konnte. Prüfen Sie diese; die Meldung nennt den Befehl, um sie zu löschen. Führen Sie dann die Wiederherstellung erneut aus. |
 
 ### Eine Sicherung prüfen {#check-a-backup}

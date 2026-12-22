@@ -271,11 +271,15 @@ def read_index(backup_dir: Path) -> dict | None:
     return index if isinstance(index, dict) else None
 
 
-def encrypt_backup(backup_dir: Path, recipient: X25519PublicKey, *, kind: str) -> list[str]:
+def encrypt_backup(
+    backup_dir: Path, recipient: X25519PublicKey, *, kind: str, release: str = "",
+    key_fingerprints: dict | None = None,
+) -> list[str]:
     """Encrypt every file of the finished backup *backup_dir* in place; the files encrypted, by path.
 
     One file at a time, the plain file removed once its encrypted copy is written: the backup never needs
-    twice its size.
+    twice its size. *key_fingerprints* (``key_record.fingerprints``) go into the index in the clear: which
+    keys its ``.env.bak`` holds, told without the recovery key (fingerprints, never a key).
     """
     done: list[str] = []
     for path in sorted(p for p in backup_dir.rglob("*") if p.is_file() and not p.name.endswith(SUFFIX)):
@@ -287,9 +291,13 @@ def encrypt_backup(backup_dir: Path, recipient: X25519PublicKey, *, kind: str) -
     index = {
         "format": FORMAT,
         "kind": kind,
+        # The release it holds, in the clear like the kind: a faden older than that release refuses to restore it
+        # before the recovery key is asked for (one from before this field ignores it).
+        "release": release,
         "created_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
         "key_id": key_id(recipient),
         "files": len(done),
+        **({"key_fingerprints": key_fingerprints} if key_fingerprints else {}),
     }
     write_private(backup_dir / INDEX, (json.dumps(index, indent=2) + "\n").encode("utf-8"))
     return done

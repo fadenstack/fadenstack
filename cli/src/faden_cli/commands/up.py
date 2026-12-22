@@ -75,6 +75,13 @@ def up_cmd(
         from pathlib import Path
 
         env_path = Path(cfg.install_dir) / ".env"
+        # Refused on an install whose key record lists keys: its stored data is sealed with them.
+        from faden_cli.core import key_record  # noqa: PLC0415
+
+        key_record.refuse_regeneration(
+            env_path, "--env-gen",
+            instead="Run `faden up` without --env-gen; `faden upgrade` adds what an older .env lacks.",
+        )
         console.print("[cyan]Generating .env file…[/cyan]")
         env_vars = default_env_vars(profiles=cfg.profiles)
         write_env_file(env_path, env_vars, preserve_secrets=True)
@@ -115,6 +122,15 @@ def up_cmd(
         # Only when everything was started: naming services is a partial start.
         if not services:
             report_inactive_modules(ctx)
+        # The key record: written when the install has none yet, or when .env changed outside this CLI (a hand
+        # edit, an older faden's restore), once the keys open the stored data; refused when they do not.
+        if not services and waiting and ctx.env_file is not None:
+            from faden_cli.core import key_check, key_record  # noqa: PLC0415
+
+            if key_record.state(ctx.env_file) in ("missing", "stale") and not key_check.step(
+                ctx.env_file, list(ctx.profiles)
+            ):
+                sys.exit(1)
     else:
         if waiting and (sick := _not_healthy(ctx)):
             error(

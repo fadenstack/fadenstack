@@ -39,6 +39,11 @@ def main() -> None:
     from faden_backend.published_secrets import refuse_published_secrets  # noqa: PLC0415
 
     refuse_published_secrets(settings)
+    # Before any worker: a master key that does not open the stored session secret ends the process, which
+    # uvicorn's workers cannot do (it starts a stopped worker again); startup_check.py says why.
+    from faden_backend.startup_check import stop_unless_secret_opens  # noqa: PLC0415
+
+    stop_unless_secret_opens()
     # On Windows, aiodocker needs the proactor event loop for named-pipe access
     # to the Docker Engine.
     if sys.platform == "win32":

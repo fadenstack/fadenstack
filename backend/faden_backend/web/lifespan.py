@@ -1313,9 +1313,14 @@ async def _seed_secrets(app: FastAPI) -> None:  # pragma: no cover
         else:
             try:
                 shared_secret = crypto.decrypt(current_ciphertext)
-            except Exception:
-                log.exception("Failed to decrypt existing users secret; reseeding.")
-                shared_secret = _secrets.token_urlsafe(32)
+            except Exception as exc:
+                # A new secret would sign everyone out and hide that the key is not the one the data was
+                # sealed with. Nothing is written: leaving the block rolls the session back.
+                # The main process checks this before any worker starts (startup_check.py); a worker still
+                # stops here when the key changed between that check and its start.
+                from faden_backend.startup_check import MESSAGE  # noqa: PLC0415
+
+                raise RuntimeError(MESSAGE) from exc
 
         ciphertext = crypto.encrypt(shared_secret)
         for db_key in jwt_keys:

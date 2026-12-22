@@ -129,6 +129,7 @@ Als Nächstes: [die GPU-Maschinen hinzufügen](machines.md).
 |---|---|
 | `~/fadenstack/` | Die Installation: Compose-Datei, `.env`, Konfiguration der Dienste |
 | `~/fadenstack/.env` | Alle Passwörter, Schlüssel und Einstellungen, nur für Sie lesbar. Halten Sie die Datei vertraulich und bewahren Sie eine Kopie bei Ihren Sicherungen auf |
+| `~/fadenstack/.faden-keys.json` | Das Schlüsselverzeichnis: die Namen und Fingerabdrücke der Schlüssel, die gespeicherte Daten verschlüsseln, nie die Schlüssel selbst. Nur für Sie lesbar. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record) |
 | `~/fadenstack/tls/`, `~/fadenstack/tls-ca/` | Das ausgelieferte Zertifikat und die eigene Zertifizierungsstelle des Servers mit ihrem Schlüssel |
 | `~/fadenstack/backups/` | Sicherungen |
 | `~/fadenstack/backup-key.pub` | Der öffentliche Teil des Sicherungsschlüssels: Sicherungen werden für ihn verschlüsselt. Er öffnet nichts |
@@ -195,10 +196,26 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die Logs,
-die Sie in Grafana lesen, liegen in Loki und werden nicht wegrotiert: Alloy liest das Log jedes Containers über
+Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die
+Rotation von Docker verliert die Logs nicht, die Sie in Grafana lesen: Alloy liest das Log jedes Containers über
 Docker und liest über eine Rotation hinweg weiter. Wählen Sie die Grenzen großzügig, denn Docker behält nur, was
 hineinpasst, und Alloy muss laufen, um eine Zeile zu sammeln.
+
+### Aufbewahrung der Logs {#log-retention}
+
+Die Logs, die Sie in Grafana lesen, liegen in Loki. Loki bewahrt sie 7 Tage auf und löscht sie dann. Eine gelöschte
+Logzeile ist endgültig weg. Eine normale Sicherung enthält keine Logs, nur eine Sicherung mit `--include-volumes`
+(siehe [Sicherungen](backups.md)). Um sie länger aufzubewahren, setzen Sie die Zahl der Tage in der `.env` oder
+nutzen `faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=7
+```
+
+Führen Sie danach `faden up` aus, damit Loki damit neu startet. Der Wert ist eine ganze Zahl von Tagen von 1 bis
+3650. `faden upgrade` behält ihn, wie den Rest der `.env`. `faden doctor` zeigt, wie lange die Logs aufbewahrt
+werden. Es meldet auch einen Wert, mit dem Loki nicht starten kann. Mehr Tage brauchen mehr Speicherplatz. Vor
+Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}
 
@@ -242,6 +259,7 @@ Zufallswert (`openssl rand -base64 48`):
 | `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `CLICKHOUSE_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | Die Speicher und Grafana. Grafana liest sein Passwort beim ersten Start; eine spätere Änderung in der `.env` ändert es in Grafana nicht |
 | `LANGFUSE_INIT_USER_PASSWORD` | Das Passwort des ersten Benutzers von Langfuse (`LANGFUSE_INIT_USER_EMAIL`, meist die E-Mail-Adresse des Administrators). Langfuse liest es nur einmal, wenn es den Benutzer anlegt: Ändern Sie es danach in Langfuse und tragen Sie das neue in die `.env` ein |
 | `RABBITMQ_ADMIN_PASS`, `RABBITMQ_BACKEND_PASS`, `RABBITMQ_API_PASS`, `RABBITMQ_PII_PASS` | Den Message-Broker. Seine Benutzer stammen aus `rabbitmq/definitions.json`, die `faden deploy` daraus schreibt |
+| `.faden-keys.json` (eine Datei neben der `.env`, keine Variable) | Welche dieser Schlüssel gespeicherte Daten verschlüsseln. Von da an weigert sich `faden`, einen davon von sich aus anzulegen, zu ersetzen oder zu entfernen, sodass eine falsche `.env` Sie nicht unbemerkt von den eigenen Daten aussperrt. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record) |
 
 Außerhalb der Entwicklung starten das Backend, das Gateway sowie der MCP- und der Skills-Dienst nicht mit den
 Entwicklungswerten, die mit dem Quellcode veröffentlicht sind, und sagen, was zu setzen ist.

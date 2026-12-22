@@ -20,7 +20,7 @@ import httpx
 from faden_cli.core.console import console, error, success, warning
 from faden_cli.core.edge import verify_for
 from faden_cli.core.env_gen import BOOTSTRAP_TOKEN_KEY, read_env_file
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 
 #: The header the backend reads the install's bootstrap token from.
 BOOTSTRAP_TOKEN_HEADER = "X-Faden-Bootstrap-Token"  # noqa: S105 - a header name
@@ -218,8 +218,9 @@ def save_credentials_file(creds: dict, directory: Path) -> Path | None:
     )
 
     try:
-        # Readable by its owner only from the start: it was written with the default mode, then narrowed.
-        write_private(creds_path, ("\n".join(content_lines) + "\n").encode("utf-8"))
+        # Readable by its owner only from the start: it was written with the default mode, then narrowed. Durable:
+        # it holds the first administrator's password.
+        write_durable(creds_path, ("\n".join(content_lines) + "\n").encode("utf-8"))
         return creds_path
     except OSError as exc:
         error(f"Could not save credentials file: {exc}")

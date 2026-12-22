@@ -52,10 +52,20 @@ from faden_cli.core.settings import FadenConfig, load_config, save_config
 from faden_cli.core.tune import tune_env
 
 
+#: How long Loki keeps the logs Grafana shows (FADEN_LOG_RETENTION_DAYS). At least a day: Loki's index has one
+#: table per day, and 0 would make it keep every log for ever.
+MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS = 1, 3650
+
+
 def set_deploy_options(
-    env_path: Path, *, data_dir: str | None, log_max_size: str | None, log_max_file: int | None
+    env_path: Path,
+    *,
+    data_dir: str | None,
+    log_max_size: str | None,
+    log_max_file: int | None,
+    log_retention_days: int | None = None,
 ) -> None:
-    """Write the data location and the log rotation the operator chose into ``.env``; what is not given stays."""
+    """Write the data location, the log rotation and how long logs are kept into ``.env``; what is not given stays."""
     values: dict[str, str] = {}
     if data_dir is not None:
         # The path goes into a compose volume line, where ':' separates fields: POSIX style (/srv/x, /c/Users/x).
@@ -70,6 +80,13 @@ def set_deploy_options(
         values["FADEN_LOG_MAX_SIZE"] = log_max_size.lower()
     if log_max_file is not None:
         values["FADEN_LOG_MAX_FILE"] = str(log_max_file)
+    if log_retention_days is not None:
+        if not MIN_LOG_RETENTION_DAYS <= log_retention_days <= MAX_LOG_RETENTION_DAYS:
+            raise click.BadParameter(
+                f"a whole number of days from {MIN_LOG_RETENTION_DAYS} to {MAX_LOG_RETENTION_DAYS}",
+                param_hint="--log-retention-days",
+            )
+        values["FADEN_LOG_RETENTION_DAYS"] = str(log_retention_days)
     if values:
         set_env_values(env_path, values)
         info("Set in .env: " + ", ".join(values))
@@ -432,6 +449,12 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     help="Rotated log files kept per container (default 5; FADEN_LOG_MAX_FILE).",
 )
 @click.option(
+    "--log-retention-days",
+    type=click.IntRange(MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS),
+    default=None,
+    help="Days the logs Grafana shows are kept, then deleted for good (default 7; FADEN_LOG_RETENTION_DAYS).",
+)
+@click.option(
     "--tls",
     "tls_mode",
     type=click.Choice(["off", "generate", "own"]),
@@ -557,6 +580,7 @@ def deploy_cmd(
     data_dir: str | None,
     log_max_size: str | None,
     log_max_file: int | None,
+    log_retention_days: int | None,
     tls_mode: str | None,
     tls_cert: Path | None,
     tls_key: Path | None,
@@ -663,6 +687,14 @@ def deploy_cmd(
         sys.exit(1)
 
     info(f"Install directory: {shared_dir}")
+    if force_env:
+        # New keys over an install whose stored data is sealed with the recorded ones: refused, before anything.
+        from faden_cli.core import key_record  # noqa: PLC0415
+
+        key_record.refuse_regeneration(
+            shared_dir / ".env", "--force-env",
+            instead="Run `faden deploy` without --force-env: it keeps .env and adds only what is missing.",
+        )
 
     # ── 1. Pre-flight checks ─────────────────────────────────────
     if not skip_doctor:
@@ -737,7 +769,10 @@ def deploy_cmd(
         env_vars = default_env_vars(profiles=sorted(profiles))
         write_env_file(env_path, env_vars, preserve_secrets=not force_env)
         success(f"Environment file written to {env_path}")
-    set_deploy_options(env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file)
+    set_deploy_options(
+        env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file,
+        log_retention_days=log_retention_days,
+    )
     # The backend creates the first administrator only for whoever sends this; an .env from before it
     # existed gets one, so a deploy that stopped before the administrator was made can finish.
     if ensure_bootstrap_token(env_path):
@@ -773,9 +808,8 @@ def deploy_cmd(
             # C:/Users/… → /c/Users/…
             if len(hf_str) >= 2 and hf_str[1] == ":":
                 hf_str = "/" + hf_str[0].lower() + hf_str[2:]
-        with env_path.open("a", encoding="utf-8") as f:
-            f.write("\n# HuggingFace cache — mount into backend\n")
-            f.write(f"HF_CACHE_DIR={hf_str}\n")
+        # Through the one atomic writer, like every other line of .env (env_gen.write_env_bytes).
+        set_env_values(env_path, {"HF_CACHE_DIR": hf_str})
         info(f"HF cache directory: {hf_default}")
     # Ensure empty fallback directory exists for compose
     fallback_dir = shared_dir / ".empty-hf-cache"
@@ -967,6 +1001,12 @@ def deploy_cmd(
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
     creds = None
     if wait_for_backend(backend_url):
+        # The keys in .env against the data stored with them (an existing install's, or the session secret a new
+        # one just sealed); passed, the key record is written (core/key_check.py, key_record.py).
+        from faden_cli.core import key_check  # noqa: PLC0415
+
+        if not key_check.step(env_path, sorted(profiles)):
+            sys.exit(1)
         creds = bootstrap_interactive(
             backend_url,
             shared_dir,

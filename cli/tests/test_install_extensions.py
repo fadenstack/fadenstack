@@ -132,7 +132,8 @@ def test_an_upgrade_runs_the_steps_after_the_env_and_before_pulling(
     registry.extend_install_hooks([step])
     result = CliRunner().invoke(upgrade_module.upgrade_cmd, ["-y", "--no-backup", "--skip-doctor"])
     assert result.exit_code == 0, result.output
-    assert calls[:2] == ["step:fadenstack:True", "pull"], "after the .env is complete, before any pull"
+    # After PostgreSQL started for the key check before the upgrade.
+    assert calls[1:3] == ["step:fadenstack:True", "pull"], "after the .env is complete, before any pull"
 
 
 def test_an_addons_keys_are_written_as_files_like_cores(
