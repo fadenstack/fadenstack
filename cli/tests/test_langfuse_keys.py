@@ -327,6 +327,7 @@ def test_the_step_stops_langfuse_says_what_it_did_and_records_it(
     said = " ".join(capsys.readouterr().out.split())
     assert "5 stored values are sealed under the new key" in said
     assert "1 value in Langfuse's database was sealed under an earlier key" in said
+    assert "No backup holds the new keys yet: once the upgrade is done, run faden backup." in said
     new = read_env_file(env_path)
     assert new[KEY] not in said
     assert new["LANGFUSE_SALT"] not in said

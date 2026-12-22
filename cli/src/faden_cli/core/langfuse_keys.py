@@ -287,6 +287,9 @@ def replace_step(ctx: object, env_path: Path, *, backed_up: bool) -> bool:
     if KEY in names:
         sealed = f" {_count(done.moved, 'stored value is', 'stored values are')} sealed under the new key."
     success(f"Langfuse has its own {which} now, in .env.{sealed}")
+    # The upgrade's backup is from before the change: until another backup is taken, only .env holds the keys
+    # that open what is sealed now (as secret_rotation says after a rotation).
+    info("No backup holds the new keys yet: once the upgrade is done, run faden backup.")
     if done.other:
         warning(
             f"{_count(done.other, 'value', 'values')} in Langfuse's database "
