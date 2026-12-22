@@ -557,7 +557,9 @@ class SignInDTO(BaseModel):
 
     device_id: uuid.UUID
     agent_id: uuid.UUID
-    user_id: uuid.UUID
+    #: Whose sign-in; in an agent's list only the caller's own (``list_agent_sign_ins``).
+    user_id: uuid.UUID | None
+    #: As the app named the device; in an agent's list only on the caller's own.
     device_label: str | None
     created_at: datetime
     last_used_at: datetime | None

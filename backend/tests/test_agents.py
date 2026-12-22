@@ -1264,6 +1264,39 @@ async def test_sign_ins_are_listed_and_revoked_by_their_user_or_a_maintainer(
     assert r.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+async def test_an_agents_sign_ins_name_only_the_callers_own(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """Another person's device is listed, without whose it is.
+
+    Neither the person nor the device's name, which an SDK may take from the computer (GDPR Art. 5(1)(c), 25(2)).
+    """
+    signed_in.user = admin = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="named-devices")
+    await _grant(client, "named-devices", ("user", user.id), ("user", admin.id))
+    signed_in.user = user
+    theirs = (await _sign_in(client, "named-devices", "PERSONS-LAPTOP")).json()
+    signed_in.user = admin
+    mine = (await _sign_in(client, "named-devices", "Front desk")).json()
+
+    r = await client.get("/api/agents/named-devices/sign-ins")
+    assert r.status_code == status.HTTP_200_OK
+    listed = {s["device_id"]: s for s in r.json()}
+    assert (listed[mine["device_id"]]["user_id"], listed[mine["device_id"]]["device_label"]) == (
+        str(admin.id), "Front desk",
+    )
+    assert (listed[theirs["device_id"]]["user_id"], listed[theirs["device_id"]]["device_label"]) == (None, None)
+    assert "PERSONS-LAPTOP" not in r.text
+    assert str(user.id) not in r.text
+
+    # Still signed out by a maintainer; and the person's own list names it.
+    signed_in.user = user
+    assert [s["device_label"] for s in (await client.get("/api/agent-tokens/mine")).json()] == ["PERSONS-LAPTOP"]
+    signed_in.user = admin
+    assert (await client.delete(f"/api/agent-tokens/{theirs['device_id']}")).status_code == status.HTTP_204_NO_CONTENT
+
+
 async def test_token_lifetimes_come_from_the_registered_policy(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str, clean_registry: None,
 ) -> None:

@@ -104,9 +104,9 @@ async def test_events_and_apps_name_only_the_caller(
     await gateway.execute(text(_MANIFESTS))
     for user in (str(admin.id), str(other.id)):
         await gateway.execute(
-            text("INSERT INTO agent_client_event (id, tenant_id, agent_id, user_id, type, data) "
-                 "VALUES (:id, 'default', :agent, :user, 'tool.executed', '{}')"),
-            {"id": uuid.uuid4(), "agent": str(agent.id), "user": user},
+            text("INSERT INTO agent_client_event (id, tenant_id, agent_id, user_id, device_id, type, data) "
+                 "VALUES (:id, 'default', :agent, :user, :device, 'tool.executed', '{}')"),
+            {"id": uuid.uuid4(), "agent": str(agent.id), "user": user, "device": f"device-{user}"},
         )
         await gateway.execute(
             text("INSERT INTO agent_client_manifest (tenant_id, agent_id, sha256, source, app_name, manifest, "
@@ -115,10 +115,75 @@ async def test_events_and_apps_name_only_the_caller(
              "manifest": json.dumps({"app": {"name": f"app-{user[:4]}"}}), "user": user},
         )
 
-    events = (await client.get(f"/api/agents/{agent.slug}/events")).json()
+    response = await client.get(f"/api/agents/{agent.slug}/events")
+    events = response.json()
     assert sorted(str(e["user_id"]) for e in events) == sorted([str(admin.id), "None"])
+    # Another person's event keeps no device either: the agent's sign-ins would say whose it is.
+    assert {(e["user_id"], e["device_id"]) for e in events} == {(str(admin.id), f"device-{admin.id}"), (None, None)}
+    assert str(other.id) not in response.text
 
     apps = (await client.get(f"/api/agents/{agent.slug}/apps")).json()["apps"]
     labels = {(a["last_user_id"], a["last_user_label"]) for a in apps}
     assert labels == {(str(admin.id), admin.email), (None, None)}
     assert other.email not in json.dumps(apps)
+
+
+async def test_another_persons_local_mcp_server_shows_without_folders_or_paths(
+    client: AsyncClient, gateway: AsyncSession, setup: dict[str, Any],
+) -> None:
+    agent, admin = setup["agent"], setup["admin"]
+    other = await person(gateway, f"other-{uuid.uuid4().hex[:6]}@example.com")
+    await gateway.execute(text(_EVENTS))
+    data = {
+        "label": "files",
+        "command": '"C:\\Users\\jdoe\\tools\\node.exe" C:\\Users\\jdoe\\mcp\\server.js --root C:\\Users\\jdoe\\Documents',
+        "url": "https://jdoe:secret@mcp.example.com:8443/sse?token=abc#x",
+        "tools": ["read_file"],
+    }
+    for user in (str(admin.id), str(other.id)):
+        await gateway.execute(
+            text("INSERT INTO agent_client_event (id, tenant_id, agent_id, user_id, type, data) "
+                 "VALUES (:id, 'default', :agent, :user, 'local_mcp.attached', CAST(:data AS json))"),
+            {"id": uuid.uuid4(), "agent": str(agent.id), "user": user, "data": json.dumps(data)},
+        )
+
+    response = await client.get(f"/api/agents/{agent.slug}/events")
+    by_user = {e["user_id"]: e["data"] for e in response.json()}
+    assert by_user[str(admin.id)] == data, "the caller's own event as it came"
+    assert by_user[None] == {
+        "label": "files", "command": "node.exe", "url": "https://mcp.example.com:8443", "tools": ["read_file"],
+    }
+    assert "jdoe" not in json.dumps(by_user[None]) and "secret" not in json.dumps(by_user[None])
+
+
+@pytest.mark.parametrize(
+    ("command", "program"),
+    [
+        ("npx -y @modelcontextprotocol/server-filesystem /home/jdoe", "npx"),
+        ("/home/jdoe/.local/bin/uvx mcp-server-git", "uvx"),
+        ('"C:\\Program Files\\nodejs\\node.exe" server.js', "node.exe"),
+        ("'/opt/my tools/run.sh' --x", "run.sh"),
+        ("   ", None),
+        ('"unclosed', "unclosed"),
+    ],
+)
+def test_a_command_line_gives_its_program_only(command: str, program: str | None) -> None:
+    from faden_backend.web.api.agents.views import _program_name
+
+    assert _program_name(command) == program
+
+
+@pytest.mark.parametrize(
+    ("url", "origin"),
+    [
+        ("http://localhost:3000/mcp", "http://localhost:3000"),
+        ("https://u:p@mcp.example.com/sse?k=v", "https://mcp.example.com"),
+        ("http://[::1]:8080/x", "http://[::1]:8080"),
+        ("not a url", None),
+        ("http://[bad", None),
+    ],
+)
+def test_a_url_gives_its_origin_only(url: str, origin: str | None) -> None:
+    from faden_backend.web.api.agents.views import _origin
+
+    assert _origin(url) == origin
