@@ -97,7 +97,8 @@ def status_cmd() -> None:
     if other:
         warning(
             f"{', '.join(other)} (Langfuse) are published defaults too. `faden secrets rotate` does not cover "
-            "them: Langfuse seals its own data with them."
+            "them; `faden upgrade` replaces them and seals Langfuse's stored values again (Help: Rotating keys, "
+            "Langfuse keys)."
         )
     if env.get(CREDENTIAL_PEPPER):
         info(f"{CREDENTIAL_PEPPER} is set: rotating the keys leaves the machines connected.")
