@@ -16,8 +16,9 @@
 #
 # TO_REGISTRY  where <to>'s images are, when they are not in the registry the install uses: a local registry for
 #              a release that is not published yet (e.g. localhost:5000/fadenstack). Set in .env before the upgrade.
-# ALLOW        tables the services write to on their own while the test runs, as <db>.<schema>.<table>, separated
-#              by spaces. Their row counts are reported, not judged.
+# ALLOW        more tables the services write to on their own while the test runs, as <db>.<schema>.<table>,
+#              separated by spaces. Their row counts are reported, not judged. Langfuse's eval_templates are
+#              always allowed.
 #
 # Prints PASS, FAIL or SKIP per check and exits 1 on any FAIL. Never prints a password or key: the CLI's own
 # output (deploy shows the admin's password) goes to logs in the work folder, and a failed step shows only its
@@ -27,7 +28,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 FROM=${1:?from: a PyPI version}
 TO=${2:?to: a PyPI version or a wheel file}
 WORK=${3:-$HOME/faden-e2e}
-ALLOW=${ALLOW:-}
+# Written by the services on their own, some time after a start: Langfuse adds its default evaluation templates
+# (none at a backup taken early, again after the restore restarts it).
+ALLOW="langfuse.public.eval_templates ${ALLOW:-}"
 export PATH=$HOME/.local/bin:$PATH
 mkdir -p "$WORK/logs" "$WORK/snapshots" "$WORK/backups"
 cd "$WORK" || exit 2
