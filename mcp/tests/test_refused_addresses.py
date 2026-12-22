@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 
 from faden_mcp.services import connection_manager, outbound
 from faden_mcp.services.connection_manager import MCPConnectionManager
@@ -198,3 +199,40 @@ async def test_the_settings_are_asked_for_below_the_servers_path(
     )
     await views._fetch_from_server(url, "")  # noqa: SLF001
     assert asked == [asks]
+
+
+class _Refusing:
+    """A DAO whose server is an HTTP one; it fails the test if anything is stored."""
+
+    def __init__(self, _session: object) -> None:
+        pass
+
+    async def list_servers(self, **_kw: object) -> list[object]:
+        raise AssertionError("looked up before the URL was checked")
+
+    async def get_server(self, _server_id: object) -> object:
+        return SimpleNamespace(transport="streamable_http", tool_prefix="github")
+
+    async def update_server(self, *_a: object, **_kw: object) -> object:
+        raise AssertionError("stored a refused URL")
+
+
+@pytest.mark.parametrize("transport", ["sse", "streamable_http"])
+@pytest.mark.asyncio
+async def test_a_metadata_address_is_not_registered_or_saved(
+    monkeypatch: pytest.MonkeyPatch, transport: str,
+) -> None:
+    """422 before anything is stored, also for a caller other than the backend."""
+    monkeypatch.setattr(views, "MCPDao", _Refusing)
+    body = views.RegisterServerRequest(
+        name="metadata", transport=transport, url=METADATA, tool_prefix="meta",
+    )
+    with pytest.raises(HTTPException) as refused:
+        await views.register_server(body, None, None, None)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
+    assert "cloud metadata" in refused.value.detail
+
+    change = views.UpdateServerRequest(url="http://metadata.google.internal/mcp")
+    with pytest.raises(HTTPException) as refused:
+        await views.update_server(uuid.uuid4(), change, None, None, None)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422
