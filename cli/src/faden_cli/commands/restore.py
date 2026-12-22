@@ -413,6 +413,10 @@ def _swap_in(
 
             for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
                 warning(note)
+            # Before _after_env: its first compose command writes the keys' files, and a restore keeps their old
+            # values to put back, so a value made up just now would replace a file's without a word.
+            if ctx.project_dir:
+                _refuse_made_up_keys(Path(str(ctx.project_dir)), env_path, source)
             _after_env(ctx, cfg, env_path)
             success("RabbitMQ users written from the restored .env.")
         # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
@@ -420,7 +424,7 @@ def _swap_in(
             from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
 
             provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
-        if result.env_restored and ctx.project_dir:
+        if result.env_restored and ctx.project_dir:  # again: the provenance step can write keys too
             _refuse_made_up_keys(Path(str(ctx.project_dir)), kept.env_path or Path(str(ctx.env_file)), source)
     except KeyRecordError as exc:
         why = f"A write of the restored .env was refused: {exc.message}"
