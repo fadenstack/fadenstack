@@ -27,12 +27,13 @@ from tests.test_native_bundles import GB10, MAC
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("authed_fapp")]
 
-MAC_RUNTIME = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
+MAC_RUNTIME = "faden-native-vllm-metal-darwin-arm64-vllm0.35.0"
+MAC_PREVIOUS = "faden-native-vllm-metal-darwin-arm64-vllm0.34.0"
 MAC_PREVIEW = "faden-native-vllm-metal-darwin-arm64-preview"
 MAC_NEWER_STABLE = "faden-native-vllm-metal-darwin-arm64-newer-stable"
 RAY_RUNTIME = "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
 STAGE = NodeCommandType.STAGE_NATIVE_RUNTIME.value
-STAGED = {"staged": True, "runtime_root": "/var/db/fadenstack/runtimes/vllm0.34.0"}
+STAGED = {"staged": True, "runtime_root": "/var/db/fadenstack/runtimes/vllm0.35.0"}
 
 
 async def make_environment(
@@ -91,11 +92,12 @@ async def test_mac_lists_and_defaults_to_the_shipped_runtime(
     body = response.json()
     assert body["runs"] == [MAC_RUNTIME]
     assert body["update"] is None
-    assert [runtime["bundle_id"] for runtime in body["runtimes"]] == [MAC_RUNTIME]
+    assert [runtime["bundle_id"] for runtime in body["runtimes"]] == [MAC_RUNTIME, MAC_PREVIOUS]
     runtime = body["runtimes"][0]
     assert runtime["default"] is True
+    assert body["runtimes"][1]["default"] is False
     assert runtime["channel"] == "stable"
-    assert runtime["vllm_version"] == "0.34.0"
+    assert runtime["vllm_version"] == "0.35.0"
 
 
 async def test_mac_accepts_its_runtime_and_refuses_a_ray_runtime(
@@ -124,8 +126,9 @@ async def test_mac_offers_a_preview_without_defaulting_to_it(
     assert body["runs"] == [MAC_RUNTIME]
     assert body["update"] is None
     runtimes = {runtime["bundle_id"]: runtime for runtime in body["runtimes"]}
-    assert set(runtimes) == {MAC_RUNTIME, MAC_PREVIEW}
+    assert set(runtimes) == {MAC_RUNTIME, MAC_PREVIOUS, MAC_PREVIEW}
     assert runtimes[MAC_RUNTIME]["default"] is True
+    assert runtimes[MAC_PREVIOUS]["default"] is False
     assert runtimes[MAC_PREVIEW]["default"] is False
     assert runtimes[MAC_PREVIEW]["channel"] == "preview"
 
@@ -224,7 +227,7 @@ async def test_mac_keeps_its_staged_runtime_when_a_newer_stable_one_is_offered(
     assert stable is not None
     catalogue.register_bundle(stable.model_copy(update={
         "bundle_id": MAC_NEWER_STABLE,
-        "certification": stable.certification.model_copy(update={"timestamp": "2026-12-01T10:00:00Z"}),
+        "certification": stable.certification.model_copy(update={"timestamp": "2026-12-21T10:00:00Z"}),
     }))
 
     await manager.reconcile_environment(dbsession, mac_environment, node_control=node_control)
@@ -374,7 +377,7 @@ def register_newer_stable(catalogue: RuntimeBundleRegistry) -> None:
     assert stable is not None
     catalogue.register_bundle(stable.model_copy(update={
         "bundle_id": MAC_NEWER_STABLE,
-        "certification": stable.certification.model_copy(update={"timestamp": "2026-12-01T10:00:00Z"}),
+        "certification": stable.certification.model_copy(update={"timestamp": "2026-12-21T10:00:00Z"}),
     }))
 
 
