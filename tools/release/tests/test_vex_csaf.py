@@ -2,7 +2,7 @@
 
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -279,3 +279,75 @@ def test_empty_osv_result(tmp_path: Path) -> None:
     assert code == 0
     doc = json.loads((tmp_path / "o" / "p-1.openvex.json").read_text(encoding="utf-8"))
     assert doc["statements"] == []
+
+
+# The owner's exception (apply_exceptions)
+
+LATER = ("8.0.1",)
+
+
+def excepted(day: date, f: vc.Finding | None = None, **change: object) -> vc.Finding:
+    entry = {"vulnerability": "CVE-2026-1", "package": TAR, "fixed_in": ["8.0.1"], "reason": "Only on the 8 line.",
+             "decided": "2026-12-22", "until": "2027-01-14", **change}
+    f = f or judged(finding(fixed=LATER), said("affected"))
+    vc.apply_exceptions([f], [entry], day)
+    return f
+
+
+def test_an_owner_exception_lets_an_affected_flaw_through_until_its_end() -> None:
+    assert vc.stops_release(judged(finding(fixed=LATER), said("affected"))) == "a fix exists: 8.0.1"
+    assert vc.stops_release(excepted(date(2027, 1, 14))) == ""
+    assert vc.stops_release(excepted(date(2027, 1, 15))) == "a fix exists: 8.0.1; the owner's exception ended on 2027-01-14"
+
+
+def test_an_owner_exception_needs_an_affected_statement() -> None:
+    for f in (finding(fixed=LATER), judged(finding(fixed=LATER), said("under_investigation"))):
+        assert vc.stops_release(excepted(date(2027, 1, 1), f)).endswith("needs a statement that says affected for this version")
+    fixed = excepted(date(2027, 1, 1), judged(finding(fixed=LATER), said("fixed")))
+    assert vc.stops_release(fixed) == "the statement says fixed, but the scan still finds it"
+
+
+def test_a_fix_the_exception_does_not_name_stops_the_release_again() -> None:
+    f = excepted(date(2027, 1, 1), judged(finding(fixed=("7.5.23", "8.0.1")), said("affected")))
+    assert vc.stops_release(f) == "a fix exists: 7.5.23, 8.0.1; the owner's exception does not name the fix 7.5.23"
+
+
+def test_an_owner_exception_covers_the_version_it_names_only() -> None:
+    f = excepted(date(2027, 1, 1), package="pkg:npm/tar@7.5.21")
+    assert f.exception is None and vc.stops_release(f) == "a fix exists: 8.0.1"
+    f = excepted(date(2027, 1, 1), vulnerability="CVE-2026-2")
+    assert f.exception is None and vc.stops_release(f) == "a fix exists: 8.0.1"
+
+
+def test_the_summary_names_each_exception_with_its_end() -> None:
+    f = excepted(date(2027, 1, 1))
+    text = vc.summary_markdown("x", [f], vc.evaluate([f]), dry_run=False)
+    assert "Let through by an owner's exception: 1. Each ends on its date:" in text
+    assert "- CVE-2026-1 (tar 7.5.22): until 2027-01-14, decided 2026-12-22: Only on the 8 line." in text
+    assert "No finding stops the release." in text
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"reason": ""}, "lacks reason"),
+    ({"until": None}, "lacks until"),
+    ({"package": "pkg:npm/tar"}, "must name the package's version"),
+    ({"fixed_in": "8.0.1"}, "fixed_in must be a list"),
+    ({"until": "2026-12-21"}, "ends before it was decided"),
+    ({"until": "14.01.2027"}, "Invalid isoformat"),
+])
+def test_an_incomplete_exception_is_an_error(tmp_path: Path, change: dict, error: str) -> None:
+    entry = {"vulnerability": "CVE-2026-1", "package": TAR, "fixed_in": ["8.0.1"], "reason": "r",
+             "decided": "2026-12-22", "until": "2027-01-14", **change}
+    path = tmp_path / "exceptions.json"
+    path.write_text(json.dumps({"exceptions": [entry]}), encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
+        vc.load_exceptions(path)
+    assert vc.load_exceptions(tmp_path / "none.json") == []
+    osv = tmp_path / "osv.json"
+    osv.write_text('{"results": []}', encoding="utf-8")
+    code = vc.main([
+        "--osv", str(osv), "--vex", str(tmp_path / "none.json"), "--exceptions", str(path), "--out-dir", str(tmp_path / "o"),
+        "--product", "p", "--version", "1", "--subject-purl", SUBJECT, "--author", "T", "--author-url", "https://example.invalid",
+        "--summary-file", "",
+    ])
+    assert code == 2
