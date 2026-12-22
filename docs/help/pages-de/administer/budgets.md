@@ -116,8 +116,9 @@ Budgets folgen dem Teambaum (siehe [Teams als Baum](users.md#teams-in-a-tree)):
 | **Schatten** | Nichts wird abgelehnt. Die Liste zählt, wie viele Anfragen ein hartes Budget abgelehnt hätte. | Einen Betrag erproben, bevor Sie das Budget auf **Hart** stellen. |
 
 Ein hartes Budget kann überschritten werden, solange der Server es nicht prüfen kann. Erreicht der Server seine
-Zähler (Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, gelten das Budget dieses
-Teams und die Budgets der Teams darüber für die Anfrage nicht. Die Anfrage zählt dann womöglich zu keinem Team.
+Zähler (Redis) nicht, lässt er Anfragen durch. Kann er das Team einer Person nicht abrufen, nimmt er das Team, das er
+zuletzt für diese Person gefunden hat. Hat er ihr Team seit seinem letzten Start noch nicht abgerufen, gelten das
+Budget dieses Teams und die Budgets der Teams darüber für die Anfrage nicht, und die Anfrage zählt zu keinem Team.
 Nutzen Sie einen externen Anbieter, legen Sie auch dort ein Ausgabenlimit fest.
 
 ### Was Benutzer sehen, wenn ein Budget ablehnt {#what-people-see-when-a-budget-refuses}

@@ -2575,9 +2575,15 @@ class GatewayService:
         self, req: _Prepared, auth: AuthContext, *, model_alias: str, endpoint: str, request_id: str,
         session_id: str | None,
     ) -> AdmissionContext:
-        """The request as an admission check sees it: the person's team and its path, the chat's project."""
+        """The request as an admission check sees it: the person's team and its path, the chat's project.
+
+        A failed team lookup gives the person's last known team (``usage_group.py``); with none known, the
+        check is told (``team_unknown``) instead of seeing a person without a team.
+        """
+        team_unknown = False
         if self.usage_groups is not None:
-            self._book_on(req, await self.usage_groups.resolve(auth.user_id))
+            team, team_unknown = await self.usage_groups.resolve_known(auth.user_id)
+            self._book_on(req, team)
         return AdmissionContext(
             tenant_id=auth.tenant_id,
             user_id=auth.user_id,
@@ -2590,6 +2596,7 @@ class GatewayService:
             estimated_tokens=req.estimated_tokens,
             group_path=req.group_path,
             reservation_id=req.reservation_id,
+            team_unknown=team_unknown,
         )
 
     async def _project_of(self, auth: AuthContext, session_id: str | None) -> str | None:
