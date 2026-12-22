@@ -99,8 +99,9 @@ async def skills_principal(
 
 @router.get("/principals", response_model=list[PrincipalOption])
 async def list_principals(
-    _user: Annotated[User, Depends(require_permission(RESOURCE, "share"))],
+    user: Annotated[User, Depends(require_permission(RESOURCE, "share"))],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    rbac: Annotated[RbacDAO, Depends()],
     q: Annotated[str | None, Query(min_length=2, max_length=100)] = None,
     ids: Annotated[str | None, Query(max_length=4000)] = None,
 ) -> list[PrincipalOption]:
@@ -108,8 +109,13 @@ async def list_principals(
 
     ``q`` searches e-mail addresses and group names; ``ids``
     (``user:<id>,group:<id>``) names the ones a skill is already shared with.
+    Only who manages skills (``skills:manage``: administrators) searches by part of a
+    name. Everyone else names a person by their whole address and a team by its whole
+    name: they share with people they know and need no list of everyone (GDPR Art.
+    5(1)(c), 25(2)).
     """
-    return await find_principals(session, q=q, ids=ids)
+    manages = user.is_superuser or await rbac.has_permission(user.id, RESOURCE, "manage")
+    return await find_principals(session, q=q, ids=ids, exact=not manages)
 
 
 class SkillsStatus(BaseModel):
