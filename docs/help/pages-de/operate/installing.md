@@ -209,14 +209,14 @@ Logzeile ist endgültig weg. Eine normale Sicherung enthält keine Logs, nur ein
 nutzen `faden deploy --log-retention-days 30`:
 
 ```bash
-FADEN_LOG_RETENTION_DAYS=7
+FADEN_LOG_RETENTION_DAYS=30
 ```
 
 Führen Sie danach `faden up` aus, damit Loki damit neu startet. Der Wert ist eine ganze Zahl von Tagen von 1 bis
-3650. `faden upgrade` behält ihn, wie den Rest der `.env`. `faden doctor` zeigt, wie lange die Logs aufbewahrt
-werden. Bei jedem anderen Wert, etwa 0 oder `30d`, halten `faden up` und `faden upgrade` an, bevor sie etwas ändern,
-und `faden doctor` meldet ihn. Mehr Tage brauchen mehr Speicherplatz. Vor
-Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
+3650. Bei jedem anderen Wert, etwa 0 oder `30d`, halten `faden up` und `faden upgrade` an, bevor sie etwas ändern.
+Wie lange die Logs aufbewahrt werden, zeigt `faden doctor`; es meldet auch einen solchen Wert. Ihr Wert bleibt bei
+`faden upgrade` erhalten, wie der Rest der `.env`. Mehr Tage brauchen mehr Speicherplatz. Vor Release 0.7.5 hat Loki nichts
+gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}
 

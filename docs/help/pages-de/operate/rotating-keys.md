@@ -37,7 +37,7 @@ Nicht erneuert werden:
 | Nicht erneuert | Warum |
 |---|---|
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | Er hält die Zugangsdaten der Maschinen gültig. Ein Zugangsdatum liegt als Hash vor, und ein Hash lässt sich ohne das Geheimnis der Maschine nicht neu bilden; eine Änderung würde jede Maschine trennen. `faden upgrade` trägt ihn in die `.env` ein, mit dem Wert, den der Hauptschlüssel bis dahin hatte |
-| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse verschlüsselt damit seine eigenen Daten und kann sie nicht neu verschlüsseln. `faden secrets status` meldet trotzdem, wenn es veröffentlichte Werte sind |
+| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse versiegelt damit seine eigenen Daten. `faden upgrade` ersetzt sie, wo sie noch die veröffentlichten Werte enthalten (siehe [Schlüssel von Langfuse](#langfuse-keys)) |
 | Passwörter und Tokens, die nichts verschlüsseln (`POSTGRES_PASSWORD`, die Dienst-Tokens) | Nichts Gespeichertes hängt von ihnen ab. Ändern Sie sie in der `.env` und starten Sie neu; `faden deploy` zeigt, welche zusammengehören |
 
 ## Unverschlüsselt gespeicherte Chats {#chats-stored-in-plain-text}
@@ -181,17 +181,29 @@ Ersetzen Sie auch diese:
 
 ## Schlüssel von Langfuse {#langfuse-keys}
 
-Diese Schritte gelten nur, wenn `faden secrets status` unter seiner Tabelle vor `LANGFUSE_SALT` und `LANGFUSE_ENCRYPTION_KEY` warnt. `faden secrets rotate` ändert diese Schlüssel nicht. Holen Sie ihre alten Werte aus einer Sicherung zurück:
+Ab 0.7.5 ersetzt `faden upgrade` `LANGFUSE_SALT` und `LANGFUSE_ENCRYPTION_KEY`, wo sie noch die veröffentlichten
+Werte enthalten.
 
-1. Suchen Sie eine ältere Sicherung, deren `.env.bak` in diesen Zeilen andere Werte hat als jetzt Ihre `.env`. Ist sie verschlüsselt, siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup).
-2. Ersetzen Sie in Ihrer `.env` beide Zeilen durch die aus der Sicherung.
-3. Führen Sie `faden up` aus. Langfuse startet neu, und `faden secrets status` nennt die Schlüssel nicht mehr.
-4. Geben Sie in Langfuse die Provider-Verbindungen und anderen Integrationen neu ein, die Sie gespeichert haben, solange die ersetzten Werte galten.
+Was Langfuse unter dem veröffentlichten Schlüssel versiegelt hat, versiegelt das Upgrade unter dem neuen:
+Provider-Verbindungen, Integrationen und Single-Sign-on-Einstellungen. Nichts davon geben Sie neu ein.
+API-Schlüssel und Traces bleiben nutzbar.
 
-**Fehlt eine solche Sicherung oder ihr Wiederherstellungsschlüssel,** erzeugen Sie zwei neue Werte. Führen Sie `openssl rand -hex 32` einmal je Zeile aus, tragen Sie die Ergebnisse in `.env` ein, und führen Sie `faden up` aus. Geben Sie danach alle Provider-Verbindungen und anderen Integrationen in Langfuse neu ein, auch ältere.
+Werte unter einem früheren eigenen Schlüssel bleiben unlesbar; das Upgrade nennt ihre Anzahl. Geben Sie diese
+Verbindungen in Langfuse neu ein. Tragen Sie die früheren Schlüssel nicht wieder ein: Langfuse öffnet Werte nur mit
+einem Schlüssel.
 
-Führen Sie auf beiden Wegen nach `faden up` auch `faden backup` aus: Bis dahin kann die neueste Sicherung noch die ersetzten Werte enthalten.
+Das Upgrade lässt die Schlüssel stehen:
 
-In beiden Fällen bleiben die Traces lesbar. Hilft beides nicht, wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
+- in einer Entwicklungsumgebung (`faden dev`), absichtlich;
+- mit `--no-backup`. Führen Sie `faden upgrade` dann ohne sie aus;
+- solange die Langfuse-Tabellen noch in der Server-Datenbank `postgres` liegen. Sobald ein `faden upgrade` sie
+  verschiebt, ersetzt es die Schlüssel.
 
-Konnte jemand anderes die Datenbank oder eine Sicherung aus der Zeit der ersetzten Werte lesen, [ersetzen Sie auch die dort gespeicherten Geheimnisse](#after-a-leak).
+Führen Sie nach dem Upgrade `faden backup` aus: Bis dahin enthält nur die `.env` die neuen Schlüssel.
+
+Um eigene Schlüssel zu ersetzen, etwa nach einem Abfluss, tragen Sie für jede Zeile einen Wert von
+`openssl rand -hex 32` in die `.env` ein. Führen Sie `faden up` aus und geben Sie jede Verbindung in Langfuse
+neu ein.
+
+Konnten andere die Datenbank oder eine Sicherung lesen, solange die veröffentlichten Werte galten,
+[ersetzen Sie auch die Geheimnisse darin](#after-a-leak).

@@ -150,9 +150,9 @@ Or switch the check off: **Updates** still shows what each part of the install r
        [Encrypted backups](backups.md#encrypted-backups));
     4. backs up every database, the `.env` and the certificate material into `~/fadenstack/backups/<time>/`, and
        stops, before it changes anything, if nothing could be backed up or a database could not be dumped;
-    5. replaces the deployment files with the new release's, and adds to `.env` only the settings the release
-       introduces: every value you set is kept, except the sizing of the services, which is worked out again for
-       the host as `faden tune` does. When a key that seals stored data is missing, the upgrade stops before
+    5. replaces the deployment files with the new release's. It adds to `.env` only the settings the release
+       introduces. Every value you set is kept, except the sizing of the services: that is worked out again for
+       the host, as `faden tune` does. When a key that seals stored data is missing, the upgrade stops before
        step 1 and changes nothing (see [When it does not work](#when-it-does-not-work)). There are two exceptions,
        both only while the [key record](backups.md#the-key-record) does not list the key. With
        `FADEN_ALLOW_PUBLISHED_KEYS=true`, it writes the published value, except for the chat key. With MCP switched

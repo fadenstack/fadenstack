@@ -86,18 +86,17 @@ hat, steht bei jedem Lauf **`This nightly backup is NOT encrypted`** im Log.
 Jeder Lauf wird im Audit-Protokoll vermerkt. Die Konsole zeigt Administratoren oben auf jeder Admin-Seite einen
 Hinweis, solange:
 
-- die letzte nächtliche Sicherung fehlgeschlagen ist. Das ist ein Fehler, und er bleibt, bis die nächste angelegt
-  ist;
+- die letzte nächtliche Sicherung fehlgeschlagen ist. Dieser Hinweis erscheint als Fehler und bleibt, bis eine
+  nächtliche Sicherung angelegt und vermerkt ist;
 - die letzte nicht verschlüsselt ist, weil die Installation keinen Sicherungsschlüssel hat;
-- die letzte angelegt wurde, aber keine ältere entfernt wurde, weil die `.env` vom Schlüsselverzeichnis abweicht
+- die letzte zwar angelegt wurde, aber keine ältere entfernt hat, weil die `.env` vom Schlüsselverzeichnis abweicht
   (siehe [Das Schlüsselverzeichnis](#the-key-record));
 - zwei Tage lang keine nächtliche Sicherung vermerkt wurde. Vielleicht ist der Zeitplan stehen geblieben, oder der
-  Server war aus. Oder das Backend lief nicht, als die Sicherung lief, sodass ihr Vermerk fehlschlug.
+  Server war aus. Oder das Backend lief zu der Zeit nicht, sodass die Sicherung nicht vermerkt werden konnte.
 
-Den Grund für eine fehlgeschlagene Sicherung nennen das Log und das Audit-Protokoll. Ein Hinweis verschwindet,
-sobald eine nächtliche Sicherung angelegt und vermerkt ist. Nach `faden backup schedule --off` erwartet die Konsole
-keine nächtliche Sicherung mehr. Haben Sie sie mit einer früheren Version beendet, führen Sie
-`faden backup schedule --off` noch einmal aus.
+Den Grund für eine fehlgeschlagene Sicherung nennen das Log und das Audit-Protokoll. Nach
+`faden backup schedule --off` erwartet die Konsole keine nächtliche Sicherung mehr. Haben Sie sie mit einem Release
+vor 0.7.5 abgeschaltet, führen Sie `faden backup schedule --off` noch einmal aus.
 
 ??? info "Wie die nächtliche Sicherung gestartet wird"
     Sie läuft als systemd-Timer Ihres Benutzers (`systemctl --user list-timers`) oder, wo es kein systemd gibt, aus
@@ -180,9 +179,9 @@ faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY
 | `--output FILE` | Speichert in eine neue Datei, die nur Sie lesen können, statt sie anzuzeigen. Eine vorhandene Datei ersetzt der Befehl nie |
 | `--key-file FILE` | Liest den Wiederherstellungsschlüssel aus dieser Datei |
 
-Die Zeilen sind Schlüssel. Auf dem Bildschirm bleiben sie im Verlauf des Terminals, nehmen Sie deshalb lieber
-`--only`. Löschen Sie eine gespeicherte Datei, sobald Sie fertig sind. Das Audit-Protokoll vermerkt, wer die `.env`
-welcher Sicherung gelesen hat und ob sie gespeichert wurde, nie einen Wert. Läuft das Backend nicht, sagt der
+Die `.env` enthält Schlüssel, und was der Befehl zeigt, bleibt im Verlauf des Terminals. Nehmen Sie deshalb lieber
+`--only`, und löschen Sie eine gespeicherte Datei, sobald Sie fertig sind. Das Audit-Protokoll vermerkt, wer die
+`.env` welcher Sicherung gelesen hat und ob sie gespeichert wurde, nie einen Wert. Läuft das Backend nicht, sagt der
 Befehl, dass er das nicht vermerken konnte.
 
 Ohne den Wiederherstellungsschlüssel lässt sich die Sicherung nicht öffnen. Was dann bei Langfuse hilft, steht unter [Schlüssel von Langfuse](rotating-keys.md#langfuse-keys).
@@ -208,17 +207,18 @@ Von da an legt kein `faden`-Befehl einen dieser Schlüssel an, ersetzt oder entf
 (siehe [Schlüssel erneuern](rotating-keys.md)) und der Umgang von `faden` selbst mit den Provenance-Schlüsseln
 ändern sie, und das Verzeichnis folgt.
 
-Die Dienste lesen die einwertigen Schlüssel aus eigenen Dateien in `secrets/` im Installationsordner. `faden` schreibt
-diese Dateien aus der `.env`, bevor es die Dienste startet. Es schreibt keinen anderen Wert über den, den die Datei
-eines Schlüssels enthält, außer die `.env` behält diesen Wert ebenfalls (als `..._PREVIOUS` während einer
-Erneuerung): Die Datei enthält den Schlüssel, mit dem die Dienste zuletzt gestartet sind. Das gilt mit und ohne
-Schlüsselverzeichnis. Eine Wiederherstellung darf die Schlüssel der Sicherung in die Dateien schreiben; geht sie
-zurück, legt sie die eigenen des Servers zurück.
+Die Dienste lesen die Schlüssel, die nur einen Wert haben, aus eigenen Dateien in `secrets/` im Installationsordner.
+Bevor `faden` die Dienste startet, schreibt es diese Dateien aus der `.env`. Eine Datei enthält den Schlüssel, mit
+dem die Dienste zuletzt gestartet sind. Deshalb schreibt `faden` keinen anderen Wert darüber, außer die `.env`
+behält den Wert der Datei ebenfalls (als `..._PREVIOUS` während einer Erneuerung). Das gilt mit und ohne
+Schlüsselverzeichnis. Eine Wiederherstellung darf die Schlüssel der Sicherung in die Dateien schreiben. Geht sie
+zurück, legt sie die eigenen Schlüssel des Servers zurück.
 
 | Sie sehen | Was Sie tun |
 |---|---|
 | **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (oder **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nichts wurde geändert. Nennt die Meldung eine Datei in `secrets/`, enthält diese Datei den verzeichneten Wert: Kopieren Sie ihren Inhalt als Wert des Schlüssels in die `.env`. Sonst nennt die Meldung die neueste Sicherung: Ihre `.env.bak` enthält den Schlüssel. Tragen Sie den Wert wieder in die `.env` ein und führen Sie den Befehl erneut aus. |
-| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, bei einem Befehl, der die Dienste startet | Nichts wurde geschrieben. Die Datei enthält den Schlüssel, mit dem die Dienste zuletzt gestartet sind, und seither gespeicherte Daten sind mit ihm versiegelt. Die Zeile in der `.env` kam aus einer Sicherung von vor einer Schlüsselerneuerung oder hat einen neuen Wert bekommen. Kopieren Sie den Inhalt der Datei als Wert des Schlüssels in die `.env`. Nur wenn die `.env` den richtigen Wert enthält und keine gespeicherten Daten den Wert der Datei mehr brauchen, verschieben Sie die Datei aus `secrets/`. Führen Sie den Befehl danach erneut aus. |
+| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, bei einem Befehl, der die Dienste startet | Nichts wurde geschrieben. Die Datei enthält den Schlüssel, mit dem die Dienste zuletzt gestartet sind, und seither gespeicherte Daten sind mit ihm versiegelt. Die Zeile in der `.env` kam aus einer Sicherung von vor einer Schlüsselerneuerung oder hat einen neuen Wert bekommen. Kopieren Sie den Inhalt der Datei als Wert des Schlüssels in die `.env`. Verschieben Sie die Datei nur dann aus `secrets/`, wenn die `.env` den richtigen Wert enthält und keine gespeicherten
+Daten den Wert der Datei mehr brauchen. Führen Sie den Befehl danach erneut aus. |
 | **`--force-env writes .env anew, with new keys ...`**, bei `faden deploy --force-env` oder `faden up --env-gen` | Bei einer Installation mit Schlüsselverzeichnis abgelehnt. Nur wenn die Daten endgültig verloren sind und Sie neue Schlüssel wollen, entfernen Sie zuerst `.faden-keys.json` und führen Sie den Befehl dann erneut aus. |
 | **`The keys in .env do not open the data they sealed ...`**, bei `faden up` (Exit-Code 1) | Die `.env` ist nicht die, mit der die Daten versiegelt wurden. Legen Sie die `.env` zurück, mit der sie versiegelt wurden, etwa die `.env.bak` einer Sicherung, und führen Sie `faden up` erneut aus: Die Daten sind, wie sie waren. Hat keine Sicherung diese `.env`, siehe [Wenn keine Sicherung die richtige .env hat](#when-no-backup-holds-the-right-env). |
 
@@ -315,10 +315,10 @@ Der Befehl fragt nach einer Bestätigung (`-y` überspringt sie). Eine verschlü
 dem Wiederherstellungsschlüssel, außer er liegt noch auf dem Server (siehe
 [Verschlüsselte Sicherungen](#encrypted-backups)): Dann verwendet die Wiederherstellung ihn.
 
-Die Wiederherstellung öffnet eine verschlüsselte Sicherung in den Ordner `.opened` im Sicherungsordner, den nur Sie
-lesen können. Sie löscht ihn, wenn sie endet, auch wenn das Terminal geschlossen oder der Befehl beendet wird
-(Strg+C, `kill`). Nur ein hartes Ende wie `kill -9` oder ein Stromausfall lässt den Ordner liegen. `faden backup` und
-`faden secrets status` nennen ihn dann, mit dem Befehl, der ihn löscht.
+Die Wiederherstellung entschlüsselt eine verschlüsselte Sicherung in `.opened`, einen Ordner in der Sicherung, den
+nur Sie lesen können. Sie löscht `.opened`, wenn sie endet, auch wenn das Terminal geschlossen oder der Befehl
+beendet wird (Strg+C, `kill`). Nur ein hartes Ende wie `kill -9` oder ein Stromausfall lässt den Ordner liegen.
+Dann nennen ihn `faden backup` und `faden secrets status`, mit dem Befehl, der ihn löscht.
 
 Die Sicherung eines neueren Releases als das des `faden`, das sie wiederherstellt, wird abgelehnt, bevor etwas
 geändert wird. Maßgeblich ist das Release, das die Sicherung enthält (angezeigt als **Backup of release …**), nicht
@@ -352,10 +352,10 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
        Namen in einem Schritt: Jede laufende Datenbank wird zu `<name>__old`, jede Kopie bekommt ihren Namen;
     9. bewahrt eine Kopie der `.env`, der Volumes, die die Sicherung enthält, und der Zertifikatsdateien auf und setzt
        dann die der Sicherung ein (sofern nicht anders angegeben), mit ihrem Schlüsselverzeichnis;
-    10. startet alles. Sobald jeder Dienst gesund ist (innerhalb von zehn Minuten), prüft sie, ob die Schlüssel der
-        wiederhergestellten `.env` die wiederhergestellten Daten öffnen (sie liest einen gespeicherten Wert jeder
-        Spalte, die sie versiegeln, und zeigt keinen). Eine Sicherung ohne Schlüsselverzeichnis bekommt jetzt eines,
-        geschrieben aus der wiederhergestellten `.env`;
+    10. startet alles und wartet bis zu zehn Minuten, bis jeder Dienst gesund ist. Dann prüft sie, ob die
+        Schlüssel der wiederhergestellten `.env` die wiederhergestellten Daten öffnen. Dazu liest sie einen gespeicherten
+        Wert jeder Spalte, die sie versiegeln, und zeigt keinen. Eine Sicherung ohne Schlüsselverzeichnis bekommt
+        jetzt eines, geschrieben aus der wiederhergestellten `.env`;
     11. erst dann löscht sie die `__old`-Datenbanken und die aufbewahrten Kopien, nimmt die Wartungsseite weg und
         meldet **Restore complete**. Danach kann eine Wiederherstellung nicht mehr zurückgehen;
     12. werden die Dienste nicht gesund oder öffnen die Schlüssel die Daten nicht, stoppt sie sie, setzt die

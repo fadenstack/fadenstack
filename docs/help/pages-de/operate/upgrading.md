@@ -164,9 +164,9 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
        (siehe [Verschlüsselte Sicherungen](backups.md#encrypted-backups));
     4. sichert jede Datenbank, die `.env` und das Zertifikatsmaterial nach `~/fadenstack/backups/<time>/` und
        bricht ab, bevor es etwas ändert, wenn sich nichts sichern ließ oder eine Datenbank sich nicht dumpen ließ;
-    5. ersetzt die Dateien der Installation durch die des neuen Release und ergänzt in der `.env` nur die
-       Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
-       Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
+    5. ersetzt die Dateien der Installation durch die des neuen Release. In der `.env` ergänzt es nur die
+       Einstellungen, die das Release neu einführt. Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
+       Bemessung der Dienste: Sie wird wie bei `faden tune` neu für den Host berechnet. Fehlt ein Schlüssel, der
        gespeicherte Daten versiegelt, hält das Upgrade vor Schritt 1 an und ändert nichts (siehe
        [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen, beide nur, solange das
        [Schlüsselverzeichnis](backups.md#the-key-record) den Schlüssel nicht führt. Mit
