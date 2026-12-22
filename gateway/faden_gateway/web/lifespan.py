@@ -33,6 +33,7 @@ from faden_gateway.services.gateway.jwt_secret import load_jwt_secret_from_backe
 from faden_gateway.services.gateway.settings_loader import load_system_settings_from_backend_db
 from faden_gateway.services.extensions import load_plugin
 from faden_gateway.services.extensions import registry as extension_registry
+from faden_gateway.web import otlp
 from faden_gateway.services.gateway import tenant_restrictions
 from faden_gateway.services.gateway.agents import build_agent_directory
 from faden_gateway.services.gateway.usage_group import build_user_resolvers
@@ -74,9 +75,14 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
 
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=settings.opentelemetry_insecure,
+            otlp.WithoutQueries(
+                OTLPSpanExporter(
+                    endpoint=settings.opentelemetry_endpoint,
+                    insecure=otlp.plain(
+                        settings.opentelemetry_endpoint,
+                        insecure=settings.opentelemetry_insecure,
+                    ),
+                ),
             ),
         ),
     )
