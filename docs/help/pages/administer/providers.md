@@ -85,10 +85,14 @@ managed on their deployment's page, not here (see [Deployments](deployments.md))
 
 Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine.
 
-A runtime on **Local Docker** answers chats only where the gateway runs directly on the server, as with `faden dev`.
-In a standard install, Docker Compose runs the gateway in a container of its own. That container cannot reach the
-runtime's port, which is open only on the server's loopback address (127.0.0.1). So in a standard install, run the
-model on a joined machine instead.
+A runtime on **Local Docker** opens the engine's port only on the server's loopback address (127.0.0.1). In a
+standard install, Docker Compose runs the gateway, the backend and its worker in containers of their own, and they
+cannot reach that address. From 0.7.5, Fadenstack also puts the runtime's container on a Docker network of its own,
+`faden-runtimes`. There, the gateway reaches the model under a name made from the runtime's ID. Apart from the
+runtimes, only the gateway, the backend and its worker are on that network. Docker gives that network no route out of
+the server. Runtimes made before 0.7.5 join it when the backend starts. With `faden dev`, these services run on the
+server itself and use the loopback address, as before. If a runtime still does not answer chats, save it once.
+Fadenstack then makes its container again, on that network.
 
 ### Who may save a runtime's settings {#who-may-save-a-runtimes-settings}
 
