@@ -310,12 +310,14 @@ jobs:
             ${{ runner.temp }}/build/native-swaps.json
 
   # Runs only after the build job passed the gate. The only job that can write packages. Like fetch, it uses
-  # the environment mac-runtime-release, so it waits for the owner's approval.
+  # the environment mac-runtime-release, so it waits for the owner's approval. It runs on a GitHub-hosted Linux
+  # runner: crane needs no Mac, a hosted macOS runner can be withdrawn for capacity, and the Mac that builds never
+  # holds a token that can write packages.
   push:
     needs: build
     if: ${{ inputs.push }}
     environment: mac-runtime-release
-    runs-on: ${{ inputs.prebuilt_tag != '' && 'macos-latest' || vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
@@ -333,25 +335,72 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TYPED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "prebuilt_sha256 must be 64 lowercase hex characters"; exit 1; }
-          echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -
+          echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | sha256sum -c -
 
-      # The hosted macOS images keep Go in the tool cache only, not on the PATH. crane runs with go run.
+      # crane is built once here, so the check below sits just before the push. setup-go installs Go 1.26.12 when the
+      # runner's tool cache does not hold it.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26.12"
           cache: false
-          # Go 1.26.12 is in the tool cache; the action gets no token, the job's token stays with the push step.
+          # The action gets no token: the job's token stays with the check and push steps.
           token: ""
 
+      - name: Unpack the image and build crane
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image/mac-runtime.oci.tar" -C "$RUNNER_TEMP/oci"
+          GOBIN="$RUNNER_TEMP/bin" go install "$CRANE"
+
+      # A package comes into being with its first push and then takes the repository's visibility, which is public.
+      # A public package cannot be made private again. So the push goes only into a package that exists and is
+      # private at this check: the owner creates a new package private first (runtime-image/mac/README.md, "Package
+      # visibility"). A package this job cannot read counts as missing. The tag must be one an OCI registry accepts.
+      - name: Check the tag, and that the package exists and is private
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::$TAG is not an image tag."; exit 1; }
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="${IMAGE#ghcr.io/"$owner"/}"
+          [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "::error::$IMAGE is not a package of $owner."; exit 1; }
+          if ! visibility="$(gh api "orgs/$owner/packages/container/$name" --jq .visibility)"; then
+            echo "::error::The package $name does not exist, or this job cannot read it. A first push would create it with the repository's visibility. Create it private first."
+            exit 1
+          fi
+          [ "$visibility" = private ] || { echo "::error::The package $name is ${visibility:-of no stated visibility}. This job pushes only into a private package."; exit 1; }
+          echo "The package $name exists and is private."
+
+      # A tag that already names another digest is not moved. The same digest again is a rerun, and the push changes
+      # nothing.
       - name: Push to GHCR
+        id: push
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
         run: |
-          go run "$CRANE" auth login ghcr.io -u "$ACTOR" --password-stdin <<< "$GH_TOKEN"
-          mkdir -p "$RUNNER_TEMP/oci" && tar -xf "$RUNNER_TEMP/image/mac-runtime.oci.tar" -C "$RUNNER_TEMP/oci"
-          go run "$CRANE" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"
-          pushed="$(go run "$CRANE" digest "$IMAGE:$TAG")"
+          set -euo pipefail
+          crane="$RUNNER_TEMP/bin/crane"
           want="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_digest"])' "$RUNNER_TEMP/image/digests.json")"
+          "$crane" auth login ghcr.io -u "$ACTOR" --password-stdin <<< "$GH_TOKEN"
+          held="$("$crane" digest "$IMAGE:$TAG" 2>/dev/null || true)"
+          [ -z "$held" ] || [ "$held" = "$want" ] || { echo "::error::$IMAGE:$TAG already names $held; built $want."; exit 1; }
+          "$crane" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"
+          pushed="$("$crane" digest "$IMAGE:$TAG")"
           test "$pushed" = "$want" || { echo "registry holds $pushed, built $want"; exit 1; }
+
+      # The push must not have changed the package's visibility. If it did, the image is public now and only deleting
+      # the version undoes that: the owner decides.
+      - name: Check the package is still private
+        if: ${{ always() && steps.push.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="${IMAGE#ghcr.io/"$owner"/}"
+          visibility="$(gh api "orgs/$owner/packages/container/$name" --jq .visibility)"
+          [ "$visibility" = private ] || { echo "::error::After the push the package $name is $visibility."; exit 1; }
