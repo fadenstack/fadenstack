@@ -279,7 +279,7 @@ sie, wer die Kennzeichnung wann ausgeschaltet hat, wie es in faden.yaml festgeha
 Eintrag, warnen sie, und `faden doctor` meldet die Prüfung als nicht bestanden. Schalten Sie die Kennzeichnung dann
 mit `faden module enable provenance` und `faden up` wieder ein. Oder halten Sie mit `faden module disable provenance`
 fest, dass sie aus bleibt. Ein **Stopp** in der Konsole ändert die `.env` nicht; diese beiden Befehle zeigen ihn
-deshalb nicht.
+deshalb nicht. Das Audit-Protokoll hält ihn fest.
 
 ??? info "Was ausbleibt, solange es aus ist"
     Bilder gehen ungekennzeichnet hinaus, Antworten bekommen keinen Beleg, Modelle, die ab dann starten, starten

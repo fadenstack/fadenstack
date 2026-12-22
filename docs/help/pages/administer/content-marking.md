@@ -247,7 +247,7 @@ confirm and records who switched it off and when; `faden up` then applies it, an
 recorded in faden.yaml. If faden.yaml has no such record, they warn, and `faden doctor` fails the check. You can
 then switch marking on with `faden module enable provenance` and `faden up`, or keep it off on record with
 `faden module disable provenance`. A **Stop** in the console leaves `.env` unchanged, so these two commands do not
-show it.
+show it. The audit log records it.
 
 ??? info "What stops while it is off"
     Pictures leave unmarked, answers get no receipt, models that start from then on start without the text
