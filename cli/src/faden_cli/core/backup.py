@@ -345,6 +345,12 @@ def snapshot_key_record(env_path: Path, backup_dir: Path) -> str:
     return KEY_RECORD_SNAPSHOT
 
 
+def _plain_name(name: str) -> bool:
+    """Whether *name* is a file name of the backup folder itself: no folder, no drive, no ``..``."""
+    return bool(name) and Path(name).name == name and name not in {".", ".."} and "\\" not in name \
+        and "/" not in name and ":" not in name
+
+
 def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") -> bool:
     """Restore the .env snapshot from a backup, readable by its owner only, and the key record with it.
 
@@ -367,7 +373,8 @@ def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") 
         return False
     before = read_env_file(env_path) if env_path.is_file() else {}
     replace_file(env_path, src.read_bytes())
-    record = backup_dir / key_record_file if key_record_file else None
+    # Only a file of the backup's own folder, whatever the manifest says (verify_backup refuses the backup too).
+    record = backup_dir / key_record_file if _plain_name(key_record_file) else None
     if record is not None and record.is_file():
         replace_file(key_record.path_for(env_path), record.read_bytes())
     else:
@@ -1182,10 +1189,11 @@ def verify_backup(backup_dir: Path, manifest: dict) -> list[str]:
         elif _sha256(env_path) != env_expected:
             errors.append(f"Checksum mismatch for {env_snapshot}")
     record, record_expected = str(manifest.get("key_record") or ""), str(manifest.get("key_record_sha256") or "")
-    if record and record_expected:
-        if Path(record).name != record or record in {".", ".."} or "\\" in record:
-            errors.append(f"The manifest names {record!r} as the key record: not a file of the backup")
-        elif not (backup_dir / record).is_file():
+    # The name is checked whenever there is one: restore_env reads the file the manifest names.
+    if record and not _plain_name(record):
+        errors.append(f"The manifest names {record!r} as the key record: not a file of the backup")
+    elif record and record_expected:
+        if not (backup_dir / record).is_file():
             errors.append(f"Missing key record: {record}")
         elif _sha256(backup_dir / record) != record_expected:
             errors.append(f"Checksum mismatch for {record}")
@@ -1593,6 +1601,9 @@ class Kept:
     env: bytes | None = None
     #: The key record beside ``.env`` (core/key_record.py), kept and put back with it.
     key_record: bytes | None = None
+    #: The sealing keys' files in ``secrets/`` (``None``: no file), kept and put back with ``.env``: they can hold a
+    #: key's last copy, and the services take the backup's keys from the restored ``.env`` (core/secret_files.py).
+    key_files: dict[str, bytes | None] = field(default_factory=dict)
     rabbitmq_path: Path | None = None
     rabbitmq: bytes | None = None
     rabbitmq_mode: int = 0o644
@@ -1620,8 +1631,9 @@ def keep_before_restore(
 ) -> Kept:
     """Keep what a restore of *manifest* will replace, before it does; owner-only in *work_dir*.
 
-    ``.env`` and RabbitMQ's users (written from it) when the backup's ``.env`` goes in; the certificate files
-    the backup holds; an archive of each volume it replaces, every one of them, or :class:`FilesNotKept`.
+    ``.env``, its key record, the sealing keys' files and RabbitMQ's users (written from it) when the backup's
+    ``.env`` goes in; the certificate files the backup holds; an archive of each volume it replaces, every one of
+    them, or :class:`FilesNotKept`.
     """
     private_dir(work_dir)
     kept = Kept(work_dir=work_dir)
@@ -1638,6 +1650,14 @@ def keep_before_restore(
         if kept.key_record is not None:
             write_private(work_dir / (key_record.FILE + ".before"), kept.key_record)
         if install is not None:
+            from faden_cli.core import secret_files  # noqa: PLC0415
+
+            kept.key_files = secret_files.kept_values(install)
+            held = {name: data for name, data in kept.key_files.items() if data is not None}
+            if held:
+                folder = private_dir(work_dir / "key-files.before")
+                for name, data in held.items():
+                    write_private(folder / name, data)
             kept.rabbitmq_path = install / RABBITMQ_DEFINITIONS
             if kept.rabbitmq_path.is_file():
                 kept.rabbitmq = kept.rabbitmq_path.read_bytes()
@@ -1654,8 +1674,8 @@ def keep_before_restore(
         if missing:
             raise FilesNotKept(f"The volumes {', '.join(missing)} could not be copied before the restore.")
         kept.volumes = made
-    # The install's own .env and key record, kept here, are its way back while the restore runs: on disk before
-    # the backup's go in, like an upgrade's backup before the upgrade changes anything.
+    # The install's own .env, key record and key files, kept here, are its way back while the restore runs: on disk
+    # before the backup's go in, like an upgrade's backup before the upgrade changes anything.
     private_files.sync_tree(work_dir)
     return kept
 
@@ -1686,6 +1706,14 @@ def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
                 f"{key_record.FILE}: {exc} (the install's own is in "
                 f"{kept.work_dir / (key_record.FILE + '.before')})"
             )
+        if kept.key_files and ctx.project_dir is not None:
+            from faden_cli.core import secret_files  # noqa: PLC0415
+
+            try:
+                secret_files.put_back(Path(str(ctx.project_dir)), kept.key_files)
+            except (OSError, secret_files.SecretFileError) as exc:
+                problems.append(f"{secret_files.FOLDER}/: {exc} (the install's own are in "
+                                f"{kept.work_dir / 'key-files.before'})")
     if kept.rabbitmq_path is not None:
         try:
             if kept.rabbitmq is None:

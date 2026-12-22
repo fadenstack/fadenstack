@@ -81,8 +81,8 @@ What happens, in this order:
    database, never a value.
 5. **Only then the old keys are removed from `.env`**, and `FADEN_ALLOW_PUBLISHED_KEYS` with them when no published
    key is left. The services restart once more and the maintenance page goes away.
-
-**When the command has finished, run `faden backup`.** The rotation took its backup in step 1, before the new keys. That backup and every older one hold the old keys, so until then no backup holds the new ones. After `--resume`, the resume's own backup holds the new keys next to the old ones. Run `faden backup` then too.
+6. **A backup with the new keys.** The backup from step 1 and every older one hold the old keys. `--resume` ends
+   with this backup too.
 
 Expect a few minutes for the restarts. Chats are the large part: the more chats, the longer step 4 takes.
 
@@ -106,11 +106,13 @@ status` shows `rotation unfinished` until it has.
 | You see | What to do |
 |---|---|
 | `These services are not healthy` | Nothing was changed. Fix them (`faden status`, `faden logs`) and run the command again |
-| `The backup failed` | Nothing was changed. Free disk space or fix the error it names, then run the command again |
+| `the backup after the rotation failed` | The keys are rotated, and every value is encrypted with the new key. No backup holds the new keys yet. Fix the error it names, then run `faden backup` |
+| `The backup failed` and `Nothing was changed` | Nothing was changed. Free disk space or fix the error it names, then run the command again |
 | `open with neither the new nor the previous key` | Some stored value was already unreadable before the rotation, for example one that was saved under a key that is lost. The command stops so that you notice. Delete or re-enter that value, or run `faden secrets rotate --resume --skip-unreadable` to leave it as it is |
 | `The services did not restart` or `The backend did not become healthy` | Look at `faden logs backend`, fix the cause, run `faden secrets rotate --resume` |
 
-To go back to before the rotation, restore the backup it took ([Backups](backups.md)): its `.env` holds the old keys.
+To go back to before the rotation, restore the backup it took in step 1 ([Backups](backups.md)): its `.env` holds the
+old keys.
 
 ## After a leak
 

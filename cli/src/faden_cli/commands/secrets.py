@@ -97,7 +97,8 @@ def status_cmd() -> None:
     if other:
         warning(
             f"{', '.join(other)} (Langfuse) are published defaults too. `faden secrets rotate` does not cover "
-            "them: Langfuse seals its own data with them."
+            "them; `faden upgrade` replaces them and seals Langfuse's stored values again (Help: Rotating keys, "
+            "Langfuse keys)."
         )
     if env.get(CREDENTIAL_PEPPER):
         info(f"{CREDENTIAL_PEPPER} is set: rotating the keys leaves the machines connected.")
@@ -109,6 +110,9 @@ def status_cmd() -> None:
     if env.get(ALLOW_PUBLISHED_KEYS) == "true":
         warning(f"{ALLOW_PUBLISHED_KEYS}=true: the services start with a published key and warn at every start.")
 
+    from faden_cli.commands.backup import warn_leftover_copies  # noqa: PLC0415
+
+    warn_leftover_copies(cfg.install_path / "backups")
     unfinished = [s.scope.name for s in states if s.unfinished]
     if unfinished:
         warning(f"Unfinished rotation ({', '.join(unfinished)}). Finish it: faden secrets rotate --resume")
@@ -136,7 +140,8 @@ def rotate_cmd(*, only: tuple[str, ...], resume: bool, skip_unreadable: bool, ye
 
     Takes a backup, writes the new keys to .env next to the old ones, restarts the services that use them
     behind the maintenance page, re-seals every stored value in one transaction per database, checks it,
-    and only then drops the old keys. The machines stay connected. If it stops, run it again.
+    and only then drops the old keys. Ends with a backup that holds the new keys. The machines stay
+    connected. If it stops, run it again.
 
     The provenance engine gets a new signing key and certificate, and a new version of the hash keys and of
     the text watermark keys; every earlier version stays, since what was hashed or watermarked with it is

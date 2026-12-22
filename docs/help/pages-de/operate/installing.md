@@ -214,7 +214,8 @@ FADEN_LOG_RETENTION_DAYS=7
 
 Führen Sie danach `faden up` aus, damit Loki damit neu startet. Der Wert ist eine ganze Zahl von Tagen von 1 bis
 3650. `faden upgrade` behält ihn, wie den Rest der `.env`. `faden doctor` zeigt, wie lange die Logs aufbewahrt
-werden. Es meldet auch einen Wert, mit dem Loki nicht starten kann. Mehr Tage brauchen mehr Speicherplatz. Vor
+werden. Bei jedem anderen Wert, etwa 0 oder `30d`, halten `faden up` und `faden upgrade` an, bevor sie etwas ändern,
+und `faden doctor` meldet ihn. Mehr Tage brauchen mehr Speicherplatz. Vor
 Release 0.7.5 hat Loki nichts gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}

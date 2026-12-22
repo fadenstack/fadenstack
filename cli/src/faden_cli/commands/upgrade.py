@@ -188,6 +188,12 @@ def upgrade_cmd(
         if lost:
             error(str(DataKeysLost(env_path, lost)))
             sys.exit(1)
+        # Loki would not start after the upgrade, or would keep every log for ever: said before anything changes.
+        from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
+
+        if problem := log_retention_problem(read_env_file(env_path)):
+            error(f"{problem} Set it in .env, then run `faden upgrade` again.")
+            sys.exit(1)
 
     # ── Dry-run summary ───────────────────────────────────────
     if dry_run:
@@ -342,6 +348,7 @@ def upgrade_cmd(
         for name in switching_on:
             info(f"Switched on {name}: on by default (faden module disable {name} switches it off).")
 
+    logins = None  # Grafana, RabbitMQ and Langfuse sharing one password (core/own_logins.py)
     if env_path.exists():
         # What the install has wins; a new release only adds what it
         # introduced. Rewritten from the defaults with just the secrets kept,
@@ -384,7 +391,11 @@ def upgrade_cmd(
         # the file kept an older install's passwords, and after an upgrade
         # the gateway and backend were refused ("invalid credentials").
         from faden_cli.commands.deploy import _regenerate_rmq_definitions  # noqa: PLC0415
+        from faden_cli.core import own_logins  # noqa: PLC0415
 
+        # Where Grafana, RabbitMQ's management and Langfuse share one password (an install set up with 0.4.2 or
+        # 0.4.3 gave them the console's), RabbitMQ's own goes into .env before definitions.json is written.
+        logins = own_logins.before_restart(env_path)
         _regenerate_rmq_definitions(shared_dir, read_env_file(env_path), cfg.profiles)
         success("RabbitMQ users written from .env.")
     else:
@@ -463,7 +474,14 @@ def upgrade_cmd(
     from faden_cli.core import maintenance  # noqa: PLC0415
 
     with maintenance.during(shared_dir, reason="upgrade"):
-        step = _restart_and_check(ctx, shared_dir, env_path, step, going_back=going_back, prechecked=precheck.checked)
+        step = _restart_and_check(
+            ctx, shared_dir, env_path, step, going_back=going_back, prechecked=precheck.checked,
+            backed_up=pre_upgrade_backup is not None,
+        )
+
+    # Grafana's and Langfuse's own passwords, now that both run on the new images.
+    if logins is not None:
+        own_logins.after_restart(env_path, logins)
 
     # ── 7. Runtime images ─────────────────────────────────────
     # After the restart, not before it: the service images are what the
@@ -622,6 +640,7 @@ def _fail(why: str, going_back: str) -> None:
 
 def _restart_and_check(
     ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str = "", prechecked: bool = False,
+    backed_up: bool = False,
 ) -> int:
     """Steps 5 and 6: restart on the new images, then the health gate; returns the last step's number.
 
@@ -658,6 +677,11 @@ def _restart_and_check(
     from faden_cli.core.langfuse_login import correct_step, report_first_user  # noqa: PLC0415
 
     corrected = correct_step(env_path)
+    # Langfuse's published salt and encryption key replaced, and what the key sealed sealed again, while Langfuse
+    # is stopped and before it starts on the new .env; only when *backed_up* (the upgrade's backup holds them).
+    from faden_cli.core.langfuse_keys import replace_step as replace_langfuse_keys  # noqa: PLC0415
+
+    replace_langfuse_keys(ctx, env_path, backed_up=backed_up)
 
     # The front door first, on its own: recreated with this release's config
     # it serves the maintenance page while the rest restarts -- even on the

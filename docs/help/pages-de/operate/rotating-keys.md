@@ -84,8 +84,8 @@ Was geschieht, in dieser Reihenfolge:
 5. **Erst dann verschwinden die alten Schlüssel aus der `.env`**, und mit ihnen `FADEN_ALLOW_PUBLISHED_KEYS`, wenn
    kein veröffentlichter Schlüssel mehr übrig ist. Die Dienste starten noch einmal neu, und die Wartungsseite
    verschwindet.
-
-**Ist der Befehl fertig, führen Sie `faden backup` aus.** Die Erneuerung hat ihre Sicherung in Schritt 1 angelegt, vor den neuen Schlüsseln. Diese und alle älteren Sicherungen enthalten die alten Schlüssel, bis dahin also keine die neuen. Nach `--resume` enthält die Sicherung der Fortsetzung die neuen Schlüssel neben den alten. Führen Sie auch dann `faden backup` aus.
+6. **Eine Sicherung mit den neuen Schlüsseln.** Die Sicherung aus Schritt 1 und alle älteren enthalten die alten
+   Schlüssel. Auch `--resume` endet mit dieser Sicherung.
 
 Rechnen Sie für die Neustarts mit einigen Minuten. Die Chats sind der große Teil: Je mehr Chats, desto länger
 dauert Schritt 4.
@@ -111,11 +111,12 @@ sind. `faden secrets status` zeigt `rotation unfinished`, bis es so weit ist.
 | Sie sehen | Was zu tun ist |
 |---|---|
 | `These services are not healthy` | Nichts wurde geändert. Beheben Sie das (`faden status`, `faden logs`) und führen Sie den Befehl erneut aus |
-| `The backup failed` | Nichts wurde geändert. Schaffen Sie Speicherplatz oder beheben Sie den genannten Fehler, dann den Befehl erneut ausführen |
+| `the backup after the rotation failed` | Die Schlüssel sind erneuert, und jeder Wert ist mit dem neuen Schlüssel verschlüsselt. Noch enthält keine Sicherung die neuen Schlüssel. Beheben Sie den genannten Fehler und führen Sie dann `faden backup` aus |
+| `The backup failed` und `Nothing was changed` | Nichts wurde geändert. Schaffen Sie Speicherplatz oder beheben Sie den genannten Fehler, dann den Befehl erneut ausführen |
 | `open with neither the new nor the previous key` | Ein gespeicherter Wert war schon vor der Erneuerung unlesbar, etwa weil er unter einem verlorenen Schlüssel gespeichert wurde. Der Befehl hält an, damit Sie es bemerken. Löschen oder geben Sie den Wert neu ein, oder lassen Sie ihn mit `faden secrets rotate --resume --skip-unreadable` unverändert |
 | `The services did not restart` oder `The backend did not become healthy` | Sehen Sie in `faden logs backend` nach, beheben Sie die Ursache, führen Sie `faden secrets rotate --resume` aus |
 
-Um zum Stand vor der Erneuerung zurückzukehren, stellen Sie die Sicherung wieder her, die sie angelegt hat
+Um zum Stand vor der Erneuerung zurückzukehren, stellen Sie die Sicherung aus Schritt 1 wieder her
 ([Sicherungen](backups.md)): Ihre `.env` enthält die alten Schlüssel.
 
 ## Nach einem Abfluss {#after-a-leak}

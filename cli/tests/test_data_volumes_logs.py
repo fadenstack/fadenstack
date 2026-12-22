@@ -108,6 +108,7 @@ def test_loki_takes_the_days_from_env_which_upgrade_keeps_while_it_replaces_the_
     config = yaml.safe_load(LOKI_CONFIG.read_text(encoding="utf-8"))
     assert config["limits_config"]["retention_period"] == "${FADEN_LOG_RETENTION_DAYS:-7}d"
     assert config["compactor"]["retention_enabled"] is True, "only the compactor deletes"
+    assert config["limits_config"]["deletion_mode"] == "disabled", "the compactor's delete API stays shut"
     loki = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["loki"]
     assert "-config.expand-env=true" in loki["command"].split()
     assert loki["environment"] == {"FADEN_LOG_RETENTION_DAYS": "${FADEN_LOG_RETENTION_DAYS:-7}"}
@@ -160,6 +161,38 @@ def test_doctor_says_how_long_logs_are_kept(
 
     assert doctor._logs_check() is ok  # noqa: SLF001
     assert said in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.mark.parametrize(
+    ("line", "starts"),
+    [("FADEN_LOG_RETENTION_DAYS=30\n", True), ("", True), ("FADEN_LOG_RETENTION_DAYS=0\n", False),
+     ("FADEN_LOG_RETENTION_DAYS=a week\n", False)],
+)
+def test_faden_up_starts_nothing_with_a_retention_loki_cannot_keep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, starts: bool,
+) -> None:
+    """A value typed into .env by hand: Loki would not start, or 0 would keep every log for ever."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from click.testing import CliRunner  # noqa: PLC0415
+
+    from faden_cli.commands import up  # noqa: PLC0415
+
+    env = tmp_path / ".env"
+    env.write_text("FADEN_LOG_MAX_SIZE=50m\n" + line, encoding="utf-8")
+    started: list[object] = []
+    monkeypatch.setattr(up, "load_config", lambda: SimpleNamespace(install_dir=str(tmp_path), profiles=[]))
+    monkeypatch.setattr(up, "build_context_from_config", lambda cfg: SimpleNamespace(env_file=env, project_dir=None))
+    monkeypatch.setattr(up, "compose_up", lambda ctx, **kw: started.append(kw) or 0)
+    monkeypatch.setattr(up, "compose_ps", lambda ctx: [])
+    monkeypatch.setattr(up, "report_inactive_modules", lambda ctx: None)
+    monkeypatch.setattr("faden_cli.core.backup.keep_company_files", lambda env_file, ctx: None)
+
+    result = CliRunner().invoke(up.up_cmd, ["--no-wait"])
+
+    assert (result.exit_code == 0, bool(started)) == (starts, starts), result.output
+    if not starts:
+        assert "is not a whole number of days from 1 to 3650" in " ".join(result.output.split())
 
 
 def test_the_backup_takes_the_chat_files() -> None:

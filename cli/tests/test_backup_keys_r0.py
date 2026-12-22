@@ -103,6 +103,23 @@ def test_a_backup_without_a_record_leaves_the_install_without_one_after_its_rest
     assert not key_record.path_for(ctx.env_file).exists()  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("name", ["../outside", "..", "sub/record", "..\\outside", "C:outside", "/etc/hostname"])
+def test_a_manifest_that_names_a_record_outside_the_backup_is_refused_and_not_read(
+    tmp_path: Path, name: str,
+) -> None:
+    """With or without a checksum: verify_backup refuses the name, and restore_env never reads that file."""
+    install, ctx = _install(tmp_path, record=True)
+    folder = tmp_path / "crafted" / "backup"
+    folder.mkdir(parents=True)
+    (folder / ".env.bak").write_text("VERSION=0.7.2\n", encoding="utf-8")
+    (tmp_path / "crafted" / "outside").write_text("not a key record\n", encoding="utf-8")
+
+    for manifest in ({"key_record": name}, {"key_record": name, "key_record_sha256": "0" * 64}):
+        assert any("not a file of the backup" in e for e in backup.verify_backup(folder, manifest)), manifest
+    assert backup.restore_env(folder, ctx.env_file, key_record_file=name)  # type: ignore[arg-type]
+    assert not key_record.path_for(ctx.env_file).exists(), "no record taken from outside the backup"  # type: ignore[arg-type]
+
+
 def test_a_restore_keeps_the_live_record_and_its_go_back_puts_it_back(tmp_path: Path) -> None:
     install, ctx = _install(tmp_path, record=True)
     live_env, live_record = ctx.env_file.read_bytes(), key_record.path_for(ctx.env_file).read_bytes()  # type: ignore[union-attr,arg-type]

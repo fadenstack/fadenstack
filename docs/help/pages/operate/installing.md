@@ -199,8 +199,9 @@ FADEN_LOG_RETENTION_DAYS=7
 ```
 
 Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650.
-`faden upgrade` keeps it, as it keeps the rest of `.env`. `faden doctor` shows how long the logs are kept. It also
-flags a value Loki cannot use. More days take more disk space. Before release 0.7.5, Loki deleted nothing and its
+`faden upgrade` keeps it, as it keeps the rest of `.env`. `faden doctor` shows how long the logs are kept. With any
+other value, such as 0 or `30d`, `faden up` and `faden upgrade` stop before they change anything, and `faden doctor`
+flags it. More days take more disk space. Before release 0.7.5, Loki deleted nothing and its
 volume grew without end.
 
 ### Redis memory

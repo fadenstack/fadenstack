@@ -134,10 +134,12 @@ def test_the_steps_happen_in_the_order_that_keeps_the_install_openable(tmp_path:
         "job:gateway database (chats)",
         "restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", "healthy",
         "maintenance off",
+        "backup",
     ]
     # The backup is taken before .env changes; the services restart with both keys; the jobs run while
-    # the previous key is still there; it goes only after the last job.
+    # the previous key is still there; it goes only after the last job; a backup then holds the new keys.
     assert install.state("backup")["previous"] is False
+    assert install.state("backup", 1)["previous"] is False
     assert install.state("restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", 0)["previous"] is True
     assert install.state("job:gateway database (chats)")["previous"] is True
     assert install.state("restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", 1)["previous"] is False
@@ -239,6 +241,28 @@ def test_unhealthy_services_stop_the_rotation_before_the_backup(tmp_path: Path) 
         _run(install)
     assert install.names() == ["health"]
     assert env.read_text(encoding="utf-8") == before
+
+
+def test_it_ends_with_a_backup_and_says_so_when_that_fails(tmp_path: Path) -> None:
+    """Until a backup holds the new keys, a line put back from one brings an old key back."""
+    env = _install(tmp_path)
+
+    class LastBackupFails(FakeInstall):
+        def backup(self) -> str:
+            if "backup" in self.names():
+                self._note("backup")
+                raise rot.RotationError("The backup failed: no space left.")
+            return super().backup()
+
+    install = LastBackupFails(env)
+    with pytest.raises(rot.RotationError) as caught:
+        _run(install, keys=["new-master-ffffffffffff", "new-mcp-gggggggggggggg", "new-chat-hhhhhhhhhhhhh"])
+
+    text = str(caught.value)
+    assert "re-sealed with the new keys" in text and "no space left" in text and "run faden backup now" in text
+    assert "Nothing was changed" not in text
+    assert install.names()[-2:] == ["maintenance off", "backup"]
+    assert read_env_file(env)[MASTER] == "new-master-ffffffffffff", "the rotation itself stands"
 
 
 def test_no_backup_no_rotation(tmp_path: Path) -> None:

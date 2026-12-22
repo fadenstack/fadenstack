@@ -110,7 +110,10 @@ def test_a_key_changed_in_env_is_rewritten_in_place(tmp_path: Path) -> None:
     ctx.base_cmd()
     path = tmp_path / "secrets" / "FADEN_GATEWAY_ENCRYPTION_KEY"
     inode = path.stat().st_ino
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY": "rotated"})
+    # As a rotation writes it: the new key, and the old one kept as the previous key (test_key_files_kept.py).
+    write_env_file(tmp_path / ".env", {
+        **KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY": "rotated", "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS": "chat-key",
+    })
     ctx.base_cmd()
     assert path.read_text(encoding="utf-8") == "rotated"
     if os.name != "nt":
