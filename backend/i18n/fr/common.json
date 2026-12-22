@@ -6155,6 +6155,18 @@
     "chip_memory": "{{size}} de mémoire GPU",
     "memory_help": "Mémoire GPU que macOS laisse au modèle sur le Mac.",
     "details_show": "Détails",
-    "details_hide": "Masquer les détails"
+    "details_hide": "Masquer les détails",
+    "models_title": "Modèles sur ce Mac",
+    "models_empty": "Aucun modèle n'est stocké sur ce Mac.",
+    "models_not_removable": "L'agent de ce Mac ne peut pas supprimer de modèles depuis la console. Mettez l'agent à jour pour les supprimer ici.",
+    "models_in_use": "Un déploiement sur ce Mac sert ce modèle. Arrêtez-le d'abord.",
+    "models_delete": "Supprimer {{name}} de ce Mac",
+    "models_delete_title": "Supprimer {{name}} de ce Mac ?",
+    "models_delete_message": "Le Mac supprime les fichiers du modèle, ainsi que chaque fichier partagé qu'aucun autre modèle n'y utilise. Si un déploiement a besoin du modèle plus tard, il est de nouveau copié ou téléchargé.",
+    "models_delete_button": "Supprimer",
+    "models_deleting": "Suppression…",
+    "models_copying": "Copie…",
+    "models_delete_failed": "Impossible de supprimer le modèle : {{error}}",
+    "models_load_failed": "Impossible de charger les modèles de ce Mac : {{error}}"
   }
 }

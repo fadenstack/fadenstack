@@ -14,6 +14,7 @@ from faden_backend.web.api.admin.networks.views import router as networks_router
 from faden_backend.web.api.admin.root_mode.views import router as root_mode_router
 from faden_backend.web.api.admin.services.views import router as services_router
 from faden_backend.web.api.admin.stacks.views import router as stacks_router
+from faden_backend.web.api.admin.system.node_models import router as node_models_router
 from faden_backend.web.api.admin.system.views import router as system_router
 from faden_backend.web.api.admin.tls.views import router as tls_router
 from faden_backend.web.api.admin.updates.views import router as updates_router
@@ -32,6 +33,7 @@ admin_router.include_router(root_mode_router, prefix="/root-mode", tags=["admin-
 admin_router.include_router(audit_router, prefix="/audit", tags=["admin-audit"])
 admin_router.include_router(users_router, prefix="/users", tags=["admin-users"])
 admin_router.include_router(system_router, prefix="/system", tags=["admin-system"])
+admin_router.include_router(node_models_router, prefix="/system", tags=["admin-system"])
 admin_router.include_router(tls_router, prefix="/tls", tags=["admin-tls"])
 admin_router.include_router(updates_router, prefix="/updates", tags=["admin-updates"])
 admin_router.include_router(services_router, tags=["admin-services"])

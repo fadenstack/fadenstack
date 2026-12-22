@@ -382,7 +382,7 @@ async def test_model_remove_is_advertised_only_with_a_native_manager(tmp_path: P
     host = SimpleNamespace(_native=None, _config=config, _state_store=None, _client=None)
     caps: dict[str, Any] = {}
     assert await NodeAgentService._start_native(host, caps) is not None  # type: ignore[arg-type]
-    assert caps["model_remove"] == 1 and caps["native_runtime"] == 1
+    assert caps["model_remove"] == 2 and caps["native_runtime"] == 1
 
     # (b) a native runtime that cannot start advertises neither
     class Broken(FakeManager):

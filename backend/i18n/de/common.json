@@ -6155,6 +6155,18 @@
     "chip_memory": "{{size}} GPU-Speicher",
     "memory_help": "GPU-Speicher, den macOS dem Modell auf dem Mac erlaubt.",
     "details_show": "Details",
-    "details_hide": "Details ausblenden"
+    "details_hide": "Details ausblenden",
+    "models_title": "Modelle auf diesem Mac",
+    "models_empty": "Auf diesem Mac ist kein Modell gespeichert.",
+    "models_not_removable": "Der Agent dieses Macs kann keine Modelle über die Konsole löschen. Aktualisieren Sie den Agent, um sie hier zu löschen.",
+    "models_in_use": "Eine Bereitstellung auf diesem Mac nutzt dieses Modell. Stoppen Sie sie zuerst.",
+    "models_delete": "{{name}} von diesem Mac löschen",
+    "models_delete_title": "{{name}} von diesem Mac löschen?",
+    "models_delete_message": "Der Mac löscht die Dateien des Modells und jede gemeinsame Datei, die kein anderes Modell auf ihm nutzt. Braucht eine Bereitstellung das Modell später, wird es erneut kopiert oder heruntergeladen.",
+    "models_delete_button": "Löschen",
+    "models_deleting": "Wird gelöscht…",
+    "models_copying": "Wird kopiert…",
+    "models_delete_failed": "Das Modell konnte nicht gelöscht werden: {{error}}",
+    "models_load_failed": "Die Modelle dieses Macs konnten nicht geladen werden: {{error}}"
   }
 }

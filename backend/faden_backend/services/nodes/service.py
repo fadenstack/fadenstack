@@ -1319,6 +1319,12 @@ class NodeControlService:
         )
         await self._apply_runtime_side_effect(command=command, success=success, payload=payload)
         await self._apply_model_sync_side_effect(command=command, success=success, payload=payload)
+        if command.command_type == NodeCommandType.REMOVE_MODEL.value:
+            from faden_backend.services.nodes import machine_models  # noqa: PLC0415
+
+            await machine_models.record_result(
+                self._dao.session, command=command, success=success, payload=payload,
+            )
 
     async def record_node_events(self, *, node_id: uuid.UUID, events: list[dict[str, Any]]) -> None:
         await self._dao.add_node_events(node_id=node_id, events=events)

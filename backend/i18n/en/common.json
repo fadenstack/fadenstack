@@ -6153,6 +6153,18 @@
     "chip_memory": "{{size}} GPU memory",
     "memory_help": "GPU memory macOS lets the model use on the Mac.",
     "details_show": "Details",
-    "details_hide": "Hide details"
+    "details_hide": "Hide details",
+    "models_title": "Models on this Mac",
+    "models_empty": "No model is stored on this Mac.",
+    "models_not_removable": "This Mac's agent cannot delete models from the console. Update the agent to delete them here.",
+    "models_in_use": "A deployment on this Mac serves this model. Stop it first.",
+    "models_delete": "Delete {{name}} from this Mac",
+    "models_delete_title": "Delete {{name}} from this Mac?",
+    "models_delete_message": "The Mac deletes the model's files, and each shared file that no other model on it uses. If a deployment needs the model later, it is copied or downloaded again.",
+    "models_delete_button": "Delete",
+    "models_deleting": "Deleting…",
+    "models_copying": "Copying…",
+    "models_delete_failed": "Could not delete the model: {{error}}",
+    "models_load_failed": "Could not load this Mac's models: {{error}}"
   }
 }

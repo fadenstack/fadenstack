@@ -591,7 +591,8 @@ class NodeAgentService:
             log.info("Native workers after restart: %s", result)
         static_capabilities.update(manager.capabilities())
         # Darwin only (a native manager exists only there): the backend sends remove_model only to agents saying so.
-        static_capabilities["model_remove"] = 1
+        # 2: the removal also deletes the shared files no other model links to; the server asks for 2.
+        static_capabilities["model_remove"] = 2
         await manager.refresh_metal()
         self._native = manager
         return manager
