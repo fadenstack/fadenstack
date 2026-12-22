@@ -562,6 +562,9 @@ async def _to_the_end(step: Awaitable[Any], *, until: asyncio.Event | None = Non
 
 #: The event that closes an OpenAI-style stream.
 _DONE_EVENT = b"data: [DONE]\n\n"
+#: The status of a request whose client closed its connection before the answer was done, as nginx logs it.
+CLIENT_CLOSED = 499
+CLIENT_CLOSED_CODE = "client_closed"
 _DONE_MARK = re.compile(rb"data:[ \t]*\[DONE\]")
 
 
@@ -1997,6 +2000,11 @@ class GatewayService:
                 error_message=exc.message,
             )
             raise
+        except asyncio.CancelledError:
+            # The client left first (views._while_connected); the call to the model is closed with this.
+            status_code, error_code = CLIENT_CLOSED, CLIENT_CLOSED_CODE
+            req.steps.fail_running(CLIENT_CLOSED_CODE)
+            raise
         finally:
             await self._release(req)
             if status_code >= 400:
@@ -2385,6 +2393,10 @@ class GatewayService:
                         if _sbuf and _sbuf_sid:
                             _sbuf.push(_sbuf_sid, piece)
                         yield piece
+                except asyncio.CancelledError:
+                    # Starlette stops the stream when its client leaves; the call to the model ends with it.
+                    stream_status_code, stream_error_code = CLIENT_CLOSED, CLIENT_CLOSED_CODE
+                    raise
                 except Exception as exc:
                     stream_status_code = 502
                     stream_error_code = "upstream_stream_failed"
@@ -5601,11 +5613,13 @@ def _metered(
     """The usage the log keeps for a request, and where it comes from (``usage_source``).
 
     What the provider reported; for an answer the model gave without counts, the gateway's estimate
-    (four characters to a token); nothing for a request that was refused or did not reach a model.
+    (four characters to a token); nothing for a request that was refused or did not reach a model. A
+    request whose client left (``CLIENT_CLOSED``) is booked too: what the model was sent, and the
+    answer as far as it went where that is known (a stream's; a whole answer's is not).
     """
     if usage.reported:
         return usage, "provider"
-    if reached and status_code < 400:
+    if reached and (status_code < 400 or status_code == CLIENT_CLOSED):
         return estimated_usage(input_obj, answer), "estimated"
     return usage, None
 
