@@ -188,6 +188,12 @@ def upgrade_cmd(
         if lost:
             error(str(DataKeysLost(env_path, lost)))
             sys.exit(1)
+        # Loki would not start after the upgrade, or would keep every log for ever: said before anything changes.
+        from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
+
+        if problem := log_retention_problem(read_env_file(env_path)):
+            error(f"{problem} Set it in .env, then run `faden upgrade` again.")
+            sys.exit(1)
 
     # ── Dry-run summary ───────────────────────────────────────
     if dry_run:

@@ -57,6 +57,25 @@ from faden_cli.core.tune import tune_env
 MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS = 1, 3650
 
 
+def log_retention_problem(env: dict[str, str]) -> str | None:
+    """What is wrong with ``FADEN_LOG_RETENTION_DAYS`` in *env* (a ``.env`` read), or None.
+
+    Loki reads it through the compose file (shared/loki/local-config.yaml); empty or absent is the default. A value
+    typed into ``.env`` by hand that is not a whole number of days stops Loki from starting, and 0 makes it keep
+    every log for ever, where the Help says they are deleted after that many days.
+    """
+    from faden_cli.core.env_gen import DEPLOY_SETTINGS  # noqa: PLC0415
+
+    raw = (env.get("FADEN_LOG_RETENTION_DAYS") or "").strip()
+    days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
+    if days.isdigit() and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+        return None
+    return (
+        f"FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days from {MIN_LOG_RETENTION_DAYS}"
+        f" to {MAX_LOG_RETENTION_DAYS}. Loki does not start with it, or keeps every log for ever (0)."
+    )
+
+
 def set_deploy_options(
     env_path: Path,
     *,

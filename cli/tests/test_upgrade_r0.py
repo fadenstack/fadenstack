@@ -194,6 +194,18 @@ def test_with_mcp_off_a_recorded_mcp_key_missing_from_env_stops_the_upgrade(inst
     assert install.backups == [] and install.env.read_bytes() == before
 
 
+def test_a_retention_loki_cannot_keep_stops_the_upgrade_before_anything(install: SimpleNamespace) -> None:
+    """0 typed into .env by hand would keep every log for ever; a word would stop Loki after the upgrade."""
+    install.env.write_text(ENV + "FADEN_LOG_RETENTION_DAYS=0\n", encoding="utf-8")
+    before = install.env.read_bytes()
+
+    result = CliRunner().invoke(upgrade_module.upgrade_cmd, ["-y", "--no-build", "--skip-doctor"])
+
+    assert result.exit_code == 1
+    assert "FADEN_LOG_RETENTION_DAYS='0' in .env is not a whole number of days" in _text(result)
+    assert install.backups == [] and install.env.read_bytes() == before
+
+
 def test_an_install_from_0_4_without_pepper_or_provenance_keys_upgrades(install: SimpleNamespace) -> None:
     """C12: 0.7.x upgrades from 0.4.0; 0.4.2 and 0.4.3 have no pepper, 0.4.x no provenance keys."""
     install.env.write_text(ENV.replace("VERSION=0.7.1", "VERSION=0.4.3"), encoding="utf-8")

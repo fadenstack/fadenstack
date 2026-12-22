@@ -92,6 +92,17 @@ def up_cmd(
 
     ctx = build_context_from_config(cfg)
 
+    # A retention typed into .env by hand that Loki cannot take, or 0 (logs kept for ever): nothing starts.
+    from pathlib import Path  # noqa: PLC0415
+
+    if ctx.env_file is not None and Path(ctx.env_file).is_file():
+        from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
+        from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+
+        if problem := log_retention_problem(read_env_file(Path(ctx.env_file))):
+            error(f"{problem} Set it in .env, then run `faden up` again.")
+            sys.exit(1)
+
     # The provenance engine's keys: made when .env lacks them, its signer issued again when it is due.
     if ctx.env_file is not None and ctx.project_dir is not None:
         from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
