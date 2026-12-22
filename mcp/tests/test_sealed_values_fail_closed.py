@@ -237,8 +237,9 @@ async def test_a_change_is_not_merged_into_what_nothing_opens(
 @pytest.mark.asyncio
 async def test_a_call_to_it_fails_with_what_to_do(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """502 with the message; another server not connected says so."""
+    """502 with a text for a chat, the message in the log; another server says so."""
     server = _server(headers_json_encrypted=Unreadable("h"))
     tool = SimpleNamespace(
         enabled=True,
@@ -258,7 +259,10 @@ async def test_a_call_to_it_fails_with_what_to_do(
             request,
             SimpleNamespace(),  # type: ignore[arg-type]
         )
-    assert (failed.value.status_code, failed.value.detail) == (502, MESSAGE)
+    assert (failed.value.status_code, failed.value.detail) == (502, internal.UNUSABLE)
+    for told in ("clear-unreadable", ".env", "secrets", "key"):
+        assert told not in failed.value.detail, "no key, command or path in a chat"
+    assert MESSAGE in caplog.text
 
     server.headers_json_encrypted = TOKEN  # another reason it is not connected
     with pytest.raises(HTTPException) as other:
