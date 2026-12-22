@@ -299,6 +299,11 @@ async def test_the_dashboard_names_app_security_releases_and_news(
     )
     assert security.params == {"app": "Fadenstack for Nextcloud", "version": "0.1.10", "current": "0.1.9"}
     assert items["app_new"].id == "app_new:office"  # first released 5 days ago, nobody here uses it
+    # The notice's text is in the viewer's language, and so is the app's name when the list has it.
+    assert attention.shown_params(security, "de")["app"] == "Fadenstack für Nextcloud"
+    assert attention.shown_params(security, "de-AT")["app"] == "Fadenstack für Nextcloud"
+    assert attention.shown_params(security, None) == security.params
+    assert attention.shown_params(items["app_new"], "de")["app"] == "Fadenstack for Microsoft Office"  # no German
 
     monkeypatch.setattr(settings, "updates_app_news", False)
     items = {i.code: i for i in await attention.app_releases(_Facts(dbsession, rows))}  # type: ignore[arg-type]

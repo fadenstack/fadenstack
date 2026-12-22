@@ -385,7 +385,9 @@ def _disk_item(severity: str = "warning") -> attention_rules.Item:
     return attention_rules.Item("disk_low", "disk_low", severity, "platform", {"free": 8.0})
 
 
-async def _attention(fastapi_app: FastAPI, client: AsyncClient, *items: attention_rules.Item, broken: bool = False):  # noqa: ANN202
+async def _attention(  # noqa: ANN202
+    fastapi_app: FastAPI, client: AsyncClient, *items: attention_rules.Item, broken: bool = False, lang: str | None = None,
+):
     """Read the attention list as if the rules found *items* (and one rule failed, with *broken*)."""
 
     async def found(_facts: object) -> list[attention_rules.Item]:
@@ -396,7 +398,9 @@ async def _attention(fastapi_app: FastAPI, client: AsyncClient, *items: attentio
 
     attention_rules.RULES[:] = [found, failing] if broken else [found]
     fastapi_app.state.dashboard_fact_cache = None  # evaluated afresh, not from the last read
-    response = await client.get(fastapi_app.url_path_for("admin_dashboard_attention"))
+    response = await client.get(
+        fastapi_app.url_path_for("admin_dashboard_attention"), params={"lang": lang} if lang else None,
+    )
     assert response.status_code == status.HTTP_200_OK, response.text
     return response.json()
 
@@ -414,6 +418,21 @@ async def admin(fastapi_app: FastAPI, dbsession: AsyncSession, monkeypatch: pyte
     user = await _user(dbsession, superuser=True)
     fastapi_app.dependency_overrides[current_active_user] = lambda: user
     return user
+
+
+async def test_an_app_s_name_comes_in_the_viewer_s_language_also_when_muted(
+    fastapi_app: FastAPI, client: AsyncClient, admin: User,
+) -> None:
+    names = {"en": "Fadenstack for Nextcloud", "de": "Fadenstack für Nextcloud"}
+    news = attention_rules.Item(
+        "app_new:nextcloud", "app_new", "info", "platform", {"app": names["en"], "version": "0.2.0"}, None, None, names,
+    )
+    assert (await _attention(fastapi_app, client, news, lang="de"))["items"][0]["params"]["app"] == names["de"]
+    assert (await _attention(fastapi_app, client, news, lang="fr"))["items"][0]["params"]["app"] == names["en"]
+    assert (await _attention(fastapi_app, client, news))["items"][0]["params"]["app"] == names["en"]
+    assert (await _mute(fastapi_app, client, news.id, news.severity)).status_code == status.HTTP_200_OK
+    muted = (await _attention(fastapi_app, client, news, lang="de"))["muted"]
+    assert muted[0]["params"] == {"app": names["de"], "version": "0.2.0"}
 
 
 async def test_a_muted_item_leaves_the_list_and_the_counts_for_everyone(

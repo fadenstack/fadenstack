@@ -267,8 +267,9 @@ export const dashboardFleet = {
     if (cursor) params.cursor = cursor;
     return request<CapacityResponse>(`/capacity${Object.keys(params).length ? query(params) : ""}`);
   },
-  attention() {
-    return request<AttentionResponse>("/attention");
+  /** Current problems; an app's name comes in *lang* when the app list has it. */
+  attention(lang?: string) {
+    return request<AttentionResponse>(`/attention${lang ? query({ lang }) : ""}`);
   },
   /** Mute an item for every administrator until it clears or gets worse. */
   acknowledge(item: Pick<AttentionItem, "id" | "severity">) {
