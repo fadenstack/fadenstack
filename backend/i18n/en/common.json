@@ -4892,6 +4892,8 @@
     "activity": {
       "usage_title": "Usage",
       "usage_subtitle": "Last {{days}} days. Counts only, never content.",
+      "k_note": "Only finished days on which at least {{k}} people used the agent count. A day is finished about two days after it ends. The totals are a lower bound and include your own use. Users and conversations are the most on one day.",
+      "days_left_out": "Days without figures in this period: {{count}}.",
       "range": "Time range",
       "days_one": "{{count}} day",
       "days_other": "{{count}} days",

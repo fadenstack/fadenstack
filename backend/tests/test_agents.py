@@ -1312,6 +1312,12 @@ async def test_an_agents_sign_ins_name_only_the_callers_own(
     assert (listed[theirs["device_id"]]["user_id"], listed[theirs["device_id"]]["device_label"]) == (None, None)
     assert "PERSONS-LAPTOP" not in r.text
     assert str(user.id) not in r.text
+    # Another person's sign-in has no time and no day at all; the caller's own keep theirs.
+    times = ("created_at", "last_used_at", "expires_at", "idle_expires_at")
+    assert [listed[theirs["device_id"]][name] for name in times] == [None] * 4
+    assert all(listed[mine["device_id"]][name] is not None for name in times)
+    assert not {"last_used_on", "ends_on"} & set(listed[theirs["device_id"]])
+    assert r.json()[0]["device_id"] == mine["device_id"]
 
     # Still signed out by a maintainer; and the person's own list names it.
     signed_in.user = user

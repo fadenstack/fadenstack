@@ -75,21 +75,27 @@ beforeEach(() => {
 });
 
 describe("an agent's activity", () => {
-  it("shows the figures and every day in the chart, however few people used the agent", async () => {
+  it("shows the days of k people or more, the others as gaps, and says why", async () => {
     api.usage.mockResolvedValue(
       usage({
-        users: 2,
+        min_group_size: 5,
+        users: 6,
         by_day: [
-          { day: "2026-10-27", requests: 30, total_tokens: 900 },
-          { day: "2026-10-28", requests: 4, total_tokens: 120 },
+          { day: "2026-10-26", requests: 30, total_tokens: 900, suppressed: false, state: "shown" },
+          { day: "2026-10-27", requests: null, total_tokens: null, suppressed: true, state: "under_k" },
+          { day: "2026-10-28", requests: null, total_tokens: null, suppressed: true, state: "open" },
         ],
+        days_left_out: { under_k: 1, not_counted: 0, open: 1, gone: 0 },
       }),
     );
-    show();
+    const { container } = show();
 
     const chart = await screen.findByRole("img");
-    expect(JSON.parse(chart.getAttribute("data-series")!)).toEqual([[30, 4]]);
+    expect(JSON.parse(chart.getAttribute("data-series")!)).toEqual([[30, null, null]]);
     expect(screen.getByText("Users")).toBeInTheDocument();
+    expect(container.querySelector("[data-agent-usage-k-note]")?.textContent).toMatch(
+      /^Only finished days on which at least 5 people used the agent count\..*Days without figures in this period: 2\.$/,
+    );
   });
 
   it("shows the SHA-256 of a call's arguments, shortened, with the whole value in its label", async () => {
@@ -127,6 +133,29 @@ describe("an agent's activity", () => {
     expect(screen.getByText(`${sha.slice(0, 12)}…`)).toBeInTheDocument();
     await userEvent.click(second);
     expect(await screen.findByText("Not reported yet")).toBeInTheDocument();
+  });
+
+  it("shows another person's device with no time or day, its report without when it came", async () => {
+    api.signIns.mockResolvedValue([
+      {
+        device_id: "d3",
+        agent_id: "a-1",
+        user_id: null,
+        device_label: null,
+        created_at: null,
+        last_used_at: null,
+        expires_at: null,
+        idle_expires_at: null,
+        device: { os: "Windows 11", app_version: "0.7.1", plugins: [], mcp_programs: [], reported_at: null },
+      },
+    ]);
+    show();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Show device report" }));
+    expect(await screen.findByText(/Windows 11/)).toBeInTheDocument();
+    expect(screen.getAllByText("—")).toHaveLength(3);
+    expect(screen.queryByText("Never")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Reported/)).not.toBeInTheDocument();
   });
 
   it("names the viewer's own events and nobody else's, and searches either", async () => {

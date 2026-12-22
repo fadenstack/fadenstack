@@ -232,10 +232,11 @@ class AccessDTO(BaseModel):
 
 
 class UsageDTO(BaseModel):
-    """Usage of one agent from the gateway's request log, without content and without names.
+    """Usage of one agent from closed days (``agent_usage``), without content and without names.
 
-    ``suppressed`` and ``min_group_size`` stay for consoles of 0.7.3 and older: the figures are now shown
-    for any number of people, so ``suppressed`` is false and ``min_group_size`` is not sent.
+    ``suppressed``: no day of the range shows the agent's figures (fewer than ``min_group_size`` people, or
+    not closed yet), and the totals are null. ``by_day`` holds every day of the range, each with its
+    ``state`` (``closed_figures``) and ``suppressed`` where it shows no figures.
     """
 
     suppressed: bool = False
@@ -248,6 +249,8 @@ class UsageDTO(BaseModel):
     users: int | None = None
     conversations: int | None = None
     by_day: list[dict[str, Any]]
+    #: Per reason (under_k, not_counted, open, gone), the days of the range that show no figures.
+    days_left_out: dict[str, int] | None = None
 
 
 class IssueTokenRequest(BaseModel):
@@ -549,7 +552,8 @@ class DeviceDTO(BaseModel):
     app_version: str | None = None
     plugins: list[DevicePluginDTO] = Field(default_factory=list)
     mcp_programs: list[DeviceMcpProgramDTO] = Field(default_factory=list)
-    reported_at: datetime
+    #: When it reported; none on another person's device in an agent's list.
+    reported_at: datetime | None = None
 
 
 class SignInDTO(BaseModel):
@@ -561,10 +565,11 @@ class SignInDTO(BaseModel):
     user_id: uuid.UUID | None
     #: As the app named the device; in an agent's list only on the caller's own.
     device_label: str | None
-    created_at: datetime
-    last_used_at: datetime | None
-    expires_at: datetime
-    idle_expires_at: datetime
+    #: The times, on the caller's own sign-ins. Another person's in an agent's list has none of them.
+    created_at: datetime | None = None
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    idle_expires_at: datetime | None = None
     #: What the device last reported about itself; ``None`` until its SDK sends the block.
     device: DeviceDTO | None = None
 

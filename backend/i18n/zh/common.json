@@ -4894,6 +4894,8 @@
     "activity": {
       "usage_title": "使用情况",
       "usage_subtitle": "最近 {{days}} 天。仅统计数字，从不包含内容。",
+      "k_note": "只计入至少有 {{k}} 人使用该智能体的已完结日期。一天约在结束两天后完结。合计是下限，并包含您自己的使用。用户数和对话数为单日最高值。",
+      "days_left_out": "此时间段内无数据的天数：{{count}}。",
       "range": "时间范围",
       "days_one": "{{count}} 天",
       "days_other": "{{count}} 天",

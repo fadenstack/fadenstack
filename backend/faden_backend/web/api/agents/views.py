@@ -50,7 +50,10 @@ from faden_backend.services.agents import access, app_review, app_templates, pai
 from faden_backend.services.extensions import registry
 from faden_backend.services.principals import PrincipalOption, find_principals
 from faden_backend.services.skills.client import forget_agent
+from faden_backend.services.usage import closed, closed_figures
+from faden_backend.services.usage import config as usage_config
 from faden_backend.services.usage.measures import Measures
+from faden_backend.services.usage.rollups import DayRange
 from faden_backend.settings import settings
 from faden_backend.web.api.agents.schema import (
     AcceptAppsRequest,
@@ -793,73 +796,62 @@ async def lift_restriction(
 @router.get("/{agent_ref}/usage", response_model=UsageDTO, name="agent_usage")
 async def agent_usage(
     agent_ref: str,
-    request: Request,
     user: Annotated[User, Depends(current_active_user)],
     dao: AgentsDAO = Depends(),
     rbac: RbacDAO = Depends(),
     days: int = 30,
 ) -> UsageDTO:
-    """Requests, tokens, users and conversations of the agent per day -- no content, and nobody named.
+    """Requests, tokens, users and conversations of the agent per closed day -- no content, nobody named.
 
-    Shown for any number of people: whoever sees this sees the agent's events too (``agent_client_events``).
-    The minimum group size still guards the Usage page, where teams and people are compared.
+    From closed days, as the Usage page (``services/usage/closed_figures.py``): a day shows the agent's
+    figures only where that page's agents show them that day, so at least k people used it, and the two
+    pages cannot be set against each other. Every other day of the range shows none and counts nowhere: the
+    totals add up the days shown (a lower bound), and users and conversations are the largest day's; a day
+    shown without the agent adds nothing. The counts include the caller's own use. ``suppressed``: no day of
+    the range is shown. ``days_left_out``: how many days of the range show none, and why.
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
-    factory = getattr(request.app.state, "llm_graph_trace_session_factory", None)
-    if factory is None:
-        raise HTTPException(status_code=503, detail="Gateway database not available")
-    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 90)))
-    params = {"agent": str(agent.id), "since": since}
-    async with factory() as gw:
-        totals = (
-            await gw.execute(
-                text("""
-                SELECT COUNT(*) AS requests,
-                       COALESCE(SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END), 0) AS errors,
-                       COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
-                       COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
-                       COALESCE(SUM(total_tokens), 0) AS total_tokens,
-                       COUNT(DISTINCT user_id) AS users,
-                       COUNT(DISTINCT conversation_id) AS conversations
-                FROM llm_gateway_request_log
-                WHERE agent_id = :agent AND created_at >= :since
-                """),
-                params,
-            )
-        ).mappings().one()
-        day_rows = (
-            await gw.execute(
-                text("""
-                SELECT date_trunc('day', created_at) AS day, user_id, COUNT(*) AS requests,
-                       COALESCE(SUM(total_tokens), 0) AS total_tokens
-                FROM llm_gateway_request_log
-                WHERE agent_id = :agent AND created_at >= :since
-                GROUP BY 1, 2 ORDER BY 1
-                """),
-                params,
-            )
-        ).mappings().all()
-    per_day: dict[Any, Measures] = {}
-    for row in day_rows:
-        per_day.setdefault(row["day"].date(), Measures()).add(
-            {"requests": row["requests"], "input_tokens": row["total_tokens"]},
-        )
-    counts = {name: int(value or 0) for name, value in totals.items()}
+    session = dao.session
+    config = await usage_config.read(session)
+    today = datetime.now(UTC).astimezone(config.zone).date()
+    span = DayRange(today - timedelta(days=max(1, min(days, 90)) - 1), today)
+    found, newest = await closed.load(session, span, ["agent"])
+    oldest = closed.months_before(today, config.daily_retention_months)
+    shut = closed_figures.closed_range(span, found, newest, config.k, oldest)
+    per_day = closed_figures.unit_days(shut, "agent", str(agent.id))
+    totals = Measures()
+    users = conversations = None
+    left_out = dict.fromkeys(("under_k", "not_counted", "open", "gone"), 0)
+    by_day: list[dict[str, Any]] = []
+    for day, (state, unit) in sorted(per_day.items()):
+        if state != closed_figures.SHOWN:
+            left_out[state] += 1
+            by_day.append({
+                "day": day.isoformat(), "requests": None, "total_tokens": None, "suppressed": True,
+                "state": state,
+            })
+            continue
+        figures = unit.measures if unit is not None else Measures()
+        totals.merge(figures)
+        users = max(users or 0, unit.people if unit is not None else 0)
+        conversations = max(conversations or 0, (unit.conversations or 0) if unit is not None else 0)
+        by_day.append({
+            "day": day.isoformat(), "requests": figures.requests, "total_tokens": figures.tokens,
+            "suppressed": False, "state": state,
+        })
+    shown = users is not None
     return UsageDTO(
-        requests=counts["requests"],
-        errors=counts["errors"],
-        prompt_tokens=counts["prompt_tokens"],
-        completion_tokens=counts["completion_tokens"],
-        total_tokens=counts["total_tokens"],
-        users=counts["users"],
-        conversations=counts["conversations"],
-        by_day=[
-            {
-                "day": day.isoformat(), "requests": measures.requests,
-                "total_tokens": measures.counts["input_tokens"], "suppressed": False,
-            }
-            for day, measures in sorted(per_day.items())
-        ],
+        suppressed=not shown,
+        min_group_size=config.k,
+        requests=totals.requests if shown else None,
+        errors=totals.counts["failed"] + totals.counts["refused"] if shown else None,
+        prompt_tokens=totals.counts["input_tokens"] if shown else None,
+        completion_tokens=totals.counts["output_tokens"] if shown else None,
+        total_tokens=totals.tokens if shown else None,
+        users=users,
+        conversations=conversations if shown else None,
+        by_day=by_day,
+        days_left_out=left_out,
     )
 
 
@@ -1101,23 +1093,33 @@ async def _devices(request: Request, rows: list[Any]) -> dict[tuple[str, str], D
 def _sign_in(
     row: Any, devices: dict[tuple[str, str], DeviceDTO] | None = None, *, viewer: uuid.UUID | None = None,
 ) -> SignInDTO:
-    """One sign-in; for a *viewer* who is not its person, without whose it is.
+    """One sign-in; for a *viewer* who is not its person, without whose it is and without any time.
 
     Another person's sign-in keeps no ``user_id`` and no ``device_label`` (an SDK may name the device after
     the computer, ``Environment.MachineName``, which often names its person). Their device is still listed,
-    with what it last reported, and can be signed out.
+    with what it last reported, and can be signed out. It has no time and no day: not when it signed in,
+    was last used, ends or reported. Each, even as a day, is a per-person record of when someone used the
+    agent, with no group size to hide in (an end is a start or a last use plus a fixed lifetime).
     """
-    named = viewer is None or row.user_id == viewer
+    device = (devices or {}).get((str(row.agent_id), str(row.family_id)))
+    if viewer is None or row.user_id == viewer:
+        return SignInDTO(
+            device_id=row.family_id,
+            agent_id=row.agent_id,
+            user_id=row.user_id,
+            device_label=row.device_label,
+            created_at=row.created_at,
+            last_used_at=row.last_used_at,
+            expires_at=row.expires_at,
+            idle_expires_at=row.idle_expires_at,
+            device=device,
+        )
     return SignInDTO(
         device_id=row.family_id,
         agent_id=row.agent_id,
-        user_id=row.user_id if named else None,
-        device_label=row.device_label if named else None,
-        created_at=row.created_at,
-        last_used_at=row.last_used_at,
-        expires_at=row.expires_at,
-        idle_expires_at=row.idle_expires_at,
-        device=(devices or {}).get((str(row.agent_id), str(row.family_id))),
+        user_id=None,
+        device_label=None,
+        device=device.model_copy(update={"reported_at": None}) if device is not None else None,
     )
 
 
@@ -1132,14 +1134,18 @@ async def list_agent_sign_ins(
     """The devices signed in to the agent, each with what it last reported; the caller's own named.
 
     For those who may inspect the agent (``agents:read``, its maintainers, a seeing member role). Other
-    people's devices are listed without whose they are (``_sign_in``): with the events' ``conversation_id``
-    and what the devices report, a named list would name the person behind each event (GDPR Art. 5(1)(c),
-    25(2)). Each person sees their own sign-ins, named, in their profile (``/api/agent-tokens/mine``).
+    people's devices are listed without whose they are and without any time or day (``_sign_in``): with the
+    events' ``conversation_id`` and what the devices report, a named list would name the person behind each
+    event, and its times are a record of when someone worked (GDPR Art. 5(1)(c), 25(2)). The caller's own
+    come first, newest first; the others in no order of time (``family_id`` is random). Each person sees
+    their own sign-ins, named, in their profile (``/api/agent-tokens/mine``).
     """
     agent = await _inspected_agent(dao, rbac, agent_ref, user)
     rows = await dao.active_families(now=datetime.now(UTC), agent_id=agent.id)
     devices = await _devices(request, rows)
-    return [_sign_in(r, devices, viewer=user.id) for r in rows]
+    own = [r for r in rows if r.user_id == user.id]
+    others = sorted((r for r in rows if r.user_id != user.id), key=lambda r: str(r.family_id))
+    return [_sign_in(r, devices, viewer=user.id) for r in own + others]
 
 
 # -- tokens --------------------------------------------------------------------------

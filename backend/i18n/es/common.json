@@ -4894,6 +4894,8 @@
     "activity": {
       "usage_title": "Uso",
       "usage_subtitle": "Últimos {{days}} días. Solo cifras, nunca contenido.",
+      "k_note": "Solo cuentan los días cerrados en los que al menos {{k}} personas usaron el agente. Un día se cierra unos dos días después de terminar. Los totales son un límite inferior e incluyen su propio uso. Usuarios y conversaciones: el máximo de un día.",
+      "days_left_out": "Días sin cifras en este periodo: {{count}}.",
       "range": "Periodo",
       "days_one": "{{count}} día",
       "days_other": "{{count}} días",

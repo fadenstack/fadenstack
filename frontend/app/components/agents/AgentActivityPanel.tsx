@@ -2,8 +2,9 @@
  * What an agent did: its usage over a window, what the SDKs reported (tools,
  * approvals, local MCP servers, sessions) and the devices signed in to it.
  * Names, counts and durations -- never content. And no one's usage: the
- * figures cover at least k people (else they are hidden, and so is a day about
- * fewer), and an event names the person only when it is the viewer's own.
+ * figures are of finished days on which at least k people used the agent
+ * (every other day is a gap), and an event names the person only when it is
+ * the viewer's own.
  */
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,6 +74,8 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
   const theme = useTheme();
   const u = usage.data;
   const days = u?.by_day ?? [];
+  const k = u?.min_group_size ?? 5;
+  const leftOut = days.filter((d) => d.suppressed).length;
   const dayFormat = new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "short" });
   const value = (n: number | null | undefined, format = fmtInt) => (u ? format(n, i18n.language) : null);
 
@@ -112,7 +115,13 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
           <StatTile label={t("agents.activity.users")} value={value(u?.users)} />
           <StatTile label={t("agents.activity.conversations")} value={value(u?.conversations)} />
         </StatGrid>
-        {days.length > 0 ? (
+        {u && (
+          <Typography variant="body2" color="text.secondary" data-agent-usage-k-note>
+            {t("agents.activity.k_note", { k })}
+            {leftOut > 0 && ` ${t("agents.activity.days_left_out", { count: leftOut })}`}
+          </Typography>
+        )}
+        {days.some((d) => (d.requests ?? 0) > 0) ? (
           <TimeSeriesChart
             x={days.map((d) => d.day)}
             xFormat={(label) => dayFormat.format(localDay(String(label)))}
@@ -127,7 +136,8 @@ function UsageCard({ usage, range, onRange }: { usage: Loaded<AgentUsage | null>
             ariaLabel={t("agents.activity.chart_aria", { days: range })}
           />
         ) : (
-          u && (
+          u &&
+          leftOut === 0 && (
             <Typography variant="body2" color="text.secondary">
               {t("agents.activity.no_usage")}
             </Typography>
@@ -271,8 +281,16 @@ function SignInsTable({
   const [revoking, setRevoking] = useState<AgentSignIn | null>(null);
   const revoke = useAction();
 
-  /** A sign-in ends at its hard limit or when it has been idle too long, whichever is first. */
-  const endsAt = (s: AgentSignIn) => (s.idle_expires_at < s.expires_at ? s.idle_expires_at : s.expires_at);
+  /**
+   * A sign-in ends at its hard limit or when it has been idle too long, whichever is first. Another person's
+   * sign-in comes with no time at all (its `created_at` is null): no time or day of theirs is shown.
+   */
+  const endsAt = (s: AgentSignIn) =>
+    s.idle_expires_at && s.expires_at ? (s.idle_expires_at < s.expires_at ? s.idle_expires_at : s.expires_at) : null;
+  const lastUsed = (s: AgentSignIn) => {
+    if (s.last_used_at) return fmtAgo(s.last_used_at, i18n.language);
+    return s.created_at ? t("agents.activity.never_used") : formatDateTime(null);
+  };
 
   const columns: ColumnDef<AgentSignIn>[] = [
     {
@@ -287,7 +305,7 @@ function SignInsTable({
       key: "signed_in",
       label: t("agents.activity.signed_in"),
       sortable: true,
-      sortValue: (s) => s.created_at,
+      sortValue: (s) => s.created_at ?? "",
       render: (s) => formatDateTime(s.created_at),
       minWidth: 170,
     },
@@ -296,14 +314,14 @@ function SignInsTable({
       label: t("agents.activity.last_used"),
       sortable: true,
       sortValue: (s) => s.last_used_at ?? "",
-      render: (s) => (s.last_used_at ? fmtAgo(s.last_used_at, i18n.language) : t("agents.activity.never_used")),
+      render: lastUsed,
       minWidth: 130,
     },
     {
       key: "ends",
       label: t("agents.activity.ends"),
       sortable: true,
-      sortValue: endsAt,
+      sortValue: (s) => endsAt(s) ?? "",
       render: (s) => formatDateTime(endsAt(s)),
       minWidth: 170,
     },

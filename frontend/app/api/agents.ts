@@ -10,6 +10,7 @@
 import { json, query, requester, segment } from "./http";
 import { principalIds, type PrincipalOption, type PrincipalType } from "./principals";
 import type { ToolMode } from "./tools";
+import type { UsageDaysLeftOut, UsagePeriodState } from "./usage";
 
 const request = requester("/api/agents");
 
@@ -135,8 +136,14 @@ export interface AccessExplanation {
   detail: string;
 }
 
-/** An agent's usage per day, without names; shown however few people used the agent. */
+/**
+ * An agent's usage per finished day, without names: only days on which at least `min_group_size` people used
+ * it, as on the Usage page. The totals add up those days (a lower bound); users and conversations are the most
+ * on one day. `suppressed`: no day of the range shows figures, and the totals are null.
+ */
 export interface AgentUsage {
+  suppressed?: boolean;
+  min_group_size?: number | null;
   requests: number | null;
   errors: number | null;
   prompt_tokens: number | null;
@@ -144,7 +151,16 @@ export interface AgentUsage {
   total_tokens: number | null;
   users: number | null;
   conversations: number | null;
-  by_day: { day: string; requests: number | null; total_tokens: number | null }[];
+  /** Every day of the range; a day without figures has `suppressed` and null counts. */
+  by_day: {
+    day: string;
+    requests: number | null;
+    total_tokens: number | null;
+    suppressed?: boolean;
+    state?: UsagePeriodState;
+  }[];
+  /** The days of the range without figures, by reason. */
+  days_left_out?: UsageDaysLeftOut | null;
 }
 
 /** What the SDKs reported -- names, counts, durations, never content. */
@@ -175,10 +191,11 @@ export interface AgentSignIn {
   user_id: string | null;
   /** As the app named the device; in an agent's list null on another person's sign-in. */
   device_label: string | null;
-  created_at: string;
+  /** The times, on the caller's own sign-ins. Another person's in an agent's list has none, not even a day. */
+  created_at: string | null;
   last_used_at: string | null;
-  expires_at: string;
-  idle_expires_at: string;
+  expires_at: string | null;
+  idle_expires_at: string | null;
   /** What the device's app last reported about itself; null until it reports. */
   device: AgentDevice | null;
 }
@@ -189,7 +206,8 @@ export interface AgentDevice {
   app_version: string | null;
   plugins: { name: string; version?: string | null; sha256: string }[];
   mcp_programs: { name: string; program?: string | null; sha256: string }[];
-  reported_at: string;
+  /** When it reported; null on another person's device in an agent's list. */
+  reported_at: string | null;
 }
 
 /** A class an app gives a tool; `unknown` when it gives none (the tool always asks). */

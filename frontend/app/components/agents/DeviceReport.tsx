@@ -114,9 +114,11 @@ export function DeviceReport({ device }: { device: AgentDevice | null }) {
           ))
         )}
       </Stack>
-      <Typography variant="caption" color="text.secondary">
-        {t("device_report.reported", { when: formatDateTime(device.reported_at) })}
-      </Typography>
+      {device.reported_at && (
+        <Typography variant="caption" color="text.secondary">
+          {t("device_report.reported", { when: formatDateTime(device.reported_at) })}
+        </Typography>
+      )}
     </Stack>
   );
 }

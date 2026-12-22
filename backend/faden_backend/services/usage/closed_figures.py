@@ -234,6 +234,33 @@ def _hidden_on(day: Day, units: list[Unit], small: int | None, k: int) -> tuple[
     return count, together(count)
 
 
+def unit_days(closed: Closed, kind: str, key: str) -> dict[date, tuple[str, Unit | None]]:
+    """Per day of the range: what one agent, model or provider is that day, and its unit where shown.
+
+    Shown where the Usage page's rows of *kind* show it that day (the same prefix hidden, ``_hidden_on``).
+    Where it has no unit shown that day: ``under_k``, whether fewer than k people used it or nobody did. A
+    zero would tell the two apart, and with them the days a small group used it. Only a day nobody used at
+    all shows (with no figures). Every other day keeps its own state.
+    """
+    found: dict[date, tuple[str, Unit | None]] = {}
+    for day, state in closed.states.items():
+        kept = closed.days.get(day)
+        if state != SHOWN or kept is None:
+            found[day] = (state, None)
+            continue
+        units = kept.units.get(kind, [])
+        hidden = _hidden_on(kept, units, kept.small.get(kind), closed.k)
+        count = hidden[0] if hidden is not None else 0
+        unit = next((each for each in units[count:] if each.key == key), None)
+        if unit is not None:
+            found[day] = (SHOWN, unit)
+        elif kept.people == 0 and kept.measures.requests == 0:
+            found[day] = (SHOWN, None)
+        else:
+            found[day] = (UNDER_K, None)
+    return found
+
+
 @dataclass
 class _Row:
     measures: Measures

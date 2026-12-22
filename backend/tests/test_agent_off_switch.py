@@ -334,7 +334,9 @@ async def test_each_sign_in_shows_what_its_device_reported(
 
     signed_in.user = admin
     listed = {s["device_id"]: s for s in (await client.get("/api/agents/inventoried/sign-ins")).json()}
-    assert listed[reported["device_id"]]["device"] == device and listed[silent["device_id"]]["device"] is None
+    # Another person's device: its report, without when it reported.
+    assert listed[reported["device_id"]]["device"] == {**device, "reported_at": None}
+    assert listed[silent["device_id"]]["device"] is None
 
 
 async def test_without_the_gateways_table_the_sign_ins_come_without_devices() -> None:

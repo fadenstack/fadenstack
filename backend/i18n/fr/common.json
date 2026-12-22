@@ -4894,6 +4894,8 @@
     "activity": {
       "usage_title": "Utilisation",
       "usage_subtitle": "{{days}} derniers jours. Des chiffres seulement, jamais de contenu.",
+      "k_note": "Seuls comptent les jours terminés où au moins {{k}} personnes ont utilisé l'agent. Un jour est terminé environ deux jours après sa fin. Les totaux sont une borne inférieure et incluent votre propre utilisation. Utilisateurs et conversations : le maximum sur un jour.",
+      "days_left_out": "Jours sans chiffres sur cette période : {{count}}.",
       "range": "Période",
       "days_one": "{{count}} jour",
       "days_other": "{{count}} jours",
