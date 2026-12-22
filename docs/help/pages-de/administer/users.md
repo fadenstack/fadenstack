@@ -290,9 +290,9 @@ Zwei Rechte betreffen Vertrauen statt Arbeit; jedes lässt sich vergeben, entzie
 - Ein **Administrator** (Superuser) darf in der Konsole alles, auch ohne Rolle. Zwei Rollen geben, was er nicht
   hat: `usage_auditor` ([die Nutzungszahlen einer Person](usage-privacy.md#looking-at-one-persons-figures)) und
   `approvals_auditor` ([Agentenaktionen](policies.md#agent-actions)).
-- Ein **Prüfer** (die eingebaute Rolle `auditor`) liest das Audit-Protokoll und die Nutzungszahlen für Gruppen
-  (**Observability → Nutzung**) und ändert nichts. Administratoren lesen sie auch; Betrachter und Operatoren
-  nicht, weil das Audit-Protokoll E-Mail- und IP-Adressen enthält.
+- Ein **Prüfer** (die eingebaute Rolle `auditor`) liest das Audit-Protokoll und die Nutzungszahlen für Gruppen und
+  ändert nichts. Betrachter und Operatoren lesen beides nicht, auch nicht auf der Seite **Logs**: Das Audit-Protokoll
+  enthält E-Mail- und IP-Adressen.
 
 Starten Sie dafür zuerst den **Root-Modus**, öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der
 Zeile der Person **Rechte** (das Schild-Symbol):

@@ -265,9 +265,8 @@ Two rights are about trust rather than work, and each can be given, taken back a
 - An **administrator** (superuser) may do everything in the console without a role. Two roles give what an
   administrator does not have: `usage_auditor` ([one person's usage figures](usage-privacy.md#looking-at-one-persons-figures)) and
   `approvals_auditor` ([agent actions](policies.md#agent-actions)).
-- An **auditor** (the built-in role `auditor`) reads the audit log and the usage figures for groups
-  (**Observability → Usage**), and changes nothing. Administrators read them too; viewers and operators do not,
-  because the audit log holds e-mail and IP addresses.
+- An **auditor** (role `auditor`) reads the audit log and the usage figures for groups, and changes nothing. Viewers
+  and operators do not, on the **Logs** page either: the audit log holds e-mail and IP addresses.
 
 To change them, start **Root Mode** first, then open **Access Control → Users** and select **Rights** (the
 shield icon) in the person's row:
