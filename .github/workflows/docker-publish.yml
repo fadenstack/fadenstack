@@ -18,10 +18,11 @@
 # equal. The three PII images share one package (ghcr.io/fadenstack/pii): its page
 # shows the text of the image pushed last.
 #
-# Platforms: base, gateway, backend, frontend, pii, mcp and skills are built for
-# linux/amd64 and linux/arm64, each on a runner of its own processor, and pushed
-# as one image index per tag (docker-build-reusable.yml). The base is multi-platform
-# first, so that each service's arm64 build finds an arm64 base:<sha>.
+# Platforms: base, gateway, backend, frontend, pii, pii's CPU variant (-cpu), mcp
+# and skills are built for linux/amd64 and linux/arm64, each on a runner of its own
+# processor, and pushed as one image index per tag (docker-build-reusable.yml). The
+# GPU variant of pii (-gpu) is linux/amd64 only. The base is multi-platform first,
+# so that each service's arm64 build finds an arm64 base:<sha>.
 #
 # Prerequisites:
 #   1. Ensure the repo has packages:write permission (automatic with GITHUB_TOKEN)
@@ -261,6 +262,7 @@ jobs:
               Spanish. Its French language package is under the LGPL-LR and its Spanish one under the GNU GPL 3.0;
               see the image's NOTICE.
             licenses: Apache-2.0 AND GPL-3.0-only AND LGPLLR
+            platforms: linux/amd64,linux/arm64
           - variant: gpu
             title: Fadenstack PII (GPU)
             description: >-
@@ -270,6 +272,8 @@ jobs:
               Its French language package is under the LGPL-LR, its Spanish one under the GNU GPL 3.0, and it
               contains NVIDIA software under NVIDIA's terms; see the image's NOTICE.
             licenses: Apache-2.0 AND GPL-3.0-only AND LGPLLR AND LicenseRef-NVIDIA-Proprietary
+            # amd64 only: not built and tested on arm64 yet.
+            platforms: linux/amd64
     permissions:
       contents: read
       packages: write
@@ -280,7 +284,7 @@ jobs:
       target: prod-${{ matrix.variant }}
       tag-suffix: -${{ matrix.variant }}
       base-image: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}/base:${{ github.sha }}
-      # amd64 only: neither variant has been built and tested on arm64 yet.
+      platforms: ${{ matrix.platforms }}
       registry: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
       title: ${{ matrix.title }}
       description: ${{ matrix.description }}
