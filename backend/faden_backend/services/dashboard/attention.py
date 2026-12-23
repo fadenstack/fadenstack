@@ -75,6 +75,18 @@ class Item:
     params: dict[str, Any] = field(default_factory=dict)
     since: datetime | None = None
     link: str | None = None
+    # An app's name in each language the app list gives (``params["app"]`` holds the English one). The list is
+    # cached for every viewer, so the name is picked per request: ``shown_params``.
+    names: dict[str, str] = field(default_factory=dict)
+
+
+def shown_params(item: Item, lang: str | None) -> dict[str, Any]:
+    """*item*'s parameters for a reader in *lang*: the app's name in that language, if the list has it."""
+    if not item.names:
+        return item.params
+    from faden_backend.services.updates import release_feed  # noqa: PLC0415
+
+    return {**item.params, "app": release_feed.localized(item.names, lang)}
 
 
 Rule = Callable[["Facts"], Awaitable[list[Item]]]
@@ -651,15 +663,17 @@ async def app_releases(facts: Facts) -> list[Item]:
     for found in apps.assessments(catalogue, seen, today=today):
         app, latest = found.app, found.latest
         params = {"app": release_feed.localized(app.name, "en")}
+        names = dict(app.name)
         if latest is not None and found.outdated and found.severity in ("security", "critical"):
             items.append(Item(
                 f"app_update_{found.severity}:{app.id}:{latest.version}", f"app_update_{found.severity}",
                 "critical" if found.severity == "critical" else "warning", "platform",
                 {**params, "version": latest.version, "current": ", ".join(found.outdated)}, None, link,
+                names,
             ))
         items.extend(
             Item(f"app_unsupported:{app.id}:{v}", "app_unsupported", "warning", "platform",
-                 {**params, "version": v}, None, link)
+                 {**params, "version": v}, None, link, names)
             for v in found.unsupported
         )
         if not settings.updates_app_news or latest is None:
@@ -668,10 +682,12 @@ async def app_releases(facts: Facts) -> list[Item]:
             items.append(Item(
                 f"app_update_available:{app.id}:{latest.version}", "app_update_available", "info", "platform",
                 {**params, "version": latest.version, "current": ", ".join(found.outdated)}, None, link,
+                names,
             ))
         elif not found.in_use and app.id not in offered and apps.is_new(app, today):
             items.append(Item(
                 f"app_new:{app.id}", "app_new", "info", "platform", {**params, "version": latest.version}, None, link,
+                names,
             ))
     return items
 

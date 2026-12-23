@@ -135,13 +135,13 @@ async def get_capacity(
     )
 
 
-def _item_fields(i: attention_rules.Item) -> dict:
+def _item_fields(i: attention_rules.Item, lang: str | None) -> dict:
     return {
         "id": i.id,
         "code": i.code,
         "severity": i.severity,
         "category": i.category,
-        "params": i.params,
+        "params": attention_rules.shown_params(i, lang),
         "since": i.since,
         "link": i.link,
     }
@@ -153,21 +153,25 @@ async def get_attention(
     _user: Annotated[User, Depends(require_superuser)],
     now: Annotated[datetime, Depends(dashboard_now)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    lang: Annotated[str | None, Query(max_length=16)] = None,
 ) -> AttentionDTO:
     """Current problems from stored state, most severe first; failing rules are listed, not fatal.
 
-    What an administrator muted is listed apart and not counted.
+    What an administrator muted is listed apart and not counted. An app's name comes in *lang*, the viewer's
+    language, when the app list has it.
     """
     items, failed = await build_facts(request, now).attention()
     shown, muted = await attention_rules.apply_acknowledgements(session, items, complete=not failed)
     return AttentionDTO(
         generated_at=now,
-        items=[AttentionItemDTO(**_item_fields(i)) for i in shown],
+        items=[AttentionItemDTO(**_item_fields(i, lang)) for i in shown],
         counts=attention_rules.counts(shown),
         rule_errors=failed,
         muted=[
             MutedAttentionItemDTO(
-                **_item_fields(m.item), acknowledged_at=m.acknowledged_at, acknowledged_by=m.acknowledged_by
+                **_item_fields(m.item, lang),
+                acknowledged_at=m.acknowledged_at,
+                acknowledged_by=m.acknowledged_by,
             )
             for m in muted
         ],

@@ -2,6 +2,8 @@
  * The dashboard's shared queries: one key and one fetcher per endpoint, so
  * every widget that reads, say, the overview shares one request.
  */
+import { useTranslation } from "react-i18next";
+
 import { dashboard, hardware } from "~/api/admin";
 import {
   dashboardData,
@@ -98,7 +100,9 @@ export function useCapacity({ refreshToken, enabled }: Opts) {
 }
 
 export function useAttention({ refreshToken, enabled }: Opts) {
-  return useDashboardQuery("admin/dashboard/attention", () => dashboardFleet.attention(), {
+  // App names come in the viewer's language, like the texts around them.
+  const lang = useTranslation().i18n.language;
+  return useDashboardQuery(`admin/dashboard/attention?lang=${lang}`, () => dashboardFleet.attention(lang), {
     refreshMs: 30_000,
     refreshToken,
     enabled,
