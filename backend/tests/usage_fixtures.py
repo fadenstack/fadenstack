@@ -8,19 +8,24 @@ gateway session factory points there.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterable
-from datetime import date, datetime
+from collections.abc import AsyncIterator, Iterable, Iterator
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
+from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.dao.system_settings_dao import SystemSettingsDAO
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services.usage import closed
+from faden_backend.services.usage import config as usage_config
+from faden_backend.web.api.usage.common import day_range
 
 _MEASURES = """
     requests int NOT NULL DEFAULT 0, failed int NOT NULL DEFAULT 0, refused int NOT NULL DEFAULT 0,
@@ -172,14 +177,16 @@ async def usage(
         )
 
 
-async def hourly(db: AsyncSession, hour: datetime, people: int, *, requests: int = 1, model: str = "m1") -> None:
-    """One ``usage_hourly`` cell."""
+async def hourly(
+    db: AsyncSession, hour: datetime, people: int, *, requests: int = 1, model: str = "m1", output: int = 0,
+) -> None:
+    """One ``usage_hourly`` cell: *requests*, ten tokens in each, *output* tokens out."""
     await db.execute(
         text("""
-            INSERT INTO usage_hourly (hour, tenant_id, model_alias, people, requests, input_tokens)
-            VALUES (:hour, 'default', :model, :people, :requests, :requests * 10)
+            INSERT INTO usage_hourly (hour, tenant_id, model_alias, people, requests, input_tokens, output_tokens)
+            VALUES (:hour, 'default', :model, :people, :requests, :requests * 10, :output)
         """),
-        {"hour": hour, "model": model, "people": people, "requests": requests},
+        {"hour": hour, "model": model, "people": people, "requests": requests, "output": output},
     )
 
 
@@ -218,6 +225,38 @@ async def person(db: AsyncSession, email: str, *, roles: Iterable[str] = (), sup
 def sign_in(app: FastAPI, user: User) -> None:
     """Make *user* the one signed in."""
     app.dependency_overrides[current_active_user] = lambda: user
+
+
+async def close(db: AsyncSession, *days: date) -> None:
+    """Close *days* as the background loop does once their rollups are final (``services/usage/closed.py``)."""
+    config = await usage_config.read(db)
+    for day in days:
+        await closed.freeze_day(db, db, day, config.zone, datetime.now(UTC))
+    await db.flush()
+
+
+@pytest.fixture
+def settled(client: AsyncClient, gateway: AsyncSession) -> Iterator[None]:
+    """Before each request to the usage page, the days of its range are closed, as if their rollups were final.
+
+    A day closed already stays as it was. Tests of when a day closes, and what it keeps, close days themselves.
+    """
+
+    async def close_range(request: httpx.Request) -> None:
+        if request.method != "GET" or request.url.path != "/api/admin/usage":
+            return
+        config = await usage_config.read(gateway)
+        try:
+            days = day_range(
+                request.url.params.get("from"), request.url.params.get("to"), config.zone, max_days=100_000,
+            )
+        except Exception:
+            return
+        await close(gateway, *(days.first + timedelta(days=n) for n in range((days.last - days.first).days + 1)))
+
+    client.event_hooks["request"].append(close_range)
+    yield
+    client.event_hooks["request"].remove(close_range)
 
 
 async def set_usage(db: AsyncSession, **values: object) -> None:

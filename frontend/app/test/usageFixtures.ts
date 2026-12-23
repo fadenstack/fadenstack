@@ -60,7 +60,7 @@ export function adminUsage(overrides: Partial<AdminUsage> = {}): AdminUsage {
     min_group_size: 5,
     small_instance: false,
     totals: { ...measures(), people: 21 },
-    series: [{ period: "2026-10-28", suppressed: false, ...measures() }],
+    series: [{ period: "2026-10-28", suppressed: false, state: "shown", ...measures() }],
     groups: [
       { key: "g-sales", label: "Sales", other: false, people: 7, suppressed: false, ...measures({ requests: 70 }) },
       { key: "g-eng", label: "Engineering", other: false, people: 9, suppressed: false, ...measures({ requests: 900 }) },
@@ -68,6 +68,8 @@ export function adminUsage(overrides: Partial<AdminUsage> = {}): AdminUsage {
     ],
     person_reporting: false,
     can_view_people: false,
+    days_left_out: { under_k: 0, not_counted: 0, open: 0, gone: 0 },
+    closed_through: "2026-10-28",
     ...overrides,
   };
 }

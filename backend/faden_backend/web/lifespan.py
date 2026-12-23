@@ -933,6 +933,45 @@ def _start_sign_in_upkeep(app: FastAPI) -> None:
     app.state.sign_in_upkeep = asyncio.create_task(_sign_in_upkeep_loop(app), name="sign_in_upkeep")
 
 
+#: How often a worker looks for usage days to close (services/usage/closed.py).
+USAGE_CLOSE_INTERVAL_SEC = 600
+
+
+async def _usage_close_loop(app: FastAPI) -> None:
+    """Every ten minutes: freeze the usage days whose rollups are final, a batch at a time, one worker."""
+    import random  # noqa: PLC0415
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from faden_backend.services.usage import closed  # noqa: PLC0415
+    from faden_backend.services.usage import config as usage_config  # noqa: PLC0415
+
+    await asyncio.sleep(60 + random.uniform(0, 120))  # noqa: S311
+    while True:
+        pause = USAGE_CLOSE_INTERVAL_SEC
+        try:
+            gateway_factory = getattr(app.state, "llm_graph_trace_session_factory", None)
+            if gateway_factory is not None:
+                async with app.state.db_session_factory() as session, gateway_factory() as gw:
+                    config = await usage_config.read(session)
+                    frozen = await closed.run_pass(session, gw, config, datetime.now(UTC))
+                    await session.commit()
+                if len(frozen) == closed.BATCH:
+                    pause = 5  # more to catch up on
+                if frozen:
+                    log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Closing usage days failed.")
+        await asyncio.sleep(pause)
+
+
+def _start_usage_close(app: FastAPI) -> None:
+    if broker.is_worker_process:
+        return
+    app.state.usage_close = asyncio.create_task(_usage_close_loop(app), name="usage_close")
+
+
 async def _stop_notification_runtime(app: FastAPI) -> None:
     """Stop notification background workers and close shared HTTP client."""
     monitor: GatewayAlertMonitor | None = getattr(app.state, "gateway_alert_monitor", None)
@@ -1128,6 +1167,9 @@ async def lifespan_setup(
     # ── Accounts from outside sign-ins: inactive, or gone from the directory (background) ──
     _start_sign_in_upkeep(app)
 
+    # ── Usage days whose rollups are final: frozen for the usage page (background) ──
+    _start_usage_close(app)
+
     # ── Export catalogued runtime images for nodes (background) ──
     _start_runtime_image_exports(app)
 
@@ -1234,6 +1276,14 @@ async def lifespan_setup(
         sign_in_upkeep_task.cancel()
         try:
             await sign_in_upkeep_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+    usage_close_task = getattr(app.state, "usage_close", None)
+    if usage_close_task is not None:
+        usage_close_task.cancel()
+        try:
+            await usage_close_task
         except (asyncio.CancelledError, Exception):
             pass
 

@@ -23,11 +23,11 @@ from starlette import status
 
 from faden_backend.db.models.containers import AuditEvent, AuditResult
 from faden_backend.db.models.groups import Group
-from tests.usage_fixtures import gateway, person, set_usage, sign_in, usage
+from tests.usage_fixtures import gateway, person, set_usage, settled, sign_in, usage
 
-__all__ = ["gateway"]
+__all__ = ["gateway", "settled"]
 
-pytestmark = pytest.mark.anyio()
+pytestmark = [pytest.mark.anyio(), pytest.mark.usefixtures("settled")]
 
 D1 = date(2026, 10, 1)
 RANGE = {"from": "2026-10-01", "to": "2026-10-03", "group_by": "team"}
@@ -67,47 +67,69 @@ def _view(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
 async def test_a_team_counts_its_sub_teams_and_small_ones_fold_with_the_next_smallest(
     client: AsyncClient, gateway: AsyncSession, admin: Any,
 ) -> None:
+    await set_usage(gateway, min_group_size=7)
     org = await _team(gateway, "Org")
     sales, ops, tiny = [await _team(gateway, n, org) for n in ("Sales", "Ops", "Tiny")]
     await usage(gateway, D1, _people("s", 7), path=[org, sales])
-    await usage(gateway, D1, _people("o", 6), path=[org, ops])
-    await usage(gateway, D1, ["t1", "t2"], path=[org, tiny])
+    await usage(gateway, D1, _people("o", 8), path=[org, ops])
+    await usage(gateway, D1, _people("t", 5), path=[org, tiny])
 
     rows = await _groups(client)
 
     assert _view(rows) == [
-        (org, None, False, 15, 15),
-        (sales, org, False, 7, 7),
-        (None, org, True, 8, None),  # Tiny alone would be Org minus Sales minus Ops: Ops goes with it
+        (org, None, False, 20, 20),
+        (ops, org, False, 8, 8),
+        (None, org, True, 12, None),  # Tiny alone would be Org minus Sales minus Ops: Sales goes with it
     ]
-    assert rows[1]["path"] == [org, sales] and rows[2]["path"] == [org] and rows[2]["suppressed"] is True
+    assert rows[1]["path"] == [org, ops] and rows[2]["path"] == [org] and rows[2]["suppressed"] is True
     assert rows[0]["label"].startswith("Org-")
 
 
 async def test_people_homed_in_the_parent_itself_count_as_a_sibling(
     client: AsyncClient, gateway: AsyncSession, admin: Any,
 ) -> None:
-    """Org minus its shown teams would single out the two homed in Org: the smallest team goes with them."""
+    """Org minus its shown teams would single out the five homed in Org: the smallest team goes with them."""
+    await set_usage(gateway, min_group_size=7)
     org = await _team(gateway, "Org")
     sales, ops = [await _team(gateway, n, org) for n in ("Sales", "Ops")]
-    await usage(gateway, D1, ["h1", "h2"], path=[org])
+    await usage(gateway, D1, _people("h", 5), path=[org])
     await usage(gateway, D1, _people("s", 7), path=[org, sales])
-    await usage(gateway, D1, _people("o", 6), path=[org, ops])
+    await usage(gateway, D1, _people("o", 8), path=[org, ops])
 
     assert _view(await _groups(client)) == [
-        (org, None, False, 15, 15), (sales, org, False, 7, 7), (None, org, True, 8, None),
+        (org, None, False, 20, 20), (ops, org, False, 8, 8), (None, org, True, 12, None),
     ]
 
 
-async def test_a_team_counts_distinct_people_across_its_sub_teams(
+async def test_teams_of_fewer_than_five_count_as_their_parents_own(
     client: AsyncClient, gateway: AsyncSession, admin: Any,
 ) -> None:
-    """Two teams of three: neither is shown, their parent of six is, and its rest holds six."""
+    """Two teams of three: a closed day keeps neither, and counts their six as Org's own people."""
     org = await _team(gateway, "Org")
     a, b = [await _team(gateway, n, org) for n in ("A", "B")]
     await usage(gateway, D1, _people("a", 3), path=[org, a])
     await usage(gateway, D1, _people("b", 3), path=[org, b])
-    assert _view(await _groups(client)) == [(org, None, False, 6, 6), (None, org, True, 6, None)]
+    assert _view(await _groups(client)) == [(org, None, False, 6, 6)]
+
+
+async def test_a_parents_smaller_teams_of_fewer_than_five_fold_one_level_further(
+    client: AsyncClient, gateway: AsyncSession, admin: Any,
+) -> None:
+    """Org has Sales (seven) and Tiny (two), and nobody of its own: Org minus Sales would be Tiny.
+
+    A closed day counts Tiny's two at the top, with the people of no team; there they are fewer than five, so
+    the smallest top team (Org) goes with them, into "Fewer than k people".
+    """
+    org, big = await _team(gateway, "Org"), await _team(gateway, "Big")
+    sales, tiny = [await _team(gateway, n, org) for n in ("Sales", "Tiny")]
+    await usage(gateway, D1, _people("s", 7), path=[org, sales])
+    await usage(gateway, D1, ["t1", "t2"], path=[org, tiny])
+    await usage(gateway, D1, _people("b", 8), path=[big])
+
+    rows = await _groups(client)
+
+    assert _view(rows) == [(big, None, False, 8, 8), (None, None, True, 9, None)]
+    assert not any(row["requests"] == 2 for row in rows), "Tiny's figures are in no row"
 
 
 async def test_people_without_a_home_team_are_unassigned(

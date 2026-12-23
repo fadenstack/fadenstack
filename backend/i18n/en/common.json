@@ -5678,6 +5678,10 @@
       "other_row_hint": "Every group used by fewer people, together; the row itself covers at least {{k}} people",
       "other_people": "{{k}} or more",
       "hour_suppressed": "Hours with fewer than {{k}} people are left out.",
+      "lower_bound": "Only finished days count, and only days on which at least {{k}} people used the instance. A day is finished about two days after it ends. So the totals are a lower bound and can be less than the bill.",
+      "days_left_out": "Days not counted in this period: {{total}}. Fewer than {{k}} people: {{under_k}}. Not finished yet: {{open}}. Around a change of the time zone: {{not_counted}}. Older than the daily figures are kept: {{gone}}.",
+      "hours_gone": "Hours older than the time hourly figures are kept are left out.",
+      "hours_not_counted": "Hours are left out on days whose hours do not add up to the day, for example in time zones with a half-hour offset.",
       "group_by_label": "Group by",
       "group_by": {
         "team": "Usage group",

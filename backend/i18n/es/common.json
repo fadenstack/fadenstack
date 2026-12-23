@@ -5680,6 +5680,10 @@
       "other_row_hint": "Todos los grupos con menos personas, juntos; la fila misma abarca al menos {{k}} personas",
       "other_people": "{{k}} o más",
       "hour_suppressed": "Se omiten las horas con menos de {{k}} personas.",
+      "lower_bound": "Solo cuentan los días cerrados, y solo aquellos en los que al menos {{k}} personas usaron la instancia. Un día se cierra unos dos días después de terminar. Por eso los totales son un límite inferior y pueden ser menores que la factura.",
+      "days_left_out": "Días no contados en este periodo: {{total}}. Menos de {{k}} personas: {{under_k}}. Aún no cerrados: {{open}}. En torno a un cambio de zona horaria: {{not_counted}}. Más antiguos que el tiempo de conservación de las cifras diarias: {{gone}}.",
+      "hours_gone": "Se omiten las horas más antiguas que el tiempo de conservación de las cifras por hora.",
+      "hours_not_counted": "Se omiten las horas de los días en que su suma no coincide con la cifra del día, por ejemplo en zonas horarias con media hora de desfase.",
       "group_by_label": "Agrupar por",
       "group_by": {
         "team": "Grupo de uso",
