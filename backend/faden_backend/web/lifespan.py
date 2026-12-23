@@ -35,6 +35,7 @@ from taskiq.instrumentation import TaskiqInstrumentor
 
 from faden_backend.db.connection_budget import check_connection_budget
 from faden_backend.services.docker.client import DockerService
+from faden_backend.services.llm import runtime_network
 from faden_backend.services.llm.gateway_sync import GatewaySyncService
 from faden_backend.services.llm.service import LLMService
 from faden_backend.services.notifications import (
@@ -55,6 +56,7 @@ from faden_backend.services.tls import build_asyncpg_ssl, build_redis_ssl_kwargs
 from faden_backend.settings import settings
 from faden_backend.tkq import broker
 from faden_backend.web import otlp
+from faden_backend.web.middleware import keep_runtimes_network_outermost
 from faden_backend.services.tls import default_httpx_verify
 
 log = logging.getLogger(__name__)
@@ -1159,6 +1161,8 @@ async def lifespan_setup(
     init_rabbit(app)
     setup_prometheus(app)
     app.state.docker = DockerService()
+    # Before serving: which requests came over the runtimes network (services/llm/runtime_network.py).
+    await runtime_network.load_subnets(app.state.docker)
     app.state.live_traces = _live_traces()
     app.state.http_client = httpx.AsyncClient(
         verify=default_httpx_verify(),
@@ -1235,6 +1239,8 @@ async def lifespan_setup(
             log.exception("Failed to load Backend Enterprise plugin.")
     # ──────────────────────────────────────────────────────────
 
+    # Over the runtimes network only the gateway's calls are answered, before any other middleware runs.
+    keep_runtimes_network_outermost(app.user_middleware)
     app.middleware_stack = app.build_middleware_stack()
 
     # Seed built-in RBAC roles and permissions on every startup (idempotent).

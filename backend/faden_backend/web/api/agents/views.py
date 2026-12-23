@@ -1310,7 +1310,7 @@ def _caller(request: Request) -> str | None:
     return pairing.address(request.client.host if request.client else None)
 
 
-async def _via_proxy(request: Request) -> bool:
+def _via_proxy(request: Request) -> bool:
     """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``).
 
     Only nginx can say so. A model runtime's container reaches the backend without nginx on the runtimes
@@ -1318,7 +1318,7 @@ async def _via_proxy(request: Request) -> bool:
     request that may come from there counts as through a proxy, whatever it says
     (``runtime_network.may_come_from_a_runtime``; ASVS 5.0 V4.1.3).
     """
-    await runtime_network.load_subnets(getattr(request.app.state, "docker", None))
+    runtime_network.load_subnets_soon(getattr(request.app.state, "docker", None))
     server = request.scope.get("server")
     if runtime_network.may_come_from_a_runtime(str(server[0]) if server else None):
         return True
@@ -1357,7 +1357,7 @@ async def start_agent_pairing(
             metadata_json=json.dumps({"ip": ip, "retry_after": wait}),
         )
         raise _too_many(wait, "Too many sign-in requests from this address; try again later.")
-    via_proxy = await _via_proxy(request)
+    via_proxy = _via_proxy(request)
     started = await pairing.start(
         dao.session,
         secret=await _secret(dao.session),
@@ -1546,7 +1546,7 @@ async def lookup_agent_pairing(
         row.requester_ip,
         row.requester_via_proxy,
         _caller(request),
-        await _via_proxy(request),
+        _via_proxy(request),
         pairing.container_gateways(),
     )
     return PairingLookupDTO(

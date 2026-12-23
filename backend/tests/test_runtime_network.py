@@ -9,10 +9,12 @@ away stops being routed.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import ipaddress
 import re
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
 from unittest.mock import MagicMock
@@ -22,6 +24,7 @@ from aiodocker.exceptions import DockerError
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.gzip import GZipMiddleware
 
 from faden_backend.db.dao.llm_dao import ModelDAO, ProviderDAO, RuntimeDAO
 from faden_backend.db.models.llm import (
@@ -38,6 +41,7 @@ from faden_backend.services.llm.gateway_sync import GatewaySyncService
 from faden_backend.services.llm.service import LLMService
 from faden_backend.settings import settings
 from faden_backend.web.api.llm.dependencies import get_llm_service
+from faden_backend.web.middleware import RuntimesNetworkMiddleware, keep_runtimes_network_outermost
 
 NET = "faden-runtimes"
 API = "/api/llm/runtimes"
@@ -114,6 +118,36 @@ class _Gateway:
 def network(monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setattr(settings, "runtime_network", NET)
     return NET
+
+
+@pytest.fixture(autouse=True)
+def _no_routing_table(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """No routing table to read, whatever machine the tests run on, unless a test writes one."""
+    monkeypatch.setattr(runtime_network, "ROUTES_V4", tmp_path / "no-route")
+    monkeypatch.setattr(runtime_network, "ROUTES_V6", tmp_path / "no-ipv6_route")
+
+
+_ROUTE_V4 = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"  # default route, via 172.18.0.1
+    "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"  # 172.18.0.0/16: Compose, nginx
+    "eth1\t00001EAC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"  # 172.30.0.0/16: the runtimes
+)
+_ROUTE_V6 = (
+    "00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+    "fd000000000000000000000000000001 00000400 00000001 00000000 00000003 eth0\n"
+    "fd000000000000000000000000000000 40 00000000000000000000000000000000 00 "
+    "00000000000000000000000000000000 00000100 00000001 00000000 00000001 eth0\n"
+    "fd010000000000000000000000000000 40 00000000000000000000000000000000 00 "
+    "00000000000000000000000000000000 00000100 00000001 00000000 00000001 eth1\n"
+)
+
+
+def _routing_table(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "route").write_text(_ROUTE_V4, encoding="ascii")
+    (tmp_path / "ipv6_route").write_text(_ROUTE_V6, encoding="ascii")
+    monkeypatch.setattr(runtime_network, "ROUTES_V4", tmp_path / "route")
+    monkeypatch.setattr(runtime_network, "ROUTES_V6", tmp_path / "ipv6_route")
 
 
 async def _runtime(dbsession: AsyncSession, container_ref: str | None, **fields: Any) -> LLMRuntime:
@@ -458,10 +492,46 @@ async def test_over_the_network_only_the_gateway_s_calls_are_answered(
     assert r.status_code == 200
 
 
-async def test_when_the_backend_cannot_tell_the_request_goes_on(
+async def _settled() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+def test_until_docker_names_the_subnets_the_routing_table_decides_closed(
+    network: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Only the networks of the interface with the default route, where nginx is, count as not over it."""
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    _routing_table(monkeypatch, tmp_path)
+    for local, expected in (
+        ("172.18.0.3", False), ("172.30.0.5", True), ("10.1.2.3", True), ("127.0.0.1", False),
+        ("fd00::3", False), ("fd01::5", True),
+    ):
+        assert runtime_network.over_network(local) is expected, local
+
+
+async def test_until_docker_answers_a_runtime_still_gets_no_route(
+    fastapi_app: FastAPI, network: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Docker is slow or down: the request does not wait for it, and the routing table decides."""
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    monkeypatch.setattr(runtime_network, "_next_try", 0.0)
+    _routing_table(monkeypatch, tmp_path)
+    docker = _Docker()
+    docker.busy = True
+    monkeypatch.setattr(fastapi_app.state, "docker", docker, raising=False)
+    r = await _ask(fastapi_app, _RUNTIMES_SIDE, "GET", "/api/openapi.json")
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+    r = await _ask(fastapi_app, _COMPOSE_SIDE, "GET", "/api/openapi.json")
+    assert r.status_code == 200
+    await _settled()
+    assert docker.inspected == 1, "asked in the background, once"
+
+
+async def test_when_nothing_says_where_a_request_came_from_it_goes_on(
     fastapi_app: FastAPI, network: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Docker cannot say which network it is: the console stays up (the pairing routes still ask for the code)."""
+    """Neither Docker nor a routing table: the console stays up (the pairing routes still ask for the code)."""
     monkeypatch.setattr(runtime_network, "_subnets", None)
     monkeypatch.setattr(runtime_network, "_next_try", 0.0)
     docker = _Docker()
@@ -469,7 +539,36 @@ async def test_when_the_backend_cannot_tell_the_request_goes_on(
     monkeypatch.setattr(fastapi_app.state, "docker", docker, raising=False)
     r = await _ask(fastapi_app, _RUNTIMES_SIDE, "GET", "/api/openapi.json")
     assert r.status_code == 200
+
+
+async def test_the_subnets_are_read_in_the_background_and_docker_has_a_time_limit(
+    network: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    monkeypatch.setattr(runtime_network, "_next_try", 0.0)
+    monkeypatch.setattr(runtime_network, "RETRY_SECONDS", 0.0)
+    monkeypatch.setattr(runtime_network, "DOCKER_TIMEOUT", 0.05)
+
+    class _Hung(_Docker):
+        async def inspect_network(self, name: str) -> dict[str, Any]:
+            await asyncio.sleep(5)
+            return {}
+
+    await runtime_network.load_subnets(_Hung())
+    assert runtime_network.over_network("172.30.0.5") is None, "not read: no table either"
+    runtime_network.load_subnets_soon(docker := _Docker())
+    await _settled()
     assert docker.inspected == 1
+    assert runtime_network.over_network("172.30.0.5") is True
+
+
+def test_the_guard_is_put_before_what_the_start_up_adds() -> None:
+    app = FastAPI()
+    app.add_middleware(RuntimesNetworkMiddleware)
+    app.add_middleware(GZipMiddleware)  # as the metrics and tracing add theirs at the start
+    assert app.user_middleware[0].cls is GZipMiddleware
+    keep_runtimes_network_outermost(app.user_middleware)
+    assert [m.cls for m in app.user_middleware] == [RuntimesNetworkMiddleware, GZipMiddleware]
 
 
 async def test_without_a_network_every_request_goes_on(fastapi_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:

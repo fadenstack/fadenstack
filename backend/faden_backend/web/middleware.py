@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from faden_backend.services.llm import runtime_network
@@ -24,8 +26,10 @@ class RuntimesNetworkMiddleware:
     with a person's token, are answered; every other request that came over the network gets 404, websockets
     a close (ASVS 5.0 V6.3.1, V13.4.5).
 
-    When the backend cannot tell (the network's subnets not read yet), the request goes on; the pairing routes
-    still count it as through a proxy (``agents/views.py``). Outermost, so nothing else runs first.
+    Until Docker has named the network's subnets, the routing table decides, closed
+    (``runtime_network.over_network``). Only where the backend cannot tell at all (no address, a link-local
+    one, no table to read) does the request go on; the pairing routes still count it as through a proxy
+    (``agents/views.py``). Outermost, also after the start-up's own middleware (``web/lifespan.py``).
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -37,7 +41,7 @@ class RuntimesNetworkMiddleware:
             await self.app(scope, receive, send)
             return
         app = scope.get("app")
-        await runtime_network.load_subnets(getattr(getattr(app, "state", None), "docker", None))
+        runtime_network.load_subnets_soon(getattr(getattr(app, "state", None), "docker", None))
         server = scope.get("server")
         if runtime_network.over_network(str(server[0]) if server else None) is not True or (
             scope["type"] == "http" and runtime_network.reachable_over_network(scope["method"], scope["path"])
@@ -52,6 +56,15 @@ class RuntimesNetworkMiddleware:
             "headers": [(b"content-type", b"application/json"), (b"content-length", b"22")],
         })
         await send({"type": "http.response.body", "body": b'{"detail":"Not Found"}'})
+
+
+def keep_runtimes_network_outermost(user_middleware: list[Any]) -> None:
+    """Put :class:`RuntimesNetworkMiddleware` first in *user_middleware* (``app.user_middleware``): outermost.
+
+    The start-up adds middleware of its own (metrics, tracing, plugins) in front of the factory's.
+    """
+    guards = [m for m in user_middleware if m.cls is RuntimesNetworkMiddleware]
+    user_middleware[:] = guards + [m for m in user_middleware if m.cls is not RuntimesNetworkMiddleware]
 
 
 class SecureCookiesMiddleware:

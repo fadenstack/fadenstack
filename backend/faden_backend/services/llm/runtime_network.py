@@ -24,19 +24,26 @@ services that call it), V16.5.3 (a missing runtime fails closed).
 
 A runtime runs a model's code, and on the network it reaches the backend without nginx: without its limits,
 its checks and the headers it sets. The backend tells such a request by its own address for it, against the
-network's subnets (:func:`load_subnets`, :func:`over_network`). Over the network it answers only the routes
-the gateway calls there (:func:`reachable_over_network`, ``web/middleware.py``), and a header that only nginx
-may set counts only for a request that did not come that way (:func:`may_come_from_a_runtime`). ASVS 5.0
-V4.1.3, V6.3.1, V13.4.5.
+network's subnets (:func:`load_subnets`, :func:`over_network`). Until Docker has named them, the routing
+table decides, closed: only the loopback and the networks of the interface with the default route count as
+not over it. Over the network the backend answers only the routes the gateway calls there
+(:func:`reachable_over_network`, ``web/middleware.py``), and a header that only nginx may set counts only for
+a request that did not come that way (:func:`may_come_from_a_runtime`). ASVS 5.0 V4.1.3, V6.3.1, V13.4.5,
+V16.5.3.
 """
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import ipaddress
 import logging
 import re
+import socket
+import struct
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from aiodocker.exceptions import DockerError
@@ -54,11 +61,17 @@ ENGINE_PORT = 8000
 RUNTIME_LABEL = "faden.runtime_id"
 
 
+Subnet = ipaddress.IPv4Network | ipaddress.IPv6Network
 #: The network's subnets as Docker gave them (:func:`load_subnets`); ``None`` until read in this process.
-_subnets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | None = None
-#: Seconds before Docker is asked again after it could not say.
+_subnets: tuple[Subnet, ...] | None = None
+#: Seconds before Docker is asked again after it could not say, and how long it may take to answer.
 RETRY_SECONDS = 30.0
+DOCKER_TIMEOUT = 5.0
 _next_try = 0.0
+_loading: set[asyncio.Task[None]] = set()
+#: This container's routing tables, for the decision until Docker has named the subnets.
+ROUTES_V4 = Path("/proc/net/route")
+ROUTES_V6 = Path("/proc/net/ipv6_route")
 #: What the gateway asks the backend for, each time with a person's token (gateway ``rag_lite_client.py``): a
 #: connection of the gateway's may arrive over the network, which it shares with the backend.
 _GATEWAY_ROUTES = re.compile(r"/api/admin/rag/(?:search|searchable|documents/[^/]+/passage)")
@@ -83,58 +96,147 @@ def address(runtime_id: uuid.UUID | str) -> str:
     return f"http://{alias(runtime_id)}.:{ENGINE_PORT}"
 
 
-async def load_subnets(docker: Any) -> None:
-    """Read the network's subnets from Docker, once per process, for :func:`may_come_from_a_runtime`.
-
-    A failure leaves them unread, and Docker is asked again after :data:`RETRY_SECONDS`. Until then the
-    backend cannot tell (:func:`over_network`).
-    """
-    global _subnets, _next_try  # noqa: PLW0603 - read once per process
-    net = network()
-    if not net or _subnets is not None or docker is None:
-        return
-    if time.monotonic() < _next_try:
-        return
+def _due() -> bool:
+    """Whether Docker is to be asked for the subnets now; noted as asked, so no other caller asks too."""
+    global _next_try  # noqa: PLW0603 - one value per process
+    if not network() or _subnets is not None or time.monotonic() < _next_try:
+        return False
     _next_try = time.monotonic() + RETRY_SECONDS
+    return True
+
+
+async def _read_subnets(docker: Any) -> None:
+    global _subnets  # noqa: PLW0603 - read once per process
+    net = network()
     try:
-        raw = await docker.inspect_network(net)
+        raw = await asyncio.wait_for(docker.inspect_network(net), DOCKER_TIMEOUT)
         found = tuple(
             ipaddress.ip_network(str(entry["Subnet"]), strict=False)
             for entry in (raw.get("IPAM") or {}).get("Config") or []
             if entry.get("Subnet")
         )
-    except (DockerError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (DockerError, TimeoutError, ValueError, KeyError, TypeError, AttributeError) as exc:
         log.warning("The subnets of %s could not be read (%s); tried again later", net, type(exc).__name__)
         return
     if not found:
-        log.warning("Docker names no subnet for %s; its requests are not told apart", net)
+        log.warning("Docker names no subnet for %s; tried again later", net)
         return
     _subnets = found
+
+
+async def load_subnets(docker: Any) -> None:
+    """Read the network's subnets from Docker, at the backend's start before it serves.
+
+    Within :data:`DOCKER_TIMEOUT`. A failure leaves them unread, and Docker is asked again after
+    :data:`RETRY_SECONDS`; until then the routing table decides (:func:`over_network`).
+    """
+    if docker is not None and _due():
+        await _read_subnets(docker)
+
+
+def load_subnets_soon(docker: Any) -> None:
+    """Have the subnets read in the background while they are unread; the request does not wait for Docker."""
+    if docker is None or not _due():
+        return
+    task = asyncio.get_running_loop().create_task(_read_subnets(docker))
+    _loading.add(task)
+    task.add_done_callback(_loading.discard)
+
+
+def _host_order(field: str) -> str:
+    return socket.inet_ntoa(struct.pack("=L", int(field, 16)))  # as the kernel wrote it
+
+
+def _routed_v4(text: str) -> set[Subnet]:
+    """The networks on the interfaces with a default route, from ``/proc/net/route``."""
+    out: set[str] = set()
+    connected: list[tuple[str, Subnet]] = []
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8:
+            continue
+        iface, dest, gateway, mask = fields[0], fields[1], fields[2], fields[7]
+        if dest == "00000000" and mask == "00000000":
+            out.add(iface)
+        elif int(gateway, 16) == 0:
+            subnet = ipaddress.ip_network(f"{_host_order(dest)}/{_host_order(mask)}", strict=False)
+            connected.append((iface, subnet))
+    return {subnet for iface, subnet in connected if iface in out}
+
+
+def _routed_v6(text: str) -> set[Subnet]:
+    """The networks on the interfaces with a default route, from ``/proc/net/ipv6_route``."""
+    out: set[str] = set()
+    connected: list[tuple[str, Subnet]] = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 10:
+            continue
+        dest, length, hop, iface = fields[0], int(fields[1], 16), fields[4], fields[9]
+        if int(dest, 16) == 0 and length == 0:
+            out.add(iface)
+        elif int(hop, 16) == 0:
+            subnet = ipaddress.IPv6Network((ipaddress.IPv6Address(bytes.fromhex(dest)), length), strict=False)
+            if not subnet.is_multicast and not subnet.is_link_local:
+                connected.append((iface, subnet))
+    return {subnet for iface, subnet in connected if iface in out}
+
+
+def _routed() -> set[Subnet] | None:
+    """The networks this container reaches the world through; ``None`` when neither table can be read."""
+    found: set[Subnet] = set()
+    read = False
+    for path, parse in ((ROUTES_V4, _routed_v4), (ROUTES_V6, _routed_v6)):
+        try:
+            found |= parse(path.read_text(encoding="ascii"))
+        except (OSError, ValueError, UnicodeError, struct.error):
+            continue
+        read = True
+    if not read:
+        _say_routes_unreadable()
+        return None
+    return found
+
+
+@functools.cache
+def _say_routes_unreadable() -> None:
+    log.warning("Runtimes network: neither Docker nor the routing table says where a request came from")
 
 
 def over_network(local: str | None) -> bool | None:
     """Whether a request that reached the backend at its own address *local* came over the network.
 
-    *local* is the address the connection was made to (``scope["server"]``), which no header changes.
-    ``None`` when the backend cannot tell: the subnets unread, no address, or a link-local one, which names no
-    network (Compose has the backend listen on IPv4 only, where Docker gives out none). No without a network
-    (``faden dev``), and for the loopback.
+    *local* is the address the connection was made to (``scope["server"]``), which no header changes. Once
+    Docker has named the network's subnets, an address in one of them. Until then the routing table decides,
+    closed: an address outside the networks of the interface with the default route (where nginx is) counts
+    as over it. ``None`` when the backend cannot tell: no address, a link-local one, which names no network
+    (Compose has the backend listen on IPv4 only, where Docker gives out none), or no table to read. No
+    without a network (``faden dev``), and for the loopback.
     """
-    if not network():
+    ip = _address(local) if network() else None
+    if not network() or (ip is not None and ip.is_loopback):
         return False
-    if not local:
+    if ip is None or ip.is_link_local:
         return None
+    if _subnets is not None:
+        return _within(ip, _subnets)
+    routed = _routed()
+    return None if routed is None else not _within(ip, routed)
+
+
+def _address(local: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """*local* as an address, an IPv4-mapped one as IPv4; ``None`` when it is none."""
     try:
-        ip = ipaddress.ip_address(local.split("%", 1)[0])
+        ip = ipaddress.ip_address((local or "").split("%", 1)[0])
     except ValueError:
         return None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    if ip.is_loopback:
-        return False
-    if ip.is_link_local or _subnets is None:
-        return None
-    return any(ip.version == subnet.version and ip in subnet for subnet in _subnets)
+        return ip.ipv4_mapped
+    return ip
+
+
+def _within(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, subnets: Any) -> bool:
+    return any(ip.version == subnet.version and ip in subnet for subnet in subnets)
 
 
 def may_come_from_a_runtime(local: str | None) -> bool:
