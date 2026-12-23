@@ -96,7 +96,8 @@ Eine Runtime mit dem Ziel **Lokaler Docker** öffnet den Port der Engine nur auf
 Containern laufen, und diese erreichen die Adresse nicht. Ab 0.7.5 hängt Fadenstack den Container der Runtime darum
 zusätzlich an ein eigenes Docker-Netzwerk, `faden-runtimes`. Dort erreicht das Gateway das Modell unter einem Namen,
 der aus der ID der Runtime gebildet wird. Außer den Runtimes hängen nur das Gateway, das Backend und sein Worker an
-diesem Netzwerk. Docker gibt dem Netzwerk keine Route aus dem Server hinaus. Runtimes, die vor 0.7.5 angelegt wurden,
+diesem Netzwerk. In diesem Netzwerk beantwortet das Backend nur die Suchen des Gateways in Wissensdatenbanken, und
+jede davon braucht das Token einer Person. Docker gibt dem Netzwerk keine Route aus dem Server hinaus. Runtimes, die vor 0.7.5 angelegt wurden,
 kommen beim Start des Backends dazu. Mit `faden dev` laufen diese Dienste direkt auf dem Server und nutzen wie bisher
 die Loopback-Adresse. Beantwortet eine Runtime trotzdem keine Chats, speichern Sie sie einmal. Dann legt Fadenstack
 ihren Container neu an, in diesem Netzwerk.
