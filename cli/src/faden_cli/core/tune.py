@@ -114,6 +114,10 @@ def tune_env(
         console.print("[dim]Dry run — no files written.[/dim]")
         return tp
     env.update(tp.to_env_dict())
+    # A Mac's budget for models means nothing on another host (an install restored there). On a Mac whose
+    # Docker did not answer just now, the last figure stays.
+    if not tp.system.apple_silicon:
+        env.pop("FADEN_BACKEND_MODEL_MEMORY_BYTES", None)
     write_env_file(env_path, env, preserve_secrets=True)
     success(f"Scalability settings written to {env_path}")
     return tp
@@ -175,6 +179,12 @@ def show_memory(tp: TuneProfile) -> None:
         mem_table.add_row(f"kept for models on this host ({round(tp.model_reserve_pct * 100)} %)", str(tp.model_reserve_mb))
     mem_table.add_row("available to Fadenstack", str(tp.memory_budget_mb))
     console.print(mem_table)
+    docker_gb = round(tp.system.docker_ram_bytes / 1024**3, 1) if tp.system.docker_ram_bytes else None
+    if docker_gb:
+        line = f"Docker Desktop's memory limit: {docker_gb} GB (the stack runs inside it)."
+        if tp.mac_model_memory_bytes is not None:
+            line += f" Left for models on this Mac: {tp.mac_model_memory_bytes / 1024**3:.1f} GB."
+        console.print(line)
     if tp.model_reserve_pct:
         console.print(
             f"[dim]This host's GPU uses the host's memory. Models started here should ask for no more than"
@@ -185,9 +195,15 @@ def show_memory(tp: TuneProfile) -> None:
     if workers < tp.cpu_workers:
         console.print(
             f"[yellow]Workers cut from {tp.cpu_workers} to {workers} to fit "
-            f"{tp.system.total_ram_gb} GB of memory.[/yellow]"
+            f"{docker_gb or tp.system.total_ram_gb} GB of memory.[/yellow]"
         )
-    if tp.memory_short_mb:
+    if tp.memory_short_mb and docker_gb:
+        console.print(
+            f"[bold red]Docker Desktop's limit is {tp.memory_short_mb} MB short of memory"
+            f" for what is switched on.[/bold red] Raise it in Docker Desktop under Settings > Resources,"
+            f" or switch modules off (faden module disable ...)."
+        )
+    elif tp.memory_short_mb:
         console.print(
             f"[bold red]This host is {tp.memory_short_mb} MB short of memory for what is switched on.[/bold red] "
             f"Expect swapping, and processes killed when a model downloads. Give it more memory, "

@@ -165,6 +165,7 @@ def test_a_release_install_off_linux_says_why(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize("url", ["https://localhost", "http://127.0.0.1:8000", "https://[::1]", "http://127.0.1.1"])
 def test_a_loopback_backend_gets_this_hosts_address(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """The agent would advertise 127.0.0.1; the gateway's container cannot reach the model there."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
     monkeypatch.setattr(local_node, "this_host_address", lambda: "10.88.10.245")
     assert local_node.same_host_advertise_host(url) == "10.88.10.245"
 
@@ -245,3 +246,118 @@ def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch:
     )
     assert envs[0]["FADEN_NODE_AGENT_ADVERTISE_HOST"] == "10.88.10.245"
     assert "FADEN_NODE_AGENT_LOKI_URL" not in envs[0]
+
+
+# ── The server's own host is a Mac ────────────────────────────────
+
+
+def _mac(monkeypatch: pytest.MonkeyPatch, *, silicon: bool = True, root: bool = False, tty: bool = True,
+         sudo_n: int = 1) -> list[list[str]]:
+    """A Mac as the release path sees it; returns the install commands it runs."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "apple_silicon", lambda: silicon)
+    monkeypatch.setattr(local_node.os, "geteuid", lambda: 0 if root else 501)
+    monkeypatch.setattr(local_node.sys, "stdin", type("S", (), {"isatty": lambda _s: tty})())
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node, "_run", lambda cmd, **_kw: sudo_n)
+    run: list[list[str]] = []
+    done = type("P", (), {"returncode": 0})()
+    monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or done)
+    return run
+
+
+MAC: dict[str, Any] = {
+    "backend_url": "https://localhost", "advertise_host": "", "enrollment_token": "tok", "use_sudo": True,
+}
+
+
+def test_a_mac_gets_no_advertise_host_and_no_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent offers 127.0.0.1, its packet filter lets only loopback in, and containers reach it there."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    assert local_node.same_host_advertise_host("https://localhost") == ""
+    assert local_node.same_host_advertise_host("https://localhost", "192.168.1.7") == "192.168.1.7"
+    assert not local_node.loopback_is_unreachable("https://localhost")
+
+
+def test_linux_still_warns_about_a_loopback_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    assert local_node.loopback_is_unreachable("https://localhost")
+    assert not local_node.loopback_is_unreachable("https://ai.example.internal")
+
+
+def test_a_mac_runs_the_install_line_with_sudo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    run = _mac(monkeypatch)
+    ca = tmp_path / "ca.crt"
+    assert local_node._provision_release(**MAC, ca_file=ca)
+    (cmd,) = run
+    assert cmd[:2] == ["sudo", "sh"]
+    assert cmd[3:] == ["--token", "tok", "--backend", "https://localhost", "--ca-file", str(ca)]
+
+
+def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Between writing it and the password, no other account may put something else in its place."""
+    _mac(monkeypatch)
+    monkeypatch.setattr(local_node.Path, "home", lambda: tmp_path)
+    seen: list[tuple[Path, int, str]] = []
+
+    def run(cmd: list[str], **_kw: Any) -> Any:
+        script = Path(cmd[2])
+        seen.append((script.parent.parent, script.parent.stat().st_mode & 0o777, script.read_text()))
+        return type("P", (), {"returncode": 0})()
+
+    monkeypatch.setattr(local_node.subprocess, "run", run)
+    assert local_node._provision_release(**MAC)
+    assert seen == [(tmp_path, 0o700, "#!/bin/sh\n")]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_given_advertise_host_gets_through_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """sudo drops the environment: what the arguments do not carry is set again behind it."""
+    run = _mac(monkeypatch)
+    assert local_node._provision_release(**{**MAC, "advertise_host": "192.168.1.7"})
+    assert run[0][:4] == ["sudo", "env", "FADEN_NODE_AGENT_ADVERTISE_HOST=192.168.1.7", "sh"]
+
+
+def test_root_on_a_mac_needs_no_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _mac(monkeypatch, root=True, tty=False)
+    assert local_node._provision_release(**MAC)
+    assert run[0][0] == "sh"
+
+
+def test_passwordless_sudo_needs_no_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _mac(monkeypatch, tty=False, sudo_n=0)
+    assert local_node._provision_release(**MAC)
+    assert run[0][:2] == ["sudo", "sh"]
+
+
+def test_without_a_terminal_the_command_is_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path,
+) -> None:
+    run = _mac(monkeypatch, tty=False)
+    ca = tmp_path / "ca.crt"
+    assert not local_node._provision_release(**MAC, ca_file=ca)
+    assert run == []
+    out = capsys.readouterr().out
+    assert (
+        f"curl -fsSL --cacert {ca} -o faden-agent.sh https://localhost/api/install/faden-agent.sh && "
+        f"sudo sh faden-agent.sh --join https://localhost --ca-file {ca}"
+    ) in out
+    assert "tok" not in out.split()  # a printed token can end up in a log
+    assert "approve this Mac in the console" in out
+
+
+@pytest.mark.parametrize(
+    ("mac", "kw", "says"),
+    [({}, {"use_sudo": False}, "--local-node-no-sudo"), ({"silicon": False}, {}, "Intel Mac")],
+)
+def test_what_a_mac_cannot_do_is_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    mac: dict[str, Any], kw: dict[str, Any], says: str,
+) -> None:
+    run = _mac(monkeypatch, **mac)
+    assert not local_node._provision_release(**{**MAC, **kw})
+    assert run == []
+    assert says in " ".join(capsys.readouterr().out.split())

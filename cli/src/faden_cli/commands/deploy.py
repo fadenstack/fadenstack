@@ -1155,7 +1155,7 @@ def deploy_cmd(
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
             create_enrollment_token,
-            is_loopback_url,
+            loopback_is_unreachable,
             provision_local_node_agent,
             same_host_advertise_host,
         )
@@ -1202,13 +1202,14 @@ def deploy_cmd(
         node_ca = published_ca if node_backend.startswith("https://") and published_ca.is_file() else None
 
         # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
-        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host).
+        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
+        # on a Mac by host.docker.internal, so no address is given there.
         node_advertise = local_node_advertise_host.strip()
         if remote_host is None:
             node_advertise = same_host_advertise_host(node_backend, node_advertise)
             if node_advertise:
                 info(f"The machine on this host offers its models at {node_advertise}.")
-            elif is_loopback_url(node_backend):
+            elif loopback_is_unreachable(node_backend):
                 warning(
                     "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
                     " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
