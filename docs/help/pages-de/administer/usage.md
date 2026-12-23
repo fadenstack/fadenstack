@@ -16,7 +16,7 @@ Was die Zahlen für die Daten der Beschäftigten bedeuten und wer wessen Zahlen 
 | **Observability → Budgets** <span class="fs-enterprise" title="Erfordert Fadenstack Enterprise">Enterprise</span> | Administratoren, mit Fadenstack Enterprise | Was jedes Budget in diesem Zeitraum verbraucht hat, seine Benachrichtigungen und die Verrechnung je Team oder Kostenstelle (siehe [Budgets](budgets.md)). |
 | **Observability → Kosten-Dashboard** | Administratoren | Ausgaben, Anfragen, Tokens, Geschwindigkeit und Fehler der ganzen Instanz sowie die Preise (siehe [Die Kosten- und Nutzungsseiten](#the-cost-and-usage-pages)). |
 | **Observability → LLM-Aufrufe** | Administratoren | Jede Anfrage und jeder Aufruf: warum einer fehlschlug, was ein Agent für eine Frage tat, wohin Aufrufe gingen (siehe [LLM-Aufrufe](llm-calls.md)). |
-| Der Reiter **Aktivität** eines Agenten | Drei Gruppen: Personen mit `agents:read`, wer den Agenten verwaltet (auch die Person, der ein persönlicher Agent gehört), und Mitglieder, deren Rolle seine Details zeigt | Anfragen, Fehler, Tokens, Benutzer und Unterhaltungen dieses Agenten nach Tag, nur als Zahlen, auch wenn nur wenige Personen ihn genutzt haben; die Mindestgruppengröße gilt dort nicht (siehe [Agenten und Add-ins](agents.md)). |
+| Der Reiter **Aktivität** eines Agenten | Drei Gruppen: Personen mit `agents:read`, wer den Agenten verwaltet (auch die Person, der ein persönlicher Agent gehört), und Mitglieder, deren Rolle seine Details zeigt | Anfragen, Fehler, Tokens, Benutzer und Unterhaltungen dieses Agenten nach Tag, nur als Zahlen, an den Tagen, an denen **Nutzung** den Agenten zeigt. Die Ereignisse aller als Zahlen pro Art und Tag (siehe [Agenten und Add-ins](agents.md)). |
 | Die Seite einer Bereitstellung | Administratoren | Anfragen, Geschwindigkeit und Fehler dieses Modells in den letzten Minuten (siehe [Bereitstellungen](deployments.md)). |
 | **Observability → Datenresidenz** | Administratoren | Wie viele Daten an Ihre Maschinen, in Ihr Netz und nach außen gingen (siehe [Datenresidenz](providers.md#data-residency)). |
 
@@ -45,7 +45,7 @@ Jede Zahl auf den Nutzungsseiten zählt:
 | **Eingabe-Tokens** | Was an das Modell ging, einschließlich zwischengespeicherter Tokens. Darunter, wie viele *davon aus dem Cache*: der Teil, den das Modell oder sein Provider aus einem Cache genommen hat. |
 | **Ausgabe-Tokens** | Was das Modell geschrieben hat, einschließlich seines Nachdenkens. Darunter, wie viele *davon für Reasoning*: der Teil, den ein Reasoning-Modell zum Nachdenken brauchte, bevor es antwortete. |
 | **Geschätzte Kosten** | Die Tokens zum Preis des Modells (siehe [Woher die Zahlen kommen](#where-the-numbers-come-from)), je Währung. |
-| **Personen** | Wie viele verschiedene Personen die Zahl umfasst. |
+| **Personen** | Wie viele verschiedene Personen die Zahl an einem Tag umfasst. Über einen Zeitraum auf **Nutzung**, außer bei **Trotzdem zeigen**, der höchste Wert eines Tages: eine Untergrenze, nicht die Zahl verschiedener Personen. |
 
 ??? info "Tage, Monate und die Zeitzone"
     Tage und Monate beginnen um Mitternacht in der Zeitzone der Nutzungsmessung: **Einstellungen → Nutzung und
@@ -102,9 +102,11 @@ zu sehen.
 
 - **Die Zahlen eines Teams enthalten die seiner Unterteams.** Die Nutzung einer Person zählt für ihre
   Nutzungsgruppe und für jedes Team darüber.
-- **Ein Team erscheint, wenn in ihm und seinen Unterteams zusammen mindestens fünf Personen aktiv waren.**
-  Kleinere Unterteams werden in einer Zeile „kleinere Teams“ unter ihrem übergeordneten Team zusammengefasst,
-  geschützt wie die Zeile **Weniger als 5 Personen** (siehe [Die Mindestgruppengröße](#the-minimum-group-size)).
+- **Ein Team erscheint an einem Tag, wenn in ihm und seinen Unterteams zusammen an diesem Tag mindestens fünf Personen
+  aktiv waren.** Über einen Zeitraum zählt seine Zeile die Tage zusammen, an denen es erschien.
+- **Kleinere Unterteams teilen sich eine Zeile** mit den Personen, die direkt im Team sind: **Kleinere Teams und
+  weitere**. Wie jede Zeile umfasst sie mindestens fünf Personen.
+- **Ganz oben teilen sich Teams mit weniger als fünf Personen ebenfalls eine solche Zeile.**
 - **Personen ohne Nutzungsgruppe** werden unter **Nicht zugeordnet** gezählt.
 - **Wie erfasst** oder **Heutige Struktur** bestimmt, welchem Baum die Zahlen folgen. **Wie erfasst**, die
   Voreinstellung, zählt die Nutzung für die Teams, wie sie zum Zeitpunkt der Nutzung bestanden; eine
@@ -113,32 +115,62 @@ zu sehen.
 
 ### Die Mindestgruppengröße {#the-minimum-group-size}
 
-Jede Zahl auf der Seite umfasst mindestens fünf verschiedene Personen: die **Mindestgruppengröße**. Sie können
-sie unter **Einstellungen → Nutzung und Datenschutz** erhöhen, aber nicht unter fünf setzen.
+Jede Zahl auf der Seite umfasst mindestens fünf verschiedene Personen: die **Mindestgruppengröße**. Sie können sie
+unter **Einstellungen → Nutzung und Datenschutz** erhöhen, aber nicht unter fünf setzen. Eine Änderung gilt sofort,
+für jeden Zeitraum gleich. Die Seite zählt außerdem nur abgeschlossene Tage (siehe
+[Welche Tage zählen](#which-days-count)). Ihre Summen sind daher eine Untergrenze und können unter der Rechnung
+liegen, und die Seite sagt, wie viele Tage sie ausgelassen hat.
 
-- Ein Team, ein Agent, ein Modell oder ein Provider, den im Zeitraum weniger Personen genutzt haben, bekommt keine
-  eigene Zeile. Er wird in der Zeile **Weniger als 5 Personen** gezählt, die alle diese Gruppen enthält.
+- Ein Agent, ein Modell oder ein Provider, den an einem Tag weniger Personen genutzt haben, bekommt keine eigene
+  Zeile. Er wird in der Zeile **Weniger als 5 Personen** gezählt, die alle diese Gruppen enthält.
 - Auch diese Zeile umfasst mindestens fünf Personen. Sind die kleinen Gruppen zusammen weniger, kommen die
   kleinsten angezeigten Gruppen hinzu, bis es reicht. So lässt sich keine Gruppe aus der Summe minus den übrigen
   Zeilen errechnen.
-- Eine Stunde, ein Tag oder ein Monat, in dem weniger Personen die Instanz genutzt haben, zeigt keine Zahlen.
-  Stunden erscheinen nur, wenn mindestens fünf Personen die Instanz in dieser Stunde genutzt haben.
-- Dasselbe gilt über die Zeit: Ließe sich ein ausgeblendeter Zeitraum aus der Summe minus den angezeigten
-  errechnen, wird ein weiterer mit ihm ausgeblendet.
-- **Summen** und **Tokens im Zeitverlauf** zeigen nur Zahlen, wenn mindestens fünf Personen die Instanz im
-  Zeitraum genutzt haben. Auf einer so kleinen Instanz darf ein Nutzungsprüfer sie trotzdem zeigen, solange die
-  personenbezogene Auswertung eingeschaltet ist: mit **Trotzdem zeigen** und einer Begründung, die festgehalten
-  wird, pro Tag oder Monat, nie pro Stunde. Die Begründung gilt für diese eine Ansicht: Wer **Zeitraum**,
-  **Zahlen pro** oder **Gruppieren nach** ändert, blendet die Zahlen wieder aus.
+- Ein Tag, an dem weniger Personen die Instanz genutzt haben, zeigt keine Zahlen und zählt in keiner Summe, keinem
+  Monat und keiner Zeile.
+- Ein Monat zeigt die Summe seiner angezeigten Tage. Keine Zahlen zeigt er nur, wenn keiner seiner Tage angezeigt
+  wird.
+- Stunden erscheinen nur an angezeigten Tagen und nur mit mindestens fünf Personen. Fehlen Stunden, werden die
+  kleinsten angezeigten Stunden dieses Tages mit ausgeblendet, bis die ausgeblendeten fünf Personen umfassen.
+- Stunden erscheinen nur, wo sie genau den Tageswert ergeben. In Zeitzonen mit einer halben Stunde Versatz fehlen
+  deshalb an den meisten Tagen die Stunden.
+- **Personen** über einen Zeitraum ist der höchste Wert eines Tages, eine Untergrenze, nicht die Zahl verschiedener
+  Personen.
+- **Summen** und **Tokens im Zeitverlauf** zeigen nur Zahlen, wenn mindestens fünf Personen die Instanz an den
+  abgeschlossenen Tagen des Zeitraums genutzt haben.
+- Auf einer so kleinen Instanz darf ein Nutzungsprüfer sie trotzdem zeigen, solange die personenbezogene Auswertung
+  eingeschaltet ist. Das geht mit **Trotzdem zeigen** und einer Begründung, die festgehalten wird, pro Tag oder Monat,
+  nie pro Stunde.
+- **Trotzdem zeigen** zeigt die laufenden Tageswerte, auch nicht abgeschlossene Tage, und zählt verschiedene
+  Personen. Die Begründung gilt für diese eine Ansicht: Wer **Zeitraum**, **Zahlen pro** oder **Gruppieren nach**
+  ändert, blendet die Zahlen wieder aus.
 
 Ein Team aus drei Personen oder ein Agent, den eine Person nutzt, erscheint daher nie allein: Seine Zahlen wären
 die einer Person unter anderem Namen.
 
 !!! note "Kleine Instanzen"
-    Haben im Zeitraum weniger als fünf Personen die Instanz genutzt, sagt die Seite das (**Eine kleine
-    Instanz**), und die Summen zeigen keine Zahlen: Sie lägen nahe an den Zahlen einer einzelnen Person. Ein
-    Nutzungsprüfer, der sie bei eingeschalteter personenbezogener Auswertung trotzdem zeigt, behandelt sie wie
-    personenbezogene Daten (siehe [Nutzung und Datenschutz](usage-privacy.md)).
+    Haben an den abgeschlossenen Tagen des Zeitraums weniger als fünf Personen die Instanz genutzt, sagt die Seite
+    das (**Eine kleine Instanz**), und die Summen zeigen keine Zahlen: Sie lägen nahe an den Zahlen einer einzelnen
+    Person. Ein Nutzungsprüfer, der sie bei eingeschalteter personenbezogener Auswertung trotzdem zeigt, behandelt
+    sie wie personenbezogene Daten (siehe [Nutzung und Datenschutz](usage-privacy.md)).
+
+### Welche Tage zählen {#which-days-count}
+
+Die Seite **Nutzung** zählt nur abgeschlossene Tage. Ein Tag ist etwa zwei Tage nach seinem Ende abgeschlossen;
+heute und gestern stehen also nie schon auf der Seite. Ein abgeschlossener Tag behält seine Zahlen, auch wenn ein
+Eintrag verspätet eintrifft. Zeilen, Monate und Stunden werden pro Tag ermittelt und dann zusammengezählt.
+
+Die Seite sagt, wie viele Tage des Zeitraums sie ausgelassen hat, je Grund:
+
+- weniger als fünf Personen;
+- noch nicht abgeschlossen;
+- um eine Änderung der Zeitzone;
+- älter als die Aufbewahrungszeit der Tageswerte.
+
+Ändern Sie die Zeitzone unter **Einstellungen → Nutzung und Datenschutz**, werden die schon fertigen Tage zuerst in
+der alten Zone abgeschlossen. Die Tage danach, bis heute, zählen nirgends: Sie ließen sich in beiden Zonen schneiden.
+Eine Änderung in den Systemeinstellungen oder im Einrichtungsassistenten wird innerhalb von etwa 10 Minuten erkannt.
+Dann zählt kein Tag, der noch nicht abgeschlossen war.
 
 ## Die Kosten- und Nutzungsseiten {#the-cost-and-usage-pages}
 
@@ -245,8 +277,9 @@ schreibt, z. B. `12s`).
 - **Kosten** sind Schätzungen: die Tokens zu dem Preis, der für das Modell galt, als die Anfrage lief. Sie
   ändern nichts an dem, was ein Provider Ihnen in Rechnung stellt. Ein Modell ohne Preis verursacht keine
   Kosten; Zahlen in mehreren Währungen erscheinen je Währung, nie umgerechnet.
-- **Die Nutzungsseiten** fassen das Anfrageprotokoll alle paar Minuten zusammen; eine Anfrage erscheint dort
-  daher einige Minuten, nachdem sie geendet hat.
+- **Meine Nutzung** fasst das Anfrageprotokoll alle paar Minuten zusammen; eine Anfrage erscheint dort daher einige
+  Minuten, nachdem sie geendet hat. **Nutzung** zählt einen Tag etwa zwei Tage nach seinem Ende (siehe
+  [Welche Tage zählen](#which-days-count)).
 
 ### Preise festlegen {#set-prices}
 
@@ -278,8 +311,8 @@ zeigt, wie viele es waren („Anfragen ohne Preis“), damit Sie wissen, dass di
 | Sie sehen | Was Sie tun |
 |---|---|
 | Die Zahlen sind leer | Im Zeitraum gibt es keine Anfragen, oder das Gateway kann sein Protokoll nicht schreiben. Senden Sie eine Nachricht im Chat, warten Sie ein paar Minuten und aktualisieren Sie dann die Seite. |
-| Eine Anfrage von eben fehlt unter **Nutzung** oder **Meine Nutzung** | Die Nutzungsseiten fassen das Anfrageprotokoll alle paar Minuten zusammen. Aktualisieren Sie etwas später. |
-| Auf **Nutzung** lautet eine Zeile **Weniger als 5 Personen**, oder ein Tag zeigt keine Zahlen | Weniger als fünf Personen haben dieses Team, diesen Agenten, dieses Modell oder diesen Tag genutzt: Ihre Zahlen werden absichtlich zusammengefasst (siehe [Die Mindestgruppengröße](#the-minimum-group-size)). Der Reiter **Aktivität** eines Agenten zeigt jeden Tag. |
+| Eine Anfrage von eben fehlt unter **Nutzung** oder **Meine Nutzung** | **Meine Nutzung** fasst das Anfrageprotokoll alle paar Minuten zusammen: Aktualisieren Sie etwas später. **Nutzung** zählt einen Tag etwa zwei Tage nach seinem Ende; heute und gestern stehen also nie schon dort. |
+| Auf **Nutzung** lautet eine Zeile **Weniger als 5 Personen**, oder ein Tag zeigt keine Zahlen | Weniger als fünf Personen haben diesen Agenten, dieses Modell, diesen Provider oder diesen Tag genutzt: Ihre Zahlen werden absichtlich zusammengefasst (siehe [Die Mindestgruppengröße](#the-minimum-group-size)). Ein Tag kann auch noch nicht abgeschlossen sein, um eine Änderung der Zeitzone liegen oder älter als die Aufbewahrungszeit der Tageswerte sein. Die Seite sagt, wie viele Tage jeder Grund ausgelassen hat. |
 | Die Kosten zeigen „Keine“ oder wirken zu niedrig | Die verwendeten Modelle haben keinen Preis. Legen Sie ihn wie oben beschrieben fest. |
 | Benutzer erhalten eine Meldung über das Limit der Instanz | Ein Limit für die ganze Instanz ist erreicht. Erhöhen Sie es unter **Einstellungen → Nutzung und Datenschutz** oder warten Sie, bis es neu beginnt: in der nächsten Minute oder, beim Tageslimit, um Mitternacht. |
 | Eine Anwendung bricht mit `429` und `quota_tokens_per_day` ab | Das Tageslimit für Tokens ist erreicht; der Client versucht es nicht von selbst erneut. Es geht nach Mitternacht in der Zeitzone der Nutzungsmessung wieder, oder sobald Sie das Limit erhöhen. |

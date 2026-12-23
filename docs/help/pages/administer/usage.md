@@ -15,7 +15,7 @@ and who may see whose, is on [Usage and privacy](usage-privacy.md).
 | **Observability → Budgets** <span class="fs-enterprise" title="Needs Fadenstack Enterprise">Enterprise</span> | Administrators, with Fadenstack Enterprise | What each budget has used this period, its alerts, and the chargeback per team or cost centre (see [Budgets](budgets.md)). |
 | **Observability → Cost Dashboard** | Administrators | Spend, requests, tokens, speed and errors of the whole instance, and the prices (see [The cost and usage pages](#the-cost-and-usage-pages)). |
 | **Observability → LLM Calls** | Administrators | Each request and call: why one failed, what an agent did for one question, where calls went (see [LLM calls](llm-calls.md)). |
-| An agent's **Activity** tab | Three groups: people with `agents:read`, those who manage the agent (a personal agent's owner too), and members whose role lets them see its details | Requests, errors, tokens, users and conversations of that agent by day, counts only, however few people used it; the minimum group size does not apply there (see [Agents and add-ins](agents.md)). |
+| An agent's **Activity** tab | Three groups: people with `agents:read`, those who manage the agent (a personal agent's owner too), and members whose role lets them see its details | Requests, errors, tokens, users and conversations of that agent by day, counts only, on the days **Usage** shows the agent. Everyone's events as counts per kind and day (see [Agents and add-ins](agents.md)). |
 | A deployment's page | Administrators | Requests, speed and failures of that model over the last minutes (see [Deployments](deployments.md)). |
 | **Observability → Data Residency** | Administrators | How much data went to your machines, your network and outside (see [Data residency](providers.md#data-residency)). |
 
@@ -44,7 +44,7 @@ Each figure on the usage pages counts:
 | **Input tokens** | What was sent to the model, cached tokens included. Below it, how many *of them cached*: the part the model or its provider took from a cache. |
 | **Output tokens** | What the model wrote, its reasoning included. Below it, how many *of them reasoning*: the part a reasoning model spent thinking before it answered. |
 | **Estimated cost** | The tokens at the model's price (see [Where the numbers come from](#where-the-numbers-come-from)), per currency. |
-| **People** | How many different people the figure covers. |
+| **People** | How many different people the figure covers on one day. Over a period on **Usage**, outside **Show anyway**, the most people on one day: a lower bound, not the number of different people. |
 
 ??? info "Days, months and the time zone"
     Days and months begin at midnight in the usage time zone: **Settings → Usage and privacy**, **Time zone**
@@ -97,9 +97,11 @@ With **Group by** **Usage group**, the teams appear as a tree, as set on **Acces
 
 - **A team's figures include its sub-teams'.** A person's usage counts toward their usage group and every team
   above it.
-- **A team is shown when at least five people were active in it and its sub-teams together.** Smaller sub-teams
-  are counted together in one "smaller teams" row under their parent, protected like the **Fewer than 5 people**
-  row (see [The minimum group size](#the-minimum-group-size)).
+- **A team is shown on a day when at least five people were active in it and its sub-teams together that day.**
+  Over a period, its row adds up the days it was shown on.
+- **Smaller sub-teams share one row** with the people directly in their team: **Smaller teams and others**. Like
+  every row, it covers at least five people.
+- **At the top, teams of fewer than five people share such a row too.**
 - **People without a usage group** are counted under **Unassigned**.
 - **As recorded** or **Today's structure** decides which tree the figures follow. **As recorded**, the default,
   counts usage toward the teams as they stood when it happened, so a reorganisation does not rewrite the past.
@@ -109,28 +111,53 @@ With **Group by** **Usage group**, the teams appear as a tree, as set on **Acces
 ### The minimum group size
 
 Every figure on the page covers at least five different people: the **minimum group size**, which you can raise
-under **Settings → Usage and privacy** but not set below five.
+under **Settings → Usage and privacy** but not set below five. A change applies at once, the same way to every
+period. The page also counts finished days only (see [Which days count](#which-days-count)). So its totals are a
+lower bound and can be below the bill, and the page says how many days it left out.
 
-- A team, agent, model or provider used by fewer people in the range gets no row of its own. It is counted in the
+- On each day, an agent, model or provider used by fewer people gets no row of its own. It is counted in the
   row **Fewer than 5 people**, which holds all of them.
 - That row covers at least five people as well. Where the small groups together are fewer, the smallest groups
   shown are moved into it until it does, so no group's figures follow from the total minus the other rows.
-- An hour, a day or a month in which fewer people used the instance shows no figures. Hours show only where at
-  least five people used it.
-- The same holds over time: where hiding a period would let it be worked out from the total minus the periods
-  shown, another period is hidden with it.
-- **Totals** and **Tokens over time** show figures only when at least five people used the instance in the
-  range. On such a small instance, a usage auditor may show them anyway while person-level reporting is on:
-  **Show anyway**, with a reason that is recorded, by day or month but never by hour. The reason covers that one
-  view: changing the **Period**, **Figures per** or **Group by** hides the figures again.
+- A day on which fewer people used the instance shows no figures and counts in no total, month or row.
+- A month shows the sum of its days shown. It shows no figures only when none of its days is shown.
+- Hours show only on days shown, and only hours of at least five people. Where hours are left out, the smallest
+  hours shown that day are hidden too, until the hidden ones cover five people.
+- Hours show only where they add up to their day. In time zones with a half-hour offset, that leaves out the hours of
+  most days.
+- **People** over a period is the most people on one day, a lower bound, not the number of different people.
+- **Totals** and **Tokens over time** show figures only when at least five people used the instance on the
+  period's finished days.
+- On such a small instance, a usage auditor may show them anyway while person-level reporting is on: **Show
+  anyway**, with a reason that is recorded, by day or month but never by hour.
+- **Show anyway** shows the live daily figures, unfinished days included, and counts different people. Its reason
+  covers that one view: changing the **Period**, **Figures per** or **Group by** hides the figures again.
 
 A team of three, or an agent one person uses, is therefore never shown on its own: its figures would be one
 person's under another name.
 
 !!! note "Small instances"
-    When fewer than five people used the instance in the range, the page says so (**A small instance**) and the
-    totals show no figures: they would be close to one person's own. A usage auditor who shows them anyway
-    while person-level reporting is on handles them as person-level data (see [Usage and privacy](usage-privacy.md)).
+    When fewer than five people used the instance on the period's finished days, the page says so (**A small
+    instance**) and the totals show no figures: they would be close to one person's own. A usage auditor who shows
+    them anyway while person-level reporting is on handles them as person-level data (see
+    [Usage and privacy](usage-privacy.md)).
+
+### Which days count
+
+The **Usage** page counts finished days only. A day is finished about two days after it ends, so today and
+yesterday are never on the page yet. A finished day keeps its figures, also when a late record comes in. Rows,
+months and hours are worked out per day, then added up.
+
+The page says how many days of the period it left out, for each reason:
+
+- fewer than five people;
+- not finished yet;
+- around a change of the time zone;
+- older than the daily figures are kept.
+
+If you change the time zone under **Settings → Usage and privacy**, the days already finished are counted in the old
+zone first. The days after them, up to today, count nowhere: they could be cut in either zone. A change in the system
+settings or the setup wizard is found within about 10 minutes. Then no day that was not finished yet counts.
 
 ## The cost and usage pages
 
@@ -229,8 +256,8 @@ three for `-tokens` (the reset as OpenAI writes it, for example `12s`).
 - **Costs** are estimates: the tokens at the price set for the model when the request ran. They do not change
   what a provider bills you. A model without a price adds no cost; figures in more than one currency are shown
   per currency, never converted.
-- **The usage pages** add the request log up every few minutes, so a request shows there a few minutes after it
-  ended.
+- **My usage** adds the request log up every few minutes, so a request shows there a few minutes after it ended.
+  **Usage** counts a day about two days after it ends (see [Which days count](#which-days-count)).
 
 ### Set prices
 
@@ -261,8 +288,8 @@ how many there were ("Requests without a price"), so you know the estimate is sh
 | You see | What to do |
 |---|---|
 | The figures are empty | No requests in the range, or the gateway cannot write its log. Send a message in the chat, wait a few minutes, then refresh. |
-| A request from a moment ago is missing on **Usage** or **My usage** | The usage pages add up the request log every few minutes. Refresh a little later. |
-| On **Usage**, a row says **Fewer than 5 people**, or a day shows no figures | Fewer than five people used that team, agent, model or day: their figures are kept together on purpose (see [The minimum group size](#the-minimum-group-size)). An agent's **Activity** tab shows every day. |
+| A request from a moment ago is missing on **Usage** or **My usage** | **My usage** adds up the request log every few minutes: refresh a little later. **Usage** counts a day about two days after it ends, so today and yesterday are never on it yet. |
+| On **Usage**, a row says **Fewer than 5 people**, or a day shows no figures | Fewer than five people used that agent, model, provider or day: their figures are kept together on purpose (see [The minimum group size](#the-minimum-group-size)). A day can also be not finished yet, around a change of the time zone, or older than the daily figures are kept. The page says how many days each reason left out. |
 | Spend shows "None" or looks too low | The models used have no price. Set them as above. |
 | People get a message about the instance's limit | A limit for the whole instance was reached. Raise it under **Settings → Usage and privacy**, or wait until it starts again: the next minute, or midnight for the daily limit. |
 | An application stops with `429` and `quota_tokens_per_day` | The daily token limit was reached; the client does not retry by itself. It works again after midnight in the usage time zone, or as soon as you raise the limit. |
