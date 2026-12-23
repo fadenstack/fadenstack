@@ -467,8 +467,9 @@ def _refusal(
         # A new drain would replace the record that gives the models their
         # counts back (``lowered``, :func:`_restore_counts`).
         return (
-            f"{_name(node)} is still joining {environment.name} again after its last drain. "
-            "Drain it once it is back."
+            f"{_name(node)} is still rejoining {environment.name} after its last drain. "
+            "That starts by itself at the cluster's next health check. "
+            "Try again once it is back."
         )
     if environment.head_node_id == node.id and running:
         return (

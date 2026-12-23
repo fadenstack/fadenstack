@@ -547,7 +547,7 @@ async def test_a_drain_stopped_while_it_lowers_a_count_still_gives_it_back(
 
     # Draining it again would replace the record that gives the count back.
     plan = await membership.drain_plan(dbsession, None, worker.id)
-    assert plan["can_drain"] is False and "still joining" in plan["reason"]
+    assert plan["can_drain"] is False and "is still rejoining" in plan["reason"]
     with pytest.raises(membership.MembershipError):
         await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
 
