@@ -402,6 +402,55 @@ async def test_a_model_with_every_copy_on_the_machine_stops_and_starts_again(
 
 
 @pytest.mark.anyio()
+async def test_a_model_the_drain_stopped_and_the_operator_changed_since_stays_stopped(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    small = await _deployment(dbsession, env, replicas=1)
+    app = f"faden-{small.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 1.0)], name="s1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert small.desired_state == "stopped" and small.generation == 5
+
+    # The operator saved it while stopped (or stopped it again): their state stays.
+    small.generation += 1
+    await membership.stop_drain(dbsession, worker.id)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert small.desired_state == "stopped" and small.generation == 6
+
+
+@pytest.mark.anyio()
+@pytest.mark.parametrize("first", ["x", "y"])
+async def test_a_model_one_drain_lowered_and_another_stopped_comes_back_whole(
+    first: str, dbsession: AsyncSession,
+) -> None:
+    # X took one copy off a model of two; Y then held its last copy and
+    # stopped it. Stopping both drains, in either order, runs it with two.
+    env, head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement())
+    machines = {"x": worker, "y": head}
+    for name, node in machines.items():
+        entry: dict[str, Any] = {"state": "moving", "ray_drained": True}
+        await membership._lower_counts(  # noqa: SLF001
+            dbsession, fake, env, entry, [{"app": app, "actor_name": f"{name}1"}], key=name, node_id=node.id,
+        )
+        membership._set_drain(await _member(dbsession, env, node), entry)  # noqa: SLF001
+        await dbsession.flush()
+    assert big.spec_json["scale"]["replicas"] == 1 and big.desired_state == "stopped"
+
+    for name in [first, "y" if first == "x" else "x"]:
+        member = await _member(dbsession, env, machines[name])
+        await membership._restore_counts(dbsession, env.id, machines[name].id, membership._drain_of(member))  # noqa: SLF001
+        membership._set_drain(member, None)  # noqa: SLF001
+        await dbsession.flush()
+    assert big.spec_json["scale"]["replicas"] == 2 and big.desired_state == "active"
+
+
+@pytest.mark.anyio()
 async def test_a_count_changed_meanwhile_is_not_put_back(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
     env, _head, worker = await _cluster(dbsession)
     big = await _deployment(dbsession, env, replicas=3)

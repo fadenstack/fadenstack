@@ -860,13 +860,19 @@ async def _lower_counts(
         if after >= 1:
             spec["scale"] = {**scale, "replicas": after}
             deployment.spec_json = spec
-            await _shift_others(session, environment.id, node_id, app=app, old=before, new=after)
         else:
             deployment.desired_state = DeploymentDesiredState.STOPPED.value
             deployment.phase = DeploymentPhase.STOPPING.value
             deployment.phase_message = "Stopped by a drain: its copies could not move."
         deployment.generation += 1
-        lowered[app] = {"deployment_id": str(deployment.id), "replicas": before, "to": after}
+        record: dict[str, Any] = {"deployment_id": str(deployment.id), "replicas": before, "to": after}
+        if after >= 1:
+            await _shift_others(session, environment.id, node_id, app=app, old=before, new=after,
+                                generation=deployment.generation)
+        else:
+            # Started again only while nobody changed it since (:func:`_restore_counts`).
+            record["generation"] = deployment.generation
+        lowered[app] = record
         wake_reconciler_after_commit(session)
     if lowered:
         entry["lowered"] = lowered
@@ -915,7 +921,9 @@ async def _restore_counts(
 ) -> None:
     """Give the models a drain lowered their counts back (see :func:`_lower_counts`).
 
-    Not a count changed since: the operator's own change stays.
+    Not a count changed since: the operator's own change stays. A model the
+    drain stopped starts again only while it is as the drain left it (its
+    generation): one the operator changed or stopped since stays as it is.
     """
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
@@ -935,33 +943,52 @@ async def _restore_counts(
             back = int(change.get("replicas") or after)
             spec["scale"] = {**scale, "replicas": back}
             deployment.spec_json = spec
-            await _shift_others(session, environment_id, node_id, app=app, old=after, new=back)
-        elif deployment.desired_state == DeploymentDesiredState.STOPPED.value:
+            deployment.generation += 1
+            await _shift_others(session, environment_id, node_id, app=app, old=after, new=back,
+                                generation=deployment.generation)
+        elif (
+            deployment.desired_state == DeploymentDesiredState.STOPPED.value
+            and change.get("generation") == deployment.generation
+        ):
             deployment.desired_state = DeploymentDesiredState.ACTIVE.value
+            deployment.generation += 1
         else:
             continue
-        deployment.generation += 1
         wake_reconciler_after_commit(session)
 
 
 async def _shift_others(
-    session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID, *, app: str, old: int, new: int,
+    session: AsyncSession,
+    environment_id: uuid.UUID,
+    node_id: uuid.UUID,
+    *,
+    app: str,
+    old: int,
+    new: int,
+    generation: int,
 ) -> None:
     """Keep the other drains' records of *app* in step with a count a drain changed from *old* to *new*.
 
     Each record then gives back only its own copies: machines X and Y each
     took one copy off a model of three; stopping X brings it to two, then
-    stopping Y to three, in either order. A record that no longer matches
-    the count (changed from the console) is left as it is: it gives nothing
-    back.
+    stopping Y to three, in either order. A record of a model a drain
+    stopped follows the change to *generation* (one step). A record that no
+    longer matches (changed from the console) is left as it is: it gives
+    nothing back.
     """
     shifted_any = False
     for other in await EnvironmentNodeDAO(session).list_for_environment(environment_id):
         drain = _drain_of(other)
         record = ((drain or {}).get("lowered") or {}).get(app)
-        if other.node_id == node_id or not drain or not record or int(record.get("to") or 0) != old:
+        if other.node_id == node_id or not drain or not record:
             continue
-        shifted = {**record, "to": new, "replicas": int(record.get("replicas") or 0) + new - old}
+        to = int(record.get("to") or 0)
+        if to >= 1 and to == old:
+            shifted = {**record, "to": new, "replicas": int(record.get("replicas") or 0) + new - old}
+        elif to == 0 and record.get("generation") == generation - 1:
+            shifted = {**record, "generation": generation}
+        else:
+            continue
         _set_drain(other, {**drain, "lowered": {**drain["lowered"], app: shifted}})
         shifted_any = True
     if shifted_any:
