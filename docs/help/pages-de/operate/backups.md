@@ -185,7 +185,7 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
        Namen in einem Schritt: Jede laufende Datenbank wird zu `<name>__old`, jede Kopie bekommt ihren Namen;
     8. bewahrt eine Kopie der `.env`, der Volumes, die die Sicherung enthält, und der Zertifikatsdateien auf und setzt
        dann die der Sicherung ein (sofern nicht anders angegeben);
-    9. startet alles. Sobald jeder Dienst gesund ist (innerhalb von drei Minuten), löscht sie die `__old`-Datenbanken
+    9. startet alles. Sobald jeder Dienst gesund ist (innerhalb von zehn Minuten), löscht sie die `__old`-Datenbanken
        und die aufbewahrten Kopien, nimmt die Wartungsseite weg und meldet **Restore complete**;
     10. werden sie nicht gesund, stoppt sie sie, setzt die Datenbanken von vor der Wiederherstellung wieder an ihre
         Stelle, ebenso die `.env`, die Volumes und die Zertifikatsdateien, startet das und endet mit einem Fehler,

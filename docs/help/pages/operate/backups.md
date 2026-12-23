@@ -175,7 +175,7 @@ before the restore.
        names in one step: each live database becomes `<name>__old`, each copy takes its name;
     8. keeps a copy of the `.env`, the volumes the backup holds and the certificate files, then puts in the
        backup's (unless told otherwise);
-    9. starts everything. Once every service is healthy (within three minutes), it drops the `__old` databases and
+    9. starts everything. Once every service is healthy (within ten minutes), it drops the `__old` databases and
        the kept copies, takes the maintenance page down and says **Restore complete**;
     10. if they do not become healthy, it stops them, puts the databases before the restore back in their place,
         and the `.env`, the volumes and the certificate files too, starts that, and ends with an error that names the

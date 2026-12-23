@@ -44,6 +44,7 @@ from faden_cli.core.backup import (
 )
 from faden_cli.core.backup import data_dir_of
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build_context_from_config,
     ps as compose_ps,
@@ -263,7 +264,7 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
 _FRONT = "nginx"
 _POSTGRES = "postgres"
 #: How long the services may take to become healthy after the swap, as for an upgrade.
-_HEALTHY_WITHIN = 180
+_HEALTHY_WITHIN = HEALTHY_WITHIN
 
 
 @dataclass
