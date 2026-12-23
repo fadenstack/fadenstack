@@ -417,3 +417,56 @@ files are gone. Delete that entry and download the model again before you deploy
 | **`Backend did not become healthy within 120 s.`** | The services were restarted but the console API does not answer yet. Read `faden logs faden-backend`. The maintenance page is lifted anyway, so whatever runs can be reached. |
 | **`... this release names a build that is on no registry.`** | A runtime image for one kind of machine is not published. The upgrade is not affected and running clusters keep their images. A machine of that kind can still get the image from another machine of its cluster that holds it. |
 | The disk is full: Postgres, the log store and the other stores restart over and over | Nothing works until there is space: remove images no container uses (`docker image prune`), move old backups off the server, then run the upgrade again. The dashboard warns earlier: **Disk space low**. |
+| **Langfuse restarts again and again, and `faden logs langfuse-web` shows `Error: P3009`** | An earlier start of Langfuse stopped in the middle of a database migration. Langfuse applies no further migration until that one is marked. See [Langfuse stops with P3009](#langfuse-stops-with-p3009). |
+
+### Langfuse stops with P3009
+
+Langfuse's web service restarts again and again. `faden logs langfuse-web` shows lines like these, with the
+migration's name and time:
+
+```text
+Error: P3009
+
+migrate found failed migrations in the target database, new migrations will not be applied. [...]
+The `20260707170000_add_project_home_dashboard` migration started at 2026-12-22 23:41:27.066499 UTC failed
+```
+
+An earlier start of Langfuse stopped during a database migration. This has been seen on a first deploy, when
+Langfuse's worker and web service blocked each other (a deadlock). A deadlock undoes the whole migration, so it can
+run again.
+
+1. Check why the migration failed. This command only reads:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "SELECT migration_name, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   It shows one row: the migration's name and its log. Go on only if the log says `deadlock detected`. For any other
+   reason, stop and contact [support](https://fadenstack.com/support/).
+
+2. Make a backup: `faden backup`.
+3. Stop both Langfuse containers so that they stop restarting:
+
+   ```bash
+   docker stop faden-web faden-worker
+   ```
+
+4. Mark the failed migration as undone:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   It answers `UPDATE 1`.
+
+5. Start Langfuse web alone, so that it runs the migration before the worker starts:
+
+   ```bash
+   docker start faden-web
+   ```
+
+6. Wait until `faden logs langfuse-web` shows `All migrations have been successfully applied` below the P3009 lines.
+7. Run `faden up`. It starts Langfuse's worker and the rest.
+
+The commands assume the database `langfuse` and the user `postgres`, as `faden deploy` sets them up. If
+`LANGFUSE_DATABASE_URL` in `.env` ends in another database name, or `POSTGRES_USER` names another user, contact support.
