@@ -198,6 +198,45 @@ def _system_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]] | None
     return [merged, *(m for m in messages if m.get("role") != "system")]
 
 
+def _plain_text(message: dict[str, Any]) -> bool:
+    """Whether *message* is nothing but its role and text: merged, it loses nothing."""
+    if set(message) - {"role", "content"}:
+        return False
+    content = message.get("content")
+    if isinstance(content, list):
+        return all(isinstance(part, dict) and set(part) == {"type", "text"} and part["type"] == "text"
+                   for part in content)
+    return content is None or isinstance(content, str)
+
+
+def _leading_systems_as_one(messages: Any) -> Any:
+    """*messages* with the run of system messages they open with as one.
+
+    The gateway opens most chats with two or more -- the date, the PII
+    note, a project's, memory -- and Qwen 3.8's template refuses a second
+    one even before the history ("System message must be at the
+    beginning.", 2026-09-30). Every template takes one system message
+    first, so the run goes as one from the start, its texts in their order
+    a blank line apart, and such a model needs no second attempt. A system
+    message after the history stays where it is: with
+    ``session_skills_position`` ``tail`` it keeps the start of the prompt
+    the same from turn to turn, and a template that refuses it goes again
+    with :func:`_system_first`. A run with more than role and text (a
+    name, a provider's cache mark) is left as it is.
+    """
+    if not isinstance(messages, list):
+        return messages
+    count = 0
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "system":
+            break
+        count += 1
+    if count < 2 or not all(_plain_text(m) for m in messages[:count]):
+        return messages
+    texts = (_text_of(m.get("content")).strip() for m in messages[:count])
+    return [{"role": "system", "content": "\n\n".join(text for text in texts if text)}, *messages[count:]]
+
+
 def _internal_error_result(exc: Exception) -> CompletionResult:
     """A whole answer's 500 from LiteLLM: a template's refusal behind Ray Serve goes again (_whole_answer).
 
@@ -219,7 +258,8 @@ def _late_system_refused(
 ) -> list[dict[str, Any]] | None:
     """The messages to try again with, when a template refused the system messages.
 
-    The gateway sends several: the date, the PII note, memory, and with
+    The gateway sends several: the date, the PII note, memory (as one, up
+    front: :func:`_leading_systems_as_one`), and with
     ``session_skills_position`` ``tail`` a turn's skills after the history.
     Llama 3's template takes them anywhere;
     one that does not answers 400 with the template's error -- or 500
@@ -860,6 +900,7 @@ class LLMAdapter:
             ssl_client_key_pem=ssl_client_key_pem,
         )
 
+        kwargs["messages"] = _leading_systems_as_one(kwargs["messages"])
         if str(kwargs["model"]) in _SYSTEM_FIRST:
             kwargs["messages"] = _system_first(kwargs["messages"]) or kwargs["messages"]
         kwargs = _remembered_effort(kwargs, str(kwargs["model"]))
