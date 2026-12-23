@@ -309,6 +309,41 @@ def _applied_at(deployment: InferenceDeployment) -> datetime | None:
         return None
 
 
+def _served_since_applied(deployment: InferenceDeployment) -> bool:
+    """Whether a copy of the version last handed to Serve has served (``served_at``).
+
+    A copy of such a version that fails later -- a drain moving it, a machine
+    out of memory -- is no failed start of that version: Serve starts it again.
+    """
+    raw = (deployment.observed_status_json or {}).get("served_at")
+    try:
+        served = datetime.fromisoformat(raw) if raw else None
+    except (TypeError, ValueError):
+        return False
+    applied = _applied_at(deployment)
+    return served is not None and (applied is None or served >= applied)
+
+
+def _note_served(deployment: InferenceDeployment, ready: int) -> None:
+    """Record that the version last handed to Serve serves, the first time a copy of it does."""
+    if ready >= 1 and not _served_since_applied(deployment):
+        # From now on a copy that fails is restarted by Serve, never stopped
+        # as a failed start (``_observe_serving``).
+        deployment.observed_status_json = {
+            **(deployment.observed_status_json or {}), "served_at": datetime.now(tz=UTC).isoformat(),
+        }
+
+
+def _waiting_message(failure: EngineFailure | None, reason: str | None) -> tuple[str | None, bool]:
+    """What a pass says while no copy serves yet, and whether Ray is trying a failed start again."""
+    if failure is None or not failure.start_failed:
+        return reason, False
+    if failure.own_cause:
+        return f"A start failed: {failure.cause}. Ray is trying again.", True
+    # Not the start's own traceback: the engine's last error may be a request's.
+    return "A start failed. Ray is trying again.", True
+
+
 async def _failure_with_cause(
     app: dict[str, Any] | None, app_name: str, after: datetime | None = None,
 ) -> str:
@@ -322,7 +357,12 @@ async def _failure_with_cause(
     """
     detail = _failure_detail(app)
     failure = await engine_root_cause(app_name, after=after)
-    return f"{failure.cause}. Serve: {detail}" if failure else detail
+    if failure is None:
+        return detail
+    if not failure.own_cause:
+        # Not a start's own traceback: it may be a request's error.
+        return f"{detail} (the engine's last error: {failure.cause})"
+    return f"{failure.cause}. Serve: {detail}"
 
 
 def _failure_detail(app: dict[str, Any] | None, *, limit: int = 600) -> str:
@@ -1287,6 +1327,7 @@ class RayDeploymentManager:
 
         app_status = ((observed or {}).get("status") or "").upper()
         applied_at = _applied_at(deployment)
+        _note_served(deployment, ready)
         if app_status == "DEPLOY_FAILED" and ready > 0:
             # New copies could not start, and the ones already serving go on:
             # Serve keeps the old version when the new one fails. Serving with
@@ -1402,17 +1443,19 @@ class RayDeploymentManager:
             if setup is not None and (failure is None or not failure.start_failed):
                 failure = EngineFailure(cause=setup, start_failed=True)
             # Stopped only while no copy serves: stopping now would take down
-            # the copies of the version that works.
-            if failure is not None and failure.recurs and ready < 1:
+            # the copies of the version that works. And never once this
+            # version has served: then the failure is not in what it is asked
+            # to run (.242, 23 Dec 2026: a drain left no copy up, and the app
+            # was deleted).
+            if failure is not None and failure.recurs and ready < 1 and not _served_since_applied(deployment):
                 # It would fail the same way on every attempt: stop now.
                 await self._stop_failed_start(
                     deployment, facts, client, failure.cause, config_hash=config_hash,
                 )
             else:
-                retrying = failure is not None and failure.start_failed
+                waiting, retrying = _waiting_message(failure, reason)
                 self._observe(
-                    deployment, DeploymentPhase.APPLYING,
-                    f"A start failed: {failure.cause}. Ray is trying again." if retrying else reason, False,
+                    deployment, DeploymentPhase.APPLYING, waiting, False,
                     observed={
                         "reconciled": False,
                         "action": "waiting",
