@@ -329,7 +329,7 @@ async def test_copies_that_cannot_move_are_stopped_once_agreed(dbsession: AsyncS
 
 
 async def _deployment(
-    session: AsyncSession, env: InferenceEnvironment, *, replicas: int, scaler: bool = True,
+    session: AsyncSession, env: InferenceEnvironment, *, replicas: int, scaler: bool = True, shape: str = "s1",
 ) -> InferenceDeployment:
     model = LLMModel(display_name="27b", source=ModelSource.HUGGINGFACE, status=ModelStatus.AVAILABLE,
                      hf_repo_id=f"org/{uuid.uuid4().hex[:8]}", hf_revision="main")
@@ -338,7 +338,8 @@ async def _deployment(
     deployment = InferenceDeployment(
         environment_id=env.id, model_id=model.id, name=f"dep-{uuid.uuid4().hex[:8]}",
         spec_json={"scale": {"replicas": replicas}}, phase=DeploymentPhase.RUNNING.value, desired_state="active",
-        generation=4, observed_generation=4, observed_status_json={"last_run": {"external_scaler": scaler}},
+        generation=4, observed_generation=4,
+        observed_status_json={"last_run": {"external_scaler": scaler}, "applied_shape_hash": shape},
     )
     session.add(deployment)
     await session.flush()
@@ -349,7 +350,7 @@ async def _deployment(
 async def test_a_model_with_a_copy_that_cannot_move_runs_one_copy_fewer(
     dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # .242, 23 Dec 2026: Serve starts a replacement for every copy on a
+    # A lab cluster, 23 Dec 2026: Serve starts a replacement for every copy on a
     # draining machine, placed by GPU share alone, also for the 27B copy the
     # plan said stops (it needed 46 GB; the head had 30 GB free).
     env, _head, worker = await _cluster(dbsession)
@@ -413,11 +414,20 @@ async def test_a_count_changed_meanwhile_is_not_put_back(dbsession: AsyncSession
 
 
 @pytest.mark.anyio()
+@pytest.mark.parametrize("kind", ["no_scaler", "no_shape", "failed"])
 async def test_a_model_that_cannot_scale_in_place_keeps_its_count(
-    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+    kind: str, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # A failed deployment, or one without the shape of what was applied, the
+    # deployment reconciler would deploy again: every copy restarted, also
+    # those that stay.
     env, _head, worker = await _cluster(dbsession)
-    old = await _deployment(dbsession, env, replicas=2, scaler=False)
+    old = await _deployment(
+        dbsession, env, replicas=2, scaler=kind != "no_scaler", shape="s1" if kind != "no_shape" else "",
+    )
+    if kind == "failed":
+        old.phase = DeploymentPhase.FAILED.value
+        await dbsession.flush()
     app = f"faden-{old.id}"
     fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="o1"), head_free=0.0))
     monkeypatch.setattr(membership, "_client", lambda gateway: fake)
@@ -492,7 +502,7 @@ async def test_a_drain_that_failed_before_ray_drained_is_forgotten_not_rejoined(
 
 @pytest.mark.anyio()
 async def test_a_drain_never_restarts_serve_s_controller(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
-    # .242, 23 Dec 2026: the drain restarted Serve's controller to load the
+    # A lab cluster, 23 Dec 2026: the drain restarted Serve's controller to load the
     # patch, and both copies of the 27B were gone before Ray drained the
     # machine; two new ones loaded on the head for minutes.
     env, head, worker = await _cluster(dbsession)
@@ -533,7 +543,7 @@ async def test_removing_a_machine_from_a_stopped_cluster_is_just_the_record(dbse
 
 @pytest.mark.anyio()
 async def test_a_plan_names_the_cluster_as_it_is(dbsession: AsyncSession, client: _Client) -> None:
-    """.242, 23 Dec 2026: a cluster that was running and checking a machine read "dgx-pair is stopped"."""
+    """A lab cluster, 23 Dec 2026: a cluster that was running and checking a machine read "<name> is stopped"."""
     env, _head, worker = await _cluster(dbsession)
     assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "running"
     env.status = "degraded"

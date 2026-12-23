@@ -530,12 +530,12 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
     if placement.get("serve_running") and not placement.get("drain_patch_active") and base["copies"]:
         # Serve's controller started without the patch cannot see a drain, so
         # nothing would move. Restarting it to load the patch can lose copies on
-        # the machines that stay: on .242 on 23 Dec 2026 both copies of the 27B
-        # were gone before the drain reached Ray.
+        # the machines that stay: on a lab cluster on 23 Dec 2026 both copies
+        # of the 27B were gone before the drain reached Ray.
         base.update(can_drain=False, reason=(
-            f"Serve on {environment.name} started before it could follow drains, so the copies on "
-            f"{_name(node)} cannot move. Stop and start {environment.name} at a quiet time (its models "
-            f"load again), then drain {_name(node)}."
+            f"Ray Serve on {environment.name} started before it could follow drains, so the copies on "
+            f"{_name(node)} cannot move. Stop and start {environment.name} at a quiet time; its models "
+            f"load again. Then drain {_name(node)}."
         ))
     return base
 
@@ -832,9 +832,12 @@ async def _lower_counts(
 async def _scalable(
     session: AsyncSession, environment: InferenceEnvironment, app: str,
 ) -> InferenceDeployment | None:
-    """The deployment behind *app* on *environment*, if Serve can change its count in place."""
-    from faden_backend.services.inference.drivers.ray.deployment import _reported_run  # noqa: PLC0415
+    """The deployment behind *app* on *environment*, if Serve can change its count in place.
 
+    And if the deployment reconciler will follow the new count in place: it
+    deploys again, every copy restarted, a deployment that failed or one
+    without the shape of what it last applied (``applied_shape_hash``).
+    """
     try:
         deployment = await session.get(InferenceDeployment, uuid.UUID(app.removeprefix(APP_PREFIX)))
     except ValueError:
@@ -843,7 +846,13 @@ async def _scalable(
         return None
     if ((deployment.spec_json or {}).get("scale") or {}).get("autoscale"):
         return None
-    return deployment if _reported_run(deployment).get("external_scaler") else None
+    # The same apply writes both: the agent's report (``last_run``) and the
+    # shape a new count is compared with (``RayDeploymentManager._apply``).
+    observed = deployment.observed_status_json or {}
+    if deployment.phase == DeploymentPhase.FAILED.value or not observed.get("applied_shape_hash"):
+        return None
+    run = observed.get("last_run")
+    return deployment if isinstance(run, dict) and run.get("external_scaler") else None
 
 
 async def _restore_counts(session: AsyncSession, entry: dict[str, Any]) -> None:

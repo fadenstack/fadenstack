@@ -1661,7 +1661,7 @@ async def test_a_failed_start_is_said_at_once_and_stopped_when_it_would_recur(
 async def test_a_version_that_has_served_is_never_stopped_as_a_failed_start(
     deployment_env: Any, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """.242, 23 Dec 2026: a drain left no copy up, and the app was deleted as a failed start.
+    """A lab cluster, 23 Dec 2026: a drain left no copy up, and the app was deleted as a failed start.
 
     The "cause" was a chat's error. A version that served is restarted by
     Serve when its copies fail; it is not stopped.

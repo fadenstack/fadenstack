@@ -1445,8 +1445,8 @@ class RayDeploymentManager:
             # Stopped only while no copy serves: stopping now would take down
             # the copies of the version that works. And never once this
             # version has served: then the failure is not in what it is asked
-            # to run (.242, 23 Dec 2026: a drain left no copy up, and the app
-            # was deleted).
+            # to run (a lab cluster, 23 Dec 2026: a drain left no copy up, and
+            # the app was deleted).
             if failure is not None and failure.recurs and ready < 1 and not _served_since_applied(deployment):
                 # It would fail the same way on every attempt: stop now.
                 await self._stop_failed_start(

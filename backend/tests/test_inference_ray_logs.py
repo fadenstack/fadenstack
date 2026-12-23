@@ -193,7 +193,7 @@ async def test_the_cause_is_the_exception_after_the_failed_start_not_one_lived_t
 
 @pytest.mark.anyio()
 async def test_a_request_s_error_is_never_the_cause_of_a_failed_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    """.242, 23 Dec 2026: a copy stopped while it started, and a chat's error on another machine read as why.
+    """A lab cluster, 23 Dec 2026: a copy stopped while it started; a chat's error on another machine read as why.
 
     vLLM prints a request's error like any exception. Only the traceback that
     follows "EngineCore failed to start", on the same machine, names the cause.

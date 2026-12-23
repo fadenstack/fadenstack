@@ -156,8 +156,8 @@ class EngineFailure:
     #: *cause* is the failed start's own: the exception in the traceback vLLM
     #: printed with "EngineCore failed to start", on the same machine. Otherwise
     #: it is only the engine's last exception, which may be a request's: vLLM
-    #: prints those the same way (.242, 23 Dec 2026: a chat's "System message
-    #: must be at the beginning" read as the reason a copy did not start).
+    #: prints those the same way (a lab cluster, 23 Dec 2026: a chat's "System
+    #: message must be at the beginning" read as the reason a copy did not start).
     own_cause: bool = True
 
     @property

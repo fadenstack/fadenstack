@@ -266,7 +266,7 @@ async def test_a_lost_worker_is_rejoined_and_the_head_left_alone(
 async def test_a_machine_ray_drained_is_not_dropped_out_and_never_rejoined(
     probe_env: Any, dbsession: AsyncSession, quick: None,  # noqa: F811 - the fixture, by name
 ) -> None:
-    """Ray lets a drained machine go once it runs nothing (.242, 23 Dec 2026).
+    """Ray lets a drained machine go once it runs nothing (a lab cluster, 23 Dec 2026).
 
     The health check read it as dropped out: the cluster went degraded, it
     tried to rejoin the machine, and every model on the cluster waited
