@@ -129,6 +129,39 @@ async def test_a_model_still_downloading_here_is_not_sent(
 
 
 @pytest.mark.anyio()
+async def test_a_part_left_by_a_stopped_attempt_does_not_hold_back_a_finished_copy(
+    dbsession: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the one-box test did with Qwen3.8-27B-FP8 on 23 Dec.
+
+    The worker was stopped mid-download. The resumed download finished every blob,
+    but huggingface_hub had named the stopped attempt's part ``<hash>.<random>.incomplete``
+    and left it. Each pass counted it, started a new download, and the deployment
+    stayed on "Downloading" for good. A part whose blob is complete beside it is not
+    a missing file; a part without its blob still is.
+    """
+    from faden_backend.db.models.llm import DownloadJob, DownloadJobStatus
+    from faden_backend.services.inference.server_copy import incomplete_server_copy
+    from faden_backend.settings import settings
+
+    monkeypatch.setattr(settings, "model_store_root", str(tmp_path))
+    _env, model, _nodes = await _environment(dbsession)
+    blobs = tmp_path / f"models--{model.hf_repo_id.replace('/', '--')}" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "8d63f461").write_bytes(b"the whole shard")
+    (blobs / "8d63f461.78363333.incomplete").write_bytes(b"")
+    dbsession.add(DownloadJob(model_id=model.id, status=DownloadJobStatus.SUCCESS, progress=100))
+    await dbsession.flush()
+
+    assert await incomplete_server_copy(dbsession, model) is None
+
+    (blobs / "f47f7117.21554433.incomplete").write_bytes(b"half the weights")
+    reason = await incomplete_server_copy(dbsession, model)
+    assert reason is not None
+    assert "1 file(s)" in reason
+
+
+@pytest.mark.anyio()
 async def test_failed_sync_is_retried_after_backoff(
     dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
