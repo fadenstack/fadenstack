@@ -57,7 +57,7 @@ def create_enrollment_token(
             return None
         error(f"Failed to create enrollment token (HTTP {resp.status_code}): {resp.text}")
         return None
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, OSError) as exc:
         error(f"Could not reach backend for enrollment token: {exc}")
         return None
 
@@ -392,15 +392,26 @@ def _provision_mac_release(
     ca = str(ca_file) if ca_file else None
     # The arguments carry the backend, and a file the token: neither is set in the environment as well.
     in_args = ("FADEN_NODE_AGENT_BACKEND_URL=", f"{_TOKEN_VARIABLE}=")
-    kept = [line for line in _build_env_lines(backend_url, advertise_host, "") if not line.startswith(in_args)]
+    env_lines = _build_env_lines(backend_url, advertise_host, enrollment_token)
+    kept = [line for line in env_lines if not line.startswith(in_args)]
     env = {**os.environ, **dict(line.split("=", 1) for line in kept)}
     sudo: list[str] = []
     if os.geteuid() != 0:
         # sudo drops the environment: what the arguments do not carry is set again behind it.
         sudo = ["sudo", "env", *kept] if kept else ["sudo"]
-        # Without a terminal sudo cannot ask for the password.
-        if not sys.stdin.isatty() and _run(["sudo", "-n", "true"], check=False) != 0:
+        why = ""
+        if not sys.stdin.isatty():
+            # Without a terminal sudo cannot ask for the password.
+            if _run(["sudo", "-n", "true"], check=False) != 0:
+                why = "Installing the agent needs your password, and there is no terminal to ask in."
+        else:
+            # Asked for on its own, so that a refused password is told from a failed installation.
+            info("The agent is a system service on this Mac: sudo asks for your Mac password.")
+            if subprocess.run(["sudo", "-v"], check=False).returncode != 0:  # noqa: S607
+                why = "sudo did not accept the password, so the agent was not installed."
+        if why:
             # Asking to join, not with the token: what is printed here may end up in a log.
+            error(f"{why} Run this in a terminal:")
             join = _install_line_args(backend_url, "", True, ca)
             _print_mac_install_command(backend_url, sudo, join, ca_file)
             return False
@@ -430,7 +441,6 @@ def _print_mac_install_command(backend_url: str, sudo: list[str], args: list[str
     """What to run in a terminal instead: fetch the install line into a folder of one's own, then run it."""
     trust = ["--cacert", str(ca_file)] if ca_file else []
     url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
-    error("Installing the agent needs your password, and there is no terminal to ask in. Run this in one:")
     # As it is: no markup (an IPv6 address has brackets) and no wrapping, so that it can be copied.
     command = (
         'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '

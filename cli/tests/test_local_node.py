@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_provenance_keys import _deploy, deployable  # noqa: F401
 
 from faden_cli.core import local_node
 
@@ -266,7 +267,13 @@ def _mac(monkeypatch: pytest.MonkeyPatch, *, silicon: bool = True, root: bool = 
     monkeypatch.setattr(local_node, "_run", lambda cmd, **_kw: sudo_n)
     run: list[list[str]] = []
     done = type("P", (), {"returncode": 0})()
-    monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or done)
+
+    def ran(cmd: list[str], **_kw: Any) -> Any:
+        if cmd != ["sudo", "-v"]:  # the password, asked for first
+            run.append(cmd)
+        return done
+
+    monkeypatch.setattr(local_node.subprocess, "run", ran)
     return run
 
 
@@ -290,7 +297,9 @@ def test_linux_still_warns_about_a_loopback_address(monkeypatch: pytest.MonkeyPa
     assert not local_node.loopback_is_unreachable("https://ai.example.internal")
 
 
-def test_a_mac_runs_the_install_line_with_sudo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_mac_runs_the_install_line_with_sudo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
     run = _mac(monkeypatch)
     ca = tmp_path / "ca.crt"
     assert local_node._provision_release(**MAC, ca_file=ca)
@@ -299,6 +308,7 @@ def test_a_mac_runs_the_install_line_with_sudo(monkeypatch: pytest.MonkeyPatch, 
     assert cmd[3] == "--token-file"
     assert cmd[5:] == ["--backend", "https://localhost", "--ca-file", str(ca)]
     assert "tok" not in cmd  # every account can read a command's arguments
+    assert "No enrollment token" not in capsys.readouterr().out
 
 
 def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
@@ -310,6 +320,8 @@ def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
     seen: list[tuple[Any, ...]] = []
 
     def run(cmd: list[str], **kw: Any) -> Any:
+        if cmd == ["sudo", "-v"]:
+            return type("P", (), {"returncode": 0})()
         script, token = Path(cmd[2]), Path(cmd[4])
         assert token.parent == script.parent
         assert "FADEN_NODE_AGENT_ENROLLMENT_TOKEN" not in kw["env"]
@@ -393,6 +405,12 @@ def https_console(tmp_path: Path) -> Iterator[tuple[str, Path]]:
                 self.send_header("Location", "/api/install/faden-agent.sh")
                 self.end_headers()
 
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b'{"token": "tok"}')
+
         def log_message(self, *_args: Any) -> None:
             pass
 
@@ -421,6 +439,37 @@ def test_the_script_for_root_comes_from_a_checked_backend(https_console: tuple[s
     assert local_node._fetch_install_line(f"{url}/elsewhere", ca) is None  # a redirect
 
 
+def test_the_enrollment_token_is_made_over_the_installs_own_certificate(
+    https_console: tuple[str, Path], tmp_path: Path,
+) -> None:
+    """Refusing it, the deploy asked for the administrator's password it had just made up itself."""
+    from faden_cli.core import tls
+
+    url, ca = https_console
+    install = ca.parent.parent
+    assert local_node.create_enrollment_token(url, "api", install_dir=install) == "tok"
+    assert local_node.create_enrollment_token(url, "api") is None  # the check is never switched off
+    other = tmp_path / "other"
+    other.mkdir()
+    tls.generate(other)
+    assert local_node.create_enrollment_token(url, "api", install_dir=other) is None
+    assert local_node.create_enrollment_token(url, "api", install_dir=tmp_path / "missing") is None
+
+
+def test_a_refused_password_leaves_the_command_to_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = _mac(monkeypatch)
+    refused = type("P", (), {"returncode": 1})()
+    monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or refused)
+    assert not local_node._provision_release(**MAC)
+    assert run == [["sudo", "-v"]]
+    out = capsys.readouterr().out
+    assert "did not accept the password" in out
+    assert "--join https://localhost" in out
+    assert "tok" not in out.split()
+
+
 @pytest.mark.parametrize("tty", [True, False])
 def test_a_mac_takes_no_script_for_root_from_another_machine_over_http(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tty: bool,
@@ -433,3 +482,67 @@ def test_a_mac_takes_no_script_for_root_from_another_machine_over_http(
     out = capsys.readouterr().out
     assert "HTTPS" in out
     assert "curl" not in out
+
+
+# ── faden deploy --local-node, as a whole ─────────────────────────
+
+
+@pytest.fixture()
+def one_machine(deployable: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A deploy whose backend answers; what became of the agent and of the steps after it."""
+    from faden_cli.commands import deploy
+    from faden_cli.core import backup_key, bootstrap, compose, langfuse_login
+
+    seen: dict[str, Any] = {
+        "workspace": deployable, "creds": {"email": "admin@localhost", "api_token": "setup"}, "ok": True,
+    }
+
+    def token(url: str, api_token: str, **kw: Any) -> str:
+        seen.update(url=url, api_token=api_token, install_dir=kw.get("install_dir"))
+        return "tok"
+
+    def provision(**kw: Any) -> bool:
+        seen["node"] = kw
+        return bool(seen["ok"])
+
+    monkeypatch.setattr(compose, "up", lambda *_a, **_k: 0)
+    monkeypatch.setattr(langfuse_login, "report_first_user", lambda *_a, **_k: None)
+    monkeypatch.setattr(bootstrap, "wait_for_backend", lambda *_a, **_k: True)
+    monkeypatch.setattr(bootstrap, "bootstrap_interactive", lambda *_a, **_k: seen["creds"])
+    monkeypatch.setattr(bootstrap, "sign_in_with_saved_credentials", lambda *_a: seen.get("saved"))
+    monkeypatch.setattr(deploy, "_login_for_api_token", lambda *_a: seen.setdefault("asked", True) and None)
+    monkeypatch.setattr(local_node, "create_enrollment_token", token)
+    monkeypatch.setattr(local_node, "provision_local_node_agent", provision)
+    monkeypatch.setattr(backup_key, "key_step", lambda *_a, **_k: seen.setdefault("backup key", True))
+    return seen
+
+
+def test_a_deploy_joins_its_own_machine_without_asking(one_machine: dict[str, Any]) -> None:
+    result = _deploy(one_machine["workspace"], "--local-node", "--tls", "generate")
+    assert result.exit_code == 0, result.output
+    assert one_machine["api_token"] == "setup"
+    assert one_machine["url"].startswith("https://localhost")
+    assert one_machine["node"]["enrollment_token"] == "tok"
+    ca = one_machine["node"]["ca_file"]
+    assert ca.is_file()
+    assert ca.parent.parent == one_machine["install_dir"]
+    assert "asked" not in one_machine
+
+
+def test_a_second_deploy_signs_in_with_the_saved_password_before_asking(one_machine: dict[str, Any]) -> None:
+    one_machine.update(creds=None, saved="session")
+    assert _deploy(one_machine["workspace"], "--local-node").exit_code == 0
+    assert one_machine["api_token"] == "session"
+    assert "asked" not in one_machine
+    one_machine["saved"] = None
+    _deploy(one_machine["workspace"], "--local-node")
+    assert one_machine["asked"]
+
+
+def test_an_agent_that_was_not_installed_does_not_cost_the_backups(one_machine: dict[str, Any]) -> None:
+    one_machine["ok"] = False
+    result = _deploy(one_machine["workspace"], "--local-node")
+    assert result.exit_code == 1
+    assert one_machine["backup key"]
+    assert "Deployment complete" not in result.output
+    assert "installing the agent on the machine failed" in result.output

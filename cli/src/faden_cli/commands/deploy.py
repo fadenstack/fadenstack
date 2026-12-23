@@ -1163,8 +1163,14 @@ def deploy_cmd(
             same_host_advertise_host,
         )
 
-        # Auto-create enrollment token if none was provided and
-        # bootstrap gave us an API token.
+        # What the install publishes for machines to trust.
+        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
+
+        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
+        own_ca = published_ca if published_ca.is_file() else None
+
+        # Without an enrollment token one is made: with the token of the setup that just ran, else signed in
+        # as the administrator, whose saved password is tried before asking.
         enrollment_token = local_node_enrollment_token
         if not enrollment_token.strip():
             _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
@@ -1198,11 +1204,7 @@ def deploy_cmd(
 
         # Default to the resolved backend URL (via nginx) if not explicitly set.
         node_backend = local_node_backend_url.strip() or backend_url
-        # On HTTPS the machine is handed what the install publishes for machines to trust.
-        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
-
-        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
-        node_ca = published_ca if node_backend.startswith("https://") and published_ca.is_file() else None
+        node_ca = own_ca if node_backend.startswith("https://") else None
 
         # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
         # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
