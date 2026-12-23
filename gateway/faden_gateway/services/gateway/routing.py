@@ -123,9 +123,9 @@ class RouterService:
 
         A slot nobody waits for is taken at once. When there is none, the request waits in turn -- up to
         ``capacity_wait_sec`` -- rather than being refused at once: a burst of requests is the normal case
-        for a model behind a gateway, and each one finishes in moments. Every person's first waiting request
-        comes before anyone's second (*person*, ``lease.person_of``), so the steps of an agent, sent one after
-        another, keep their turn beside someone's burst (``lease._TURN_LUA``). The request is refused only
+        for a model behind a gateway, and each one finishes in moments. Each person's oldest waiting request
+        goes before anyone's next one (*person*, ``lease.person_of``), so the steps of an agent, sent one
+        after another, and someone's burst take turns (``lease._TURN_LUA``). The request is refused only
         after the wait, or at once when as many of the person's requests wait already as allowed: 429.
 
         The slot, the queues and the person's set know the request by a lease id made here, not by
@@ -147,9 +147,12 @@ class RouterService:
                 round_ = await self.waiting.join(person, lease_id)
                 if round_ is None:
                     raise _too_many_waiting()
+            person_key = WaitingPeople.key(person) if person else None
             delay = 0.05
             while True:
-                decision = await self._take(candidates, request_id, lease_id, round_=round_)
+                decision = await self._take(
+                    candidates, request_id, lease_id, round_=round_, person_key=person_key,
+                )
                 if decision is not None:
                     taken = True
                     return decision
@@ -172,6 +175,7 @@ class RouterService:
         lease_id: str,
         *,
         round_: int | None,
+        person_key: str | None = None,
     ) -> RoutingDecision | None:
         """A slot on the least-loaded candidate that has one for this request (``LeaseManager.take_turn``)."""
         active_counts = await self._active_counts(candidates)
@@ -187,6 +191,7 @@ class RouterService:
             candidates=[(c.instance_id, c.max_concurrency) for c in ordered],
             request_id=lease_id,
             round_=round_,
+            person_key=person_key,
         )
         if taken is None:
             return None

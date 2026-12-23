@@ -237,6 +237,26 @@ async def test_a_chat_waits_in_the_turn_of_the_person_who_sent_it(
 
 
 @pytest.mark.anyio
+async def test_a_persons_next_request_goes_before_anothers_later_one(fake_redis_pool: ConnectionPool) -> None:
+    # Once a person's oldest waiting request has its slot, their next one is first in line among those
+    # that come later: it does not wait behind every later request of someone who sends one at a time.
+    line = _Line(fake_redis_pool, _router(fake_redis_pool), _candidate())
+    await line.hold("first", person="p0")
+    await line.queue("a1", person="burst")
+    await line.queue("a2", person="burst")
+    await line.queue("b1", person="agent")
+
+    holder = await line.free("first")
+    holder = await line.free(holder)
+    assert line.served == ["a1", "b1"]
+    await asyncio.sleep(0.4)  # a2 asks again, now the burst's oldest waiting request
+    await line.queue("b2", person="agent")
+    holder = await line.free(holder)
+    holder = await line.free(holder)
+    assert line.served == ["a1", "b1", "a2", "b2"]
+
+
+@pytest.mark.anyio
 async def test_a_clients_request_id_stands_for_one_request_only(fake_redis_pool: ConnectionPool) -> None:
     # A client chooses its own request id (x-request-id); two requests with the same id hold two slots.
     router = _router(fake_redis_pool, wait=0.4)

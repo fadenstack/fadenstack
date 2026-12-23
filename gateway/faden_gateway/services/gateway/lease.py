@@ -53,23 +53,35 @@ return redis.call('ZCARD', KEYS[1])
 # A model's waiting requests take its free slots in turn, per copy: ``llm:slotq:<instance>`` holds them in
 # turn order, ``llm:slotq:<instance>:seen`` when each last asked. A request takes a free slot only when fewer
 # requests wait ahead of it than slots are free, so a newcomer does not overtake those waiting. A request's
-# round is how many of the same person's requests were waiting before it, on any model: every first request
-# comes before any second one, so a person who sends many requests at once does not hold back one who sends
-# them one after another, as an agent does. Within a round, the earlier comes first. A waiter that stopped
-# asking (its worker went away) leaves the queue after ``stale_sec``.
+# round is how many of the same person's requests are waiting ahead of it, on any model (its rank in the
+# person's set, ``WaitingPeople``), asked again on every turn: each person's oldest waiting request is in
+# round 0, their next in round 1, and so on. Every round 0 comes before any round 1, and within a round the
+# earlier comes first. When a request's round drops, it goes to the end of its new round. So people take
+# turns: a person who sends many requests at once gets one slot per turn, as does one who sends them one
+# after another, as an agent does. A waiter that stopped asking (its worker went away) leaves the queue
+# after ``stale_sec``.
 #
-# KEYS: per candidate, in the order to try them, its slots, its queue and its seen set. ARGV: the lease member
-# (one per request, made by the gateway), the lease TTL, stale_sec, the request's round (empty: it only tries,
-# without queueing), the number of candidates, then each one's slots. Returns the candidate taken (1-based),
-# or 0.
+# KEYS: per candidate, in the order to try them, its slots, its queue and its seen set; then, optionally,
+# the person's waiting set. ARGV: the lease member (one per request, made by the gateway), the lease TTL,
+# stale_sec, the request's round (empty: it only tries, without queueing; used without a person's set), the
+# number of candidates, then each one's slots. Returns the candidate taken (1-based), or 0.
 _TURN_LUA = """
 local rid = ARGV[1]
 local ttl = tonumber(ARGV[2])
 local stale = tonumber(ARGV[3])
 local round = ARGV[4]
 local n = tonumber(ARGV[5])
+local person = KEYS[3 * n + 1]
 local t = redis.call('TIME')
 local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
+local ROUND = 10000000000
+local r = nil
+if round ~= '' then
+  r = tonumber(round)
+  if person then
+    r = redis.call('ZRANK', person, rid) or r
+  end
+end
 local best = nil
 for c = 0, n - 1 do
   local slots, queue, seen = KEYS[3 * c + 1], KEYS[3 * c + 2], KEYS[3 * c + 3]
@@ -77,8 +89,11 @@ for c = 0, n - 1 do
     redis.call('ZREM', queue, gone)
     redis.call('ZREM', seen, gone)
   end
-  if round ~= '' then
-    redis.call('ZADD', queue, 'NX', tonumber(round) * 1000000 + now, rid)
+  if r then
+    local had = redis.call('ZSCORE', queue, rid)
+    if not had or math.floor(tonumber(had) / ROUND) > r then
+      redis.call('ZADD', queue, r * ROUND + now, rid)
+    end
     redis.call('ZADD', seen, now, rid)
     redis.call('EXPIRE', queue, math.ceil(stale) * 4)
     redis.call('EXPIRE', seen, math.ceil(stale) * 4)
@@ -185,12 +200,14 @@ class LeaseManager:
         request_id: str,
         round_: int | None,
         stale_sec: float = STALE_SEC,
+        person_key: str | None = None,
     ) -> int | None:
         """The index of the candidate (instance id, slots) whose slot *request_id* took, if any.
 
         *request_id* is the lease member: unique per request, made by the gateway, never a client's id.
-        With a round, the request waits in turn (``_TURN_LUA``); without one it only takes a slot that
-        nobody waits for. With ``NoOpCache`` the first candidate is taken (fail-open, as ``try_acquire``).
+        With a round, the request waits in turn (``_TURN_LUA``), its round read from *person_key* (the
+        person's ``WaitingPeople`` set) when given; without one it only takes a slot that nobody waits for.
+        With ``NoOpCache`` the first candidate is taken (fail-open, as ``try_acquire``).
         """
         keys: list[str] = []
         args = [request_id, str(self.ttl_sec), str(stale_sec), "" if round_ is None else str(round_)]
@@ -198,6 +215,8 @@ class LeaseManager:
         for instance_id, slots in candidates:
             keys += [self.active_key(instance_id), *self.queue_keys(instance_id)]
             args.append(str(max(slots, 1)))
+        if person_key and round_ is not None:
+            keys.append(person_key)
         result = await self.cache.eval_lua(_TURN_LUA, len(keys), *keys, *args)
         try:
             taken = int(result)
