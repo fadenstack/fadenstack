@@ -1211,11 +1211,12 @@ class NodeControlService:
         if command is None or command.node_id != node_id:
             return
         await self._dao.set_command_status(command, status=NodeCommandStatus.ACKED)
+        shown = payload_secrets.without_keys(payload)
         await self._dao.append_command_event(
             command_id=command.id,
             phase="acked",
-            message=str(payload.get("message") or "Command acknowledged by agent."),
-            payload_json=payload,
+            message=str(shown.get("message") or "Command acknowledged by agent."),
+            payload_json=shown,
         )
 
     async def record_command_progress(
@@ -1236,16 +1237,18 @@ class NodeControlService:
             await self._dao.append_command_event(
                 command_id=command.id,
                 phase="late-progress",
-                message=str(payload.get("message") or "Progress after the command was over."),
+                message=str(payload_secrets.without_keys(payload.get("message"))
+                            or "Progress after the command was over."),
                 payload_json=None,
             )
             return
         await self._dao.set_command_status(command, status=NodeCommandStatus.RUNNING)
+        shown = payload_secrets.without_keys(payload)
         await self._dao.append_command_event(
             command_id=command.id,
             phase="progress",
-            message=str(payload.get("message") or "Progress event received."),
-            payload_json=payload,
+            message=str(shown.get("message") or "Progress event received."),
+            payload_json=shown,
         )
         if command.command_type == NodeCommandType.SYNC_MODEL.value:
             await self._apply_model_sync_progress(command=command, payload=payload)
@@ -1304,6 +1307,14 @@ class NodeControlService:
             result_json = dict(result_json)
             result_json["cluster_token_sealed"] = seal_token(str(result_json.pop("cluster_token")))
             payload = {**payload, "result": result_json}
+        # A cluster's description lists each app's engine settings as Serve
+        # runs them, text watermark key included, and an error can quote the
+        # machine's output. The key is taken out before the result, its error
+        # or its event is written (ASVS 5.0 V8.2.2, V14.2.6); the machine
+        # compared the full settings before it answered.
+        digits = payload_secrets.secret_digits()
+        result_json = payload_secrets.without_keys(result_json, digits)
+        payload = payload_secrets.without_keys(payload, digits)
         await self._dao.set_command_status(
             command,
             status=status,
@@ -1321,6 +1332,8 @@ class NodeControlService:
         await self._apply_model_sync_side_effect(command=command, success=success, payload=payload)
 
     async def record_node_events(self, *, node_id: uuid.UUID, events: list[dict[str, Any]]) -> None:
+        digits = payload_secrets.secret_digits()
+        events = [payload_secrets.without_keys(event, digits) for event in events]
         await self._dao.add_node_events(node_id=node_id, events=events)
         # React to workload health events emitted by the node agent's
         # HealthSupervisor so the backend reconciles runtime status and
@@ -1549,14 +1562,16 @@ class NodeControlService:
         if command is None:
             return None
         events = await self._dao.list_command_events(command_id=command_id)
+        digits = payload_secrets.secret_digits()
         return {
             "command": self.serialize_command(command),
             "events": [
                 {
                     "seq": item.seq,
                     "phase": item.phase,
-                    "message": item.message,
-                    "payload": item.payload_json,
+                    "message": payload_secrets.without_keys(item.message, digits),
+                    # Written before keys were taken out of answers, or sealed (the command's own).
+                    "payload": payload_secrets.without_keys(item.payload_json, digits),
                     "ts": item.created_at.isoformat(),
                 }
                 for item in events
@@ -2002,6 +2017,7 @@ class NodeControlService:
         """The command as the API shows it; *for_machine*, as it is sent to the machine (secrets opened)."""
         shown = payload_secrets.for_machine if for_machine else payload_secrets.for_people
         payload = shown(command.payload_json)
+        digits = payload_secrets.secret_digits()
         return {
             "id": str(command.id),
             "node_id": str(command.node_id),
@@ -2010,10 +2026,11 @@ class NodeControlService:
             "correlation_id": command.correlation_id,
             "idempotency_key": command.idempotency_key,
             "payload": payload,
-            "result": command.result_json,
+            # No watermark key, also in a result stored before keys were taken out.
+            "result": payload_secrets.without_keys(command.result_json, digits),
             "timeout_sec": command.timeout_sec,
             "error_code": command.error_code,
-            "error_message": command.error_message,
+            "error_message": payload_secrets.without_keys(command.error_message, digits),
             "issued_at": command.issued_at.isoformat(),
             "dispatched_at": command.dispatched_at.isoformat() if command.dispatched_at else None,
             "acked_at": command.acked_at.isoformat() if command.acked_at else None,

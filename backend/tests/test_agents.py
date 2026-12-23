@@ -541,11 +541,12 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); one credential per machine (``cr3d0n3``) is the one head."""
+    """It follows the local skills migration (``l0c4lsk``); no watermark key in stored answers (``k3ys0ut``) is the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["cr3d0n3"]
+    assert scripts.get_heads() == ["k3ys0ut"]
+    assert scripts.get_revision("k3ys0ut").down_revision == "cr3d0n3"
     assert scripts.get_revision("cr3d0n3").down_revision == "gr4nt3d"
     assert scripts.get_revision("gr4nt3d").down_revision == "0ffsw1t"
     assert scripts.get_revision("0ffsw1t").down_revision == "pl41nht"
