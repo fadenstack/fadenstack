@@ -17,6 +17,7 @@ from faden_cli.core.console import console, info, success, warning
 from faden_cli.core.settings import FadenConfig, load_config, save_config
 
 _HOW_TO_RETRY = "faden runtime-images"
+MAC = "darwin-arm64"
 
 
 def choose(cfg: FadenConfig, value: str | None) -> set[str] | None:
@@ -33,6 +34,24 @@ def choose(cfg: FadenConfig, value: str | None) -> set[str] | None:
         cfg.runtime_images = value
         save_config(cfg)
     return chosen
+
+
+def for_this_mac(cfg: FadenConfig, value: str | None) -> str | None:
+    """What to fetch when this Mac runs the models itself: *value* when given, else its own runtime too.
+
+    The default, ``all``, means every Linux image: large, and of no use on a Mac. It gives way to the Mac's
+    runtime alone; any other saved choice is kept, with the Mac's runtime added.
+    """
+    saved = cfg.runtime_images.strip().lower()
+    if value is not None or saved == "none" or MAC in (part.strip() for part in saved.split(",")):
+        return value
+    if saved in ("", "all"):
+        info(
+            "This Mac runs the models: fetching its own runtime only."
+            f" For Linux machines as well: faden runtime-images --arch all,{MAC}"
+        )
+        return MAC
+    return f"{saved},{MAC}"
 
 
 def run_step(cfg: FadenConfig, *, value: str | None = None) -> bool:

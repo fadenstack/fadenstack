@@ -199,6 +199,22 @@ def test_a_choice_on_the_command_line_is_remembered_for_upgrades(monkeypatch: py
     assert cmd.choose(cfg, "sparc") is None
 
 
+@pytest.mark.parametrize(
+    ("saved", "value", "fetched"),
+    [
+        ("all", None, "darwin-arm64"),  # the default: Linux images a Mac cannot run
+        ("aarch64", None, "aarch64,darwin-arm64"),
+        ("all,darwin-arm64", None, None),
+        ("none", None, None),
+        ("all", "x86_64", "x86_64"),
+    ],
+)
+def test_a_mac_that_runs_the_models_fetches_its_own_runtime(
+    saved: str, value: str | None, fetched: str | None,
+) -> None:
+    assert cmd.for_this_mac(FadenConfig(runtime_images=saved), value) == fetched
+
+
 def test_none_fetches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_docker(*_: Any, **__: Any) -> None:
         raise AssertionError("docker must not run")

@@ -1145,8 +1145,11 @@ def deploy_cmd(
     # Machines download the container they run models in from this server,
     # so it has to be here before the first machine starts a cluster.
     console.print("\n[bold cyan]Step 7: Runtime images for machines…[/bold cyan]")
-    from faden_cli.commands.runtime_images import run_step  # noqa: PLC0415
+    from faden_cli.commands.runtime_images import for_this_mac, run_step  # noqa: PLC0415
+    from faden_cli.core.sysinfo import apple_silicon  # noqa: PLC0415
 
+    if local_node and not local_node_host.strip() and apple_silicon():
+        runtime_images = for_this_mac(cfg, runtime_images)
     run_step(cfg, value=runtime_images)
 
     # ── 8. Optional local-node provisioning ───────────────────────
