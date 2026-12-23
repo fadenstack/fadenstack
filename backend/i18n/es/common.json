@@ -1014,7 +1014,7 @@
       "next_step": "Siguiente Paso"
     },
     "modules": {
-      "title": "Modulos"
+      "title": "Módulos"
     },
     "mail": {
       "title": "Correo"
@@ -3359,7 +3359,8 @@
     "by_headings": "Dividir por encabezados",
     "last_updated": "Última actualización",
     "not_configured": "La configuración del runtime aún no está definida.",
-    "lite_settings_hint": "La configuración de RAG Lite se gestiona en la página Configuración, categoría RAG.",
+    "lite_settings_hint": "La configuración de RAG Lite está en Configuración → Módulos, en la tarjeta RAG Lite.",
+    "lite_settings_open": "Abrir los módulos",
     "file_store": "Almacén de archivos"
   },
   "rag_collectors": {

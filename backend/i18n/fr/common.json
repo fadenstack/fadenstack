@@ -2036,7 +2036,8 @@
     "by_headings": "Découper par titres",
     "last_updated": "Dernière mise à jour",
     "not_configured": "La configuration d'exécution n'est pas encore configurée.",
-    "lite_settings_hint": "Les paramètres de RAG Lite sont gérés dans la page Paramètres sous la catégorie RAG.",
+    "lite_settings_hint": "Les paramètres de RAG Lite se trouvent sous Paramètres → Modules, sur la carte RAG Lite.",
+    "lite_settings_open": "Ouvrir les modules",
     "file_store": "Stockage de fichiers"
   },
   "rag_collectors": {

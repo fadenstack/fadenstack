@@ -3359,7 +3359,8 @@
     "by_headings": "Nach Überschriften teilen",
     "last_updated": "Zuletzt aktualisiert",
     "not_configured": "Die Runtime-Konfiguration ist noch nicht eingerichtet.",
-    "lite_settings_hint": "RAG-Lite-Einstellungen finden Sie auf der Einstellungsseite in der Kategorie RAG.",
+    "lite_settings_hint": "RAG-Lite-Einstellungen finden Sie unter Einstellungen → Module, auf der Karte RAG Lite.",
+    "lite_settings_open": "Module öffnen",
     "file_store": "Dateispeicher"
   },
   "rag_collectors": {

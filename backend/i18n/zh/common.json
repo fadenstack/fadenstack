@@ -3359,7 +3359,8 @@
     "by_headings": "按标题拆分",
     "last_updated": "最近更新",
     "not_configured": "尚未配置运行时。",
-    "lite_settings_hint": "RAG Lite 设置在“设置”页面的 RAG 类别中管理。",
+    "lite_settings_hint": "RAG Lite 设置位于 设置 → 模块 中的 RAG Lite 卡片上。",
+    "lite_settings_open": "打开模块",
     "file_store": "文件存储"
   },
   "rag_collectors": {
