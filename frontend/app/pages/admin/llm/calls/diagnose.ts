@@ -57,6 +57,7 @@ function failure(call: LlmCall): Finding | null {
   if (MODEL_CODES.has(code)) return { id: "unknown_model", severity: "error", params };
   if (AUTH_CODES.has(code) || status === 401 || status === 403) return { id: "auth", severity: "error", params };
   if (code === "budget_exceeded") return { id: "budget_exceeded", severity: "error", params };
+  if (code === "too_many_waiting") return { id: "too_many_waiting", severity: "error", params };
   if (status === 429 || code === "resource_limit_reached") return { id: "rate_limited", severity: "error", params };
   if (code === "request_too_large" || status === 413) return { id: "too_large", severity: "error", params };
   if (status >= 500 && call.latency_ms >= LONG_WAIT_MS) return { id: "timeout", severity: "error", params };

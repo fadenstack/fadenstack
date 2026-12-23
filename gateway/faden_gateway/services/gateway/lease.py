@@ -111,13 +111,18 @@ end
 return 1
 """
 
-#: KEYS[1]: a person's waiting requests. ARGV: the request id, the TTL. Returns how many waited before it.
+#: KEYS[1]: a person's waiting requests. ARGV: the request id, the TTL, the most that may wait (0: no limit).
+#: Returns how many waited before it, or -1 when as many as allowed wait already: it does not join then.
 _JOIN_LUA = """
 local ttl = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
 local t = redis.call('TIME')
 local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
 local before = redis.call('ZCARD', KEYS[1])
+if limit > 0 and before >= limit then
+  return '-1'
+end
 redis.call('ZADD', KEYS[1], now, ARGV[1])
 redis.call('EXPIRE', KEYS[1], math.ceil(ttl) * 2)
 return tostring(before)
@@ -221,24 +226,29 @@ class WaitingPeople:
     """Each person's requests waiting for a model slot, on every model and gateway worker.
 
     A sorted set per person (``llm:slotwait:<person_of>``). An entry goes when its request stops waiting,
-    or after ``ttl_sec`` when its worker went away first.
+    or after ``ttl_sec`` when its worker went away first. At most ``limit`` of a person's requests wait at
+    the same time (0: no limit), so that one person cannot fill a model's queue (ASVS 5.0 V2.4.1).
     """
 
-    def __init__(self, cache: CacheBackend, *, ttl_sec: float) -> None:
+    def __init__(self, cache: CacheBackend, *, ttl_sec: float, limit: int = 0) -> None:
         self.cache = cache
         self.ttl_sec = ttl_sec
+        self.limit = limit
 
     @staticmethod
     def key(person: str) -> str:
         return f"llm:slotwait:{person}"
 
-    async def join(self, person: str, request_id: str) -> int:
-        """*request_id* waits now; how many of *person*'s requests were waiting before it."""
-        result = await self.cache.eval_lua(_JOIN_LUA, 1, self.key(person), request_id, str(self.ttl_sec))
+    async def join(self, person: str, request_id: str) -> int | None:
+        """How many of *person*'s requests were waiting before *request_id*; ``None``: it may not wait."""
+        result = await self.cache.eval_lua(
+            _JOIN_LUA, 1, self.key(person), request_id, str(self.ttl_sec), str(max(self.limit, 0)),
+        )
         try:
-            return max(int(result), 0)
+            before = int(result)
         except (TypeError, ValueError):
             return 0
+        return None if before < 0 else before
 
     async def leave(self, person: str, request_id: str) -> None:
         """*request_id* waits no longer."""

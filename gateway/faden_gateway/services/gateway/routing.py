@@ -23,6 +23,16 @@ _WAIT_MARGIN_SEC = 15.0
 RETRY_AFTER_SEC = 5
 
 
+def _too_many_waiting() -> GatewayError:
+    return GatewayError(
+        status_code=429,
+        message="Too many of your requests are waiting for a busy model. Try again in a few seconds.",
+        error_type="rate_limit_error",
+        code="too_many_waiting",
+        headers={"Retry-After": str(RETRY_AFTER_SEC)},
+    )
+
+
 def _no_capacity() -> GatewayError:
     return GatewayError(
         status_code=503,
@@ -51,14 +61,17 @@ class RouterService:
         cache: CacheBackend,
         lease_manager: LeaseManager,
         capacity_wait_sec: float = 0.0,
+        waiting_per_person: int = 0,
     ) -> None:
         self.dao = dao
         self.cache = cache
         self.lease_manager = lease_manager
         #: How long a request waits for a free slot before it is refused.
         self.capacity_wait_sec = capacity_wait_sec
-        #: Each person's waiting requests: their round in the queue.
-        self.waiting = WaitingPeople(cache, ttl_sec=max(capacity_wait_sec, 0.0) + _WAIT_MARGIN_SEC)
+        #: Each person's waiting requests: their round, and at most *waiting_per_person* (0: any number).
+        self.waiting = WaitingPeople(
+            cache, ttl_sec=max(capacity_wait_sec, 0.0) + _WAIT_MARGIN_SEC, limit=waiting_per_person,
+        )
 
     async def resolve_alias(
         self, *, alias: str, tenant_id: str,
@@ -109,7 +122,7 @@ class RouterService:
         for a model behind a gateway, and each one finishes in moments. Every person's first waiting request
         comes before anyone's second (*person*, ``lease.person_of``), so the steps of an agent, sent one after
         another, keep their turn beside someone's burst (``lease._TURN_LUA``). The request is refused only
-        after the wait.
+        after the wait, or at once when as many of the person's requests wait already as allowed: 429.
         """
         deadline = time.monotonic() + max(self.capacity_wait_sec, 0.0)
         decision = await self._take(candidates, request_id, round_=None)
@@ -118,6 +131,8 @@ class RouterService:
         if self.capacity_wait_sec <= 0:
             raise _no_capacity()
         round_ = await self.waiting.join(person, request_id) if person else 0
+        if round_ is None:
+            raise _too_many_waiting()
         taken = False
         try:
             delay = 0.05

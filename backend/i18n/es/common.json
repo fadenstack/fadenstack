@@ -1941,6 +1941,8 @@
       "auth_hint": "Falta el token, ha caducado o fue revocado, o el usuario no tiene el permiso. El llamante debe volver a iniciar sesión u obtener un token nuevo.",
       "rate_limited": "Se alcanzó un límite de tasa o de recursos",
       "rate_limited_hint": "El llamante alcanzó un límite de su inquilino, grupo o token. Los límites están en Gobernanza.",
+      "too_many_waiting": "El llamante tenía demasiadas solicitudes esperando un modelo",
+      "too_many_waiting_hint": "Todas las instancias de este modelo estaban ocupadas, y la misma persona ya tenía tantas solicitudes en espera como permite la pasarela. Añada réplicas, aumente el límite o envíe menos solicitudes a la vez.",
       "too_large": "La solicitud era demasiado grande",
       "too_large_hint": "El cuerpo o un adjunto supera el límite de tamaño del gateway.",
       "timeout": "Falló tras esperar {{wait}}",

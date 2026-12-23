@@ -183,6 +183,9 @@ class Settings(BaseSettings):
     # How long a request waits for a free slot on its model before it is
     # refused with 503. 0 refuses at once, as it used to.
     capacity_wait_sec: float = 30.0
+    # How many of one person's requests may wait for a model slot at the same time, on all models and
+    # gateway workers together. Another is refused at once with 429 ``too_many_waiting`` (ASVS 5.0 V2.4.1).
+    capacity_wait_per_user: int = Field(default=4, ge=1)
     retry_pre_first_token: int = 1
     request_max_body_bytes: int = 2 * 1024 * 1024
     #: The largest guided-output schema the gateway builds a grammar for (``request_schemas``). Past this
