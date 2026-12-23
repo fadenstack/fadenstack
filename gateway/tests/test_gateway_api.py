@@ -538,6 +538,7 @@ async def test_non_stream_fallback_to_local_no_local_capacity_returns_503(
         *,
         candidates: list[object],
         request_id: str,
+        person: str | None = None,
     ):  # type: ignore[override]
         candidate_types = [getattr(candidate, "provider_type", None) for candidate in candidates]
         if candidate_types and all(candidate_type == ProviderType.VLLM for candidate_type in candidate_types):
@@ -547,7 +548,9 @@ async def test_non_stream_fallback_to_local_no_local_capacity_returns_503(
                 error_type="server_error",
                 code="no_capacity",
             )
-        return await original_pick_and_lease(self, candidates=candidates, request_id=request_id)
+        return await original_pick_and_lease(
+            self, candidates=candidates, request_id=request_id, person=person,
+        )
 
     monkeypatch.setattr(PIIClient, "sanitize", fake_sanitize)
     monkeypatch.setattr(RouterService, "pick_and_lease", fake_pick_and_lease)

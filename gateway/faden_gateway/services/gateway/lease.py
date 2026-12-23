@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -48,6 +50,83 @@ redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl_sec)
 return redis.call('ZCARD', KEYS[1])
 """
 
+# A model's waiting requests take its free slots in turn, per copy: ``llm:slotq:<instance>`` holds them in
+# turn order, ``llm:slotq:<instance>:seen`` when each last asked. A request takes a free slot only when fewer
+# requests wait ahead of it than slots are free, so a newcomer does not overtake those waiting. A request's
+# round is how many of the same person's requests were waiting before it, on any model: every first request
+# comes before any second one, so a person who sends many requests at once does not hold back one who sends
+# them one after another, as an agent does. Within a round, the earlier comes first. A waiter that stopped
+# asking (its worker went away) leaves the queue after ``stale_sec``.
+#
+# KEYS: per candidate, in the order to try them, its slots, its queue and its seen set. ARGV: the request id,
+# the lease TTL, stale_sec, the request's round (empty: it only tries, without queueing), the number of
+# candidates, then each one's slots. Returns the candidate taken (1-based), or 0.
+_TURN_LUA = """
+local rid = ARGV[1]
+local ttl = tonumber(ARGV[2])
+local stale = tonumber(ARGV[3])
+local round = ARGV[4]
+local n = tonumber(ARGV[5])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
+local best = nil
+for c = 0, n - 1 do
+  local slots, queue, seen = KEYS[3 * c + 1], KEYS[3 * c + 2], KEYS[3 * c + 3]
+  for _, gone in ipairs(redis.call('ZRANGEBYSCORE', seen, '-inf', now - stale)) do
+    redis.call('ZREM', queue, gone)
+    redis.call('ZREM', seen, gone)
+  end
+  if round ~= '' then
+    redis.call('ZADD', queue, 'NX', tonumber(round) * 1000000 + now, rid)
+    redis.call('ZADD', seen, now, rid)
+    redis.call('EXPIRE', queue, math.ceil(stale) * 4)
+    redis.call('EXPIRE', seen, math.ceil(stale) * 4)
+  end
+  redis.call('ZREMRANGEBYSCORE', slots, '-inf', now - ttl)
+  local ahead = redis.call('ZRANK', queue, rid)
+  if not ahead then
+    ahead = redis.call('ZCARD', queue)
+  end
+  if best == nil and redis.call('ZCARD', slots) + ahead < tonumber(ARGV[6 + c]) then
+    best = c
+  end
+end
+if best == nil then
+  return '0'
+end
+redis.call('ZADD', KEYS[3 * best + 1], now, rid)
+redis.call('EXPIRE', KEYS[3 * best + 1], math.ceil(ttl) * 2)
+for c = 0, n - 1 do
+  redis.call('ZREM', KEYS[3 * c + 2], rid)
+  redis.call('ZREM', KEYS[3 * c + 3], rid)
+end
+return tostring(best + 1)
+"""
+
+#: ARGV[1] leaves every set in KEYS.
+_LEAVE_LUA = """
+for i = 1, #KEYS do
+  redis.call('ZREM', KEYS[i], ARGV[1])
+end
+return 1
+"""
+
+#: KEYS[1]: a person's waiting requests. ARGV: the request id, the TTL. Returns how many waited before it.
+_JOIN_LUA = """
+local ttl = tonumber(ARGV[2])
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2]) / 1000000
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - ttl)
+local before = redis.call('ZCARD', KEYS[1])
+redis.call('ZADD', KEYS[1], now, ARGV[1])
+redis.call('EXPIRE', KEYS[1], math.ceil(ttl) * 2)
+return tostring(before)
+"""
+
+#: A waiter asks again at least this often (``RouterService.pick_and_lease``); one silent for longer than
+#: ``STALE_SEC`` has gone and leaves the queue.
+STALE_SEC = 5.0
+
 
 class LeaseManager:
     """Distributed lease manager for per-instance concurrency caps."""
@@ -88,6 +167,42 @@ class LeaseManager:
         """Release a previously-acquired lease."""
         await self.cache.eval_lua(_RELEASE_LUA, 1, self.active_key(instance_id), request_id)
 
+    @staticmethod
+    def queue_keys(instance_id: uuid.UUID | str) -> tuple[str, str]:
+        """The requests waiting for *instance_id*, in turn, and when each last asked."""
+        return f"llm:slotq:{instance_id}", f"llm:slotq:{instance_id}:seen"
+
+    async def take_turn(
+        self,
+        *,
+        candidates: Sequence[tuple[uuid.UUID | str, int]],
+        request_id: str,
+        round_: int | None,
+        stale_sec: float = STALE_SEC,
+    ) -> int | None:
+        """The index of the candidate (instance id, slots) whose slot *request_id* took, if any.
+
+        With a round, the request waits in turn (``_TURN_LUA``); without one it only takes a slot that
+        nobody waits for. With ``NoOpCache`` the first candidate is taken (fail-open, as ``try_acquire``).
+        """
+        keys: list[str] = []
+        args = [request_id, str(self.ttl_sec), str(stale_sec), "" if round_ is None else str(round_)]
+        args.append(str(len(candidates)))
+        for instance_id, slots in candidates:
+            keys += [self.active_key(instance_id), *self.queue_keys(instance_id)]
+            args.append(str(max(slots, 1)))
+        result = await self.cache.eval_lua(_TURN_LUA, len(keys), *keys, *args)
+        try:
+            taken = int(result)
+        except (TypeError, ValueError):
+            return None
+        return taken - 1 if 0 < taken <= len(candidates) else None
+
+    async def leave_turn(self, instance_ids: Sequence[uuid.UUID | str], request_id: str) -> None:
+        """*request_id* waits no longer for any of *instance_ids*."""
+        keys = [key for instance_id in instance_ids for key in self.queue_keys(instance_id)]
+        await self.cache.eval_lua(_LEAVE_LUA, len(keys), *keys, request_id)
+
     async def in_flight(self, instance_id: uuid.UUID | str) -> int:
         """Requests holding a slot on *instance_id* now, expired ones dropped."""
         result = await self.cache.eval_lua(_COUNT_LUA, 1, self.active_key(instance_id), str(self.ttl_sec))
@@ -95,3 +210,36 @@ class LeaseManager:
             return int(result)
         except (TypeError, ValueError):
             return 0
+
+
+def person_of(tenant_id: str, user_id: str) -> str:
+    """The name a person's waiting requests go under in the cache: a digest, not their id."""
+    return hashlib.sha256(f"{tenant_id}:{user_id}".encode()).hexdigest()[:32]
+
+
+class WaitingPeople:
+    """Each person's requests waiting for a model slot, on every model and gateway worker.
+
+    A sorted set per person (``llm:slotwait:<person_of>``). An entry goes when its request stops waiting,
+    or after ``ttl_sec`` when its worker went away first.
+    """
+
+    def __init__(self, cache: CacheBackend, *, ttl_sec: float) -> None:
+        self.cache = cache
+        self.ttl_sec = ttl_sec
+
+    @staticmethod
+    def key(person: str) -> str:
+        return f"llm:slotwait:{person}"
+
+    async def join(self, person: str, request_id: str) -> int:
+        """*request_id* waits now; how many of *person*'s requests were waiting before it."""
+        result = await self.cache.eval_lua(_JOIN_LUA, 1, self.key(person), request_id, str(self.ttl_sec))
+        try:
+            return max(int(result), 0)
+        except (TypeError, ValueError):
+            return 0
+
+    async def leave(self, person: str, request_id: str) -> None:
+        """*request_id* waits no longer."""
+        await self.cache.eval_lua(_LEAVE_LUA, 1, self.key(person), request_id)

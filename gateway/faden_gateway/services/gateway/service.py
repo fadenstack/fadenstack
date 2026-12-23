@@ -62,6 +62,7 @@ from faden_gateway.services.gateway import grants
 from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.agents import AgentRequest
+from faden_gateway.services.gateway.lease import person_of
 from faden_gateway.services.gateway.llm_adapter import CONTEXT_OVERFLOW, LLMAdapter, reasoning_of
 from faden_gateway.services.gateway.observability import (
     GatewayObservability,
@@ -3789,7 +3790,7 @@ class GatewayService:
 
         # Everything that waits on another service is done: now the slot.
         slot = req.steps.start("route.provider")
-        req.decision = await self._lease(req, candidates=candidates, request_id=request_id)
+        req.decision = await self._lease(req, auth, candidates=candidates, request_id=request_id)
         req.steps.end(slot, attrs={"provider": _short_instance(req.decision.candidate.instance_id)})
         if chat and self.provenance_client is not None and req.purpose is None:
             unmarked = text_marking.notice(req.decision.candidate)
@@ -4055,13 +4056,15 @@ class GatewayService:
         return result.sanitized_payload, result.token_mapping
 
     async def _lease(
-        self, req: _Prepared, *, candidates: list[Any], request_id: str,
+        self, req: _Prepared, auth: AuthContext, *, candidates: list[Any], request_id: str,
     ) -> RoutingDecision:
-        """Take a model slot among *candidates*."""
+        """Take a model slot among *candidates*, in the caller's turn."""
+        person = person_of(auth.tenant_id, auth.user_id)
+        take = self.router.pick_and_lease(candidates=candidates, request_id=request_id, person=person)
         if req.fallback_outcome != "fallback_to_local_attempted":
-            return await self.router.pick_and_lease(candidates=candidates, request_id=request_id)
+            return await take
         try:
-            decision = await self.router.pick_and_lease(candidates=candidates, request_id=request_id)
+            decision = await take
         except GatewayError as exc:
             req.fallback_outcome = "fallback_to_local_failed"
             if exc.code == "no_capacity":
@@ -4070,6 +4073,7 @@ class GatewayService:
                     message="PII fallback requested but no local provider has free capacity.",
                     error_type="server_error",
                     code="pii_fallback_no_local_capacity",
+                    headers=exc.headers,
                 ) from exc
             raise
         req.fallback_outcome = "fallback_to_local_succeeded"

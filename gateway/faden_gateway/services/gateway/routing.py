@@ -9,10 +9,28 @@ from faden_gateway.db.dao.gateway_dao import GatewayDAO, RoutedInstance
 from faden_gateway.db.models.gateway import LLMModelAlias
 from faden_gateway.db.storable import storable
 from faden_gateway.services.gateway.errors import GatewayError
-from faden_gateway.services.gateway.lease import LeaseManager
+from faden_gateway.services.gateway.lease import LeaseManager, WaitingPeople
 
 if TYPE_CHECKING:
     from faden_gateway.services.cache.protocol import CacheBackend
+
+
+#: How often a waiting request asks again, at the most: well within ``lease.STALE_SEC``.
+_ASK_EVERY_SEC = 0.25
+#: A person's waiting request is forgotten this long after its wait would have ended, if its worker went away.
+_WAIT_MARGIN_SEC = 15.0
+#: When a refused request may try again.
+RETRY_AFTER_SEC = 5
+
+
+def _no_capacity() -> GatewayError:
+    return GatewayError(
+        status_code=503,
+        message="No provider instance has free capacity for the requested model.",
+        error_type="server_error",
+        code="no_capacity",
+        headers={"Retry-After": str(RETRY_AFTER_SEC)},
+    )
 
 
 @dataclass(slots=True, frozen=True)
@@ -39,6 +57,8 @@ class RouterService:
         self.lease_manager = lease_manager
         #: How long a request waits for a free slot before it is refused.
         self.capacity_wait_sec = capacity_wait_sec
+        #: Each person's waiting requests: their round in the queue.
+        self.waiting = WaitingPeople(cache, ttl_sec=max(capacity_wait_sec, 0.0) + _WAIT_MARGIN_SEC)
 
     async def resolve_alias(
         self, *, alias: str, tenant_id: str,
@@ -79,35 +99,47 @@ class RouterService:
         *,
         candidates: list[RoutedInstance],
         request_id: str,
+        person: str | None = None,
     ) -> RoutingDecision:
         """
-        Pick least-loaded candidate and acquire lease.
+        Take a slot on the least-loaded candidate, in turn.
 
-        Falls back across candidates until one can acquire capacity. When
-        every one is full, waits for a slot -- up to ``capacity_wait_sec`` --
-        rather than refusing at once: a burst of requests is the normal case
-        for a model behind a gateway, and each one finishes in moments. A
-        request is refused only after that wait.
+        A slot nobody waits for is taken at once. When there is none, the request waits in turn -- up to
+        ``capacity_wait_sec`` -- rather than being refused at once: a burst of requests is the normal case
+        for a model behind a gateway, and each one finishes in moments. Every person's first waiting request
+        comes before anyone's second (*person*, ``lease.person_of``), so the steps of an agent, sent one after
+        another, keep their turn beside someone's burst (``lease._TURN_LUA``). The request is refused only
+        after the wait.
         """
         deadline = time.monotonic() + max(self.capacity_wait_sec, 0.0)
-        delay = 0.05
-        while True:
-            decision = await self._try_candidates(candidates, request_id)
-            if decision is not None:
-                return decision
-            if time.monotonic() >= deadline:
-                raise GatewayError(
-                    status_code=503,
-                    message="No provider instance has free capacity for the requested model.",
-                    error_type="server_error",
-                    code="no_capacity",
-                )
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 0.5)
+        decision = await self._take(candidates, request_id, round_=None)
+        if decision is not None:
+            return decision
+        if self.capacity_wait_sec <= 0:
+            raise _no_capacity()
+        round_ = await self.waiting.join(person, request_id) if person else 0
+        taken = False
+        try:
+            delay = 0.05
+            while True:
+                decision = await self._take(candidates, request_id, round_=round_)
+                if decision is not None:
+                    taken = True
+                    return decision
+                if time.monotonic() >= deadline:
+                    raise _no_capacity()
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, _ASK_EVERY_SEC)
+        finally:
+            if not taken:
+                await self.lease_manager.leave_turn([c.instance_id for c in candidates], request_id)
+            if person:
+                await self.waiting.leave(person, request_id)
 
-    async def _try_candidates(
-        self, candidates: list[RoutedInstance], request_id: str,
+    async def _take(
+        self, candidates: list[RoutedInstance], request_id: str, *, round_: int | None,
     ) -> RoutingDecision | None:
+        """A slot on the least-loaded candidate that has one for this request (``LeaseManager.take_turn``)."""
         active_counts = await self._active_counts(candidates)
         ordered = sorted(
             candidates,
@@ -117,15 +149,12 @@ class RouterService:
                 str(c.instance_id),
             ),
         )
-        for candidate in ordered:
-            acquired = await self.lease_manager.try_acquire(
-                instance_id=candidate.instance_id,
-                request_id=request_id,
-                max_concurrency=candidate.max_concurrency,
-            )
-            if acquired:
-                return RoutingDecision(candidate=candidate, request_id=request_id)
-        return None
+        taken = await self.lease_manager.take_turn(
+            candidates=[(c.instance_id, c.max_concurrency) for c in ordered],
+            request_id=request_id,
+            round_=round_,
+        )
+        return None if taken is None else RoutingDecision(candidate=ordered[taken], request_id=request_id)
 
     async def release(self, decision: RoutingDecision) -> None:
         """Release lease associated with routing decision."""
