@@ -56,7 +56,7 @@ import { DrainPlanDialog } from "../clusters/DrainPlanDialog";
 import { ExperimentalChip } from "~/components/macs/ExperimentalChip";
 import { MacModelsSection } from "~/components/macs/MacModelsSection";
 import { MacServeSection } from "~/components/macs/MacServeSection";
-import { isMacNode, isNativeNode } from "~/lib/driverCaps";
+import { hasSystemUpdates, isMacNode, isNativeNode } from "~/lib/driverCaps";
 
 /* ── helpers ────────────────────────────────────────────────────────────── */
 
@@ -635,18 +635,20 @@ export default function NodeDetailPage() {
             <RefreshIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title={t("system_updates.tooltip")}>
-          <span>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<SystemUpdateAltIcon />}
-              onClick={() => setUpdateDialogOpen(true)}
-            >
-              {t("system_updates.button")}
-            </Button>
-          </span>
-        </Tooltip>
+        {hasSystemUpdates({ ...(node.capabilities ?? {}), ...caps }) && (
+          <Tooltip title={t("system_updates.tooltip")}>
+            <span>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<SystemUpdateAltIcon />}
+                onClick={() => setUpdateDialogOpen(true)}
+              >
+                {t("system_updates.button")}
+              </Button>
+            </span>
+          </Tooltip>
+        )}
         <Tooltip title={t("nodes.detail.token_tooltip")}>
           <span>
             <Button

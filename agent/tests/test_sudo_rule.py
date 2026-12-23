@@ -1,18 +1,20 @@
 """`faden-agent init` lets the agent's user run the updater's command lines as root, and nothing else.
 
-System updates run apt and fwupdmgr through sudo. The rule names each of
-those command lines with its arguments, so sudo refuses the same tools with
-any other arguments. These tests drive the real updater, collect what it
-runs through sudo, and compare that with the rule init writes. An earlier
-init wrote a rule for apt and fwupdmgr with any arguments: init replaces
-exactly that rule, and leaves any other file alone with a failing exit code.
-The least privilege the updates need: ASVS 5.0 V13.2.2.
+System updates run apt-get, dnf or yum, fwupdmgr and the reboot through
+sudo. The rule names each of those command lines with its arguments, so sudo
+refuses the same programs with any other arguments. These tests drive the
+real updater, collect what it runs through sudo, and compare that with the
+rule init writes. An earlier init wrote a rule for apt and fwupdmgr with any
+arguments: init replaces exactly that rule, and leaves any other file alone
+with a failing exit code. The least privilege the updates need: ASVS 5.0
+V13.2.2.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -22,17 +24,38 @@ from faden_agent import __main__ as agent_main
 from faden_agent import system_updater
 
 APT = "/usr/bin/apt"
+ENV = "/usr/bin/env"
+APT_GET = "/usr/bin/apt-get"
 FWUPDMGR = "/usr/bin/fwupdmgr"
+SYSTEMCTL = "/usr/bin/systemctl"
 VISUDO = "/usr/sbin/visudo"
-TOOLS = {"apt": APT, "fwupdmgr": FWUPDMGR, "visudo": VISUDO}
+TOOLS = {
+    "env": ENV,
+    "apt-get": APT_GET,
+    "dnf": "/usr/bin/dnf",
+    "yum": "/usr/bin/yum",
+    "fwupdmgr": FWUPDMGR,
+    "systemctl": SYSTEMCTL,
+    "visudo": VISUDO,
+}
 
 RULE_FILE = str(agent_main._SUDOERS_FILE)
 STAGED = str(agent_main._SUDOERS_STAGED)
 WIDE = f"svc ALL=(ALL) NOPASSWD: {APT}, {FWUPDMGR}\n"
 
 
+@pytest.fixture
+def tools(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    found = dict(TOOLS)
+    monkeypatch.setattr(system_updater, "system_tool", found.get)
+    return found
+
+
 def _sudo_lines(monkeypatch: pytest.MonkeyPatch, manager: str = "apt") -> set[tuple[str, ...]]:
-    """Every command line the updater runs through sudo, on a host with *manager* and fwupdmgr."""
+    """Every command line the updater runs through sudo, on a host with *manager* and fwupdmgr.
+
+    Every step works and the system asks for a reboot, so every line runs.
+    """
     ran: list[tuple[str, ...]] = []
 
     async def run(cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
@@ -43,59 +66,71 @@ def _sudo_lines(monkeypatch: pytest.MonkeyPatch, manager: str = "apt") -> set[tu
         return None
 
     monkeypatch.setattr(system_updater, "_run", run)
+    monkeypatch.setattr(system_updater, "_on_linux", lambda: True)
     monkeypatch.setattr(system_updater, "_needs_sudo", lambda: True)
     monkeypatch.setattr(system_updater, "_has_fwupdmgr", lambda: True)
     monkeypatch.setattr(system_updater, "_detect_package_manager", lambda: manager)
+    monkeypatch.setattr(system_updater, "_reboot_required", lambda: True)
 
     async def every_path() -> None:
-        await system_updater.check_updates(emit)
+        assert "error" not in await system_updater.check_updates(emit)
         for upgrade in ("upgrade", "dist-upgrade"):
             for scope in ("all", "system", "firmware"):
-                await system_updater.apply_updates(
-                    emit, scope=scope, update_config={"upgrade_command": upgrade},
+                result = await system_updater.apply_updates(
+                    emit, scope=scope,
+                    update_config={"upgrade_command": upgrade, "reboot_policy": "if_required"},
                 )
+                assert "error" not in result, result
 
     asyncio.run(every_path())
-    return {cmd[1:] for cmd in ran if cmd[0] == "sudo"}
+    # Never without -n: a line sudo does not allow fails at once instead of waiting for a password.
+    assert not [cmd for cmd in ran if cmd[0] == "sudo" and cmd[1] != "-n"]
+    return {cmd[2:] for cmd in ran if cmd[0] == "sudo"}
 
 
-def _entries(rule: str) -> list[str]:
+def _entries(rule: str) -> list[tuple[str, ...]]:
+    """The rule's command lines, each as the words sudo compares, with sudoers' escapes undone."""
     head, _, commands = rule.partition(" NOPASSWD: ")
     assert head == "svc ALL=(root)"
     assert rule.endswith("\n") and rule.count("\n") == 1
-    return commands.strip().split(", ")
-
-
-@pytest.fixture
-def tools(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    found = dict(TOOLS)
-    monkeypatch.setattr(agent_main, "_system_tool", found.get)
-    return found
+    lines = []
+    for entry in commands.strip().split(", "):
+        # sudoers reads , : = and \ in an argument as syntax unless a backslash comes first.
+        assert not re.search(r"(?<!\\)[,:=]", entry), entry
+        # sudo matches the arguments exactly; a wildcard would not.
+        assert not any(ch in entry for ch in "*?[]\""), entry
+        lines.append(tuple(re.sub(r"\\(.)", r"\1", word) for word in entry.split(" ")))
+    return lines
 
 
 def test_the_rule_is_exactly_what_the_updater_runs_through_sudo(
     monkeypatch: pytest.MonkeyPatch, tools: dict[str, str]
 ) -> None:
-    ran = _sudo_lines(monkeypatch)
-    assert ran == set(system_updater.SUDO_COMMANDS)
-    assert len(system_updater.SUDO_COMMANDS) == 6
-
-    rule = agent_main._sudoers_rule("svc")
+    ran = {manager: _sudo_lines(monkeypatch, manager) for manager in ("apt", "dnf", "yum")}
+    rule = system_updater.sudo_rule("svc")
     assert rule is not None
-    allowed = set()
-    for entry in _entries(rule):
-        path, *args = entry.split(" ")
-        assert path in (APT, FWUPDMGR)
-        # sudo matches the arguments exactly; a wildcard or a bare tool would not.
-        assert args and not any(ch in entry for ch in "*?[]\\,:=")
-        allowed.add((Path(path).name, *args))
-    assert allowed == ran
+    allowed = _entries(rule)
+    assert len(allowed) == len(set(allowed)) == len(system_updater.SUDO_COMMANDS) == 9
+    assert set(allowed) == ran["apt"] | ran["dnf"] | ran["yum"]
+    for line in allowed:
+        # Each program by its path, never a bare name sudo would look up.
+        assert line[0] in (ENV, SYSTEMCTL) or line[0] in TOOLS.values()
+        assert all(word.startswith("/") for word in line if Path(word).name in TOOLS)
+    # apt-get never asks: sudo drops the environment, so env sets it inside the line.
+    apt_lines = [line for line in allowed if APT_GET in line]
+    assert len(apt_lines) == 3
+    assert all(line[:4] == (ENV, "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", APT_GET) for line in apt_lines)
+    assert (SYSTEMCTL, "reboot") in allowed
 
 
-def test_dnf_and_yum_upgrades_are_the_only_lines_outside_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    for manager in ("dnf", "yum"):
-        outside = _sudo_lines(monkeypatch, manager) - set(system_updater.SUDO_COMMANDS)
-        assert outside == {(manager, "upgrade", "-y", "--quiet")}
+def test_each_package_manager_runs_only_its_own_upgrade(
+    monkeypatch: pytest.MonkeyPatch, tools: dict[str, str]
+) -> None:
+    for manager, program in (("apt", APT_GET), ("dnf", "/usr/bin/dnf"), ("yum", "/usr/bin/yum")):
+        others = {p for p in (APT_GET, "/usr/bin/dnf", "/usr/bin/yum") if p != program}
+        lines = _sudo_lines(monkeypatch, manager)
+        assert any(program in line for line in lines)
+        assert not any(set(line) & others for line in lines)
 
 
 def test_the_staged_rule_is_a_file_sudo_skips() -> None:
@@ -104,26 +139,37 @@ def test_the_staged_rule_is_a_file_sudo_skips() -> None:
     assert "." in staged.name
 
 
-def test_a_host_without_apt_gets_the_firmware_lines_only(tools: dict[str, str]) -> None:
-    del tools["apt"]
-    rule = agent_main._sudoers_rule("svc")
+def test_a_host_without_a_package_manager_gets_the_firmware_lines_and_the_reboot(tools: dict[str, str]) -> None:
+    del tools["apt-get"], tools["dnf"], tools["yum"]
+    rule = system_updater.sudo_rule("svc")
     assert rule is not None
     assert _entries(rule) == [
-        f"{FWUPDMGR} refresh --force",
-        f"{FWUPDMGR} get-updates",
-        f"{FWUPDMGR} update -y --no-reboot-check",
+        (FWUPDMGR, "refresh", "--force"),
+        (FWUPDMGR, "get-updates"),
+        (FWUPDMGR, "update", "-y", "--no-reboot-check"),
+        (SYSTEMCTL, "reboot"),
     ]
 
 
 def test_a_host_with_neither_tool_gets_no_rule(tools: dict[str, str]) -> None:
-    del tools["apt"], tools["fwupdmgr"]
-    assert agent_main._sudoers_rule("svc") is None
+    del tools["apt-get"], tools["dnf"], tools["yum"], tools["fwupdmgr"]
+    # The reboot alone is no reason for a rule: it only follows an update.
+    assert system_updater.sudo_rule("svc") is None
+
+
+def test_a_host_where_one_program_resolves_to_another_gets_each_line_once(tools: dict[str, str]) -> None:
+    tools["yum"] = tools["dnf"] = "/usr/bin/dnf-3"  # yum and dnf are links to one program
+    del tools["apt-get"]
+    rule = system_updater.sudo_rule("svc")
+    assert rule is not None
+    assert _entries(rule).count(("/usr/bin/dnf-3", "-y", "-q", "upgrade")) == 1
 
 
 class _Stat:
-    def __init__(self, uid: int, mode: int) -> None:
+    def __init__(self, uid: int, mode: int, nlink: int = 1) -> None:
         self.st_uid = uid
         self.st_mode = mode
+        self.st_nlink = nlink
 
 
 FILE_OK = _Stat(0, 0o100755)
@@ -165,14 +211,36 @@ def test_the_rule_names_only_a_copy_that_only_root_can_change(
         return file if path == real else folder
 
     with monkeypatch.context() as m:
-        m.setattr(agent_main.shutil, "which", which)
-        m.setattr(agent_main.os.path, "realpath", lambda _: real)
-        m.setattr(agent_main.os.path, "dirname", lambda p: p.rsplit("/", 1)[0])
-        m.setattr(agent_main.os, "stat", stat)
-        got = agent_main._system_tool("apt")
+        m.setattr(system_updater.shutil, "which", which)
+        m.setattr(system_updater.os.path, "realpath", lambda _: real)
+        m.setattr(system_updater.os.path, "dirname", lambda p: p.rsplit("/", 1)[0])
+        m.setattr(system_updater.os, "stat", stat)
+        got = system_updater.system_tool("apt")
     assert got == expected
     # Never somebody's PATH, where a copy they can write could come first.
     assert searched == ["/usr/sbin:/usr/bin:/sbin:/bin"]
+
+
+@pytest.mark.parametrize(
+    ("real", "nlink", "expected"),
+    [
+        (ENV, 1, ENV),
+        ("/usr/bin/coreutils", 1, None),  # one name of a multi-call binary: rm shares its file
+        ("/bin/busybox", 1, None),
+        (ENV, 3, None),  # the same, linked by hard links
+    ],
+)
+def test_env_is_named_only_when_it_is_a_file_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, real: str, nlink: int, expected: str | None,
+) -> None:
+    # sudo matches a rule by the program's file: a rule naming a file that rm shares would let
+    # `rm LC_ALL=C /usr/bin/apt-get -q update` run as root.
+    with monkeypatch.context() as m:
+        m.setattr(system_updater.shutil, "which", lambda name, path=None: ENV)
+        m.setattr(system_updater.os.path, "realpath", lambda _: real)
+        m.setattr(system_updater.os.path, "dirname", lambda p: p.rsplit("/", 1)[0])
+        m.setattr(system_updater.os, "stat", lambda p: _Stat(0, 0o100755, nlink) if p == real else DIR_OK)
+        assert system_updater.system_tool("env") == expected
 
 
 @pytest.mark.parametrize(
@@ -245,7 +313,7 @@ def host(monkeypatch: pytest.MonkeyPatch, tools: dict[str, str]) -> Any:
 
 
 def _rule() -> str:
-    rule = agent_main._sudoers_rule("svc")
+    rule = system_updater.sudo_rule("svc")
     assert rule is not None
     return rule
 
@@ -256,7 +324,19 @@ def test_init_installs_the_exact_rule(host: Any, capsys: pytest.CaptureFixture[s
     assert root.files == {RULE_FILE: _rule()}
     out = capsys.readouterr().out
     assert f"Installed {RULE_FILE}" in out
-    assert f"{APT} full-upgrade -y" in out
+    assert f"{FWUPDMGR} update -y --no-reboot-check" in out
+    assert f"{SYSTEMCTL} reboot" in out
+
+
+def test_an_agent_that_runs_as_root_gets_no_rule(
+    host: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = host()
+    monkeypatch.setattr(agent_main, "_resolve_service_user", lambda: ("root", "root", "/root"))
+    agent_main.cmd_init()
+    assert root.files == {}
+    assert root.calls == []
+    assert "needs no sudoers rule" in capsys.readouterr().out
 
 
 def test_init_replaces_the_wider_rule_an_earlier_init_wrote(
@@ -361,7 +441,7 @@ def test_reading_as_root_tells_missing_from_unreadable(monkeypatch: pytest.Monke
 
 @pytest.mark.skipif(os.name == "nt", reason="the rule's path check needs a POSIX file")
 def test_a_real_system_tool_passes_the_check() -> None:
-    # /bin/sh exists on every POSIX host, owned by root in a folder only root writes.
-    sh = agent_main._system_tool("sh")
-    assert sh is not None
-    assert sh == os.path.realpath(sh) and sh.startswith("/")
+    # env exists on every POSIX host, owned by root in a folder only root writes.
+    env = system_updater.system_tool("env")
+    assert env is not None
+    assert env == os.path.realpath(env) and env.startswith("/")

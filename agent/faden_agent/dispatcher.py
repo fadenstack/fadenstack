@@ -395,9 +395,13 @@ class CommandDispatcher:
             return {"synced": True}
         if command_type == NodeCommandType.CHECK_SYSTEM_UPDATES.value:
             profile = self._state.state.profile or {}
-            return await system_updater.check_updates(
+            result = await system_updater.check_updates(
                 emit_progress, update_config=profile.get("update_config"),
             )
+            # A check that failed says so, and never reads "up to date".
+            if result.get("error"):
+                raise RuntimeManagerError(result["error"])
+            return result
         if command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value:
             profile = self._state.state.profile or {}
             ucfg = dict(profile.get("update_config") or {})

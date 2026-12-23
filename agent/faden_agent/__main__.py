@@ -991,10 +991,6 @@ _SUDOERS_FILE = Path("/etc/sudoers.d/faden-agent")
 # sudo skips files in sudoers.d whose name holds a dot, so a new rule waits
 # here until it has been read back and checked.
 _SUDOERS_STAGED = Path("/etc/sudoers.d/faden-agent.new")
-# The rule names the distribution's own copy of each tool, never one found
-# earlier on somebody's PATH.
-_SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
-_PLAIN_PATH = re.compile(r"/[A-Za-z0-9._/+-]+")
 # What `init` wrote before 0.7.5: apt and fwupdmgr with any arguments.
 _WIDE_RULE = re.compile(r"(\S+) ALL=\(ALL\) NOPASSWD: (/[^,\s]+(?:, /[^,\s]+)?)\n?")
 
@@ -1072,38 +1068,6 @@ def cmd_license(third_party: bool = False) -> None:
     _emit("(The full text was not bundled with this build.)")
 
 
-def _system_tool(name: str) -> str | None:
-    """The distribution's copy of *name*, by its real path, when only root can change it."""
-    found = shutil.which(name, path=_SYSTEM_PATH)
-    if not found:
-        return None
-    path = os.path.realpath(found)
-    if not _PLAIN_PATH.fullmatch(path):
-        return None
-    for part in (path, os.path.dirname(path)):
-        st = os.stat(part)
-        if st.st_uid != 0 or st.st_mode & 0o022:
-            return None
-    return path
-
-
-def _sudoers_rule(svc_user: str) -> str | None:
-    """The sudoers rule for system updates, or None when this host has neither tool.
-
-    One entry per command line the updater runs, arguments included: sudo
-    refuses the same tools with any other arguments.
-    """
-    tools = {cmd[0]: _system_tool(cmd[0]) for cmd in system_updater.SUDO_COMMANDS}
-    entries = [
-        " ".join((path, *cmd[1:]))
-        for cmd in system_updater.SUDO_COMMANDS
-        if (path := tools[cmd[0]])
-    ]
-    if not entries:
-        return None
-    return f"{svc_user} ALL=(root) NOPASSWD: {', '.join(entries)}\n"
-
-
 def _is_wide_rule(text: str, svc_user: str) -> bool:
     """Whether *text* is exactly the rule an earlier `init` wrote for *svc_user*."""
     match = _WIDE_RULE.fullmatch(text)
@@ -1149,10 +1113,13 @@ def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
     somebody else, so it stays as it is, and the answer is False: the file may
     still allow more than system updates need.
     """
-    rule = _sudoers_rule(svc_user)
-    visudo = _system_tool("visudo")
+    if svc_user == "root":
+        print("  The agent runs as root, so it needs no sudoers rule.")
+        return True
+    rule = system_updater.sudo_rule(svc_user)
+    visudo = system_updater.system_tool("visudo")
     if rule is None:
-        print("  No privileged commands found on this system — skipping sudoers.")
+        print("  No package or firmware tool found on this system — skipping sudoers.")
         return True
     if visudo is None:
         print("  sudo is not installed here, so there is no sudoers rule to write.")
