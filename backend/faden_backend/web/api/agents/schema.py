@@ -416,8 +416,11 @@ class PairingLookupDTO(BaseModel):
     device_label: str
     client: PairingClient
     requester_ip: str | None
-    #: Whether the request came from the network the person's browser is in.
+    #: Whether the request came from the network the person's browser is in; false when it cannot be told.
     same_network: bool
+    #: ``same``, ``other``, or ``unknown`` when the server cannot tell (``pairing.compare_networks``). The
+    #: console asks for the typed code for both of the last two.
+    network: Literal["same", "other", "unknown"]
     created_at: datetime
     expires_at: datetime
     sign_in_lasts: SignInLastsDTO

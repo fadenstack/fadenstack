@@ -35,8 +35,9 @@ approve. The button says how many assistants it signs in, for example **Sign in 
 When the app asked from another network than your browser's (your browser on your phone, say), the code that came
 with the link is not enough: the page asks you to type the code your app shows, then **Continue**. A link someone
 else sent you carries their code, and you cannot type a code that no app of yours shows.
-The page cannot always tell that a request came from another network, for example behind a company's proxy. So
-check every time that the code is the one your own app shows.
+When Fadenstack cannot tell which network the request came from, the page also asks you to type the code. This
+happens, for example, when a proxy stands in front of the server and your administrator has not named it. A proxy
+that adds nothing to the request goes unnoticed. So check every time that the code is the one your own app shows.
 
 ## What to check before you approve
 
@@ -49,6 +50,7 @@ The page asks **Sign in** *the agent* **on** *the device*, and shows:
 | **Device** | The name the app gave the computer, and its system, also as the app says. |
 | **Requested** | The address the request came from, and when. |
 | **This request came from another network than yours.** | The app asked from a different network address than your browser's. That is normal when your browser is on your phone or on another connection; if you did not expect it, select **Deny**. |
+| **Fadenstack cannot tell which network this request came from.** | The server could not compare the two addresses, for example because a proxy stands in front of it. So the page asked you to type the code. If you did not start this sign-in yourself, select **Deny**. |
 | **Stays signed in** | How long the app stays signed in at most, and after how long without use the sign-in ends sooner. Your organisation sets both. |
 
 !!! warning "Only approve what you started"

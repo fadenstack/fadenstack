@@ -42,19 +42,32 @@ as many tries):
 An address is the one uvicorn gives: behind nginx, the client's, as for the audit trail and every other limit
 (nginx sets ``X-Forwarded-For`` to the address it sees, and the backend trusts it from the proxy). IPv6
 addresses count by their /64, IPv4 addresses one by one.
+
+Networks (:func:`compare_networks`). The console asks for the typed code when the app asked from another
+network than the person's browser, and when it cannot tell. It cannot tell when either address is missing, when
+either request came through a proxy that the administrator has not named (nginx says so in
+``X-Faden-Via-Proxy``, ``shared/nginx/client-address.conf``), or when either address is the gateway of the
+server's own container network: Docker's own proxy hands on connections from there, for example over IPv6 to a
+network with IPv4 only, so everybody would show the same address. Only the comparison changes; limits and
+records keep the address.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import ipaddress
+import logging
 import math
 import secrets
+import socket
+import struct
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import cast, delete, select, update
 from sqlalchemy.dialects.postgresql import INET
@@ -69,6 +82,8 @@ from faden_backend.db.models.agents import (
 from faden_backend.db.models.users import User
 from faden_backend.services.agents import tokens
 from faden_backend.services.agents.access import AccessDecision, decide
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -178,6 +193,104 @@ def same_network(one: Any, other: Any) -> bool:
     return network(first) == network(second)
 
 
+#: What the console is told about the two requests' networks. ``unknown`` protects as ``other`` does.
+Networks = Literal["same", "other", "unknown"]
+
+#: The header nginx sets on every ``/api/`` request: ``0`` when it can tell whose address it passes on.
+VIA_PROXY_HEADER = "X-Faden-Via-Proxy"
+
+_ROUTES_V4 = Path("/proc/net/route")
+_ROUTES_V6 = Path("/proc/net/ipv6_route")
+
+
+def via_proxy(header: str | None) -> bool:
+    """Whether a request may have come through a proxy nobody named: anything but nginx's ``0``.
+
+    Without nginx in front (``faden dev``, or a container that calls the backend directly) the header is
+    missing, which counts as a proxy: the safe direction.
+    """
+    return (header or "").strip() != "0"
+
+
+def _gateways_v4(text: str) -> set[str]:
+    """The default routes' gateways in ``/proc/net/route``: 8 hex digits, the bytes in host order."""
+    found: set[str] = set()
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8 or fields[1] != "00000000" or fields[7] != "00000000":
+            continue
+        gateway = int(fields[2], 16)
+        if gateway:
+            found.add(socket.inet_ntoa(struct.pack("=L", gateway)))  # host order, as the kernel wrote it
+    return found
+
+
+def _gateways_v6(text: str) -> set[str]:
+    """The default routes' next hops in ``/proc/net/ipv6_route``: to ``::/0``, next hop not ``::``."""
+    found: set[str] = set()
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 10 or fields[0] != "0" * 32 or fields[1] != "00":
+            continue
+        hop = ipaddress.IPv6Address(bytes.fromhex(fields[4]))
+        if int(hop):
+            found.add(str(hop))
+    return found
+
+
+def container_gateways(routes_v4: Path = _ROUTES_V4, routes_v6: Path = _ROUTES_V6) -> frozenset[str] | None:
+    """The default gateways of this container's network, read now; ``None`` when neither table can be read.
+
+    The backend shares one Compose network with nginx, so its gateway is the address that Docker's own proxy
+    hands connections on from. Read at every lookup: a network that was connected again leaves no old value.
+    """
+    found: set[str] = set()
+    read = False
+    for path, parse in ((routes_v4, _gateways_v4), (routes_v6, _gateways_v6)):
+        try:
+            found |= parse(path.read_text(encoding="ascii"))
+        except (OSError, ValueError, UnicodeError, struct.error):
+            continue
+        read = True
+    if not read:
+        _say_routes_unreadable()
+        return None
+    return frozenset(found)
+
+
+@functools.cache
+def _say_routes_unreadable() -> None:
+    """One line per process, without an address or a code: the check is left out, the result is as before it.
+
+    Once: a backend outside a container (``faden dev`` on macOS or Windows) has no such tables at any lookup.
+    """
+    log.warning("Pairing: the container network's gateway could not be read; the check leaves it out")
+
+
+def compare_networks(
+    requester: Any,
+    requester_via_proxy: bool | None,
+    caller: Any,
+    caller_via_proxy: bool,
+    gateways: frozenset[str] | None,
+) -> Networks:
+    """The app's request against the person's browser: the same network, another one, or cannot tell.
+
+    *requester_via_proxy* is ``None`` for a pairing started before the server noted it: cannot tell.
+    *gateways* is :func:`container_gateways`; ``None`` (not readable) leaves the gateway out, so the result is
+    never weaker than before the check.
+    """
+    first = address(None if requester is None else str(requester))
+    second = address(None if caller is None else str(caller))
+    if first is None or second is None:
+        return "unknown"
+    if requester_via_proxy is not False or caller_via_proxy:
+        return "unknown"
+    if gateways and (first in gateways or second in gateways):
+        return "unknown"
+    return "same" if same_network(first, second) else "other"
+
+
 def _in_network(column: InstrumentedAttribute[Any], ip: str | None) -> ColumnElement[bool]:
     if ip is None:
         return column.is_(None)
@@ -251,11 +364,13 @@ async def start(
     client_version: str | None,
     client_os: str | None,
     ip: str | None,
+    via_proxy: bool,
     now: datetime,
 ) -> Started:
     """A new pairing for the agents the app named; whether they exist is not looked at here.
 
     *agent_refs* is the app's list, at most :data:`MAX_AGENTS`, without repeats; the first is the pairing's agent.
+    *via_proxy* is :func:`via_proxy` for the app's request, kept for :func:`compare_networks`.
     """
     if not 1 <= len(agent_refs) <= MAX_AGENTS or len(set(agent_refs)) != len(agent_refs):
         raise ValueError("a pairing names 1 to 8 different agents")
@@ -291,6 +406,7 @@ async def start(
         client_version=client_version,
         client_os=client_os,
         requester_ip=ip,
+        requester_via_proxy=via_proxy,
         status=AgentPairingStatus.PENDING,
         created_at=now,
         expires_at=now + timedelta(seconds=LIFETIME_S),

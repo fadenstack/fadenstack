@@ -321,6 +321,37 @@ describe("looking up, approving and denying", () => {
     expect(await screen.findByTestId("pair-review")).toBeInTheDocument();
     expect(screen.queryByTestId("pair-problem")).not.toBeInTheDocument();
   });
+
+  it("when the server cannot tell the network, the person types the code and sees a text that says so", async () => {
+    // A proxy, or Docker's own one, in front: "cannot tell" protects as "another network" does.
+    const unknown = { ...FOUND, same_network: false, network: "unknown" as const };
+    answer("lookup", { status: 200, body: unknown }, { status: 200, body: unknown });
+    open("/pair#code=BDWP-HTQX");
+    await waitFor(() => expect(field()).toHaveValue(CODE));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByTestId("pair-problem")).toHaveTextContent(
+      "Fadenstack cannot tell which network this request came from. Type the code your app shows on your own device, then select Continue.",
+    );
+    expect(screen.queryByTestId("pair-review")).not.toBeInTheDocument();
+    expect(field()).toHaveValue("");
+
+    await lookUp(CODE);
+    const review = await screen.findByTestId("pair-review");
+    expect(within(review).getByTestId("pair-unknown-network")).toHaveTextContent(
+      "Fadenstack cannot tell which network this request came from.",
+    );
+    expect(within(review).queryByTestId("pair-other-network")).not.toBeInTheDocument();
+  });
+
+  it("names another network only when the server says so, and nothing when it is the same", async () => {
+    answer("lookup", { status: 200, body: { ...FOUND, same_network: false, network: "other" } });
+    open();
+    await lookUp();
+    const review = await screen.findByTestId("pair-review");
+    expect(within(review).getByTestId("pair-other-network")).toBeInTheDocument();
+    expect(within(review).queryByTestId("pair-unknown-network")).not.toBeInTheDocument();
+  });
 });
 
 describe("one code for several agents", () => {

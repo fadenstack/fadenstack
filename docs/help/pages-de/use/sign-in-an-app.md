@@ -40,8 +40,10 @@ Hat die App aus einem anderen Netzwerk gefragt als Ihr Browser (etwa wenn Ihr Br
 genügt der Code aus dem Link nicht: Die Seite bittet Sie, den Code einzugeben, den Ihre App zeigt, und dann
 **Weiter** zu wählen. Ein Link, den Ihnen jemand anderes geschickt hat, enthält dessen Code, und einen Code, den keine
 Ihrer Apps zeigt, können Sie nicht eingeben.
-Die Seite kann nicht immer erkennen, dass eine Anfrage aus einem anderen Netzwerk kam, zum Beispiel hinter dem Proxy
-eines Unternehmens. Prüfen Sie deshalb jedes Mal, ob der Code der ist, den Ihre eigene App zeigt.
+Kann Fadenstack nicht erkennen, aus welchem Netzwerk die Anfrage kam, bittet die Seite Sie ebenfalls, den Code
+einzugeben. Das ist zum Beispiel so, wenn vor dem Server ein Proxy steht, den Ihre Administration nicht benannt hat.
+Einen Proxy, der der Anfrage nichts hinzufügt, bemerkt die Seite nicht. Prüfen Sie deshalb jedes Mal, ob der Code der
+ist, den Ihre eigene App zeigt.
 
 ## Was Sie vor dem Genehmigen prüfen {#what-to-check-before-you-approve}
 
@@ -54,6 +56,7 @@ Die Seite fragt, ob *der Agent* auf *dem Gerät* angemeldet werden soll, und zei
 | **Gerät** | Der Name, den die App dem Computer gegeben hat, und sein System, ebenfalls nach Angabe der App. |
 | **Angefragt** | Die Adresse, von der die Anfrage kam, und wann. |
 | **Diese Anfrage kam aus einem anderen Netzwerk als Ihrem.** | Die App hat von einer anderen Netzwerkadresse aus gefragt als Ihr Browser. Das ist normal, wenn Ihr Browser auf Ihrem Telefon oder über eine andere Verbindung läuft; haben Sie es nicht erwartet, wählen Sie **Ablehnen**. |
+| **Fadenstack kann nicht erkennen, aus welchem Netzwerk diese Anfrage kam.** | Der Server konnte die beiden Adressen nicht vergleichen, zum Beispiel weil ein Proxy vor ihm steht. Deshalb hat die Seite Sie gebeten, den Code einzugeben. Haben Sie diese Anmeldung nicht selbst gestartet, wählen Sie **Ablehnen**. |
 | **Bleibt angemeldet** | Wie lange die App höchstens angemeldet bleibt, und nach welcher Zeit ohne Nutzung die Anmeldung früher endet. Beides legt Ihre Organisation fest. |
 
 !!! warning "Genehmigen Sie nur, was Sie selbst gestartet haben"
