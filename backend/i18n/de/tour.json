@@ -399,8 +399,8 @@
     },
     "node_profiles": {
       "title": "Maschinenprofile",
-      "description": "Wiederverwendbare Einstellungen für Maschinen: Runtime, GPU, Speicher, Netzwerk, Logging, Sicherheit und Updates.",
-      "action_create": "Ein Profil aus JSON-Einstellungen erstellen",
+      "description": "Wiederverwendbare Einstellungen für Maschinen: was Systemaktualisierungen auf ihnen tun.",
+      "action_create": "Ein Profil mit seinen Update-Einstellungen erstellen",
       "action_assign": "Ein Profil auf der Seite einer Maschine zuweisen"
     },
     "node_detail": {

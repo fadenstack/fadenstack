@@ -399,8 +399,8 @@
     },
     "node_profiles": {
       "title": "机器配置文件",
-      "description": "可复用的机器设置：运行时、GPU、存储、网络、日志、安全和更新。",
-      "action_create": "通过 JSON 设置创建配置文件",
+      "description": "可复用的机器设置：系统更新在这些机器上执行的操作。",
+      "action_create": "创建配置文件及其更新设置",
       "action_assign": "在机器的页面上为其分配配置文件"
     },
     "node_detail": {

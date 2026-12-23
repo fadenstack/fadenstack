@@ -399,8 +399,8 @@
     },
     "node_profiles": {
       "title": "Profils de machine",
-      "description": "Des réglages réutilisables pour les machines : environnement d'exécution, GPU, stockage, réseau, journalisation, sécurité et mises à jour.",
-      "action_create": "Créer un profil à partir de réglages JSON",
+      "description": "Des réglages réutilisables pour les machines : ce que les mises à jour système y font.",
+      "action_create": "Créer un profil avec ses réglages de mise à jour",
       "action_assign": "Attribuer un profil à une machine depuis la page de cette machine"
     },
     "node_detail": {
