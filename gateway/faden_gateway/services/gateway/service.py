@@ -3629,7 +3629,9 @@ class GatewayService:
         if chat and not image_generation.ENABLED and image_generation.asks_for_pictures(payload):
             # A chat that asks for pictures in its answer is refused before any model is asked.
             raise image_generation.refusal()
-        # A provider at a link-local or cloud metadata address gets no prompt (provider_address.py).
+        # A provider at a link-local or cloud metadata address gets no prompt (provider_address.py). Each name
+        # not looked up yet can take 2 s: the request holds no pooled database connection meanwhile.
+        await self._release_request_connection()
         candidates = await provider_address.usable(candidates)
         # With the provenance module on, a chat answer that would carry no mark is refused, unless an
         # administrator allowed it for the route or the request declared exempt work (text_marking.py).
@@ -3659,6 +3661,8 @@ class GatewayService:
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
             if req.checks:
+                # A check a module installed may ask another service: no pooled connection meanwhile.
+                await self._release_request_connection()
                 guard = req.steps.start("guard.input", attrs={"checks": len(req.checks)})
                 await self._check_input(req, auth=auth, session_id=session_id, request_id=request_id)
                 await self._screen_client_tools(req, auth=auth, request_id=request_id)
@@ -3686,6 +3690,10 @@ class GatewayService:
             if session_id:
                 # A step of its own only for a chat that has a session to read.
                 session_lookup = req.steps.timed("session.context", session_lookup)
+        # The skills, knowledge, MCP and usage-team lookups beside it ask other services and can take
+        # seconds. Only the session step uses the connection, and it gives it back when it is done, also
+        # when it stored nothing (a chat that is not the user's, a retry).
+        session_lookup = self._then_released(session_lookup)
         (
             (payload, req.session_id, req.project_id),
             req.skills,
@@ -3757,6 +3765,10 @@ class GatewayService:
             ),
         )
         req.pii_policy_saved = tenant_set_policy(policy)
+        # The request session's last read before the model call is done. The PII scan can take seconds, the
+        # slot wait up to ``capacity_wait_sec``: the request holds no pooled database connection meanwhile
+        # (ASVS 5.0 V15.2.2).
+        await self._release_request_connection()
         scanned, candidates = await self._scan_egress(req, candidates=candidates, request_id=request_id)
         telemetry_payload = None
         if req.pii_policy and not self.pii_client and req.pii_policy_saved and req.pii_policy.telemetry.enabled:
@@ -3880,6 +3892,12 @@ class GatewayService:
         session = self.dao.session
         if session.in_transaction():
             await session.commit()
+
+    async def _then_released(self, step: Awaitable[Any]) -> Any:
+        """*step*'s result, once the request session has given its connection back."""
+        result = await step
+        await self._release_request_connection()
+        return result
 
     async def _search_chat(self, req: _Prepared, arguments: dict[str, Any]) -> tuple[str, bool]:
         """``search_chat`` over this chat's messages older than the first one still in its context.
