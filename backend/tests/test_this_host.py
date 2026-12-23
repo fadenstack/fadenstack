@@ -1,0 +1,133 @@
+"""Server and model on one Mac: which address containers dial, and what memory is left for models."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from faden_backend.services.inference.drivers.vllm_metal import admission
+from faden_backend.services.inference.drivers.vllm_metal.metrics import scrape_target
+from faden_backend.services.machine_tls import store
+from faden_backend.services.marketplace import fit as fit_mod
+from faden_backend.services.marketplace.hardware import metal_from_node
+from faden_backend.services.nodes import this_host
+from faden_backend.settings import Settings, settings
+
+GiB = 1024**3
+R64 = 55_662_788_608
+THIS = "host.docker.internal"
+
+
+def _node(host: str = "127.0.0.1", unified: int = 64, working_set: int = R64) -> SimpleNamespace:
+    return SimpleNamespace(
+        id="n", agent_id="studio", host=host,
+        capabilities_json={
+            "metal": {"unified_memory_bytes": unified * GiB, "recommended_max_working_set_bytes": working_set},
+            "native_metrics": {"port": 9468},
+        },
+    )
+
+
+@pytest.fixture()
+def one_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    monkeypatch.setattr(settings, "model_memory_bytes", 30 * GiB)
+
+
+def test_the_settings_are_empty_unless_the_install_names_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("FADEN_BACKEND_THIS_HOST_ADDRESS", "FADEN_BACKEND_MODEL_MEMORY_BYTES"):
+        monkeypatch.delenv(name, raising=False)
+    plain = Settings(_env_file=None)
+    assert (plain.this_host_address, plain.model_memory_bytes) == ("", None)
+    monkeypatch.setenv("FADEN_BACKEND_MODEL_MEMORY_BYTES", "")
+    assert Settings(_env_file=None).model_memory_bytes is None
+    monkeypatch.setenv("FADEN_BACKEND_MODEL_MEMORY_BYTES", str(30 * GiB))
+    assert Settings(_env_file=None).model_memory_bytes == 30 * GiB
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "localhost"])
+def test_loopback_is_this_host(host: str, one_mac: None) -> None:
+    assert this_host.is_this_host(host)
+    assert this_host.dial_host(host) == THIS
+
+
+@pytest.mark.parametrize("host", ["10.0.0.9", "mac.example", "", None])
+def test_any_other_host_is_dialled_as_before(host: str | None, one_mac: None) -> None:
+    assert not this_host.is_this_host(host)
+    assert this_host.dial_host(host) == host
+
+
+def test_without_an_address_for_this_host_loopback_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "")
+    assert this_host.dial_host("127.0.0.1") == "127.0.0.1"
+    assert store.machine_names("127.0.0.1") == ["127.0.0.1"]
+
+
+def test_the_certificate_of_a_loopback_machine_also_names_what_containers_dial(one_mac: None) -> None:
+    assert store.machine_names("127.0.0.1") == ["127.0.0.1", THIS]
+    assert store.machine_names("host=127.0.0.1") == ["127.0.0.1", THIS]
+    assert store.machine_names("10.0.0.9") == ["10.0.0.9"]
+    assert store.machine_names(None) == []
+
+
+def test_prometheus_scrapes_a_loopback_machine_through_the_host_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "")  # Prometheus is in a container either way
+    for host in ("127.0.0.1", "::1"):
+        target = scrape_target(_node(host))
+        assert target is not None
+        assert (target.address, target.url) == (THIS, f"http://{THIS}:9468/metrics")
+    other = scrape_target(_node("Mac.example"))
+    assert other is not None and other.url == "http://Mac.example:9468/metrics"
+
+
+# --- memory ---------------------------------------------------------------------------------------
+
+
+def _needs(weights_gib: float) -> fit_mod.ModelNeeds:
+    return fit_mod.ModelNeeds(weights_bytes=int(weights_gib * GiB), kv_bytes_per_token=100_000, max_context=8192)
+
+
+def test_the_budget_counts_only_on_this_host(one_mac: None) -> None:
+    assert this_host.model_budget_bytes(_node()) == 30 * GiB
+    assert this_host.model_budget_bytes(_node("10.0.0.9")) is None
+    assert "model_budget_bytes" not in metal_from_node(_node("10.0.0.9"))
+    assert metal_from_node(_node())["model_budget_bytes"] == 30 * GiB
+    assert admission.memory_ceiling(_node("10.0.0.9"))[1] == fit_mod.metal_ceiling_share(R64, 64 * GiB)
+
+
+def test_plan_and_admission_give_the_same_lower_ceiling(one_mac: None) -> None:
+    share = admission.memory_ceiling(_node())[1]
+    assert share == int(30 * GiB / R64 * 10_000) / 10_000
+    fit = fit_mod.plan_metal(_needs(26), metal_from_node(_node()))
+    assert fit.status == "fits" and fit.suggested_gpu_memory_utilization <= share
+    assert fit.metal["ceiling_bytes"] == admission.memory_ceiling(_node())[0]
+    admitted = admission.memory_budget(_node(), None, fit.suggested_gpu_memory_utilization)
+    assert admitted["gpu_memory_utilization"] == pytest.approx(fit.suggested_gpu_memory_utilization)
+    assert admission.memory_budget(_node(), None)["gpu_memory_utilization"] == share
+    assert fit_mod.plan_metal(_needs(32), metal_from_node(_node())).status == "too_large"
+
+
+def test_a_budget_above_todays_ceiling_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = (admission.memory_budget(_node(), None), admission.memory_ceiling(_node()))
+    monkeypatch.setattr(settings, "model_memory_bytes", 500 * GiB)
+    assert (admission.memory_budget(_node(), None), admission.memory_ceiling(_node())) == before
+
+
+def test_a_refusal_the_budget_causes_says_why(one_mac: None) -> None:
+    with pytest.raises(ValueError, match=r"at most about 30\.0 GiB.*also runs the Fadenstack server"):
+        admission.memory_budget(_node(), "40Gi")
+
+
+def test_a_budget_too_small_for_the_least_share_is_never_lifted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "model_memory_bytes", 2 * GiB)  # under 0.05 of the working set
+    for memory, share in ((None, None), ("1Gi", None), (None, 0.01)):
+        with pytest.raises(ValueError, match="also runs the Fadenstack server"):
+            admission.memory_budget(_node(), memory, share)
+    monkeypatch.setattr(settings, "model_memory_bytes", 4 * GiB)  # under 0.10: the plan's least
+    assert fit_mod.plan_metal(_needs(0.5), metal_from_node(_node())).status == "too_large"
+    for nothing_left in (0, -GiB):
+        monkeypatch.setattr(settings, "model_memory_bytes", nothing_left)
+        assert fit_mod.plan_metal(_needs(0.5), metal_from_node(_node())).status == "too_large"
+        with pytest.raises(ValueError, match=r"leaves a model 0\.0 GiB"):
+            admission.memory_budget(_node(), None)

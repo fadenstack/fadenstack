@@ -640,6 +640,10 @@ services:
       FADEN_BACKEND_RABBIT_PASS: ${RABBITMQ_BACKEND_PASS:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_RABBIT_VHOST: /
       FADEN_BACKEND_GATEWAY_URL: ${FADEN_BACKEND_GATEWAY_URL:-http://faden-gateway:8000}
+      # Where containers reach a model server that listens on this machine only (one Mac: server and models).
+      FADEN_BACKEND_THIS_HOST_ADDRESS: host.docker.internal
+      # What models on this Mac may take (faden tune writes it on Apple Silicon); empty elsewhere.
+      FADEN_BACKEND_MODEL_MEMORY_BYTES: ${FADEN_BACKEND_MODEL_MEMORY_BYTES:-}
       # An install that has stored data under the published development key may
       # keep it, with a warning at every start, until it is changed (Help:
       # Installing, Secrets in .env). Outside development the service refuses it otherwise.
@@ -770,6 +774,8 @@ services:
       # The text watermark keys: the current one goes to the models it starts (core/provenance_keys.py).
       - source: provenance_watermark_keys
         target: FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       FADEN_BACKEND_ENVIRONMENT: ${FADEN_BACKEND_ENVIRONMENT:-production}
       FADEN_BACKEND_DB_HOST: postgres
@@ -786,6 +792,10 @@ services:
       FADEN_BACKEND_RABBIT_PASS: ${RABBITMQ_BACKEND_PASS:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_RABBIT_VHOST: /
       FADEN_BACKEND_GATEWAY_URL: ${FADEN_BACKEND_GATEWAY_URL:-http://faden-gateway:8000}
+      # Where containers reach a model server that listens on this machine only (one Mac: server and models).
+      FADEN_BACKEND_THIS_HOST_ADDRESS: host.docker.internal
+      # What models on this Mac may take (faden tune writes it on Apple Silicon); empty elsewhere.
+      FADEN_BACKEND_MODEL_MEMORY_BYTES: ${FADEN_BACKEND_MODEL_MEMORY_BYTES:-}
       FADEN_BACKEND_LLM_GRAPH_DB_HOST: postgres
       FADEN_BACKEND_LLM_GRAPH_DB_USER: ${POSTGRES_USER:-postgres}
       FADEN_BACKEND_LLM_GRAPH_DB_PASS: ${POSTGRES_PASSWORD:?set it in .env; an install that ran without it keeps its data only with the old default value (Help, Installing, Secrets in .env)}

@@ -53,6 +53,12 @@ def scrape_target(node: Any) -> ScrapeTarget | None:
     host = str(getattr(node, "host", "") or "").strip()
     if port is None or not host:
         return None
+    from faden_backend.services.llm.monitoring import endpoint_host_for_target  # noqa: PLC0415
+
+    # Prometheus runs in a container: a machine on this host is not at its loopback from there.
+    seen = endpoint_host_for_target(f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}")
+    if seen and seen[0] == "host.docker.internal":
+        host = seen[0]
     return ScrapeTarget(node_id=str(node.id), address=host, port=port, url=f"http://{host}:{port}/metrics")
 
 

@@ -36,7 +36,13 @@ from faden_backend.services.inference.bundles import default_bundle_registry
 from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands, StepOutcome
 from faden_backend.services.inference.drivers.vllm_metal.deployment import VllmMetalDeploymentManager
 from faden_backend.services.inference.registry import registry
-from faden_backend.services.inference.service import ConflictError, DeploymentService, EnvironmentService
+from faden_backend.services.inference.service import (
+    ConflictError,
+    DeploymentService,
+    EnvironmentService,
+    _queue_for_reconcile,
+)
+from faden_backend.settings import settings
 from tests.golden.conftest import SealingFakeNodeControl
 from tests.test_inference_api import (  # noqa: F401  (fixtures)
     API,
@@ -410,6 +416,90 @@ async def test_a_deployment_starts_routes_and_publishes_in_that_order(dbsession:
     assert endpoint.published_json["base_url"] == f"https://10.0.0.9:{public}/v1"
     assert endpoint.published_json["machine_tls"] is True
     assert endpoint.published_json["driver"] == "vllm-metal"
+
+
+async def test_a_model_on_this_host_is_published_at_the_address_containers_dial(
+    dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "host.docker.internal")
+    env, mac = await _ready_environment(dbsession)
+    mac.host = "127.0.0.1"
+    dep = await _deployment(dbsession, env)
+    script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
+    script.status = {"state": "ready"}
+
+    await reconciliation.reconcile_deployment(_Ctx(dbsession), dep)
+
+    public = dep.observed_status_json["native"]["public_port"]
+    endpoint = (await dbsession.execute(select(InferenceEndpoint).where(InferenceEndpoint.deployment_id == dep.id))).scalar_one()
+    assert endpoint.address == f"https://host.docker.internal:{public}"
+    assert endpoint.published_json["base_url"] == f"https://host.docker.internal:{public}/v1"
+    assert dep.observed_status_json["observation"]["base_url"] == endpoint.published_json["base_url"]
+    assert dep.phase_message == f"Serving on https://127.0.0.1:{public}/v1"
+
+
+async def test_a_running_model_keeps_its_share_when_the_budget_shrinks(
+    dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, mac = await _ready_environment(dbsession)
+    mac.host = "127.0.0.1"
+    dep = await _deployment(dbsession, env)
+    ctx = _Ctx(dbsession)
+    script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
+    script.status = {"state": "ready"}
+    await reconciliation.reconcile_deployment(ctx, dep)
+    first = next(p for s, _, p in script.asked if s == "start")
+    assert dep.observed_status_json["native"]["memory"]["generation"] == dep.generation
+
+    monkeypatch.setattr(settings, "model_memory_bytes", 10 * 2**30)
+    script.asked.clear()
+    _queue_for_reconcile(dep)  # the periodic health check
+    await reconciliation.reconcile_deployment(ctx, dep)
+
+    assert next(p for s, _, p in script.asked if s == "start") == first
+    assert dep.phase == DeploymentPhase.RUNNING.value
+
+
+async def test_a_share_admitted_on_another_mac_is_checked_again(
+    dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, mac = await _ready_environment(dbsession)
+    mac.host = "127.0.0.1"
+    dep = await _deployment(dbsession, env, engine={"name": "vllm", "config": {"gpu_memory_utilization": 0.5}})
+    ctx = _Ctx(dbsession)
+    script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
+    script.status = {"state": "ready"}
+    await reconciliation.reconcile_deployment(ctx, dep)
+    observed = dep.observed_status_json
+    assert observed["native"]["memory"]["node_id"] == str(mac.id)
+
+    other = {**observed["native"]["memory"], "node_id": str(uuid.uuid4())}
+    dep.observed_status_json = {**observed, "native": {**observed["native"], "memory": other}}
+    monkeypatch.setattr(settings, "model_memory_bytes", 10 * 2**30)
+    _queue_for_reconcile(dep)
+    await reconciliation.reconcile_deployment(ctx, dep)
+
+    assert dep.phase == DeploymentPhase.FAILED.value
+
+
+async def test_a_new_generation_is_checked_against_the_budget_again(
+    dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, mac = await _ready_environment(dbsession)
+    mac.host = "127.0.0.1"
+    dep = await _deployment(dbsession, env, engine={"name": "vllm", "config": {"gpu_memory_utilization": 0.5}})
+    ctx = _Ctx(dbsession)
+    script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
+    script.status = {"state": "ready"}
+    await reconciliation.reconcile_deployment(ctx, dep)
+    assert dep.phase == DeploymentPhase.RUNNING.value
+
+    monkeypatch.setattr(settings, "model_memory_bytes", 10 * 2**30)
+    dep.generation += 1
+    await reconciliation.reconcile_deployment(ctx, dep)
+
+    assert dep.phase == DeploymentPhase.FAILED.value
+    assert "also runs the Fadenstack server" in dep.phase_message
 
 
 async def test_an_engine_that_died_fails_with_its_error(dbsession: AsyncSession, script: Script) -> None:

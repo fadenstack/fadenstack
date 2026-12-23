@@ -51,13 +51,18 @@ def gpus_from_utilization(utilization: dict[str, Any] | None) -> list[Gpu]:
 def metal_from_node(node: Any) -> dict[str, Any] | None:
     """A Mac's memory for :func:`fit.plan_metal`, from its ``metal`` capability (estimated until a runtime is staged)."""
     from faden_backend.services.inference.drivers.vllm_metal.admission import working_set_bytes  # noqa: PLC0415
+    from faden_backend.services.nodes.this_host import model_budget_bytes  # noqa: PLC0415
 
     working_set, estimated = working_set_bytes(node)
     if not working_set:
         return None
     metal = ((getattr(node, "capabilities_json", None) or {}).get("metal")) or {}
     unified = int(metal.get("unified_memory_bytes") or 0) if isinstance(metal, dict) else 0
-    return {"working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated}
+    found = {"working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated}
+    budget = model_budget_bytes(node)
+    if budget is not None:
+        found["model_budget_bytes"] = budget
+    return found
 
 
 async def cluster_hardware(session: Any) -> list[ClusterHardware]:
