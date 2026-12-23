@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from faden_backend.services.llm import runtime_network
 from faden_backend.web.origin import SIGN_IN_COOKIE
 
 #: The sign-in cookie's name in a browser that reached the console over HTTPS.
@@ -12,6 +13,45 @@ _PLAIN = SIGN_IN_COOKIE.encode()
 _HOST = HOST_SIGN_IN_COOKIE.encode()
 #: Takes a sign-in cookie of the plain name out of a browser that reached the console over HTTPS.
 _EXPIRE_PLAIN = _PLAIN + b'=""; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=lax'
+
+
+class RuntimesNetworkMiddleware:
+    """Over the runtimes network the backend answers only what the gateway asks for there.
+
+    A model runtime's container shares that network with the gateway, the backend and its worker
+    (``services/llm/runtime_network.py``), and reaches the backend there without nginx: without its limits on
+    sign-in, its check before the API docs, and the headers it sets. The gateway's knowledge-base calls, each
+    with a person's token, are answered; every other request that came over the network gets 404, websockets
+    a close (ASVS 5.0 V6.3.1, V13.4.5).
+
+    When the backend cannot tell (the network's subnets not read yet), the request goes on; the pairing routes
+    still count it as through a proxy (``agents/views.py``). Outermost, so nothing else runs first.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Hand the request on, or answer it here when it came over the network for another route."""
+        if scope["type"] not in ("http", "websocket") or not runtime_network.network():
+            await self.app(scope, receive, send)
+            return
+        app = scope.get("app")
+        await runtime_network.load_subnets(getattr(getattr(app, "state", None), "docker", None))
+        server = scope.get("server")
+        if runtime_network.over_network(str(server[0]) if server else None) is not True or (
+            scope["type"] == "http" and runtime_network.reachable_over_network(scope["method"], scope["path"])
+        ):
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await send({
+            "type": "http.response.start", "status": 404,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", b"22")],
+        })
+        await send({"type": "http.response.body", "body": b'{"detail":"Not Found"}'})
 
 
 class SecureCookiesMiddleware:

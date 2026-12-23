@@ -20,7 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 from aiodocker.exceptions import DockerError
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.llm_dao import ModelDAO, ProviderDAO, RuntimeDAO
@@ -365,6 +365,8 @@ async def test_the_subnets_are_read_once_and_again_after_a_failure(
     network: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(runtime_network, "_subnets", None)
+    monkeypatch.setattr(runtime_network, "_next_try", 0.0)
+    monkeypatch.setattr(runtime_network, "RETRY_SECONDS", 0.0)
     docker = _Docker()
     docker.busy = True
     await runtime_network.load_subnets(docker)
@@ -399,6 +401,19 @@ def test_a_request_to_an_address_on_the_network_may_come_from_a_runtime(
     assert runtime_network.may_come_from_a_runtime(local) is expected
 
 
+async def test_after_a_failure_docker_is_not_asked_at_every_request(
+    network: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    monkeypatch.setattr(runtime_network, "_next_try", 0.0)
+    docker = _Docker()
+    docker.busy = True
+    for _ in range(3):
+        await runtime_network.load_subnets(docker)
+    assert docker.inspected == 1
+    assert runtime_network.over_network("172.30.0.5") is None
+
+
 async def test_without_a_network_no_request_comes_from_a_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
     """``faden dev``: no runtime shares a network with the backend, and Docker is not asked."""
     monkeypatch.setattr(settings, "runtime_network", "")
@@ -407,3 +422,57 @@ async def test_without_a_network_no_request_comes_from_a_runtime(monkeypatch: py
     await runtime_network.load_subnets(docker)
     assert not hasattr(docker, "inspected")
     assert runtime_network.may_come_from_a_runtime("testserver") is False
+
+
+_RUNTIMES_SIDE = "http://172.30.0.5"  # the backend's address on the runtimes network
+_COMPOSE_SIDE = "http://172.18.0.3"  # its address on the Compose network, where nginx is
+
+
+async def _ask(app: FastAPI, base: str, method: str, path: str, **kwargs: Any) -> Any:
+    async with AsyncClient(transport=ASGITransport(app), base_url=base, timeout=2.0) as ac:
+        return await ac.request(method, path, **kwargs)
+
+
+async def test_over_the_network_only_the_gateway_s_calls_are_answered(
+    fastapi_app: FastAPI, network: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runtime reaches the backend there without nginx: no sign-in, no API docs, no pairing."""
+    monkeypatch.setattr(runtime_network, "_subnets", (ipaddress.ip_network("172.30.0.0/16"),))
+    login = {"data": {"username": "someone@example.org", "password": "guess"}}
+    for method, path, kwargs in (
+        ("POST", "/api/auth/jwt/login", login),
+        ("GET", "/api/openapi.json", {}),
+        ("POST", "/api/agent-tokens/pairings", {"json": {}}),
+        ("GET", "/api/health", {}),
+        ("DELETE", "/api/admin/rag/search", {}),
+    ):
+        r = await _ask(fastapi_app, _RUNTIMES_SIDE, method, path, **kwargs)
+        assert (r.status_code, r.json()) == (404, {"detail": "Not Found"}), path
+    # The gateway's knowledge-base calls go on to the route, which asks for a person's token.
+    r = await _ask(fastapi_app, _RUNTIMES_SIDE, "GET", "/api/admin/rag/searchable")
+    assert r.status_code == 401, r.text
+    # The same requests from the Compose network, as nginx sends them, are the routes' own business.
+    r = await _ask(fastapi_app, _COMPOSE_SIDE, "POST", "/api/auth/jwt/login", **login)
+    assert r.status_code == 400, r.text
+    r = await _ask(fastapi_app, _COMPOSE_SIDE, "GET", "/api/openapi.json")
+    assert r.status_code == 200
+
+
+async def test_when_the_backend_cannot_tell_the_request_goes_on(
+    fastapi_app: FastAPI, network: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker cannot say which network it is: the console stays up (the pairing routes still ask for the code)."""
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    monkeypatch.setattr(runtime_network, "_next_try", 0.0)
+    docker = _Docker()
+    docker.busy = True
+    monkeypatch.setattr(fastapi_app.state, "docker", docker, raising=False)
+    r = await _ask(fastapi_app, _RUNTIMES_SIDE, "GET", "/api/openapi.json")
+    assert r.status_code == 200
+    assert docker.inspected == 1
+
+
+async def test_without_a_network_every_request_goes_on(fastapi_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "runtime_network", "")
+    r = await _ask(fastapi_app, _RUNTIMES_SIDE, "GET", "/api/openapi.json")
+    assert r.status_code == 200

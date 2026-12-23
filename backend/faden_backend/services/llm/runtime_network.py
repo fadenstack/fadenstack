@@ -22,16 +22,20 @@ At the backend's start, :func:`join_existing` brings the runtimes made before th
 publishes each one's address to the gateway again. ASVS 5.0 V13.2.1 (the engine reached only by the
 services that call it), V16.5.3 (a missing runtime fails closed).
 
-A runtime runs a model's code, and on the network it reaches the backend without nginx. So a header that only
-nginx may set counts only for a request that did not come over the network: :func:`may_come_from_a_runtime`
-tells by the backend's own address for the request, against the network's subnets (:func:`load_subnets`).
-ASVS 5.0 V4.1.3.
+A runtime runs a model's code, and on the network it reaches the backend without nginx: without its limits,
+its checks and the headers it sets. The backend tells such a request by its own address for it, against the
+network's subnets (:func:`load_subnets`, :func:`over_network`). Over the network it answers only the routes
+the gateway calls there (:func:`reachable_over_network`, ``web/middleware.py``), and a header that only nginx
+may set counts only for a request that did not come that way (:func:`may_come_from_a_runtime`). ASVS 5.0
+V4.1.3, V6.3.1, V13.4.5.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import logging
+import re
+import time
 import uuid
 from typing import Any
 
@@ -52,6 +56,12 @@ RUNTIME_LABEL = "faden.runtime_id"
 
 #: The network's subnets as Docker gave them (:func:`load_subnets`); ``None`` until read in this process.
 _subnets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | None = None
+#: Seconds before Docker is asked again after it could not say.
+RETRY_SECONDS = 30.0
+_next_try = 0.0
+#: What the gateway asks the backend for, each time with a person's token (gateway ``rag_lite_client.py``): a
+#: connection of the gateway's may arrive over the network, which it shares with the backend.
+_GATEWAY_ROUTES = re.compile(r"/api/admin/rag/(?:search|searchable|documents/[^/]+/passage)")
 
 
 class JoinRefusedError(RuntimeError):
@@ -76,13 +86,16 @@ def address(runtime_id: uuid.UUID | str) -> str:
 async def load_subnets(docker: Any) -> None:
     """Read the network's subnets from Docker, once per process, for :func:`may_come_from_a_runtime`.
 
-    A failure leaves them unread: every request then counts as one that may come from a runtime, and the next
-    call tries again.
+    A failure leaves them unread, and Docker is asked again after :data:`RETRY_SECONDS`. Until then the
+    backend cannot tell (:func:`over_network`).
     """
-    global _subnets  # noqa: PLW0603 - read once per process
+    global _subnets, _next_try  # noqa: PLW0603 - read once per process
     net = network()
     if not net or _subnets is not None or docker is None:
         return
+    if time.monotonic() < _next_try:
+        return
+    _next_try = time.monotonic() + RETRY_SECONDS
     try:
         raw = await docker.inspect_network(net)
         found = tuple(
@@ -91,9 +104,7 @@ async def load_subnets(docker: Any) -> None:
             if entry.get("Subnet")
         )
     except (DockerError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        log.warning(
-            "The subnets of %s could not be read (%s); its requests are not told apart", net, type(exc).__name__,
-        )
+        log.warning("The subnets of %s could not be read (%s); tried again later", net, type(exc).__name__)
         return
     if not found:
         log.warning("Docker names no subnet for %s; its requests are not told apart", net)
@@ -101,28 +112,39 @@ async def load_subnets(docker: Any) -> None:
     _subnets = found
 
 
-def may_come_from_a_runtime(local: str | None) -> bool:
-    """Whether a request that reached the backend at its own address *local* may come from a runtime.
+def over_network(local: str | None) -> bool | None:
+    """Whether a request that reached the backend at its own address *local* came over the network.
 
-    *local* is the address the connection was made to (``scope["server"]``), which no header changes. Yes
-    when it is on the network, and when the backend cannot tell: the subnets unread, no address, or a
-    link-local one, which names no network. No without a network (``faden dev``), and for the loopback.
+    *local* is the address the connection was made to (``scope["server"]``), which no header changes.
+    ``None`` when the backend cannot tell: the subnets unread, no address, or a link-local one, which names no
+    network (Compose has the backend listen on IPv4 only, where Docker gives out none). No without a network
+    (``faden dev``), and for the loopback.
     """
     if not network():
         return False
-    if _subnets is None or not local:
-        return True
+    if not local:
+        return None
     try:
         ip = ipaddress.ip_address(local.split("%", 1)[0])
     except ValueError:
-        return True
+        return None
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if ip.is_loopback:
         return False
-    if ip.is_link_local:
-        return True
+    if ip.is_link_local or _subnets is None:
+        return None
     return any(ip.version == subnet.version and ip in subnet for subnet in _subnets)
+
+
+def may_come_from_a_runtime(local: str | None) -> bool:
+    """Whether a request to the backend's address *local* may come from a runtime: over it, or cannot tell."""
+    return over_network(local) is not False
+
+
+def reachable_over_network(method: str, path: str) -> bool:
+    """Whether the backend answers *method* *path* over the network: only the gateway's calls."""
+    return method in ("GET", "POST") and _GATEWAY_ROUTES.fullmatch(path) is not None
 
 
 def _joined(raw: dict[str, Any], net: str, name: str) -> bool | None:

@@ -660,17 +660,26 @@ async def test_a_request_through_a_proxy_nobody_named_cannot_be_told(
 async def test_a_request_over_the_runtimes_network_cannot_be_told(
     fastapi_app: FastAPI, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A model runtime's container reaches the backend without nginx: its header counts for nothing.
+    """A model runtime's container reaches the backend without nginx: no pairing, and its header counts for nothing.
 
     The backend tells by its own address for the request (``scope["server"]``), which no header changes.
     """
     monkeypatch.setattr(settings, "runtime_network", "faden-runtimes")
     monkeypatch.setattr(runtime_network, "_subnets", (ipaddress.ip_network("172.30.0.0/16"),))
-    for backend_address, expected in (("172.30.0.5", True), ("172.18.0.3", False)):
-        async with AsyncClient(
+
+    def asking(backend_address: str) -> AsyncClient:
+        return AsyncClient(
             transport=ASGITransport(fastapi_app, client=("127.0.0.1", 40000)),
             base_url=f"http://{backend_address}", timeout=2.0, headers={pairing.VIA_PROXY_HEADER: "0"},
-        ) as ac:
+        )
+
+    async with asking("172.30.0.5") as ac:
+        r = await ac.post(f"{BASE}/pairings", json={"agent": "desk", "device_label": "App", "client": {"name": "App"}})
+    assert r.status_code == status.HTTP_404_NOT_FOUND, "over the runtimes network only the gateway's calls"
+    # Were the route answered there all the same, the header would count for nothing.
+    monkeypatch.setattr(runtime_network, "reachable_over_network", lambda method, path: True)
+    for backend_address, expected in (("172.30.0.5", True), ("172.18.0.3", False)):
+        async with asking(backend_address) as ac:
             started = await _start(ac)
         assert (await _pairing_row(dbsession, started)).requester_via_proxy is expected, backend_address
 

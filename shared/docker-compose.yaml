@@ -434,8 +434,8 @@ services:
       FADEN_GATEWAY_PORT: 8000
       # Behind nginx, which sets X-Forwarded-Proto/For; uvicorn honours them
       # only from these addresses (its default is 127.0.0.1, which nginx is
-      # not here). Every peer is on the compose network; the host port above
-      # is loopback-only.
+      # not here). Every peer is on the compose network or, a model runtime,
+      # on the runtimes network; the host port above is loopback-only.
       FORWARDED_ALLOW_IPS: "*"
       FADEN_GATEWAY_RELOAD: "false"
       FADEN_GATEWAY_ENVIRONMENT: ${FADEN_GATEWAY_ENVIRONMENT:-production}
@@ -596,8 +596,9 @@ services:
       FADEN_BACKEND_PORT: 8000
       # Behind nginx, which sets X-Forwarded-Proto/For; uvicorn honours them
       # only from these addresses (its default is 127.0.0.1, which nginx is
-      # not here). Only the compose network reaches the backend, so any peer
-      # is ours. Without this the backend believes every request is plain
+      # not here). Only the compose network reaches the backend; over the
+      # runtimes network it answers the gateway's calls only (web/middleware.py).
+      # Without this the backend believes every request is plain
       # HTTP: it would refuse a TLS upload and never mark a cookie Secure.
       FORWARDED_ALLOW_IPS: "*"
       FADEN_BACKEND_RELOAD: "false"
@@ -1274,7 +1275,8 @@ networks:
   # services' containers do not reach, so the backend also puts it here (services/llm/runtime_network.py).
   # Internal, and besides the runtimes only the gateway (chats), the backend (health checks) and its worker
   # (knowledge bases) are on it: a runtime reaches no other service through it (Prometheus neither, so their
-  # metrics are not collected), and nothing gets a route out through it. A fixed name, so the backend can
+  # metrics are not collected), and nothing gets a route out through it. The backend answers a request from
+  # it only for the gateway's knowledge-base calls (web/middleware.py). A fixed name, so the backend can
   # name it.
   runtimes:
     name: faden-runtimes
