@@ -38,7 +38,10 @@ What changed from the first version, and why:
   4403: the caller may not). A device renews its token in place with
   ``token_refresh`` -- an agent's lasts minutes -- as the same caller only.
   A token's end is a check of its own: the channel never outlives the token it
-  runs on.
+  runs on. Each call is checked before the device gets it, so a device signed
+  out since its last message gets none; when the check cannot be made, the call
+  is not sent either. A ``ping`` is answered unchecked: a ``pong`` serves
+  nothing.
 
 Protocol (JSON text frames):
 
@@ -53,10 +56,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -156,6 +161,9 @@ class DeviceConnection:
     agent_id: str | None = None
     inflight: dict[str, InFlight] = field(default_factory=dict)
     connected: bool = True
+    #: Whether its caller may still be served, as of now; refuses and closes the channel when not. Set once
+    #: the device is signed in (``handle_client_websocket``); ``None``: nothing to check.
+    check: Callable[[], Awaitable[bool]] | None = None
 
     def offers(self, tool_id: str) -> bool:
         return not self.tools or any(t.get("tool_id") == tool_id for t in self.tools)
@@ -393,6 +401,13 @@ class DeviceHub:
         return None
 
     async def _request(self, conn: DeviceConnection, call: InFlight) -> None:
+        if conn.check is not None and not await conn.check():
+            # Signed out, or its access gone, since its last message, or that cannot be checked now (ASVS 5.0
+            # V7.4.1, V8.3.2): the device gets no call and the call fails now. A refusal closes the channel.
+            conn.inflight.pop(call.call_id, None)
+            refused = _failed(call.call_id, call.tool_id, "The device cannot take this call now.")
+            await self._answer(call, refused)
+            return
         request = {
             "type": "tool_call_request",
             "call_id": call.call_id,
@@ -586,6 +601,8 @@ class _Caller:
     """The token a connection runs on; ``token_refresh`` replaces it."""
 
     token: str | None
+    #: Set when ``token_refresh`` replaced the token: the recheck then times itself by the new one's end.
+    changed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 def _expires_at(token: str | None) -> float | None:
@@ -627,8 +644,14 @@ async def _refuse(ws: Any, code: str, message: str) -> None:
         await ws.close(code=4401 if code in _UNAUTHENTICATED else 4403)
 
 
-async def _still_allowed(ws: Any, caller: _Caller, conn: DeviceConnection, authenticate: Authenticator) -> bool:
-    """Whether the connection's caller may still be served; refuses and closes it when not."""
+async def _still_allowed(
+    ws: Any, caller: _Caller, conn: DeviceConnection, authenticate: Authenticator, *, unsure: bool = True,
+) -> bool:
+    """Whether the connection's caller may still be served; refuses and closes it when not.
+
+    *unsure* is the answer when the check could not be made (the backend database could not be read); the
+    channel stays open then either way.
+    """
     if caller.token is None:
         return True
     try:
@@ -636,7 +659,7 @@ async def _still_allowed(ws: Any, caller: _Caller, conn: DeviceConnection, authe
     except PermissionError as exc:
         code = str(exc.args[0])
         if code in _TRANSIENT:
-            return True
+            return unsure
         await _refuse(ws, code, str(exc.args[1] if len(exc.args) > 1 else "Refused."))
         return False
     if not _same_caller(identity, conn):
@@ -647,9 +670,35 @@ async def _still_allowed(ws: Any, caller: _Caller, conn: DeviceConnection, authe
 
 async def _recheck(ws: Any, caller: _Caller, conn: DeviceConnection, authenticate: Authenticator) -> None:
     while conn.connected:
-        await asyncio.sleep(_next_check_in(caller))
+        try:
+            await asyncio.wait_for(caller.changed.wait(), _next_check_in(caller))
+        except TimeoutError:
+            pass
+        else:
+            caller.changed.clear()
+            continue  # the new token was checked as it came; its own end times the next check
         if not await _still_allowed(ws, caller, conn, authenticate):
             return
+
+
+def _watch(
+    ws: Any, caller: _Caller, conn: DeviceConnection, authenticate: Authenticator,
+) -> asyncio.Task[None]:
+    """Checks the caller before each call the device gets (the call fails when unsure), and between messages."""
+    conn.check = functools.partial(_still_allowed, ws, caller, conn, authenticate, unsure=False)
+    return asyncio.create_task(_recheck(ws, caller, conn, authenticate))
+
+
+async def _unchecked(conn: DeviceConnection, msg: Any) -> bool:
+    """Answers a ``ping`` without a check; ``True`` when *msg* was one.
+
+    A pong serves nothing and changes nothing, and the recheck runs anyway; a check would cost two reads of
+    the backend database per ping.
+    """
+    if isinstance(msg, dict) and msg.get("type") == "ping":
+        await conn.send({"type": "pong"})
+        return True
+    return False
 
 
 async def _refresh_token(
@@ -664,6 +713,7 @@ async def _refresh_token(
     if not await _still_allowed(ws, renewed, conn, authenticate):
         return False
     caller.token = token
+    caller.changed.set()
     await ws.send_json({"type": "token_refreshed"})
     return True
 
@@ -703,7 +753,7 @@ async def handle_client_websocket(
             await ws.close(code=4401)
             return
         caller = _Caller(handshake_token or _init_token(first))
-        watch = asyncio.create_task(_recheck(ws, caller, conn, authenticate))
+        watch = _watch(ws, caller, conn, authenticate)
         while True:
             raw = await ws.receive_text()
             try:
@@ -714,6 +764,8 @@ async def handle_client_websocket(
             if isinstance(msg, dict) and msg.get("type") == "token_refresh":
                 if not await _refresh_token(ws, msg, caller, conn, authenticate):
                     return
+                continue
+            if await _unchecked(conn, msg):
                 continue
             # Each message is a request: the caller is checked as of now (ASVS 5.0 V7.4.1, V8.3.2), at the
             # cost of one read of the count of changes to access when nothing changed.

@@ -252,7 +252,10 @@ async def test_an_agent_token_signs_in_its_device_while_the_agent_lets_the_user_
 async def test_a_signed_out_device_is_let_in_no_more(
     fastapi_app: FastAPI, backend: _Backend,  # noqa: F811 - the fixture
 ) -> None:
-    """At connect, at each message and at each recheck (``authenticate_device``): 4401 on the channel."""
+    """``authenticate_device`` refuses it: at connect, and at each message, recheck and call after it (4401).
+
+    A token refused in the upgrade's header closes with 4403, as every refusal there but a bad token does.
+    """
     rows = {"device-7": DeviceSignIn(USER, AGENT_ID, revoked=False)}
 
     async def fetch_device_sign_in(device_id: str) -> DeviceSignIn | None:
@@ -495,7 +498,9 @@ def quick_recheck(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("code", "closed"), [("api_token_revoked", 4401), ("user_inactive", 4403)])
+@pytest.mark.parametrize(
+    ("code", "closed"), [("api_token_revoked", 4401), ("sign_in_ended", 4401), ("user_inactive", 4403)],
+)
 async def test_a_device_is_let_go_once_its_caller_may_no_longer(code: str, closed: int, quick_recheck: None) -> None:
     """A revoked token, a suspended person: told why, and the channel closes -- not hours later."""
     hub = DeviceHub()
@@ -533,6 +538,66 @@ async def test_a_device_renews_its_token_in_place(quick_recheck: None) -> None:
     del verdicts.as_whom[GOOD]  # the old token is no good any more; the new one carries on
     await asyncio.sleep(0.1)
     assert ws.closed is None and verdicts.seen[-1] == "renewed"
+    await _drop(ws, task)
+
+
+@pytest.mark.anyio
+async def test_a_device_no_longer_allowed_gets_no_call_and_the_call_fails_at_once() -> None:
+    """Signed out while idle: the next call is checked before it is sent, not at the next recheck."""
+    hub = DeviceHub()
+    verdicts = _Verdicts()
+    ws, task = await _connect_with(hub, verdicts)
+    verdicts.refusal = ("sign_in_ended", "This sign-in has ended. Sign in again.")
+
+    result = await asyncio.wait_for(_call(hub, agent_id=None), 2)
+    assert result.is_error and "cannot take this call" in result.content
+    told = await ws.heard()
+    assert told == {"type": "error", "code": "sign_in_ended", "message": "This sign-in has ended. Sign in again."}
+    assert ws.outbox.empty(), "no tool_call_request reached the device"
+    await asyncio.wait_for(task, 2)
+    assert ws.closed == 4401
+
+
+@pytest.mark.anyio
+async def test_a_call_for_a_device_on_another_worker_is_checked_there_too(
+    hubs: tuple[DeviceHub, DeviceHub],
+) -> None:
+    here, there = hubs
+    verdicts = _Verdicts()
+    ws, task = await _connect_with(there, verdicts)
+    await asyncio.sleep(0.05)  # the device's presence reaches Redis
+    verdicts.refusal = ("sign_in_ended", "This sign-in has ended. Sign in again.")
+
+    result = await asyncio.wait_for(_call(here, agent_id=None, session=None), 3)
+    assert result.is_error and "cannot take this call" in result.content
+    assert (await ws.heard())["code"] == "sign_in_ended"
+    await asyncio.wait_for(task, 2)
+    assert ws.closed == 4401
+
+
+@pytest.mark.anyio
+async def test_a_call_whose_check_cannot_be_made_is_not_sent_and_the_device_stays() -> None:
+    hub = DeviceHub()
+    verdicts = _Verdicts()
+    ws, task = await _connect_with(hub, verdicts)
+    verdicts.refusal = ("access_check_failed", "Your access could not be checked; try again.")
+
+    result = await asyncio.wait_for(_call(hub), 2)
+    assert result.is_error and "cannot take this call" in result.content
+    assert ws.outbox.empty() and ws.closed is None, "nothing sent, and the channel stays for the next round"
+    verdicts.refusal = None
+    await _drop(ws, task)
+
+
+@pytest.mark.anyio
+async def test_a_ping_is_answered_without_a_check() -> None:
+    hub = DeviceHub()
+    verdicts = _Verdicts()
+    ws, task = await _connect_with(hub, verdicts)
+    checks = len(verdicts.seen)
+    ws.say(type="ping")
+    assert await ws.heard() == {"type": "pong"}
+    assert len(verdicts.seen) == checks
     await _drop(ws, task)
 
 
@@ -577,6 +642,19 @@ async def test_a_renewed_token_carries_the_channel_past_the_first_ones_end() -> 
     await asyncio.sleep(3.0)
     assert ws.closed is None and ws.outbox.empty()
     await _drop(ws, task)
+
+
+@pytest.mark.anyio
+async def test_a_renewed_token_that_ends_sooner_ends_the_channel_then() -> None:
+    """The recheck times itself by the token the channel runs on now, not by the one it had when it went to sleep."""
+    hub = DeviceHub()
+    ws, task = await _connect_on(hub, _token_ending_in(60))
+    ws.say(type="token_refresh", token=_token_ending_in(2))
+    assert await ws.heard() == {"type": "token_refreshed"}
+    told = await ws.heard(timeout=4.0)
+    assert told["code"] == "invalid_token"
+    await asyncio.wait_for(task, 2)
+    assert ws.closed == 4401
 
 
 def test_the_next_check_comes_at_the_tokens_end_when_that_is_sooner() -> None:
