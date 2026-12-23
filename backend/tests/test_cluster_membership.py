@@ -396,6 +396,39 @@ async def test_removing_a_machine_from_a_stopped_cluster_is_just_the_record(dbse
 
 
 @pytest.mark.anyio()
+async def test_a_plan_names_the_cluster_as_it_is(dbsession: AsyncSession, client: _Client) -> None:
+    """.242, 23 Dec 2026: a cluster that was running and checking a machine read "dgx-pair is stopped"."""
+    env, _head, worker = await _cluster(dbsession)
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "running"
+    env.status = "degraded"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "running"
+    env.status = "pending"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "pending"
+    env.desired_state, env.status = "stopped", "ready"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "stopped"
+
+
+@pytest.mark.parametrize(("status", "word"), [("failed", "failed"), ("preparing", "starting")])
+@pytest.mark.anyio()
+async def test_a_cluster_meant_to_run_that_is_not_ready_keeps_its_machines(
+    dbsession: AsyncSession, client: _Client, status: str, word: str,
+) -> None:
+    """Taking the machine off the record alone would leave what Ray runs on it unseen."""
+    env, head, worker = await _cluster(dbsession, status=status)
+    plan = await membership.removal_plan(dbsession, None, env.id, worker.id)
+    assert plan["can_drain"] is False and plan["cluster_state"] == status
+    assert plan["reason"].startswith(f"{env.name} is {word} right now.")
+    with pytest.raises(MembershipError, match="once the cluster is ready again"):
+        await membership.remove_member(dbsession, None, env.id, worker.id)
+    head_plan = await membership.removal_plan(dbsession, None, env.id, head.id)
+    assert head_plan["can_drain"] is False, "nor its head"
+    rows = (await dbsession.execute(select(InferenceEnvironmentNode.node_id).where(
+        InferenceEnvironmentNode.environment_id == env.id))).scalars().all()
+    assert sorted(map(str, rows)) == sorted([str(head.id), str(worker.id)])
+    assert client.calls == []
+
+
+@pytest.mark.anyio()
 async def test_candidates_say_why_a_machine_cannot_join(dbsession: AsyncSession) -> None:
     env, _head, _worker = await _cluster(dbsession)
     fabric = {"network": {"fabrics": [{"cidr": "10.100.0.0/24", "ip": "10.100.0.3", "interface": "enp1", "is_up": True}]}}

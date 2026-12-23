@@ -481,6 +481,7 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
         base["drain"] = _drain_of(member)
     running = environment.desired_state == "running" and str(environment.status) in _UP
     base["cluster_running"] = running
+    base["cluster_state"] = state = cluster_state(environment)
     if environment.head_node_id == node.id and running:
         base.update(can_drain=False, reason=(
             f"{_name(node)} is the head of {environment.name}: the cluster cannot run without it. "
@@ -488,8 +489,16 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
         ))
         return base
     if not running:
-        # Nothing runs on it through this cluster: draining only keeps new
-        # work off it.
+        # Stopped, or never started: nothing runs on it through this cluster,
+        # and draining only keeps new work off it. Meant to run and not ready
+        # (starting, failed): Ray may still run copies on it, and nothing here
+        # can say where they would go; off the record alone, they would run
+        # on unseen.
+        if state not in ("stopped", "pending"):
+            base.update(can_drain=False, reason=(
+                f"{environment.name} is {_STATE_WORDS.get(state, state)} right now. Drain or remove "
+                f"{_name(node)} once the cluster is ready again, or stop the cluster first."
+            ))
         return base
     head = await session.get(InfraNode, environment.head_node_id)
     old = [_name(n) for n in (node, head) if n is not None and not supported(n.capabilities_json)]
@@ -517,6 +526,26 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
     if not placement.get("drain_patch_active") and placement.get("serve_running"):
         base["note"] = "Serve on this cluster restarts its controller once to follow drains; the models keep serving."
     return base
+
+
+#: How a cluster that is meant to run but not ready reads in a plan's reason.
+_STATE_WORDS = {"preparing": "starting", "failed": "failed", "running": "starting"}
+
+
+def cluster_state(environment: InferenceEnvironment) -> str:
+    """The cluster's state as a drain or removal plan names it.
+
+    ``running`` (ready, or degraded and serving), ``stopped`` (meant to be
+    stopped, or stopped), ``pending`` (meant to run, never started), else its
+    status (``preparing``, ``failed``). A plan used to call every cluster that
+    was not ready "stopped" -- also one running and checking a machine.
+    """
+    status = str(environment.status)
+    if environment.desired_state != "running" or status == "stopped":
+        return "stopped"
+    if status in _UP:
+        return "running"
+    return status
 
 
 def _drain_of(member: InferenceEnvironmentNode | None) -> dict[str, Any] | None:
@@ -918,12 +947,11 @@ async def removal_plan(session: AsyncSession, gateway: Any, environment_id: uuid
         raise MembershipError("That machine is in another cluster that is meant to run.", status_code=409)
     environment = await session.get(InferenceEnvironment, environment_id)
     if environment.head_node_id == node_id:
-        plan.update(can_drain=False, reason=(
+        idle = plan.get("cluster_state") in ("stopped", "pending")
+        plan.update(can_drain=idle, reason=None if idle else (
             f"{plan['machine']} is the cluster's head. Stop the cluster first to remove it."
             if plan.get("cluster_running") else plan.get("reason")
         ))
-        if not plan.get("cluster_running"):
-            plan["can_drain"] = True
     return plan
 
 
