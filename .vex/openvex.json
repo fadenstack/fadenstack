@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 12,
-  "last_updated": "2026-12-23T19:01:00Z",
+  "version": 13,
+  "last_updated": "2026-12-23T19:49:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -12567,6 +12567,7 @@
       "vulnerability": {
         "name": "CVE-2026-125203"
       },
+      "timestamp": "2026-12-23T19:49:00Z",
       "products": [
         {
           "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
@@ -12577,8 +12578,9 @@
           ]
         }
       ],
-      "status": "fixed",
-      "status_notes": "Fixed in FFmpeg 9.0.2. The fix commit e0487ec4d7038deaf2d8ba1a3267ac0f5d6ad0b7 (a cherry-pick of 3e09f5e24eb277a6d011745ff03e602f61c5c171) is an ancestor of the tag n9.0.2 (commit 946fcce07b6dcd0331c8cc609192aeff5e1924f8), and av_version_info of the shipped libavutil returns 9.0.2. The files are the FFmpeg libraries in cv2/.dylibs (Homebrew ffmpeg-lgpl 9.0.2_1)."
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The image ships FFmpeg 9.0.2: the libraries in cv2/.dylibs come from Homebrew ffmpeg-lgpl 9.0.2_1, and av_version_info of the shipped libavutil returns 9.0.2. The fix for this flaw in the cook decoder, commit e0487ec4d7038deaf2d8ba1a3267ac0f5d6ad0b7 (a cherry-pick of 3e09f5e24eb277a6d011745ff03e602f61c5c171), is an ancestor of the tag n9.0.2 (commit 946fcce07b6dcd0331c8cc609192aeff5e1924f8). So the shipped libavcodec does not contain the vulnerable code."
     },
     {
       "vulnerability": {
