@@ -324,9 +324,13 @@ def _served_since_applied(deployment: InferenceDeployment) -> bool:
     return served is not None and (applied is None or served >= applied)
 
 
-def _note_served(deployment: InferenceDeployment, ready: int) -> None:
-    """Record that the version last handed to Serve serves, the first time a copy of it does."""
-    if ready >= 1 and not _served_since_applied(deployment):
+def _note_served(deployment: InferenceDeployment, ready: int, app_status: str) -> None:
+    """Record that the version last handed to Serve serves, the first time a copy of it does.
+
+    Only once Serve says the app runs (``RUNNING``): while it rolls out a
+    new version (``DEPLOYING``), the old version's copies count as ready.
+    """
+    if app_status == "RUNNING" and ready >= 1 and not _served_since_applied(deployment):
         # From now on a copy that fails is restarted by Serve, never stopped
         # as a failed start (``_observe_serving``).
         deployment.observed_status_json = {
@@ -1327,7 +1331,7 @@ class RayDeploymentManager:
 
         app_status = ((observed or {}).get("status") or "").upper()
         applied_at = _applied_at(deployment)
-        _note_served(deployment, ready)
+        _note_served(deployment, ready, app_status)
         if app_status == "DEPLOY_FAILED" and ready > 0:
             # New copies could not start, and the ones already serving go on:
             # Serve keeps the old version when the new one fails. Serving with

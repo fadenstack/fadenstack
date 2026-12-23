@@ -459,6 +459,25 @@ async def _placement(gateway: Any, environment: InferenceEnvironment, *, budget_
 # ---------------------------------------------------------------------------
 
 
+def _refusal(
+    node: InfraNode, environment: InferenceEnvironment, member: InferenceEnvironmentNode, *, running: bool,
+) -> str | None:
+    """Why *node* cannot be drained at all, whatever runs on it (``None``: it can)."""
+    if (_drain_of(member) or {}).get("state") == "resuming":
+        # A new drain would replace the record that gives the models their
+        # counts back (``lowered``, :func:`_restore_counts`).
+        return (
+            f"{_name(node)} is still joining {environment.name} again after its last drain. "
+            "Drain it once it is back."
+        )
+    if environment.head_node_id == node.id and running:
+        return (
+            f"{_name(node)} is the head of {environment.name}: the cluster cannot run without it. "
+            "Stop the cluster instead, or drain the other machines."
+        )
+    return None
+
+
 async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) -> dict[str, Any]:
     """What draining *node_id* would do: which copies move where, which would stop, and why."""
     node = await session.get(InfraNode, node_id)
@@ -486,11 +505,9 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
     running = environment.desired_state == "running" and str(environment.status) in _UP
     base["cluster_running"] = running
     base["cluster_state"] = state = cluster_state(environment)
-    if environment.head_node_id == node.id and running:
-        base.update(can_drain=False, reason=(
-            f"{_name(node)} is the head of {environment.name}: the cluster cannot run without it. "
-            "Stop the cluster instead, or drain the other machines."
-        ))
+    refusal = _refusal(node, environment, member, running=running)
+    if refusal:
+        base.update(can_drain=False, reason=refusal)
         return base
     if not running:
         # Stopped, or never started: nothing runs on it through this cluster,
@@ -585,14 +602,30 @@ def _set_drain(member: InferenceEnvironmentNode, entry: dict[str, Any] | None) -
 
 
 async def _write_back(session: AsyncSession, member: InferenceEnvironmentNode, began_as: Any, entry: dict[str, Any] | None) -> None:
-    """Store *entry* on *member*, unless the drain changed meanwhile (stopped from the console)."""
+    """Store *entry* on *member*, unless the drain changed meanwhile (stopped from the console).
+
+    Then what this pass did is kept, so that the stop undoes it: the counts
+    it lowered (``lowered``), and Ray's drain of a machine the stop still
+    saw as never drained (it then joins again: ``resuming``).
+    """
     try:
         await session.refresh(member, ["observed_json"])
     except Exception:  # noqa: BLE001 - the row is gone: the machine left the cluster
         return
-    if (_drain_of(member) or {}).get("state") != began_as:
+    current = _drain_of(member)
+    if (current or {}).get("state") == began_as:
+        _set_drain(member, entry)
         return
-    _set_drain(member, entry)
+    done = {k: v for k, v in (entry or {}).items() if k in ("lowered", "ray_drained") and v}
+    if not done:
+        return
+    if current is None:
+        if began_as in ("starting", "moving"):
+            _set_drain(member, {**(entry or {}), "state": "resuming", "remove": False,
+                                "message": "Rejoining the cluster."})
+        return
+    _set_drain(member, {**current, **done,
+                        "lowered": {**(current.get("lowered") or {}), **(done.get("lowered") or {})}})
 
 
 def _queue(session: AsyncSession, environment: InferenceEnvironment) -> None:
@@ -717,7 +750,7 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                 to_stop = [r["actor_name"] for r in stuck]
                 if to_stop and entry.get("stop_unmovable"):
                     await _lower_counts(session, client, environment, entry, stuck,
-                                        key=f"membership:{environment.id}:{node_key}:{tag}")
+                                        key=f"membership:{environment.id}:{node_key}:{tag}", node_id=node_id)
                     await client.stop_replicas(
                         head_node_id=environment.head_node_id, actor_names=to_stop,
                         key=f"membership:{environment.id}:{node_key}:{tag}:stop:{len(to_stop)}",
@@ -749,7 +782,7 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                 entry = None
             elif state == "resuming":
                 await manager.rejoin_member(session, environment, member, gateway=gateway, tag=tag, **ctx)
-                await _restore_counts(session, entry)
+                await _restore_counts(session, environment.id, node_id, entry)
                 entry = None
         except RayCommandError as exc:
             entry.update(state="failed" if state == "starting" else state, message=exc.detail)
@@ -769,6 +802,7 @@ async def _lower_counts(
     stuck: list[dict[str, Any]],
     *,
     key: str,
+    node_id: uuid.UUID,
 ) -> None:
     """Take the copies that cannot move off their models' counts, so Serve starts no replacement.
 
@@ -791,11 +825,10 @@ async def _lower_counts(
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
     lowered = dict(entry.get("lowered") or {})
-    by_app: dict[str, int] = {}
-    for replica in stuck:
-        app = str(replica.get("app") or "")
-        if app.startswith(APP_PREFIX) and app not in lowered:
-            by_app[app] = by_app.get(app, 0) + 1
+    by_app = _stuck_by_app(stuck, lowered)
+    if not by_app:
+        return
+    runtime = await _runtime_bundle(session, environment)
     for app, count in sorted(by_app.items()):
         deployment = await _scalable(session, environment, app)
         if deployment is None:
@@ -804,20 +837,30 @@ async def _lower_counts(
         scale = dict(spec.get("scale") or {})
         before = int(scale.get("replicas") or 1)
         after = max(before - count, 0)
+        await session.flush()
+        generation = deployment.generation
         try:
+            # SCALE_SERVE_APP runs in the cluster's runtime container, named
+            # by the bundle; without it the agent answers ``no_container``.
             result = await client.scale_serve_app(
                 head_node_id=environment.head_node_id, app_name=app, replicas=after,
-                idem_prefix=f"{key}:scale:{app}:{after}",
+                idem_prefix=f"{key}:scale:{app}:{after}", runtime_bundle=runtime,
             )
-        except Exception as exc:  # noqa: BLE001 - the copies are still stopped by name
+        except Exception as exc:  # the copies are still stopped by name
             log.info("Drain: could not lower %s to %d copies (%s)", app, after, exc)
             continue
         if not result.get("scaled"):
             log.info("Drain: could not lower %s to %d copies (%s)", app, after, result.get("reason"))
             continue
+        await session.refresh(deployment)
+        if deployment.generation != generation:
+            # Changed from the console while Serve scaled: that change wins
+            # (the deployment reconciler applies it), and none is recorded.
+            continue
         if after >= 1:
             spec["scale"] = {**scale, "replicas": after}
             deployment.spec_json = spec
+            await _shift_others(session, environment.id, node_id, app=app, old=before, new=after)
         else:
             deployment.desired_state = DeploymentDesiredState.STOPPED.value
             deployment.phase = DeploymentPhase.STOPPING.value
@@ -827,6 +870,16 @@ async def _lower_counts(
         wake_reconciler_after_commit(session)
     if lowered:
         entry["lowered"] = lowered
+
+
+def _stuck_by_app(stuck: list[dict[str, Any]], lowered: dict[str, Any]) -> dict[str, int]:
+    """How many of *stuck* each model has, for the models this drain has not lowered yet."""
+    by_app: dict[str, int] = {}
+    for replica in stuck:
+        app = str(replica.get("app") or "")
+        if app.startswith(APP_PREFIX) and app not in lowered:
+            by_app[app] = by_app.get(app, 0) + 1
+    return by_app
 
 
 async def _scalable(
@@ -844,6 +897,8 @@ async def _scalable(
         return None
     if deployment is None or deployment.environment_id != environment.id:
         return None
+    if deployment.desired_state != DeploymentDesiredState.ACTIVE.value:
+        return None  # stopped or deleted meanwhile: its copies are going anyway
     if ((deployment.spec_json or {}).get("scale") or {}).get("autoscale"):
         return None
     # The same apply writes both: the agent's report (``last_run``) and the
@@ -855,14 +910,16 @@ async def _scalable(
     return deployment if isinstance(run, dict) and run.get("external_scaler") else None
 
 
-async def _restore_counts(session: AsyncSession, entry: dict[str, Any]) -> None:
+async def _restore_counts(
+    session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID, entry: dict[str, Any],
+) -> None:
     """Give the models a drain lowered their counts back (see :func:`_lower_counts`).
 
     Not a count changed since: the operator's own change stays.
     """
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
-    for change in (entry.get("lowered") or {}).values():
+    for app, change in (entry.get("lowered") or {}).items():
         try:
             deployment = await session.get(InferenceDeployment, uuid.UUID(str(change.get("deployment_id"))))
         except ValueError:
@@ -875,14 +932,57 @@ async def _restore_counts(session: AsyncSession, entry: dict[str, Any]) -> None:
         if after >= 1:
             if scale.get("autoscale") or int(scale.get("replicas") or 1) != after:
                 continue
-            spec["scale"] = {**scale, "replicas": int(change.get("replicas") or after)}
+            back = int(change.get("replicas") or after)
+            spec["scale"] = {**scale, "replicas": back}
             deployment.spec_json = spec
+            await _shift_others(session, environment_id, node_id, app=app, old=after, new=back)
         elif deployment.desired_state == DeploymentDesiredState.STOPPED.value:
             deployment.desired_state = DeploymentDesiredState.ACTIVE.value
         else:
             continue
         deployment.generation += 1
         wake_reconciler_after_commit(session)
+
+
+async def _shift_others(
+    session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID, *, app: str, old: int, new: int,
+) -> None:
+    """Keep the other drains' records of *app* in step with a count a drain changed from *old* to *new*.
+
+    Each record then gives back only its own copies: machines X and Y each
+    took one copy off a model of three; stopping X brings it to two, then
+    stopping Y to three, in either order. A record that no longer matches
+    the count (changed from the console) is left as it is: it gives nothing
+    back.
+    """
+    shifted_any = False
+    for other in await EnvironmentNodeDAO(session).list_for_environment(environment_id):
+        drain = _drain_of(other)
+        record = ((drain or {}).get("lowered") or {}).get(app)
+        if other.node_id == node_id or not drain or not record or int(record.get("to") or 0) != old:
+            continue
+        shifted = {**record, "to": new, "replicas": int(record.get("replicas") or 0) + new - old}
+        _set_drain(other, {**drain, "lowered": {**drain["lowered"], app: shifted}})
+        shifted_any = True
+    if shifted_any:
+        await session.flush()  # a later refresh of those rows (``_write_back``) reads them back
+
+
+async def _runtime_bundle(session: AsyncSession, environment: InferenceEnvironment) -> dict[str, Any] | None:
+    """The head's runtime container, which SCALE_SERVE_APP names (``None``: Ray on the host, or not known).
+
+    Without it the agent answers ``no_container``, and the copies are only
+    stopped by name: a failed lookup must not keep them from that.
+    """
+    from faden_backend.services.inference.bundles import runtime_bundle_payload_for  # noqa: PLC0415
+
+    try:
+        return await runtime_bundle_payload_for(
+            session, environment.head_node_id, environment=environment, driver="ray",
+        )
+    except Exception as exc:  # logged; the copies are still stopped by name
+        log.info("Drain: no runtime container for %s (%s)", environment.id, exc)
+        return None
 
 
 async def _forget_member(session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID) -> None:
