@@ -45,7 +45,9 @@ scrape_configs:
         regex: native
         action: drop
 
-  - job_name: native
+  # Not named "native": a target without a job label gets the name of the scrape job, and would then get the token too
+  # (ASVS 5.0 V13.2.2).
+  - job_name: native-macs
     metrics_path: /metrics
     scrape_interval: 15s
     scrape_timeout: 10s

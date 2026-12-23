@@ -81,7 +81,9 @@ def test_the_token_for_a_macs_metrics_goes_to_the_macs_alone() -> None:
     """ASVS 5.0 V13.2.1: Prometheus presents it to the targets the backend marks native, and to no other."""
     path = Path(__file__).parents[2] / "shared" / "prometheus" / "prometheus.yml"
     jobs = {job["job_name"]: job for job in yaml.safe_load(path.read_text(encoding="utf-8"))["scrape_configs"]}
-    native, others = jobs.pop("native"), jobs
+    native, others = jobs.pop("native-macs"), jobs
+    # Prometheus fills in a missing job label with the job's name: it must not be the value that is kept.
+    assert "native" not in jobs
     assert native["authorization"] == {"type": "Bearer", "credentials_file": "/run/secrets/native_metrics_token"}
     assert native["relabel_configs"] == [{"source_labels": ["job"], "regex": "native", "action": "keep"}]
     for job in others.values():
