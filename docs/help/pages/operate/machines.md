@@ -145,8 +145,9 @@ rules unchanged. While the agent is installed, a root job checks the filter abou
 `/var/log/fadenstack/pf.log`. If someone switches the filter off, for example with `sudo pfctl -d`, or changes
 the rule, the job puts both back. The deployment may stop before that.
 
-While the rule is not active, the agent stops the deployment and refuses starts. To check it, run
-`sudo faden-agent status`. See
+While the rule is not active, the agent stops the deployment and refuses starts. When the job's last check was good
+but is more than 30 seconds old, for example on a busy Mac, the agent waits up to another minute for the next one
+before it stops the deployment. To check the rule, run `sudo faden-agent status`. See
 [When the agent stops a deployment](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
 
 `sudo faden-agent uninstall` removes only the agent's own rules and tables, and ends that job. The packet filter

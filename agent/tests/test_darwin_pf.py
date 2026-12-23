@@ -127,7 +127,7 @@ def test_activate_writes_the_files_and_the_job_before_the_agent_job_starts(
     for path in (layout.pf_anchor_file, layout.pf_callers, layout.pf_plist):
         assert oct(path.stat().st_mode & 0o777) == "0o644"
     job = plistlib.loads(layout.pf_plist.read_bytes())
-    assert job["Label"] == "com.fadenstack.pf" and job["RunAtLoad"] is True and job["StartInterval"] == 5
+    assert job["Label"] == "com.fadenstack.pf" and job["RunAtLoad"] is True and job["StartInterval"] == 10
     assert job["ProgramArguments"] == ["/bin/sh", "/Library/Fadenstack/pf/check.sh"]
     assert layout.real(layout.pf_plist) == "/Library/LaunchDaemons/com.fadenstack.pf.plist"
     # the files are given to root:wheel

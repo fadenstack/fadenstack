@@ -161,8 +161,10 @@ und protokolliert in `/var/log/fadenstack/pf.log`. Schaltet jemand den Filter au
 etwa mit `sudo pfctl -d`, oder ändert die Regel, stellt der Job beides wieder her. Die Bereitstellung kann
 vorher schon stoppen.
 
-Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. Zum Prüfen führen
-Sie `sudo faden-agent status` aus. Siehe
+Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. War die letzte Prüfung
+des Jobs in Ordnung, liegt aber mehr als 30 Sekunden zurück, etwa auf einem ausgelasteten Mac, wartet der Agent bis
+zu einer weiteren Minute auf die nächste, bevor er die Bereitstellung stoppt. Zum Prüfen der Regel führen Sie
+`sudo faden-agent status` aus. Siehe
 [Wenn der Agent eine Bereitstellung stoppt](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
 
 `sudo faden-agent uninstall` entfernt nur die eigenen Regeln und Tabellen des Agenten und beendet diesen Job. Der

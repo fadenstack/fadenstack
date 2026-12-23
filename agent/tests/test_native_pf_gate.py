@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from faden_agent.native import NativeError, manager as manager_module
+from faden_agent.native.packet_filter import Late
 from tests.test_native_listeners import Account
 from tests.test_native_worker_folders import Setup, setup  # noqa: F401 - the fixture
 
@@ -51,13 +52,13 @@ def service(setup: Setup, rule: Rule, **options):  # noqa: ANN202, F811
 
 @pytest.mark.asyncio
 async def test_a_start_is_refused_with_the_sentence_when_the_rule_is_not_active(setup: Setup) -> None:  # noqa: F811
-    rule = Rule("the status is 40 s old")
+    rule = Rule("pf is not enabled")
     manager = service(setup, rule)
     with pytest.raises(NativeError) as refused:
         await manager.start_native_worker(setup.payload(setup.deployment()))
-    assert str(refused.value) == SENTENCE.format(why="the status is 40 s old")
+    assert str(refused.value) == SENTENCE.format(why="pf is not enabled")
     assert refused.value.error_code == "packet_filter"
-    assert manager.capabilities()["native_packet_filter"] == "the status is 40 s old"
+    assert manager.capabilities()["native_packet_filter"] == "pf is not enabled"
     assert not list(setup.paths.workers.glob("*.json"))  # nothing was started
     # Once the rule is active the same start goes through, and the capability clears.
     rule.why = None
@@ -96,6 +97,88 @@ async def test_an_engine_is_stopped_at_the_look_when_the_rule_stops_being_active
 
 
 @pytest.mark.asyncio
+async def test_a_late_answer_stops_no_engine_when_the_next_one_comes_in_time(setup: Setup) -> None:  # noqa: F811
+    rule = Rule()
+    manager, deployment_id = service(setup, rule), setup.deployment()
+    manager.listener_check_interval_s = 0.2
+    await setup.run(manager, deployment_id)
+    for _ in range(2):  # the second time the wait starts from the beginning
+        rule.why = Late("the status is 31 s old")
+        assert await until(lambda: manager.capabilities()["native_packet_filter"] == "the status is 31 s old")
+        await asyncio.sleep(0.6)  # several looks
+        assert manager._record(deployment_id)["state"] == "ready"  # noqa: SLF001
+        rule.why = None
+        assert await until(lambda: manager._pf_late_since is None)  # noqa: SLF001
+    await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5})
+
+
+@pytest.mark.asyncio
+async def test_an_answer_that_stays_away_stops_the_engine(setup: Setup) -> None:  # noqa: F811
+    rule = Rule()
+    manager, deployment_id = service(setup, rule), setup.deployment()
+    manager.listener_check_interval_s, manager.packet_filter_late_stop_s = 0.2, 1.0
+    await setup.run(manager, deployment_id)
+    late_from = time.monotonic()
+    rule.why = Late("the status is 31 s old")
+    assert await until(lambda: manager._record(deployment_id)["stopped_at"] is not None)  # noqa: SLF001
+    assert time.monotonic() - late_from >= 1.0
+    record = manager._record(deployment_id)  # noqa: SLF001
+    assert record["stopped_by"] == "packet_filter" and "the status is 31 s old" in record["last_error"]
+
+
+@pytest.mark.asyncio
+async def test_a_bad_answer_after_a_late_one_stops_the_engine_at_once(setup: Setup) -> None:  # noqa: F811
+    rule = Rule()
+    manager, deployment_id = service(setup, rule), setup.deployment()
+    manager.listener_check_interval_s = 0.2  # and the full wait for a late answer
+    await setup.run(manager, deployment_id)
+    rule.why = Late("the status is 31 s old")
+    assert await until(lambda: manager._pf_late_since is not None)  # noqa: SLF001
+    rule.why = "pf is not enabled"
+    assert await until(lambda: manager._record(deployment_id)["stopped_at"] is not None)  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_start_waits_for_a_late_answer_and_is_refused_when_none_comes(setup: Setup) -> None:  # noqa: F811
+    rule = Rule(Late("the status is 3600 s old"))  # a Mac that slept or was restarted
+    manager, deployment_id = service(setup, rule), setup.deployment()
+    manager.packet_filter_late_start_s = 0.3
+    with pytest.raises(NativeError, match=r"not active \(the status is 3600 s old\)") as refused:
+        await manager.start_native_worker(setup.payload(deployment_id))
+    assert refused.value.error_code == "packet_filter"
+    manager.packet_filter_late_start_s = 20.0
+    start = asyncio.create_task(manager.start_native_worker(setup.payload(deployment_id)))
+    await asyncio.sleep(0.5)
+    assert not start.done()
+    rule.why = None
+    await start
+    await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5})
+
+
+@pytest.mark.asyncio
+async def test_a_start_that_waits_for_a_late_answer_holds_up_no_stop(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    monkeypatch.setattr(manager_module, "PREVIEW_MAX_ENGINES", 2, raising=False)
+    rule = Rule()
+    manager, running, next_one = service(setup, rule, max_workers=2), setup.deployment(), setup.deployment()
+    manager.listener_check_interval_s = 0.2
+    await setup.run(manager, running)
+    rule.why = Late("the status is 31 s old")
+    start = asyncio.create_task(manager.start_native_worker(setup.payload(next_one)))
+    await asyncio.sleep(0.5)
+    assert not start.done() and not manager._lock.locked()  # noqa: SLF001
+    monkeypatch.setattr(manager, "_listener_violation", lambda *_: "listens on a port of its own")
+    asked = time.monotonic()
+    assert await until(lambda: manager._record(running)["stopped_at"] is not None)  # noqa: SLF001
+    assert time.monotonic() - asked < 10  # the start still waits (up to 30 s)
+    assert not start.done()
+    rule.why = "pf is not enabled"
+    with pytest.raises(NativeError, match=r"not active \(pf is not enabled\)"):
+        await start
+
+
+@pytest.mark.asyncio
 async def test_every_engine_is_stopped_by_one_look(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     monkeypatch.setattr(manager_module, "PREVIEW_MAX_ENGINES", 2, raising=False)
     rule = Rule()
@@ -103,7 +186,7 @@ async def test_every_engine_is_stopped_by_one_look(setup: Setup, monkeypatch: py
     manager.listener_check_interval_s = 0.2
     await setup.run(manager, first)
     await setup.run(manager, second)
-    rule.why = "the status is 20 s old"
+    rule.why = "the loaded rules do not match the installed ones"
     assert await until(lambda: all(manager._record(d)["stopped_at"] for d in (first, second)))  # noqa: SLF001
     assert {manager._record(d)["stopped_by"] for d in (first, second)} == {"packet_filter"}  # noqa: SLF001
 

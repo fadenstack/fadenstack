@@ -88,6 +88,8 @@ class NativeRuntimeManager:
     restart_grace_s: float = 30.0
     #: At most this many seconds pass between two looks (``listeners.py``).
     listener_check_interval_s: float = listeners.CHECK_INTERVAL_S
+    packet_filter_late_stop_s: float = packet_filter.LATE_STOP_S
+    packet_filter_late_start_s: float = packet_filter.LATE_START_S
     #: After an engine stops, the account is looked at up to this many times, this long apart.
     outside_passes: int = 3
     outside_wait_s: float = 0.3
@@ -143,6 +145,9 @@ class NativeRuntimeManager:
         self._pf_check = packet_filter_check if packet_filter_check is not None else packet_filter.inactive_reason
         #: Why the rule was last found not active (None: active, or not checked); shown in the capabilities.
         self._pf_problem: str | None = None
+        #: Since when the check's answer has been late (``packet_filter.Late``); this clock stands still while
+        #: the Mac sleeps, so a Mac that wakes up gives the job its time.
+        self._pf_late_since: float | None = None
         self._pf_off_said = False
         self._outside_finder = listeners.outside_families
         self._outside_end = listeners.end_outside
@@ -177,6 +182,10 @@ class NativeRuntimeManager:
             why = self._pf_check()
         except Exception as exc:  # noqa: BLE001 - what cannot be checked is not active
             why = f"the status could not be checked ({type(exc).__name__})"
+        if not isinstance(why, packet_filter.Late):
+            self._pf_late_since = None
+        elif self._pf_late_since is None:
+            self._pf_late_since = time.monotonic()
         if why != self._pf_problem:
             self._pf_problem = why
             if self._on_capabilities is not None:
@@ -194,6 +203,25 @@ class NativeRuntimeManager:
         if why is None:
             return None
         return f"the packet-filter rule for the service account is not active ({why}); see `faden-agent status`"
+
+    async def _wait_for_late_packet_filter(self) -> None:
+        """Give a late answer its time before a start. Called without a lock, so that no stop waits for it."""
+        if not self._pf_wanted:
+            return
+        deadline = time.monotonic() + self.packet_filter_late_start_s
+        while isinstance(await asyncio.to_thread(self._packet_filter_now), packet_filter.Late):
+            if time.monotonic() >= deadline:
+                return
+            await self._sleep(min(1.0, self.packet_filter_late_start_s))
+
+    def _packet_filter_stop_reason(self) -> str | None:
+        """Why running engines have to stop now, or None: a late answer counts only once it has stayed away."""
+        why = self._packet_filter_now()
+        since = self._pf_late_since
+        if isinstance(why, packet_filter.Late) and since is not None:
+            if time.monotonic() - since < self.packet_filter_late_stop_s:
+                return None
+        return why
 
     async def _stop_all_for_packet_filter(self, why: str) -> None:
         reason = f"stopped by the agent: the packet-filter rule for the service account is not active ({why})"
@@ -426,6 +454,8 @@ class NativeRuntimeManager:
         # The model's lock (the one a sync and remove_model take) is held while the worker starts and its
         # record is saved, so a removal either sees the worker or finishes before it begins.
         model_dir = self._model_root.resolve(strict=False) / spec.snapshot.relative_to(self._model_root.resolve(strict=False)).parts[0]
+        # The wait for a late packet-filter answer comes before both locks; under them the answer has to be there.
+        await self._wait_for_late_packet_filter()
         # Model lock first, then the manager lock: a long sync of this model must never hold the manager
         # lock, or a stop (of any deployment) would wait for the whole copy.
         async with _lock_for_model_dir(model_dir), self._lock:
@@ -841,7 +871,7 @@ class NativeRuntimeManager:
                     await self._stop_for_listener(deployment_id, handle, record, f"stopped by the agent: the engine {why}")
                     return
                 if self._pf_wanted:
-                    off = await asyncio.to_thread(self._packet_filter_now)
+                    off = await asyncio.to_thread(self._packet_filter_stop_reason)
                     if off is not None:
                         await self._stop_all_for_packet_filter(off)
                         if self._outside_check:

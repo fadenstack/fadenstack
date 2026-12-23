@@ -31,8 +31,8 @@ PUBLIC_PORTS = "8100:8999"
 DEFAULT_METRICS_PORT = 9468
 #: How long ``activate`` waits for the first status.
 STATUS_WAIT_SECONDS = 15.0
-#: The job's period, in seconds.
-CHECK_INTERVAL = 5
+#: The job's period, in seconds. launchd starts a job at most once every 10 s, so less has no effect.
+CHECK_INTERVAL = 10
 LOG_TAG = "fadenstack-pf"
 LOOP_ADDRESSES = ("127.0.0.1", "::1")
 
