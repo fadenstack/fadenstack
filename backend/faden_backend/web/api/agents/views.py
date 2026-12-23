@@ -46,6 +46,7 @@ from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import approval_config
 from faden_backend.services.agents import access, app_review, app_templates, pairing, tokens
 from faden_backend.services.extensions import registry
+from faden_backend.services.llm import runtime_network
 from faden_backend.services.principals import PrincipalOption, find_principals
 from faden_backend.services.skills.client import forget_agent
 from faden_backend.services.usage import closed, closed_events, closed_figures
@@ -1309,8 +1310,18 @@ def _caller(request: Request) -> str | None:
     return pairing.address(request.client.host if request.client else None)
 
 
-def _via_proxy(request: Request) -> bool:
-    """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``)."""
+async def _via_proxy(request: Request) -> bool:
+    """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``).
+
+    Only nginx can say so. A model runtime's container reaches the backend without nginx on the runtimes
+    network and could send the header itself, with an address of its choosing in ``X-Forwarded-For``: a
+    request that may come from there counts as through a proxy, whatever it says
+    (``runtime_network.may_come_from_a_runtime``; ASVS 5.0 V4.1.3).
+    """
+    await runtime_network.load_subnets(getattr(request.app.state, "docker", None))
+    server = request.scope.get("server")
+    if runtime_network.may_come_from_a_runtime(str(server[0]) if server else None):
+        return True
     return pairing.via_proxy(request.headers.get(pairing.VIA_PROXY_HEADER))
 
 
@@ -1346,7 +1357,7 @@ async def start_agent_pairing(
             metadata_json=json.dumps({"ip": ip, "retry_after": wait}),
         )
         raise _too_many(wait, "Too many sign-in requests from this address; try again later.")
-    via_proxy = _via_proxy(request)
+    via_proxy = await _via_proxy(request)
     started = await pairing.start(
         dao.session,
         secret=await _secret(dao.session),
@@ -1535,7 +1546,7 @@ async def lookup_agent_pairing(
         row.requester_ip,
         row.requester_via_proxy,
         _caller(request),
-        _via_proxy(request),
+        await _via_proxy(request),
         pairing.container_gateways(),
     )
     return PairingLookupDTO(

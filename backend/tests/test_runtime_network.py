@@ -10,6 +10,7 @@ away stops being routed.
 from __future__ import annotations
 
 import copy
+import ipaddress
 import re
 import uuid
 from types import SimpleNamespace
@@ -87,6 +88,12 @@ class _Docker:
 
     async def stop(self, cid: str) -> None:
         return None
+
+    async def inspect_network(self, name: str) -> dict[str, Any]:
+        self.inspected = getattr(self, "inspected", 0) + 1
+        if self.busy:
+            raise DockerError(500, {"message": "daemon busy"})
+        return {"Name": name, "IPAM": {"Config": [{"Subnet": "172.30.0.0/16", "Gateway": "172.30.0.1"}]}}
 
 
 class _Gateway:
@@ -349,3 +356,54 @@ async def test_the_gateway_changes_the_address_of_an_instance_it_has_only() -> N
     [(sql, params)] = executed
     assert sql.lstrip().startswith("UPDATE llm_provider_instance") and "INSERT" not in sql
     assert params == {"iid": rid, "base_url": f"http://faden-runtime-{rid}:8000"}
+
+
+# -- requests over the network ------------------------------------------------------------------------
+
+
+async def test_the_subnets_are_read_once_and_again_after_a_failure(
+    network: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    docker = _Docker()
+    docker.busy = True
+    await runtime_network.load_subnets(docker)
+    assert runtime_network.may_come_from_a_runtime("172.18.0.3"), "unread: cannot tell"
+    docker.busy = False
+    await runtime_network.load_subnets(docker)
+    await runtime_network.load_subnets(docker)
+    assert runtime_network.may_come_from_a_runtime("172.30.0.5")
+    assert not runtime_network.may_come_from_a_runtime("172.18.0.3")
+    assert docker.inspected == 2, "once failed, once read, then no more"
+
+
+@pytest.mark.parametrize(
+    ("local", "expected"),
+    [
+        ("172.30.0.5", True),  # the backend's address on the runtimes network
+        ("::ffff:172.30.0.5", True),
+        ("172.18.0.3", False),  # its address on the Compose network, where nginx is
+        ("fd00::3", False),
+        ("127.0.0.1", False),
+        ("fe80::42:acff:fe1e:5%eth1", True),  # link-local names no network
+        ("169.254.0.7", True),
+        (None, True),
+        ("", True),
+        ("testserver", True),
+    ],
+)
+def test_a_request_to_an_address_on_the_network_may_come_from_a_runtime(
+    network: str, monkeypatch: pytest.MonkeyPatch, local: str | None, expected: bool,
+) -> None:
+    monkeypatch.setattr(runtime_network, "_subnets", (ipaddress.ip_network("172.30.0.0/16"),))
+    assert runtime_network.may_come_from_a_runtime(local) is expected
+
+
+async def test_without_a_network_no_request_comes_from_a_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``faden dev``: no runtime shares a network with the backend, and Docker is not asked."""
+    monkeypatch.setattr(settings, "runtime_network", "")
+    monkeypatch.setattr(runtime_network, "_subnets", None)
+    docker = _Docker()
+    await runtime_network.load_subnets(docker)
+    assert not hasattr(docker, "inspected")
+    assert runtime_network.may_come_from_a_runtime("testserver") is False

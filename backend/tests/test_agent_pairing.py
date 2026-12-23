@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import importlib.util
+import ipaddress
 import json
 import logging
 import uuid
@@ -38,6 +39,7 @@ from faden_backend.db.models.agents import (
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.agents import pairing
+from faden_backend.services.llm import runtime_network
 from faden_backend.settings import settings
 
 BASE = "/api/agent-tokens"
@@ -653,6 +655,24 @@ async def test_a_request_through_a_proxy_nobody_named_cannot_be_told(
     # The trail says which of the two it was (ASVS 5.0 V16.2.1).
     flags = [json.loads(e.metadata_json or "{}")["via_proxy"] for e in await _events(dbsession, "agent_pairing.start")]
     assert sorted(flags) == [False, True]
+
+
+async def test_a_request_over_the_runtimes_network_cannot_be_told(
+    fastapi_app: FastAPI, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model runtime's container reaches the backend without nginx: its header counts for nothing.
+
+    The backend tells by its own address for the request (``scope["server"]``), which no header changes.
+    """
+    monkeypatch.setattr(settings, "runtime_network", "faden-runtimes")
+    monkeypatch.setattr(runtime_network, "_subnets", (ipaddress.ip_network("172.30.0.0/16"),))
+    for backend_address, expected in (("172.30.0.5", True), ("172.18.0.3", False)):
+        async with AsyncClient(
+            transport=ASGITransport(fastapi_app, client=("127.0.0.1", 40000)),
+            base_url=f"http://{backend_address}", timeout=2.0, headers={pairing.VIA_PROXY_HEADER: "0"},
+        ) as ac:
+            started = await _start(ac)
+        assert (await _pairing_row(dbsession, started)).requester_via_proxy is expected, backend_address
 
 
 async def test_a_pairing_started_before_the_server_noted_the_proxy_cannot_be_told(

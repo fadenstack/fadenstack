@@ -21,10 +21,16 @@ the address stays on 127.0.0.1 (``LLMService._extract_endpoint``).
 At the backend's start, :func:`join_existing` brings the runtimes made before this into the network, and
 publishes each one's address to the gateway again. ASVS 5.0 V13.2.1 (the engine reached only by the
 services that call it), V16.5.3 (a missing runtime fails closed).
+
+A runtime runs a model's code, and on the network it reaches the backend without nginx. So a header that only
+nginx may set counts only for a request that did not come over the network: :func:`may_come_from_a_runtime`
+tells by the backend's own address for the request, against the network's subnets (:func:`load_subnets`).
+ASVS 5.0 V4.1.3.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import uuid
 from typing import Any
@@ -44,6 +50,10 @@ ENGINE_PORT = 8000
 RUNTIME_LABEL = "faden.runtime_id"
 
 
+#: The network's subnets as Docker gave them (:func:`load_subnets`); ``None`` until read in this process.
+_subnets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] | None = None
+
+
 class JoinRefusedError(RuntimeError):
     """The container was not put on the network; the message says why, without an address."""
 
@@ -61,6 +71,58 @@ def alias(runtime_id: uuid.UUID | str) -> str:
 def address(runtime_id: uuid.UUID | str) -> str:
     """The engine's address on the network; the trailing dot keeps resolvers from trying search domains."""
     return f"http://{alias(runtime_id)}.:{ENGINE_PORT}"
+
+
+async def load_subnets(docker: Any) -> None:
+    """Read the network's subnets from Docker, once per process, for :func:`may_come_from_a_runtime`.
+
+    A failure leaves them unread: every request then counts as one that may come from a runtime, and the next
+    call tries again.
+    """
+    global _subnets  # noqa: PLW0603 - read once per process
+    net = network()
+    if not net or _subnets is not None or docker is None:
+        return
+    try:
+        raw = await docker.inspect_network(net)
+        found = tuple(
+            ipaddress.ip_network(str(entry["Subnet"]), strict=False)
+            for entry in (raw.get("IPAM") or {}).get("Config") or []
+            if entry.get("Subnet")
+        )
+    except (DockerError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        log.warning(
+            "The subnets of %s could not be read (%s); its requests are not told apart", net, type(exc).__name__,
+        )
+        return
+    if not found:
+        log.warning("Docker names no subnet for %s; its requests are not told apart", net)
+        return
+    _subnets = found
+
+
+def may_come_from_a_runtime(local: str | None) -> bool:
+    """Whether a request that reached the backend at its own address *local* may come from a runtime.
+
+    *local* is the address the connection was made to (``scope["server"]``), which no header changes. Yes
+    when it is on the network, and when the backend cannot tell: the subnets unread, no address, or a
+    link-local one, which names no network. No without a network (``faden dev``), and for the loopback.
+    """
+    if not network():
+        return False
+    if _subnets is None or not local:
+        return True
+    try:
+        ip = ipaddress.ip_address(local.split("%", 1)[0])
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return False
+    if ip.is_link_local:
+        return True
+    return any(ip.version == subnet.version and ip in subnet for subnet in _subnets)
 
 
 def _joined(raw: dict[str, Any], net: str, name: str) -> bool | None:
