@@ -232,10 +232,11 @@ class AccessDTO(BaseModel):
 
 
 class UsageDTO(BaseModel):
-    """Usage of one agent from the gateway's request log, without content and without names.
+    """Usage of one agent from closed days (``agent_usage``), without content and without names.
 
-    ``suppressed`` and ``min_group_size`` stay for consoles of 0.7.3 and older: the figures are now shown
-    for any number of people, so ``suppressed`` is false and ``min_group_size`` is not sent.
+    ``suppressed``: no day of the range shows the agent's figures (fewer than ``min_group_size`` people, or
+    not closed yet), and the totals are null. ``by_day`` holds every day of the range, each with its
+    ``state`` (``closed_figures``) and ``suppressed`` where it shows no figures.
     """
 
     suppressed: bool = False
@@ -248,6 +249,8 @@ class UsageDTO(BaseModel):
     users: int | None = None
     conversations: int | None = None
     by_day: list[dict[str, Any]]
+    #: Per reason (under_k, not_counted, open, gone), the days of the range that show no figures.
+    days_left_out: dict[str, int] | None = None
 
 
 class IssueTokenRequest(BaseModel):
@@ -427,17 +430,32 @@ class PairingLookupDTO(BaseModel):
 
 
 class ClientEventDTO(BaseModel):
-    """One event an agent's SDK reported: names, counts, durations -- never content."""
+    """One event an agent's SDK reported: names, counts, durations -- never content. Only the caller's own."""
 
     id: uuid.UUID
     type: str
-    #: Only the caller's own; another person's events keep none.
     user_id: str | None = None
     device_id: str | None
     conversation_id: str | None
     data: dict[str, Any]
     occurred_at: datetime | None
     created_at: datetime
+
+
+class EventCountsDTO(BaseModel):
+    """An agent's events per kind and closed day, of everyone (``agent_event_counts``): counts, nobody named.
+
+    ``by_day`` holds every day of the range with its ``state`` (``closed_figures``) and, on a day shown,
+    ``events``: per kind its count, where at least ``min_group_size`` people sent that kind that day (a kind
+    missing: fewer, or none). ``totals`` add up the counts shown, a lower bound.
+    """
+
+    min_group_size: int
+    kinds: list[str]
+    by_day: list[dict[str, Any]]
+    totals: dict[str, int]
+    #: Per reason (under_k, not_counted, open, gone), the days of the range that show no counts.
+    days_left_out: dict[str, int]
 
 
 class AgentTemplateDTO(BaseModel):
@@ -552,7 +570,8 @@ class DeviceDTO(BaseModel):
     app_version: str | None = None
     plugins: list[DevicePluginDTO] = Field(default_factory=list)
     mcp_programs: list[DeviceMcpProgramDTO] = Field(default_factory=list)
-    reported_at: datetime
+    #: When it reported; none on another person's device in an agent's list.
+    reported_at: datetime | None = None
 
 
 class SignInDTO(BaseModel):
@@ -564,10 +583,11 @@ class SignInDTO(BaseModel):
     user_id: uuid.UUID | None
     #: As the app named the device; in an agent's list only on the caller's own.
     device_label: str | None
-    created_at: datetime
-    last_used_at: datetime | None
-    expires_at: datetime
-    idle_expires_at: datetime
+    #: The times, on the caller's own sign-ins. Another person's in an agent's list has none of them.
+    created_at: datetime | None = None
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    idle_expires_at: datetime | None = None
     #: What the device last reported about itself; ``None`` until its SDK sends the block.
     device: DeviceDTO | None = None
 

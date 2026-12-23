@@ -101,7 +101,7 @@ export function AppSignInsCard() {
                         <DeviceReportToggle device={s.device} />
                       </Stack>
                     </TableCell>
-                    <TableCell>{new Date(s.created_at).toLocaleDateString(lang)}</TableCell>
+                    <TableCell>{s.created_at ? new Date(s.created_at).toLocaleDateString(lang) : "—"}</TableCell>
                     <TableCell>{s.last_used_at ? fmtAgo(s.last_used_at, lang) : t("app_sign_ins.never_used")}</TableCell>
                     <TableCell align="right">
                       <Button size="small" color="error" disabled={action.busy} onClick={() => setTarget(s)}>

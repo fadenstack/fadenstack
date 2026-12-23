@@ -938,7 +938,10 @@ USAGE_CLOSE_INTERVAL_SEC = 600
 
 
 async def _usage_close_loop(app: FastAPI) -> None:
-    """Every ten minutes: freeze the usage days whose rollups are final, a batch at a time, one worker."""
+    """Every ten minutes: freeze the usage days whose rollups are final, a batch at a time, one worker.
+
+    Then audit the apps' plain-http switches (``_audit_plain_http``).
+    """
     import random  # noqa: PLC0415
     from datetime import UTC, datetime  # noqa: PLC0415
 
@@ -955,15 +958,36 @@ async def _usage_close_loop(app: FastAPI) -> None:
                     config = await usage_config.read(session)
                     frozen = await closed.run_pass(session, gw, config, datetime.now(UTC))
                     await session.commit()
-                if len(frozen) == closed.BATCH:
-                    pause = 5  # more to catch up on
-                if frozen:
-                    log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
+                    if len(frozen) == closed.BATCH:
+                        pause = 5  # more to catch up on
+                    if frozen:
+                        log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
+                    await _audit_plain_http(session, gw)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Closing usage days failed.")
         await asyncio.sleep(pause)
+
+
+async def _audit_plain_http(session: Any, gw: Any) -> None:
+    """Plain http switched on or off for a local MCP server: to the audit log (``closed_events``).
+
+    On its own, after the pass's days are committed: a failure here neither undoes them nor slows the
+    closing of a backlog.
+    """
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from faden_backend.services.usage import closed_events  # noqa: PLC0415
+
+    try:
+        await closed_events.audit_pass(session, gw, datetime.now(UTC))
+        await session.commit()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Auditing plain-http events failed.")
+        await session.rollback()
 
 
 def _start_usage_close(app: FastAPI) -> None:

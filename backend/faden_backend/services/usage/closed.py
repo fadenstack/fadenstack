@@ -30,7 +30,9 @@ k there is), so nothing of the kind outlives the per-person retention:
   against their day, so they are kept only where they add up to it exactly; else none (``small``
   ``hours_unmatched``): a person erased after the hours were final, a late record, or a time zone with a
   half-hour offset (its days do not begin on a UTC hour) would leave a rest the hours do not show;
-- per agent its conversations (``conversations``), counted from the request log while it holds the day.
+- per agent its conversations (``conversations``), counted from the request log while it holds the day;
+- per agent and kind the apps' events, where 5 or more people sent them (``closed_events.freeze``;
+  ``events_kept`` marks the day).
 
 People are counted exactly from the per-person rollup while it still holds the day; a day frozen later (on
 the first run after an upgrade) has only each cell's own count, a lower bound that errs towards hiding.
@@ -59,6 +61,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.usage_closed import UsageClosedDay, UsageClosedUnit
+from faden_backend.services.usage import closed_events
 from faden_backend.services.usage.config import K_FLOOR, UsageSettings
 from faden_backend.services.usage.measures import COUNTS, Measures
 from faden_backend.services.usage.rollups import DayRange
@@ -248,8 +251,7 @@ async def freeze_day(
         whole.add(row)
     whole.users = {str(person["user_id"]) for person in persons}
     if whole.people < K_FLOOR:
-        used = {"under": True} if not whole.empty else {}
-        return await _insert_day(session, day, zone, now, figures=Measures(), people=0, small=used)
+        return await _freeze_small_day(session, gw, day, zone, now, used=not whole.empty)
     units: list[dict[str, Any]] = []
     small: dict[str, Any] = {}
     for kind in FLAT:
@@ -272,7 +274,20 @@ async def freeze_day(
         return False
     if units:
         await session.execute(pg_insert(UsageClosedUnit), units)
+    await closed_events.freeze(session, gw, day, zone)
     return True
+
+
+async def _freeze_small_day(
+    session: AsyncSession, gw: AsyncSession, day: date, zone: ZoneInfo, now: datetime, *, used: bool,
+) -> bool:
+    """A day of fewer than 5 people: only whether it was used. A day nobody used shows, so do its events."""
+    made = await _insert_day(
+        session, day, zone, now, figures=Measures(), people=0, small={"under": True} if used else {},
+    )
+    if made and not used:
+        await closed_events.freeze(session, gw, day, zone)
+    return made
 
 
 #: How far a day's cost may differ from its hours' (each rollup row's cost is rounded to 10 places).
@@ -337,7 +352,7 @@ async def _insert_day(
         pg_insert(UsageClosedDay)
         .values(
             day=day, time_zone=zone.key, counted=True, people=people, small=small, frozen_at=now,
-            **figures.stored(),
+            events_kept=True, **figures.stored(),
         )
         .on_conflict_do_nothing(index_elements=["day"])
         .returning(UsageClosedDay.day),

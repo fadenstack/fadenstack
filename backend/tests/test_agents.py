@@ -541,11 +541,12 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); closed usage days (``fr0z3nd``) are the one head."""
+    """It follows the local skills migration (``l0c4lsk``); closed event counts (``4ctk3vt``) are the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["fr0z3nd"]
+    assert scripts.get_heads() == ["4ctk3vt"]
+    assert scripts.get_revision("4ctk3vt").down_revision == "fr0z3nd"
     assert scripts.get_revision("fr0z3nd").down_revision == "c4llr0l"
     assert scripts.get_revision("c4llr0l").down_revision == "p41rv14"
     assert scripts.get_revision("p41rv14").down_revision == "cr3d0n3"
@@ -1312,6 +1313,12 @@ async def test_an_agents_sign_ins_name_only_the_callers_own(
     assert (listed[theirs["device_id"]]["user_id"], listed[theirs["device_id"]]["device_label"]) == (None, None)
     assert "PERSONS-LAPTOP" not in r.text
     assert str(user.id) not in r.text
+    # Another person's sign-in has no time and no day at all; the caller's own keep theirs.
+    times = ("created_at", "last_used_at", "expires_at", "idle_expires_at")
+    assert [listed[theirs["device_id"]][name] for name in times] == [None] * 4
+    assert all(listed[mine["device_id"]][name] is not None for name in times)
+    assert not {"last_used_on", "ends_on"} & set(listed[theirs["device_id"]])
+    assert r.json()[0]["device_id"] == mine["device_id"]
 
     # Still signed out by a maintainer; and the person's own list names it.
     signed_in.user = user
