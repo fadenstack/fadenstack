@@ -72,6 +72,8 @@ class WorkerSpec:
     #: The backend's readiness deadline, already clamped; None: :func:`ready_timeout`.
     start_timeout_s: int | None = None
     watermark_config: dict[str, Any] | None = field(default=None, repr=False)
+    #: SHA-256 of the token that opens the engine's metrics (``native_metrics.py``); None: the server sends none.
+    metrics_token_sha256: str | None = None
 
 
 def supports_watermark(engines: Any) -> bool:
@@ -365,7 +367,16 @@ def parse_spec(payload: dict[str, Any], *, model_root: Path) -> WorkerSpec:
                     for k in ("id", "hf_repo_id", "revision")},
         start_timeout_s=_start_timeout(payload.get("start_timeout_s")),
         watermark_config=_watermark_config(payload["watermark_config"]) if "watermark_config" in payload else None,
+        metrics_token_sha256=_token_digest(payload.get("metrics_token_sha256")),
     )
+
+
+def _token_digest(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise NativeError("metrics_token_sha256 must be 64 lower-case hexadecimal digits")
+    return value
 
 
 def _start_timeout(value: Any) -> int | None:

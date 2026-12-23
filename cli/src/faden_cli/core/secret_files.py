@@ -35,6 +35,8 @@ SECRET_FILES: tuple[str, ...] = (
     "FADEN_BACKEND_SETTINGS_MASTER_KEY",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY_PREVIOUS",
     "FADEN_BACKEND_CREDENTIAL_PEPPER",
+    # Seals nothing, but Prometheus reads it from a file only (credentials_file).
+    "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     "FADEN_MCP_ENCRYPTION_KEY",
     "FADEN_MCP_ENCRYPTION_KEY_PREVIOUS",
     # The provenance engine's signer, hash keys and text watermark keys (core/provenance_keys.py). Not
@@ -49,6 +51,8 @@ REQUIRED: frozenset[str] = frozenset({
     "FADEN_GATEWAY_ENCRYPTION_KEY",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY",
     "FADEN_BACKEND_CREDENTIAL_PEPPER",
+    # Empty, the metrics port of a Mac would answer without a token.
+    "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     "FADEN_MCP_ENCRYPTION_KEY",
 })
 _READABLE = 0o644

@@ -172,8 +172,10 @@ Paketfilter ist dann wieder aus, sofern ihn nichts anderes eingeschaltet hält.
 
 Ein anderer Host, etwa ein Gateway oder Prometheus, erreicht die Ports 8100 bis 8999 und 9468 nur, wenn Sie ihn als
 Aufrufer hinzufügen. Damit kommt er nur durch den Paketfilter: Die Ports 8100 bis 8999 verlangen weiterhin gegenseitiges
-TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Um
-Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
+TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Ab
+Agent-Version 0.3.1 verlangt er das Token dieser Installation, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in
+`~/fadenstack/.env`. Der Prometheus des Servers legt es vor. Ein eigener Prometheus braucht es als Bearer-Token unter
+`authorization`. Um Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
 pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusätzlichen Aufrufer an. Ein Beitritt ohne
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.

@@ -8,6 +8,7 @@ the order (start, ready, route, publish; unroute, stop, deleted), the ports
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -436,6 +437,29 @@ async def test_a_model_on_this_host_is_published_at_the_address_containers_dial(
     assert endpoint.published_json["base_url"] == f"https://host.docker.internal:{public}/v1"
     assert dep.observed_status_json["observation"]["base_url"] == endpoint.published_json["base_url"]
     assert dep.phase_message == f"Serving on https://127.0.0.1:{public}/v1"
+
+
+@pytest.mark.parametrize(("known", "token"), [
+    ({"port": 9468, "token": True}, "a-token\n"),
+    ({"port": 9468}, "a-token"),  # an agent before 0.3.1
+    ({"port": 9468, "token": True}, ""),  # an install without one
+])
+async def test_the_start_carries_the_digest_of_the_metrics_token_for_an_agent_that_asks_for_one(
+    dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch, known: dict[str, Any], token: str,
+) -> None:
+    monkeypatch.setattr(settings, "native_metrics_token", token)
+    env, mac = await _ready_environment(dbsession)
+    mac.capabilities_json = {**mac.capabilities_json, "native_metrics": known}
+    dep = await _deployment(dbsession, env)
+
+    await reconciliation.reconcile_deployment(_Ctx(dbsession), dep)
+
+    start = next(p for s, _, p in script.asked if s == "start")
+    assert "a-token" not in str(start), "never the token itself"
+    if token and known.get("token"):
+        assert start["metrics_token_sha256"] == hashlib.sha256(b"a-token").hexdigest()
+    else:
+        assert "metrics_token_sha256" not in start
 
 
 async def test_a_running_model_keeps_its_share_when_the_budget_shrinks(

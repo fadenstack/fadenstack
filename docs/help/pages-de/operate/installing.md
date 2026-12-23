@@ -253,6 +253,7 @@ Zufallswert (`openssl rand -base64 48`):
 | `POSTGRES_PASSWORD` | Die Datenbank-Anmeldung aller Dienste |
 | `FADEN_BACKEND_SETTINGS_MASTER_KEY` | Die Geheimnisse, die die Konsole speichert |
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | Die Zugangsdaten der Maschinen. Ein eigener Wert, den `faden secrets rotate` nie ändert, sodass die Maschinen verbunden bleiben |
+| `FADEN_BACKEND_NATIVE_METRICS_TOKEN` | Die Engine-Metriken eines Macs (Port 9468), die der Prometheus des Servers damit liest. Nach einer Änderung gilt der neue Wert dort, sobald der Server das laufende Modell wieder geprüft hat |
 | `FADEN_GATEWAY_ENCRYPTION_KEY` | Die Chats: Nachrichten, Titel, Gedächtnis, Notizen zu Anhängen. Erforderlich: Ohne ihn startet das Gateway nicht. Bewahren Sie ihn bei den Sicherungen auf, denn damit versiegelte Chats öffnet kein anderer Schlüssel |
 | `FADEN_MCP_ENCRYPTION_KEY` | Die Zugangsdaten der MCP-Server |
 | `FADEN_GATEWAY_MCP_SERVICE_TOKEN`, `FADEN_BACKEND_MCP_SERVICE_TOKEN`, `FADEN_MCP_SERVICE_TOKEN` | Aufrufe des MCP-Dienstes. Ein Wert für alle drei |
@@ -269,7 +270,7 @@ Entwicklungswerten, die mit dem Quellcode veröffentlicht sind, und sagen, was z
 
 ??? info "Die Schlüssel, die Inhalte öffnen, sind Dateien, keine Umgebung"
     Der Settings-Master-Key, der Pepper, der MCP-Schlüssel und der Chat-Schlüssel (und während einer Rotation ihre
-    `_PREVIOUS`-Werte) stehen in keiner Container-Umgebung, wo `docker inspect` und die Container-Seiten der
+    `_PREVIOUS`-Werte) sowie das Token für die Metriken eines Macs stehen in keiner Container-Umgebung, wo `docker inspect` und die Container-Seiten der
     Konsole sie zeigen würden. Vor jedem Compose-Befehl, den es ausführt, schreibt `faden` sie aus der `.env` nach
     `~/fadenstack/secrets/` (nur für Sie lesbar), und Compose bindet jede Datei in den Dienst ein, der sie liest,
     unter `/run/secrets`. Ändern Sie sie weiter in der `.env`: Nach einer Änderung von Hand führen Sie `faden up`

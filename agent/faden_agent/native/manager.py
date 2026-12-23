@@ -453,6 +453,10 @@ class NativeRuntimeManager:
                     and current.get("watermark_key_version") == watermark.get("watermark_key_version")
                 )
                 if same:
+                    if current.get("metrics_token_sha256") != spec.metrics_token_sha256:
+                        # The engine does not know it: only the agent asks for the token.
+                        current["metrics_token_sha256"] = spec.metrics_token_sha256
+                        self._save(current)
                     return {"ok": True, "pid": current["pid"], "port": current["port"],
                             "started_at": current["started_at"], "existing": True, **watermark}
                 # A new generation or a changed payload: the old engine goes first (C1 contract).
@@ -540,6 +544,7 @@ class NativeRuntimeManager:
                     "cmd_sha256": procs.cmd_hash(argv),
                     "env_sha256": _env_hash(spec.env),
                     **watermark,
+                    "metrics_token_sha256": spec.metrics_token_sha256,
                     "port": spec.port,
                     "socket": str(socket_path),
                     "socket_id": None,
@@ -864,6 +869,7 @@ class NativeRuntimeManager:
                         handle.socket = handle.socket.recorded()
                     except SocketRefused:
                         continue  # it changed since the probe: looked at again
+                    record = self._record(deployment_id) or record  # a repeated start may have changed the token
                     record.update(state="ready", ready_at=time.time(), socket_id=list(handle.socket.made or ()))
                     self._save(record)
                     log.info("Native worker %s is ready", deployment_id)

@@ -317,6 +317,7 @@ class NodeAgentService:
             host_directory=self._config.model_tls_host_dir or None,
             image_loader=_load_tls_image,
             engine_socket=self._native.engine_socket if self._native is not None else None,
+            loopback_only=self._config.loopback_only,
         )
 
         async def _refresh_now() -> None:
@@ -534,10 +535,11 @@ class NodeAgentService:
         """Darwin only: the metrics-only pass-through, advertised as ``native_metrics: {port}`` once it is bound."""
         if self._native is None or not self._config.native_metrics_port or self._metrics_passthrough is not None:
             return
-        from faden_agent.native_metrics import MetricsPassthrough, worker_socket  # noqa: PLC0415
+        from faden_agent.native_metrics import MetricsPassthrough, running_worker  # noqa: PLC0415
 
         native = self._native
-        server = MetricsPassthrough(lambda: worker_socket(native), port=self._config.native_metrics_port)
+        where: dict[str, Any] = {"bind_hosts": ("127.0.0.1",)} if self._config.loopback_only else {}
+        server = MetricsPassthrough(lambda: running_worker(native), port=self._config.native_metrics_port, **where)
         try:
             server.start()
         except OSError as exc:
@@ -545,7 +547,7 @@ class NodeAgentService:
                       self._config.native_metrics_port, exc)
             return
         self._metrics_passthrough = server
-        static_capabilities["native_metrics"] = {"port": server.port}
+        static_capabilities["native_metrics"] = {"port": server.port, "token": True}  # takes metrics_token_sha256
         log.info("Metrics pass-through on port %s", server.port)
 
     async def _start_native(self, static_capabilities: dict[str, Any]) -> Any:

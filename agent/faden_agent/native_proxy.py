@@ -16,8 +16,8 @@ Order of events for a connection:
 4. h11 parses the request; framing that could smuggle (CL and TE together,
    duplicate CL, HTTP/1.0) is refused; the path and method must be on the
    allowlist;
-5. the request is forwarded to the engine's Unix socket (``native/engine_socket.py``;
-   a route no deployment holds leads to ``127.0.0.1:<internal>``) with Host and
+5. the request is forwarded to the engine's Unix socket (``native/engine_socket.py``),
+   never to a port (only the self-test's own upstream has one), with Host and
    X-Forwarded-* set here (never taken from the client), and the response is
    streamed back with backpressure. A client that goes away closes the
    upstream socket, so vLLM aborts the generation.
@@ -38,7 +38,7 @@ import os
 import socket
 import ssl
 import threading
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -201,10 +201,11 @@ class _Gone(Exception):
 
 @dataclass(frozen=True)
 class _Route:
-    """Where a public port leads: to the engine the server knows by *internal*, or to that port on 127.0.0.1."""
+    """Where a public port leads: to the engine the server knows by *internal*."""
 
     internal: int
-    engine: bool = False
+    #: False only in ``self_test``: its upstream is a port on 127.0.0.1.
+    engine: bool = True
 
 
 @dataclass
@@ -290,12 +291,9 @@ class NativeProxy:
     def connections(self) -> int:
         return self._active
 
-    async def apply(self, routes: Mapping[int, int], *, engines: Collection[int] = ()) -> None:
-        """Serve exactly *routes* (public -> internal): bind new ports first, then drop the gone ones.
-
-        *engines*: the public ports that lead to an engine of this agent, over its socket only.
-        """
-        wanted = {public: _Route(internal, public in engines) for public, internal in routes.items()}
+    async def apply(self, routes: Mapping[int, int]) -> None:
+        """Serve exactly *routes* (public port -> engine): bind new ports first, then drop the gone ones."""
+        wanted = {public: _Route(internal) for public, internal in routes.items()}
         await asyncio.wrap_future(self._submit(self._apply(wanted)))
 
     async def _bind(self, port: int) -> _Listener:
@@ -810,7 +808,7 @@ def self_test(limits: ProxyLimits | None = None) -> str | None:
 
             up_port = asyncio.run_coroutine_threadsafe(_upstream(), proxy._loop).result(5)  # type: ignore[arg-type]  # noqa: SLF001
             listener = asyncio.run_coroutine_threadsafe(proxy._bind(0), proxy._loop).result(5)  # type: ignore[arg-type]  # noqa: SLF001
-            listener.route = _Route(up_port)
+            listener.route = _Route(up_port, engine=False)
             proxy._listeners[listener.port] = listener  # noqa: SLF001
             proxy._bound = frozenset(proxy._listeners)  # noqa: SLF001
             port = listener.port

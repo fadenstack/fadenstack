@@ -564,6 +564,13 @@ def _mac_tls(pki: Pki, tmp_path: Path) -> ModelTls:
     return tls
 
 
+@pytest.mark.parametrize("loopback_only", [True, False])
+def test_with_the_server_on_this_machine_the_proxy_is_on_loopback_alone(tmp_path: Path, loopback_only: bool) -> None:
+    tls = ModelTls(runtime=None, directory=tmp_path, loopback_only=loopback_only)
+    proxy = NativeBackend(tls).proxy
+    assert proxy._bind_hosts == (("127.0.0.1",) if loopback_only else ("0.0.0.0", "::"))  # noqa: S104, SLF001
+
+
 @pytest.mark.asyncio
 async def test_owned_routes(pki: Pki, tmp_path: Path) -> None:
     tls = _mac_tls(pki, tmp_path)

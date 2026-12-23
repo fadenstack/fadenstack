@@ -518,6 +518,9 @@ class Settings(BaseSettings):
     # Host path of the generated file_sd targets file (mounted into
     # both the prometheus and backend containers in the shared stack).
     prom_targets_file: str = "shared/prometheus/targets.json"
+    # What Prometheus presents to a Mac's metrics port (shared/prometheus/prometheus.yml, job native), mounted as a
+    # file (/run/secrets). The Mac's agent gets its SHA-256 with a model's start. Empty: the port asks for none.
+    native_metrics_token: str = ""
     # Host directory the Grafana dashboard file provider reads; rendered
     # per-runtime dashboards (vllm-rt-*.json) are written here.
     prom_dashboard_dir: str = "shared/grafana/provisioning/dashboards/json"

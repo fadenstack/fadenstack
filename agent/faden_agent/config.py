@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import socket
@@ -198,6 +199,16 @@ class AgentConfig:
     #: before it is closed and opened again: a stream the backend never
     #: acknowledged is not one it reads, however healthy the socket looks.
     hello_ack_timeout_sec: float = 30.0
+
+    @property
+    def loopback_only(self) -> bool:
+        """The server reaches this machine on loopback, so it is on this machine: nothing need listen elsewhere."""
+        if self.advertise_host.strip().lower() == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(self.advertise_host.strip().strip("[]")).is_loopback
+        except ValueError:
+            return False
 
     @classmethod
     def from_env(cls) -> AgentConfig:

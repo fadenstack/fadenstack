@@ -23,6 +23,7 @@ from faden_agent.native import proc as procs
 from faden_agent.native import stage as st
 from faden_agent.native import worker as workers
 from faden_agent.native.manager import NativeRuntimeManager
+from faden_agent.native_metrics import running_worker
 from tests.native_fakes import build_runtime, carrier, layer_from_dir
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
@@ -271,6 +272,29 @@ async def test_one_worker_per_mac_and_generations(env) -> None:
     assert err.value.error_code == "worker_exists" and "at most 1" in str(err.value)
     await manager.stop_native_worker({"deployment_id": DEP, "grace_s": 1})
     await manager.close()
+
+
+@pytest.mark.asyncio
+async def test_the_metrics_token_changes_under_the_running_engine(env) -> None:
+    """An updated server repeats the start with its token's digest: the engine goes on, the port asks for the token."""
+    paths, models, snap = env
+    manager = _manager(paths, models)
+    port = _free_port()
+    first = await manager.start_native_worker(_payload(snap, port))
+    try:
+        assert (await _settle(manager))["state"] == "ready"
+        for digest in ("ab" * 32, None):  # and back: a server that was rolled back sends none
+            again = await manager.start_native_worker(_payload(snap, port, metrics_token_sha256=digest))
+            assert again["existing"] and again["pid"] == first["pid"]
+            worker = running_worker(manager)
+            assert worker is not None and worker.token_sha256 == digest
+            assert worker.engine == manager.engine_socket(port)
+        for bad in ("", "AB" * 32, "ab" * 31, 1, "ab" * 32 + "\n"):
+            with pytest.raises(NativeError):
+                await manager.start_native_worker(_payload(snap, port, metrics_token_sha256=bad))
+    finally:
+        await manager.stop_native_worker({"deployment_id": DEP, "grace_s": 1})
+        await manager.close()
 
 
 @pytest.mark.asyncio

@@ -235,6 +235,7 @@ Started by hand with `docker compose` instead, set them yourself, each to a long
 | `POSTGRES_PASSWORD` | The database login every service uses |
 | `FADEN_BACKEND_SETTINGS_MASTER_KEY` | The secrets the console stores |
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | The machines' credentials. A value of its own, which `faden secrets rotate` never changes, so the machines stay connected |
+| `FADEN_BACKEND_NATIVE_METRICS_TOKEN` | The engine metrics of a Mac (port 9468), which the server's Prometheus reads with it. After a change, the port takes the new value once the server has checked the running model again |
 | `FADEN_MCP_ENCRYPTION_KEY` | The credentials of MCP servers |
 | `FADEN_GATEWAY_ENCRYPTION_KEY` | The chats: messages, titles, memory, attachment notes. Required: the gateway does not start without it. Keep it with the backups, since chats sealed with it open with no other key |
 | `FADEN_GATEWAY_MCP_SERVICE_TOKEN`, `FADEN_BACKEND_MCP_SERVICE_TOKEN`, `FADEN_MCP_SERVICE_TOKEN` | Calls to the MCP service. One value for all three |
@@ -251,7 +252,7 @@ values that are published with the source code, and say what to set.
 
 ??? info "The keys that open content are files, not environment"
     The settings master key, the pepper, the MCP key and the chat key (and their `_PREVIOUS` values during a
-    rotation) are not in any container's environment, where `docker inspect` and the console's container pages
+    rotation), and the token for a Mac's metrics, are not in any container's environment, where `docker inspect` and the console's container pages
     would show them. Before every compose command it runs, `faden` writes them from `.env` into
     `~/fadenstack/secrets/` (readable by you only), and compose mounts each into the service that reads it, under
     `/run/secrets`. Keep changing them in `.env` as before: after a change by hand, run `faden up` so the

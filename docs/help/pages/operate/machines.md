@@ -156,7 +156,9 @@ is then off again, unless something else keeps it on.
 
 Another host, for example a gateway or Prometheus, reaches ports 8100 to 8999 and 9468 only if you add it as a caller.
 That only lets it through the packet filter: ports 8100 to 8999 still require mutual TLS with the server's client
-certificate. Port 9468 serves only aggregate metrics, with no prompt text. To add callers, run
+certificate. Port 9468 serves only aggregate metrics, with no prompt text. From agent version 0.3.1, it asks for this
+install's token, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in `~/fadenstack/.env`. The server's Prometheus presents it. A
+Prometheus of your own needs it as the bearer token in `authorization`. To add callers, run
 `sudo faden-agent join <server> --caller HOST` on the Mac, with one `--caller` for each host. Each join replaces the
 list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
 extra callers. Stop the deployments first, as the warning above says.

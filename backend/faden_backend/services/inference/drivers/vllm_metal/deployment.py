@@ -2,9 +2,10 @@
 
 The sequence (CONTRACTS.md § C1, agreed with B1 and C2):
 
-start   ``start_native_worker`` on 127.0.0.1:P+20000, then ``native_worker_status``
+start   ``start_native_worker`` with the number P+20000, then ``native_worker_status``
         until ready, then ``model_tls_route`` ensure P -> P+20000, then publish
-        ``https://<machine>:P/v1``.
+        ``https://<machine>:P/v1``. To an agent from 0.3.1 on, P+20000 is the
+        engine's number only (it serves on a Unix socket); before, its port on 127.0.0.1.
 stop    ``model_tls_route`` remove, then ``stop_native_worker``, then STOPPED
         (or DELETED, which this manager sets itself: the reconciler purges the
         row only once the phase says the engine is gone).
@@ -15,6 +16,7 @@ never waits out a cold start.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import uuid
@@ -44,6 +46,7 @@ from faden_backend.services.inference.drivers.vllm_metal.commands import NativeC
 from faden_backend.services.llm.kinds import CHAT, deployment_kind
 from faden_backend.services.nodes.this_host import dial_host
 from faden_backend.services.provenance import watermark
+from faden_backend.settings import settings
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +112,19 @@ def _save_native(deployment: InferenceDeployment, native: dict[str, Any]) -> Non
 def _runtime_has_watermark(bundle: RuntimeBundleManifest) -> bool:
     capabilities = getattr(bundle, "runtime_capabilities", None)
     return getattr(capabilities, "text_watermark", None) is True
+
+
+def _metrics_token(node: Any) -> dict[str, str]:
+    """The digest of the token Prometheus presents to the Mac's metrics port, for an agent that asks for one.
+
+    The agent never gets the token itself. One that does not know the field gets nothing new, so its start
+    command stays the same.
+    """
+    port = (getattr(node, "capabilities_json", None) or {}).get("native_metrics")
+    token = settings.native_metrics_token.strip()
+    if not token or not isinstance(port, dict) or port.get("token") is not True:
+        return {}
+    return {"metrics_token_sha256": hashlib.sha256(token.encode()).hexdigest()}
 
 
 def _start_watermark(
@@ -346,6 +362,7 @@ class VllmMetalDeploymentManager:
             return
         watermark_field, watermark_record = _start_watermark(bundle, spec, engine, native, start_payload["generation"])
         start_payload.update(watermark_field)
+        start_payload.update(_metrics_token(node))
         start = await commands.step(
             "start", node_id=node.id, command_type=NodeCommandType.START_NATIVE_WORKER.value,
             payload=start_payload, timeout_sec=START_TIMEOUT_SEC,

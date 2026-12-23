@@ -19,7 +19,7 @@ import httpx
 import psutil
 import pytest
 
-from faden_agent.model_tls import NativeBackend
+from faden_agent.model_tls import OWNERS_FILE, NativeBackend
 from faden_agent.native import NativeError, listeners
 from faden_agent.native import proc as procs
 from faden_agent.native.engine_socket import EngineSocket, SocketRefused, folder_problem
@@ -342,7 +342,8 @@ def _ask(pki: Pki, port: int, path: str = "/v1/models") -> bytes:  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_a_deployments_route_never_falls_back_to_a_program_on_the_port(pki: Pki, tmp_path: Path) -> None:  # noqa: F811
+@pytest.mark.parametrize("owners", ["kept", "lost", "damaged"])
+async def test_a_route_never_falls_back_to_a_program_on_the_port(pki: Pki, tmp_path: Path, owners: str) -> None:  # noqa: F811
     """With no engine, another program that listens on the number would otherwise get the prompts."""
     tls = _mac_tls(pki, tmp_path)
     with socket.socket() as other:
@@ -352,6 +353,11 @@ async def test_a_deployments_route_never_falls_back_to_a_program_on_the_port(pki
         public = free_port()
         try:
             await tls.ensure_route(public, other.getsockname()[1], owner="dep", generation=1)
+            if owners == "lost":
+                tls._path(OWNERS_FILE).unlink()  # noqa: SLF001
+            elif owners == "damaged":
+                tls._path(OWNERS_FILE).write_text("{")  # noqa: SLF001
+            await tls._backend.apply()  # noqa: SLF001 - as the minute's refresh and a restart do
             assert (await asyncio.to_thread(_ask, pki, public)).startswith(b"HTTP/1.1 502")
             with pytest.raises(BlockingIOError):
                 other.accept()

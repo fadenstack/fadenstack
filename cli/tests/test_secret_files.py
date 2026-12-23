@@ -22,6 +22,7 @@ KEYS = {
     "FADEN_GATEWAY_ENCRYPTION_KEY": "chat-key",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY": "master-key",
     "FADEN_BACKEND_CREDENTIAL_PEPPER": "pepper",
+    "FADEN_BACKEND_NATIVE_METRICS_TOKEN": "metrics-token",
     "FADEN_MCP_ENCRYPTION_KEY": "mcp-key",
 }
 
@@ -64,7 +65,11 @@ def test_each_service_gets_the_keys_it_had_as_files() -> None:
     assert set(targets["faden-backend"]) == set(targets["faden-backend-worker"]) == {
         "FADEN_BACKEND_SETTINGS_MASTER_KEY", "FADEN_BACKEND_SETTINGS_MASTER_KEY_PREVIOUS",
         "FADEN_BACKEND_CREDENTIAL_PEPPER", "FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS",
+        "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     }
+    token = "./secrets/FADEN_BACKEND_NATIVE_METRICS_TOKEN"
+    assert targets["prometheus"] == {"native_metrics_token": token}
+    assert targets["faden-backend"]["FADEN_BACKEND_NATIVE_METRICS_TOKEN"] == token
     assert targets["faden-backend"]["FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS"] == (
         "./secrets/FADEN_PROVENANCE_WATERMARK_KEYS"
     )
