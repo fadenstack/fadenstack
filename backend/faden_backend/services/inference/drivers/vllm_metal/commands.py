@@ -17,6 +17,7 @@ from typing import Any
 
 from faden_backend.db.models.node_control import NodeCommandStatus
 from faden_backend.services.inference.drivers.ray.commands import NodeCommandGateway
+from faden_backend.services.nodes.payload_secrets import without_watermark_keys as _without_watermark_keys
 
 log = logging.getLogger(__name__)
 
@@ -44,18 +45,6 @@ class StepOutcome:
     @property
     def failed(self) -> bool:
         return self.state == "failed"
-
-
-def _without_watermark_keys(value: Any, *, watermark_config: bool = False) -> Any:
-    if isinstance(value, dict):
-        return {
-            name: _without_watermark_keys(item, watermark_config=name == "watermark_config")
-            for name, item in value.items()
-            if not watermark_config or name not in ("key", "key_sealed")
-        }
-    if isinstance(value, (list, tuple)):
-        return [_without_watermark_keys(item) for item in value]
-    return value
 
 
 def _code(command: Any, result: dict[str, Any]) -> str | None:

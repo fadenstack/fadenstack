@@ -142,6 +142,50 @@ def test_a_candidate_that_differs_says_where(fake_ray: Path) -> None:
                                "running": "hermes", "candidate": "llama3_json"}]
 
 
+_KEY = 8314559120734552031
+_MARK = {"algorithm": "gumbel", "context_width": 4}
+
+
+def _with_key(config: dict[str, Any], key: int) -> dict[str, Any]:
+    return {**config, "engine_kwargs": {**config["engine_kwargs"], "watermark_config": {**_MARK, "key": key}}}
+
+
+@pytest.fixture()
+def marked_ray(tmp_path: Path) -> Path:
+    """The cluster runs the app with a text watermark key."""
+    root = tmp_path / "marked"
+    for rel, body in _FAKE_RAY.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = textwrap.dedent(body).replace("__CONFIG__", repr(_with_key(LLM_CONFIG, _KEY))).replace("__APP__", APP)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def _verdict(ray: Path, candidate: dict[str, Any]) -> dict[str, Any]:
+    return next(a for a in _run(ray, {APP: {"llm_configs": [candidate]}})["apps"] if a["name"] == APP)["verify"]
+
+
+def test_the_check_compares_the_watermark_key_itself(marked_ray: Path) -> None:
+    """The server takes the key out of what it stores; the check here compares it in full, before it answers.
+
+    So a candidate with another key, or none, never reads as the same as what runs.
+    """
+    assert _verdict(marked_ray, _with_key(LLM_CONFIG, _KEY)) == {"equal": True, "diff": []}
+    assert _verdict(marked_ray, _with_key(LLM_CONFIG, 5927368211905548113)) == {"equal": False, "diff": [
+        {"path": "llm_configs.0.engine_kwargs.watermark_config.key", "running": _KEY,
+         "candidate": 5927368211905548113}]}
+    assert _verdict(marked_ray, LLM_CONFIG) == {"equal": False, "diff": [
+        {"path": "llm_configs.0.engine_kwargs.watermark_config", "running": {**_MARK, "key": _KEY},
+         "candidate": None}]}
+
+
+def test_a_model_running_without_a_key_differs_from_one_with(fake_ray: Path) -> None:
+    assert _verdict(fake_ray, _with_key(LLM_CONFIG, _KEY)) == {"equal": False, "diff": [
+        {"path": "llm_configs.0.engine_kwargs.watermark_config", "running": None,
+         "candidate": {**_MARK, "key": _KEY}}]}
+
+
 def test_the_output_is_found_among_rays_own_lines() -> None:
     noisy = "2026-09-24 INFO worker.py:1 -- Connecting\n__INSPECT_BEGIN__{\"attached\": true}__INSPECT_END__\n(some log)"
     assert inspect.parse(noisy) == {"attached": True}

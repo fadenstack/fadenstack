@@ -37,6 +37,8 @@ from faden_backend.services.inference.drivers.ray.compiler import (
     DEFAULT_LOGGING_CONFIG,
     PER_WORKER_GPUS_ENV,
 )
+from faden_backend.services.nodes.payload_secrets import without_watermark_keys
+from faden_backend.services.provenance.watermark import CONTEXT_WIDTH
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +79,10 @@ class RecoveredDeployment:
     notes: list[str] = field(default_factory=list)
 
 
+#: The text watermark setting Fadenstack starts a model with when its spec asks for nothing, less the key.
+_BUILT_WATERMARK = {"algorithm": "gumbel", "context_width": CONTEXT_WIDTH}
+
+
 def spec_from_llm_config(llm_config: dict[str, Any], *, alias: str | None = None) -> tuple[dict[str, Any], list[str]]:
     """The deployment spec that compiles to *llm_config*, and what it could not carry.
 
@@ -86,7 +92,16 @@ def spec_from_llm_config(llm_config: dict[str, Any], *, alias: str | None = None
     this function need not be trusted blindly.
     """
     notes: list[str] = []
-    engine_kwargs = dict(llm_config.get("engine_kwargs") or {})
+    # Never the text watermark key Serve runs with: the spec is stored and
+    # shown (found clusters, stray models, the deployment). Compiled, the
+    # deployment takes the installation's own key (``watermark.apply``), and
+    # the machine compares that with the key that runs (ASVS 5.0 V14.2.6).
+    engine_kwargs = without_watermark_keys(dict(llm_config.get("engine_kwargs") or {}))
+    if engine_kwargs.get("watermark_config") == _BUILT_WATERMARK:
+        # The setting as ``watermark.apply`` builds it when a spec asks for nothing:
+        # left out, the spec compiles to the same, and holds no setting only a
+        # superuser may change (``engine_guard``) that nobody changed.
+        del engine_kwargs["watermark_config"]
     topology: dict[str, Any] = {}
     for key in _TOPOLOGY_KEYS:
         if key in engine_kwargs:
@@ -427,8 +442,14 @@ async def find(session: Any, gateway: Any) -> dict[str, list[dict[str, Any]]]:
     return {"clusters": list(clusters.values()), "unreadable": unreadable}
 
 
-def serving_args(recovered: RecoveredDeployment, model: Any) -> dict[str, Any]:
-    """What the deployment reconciler will compile for this deployment -- the same call."""
+def serving_args(
+    recovered: RecoveredDeployment, model: Any, watermark_key: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """What the deployment reconciler will compile for this deployment -- the same call.
+
+    *watermark_key* is the text watermark's (version, key) it starts with, as the reconciler
+    picks it (``_check_keys``); ``None`` for none.
+    """
     from faden_backend.services.inference.drivers.ray.compiler import compile_deployment  # noqa: PLC0415
 
     return compile_deployment(
@@ -439,7 +460,42 @@ def serving_args(recovered: RecoveredDeployment, model: Any) -> dict[str, Any]:
         hf_revision=model.hf_revision,
         availability_root_path=None,
         desired_state="active",
+        watermark_key=watermark_key,
     )
+
+
+async def _check_keys(session: Any, head: Any, environment: Any = None) -> Any:
+    """The installation's text watermark keys when the head's models start with one; else ``None``.
+
+    As the reconciler decides it (``RayDeploymentManager._watermark_key``): with the provenance
+    module on and keys given, on a runtime that has the watermark. The check then compares what
+    runs with what this server would start, key included, so a model running with another key,
+    or with none, is refused before anything is recorded or routed (ASVS 5.0 V8.3.1).
+    """
+    from faden_backend.services.inference.bundles import node_and_bundle_for  # noqa: PLC0415
+    from faden_backend.services.provenance import watermark  # noqa: PLC0415
+
+    keys = watermark.installed_keys()
+    if keys is None or head is None:
+        return None
+    if environment is not None:
+        _row, bundle = await node_and_bundle_for(session, head.id, driver="ray", environment=environment)
+    else:
+        # Not a cluster here yet: it is recorded with the runtime its head runs (``_runtimes_running``).
+        running = (await _runtimes_running(session, [head])).get(str(head.id))
+        bundle = next((b for b in default_bundle_registry.runtimes_for(head) if b.bundle_id == running), None)
+        if bundle is None:
+            bundle = default_bundle_registry.resolve_for_node(head, driver="ray")
+    matrix = getattr(bundle, "compatibility_matrix", None)
+    return keys if watermark.runtime_has_it(getattr(matrix, "vllm_version", None)) else None
+
+
+def _only_the_key_differs(app: dict[str, Any] | None) -> bool:
+    """Whether the check found the text watermark key the one difference (its values are never shown)."""
+    verdict = (app or {}).get("verify") or {}
+    diff = verdict.get("diff") or []
+    return (not verdict.get("equal") and not verdict.get("error") and bool(diff)
+            and all(str(d.get("path") or "").endswith("watermark_config.key") for d in diff))
 
 
 def config_hash(args: dict[str, Any]) -> str:
@@ -593,8 +649,10 @@ async def take_over(
         raise TakeoverError(" ".join(seen["blockers"]))
 
     # 2. What this server would deploy for each model, and whether that is it.
-    plans = await _plans_for(session, doc.get("apps") or [], aliases)
-    checked = await _confirmed_unchanged(session, client, node_id, plans, hand_over_token=True)
+    head_row = next((m for m in machines if str(m.id) == str(seen["head"]["node_id"])), None)
+    keys = await _check_keys(session, head_row)
+    plans = await _plans_for(session, doc.get("apps") or [], aliases, keys)
+    checked = await _confirmed_unchanged(session, client, node_id, plans, hand_over_token=True, keys=keys)
     sealed = checked.get("cluster_token_sealed")
     token = unseal_token(sealed) if sealed else None
     if not token:
@@ -764,8 +822,13 @@ async def _serving(client: Any, *, head_node_id: Any, head_name: str, doc: dict[
     }
 
 
-async def _plans_for(session: Any, apps: list[dict[str, Any]], aliases: dict[str, str]) -> list[tuple]:
-    """For each of Fadenstack's apps: what this server would deploy for it, and under which alias."""
+async def _plans_for(
+    session: Any, apps: list[dict[str, Any]], aliases: dict[str, str], keys: Any = None,
+) -> list[tuple]:
+    """For each of Fadenstack's apps: what this server would deploy for it, and under which alias.
+
+    With *keys* (``_check_keys``), with the current watermark key, as a new deployment starts.
+    """
     plans = []
     for app in apps:
         alias = aliases.get(str(app.get("name")))
@@ -775,17 +838,25 @@ async def _plans_for(session: Any, apps: list[dict[str, Any]], aliases: dict[str
         alias = alias or recovered.model_id.lower()
         recovered.spec.setdefault("service", {})["alias"] = alias
         model = await _model_for(session, recovered)
-        plans.append((recovered, model, serving_args(recovered, model), alias, app))
+        key = keys.pick(None) if keys else None
+        plans.append((recovered, model, serving_args(recovered, model, key), alias, app))
     return plans
 
 
 async def _confirmed_unchanged(
     session: Any, client: Any, node_id: Any, plans: list[tuple], *, hand_over_token: bool = False,
+    keys: Any = None,
 ) -> dict[str, Any]:
     """Have the machine check each rebuilt configuration against what runs; refuse on any difference.
 
     Recorded as applied, a configuration that differs from what runs would be
     redeployed by the reconciler -- a restart. Nothing is recorded then.
+
+    The machine compares the full configuration, text watermark key included,
+    before it answers; the answer is stored without the key. A model that differs
+    in the key alone is checked again with each older version *keys* still keeps,
+    newest first: the reconciler keeps the version a deployment was applied with.
+    *plans* then carry the version that matched.
     """
     checked = await client.describe_cluster(
         node_id=node_id,
@@ -795,6 +866,21 @@ async def _confirmed_unchanged(
     if not checked or not checked.get("attached"):
         raise TakeoverError((checked or {}).get("error") or "The machine did not answer the check.")
     by_app = {a.get("name"): a for a in checked.get("apps") or []}
+    older = sorted((v for v in keys.versions if v != keys.current), reverse=True) if keys else []
+    for version in older:
+        again = [i for i, plan in enumerate(plans) if _only_the_key_differs(by_app.get(plan[0].app_name))]
+        if not again:
+            break
+        for i in again:
+            recovered, model, _args, alias, app = plans[i]
+            plans[i] = (recovered, model, serving_args(recovered, model, keys.pick(version)), alias, app)
+        rechecked = await client.describe_cluster(
+            node_id=node_id, verify={plans[i][0].app_name: plans[i][2] for i in again},
+        )
+        if not rechecked or not rechecked.get("attached"):
+            raise TakeoverError((rechecked or {}).get("error") or "The machine did not answer the check.")
+        names = {plans[i][0].app_name for i in again}
+        by_app.update({a.get("name"): a for a in rechecked.get("apps") or [] if a.get("name") in names})
     differ = []
     for recovered, *_rest in plans:
         verdict = (by_app.get(recovered.app_name) or {}).get("verify") or {}
@@ -828,7 +914,9 @@ async def _record_deployments(
         InferenceDeployment,
     )
     from faden_backend.services.inference.drivers.ray.deployment import shape_hash  # noqa: PLC0415
+    from faden_backend.services.provenance import watermark  # noqa: PLC0415
 
+    keys = watermark.installed_keys()
     taken = []
     names = set((await session.execute(select(InferenceDeployment.name))).scalars())
     for recovered, model, args, alias, app in plans:
@@ -861,6 +949,10 @@ async def _record_deployments(
                 "applied_config_hash": config_hash(args),
                 "applied_shape_hash": shape_hash(args),
                 "applied_head": head_ray_id,
+                # How its answers are watermarked, never the key, as the
+                # reconciler records it: the key version it keeps, and what
+                # the endpoint publishes for the gateway's receipts.
+                "applied_watermark": watermark.published(args, keys, tokenizer=model.hf_repo_id),
                 "last_run": run,
                 "observation": {"run": run},
                 "takeover": {"at": now.isoformat(), "notes": recovered.notes},
@@ -932,6 +1024,7 @@ async def take_over_models(
     """
     from datetime import UTC, datetime  # noqa: PLC0415
 
+    from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
     from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
 
     env = await _managed_cluster(session, environment_id)
@@ -952,8 +1045,9 @@ async def take_over_models(
         if recovered.deployment_id in existing:
             raise TakeoverError(f"{app_name} already has its deployment here.")
         chosen.append(app)
-    plans = await _plans_for(session, chosen, dict(aliases or {}))
-    await _confirmed_unchanged(session, client, env.head_node_id, plans)
+    keys = await _check_keys(session, await session.get(InfraNode, env.head_node_id), env)
+    plans = await _plans_for(session, chosen, dict(aliases or {}), keys)
+    await _confirmed_unchanged(session, client, env.head_node_id, plans, keys=keys)
     head_ray_id = next(
         (n.get("node_id") for n in doc.get("nodes") or [] if n.get("is_head") and n.get("alive")), None,
     )
