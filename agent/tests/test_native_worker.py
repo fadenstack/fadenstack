@@ -140,7 +140,7 @@ async def _settle_state(manager: NativeRuntimeManager, state: str, timeout: floa
 
 def _kids(paths: NativePaths, port: int) -> list[int]:
     deadline = time.monotonic() + WAIT_S
-    path = paths.home(DEP) / f"kids-{port}.txt"
+    path = paths.home(DEP) / "kids.txt"
     while not path.exists() and time.monotonic() < deadline:
         time.sleep(0.02)
     return [int(p) for p in path.read_text().split()]
@@ -201,7 +201,7 @@ async def test_the_worker_sees_none_of_the_agents_secrets(env, monkeypatch: pyte
     port = _free_port()
     await manager.start_native_worker(_payload(snap, port, env={"VLLM_LOGGING_LEVEL": "DEBUG"}))
     assert (await _settle(manager))["state"] == "ready"
-    seen = json.loads((paths.home(DEP) / f"env-{port}.json").read_text())
+    seen = json.loads((paths.home(DEP) / "env.json").read_text())
     text = json.dumps(seen)
     for secret in ("enroll-secret-123", "hf_secret_456", "aws-secret-789"):
         assert secret not in text
@@ -253,7 +253,7 @@ async def test_never_ready_times_out_and_is_stopped(env, monkeypatch: pytest.Mon
     # are not awaited; whatever it did start must be gone once the stop finishes
     # (the reason is recorded before the stop).
     def nothing_left() -> bool:
-        kids_file = paths.home(DEP) / f"kids-{port}.txt"
+        kids_file = paths.home(DEP) / "kids.txt"
         kids = [int(p) for p in kids_file.read_text().split()] if kids_file.exists() else []
         return _gone([started["pid"], *kids]) and not procs.marked(uid=os.getuid(), prefix=f"{DEP}:")
     assert await _until(nothing_left)
@@ -282,7 +282,7 @@ async def test_a_new_generation_or_changed_payload_restarts(env) -> None:
     first = await manager.start_native_worker(_payload(snap, port))
     assert (await _settle(manager))["state"] == "ready"
     old_kids = _kids(paths, port)
-    (paths.home(DEP) / f"kids-{port}.txt").unlink()
+    (paths.home(DEP) / "kids.txt").unlink()
     second = await manager.start_native_worker(_payload(snap, port, generation=2))
     assert second["pid"] != first["pid"] and not second.get("existing")
     assert _gone([first["pid"], *old_kids])
@@ -581,7 +581,7 @@ async def test_the_sandboxed_worker_cannot_read_or_write_the_agents_state(env) -
         manager = _manager(paths, models, sandbox=sandbox)
         await manager.start_native_worker(_payload(snap, port))
         assert (await _settle(manager))["state"] == "ready"
-        probe = json.loads((paths.home(DEP) / f"probe-{port}.json").read_text())
+        probe = json.loads((paths.home(DEP) / "probe.json").read_text())
         record = json.loads(paths.worker_record(DEP).read_text())
         await manager.stop_native_worker({"deployment_id": DEP, "grace_s": 1})
         await manager.close()
@@ -602,11 +602,12 @@ async def _sandbox_ok() -> bool:
 
 def test_a_program_from_the_runtime_alone_is_not_the_worker() -> None:
     # This pytest runs a Python from the agent's venv: "exe inside runtime_root" holds,
-    # but it serves nothing on the recorded port, so it is not adopted or signalled.
+    # but it serves nothing on the recorded socket or port, so it is not adopted or signalled.
     me = psutil.Process()
     record = {"pid": me.pid, "pgid": me.pid, "started_at": me.create_time(), "cmd_sha256": "sha256:" + "0" * 64,
               "runtime_root": os.path.dirname(os.path.dirname(os.path.realpath(me.exe()))), "port": 38999}
     assert procs.matching(record) is None
+    assert procs.matching({**record, "socket": "/var/db/x/api.sock"}) is None
 
 
 @pytest.mark.asyncio
@@ -699,7 +700,7 @@ async def test_a_helper_detaching_after_the_leader_dies_is_found_by_its_marker(e
     assert (await _settle(manager))["state"] == "ready"
     kids = _kids(paths, port)
     os.kill(started["pid"], signal.SIGKILL)
-    late_file = paths.home(DEP) / f"late-{port}.txt"
+    late_file = paths.home(DEP) / "late.txt"
     deadline = time.monotonic() + WAIT_S
     while not late_file.exists() or not late_file.read_text():
         assert time.monotonic() < deadline
@@ -824,7 +825,7 @@ def test_the_sandbox_profile_allows_exactly_the_short_tmp_dir(tmp_path: Path) ->
 
     paths = NativePaths(tmp_path / "native")
     text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
-                              port=8123, tmp=paths.tmp(DEP))
+                              tmp=paths.tmp(DEP))
     assert f'(subpath "{paths.tmp(DEP)}")' in text.replace("(allow file-write* ", "(").replace("\n", "")
     assert str(paths.root / "tmp") not in text
 
@@ -834,7 +835,7 @@ def test_the_sandbox_profile_allows_writing_only_dev_null_in_dev_besides_the_giv
 
     paths = NativePaths(tmp_path / "native")
     text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
-                              port=8123, tmp=paths.tmp(DEP))
+                              tmp=paths.tmp(DEP))
     allowed = [line for line in text.splitlines() if line.startswith("(allow") and "file-write*" in line]
     own = {f'(allow file-read-data file-write* (subpath "{path}"))' for path in (paths.home(DEP), paths.tmp(DEP))}
     assert set(allowed) == own | {'(allow file-write* (literal "/dev/null"))'}
@@ -842,37 +843,27 @@ def test_the_sandbox_profile_allows_writing_only_dev_null_in_dev_besides_the_giv
     assert '(subpath "/private/var/folders")' not in text
 
 
-def test_the_sandbox_profile_allows_no_connection_but_to_its_own_port_and_its_tmp(tmp_path: Path) -> None:
+def test_the_sandbox_profile_allows_no_connection_but_to_its_tmp(tmp_path: Path) -> None:
     from faden_agent.native import sandbox as sandboxing
 
     paths = NativePaths(tmp_path / "native")
     text = sandboxing.profile(denied=[paths.root], readable=[], writable=[paths.home(DEP), paths.tmp(DEP)],
-                              port=8123, tmp=paths.tmp(DEP))
+                              tmp=paths.tmp(DEP))
     lines = text.splitlines()
     network = lines[lines.index("(deny network*)"):]
     assert network == [
         "(deny network*)",
         '(allow network-bind network-inbound (local ip "localhost:*"))',
-        '(allow network-outbound (remote ip "localhost:8123"))',
         "(allow network-bind network-inbound network-outbound",
         f'       (local unix-socket (subpath "{paths.tmp(DEP)}")) (remote unix-socket (subpath "{paths.tmp(DEP)}")))',
     ]
     assert "network" not in "\n".join(lines[:lines.index("(deny network*)")])
 
 
-@pytest.mark.parametrize("port", [0, -1, 65536, "8123", 8123.0, None, True])
-def test_the_sandbox_profile_refuses_a_port_that_is_not_a_port(tmp_path: Path, port: object) -> None:
-    from faden_agent.native import sandbox as sandboxing
-
-    paths = NativePaths(tmp_path / "native")
-    with pytest.raises(ValueError, match="port"):
-        sandboxing.profile(denied=[], readable=[], writable=[paths.tmp(DEP)], port=port, tmp=paths.tmp(DEP))  # type: ignore[arg-type]
-
-
 def test_the_engine_takes_no_media_from_a_web_address(env) -> None:
     paths, models, snap = env
     spec = workers.parse_spec(_payload(snap, 8123), model_root=models)
-    args = workers.vllm_args(spec, paths.root / "venv")
+    args = workers.vllm_args(spec, paths.root / "venv", paths.engine_socket(DEP))
     assert args[args.index("--allowed-media-domains") + 1] == workers.MEDIA_DOMAINS == "faden.invalid"
     env = workers.environment(spec, paths, paths.root / "venv")
     assert env["VLLM_MEDIA_URL_ALLOW_REDIRECTS"] == "0"

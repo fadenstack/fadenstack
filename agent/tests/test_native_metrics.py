@@ -3,25 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import socket
+import tempfile
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
-from faden_agent.native_metrics import DEFAULT_PORT, MetricsPassthrough, worker_port
+from faden_agent.native.engine_socket import EngineSocket
+from faden_agent.native_metrics import DEFAULT_PORT, MetricsPassthrough, worker_socket
 
 BIG = b"# HELP vllm:x x\n" + b"vllm:num_requests_running{model_name=\"m\",engine=\"0\"} 1.0\n" * 120_000  # ~7 MB
 
 
 class _Upstream:
-    """A loopback worker answering ``/metrics`` (and recording what it was asked)."""
+    """A worker on a Unix socket answering ``/metrics`` (and recording what it was asked)."""
 
     def __init__(self, body: bytes) -> None:
         self.body = body
         self.requests: list[bytes] = []
         self._loop = asyncio.new_event_loop()
-        self.port = 0
+        self.folder = Path(tempfile.mkdtemp(prefix="fn-up-", dir="/tmp"))
+        self.socket = EngineSocket(self.folder / "api.sock")
         started = threading.Event()
 
         def run() -> None:
@@ -35,8 +40,8 @@ class _Upstream:
                 w.close()
 
             async def main() -> None:
-                srv = await asyncio.start_server(handle, "127.0.0.1", 0)
-                self.port = srv.sockets[0].getsockname()[1]
+                await asyncio.start_unix_server(handle, str(self.socket.path))
+                self.socket.path.chmod(0o600)
                 started.set()
 
             self._loop.run_until_complete(main())
@@ -48,6 +53,7 @@ class _Upstream:
 
     def close(self) -> None:
         self._loop.call_soon_threadsafe(self._loop.stop)
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 def _get(port: int, request: bytes) -> tuple[bytes, bytes]:
@@ -65,10 +71,10 @@ def _req(method: str = "GET", target: str = "/metrics") -> bytes:
 
 
 @pytest.fixture()
-def rig() -> Iterator[tuple[_Upstream, dict[str, int | None], MetricsPassthrough]]:
+def rig() -> Iterator[tuple[_Upstream, dict[str, EngineSocket | None], MetricsPassthrough]]:
     up = _Upstream(BIG)
-    source: dict[str, int | None] = {"port": up.port}
-    server = MetricsPassthrough(lambda: source["port"], port=0, bind_hosts=("127.0.0.1",))
+    source: dict[str, EngineSocket | None] = {"socket": up.socket}
+    server = MetricsPassthrough(lambda: source["socket"], port=0, bind_hosts=("127.0.0.1",))
     server.start()
     try:
         yield up, source, server
@@ -83,7 +89,7 @@ def test_a_large_metrics_page_streams_through_unchanged(rig) -> None:  # noqa: A
     assert head.startswith(b"HTTP/1.1 200")
     assert body == BIG
     # What the worker saw was built by the agent, not by the client.
-    assert up.requests[0].startswith(b"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1:")
+    assert up.requests[0].startswith(b"GET /metrics HTTP/1.1\r\nHost: localhost\r\n")
 
 
 def test_a_query_string_is_still_metrics_and_is_not_forwarded(rig) -> None:  # noqa: ANN001
@@ -117,16 +123,14 @@ def test_a_garbled_request_is_refused(rig) -> None:  # noqa: ANN001
 
 def test_no_worker_is_503(rig) -> None:  # noqa: ANN001
     _, source, server = rig
-    source["port"] = None
+    source["socket"] = None
     head, _ = _get(server.port, _req())
     assert head.startswith(b"HTTP/1.1 503")
 
 
 def test_a_dead_worker_is_503(rig) -> None:  # noqa: ANN001
     up, source, server = rig
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        source["port"] = s.getsockname()[1]  # nothing listens here once it is closed
+    source["socket"] = EngineSocket(up.folder / "gone.sock")
     head, _ = _get(server.port, _req())
     assert head.startswith(b"HTTP/1.1 503")
 
@@ -137,7 +141,7 @@ def test_the_default_port_clears_the_proxy_ranges() -> None:
     assert not 8100 <= DEFAULT_PORT < 9000 and not 28100 <= DEFAULT_PORT < 29000
 
 
-def test_worker_port_is_the_ready_workers() -> None:
+def test_worker_socket_is_the_ready_workers() -> None:
     class M:
         def __init__(self, records: list[dict]) -> None:
             self.r = records
@@ -148,10 +152,13 @@ def test_worker_port_is_the_ready_workers() -> None:
         def _leader(self, record: dict) -> object | None:
             return None if record.get("dead") else object()
 
-    assert worker_port(M([])) is None
-    assert worker_port(M([{"state": "starting", "port": 28100}])) is None
-    assert worker_port(M([{"state": "ready", "port": 28100, "dead": True}])) is None
-    assert worker_port(M([{"state": "stopped", "port": 1}, {"state": "ready", "port": 28101}])) == 28101
+        def engine_socket(self, port: int) -> str:
+            return f"socket of {port}"
+
+    assert worker_socket(M([])) is None
+    assert worker_socket(M([{"state": "starting", "port": 28100}])) is None
+    assert worker_socket(M([{"state": "ready", "port": 28100, "dead": True}])) is None
+    assert worker_socket(M([{"state": "stopped", "port": 1}, {"state": "ready", "port": 28101}])) == "socket of 28101"
 
 
 def _service(native: object | None, port: int):  # noqa: ANN202
@@ -216,7 +223,7 @@ def _closed_at_once(s: socket.socket) -> bool:
 
 def test_the_seventeenth_concurrent_connection_is_closed_at_once_and_a_slot_frees() -> None:
     up = _Upstream(b"vllm:x 1\n")
-    server = MetricsPassthrough(lambda: up.port, port=0, bind_hosts=("127.0.0.1",), max_per_ip=100)
+    server = MetricsPassthrough(lambda: up.socket, port=0, bind_hosts=("127.0.0.1",), max_per_ip=100)
     server.start()
     held: list[socket.socket] = []
     try:
@@ -239,7 +246,7 @@ def test_the_seventeenth_concurrent_connection_is_closed_at_once_and_a_slot_free
 
 def test_one_address_holds_at_most_four() -> None:
     up = _Upstream(b"ok\n")
-    server = MetricsPassthrough(lambda: up.port, port=0, bind_hosts=("127.0.0.1",))
+    server = MetricsPassthrough(lambda: up.socket, port=0, bind_hosts=("127.0.0.1",))
     server.start()
     held: list[socket.socket] = []
     try:

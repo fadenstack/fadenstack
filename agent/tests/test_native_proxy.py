@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import shutil
 import socket
 import ssl
 import sys
+import tempfile
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -17,10 +20,14 @@ import pytest
 
 from faden_agent import model_tls, pki_util
 from faden_agent.model_tls import ModelTls, ModelTlsError, NativeBackend
-from faden_agent.native_proxy import NativeProxy, ProxyLimits, build_identity, self_test
+from faden_agent.native.engine_socket import EngineSocket
+from faden_agent.native_proxy import NativeProxy, ProxyLimits, _Route, build_identity, self_test
 from faden_agent.service import add_agent_capabilities, add_native_proxy_capabilities
 
 NAME = "fadenstack-gateway"
+#: The sockets behind the numbers of this file's engines, as the native manager knows them.
+ENGINES: dict[int, EngineSocket] = {}
+_numbers = itertools.count(28100)
 
 
 class Pki:
@@ -66,24 +73,27 @@ def pki(tmp_path_factory: pytest.TempPathFactory) -> Pki:
 
 
 class Upstream:
-    """A scripted loopback server on its own thread; ``script(reader, writer, head, body)``."""
+    """A scripted engine on its own thread, on a Unix socket like a real one; ``script(reader, writer, head, body)``."""
 
     def __init__(self, script: Any) -> None:
         self.script = script
         self.requests: list[tuple[bytes, bytes]] = []
         self.closed_early = threading.Event()
         self.loop = asyncio.new_event_loop()
-        # Bind and listen here, before the thread starts: the port is known and the kernel already
-        # queues connections, so a slow thread start cannot leave the rig pointing at port 0.
-        self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
+        # Bind and listen here, before the thread starts: the kernel already queues connections.
+        self.folder = Path(tempfile.mkdtemp(prefix="fn-up-", dir="/tmp"))
+        self.engine = EngineSocket(self.folder / "api.sock")
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.bind(str(self.engine.path))
+        self.engine.path.chmod(0o600)
         self.sock.listen(128)
-        self.port = self.sock.getsockname()[1]
+        self.port = next(_numbers)  # the server's number for it; nothing listens on it
+        ENGINES[self.port] = self.engine
         ready = threading.Event()
 
         def run() -> None:
             asyncio.set_event_loop(self.loop)
-            self.loop.run_until_complete(asyncio.start_server(self._handle, sock=self.sock))
+            self.loop.run_until_complete(asyncio.start_unix_server(self._handle, sock=self.sock))
             ready.set()
             self.loop.run_forever()
 
@@ -116,6 +126,7 @@ class Upstream:
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(5)
         self.sock.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 async def _ok(r: Any, w: Any, head: bytes, body: bytes) -> None:
@@ -135,11 +146,12 @@ class Rig:
         self.pki = pki
         self.upstream = upstream
         limits.setdefault("drain_sec", 2.0)
-        self.proxy = NativeProxy(ProxyLimits(**limits), bind_hosts=("127.0.0.1",))
+        self.proxy = NativeProxy(ProxyLimits(**limits), bind_hosts=("127.0.0.1",),
+                                 engine_socket=ENGINES.get)
         self.proxy.set_identity(pki.identity())
         self.port = free_port()
         self.proxy.start()
-        self.proxy._submit(self.proxy._apply({self.port: upstream.port})).result(5)  # noqa: SLF001
+        self.proxy._submit(self.proxy._apply({self.port: _Route(upstream.port, engine=True)})).result(5)  # noqa: SLF001
 
     def connect(self, client: tuple[str, str] | None = None, *, ca: str = "ca.crt") -> ssl.SSLSocket:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -284,7 +296,7 @@ def test_forwarded_headers_are_set_here_not_taken_from_the_client(rig_factory: A
            b"Connection: close, X-Secret\r\nX-Secret: s\r\nAuthorization: Bearer k\r\n\r\n")
     assert status(rig.exchange(req)) == 200
     head = rig.upstream.requests[0][0].lower()
-    assert b"host: 127.0.0.1:%d" % rig.upstream.port in head
+    assert b"host: localhost\r\n" in head
     assert b"x-forwarded-for: 127.0.0.1\r\n" in head and b"6.6.6.6" not in head
     assert b"x-forwarded-proto: https" in head and b"x-forwarded-proto: http\r" not in head
     for gone in (b"x-real-ip", b"forwarded: ", b"x-remote-user", b"upgrade", b"x-secret"):
@@ -476,7 +488,7 @@ def test_an_idle_connection_is_closed(rig_factory: Any) -> None:
 
 def test_a_dead_upstream_is_502_and_a_silent_one_504(rig_factory: Any) -> None:
     rig = rig_factory(connect_timeout=1.0, upstream_read_timeout=1.0)
-    rig.proxy._submit(rig.proxy._apply({rig.port: free_port()})).result(5)  # noqa: SLF001
+    rig.proxy._submit(rig.proxy._apply({rig.port: _Route(free_port(), engine=True)})).result(5)  # noqa: SLF001
     assert status(rig.exchange(GET_HEALTH)) == 502
 
     async def silent(r: Any, w: Any, head: bytes, body: bytes) -> None:
@@ -755,7 +767,7 @@ def test_the_upstream_is_looked_up_per_request(rig_factory: Any, pki: Pki) -> No
     tls.sendall(req)
     assert b"200" in read_one(tls)
     other = Upstream(_ok)
-    rig.proxy._submit(rig.proxy._apply({rig.port: other.port})).result(5)  # noqa: SLF001
+    rig.proxy._submit(rig.proxy._apply({rig.port: _Route(other.port, engine=True)})).result(5)  # noqa: SLF001
     tls.sendall(req)
     assert b"200" in read_one(tls) and len(other.requests) == 1
     rig.proxy._submit(rig.proxy._apply({})).result(5)  # noqa: SLF001

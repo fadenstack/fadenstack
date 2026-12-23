@@ -47,6 +47,7 @@ from faden_agent.native.common import (
     read_json_nofollow,
     write_json_durable,
 )
+from faden_agent.native.engine_socket import EngineSocket, SocketRefused, folder_problem
 from faden_agent.native.folders import clear_dir, fresh_dir
 from faden_agent.native.keyfile import remove_key, write_key
 
@@ -74,6 +75,9 @@ def _env_hash(env: dict[str, str]) -> str:
 @dataclass
 class _Handle:
     popen: subprocess.Popen[bytes] | None
+    #: The server's number for the engine, and the socket behind it.
+    port: int
+    socket: EngineSocket
     watcher: asyncio.Task[None] | None = None
 
 
@@ -252,7 +256,9 @@ class NativeRuntimeManager:
 
     def capabilities(self) -> dict[str, Any]:
         # native_sandbox false: workers would run (or are refused) without the sandbox.
-        return {"native_runtime": 1, "native_sandbox": self._sandbox, "metal": dict(self._metal),
+        # native_engine_socket: the engine serves on a private Unix socket, not on a loopback port.
+        return {"native_runtime": 1, "native_sandbox": self._sandbox, "native_engine_socket": True,
+                "metal": dict(self._metal),
                 "native_outside_listener": self._leftover, "native_packet_filter": self._pf_problem}
 
     async def refresh_metal(self) -> None:
@@ -429,6 +435,7 @@ class NativeRuntimeManager:
             if refusal is not None:
                 raise NativeError(refusal, code="packet_filter")
             key_path = self.paths.watermark_key(spec.deployment_id)
+            socket_path = self.paths.engine_socket(spec.deployment_id)
             watermark = {"watermark_key_version": spec.watermark_config["key_version"]} if spec.watermark_config else {}
             runtime = self._newest_runtime(spec.bundle_id, spec.layer_digest)
             stamp = staging.read_stamp(runtime) if runtime is not None else None
@@ -440,7 +447,7 @@ class NativeRuntimeManager:
                     current.get("generation") == spec.generation
                     and runtime is not None
                     and current.get("cmd_sha256") == procs.cmd_hash(
-                        workers.argv(spec, runtime / "runtime" / "venv", key_path)
+                        workers.argv(spec, runtime / "runtime" / "venv", socket_path, key_path)
                     )
                     and current.get("env_sha256") == _env_hash(spec.env)
                     and current.get("watermark_key_version") == watermark.get("watermark_key_version")
@@ -462,10 +469,10 @@ class NativeRuntimeManager:
                     f"this machine runs at most {self._engine_limit()} native worker(s); {names} is running",
                     code="worker_exists",
                 )
-            if any(r.get("port") == spec.port for r in live) or not workers.port_free(spec.port):
-                raise NativeError(f"port {spec.port} on 127.0.0.1 is in use", code="port_in_use")
+            if any(r.get("port") == spec.port for r in live):
+                raise NativeError(f"port {spec.port} names another engine on this machine", code="port_in_use")
             if self._outside_check:
-                refusal = await asyncio.to_thread(self._outside_gate, spec.port)
+                refusal = await asyncio.to_thread(self._outside_gate)
                 if refusal is not None:
                     raise NativeError(refusal, code="network_listener")
             if runtime is None:
@@ -482,13 +489,15 @@ class NativeRuntimeManager:
             for folder in (home, tmp):
                 fresh_dir(folder)  # before the sandbox's rules name them
             os.mkdir(home / "hf", 0o700)
-            argv = workers.argv(spec, venv, key_path)
+            unsafe = folder_problem(tmp)
+            if unsafe is not None:
+                raise NativeError(f"no engine is started: {unsafe}, so its socket would not be private", code="socket_folder")
+            argv = workers.argv(spec, venv, socket_path, key_path)
             if self._sandbox:
                 argv = sandboxing.wrap(argv, sandboxing.profile(
                     denied=self._sandbox_deny,
                     readable=[runtime, self._model_root],
                     writable=[home, tmp],
-                    port=spec.port,
                     tmp=tmp,
                 ))
             env = workers.environment(spec, self.paths, venv)
@@ -502,11 +511,12 @@ class NativeRuntimeManager:
                         rollback.callback(remove_key, key_path)
                         write_key(key_path, spec.watermark_config["key"])
                     os.write(fd, f"faden: starting {spec.deployment_id} generation {spec.generation}: "
-                                 f"{' '.join(workers.vllm_args(spec, venv))}"
+                                 f"{' '.join(workers.vllm_args(spec, venv, socket_path))}"
                                  f"{' (sandboxed)' if self._sandbox else ''}\n".encode())
                     popen = subprocess.Popen(  # noqa: S603 - argv list, no shell interpolation
                         argv, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT, env=env,
                         cwd=str(tmp), start_new_session=True, close_fds=True,
+                        umask=0o077,  # the engine makes its socket: for this account only
                     )
                     rollback.push_async_callback(self._stop_failed_start, spec.deployment_id, popen, rolled_back)
                 finally:
@@ -531,6 +541,8 @@ class NativeRuntimeManager:
                     "env_sha256": _env_hash(spec.env),
                     **watermark,
                     "port": spec.port,
+                    "socket": str(socket_path),
+                    "socket_id": None,
                     "served_model_name": spec.served_model_name,
                     "model": {**spec.model_info, "name": spec.model_name, "snapshot_path": str(spec.snapshot),
                               "bytes": size},
@@ -544,9 +556,9 @@ class NativeRuntimeManager:
                     "stopped_at": None,
                 }
                 self._save(record)
-                self._watch(spec.deployment_id, _Handle(popen=popen))
+                self._watch(spec.deployment_id, _Handle(popen, spec.port, EngineSocket(socket_path)))
                 rollback.pop_all()
-            log.info("Started native worker %s (pid %s, port %s)", spec.deployment_id, popen.pid, spec.port)
+            log.info("Started native worker %s (pid %s)", spec.deployment_id, popen.pid)
             self._start_idle_look()
             return {"ok": True, "pid": popen.pid, "port": spec.port, "started_at": created, **watermark}
 
@@ -578,10 +590,17 @@ class NativeRuntimeManager:
         self._handles[deployment_id] = handle
         handle.watcher = asyncio.create_task(self._watcher(deployment_id, handle), name=f"native-{deployment_id}")
 
-    async def _probe_ready(self, port: int, served: str) -> bool:
+    def engine_socket(self, port: int) -> EngineSocket | None:
+        """The socket of the engine the server knows by *port*; None when this agent watches none. Any thread."""
+        return next((h.socket for h in list(self._handles.values()) if h.port == port), None)
+
+    async def _probe_ready(self, socket: EngineSocket, served: str) -> bool:
+        if socket.problem() is not None:
+            return False  # not made yet, or not one to use
         try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
-                response = await client.get(f"http://127.0.0.1:{port}/v1/models")
+            transport = httpx.AsyncHTTPTransport(uds=str(socket.path))
+            async with httpx.AsyncClient(timeout=2.0, transport=transport) as client:
+                response = await client.get("http://localhost/v1/models")
             if response.status_code != 200:
                 return False
             return any(m.get("id") == served for m in response.json().get("data") or [] if isinstance(m, dict))
@@ -590,7 +609,7 @@ class NativeRuntimeManager:
 
     def _listener_violation(self, record: dict[str, Any], leader: psutil.Process | None) -> str | None:
         found = procs.collect(record, leader)
-        return listeners.violation(found, int(record["port"]))
+        return listeners.violation(found)
 
     async def _stop_for_listener(
         self, deployment_id: str, handle: _Handle | None, record: dict[str, Any], reason: str,
@@ -617,16 +636,14 @@ class NativeRuntimeManager:
     def _live_records(self) -> list[dict[str, Any]]:
         return [r for r in self._records() if r.get("state") in LIVE]
 
-    def _outside_scan(self, extra_port: int | None = None) -> list[listeners.Outside]:
+    def _outside_scan(self) -> list[listeners.Outside]:
         families: set[int] = set()
-        ports: set[int] = set() if extra_port is None else {extra_port}
         for record in self._live_records():
             families.update(p.pid for p in procs.collect(record, self._leader(record)))
-            ports.add(int(record["port"]))
-        found = self._outside_finder(os.getuid(), families, ports)
+        found = self._outside_finder(os.getuid(), families)
         if found and all(entry.unreadable for entry in found):
             # Nothing but "did not answer": each process is looked at again at once; only what is still there counts.
-            found = [again for entry in found for again in self._outside_again(entry, os.getuid(), families, ports)]
+            found = [again for entry in found for again in self._outside_again(entry, os.getuid(), families)]
         return found
 
     def _outside_end_all(self, found: list[listeners.Outside], deployments: list[str]) -> list[dict[str, Any]]:
@@ -660,17 +677,17 @@ class NativeRuntimeManager:
                 keep.append((entry, info))
         self._outside_pending = keep
 
-    def _outside_gate(self, port: int) -> str | None:
+    def _outside_gate(self) -> str | None:
         """Before a start: why none may begin while a process of the account listens where it may not, or None."""
         self._outside_confirm()
-        found = self._outside_scan(port)
+        found = self._outside_scan()
         if not found:
             return None
         self._outside_end_all(found, [])
         deadline = time.monotonic() + 2.0
         while time.monotonic() < deadline and any(self._outside_still(e) for e in found if not e.unreadable):
             time.sleep(0.1)
-        left = self._outside_scan(port)
+        left = self._outside_scan()
         if not left:
             return None
         return (f"no engine is started: {left[0].describe()}"
@@ -835,9 +852,19 @@ class NativeRuntimeManager:
                             deployment_id, handle, record,
                             f"stopped by the agent: the account's other processes could not be checked ({type(exc).__name__}: {exc})")
                         return
+            if record["state"] == "ready":
+                why = handle.socket.problem()
+                if why is not None:  # nothing reaches the engine any more: the server starts it again
+                    await self._stop_for_listener(
+                        deployment_id, handle, record, f"stopped by the agent: {why}", stopped_by="socket")
+                    return
             if record["state"] == "starting":
-                if await self._probe_ready(int(record["port"]), record["served_model_name"]):
-                    record.update(state="ready", ready_at=time.time())
+                if await self._probe_ready(handle.socket, record["served_model_name"]):
+                    try:
+                        handle.socket = handle.socket.recorded()
+                    except SocketRefused:
+                        continue  # it changed since the probe: looked at again
+                    record.update(state="ready", ready_at=time.time(), socket_id=list(handle.socket.made or ()))
                     self._save(record)
                     log.info("Native worker %s is ready", deployment_id)
                 elif time.time() - float(record["started_at"]) > float(record.get("timeout_s") or 300):
@@ -977,6 +1004,25 @@ class NativeRuntimeManager:
             log.warning("Stopping %d process(es) of %s found by their marker, not by a record", len(found), deployment_id)
         return await asyncio.to_thread(procs.stop_processes, found, grace_s=grace_s)
 
+    def _adoptable(self, record: dict[str, Any]) -> EngineSocket | str:
+        """The socket of an engine that outlived the agent, or why the engine is not taken over."""
+        path = self.paths.engine_socket(record["deployment_id"])
+        if record.get("socket") is None:
+            return "an earlier version of the agent started it on a network port"
+        if record["socket"] != str(path):
+            return "its socket is not where this agent puts it"
+        unsafe = folder_problem(path.parent)
+        if unsafe is not None:
+            return unsafe
+        made = record.get("socket_id")
+        if not made and record.get("state") == "starting":
+            found = EngineSocket(path)
+            return (found.problem() if os.path.lexists(path) else None) or found
+        if not (isinstance(made, list) and len(made) == 2 and all(type(n) is int for n in made)):
+            return "its record does not say which socket it made"
+        found = EngineSocket(path, (made[0], made[1]))
+        return found.problem() or found
+
     async def reconcile(self) -> dict[str, list[str]]:
         """Adopt workers that outlived the agent; fail and clean up the rest."""
         adopted: list[str] = []
@@ -990,24 +1036,28 @@ class NativeRuntimeManager:
             if record.get("state") not in LIVE:
                 continue
             deployment_id = record["deployment_id"]
-            if procs.matching(record, uid=os.getuid()) is not None:
-                self._watch(deployment_id, _Handle(popen=None))
-                adopted.append(deployment_id)
-                log.info("Adopted native worker %s (pid %s)", deployment_id, record.get("pid"))
-                continue
+            leader = procs.matching(record, uid=os.getuid())
+            reason = "the agent restarted and the worker was gone or not the recorded process"
+            if leader is not None:
+                socket = self._adoptable(record)
+                if isinstance(socket, EngineSocket):
+                    self._watch(deployment_id, _Handle(None, int(record["port"]), socket))
+                    adopted.append(deployment_id)
+                    log.info("Adopted native worker %s (pid %s)", deployment_id, record.get("pid"))
+                    continue
+                reason = f"the agent restarted and ended the engine: {socket}"
             try:
                 left = await asyncio.to_thread(
-                    procs.stop_worker, record, None, grace_s=self.cleanup_grace_s, uid=os.getuid(),
+                    procs.stop_worker, record, leader, grace_s=self.cleanup_grace_s, uid=os.getuid(),
                 )
             except procs.BadRecord as exc:
                 log.error("Native worker record %s is malformed (%s); nothing signalled", deployment_id, exc)
                 left = []
             record.update(state="failed", stopped_at=time.time(),
-                          last_error="the agent restarted and the worker was gone or not the recorded process"
-                          + (f"; {left} survived" if left else ""))
+                          last_error=reason + (f"; {left} survived" if left else ""))
             self._save(record)
             failed.append(deployment_id)
-            log.warning("Native worker %s did not survive the agent restart", deployment_id)
+            log.warning("Native worker %s was not adopted: %s", deployment_id, reason)
         if self._outside_check:
             # At the agent's start, with the adopted engines as families: one look. With no engine
             # there is no record to write to; what was found is kept (capabilities, the next start's refusal).

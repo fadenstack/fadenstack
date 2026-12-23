@@ -154,7 +154,7 @@ async def test_old_runtime_refuses_watermark_before_start(runtime, monkeypatch) 
 async def test_supported_runtime_versions_start_with_watermark(runtime) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
-    report = runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json"
+    report = runtime.paths.home(runtime.deployment_id) / "wm.json"
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
 
 
@@ -204,7 +204,7 @@ async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime,
     payload["watermark_config"].update(deduplicate_contexts="single_turn", deduplicate_contexts_max_history=None)
     await runtime.manager.start_native_worker(payload)
     await runtime.ready()
-    report = runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json"
+    report = runtime.paths.home(runtime.deployment_id) / "wm.json"
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 4242}
     key_path = runtime.paths.watermark_key(runtime.deployment_id)
     assert key_path == runtime.key_path
@@ -227,7 +227,7 @@ async def test_worker_reads_private_file_and_key_is_absent_from_outputs(runtime,
     status = await runtime.ready()
     assert json.loads(report.read_text()) == {"key_source": "file", "key": 7391846205518374629}
     record_text = record_path.read_text()
-    env_text = (runtime.paths.home(runtime.deployment_id) / f"env-{runtime.port}.json").read_text()
+    env_text = (runtime.paths.home(runtime.deployment_id) / "env.json").read_text()
     logs = await runtime.manager.native_worker_logs({"deployment_id": runtime.deployment_id})
     assert "Started native worker" in caplog.text
     for output in (record_text, json.loads(record_text)["argv"], env_text, logs, started, status, caplog.text):
@@ -301,7 +301,7 @@ async def test_key_version_is_part_of_worker_identity_and_reported(runtime) -> N
     assert updated["generation"] == original["generation"]
     assert updated["argv"] == original["argv"]
     assert updated["watermark_key_version"] == 3
-    assert json.loads((runtime.paths.home(runtime.deployment_id) / f"wm-{runtime.port}.json").read_text()) == {
+    assert json.loads((runtime.paths.home(runtime.deployment_id) / "wm.json").read_text()) == {
         "key_source": "file", "key": 4243,
     }
 
@@ -368,7 +368,7 @@ async def test_stop_removes_key(runtime) -> None:
 async def test_stop_keeps_key_while_child_ignoring_sigterm_is_alive(runtime, monkeypatch) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
-    children = (runtime.paths.home(runtime.deployment_id) / f"kids-{runtime.port}.txt").read_text().split()
+    children = (runtime.paths.home(runtime.deployment_id) / "kids.txt").read_text().split()
     stubborn = psutil.Process(int(children[0]))
     term_sent = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -497,16 +497,14 @@ async def test_new_generation_without_watermark_removes_previous_key(runtime) ->
     assert (await runtime.ready())["generation"] == 2
 
 
-async def test_restart_removes_old_key_even_when_replacement_port_is_busy(runtime) -> None:
+async def test_restart_removes_old_key_even_when_the_replacement_is_refused(runtime, monkeypatch) -> None:
     await runtime.manager.start_native_worker(runtime.payload())
     await runtime.ready()
     assert runtime.key_path.is_file()
-    with socket.socket() as busy:
-        busy.bind(("127.0.0.1", 0))
-        busy.listen()
-        with pytest.raises(NativeError) as error:
-            await runtime.manager.start_native_worker(runtime.payload(generation=2, port=busy.getsockname()[1]))
-    assert error.value.error_code == "port_in_use"
+    monkeypatch.setattr("faden_agent.native.manager.folder_problem", lambda folder: f"{folder} can be written by other accounts")
+    with pytest.raises(NativeError) as error:
+        await runtime.manager.start_native_worker(runtime.payload(generation=2))
+    assert error.value.error_code == "socket_folder"
     await runtime.wait_for_record(state="stopped", stopped=True)
     assert not runtime.key_path.exists()
 
@@ -740,7 +738,7 @@ async def test_engine_gloo_uses_loopback(runtime, watermarked) -> None:
         del payload["watermark_config"]
     await runtime.manager.start_native_worker(payload)
     await runtime.ready()
-    env = json.loads((runtime.paths.home(runtime.deployment_id) / f"env-{runtime.port}.json").read_text())
+    env = json.loads((runtime.paths.home(runtime.deployment_id) / "env.json").read_text())
     assert env["GLOO_SOCKET_IFNAME"] == "lo0"
     assert env["VLLM_LOGGING_LEVEL"] == "INFO"
 

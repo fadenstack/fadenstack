@@ -316,6 +316,7 @@ class NodeAgentService:
             directory=tls_dir,
             host_directory=self._config.model_tls_host_dir or None,
             image_loader=_load_tls_image,
+            engine_socket=self._native.engine_socket if self._native is not None else None,
         )
 
         async def _refresh_now() -> None:
@@ -533,10 +534,10 @@ class NodeAgentService:
         """Darwin only: the metrics-only pass-through, advertised as ``native_metrics: {port}`` once it is bound."""
         if self._native is None or not self._config.native_metrics_port or self._metrics_passthrough is not None:
             return
-        from faden_agent.native_metrics import MetricsPassthrough, worker_port  # noqa: PLC0415
+        from faden_agent.native_metrics import MetricsPassthrough, worker_socket  # noqa: PLC0415
 
         native = self._native
-        server = MetricsPassthrough(lambda: worker_port(native), port=self._config.native_metrics_port)
+        server = MetricsPassthrough(lambda: worker_socket(native), port=self._config.native_metrics_port)
         try:
             server.start()
         except OSError as exc:

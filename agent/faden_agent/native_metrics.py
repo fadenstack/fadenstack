@@ -1,10 +1,10 @@
 """The Mac's metrics-only pass-through: ``GET /metrics`` to the running worker's ``/metrics``.
 
 A Linux node's engine metrics are scraped by central Prometheus as plain HTTP
-``/metrics``. A Mac has no such endpoint (its workers listen on loopback only),
+``/metrics``. A Mac has no such endpoint (its workers have no port),
 so the agent offers exactly one: this listener forwards a single ``GET /metrics``
-to ``127.0.0.1:<the running worker's internal port>`` and streams the answer
-back. It does not parse, store, relabel or push anything, and it refuses every
+to the running worker's Unix socket (``native/engine_socket.py``) and streams the
+answer back. It does not parse, store, relabel or push anything, and it refuses every
 other path and method. With no worker running it answers 503.
 
 Same exposure as Linux: plain HTTP, aggregate counters and histograms only
@@ -21,7 +21,10 @@ import logging
 import socket
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from faden_agent.native.engine_socket import EngineSocket
 
 log = logging.getLogger(__name__)
 
@@ -38,10 +41,10 @@ _CHUNK = 64 * 1024
 
 
 class MetricsPassthrough:
-    """``port_source()`` returns the running worker's loopback port, or ``None`` when none runs."""
+    """``source()`` returns the running worker's socket, or ``None`` when none runs."""
 
     def __init__(
-        self, port_source: Callable[[], int | None], *, port: int = DEFAULT_PORT,
+        self, source: Callable[[], EngineSocket | None], *, port: int = DEFAULT_PORT,
         bind_hosts: tuple[str, ...] = ("0.0.0.0", "::"),  # noqa: S104 - where the model proxy binds
         max_connections: int = MAX_CONNECTIONS, max_per_ip: int = MAX_PER_IP,
     ) -> None:
@@ -49,7 +52,7 @@ class MetricsPassthrough:
         self._max_ip = max_per_ip
         self._open = 0  # every accepted connection, from accept to close (head phase included)
         self._per_ip: dict[str, int] = {}
-        self._port_source = port_source
+        self._source = source
         self._wanted = port
         self._hosts = bind_hosts
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -161,20 +164,20 @@ class MetricsPassthrough:
         if method != "GET":
             await _reply(writer, 405, "method not allowed", [("Allow", "GET")])
             return
-        internal = self._port_source()
-        if internal is None:
+        engine = self._source()
+        if engine is None:
             await _reply(writer, 503, "no model is running on this machine")
             return
         try:
-            ur, uw = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", internal), _CONNECT_TIMEOUT)
+            ur, uw = await asyncio.wait_for(engine.connect(), _CONNECT_TIMEOUT)
         except (OSError, TimeoutError):
             await _reply(writer, 503, "the model server is not reachable")
             return
         try:
             # The request is built here; nothing the client sent is forwarded.
             uw.write(
-                f"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1:{internal}\r\nAccept: */*\r\n"
-                "Accept-Encoding: identity\r\nConnection: close\r\n\r\n".encode("ascii")
+                b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nAccept: */*\r\n"
+                b"Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
             )
             await uw.drain()
             while True:  # the worker's answer, byte for byte, with backpressure
@@ -199,12 +202,12 @@ async def _reply(writer: asyncio.StreamWriter, status: int, message: str, extra:
         await asyncio.wait_for(writer.drain(), 5)
 
 
-def worker_port(manager: Any) -> int | None:
-    """The loopback port of the one running (ready) native worker, else ``None``."""
+def worker_socket(manager: Any) -> EngineSocket | None:
+    """The socket of the one running (ready) native worker, else ``None``."""
     for record in manager._records():  # noqa: SLF001 - the manager's own scan of its worker records
         if record.get("state") == "ready" and manager._leader(record) is not None:  # noqa: SLF001
             try:
-                return int(record["port"])
+                return manager.engine_socket(int(record["port"]))
             except (KeyError, TypeError, ValueError):
                 return None
     return None

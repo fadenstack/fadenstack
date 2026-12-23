@@ -156,11 +156,11 @@ certificate. Port 9468 serves only aggregate metrics, with no prompt text. To ad
 list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
 extra callers. Stop the deployments first, as the warning above says.
 
-On the Mac itself, the engine answers on a loopback port without a sign-in. That port is the deployment's port plus
-20000, for example 28100. Other machines cannot reach it. Anyone with an account on that Mac, though, can use the
-model directly. These requests bypass the gateway's sign-in, policies, limits,
-[AI-marking checks and receipts](../administer/content-marking.md). The request log and **Usage** figures miss them.
-Give accounts on that Mac only to the people who manage it.
+From agent version 0.3.1, the engine has no network port on the Mac itself. It answers on a Unix socket in a folder that
+only the agent's account can open. Other accounts on that Mac, containers and web pages cannot use it to reach the
+model. An administrator of the Mac can still become the agent's account and use the model directly. Such requests
+bypass the gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md),
+and the request log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
 
 For a Mac mini as an always-on node (FileVault, power settings, network, model store), see
 [Serve models on a Mac](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).

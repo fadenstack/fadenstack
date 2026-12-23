@@ -172,11 +172,12 @@ pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusät
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.
 
-Auf dem Mac selbst antwortet die Engine auf einem Loopback-Port ohne Anmeldung. Dieser Port ist der Port der
-Bereitstellung plus 20000, zum Beispiel 28100. Andere Maschinen erreichen ihn nicht. Wer aber ein Konto auf diesem
-Mac hat, kann das Modell direkt nutzen. Diese Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
-[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md). Sie fehlen im Anfrageprotokoll und in
-den Zahlen unter **Nutzung**. Geben Sie Konten auf diesem Mac nur den Personen, die ihn verwalten.
+Ab Agent-Version 0.3.1 hat die Engine auf dem Mac selbst keinen Netzwerk-Port. Sie antwortet auf einem Unix-Socket in
+einem Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen
+das Modell darüber nicht. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen und das Modell direkt
+nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md) und fehlen im Anfrageprotokoll und in den
+Zahlen unter **Nutzung**. Machen Sie nur die Personen zu Administratoren dieses Macs, die ihn verwalten.
 
 Zu einem Mac mini als dauerhaft laufendem Knoten (FileVault, Energieeinstellungen, Netzwerk, Modellspeicher) siehe
 [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).

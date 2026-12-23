@@ -1,4 +1,4 @@
-"""The Mac's model-TLS proxy: an asyncio mutual-TLS reverse proxy in front of loopback vLLM servers.
+"""The Mac's model-TLS proxy: an asyncio mutual-TLS reverse proxy in front of this machine's vLLM servers.
 
 It replaces Linux's nginx container on a Mac (``model_tls.py`` chooses). It runs
 on its OWN event loop in a dedicated thread, so nothing else the agent does
@@ -16,7 +16,8 @@ Order of events for a connection:
 4. h11 parses the request; framing that could smuggle (CL and TE together,
    duplicate CL, HTTP/1.0) is refused; the path and method must be on the
    allowlist;
-5. the request is forwarded to ``127.0.0.1:<internal>`` with Host and
+5. the request is forwarded to the engine's Unix socket (``native/engine_socket.py``;
+   a route no deployment holds leads to ``127.0.0.1:<internal>``) with Host and
    X-Forwarded-* set here (never taken from the client), and the response is
    streamed back with backpressure. A client that goes away closes the
    upstream socket, so vLLM aborts the generation.
@@ -37,13 +38,16 @@ import os
 import socket
 import ssl
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import h11
+
+if TYPE_CHECKING:
+    from faden_agent.native.engine_socket import EngineSocket
 
 log = logging.getLogger(__name__)
 
@@ -195,9 +199,17 @@ class _Gone(Exception):
     """The client went away."""
 
 
+@dataclass(frozen=True)
+class _Route:
+    """Where a public port leads: to the engine the server knows by *internal*, or to that port on 127.0.0.1."""
+
+    internal: int
+    engine: bool = False
+
+
 @dataclass
 class _Listener:
-    internal: int
+    route: _Route
     servers: list[asyncio.AbstractServer] = field(default_factory=list)
     tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     port: int = 0
@@ -207,9 +219,12 @@ class NativeProxy:
     """The proxy: one listener per public port, on its own thread and loop."""
 
     def __init__(self, limits: ProxyLimits | None = None, *, bind_hosts: tuple[str, ...] = ("0.0.0.0", "::"),  # noqa: S104
-                 refusal_level: int = logging.WARNING) -> None:
+                 refusal_level: int = logging.WARNING,
+                 engine_socket: Callable[[int], EngineSocket | None] | None = None) -> None:
         self.limits = limits or ProxyLimits.from_env()
         self._bind_hosts = bind_hosts
+        #: The socket behind an engine's number, asked for each request; None: this proxy has no engines.
+        self._engine_socket = engine_socket
         #: Refusals are WARNINGs; the self-test refuses strangers on purpose and logs them quieter.
         self._refusal_level = refusal_level
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -275,13 +290,17 @@ class NativeProxy:
     def connections(self) -> int:
         return self._active
 
-    async def apply(self, routes: Mapping[int, int]) -> None:
-        """Serve exactly *routes* (public -> internal): bind new ports first, then drop the gone ones."""
-        await asyncio.wrap_future(self._submit(self._apply(dict(routes))))
+    async def apply(self, routes: Mapping[int, int], *, engines: Collection[int] = ()) -> None:
+        """Serve exactly *routes* (public -> internal): bind new ports first, then drop the gone ones.
+
+        *engines*: the public ports that lead to an engine of this agent, over its socket only.
+        """
+        wanted = {public: _Route(internal, public in engines) for public, internal in routes.items()}
+        await asyncio.wrap_future(self._submit(self._apply(wanted)))
 
     async def _bind(self, port: int) -> _Listener:
         assert self._loop is not None  # noqa: S101
-        listener = _Listener(internal=0)
+        listener = _Listener(_Route(0))
         socks: list[socket.socket] = []
         try:
             for host in self._bind_hosts:
@@ -320,15 +339,15 @@ class NativeProxy:
         listener.port = port
         return listener
 
-    async def _apply(self, routes: dict[int, int]) -> None:
+    async def _apply(self, routes: dict[int, _Route]) -> None:
         new: dict[int, _Listener] = {}
         try:
-            for public, internal in routes.items():
+            for public, route in routes.items():
                 if public in self._listeners:
-                    self._listeners[public].internal = internal
+                    self._listeners[public].route = route
                     continue
                 listener = await self._bind(public)
-                listener.internal = internal
+                listener.route = route
                 new[public] = listener
         except BaseException:
             for listener in new.values():
@@ -475,11 +494,11 @@ class NativeProxy:
                 """After a response: not rotated, not too old."""
                 return self._identity is identity and loop.time() - born < lim.max_lifetime
 
-            def upstream() -> int:
+            def upstream() -> _Route:
                 listener = self._listeners.get(port)  # the current route table, per request
                 if listener is None:
                     raise _Refused(503, "this model is no longer published here")
-                return listener.internal
+                return listener.route
 
             await self._http(reader, writer, ip, upstream, usable, keeps)
         finally:
@@ -493,7 +512,7 @@ class NativeProxy:
     # ── HTTP ────────────────────────────────────────────────────────
 
     async def _http(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str, upstream: Callable[[], int],
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str, upstream: Callable[[], _Route],
         usable: Callable[[], bool] = lambda: True, keeps: Callable[[], bool] = lambda: True,
     ) -> None:
         lim = self.limits
@@ -602,9 +621,17 @@ class NativeProxy:
         except Exception:  # noqa: BLE001 - the connection is closed next anyway
             log.debug("Model proxy: could not send %s", status, exc_info=True)
 
+    async def _connect(self, route: _Route) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        if not route.engine:
+            return await asyncio.open_connection("127.0.0.1", route.internal)
+        engine = self._engine_socket(route.internal) if self._engine_socket is not None else None
+        if engine is None:  # never the port instead: any program of this machine could listen there
+            raise ConnectionError("no engine runs behind this route")
+        return await engine.connect()
+
     async def _exchange(
         self, conn: h11.Connection, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
-        req: h11.Request, peer: str, internal: int,
+        req: h11.Request, peer: str, route: _Route,
     ) -> bool:
         lim = self.limits
         self._check(req, lim)
@@ -613,7 +640,7 @@ class NativeProxy:
             writer.write(conn.send(h11.InformationalResponse(status_code=100, headers=[])) or b"")
             await writer.drain()
         host = next((v for k, v in req.headers if k == b"host"), b"").decode("latin-1")
-        up_headers: list[tuple[bytes, bytes]] = [(b"host", f"127.0.0.1:{internal}".encode())]
+        up_headers: list[tuple[bytes, bytes]] = [(b"host", b"localhost" if route.engine else f"127.0.0.1:{route.internal}".encode())]
         connection_tokens = {
             t.strip().lower().encode()
             for k, v in req.headers if k == b"connection" for t in v.decode("latin-1").split(",")
@@ -629,8 +656,9 @@ class NativeProxy:
             (b"x-forwarded-host", host.encode("latin-1")), (b"connection", b"close"),
         ]
         try:
-            ur, uw = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", internal), lim.connect_timeout)
+            ur, uw = await asyncio.wait_for(self._connect(route), lim.connect_timeout)
         except (OSError, TimeoutError) as exc:
+            log.warning("Model proxy: the engine is not reachable: %s", exc)
             raise _Refused(502, "the model server is not reachable") from exc
         uconn = h11.Connection(h11.CLIENT, max_incomplete_event_size=lim.max_header_bytes * 4)
         try:
@@ -782,7 +810,7 @@ def self_test(limits: ProxyLimits | None = None) -> str | None:
 
             up_port = asyncio.run_coroutine_threadsafe(_upstream(), proxy._loop).result(5)  # type: ignore[arg-type]  # noqa: SLF001
             listener = asyncio.run_coroutine_threadsafe(proxy._bind(0), proxy._loop).result(5)  # type: ignore[arg-type]  # noqa: SLF001
-            listener.internal = up_port
+            listener.route = _Route(up_port)
             proxy._listeners[listener.port] = listener  # noqa: SLF001
             proxy._bound = frozenset(proxy._listeners)  # noqa: SLF001
             port = listener.port

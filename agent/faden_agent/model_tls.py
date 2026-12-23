@@ -305,7 +305,7 @@ class NativeBackend(ProxyBackend):
         from faden_agent.native_proxy import NativeProxy  # noqa: PLC0415
 
         self._tls = tls
-        self.proxy = proxy or NativeProxy()
+        self.proxy = proxy or NativeProxy(engine_socket=tls.engine_socket)
         self._firewall_fn = firewall or firewall_state
         self._firewall: dict[str, Any] | None = None
         self._warned = False
@@ -325,7 +325,8 @@ class NativeBackend(ProxyBackend):
 
         try:
             await asyncio.to_thread(self._identity)
-            await self.proxy.apply(self._tls.routes())
+            # A route a deployment holds leads to an engine of this agent, never to a port.
+            await self.proxy.apply(self._tls.routes(), engines=self._tls.owners())
         except ProxyError as exc:
             self._tls.last_error = str(exc)[-300:]
             raise ModelTlsError(f"The model-TLS proxy does not serve this port: {exc}") from exc
@@ -396,7 +397,10 @@ class ModelTls:
         image_loader: Callable[..., Awaitable[Any]] | None = None,
         now: Callable[[], datetime] | None = None,
         backend: ProxyBackend | None = None,
+        engine_socket: Callable[[int], Any] | None = None,
     ) -> None:
+        #: A Mac: the socket behind an engine's number (``NativeRuntimeManager.engine_socket``).
+        self.engine_socket = engine_socket
         #: nginx in a container on Linux; the in-agent proxy on a Mac.
         self._backend: ProxyBackend = backend or (NativeBackend(self) if sys.platform == "darwin" else ContainerNginx(self))
         self._runtime = runtime
