@@ -182,11 +182,16 @@ class NativeRuntimeManager:
             why = self._pf_check()
         except Exception as exc:  # noqa: BLE001 - what cannot be checked is not active
             why = f"the status could not be checked ({type(exc).__name__})"
-        if not isinstance(why, packet_filter.Late):
-            self._pf_late_since = None
-        elif self._pf_late_since is None:
+        late, since = isinstance(why, packet_filter.Late), self._pf_late_since
+        if late and since is None:
             self._pf_late_since = time.monotonic()
-        if why != self._pf_problem:
+            log.warning("The packet-filter check is late: %s. Waiting for its next answer.", why)
+        elif not late and since is not None:
+            self._pf_late_since = None
+            log.warning("The packet-filter check answered again after %.0f s of waiting: %s.",
+                        time.monotonic() - since, why or "the rule is active")
+        # While it stays late only its age changes: said once.
+        if why != self._pf_problem and not (late and isinstance(self._pf_problem, packet_filter.Late)):
             self._pf_problem = why
             if self._on_capabilities is not None:
                 self._on_capabilities(self.capabilities())

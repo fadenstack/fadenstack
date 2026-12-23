@@ -80,6 +80,11 @@ MKDIR = "/bin/mkdir"
 PFCTL = "/sbin/pfctl"
 DITTO = "/usr/bin/ditto"
 CODESIGN = "/usr/bin/codesign"
+#: Whose signature the app has to carry: a valid one of somebody else, or an ad-hoc one, is not enough
+#: (ASVS 5.0 V15.2.4). "=" says that the requirement itself follows, not the name of a file.
+APP_REQUIREMENT = (
+    '=identifier "com.fadenstack.agent" and anchor apple generic and certificate leaf[subject.OU] = "MK48G695FY"'
+)
 LSREGISTER = (
     "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 )
@@ -767,7 +772,7 @@ def install_app(
 ) -> None:
     """Put the app that names the two jobs beside the agent, and tell macOS about it.
 
-    Unpacked in a folder of root's that no one else can enter, then moved into place. Only the name and the icon
+    Unpacked and checked in a folder of root's that no one else can enter, then moved into place. Only the name and the icon
     in System Settings depend on it, so a failure is said and the install goes on.
     """
     if archive is None:
@@ -779,7 +784,7 @@ def install_app(
         os.mkdir(work, 0o700)
         new = work / layout.app.name
         _must(runner, [DITTO, "-x", "-k", str(archive), str(work)])
-        _must(runner, [CODESIGN, "--verify", "--strict", str(new)])
+        _must(runner, [CODESIGN, "--verify", "--strict", "-R", APP_REQUIREMENT, str(new)])
         _must(runner, [CHOWN, "-R", "-h", "0:0", str(new)])
         if os.path.lexists(layout.app):
             os.rename(layout.app, work / "old")

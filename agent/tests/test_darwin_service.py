@@ -672,7 +672,10 @@ class TestTheApp:
         assert [ds.LSREGISTER, "-f", str(layout.app)] in mac.calls
         verified = next(i for i, c in enumerate(mac.calls) if c[0] == ds.CODESIGN)
         owned = next(i for i, c in enumerate(mac.calls) if c[:4] == [ds.CHOWN, "-R", "-h", "0:0"])
-        assert verified < owned
+        placed = next(i for i, c in enumerate(mac.calls) if c[0] == ds.LSREGISTER)
+        assert verified < owned < placed
+        assert mac.calls[verified][1:5] == ["--verify", "--strict", "-R", ds.APP_REQUIREMENT]
+        assert ".tmp/" in mac.calls[verified][5]  # before it is moved into place
         job = self._pf_job(mac, layout)
         assert job["ProgramArguments"] == [
             "/Library/Fadenstack/Fadenstack Agent.app/Contents/MacOS/fadenstack-agent", "check-packet-filter"]
@@ -705,6 +708,7 @@ class TestTheApp:
         assert info["CFBundleExecutable"] == real.app_program.name
         assert f"{info['CFBundleName']}.app" == real.app.name
         assert f'"{real.pf_script}"' in (folder / "main.c").read_text()
+        assert f'identifier "{ds.APP_ID}"' in ds.APP_REQUIREMENT
 
     @pytest.mark.skipif(sys.platform != "darwin" or shutil.which("xcrun") is None, reason="needs a Mac with clang")
     def test_builds_signed_and_does_nothing_when_opened(self, tmp_path: Path) -> None:
@@ -716,6 +720,10 @@ class TestTheApp:
         app = tmp_path / "x" / Layout().app.name
         subprocess.run([ds.CODESIGN, "--verify", "--strict", str(app)], check=True)
         assert plistlib.loads((app / "Contents" / "Info.plist").read_bytes())["CFBundleVersion"] == __version__
+        # Signed, but not by the publisher: the installer does not take it.
+        refused = subprocess.run([ds.CODESIGN, "--verify", "--strict", "-R", ds.APP_REQUIREMENT, str(app)],
+                                 capture_output=True, text=True, check=False)
+        assert refused.returncode != 0 and "requirement" in refused.stderr
         done = subprocess.run([str(app / "Contents" / "MacOS" / "fadenstack-agent")], capture_output=True, check=False)
         assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
 

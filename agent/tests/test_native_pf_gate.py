@@ -7,13 +7,14 @@ The manager's check is replaced by one the test sets, so the same tests show wha
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import sys
 import time
 from pathlib import Path
 
 import pytest
 
-from faden_agent.native import NativeError, manager as manager_module
+from faden_agent.native import NativeError, manager as manager_module, packet_filter
 from faden_agent.native.packet_filter import Late
 from tests.test_native_listeners import Account
 from tests.test_native_worker_folders import Setup, setup  # noqa: F401 - the fixture
@@ -138,6 +139,60 @@ async def test_a_bad_answer_after_a_late_one_stops_the_engine_at_once(setup: Set
     assert await until(lambda: manager._record(deployment_id)["stopped_at"] is not None)  # noqa: SLF001
 
 
+def test_the_real_times_with_a_real_status_file(
+    setup: Setup, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture  # noqa: F811
+) -> None:
+    """Late and then fresh, late beyond 90 s, and the filter switched off while the answer is late."""
+    folder, rules, clock = tmp_path / "pf-state", tmp_path / "expected.rules", [1_000.0]
+    folder.mkdir()
+    rules.write_text("pass out quick proto { tcp udp } user 452 keep state\n")
+
+    def job(enabled: int = 1) -> None:
+        (folder / "pf.status").write_text(
+            f"enabled={enabled}\nrules_match=1\nchecked={int(clock[0])}\n"
+            f"anchor_sha={hashlib.sha256(rules.read_bytes()).hexdigest()}\n")
+
+    manager, told = service(setup, Rule()), []
+    manager._on_capabilities = lambda c: told.append(c["native_packet_filter"])  # noqa: SLF001
+    manager._pf_check = lambda: packet_filter.inactive_reason(  # noqa: SLF001
+        folder / "pf.status", rules, now=lambda: clock[0], owner_ok=lambda _st: True)
+    monkeypatch.setattr(manager_module.time, "monotonic", lambda: clock[0])
+
+    def look(after: float) -> str | None:
+        clock[0] = checked + after
+        return manager._packet_filter_stop_reason()  # noqa: SLF001
+
+    with caplog.at_level("WARNING", logger=manager_module.log.name):
+        # Late, then fresh.
+        checked = clock[0]
+        job()
+        assert [look(s) for s in (1, 30, 31, 45, 90)] == [None] * 5
+        job()
+        assert look(91) is None and manager._pf_late_since is None  # noqa: SLF001
+        # Late beyond 90 s (30 s, and 60 s from the look that found it late).
+        checked = clock[0]
+        job()
+        assert [look(s) for s in (30, 31, 90)] == [None] * 3
+        assert look(91) == "the status is 91 s old"
+        # The filter is off while the answer was late: no wait.
+        checked = clock[0]
+        job()
+        assert look(1) is None
+        assert look(31) is None and manager._pf_late_since is not None  # noqa: SLF001
+        job(enabled=0)
+        assert look(32) == "pf is not enabled"
+    said = [r.getMessage() for r in caplog.records]
+    assert [m.split(". ")[0] for m in said] == [
+        "The packet-filter check is late: the status is 31 s old",
+        "The packet-filter check answered again after 60 s of waiting: the rule is active.",
+        "The packet-filter check is late: the status is 31 s old",
+        "The packet-filter check answered again after 61 s of waiting: the rule is active.",
+        "The packet-filter check is late: the status is 31 s old",
+        "The packet-filter check answered again after 1 s of waiting: pf is not enabled.",
+    ]
+    assert told == ["the status is 31 s old", None] * 2 + ["the status is 31 s old", "pf is not enabled"]
+
+
 @pytest.mark.asyncio
 async def test_a_start_waits_for_a_late_answer_and_is_refused_when_none_comes(setup: Setup) -> None:  # noqa: F811
     rule = Rule(Late("the status is 3600 s old"))  # a Mac that slept or was restarted
@@ -244,8 +299,6 @@ async def test_a_packaged_build_in_the_service_always_checks(
 
 @pytest.mark.asyncio
 async def test_the_real_check_refuses_when_there_is_no_status_file(setup: Setup, tmp_path: Path) -> None:  # noqa: F811
-    from faden_agent.native import packet_filter  # noqa: PLC0415 - absent before the gate existed
-
     manager = service(setup, Rule())
     manager._pf_check = lambda: packet_filter.inactive_reason(tmp_path / "pf.status", tmp_path / "expected.rules")  # noqa: SLF001
     with pytest.raises(NativeError, match=r"not active \(no status from the packet-filter job\)"):
