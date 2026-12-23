@@ -85,15 +85,18 @@ managed on their deployment's page, not here (see [Deployments](deployments.md))
 
 Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine.
 
-A runtime on **Local Docker** opens the engine's port only on the server's loopback address (127.0.0.1). In a
-standard install, Docker Compose runs the gateway, the backend and its worker in containers of their own, and they
-cannot reach that address. From 0.7.5, Fadenstack also puts the runtime's container on a Docker network of its own,
-`faden-runtimes`. There, the gateway reaches the model under a name made from the runtime's ID. Apart from the
-runtimes, only the gateway, the backend and its worker are on that network. On that network, the backend answers only
-the gateway's searches in knowledge bases, and each of those needs a person's token. Docker gives that network no route
-out of the server. Runtimes made before 0.7.5 join it when the backend starts. With `faden dev`, these services run on the
-server itself and use the loopback address, as before. If a runtime still does not answer chats, save it once.
-Fadenstack then makes its container again, on that network.
+A runtime on **Local Docker** opens the engine's port only on the server's loopback address (127.0.0.1). In a standard
+install, the gateway, the backend and its worker run in containers of their own and cannot reach that address. From
+0.7.5, Fadenstack also puts the runtime's container on a Docker network of its own, `faden-runtimes`. Runtimes made
+before 0.7.5 join it when the backend starts. If a runtime still does not answer chats, save it once. Fadenstack then
+makes its container again, on that network.
+
+A runtime runs the engine (vLLM) with the model. With the runtime's option `trust-remote-code` on, the engine also
+runs code that comes with the model. On `faden-runtimes`, a runtime can reach the gateway, the backend and its worker,
+the only other services there. Over that network, the backend answers only the gateway's searches in knowledge bases,
+and each needs a person's token. Runtimes there can also reach each other's engines. Where Docker's `icc` setting is
+off, this is new in 0.7.5, since `icc` covers only Docker's default network. The network has no route out of the
+server.
 
 ### Who may save a runtime's settings {#who-may-save-a-runtimes-settings}
 

@@ -92,15 +92,17 @@ Fadenstack kann ein Modell auch in einem Container ausführen, mit dem Ziel **Lo
 angebundenen Maschine.
 
 Eine Runtime mit dem Ziel **Lokaler Docker** öffnet den Port der Engine nur auf der Loopback-Adresse des Servers
-(127.0.0.1). In einer Standardinstallation lässt Docker Compose das Gateway, das Backend und seinen Worker in eigenen
-Containern laufen, und diese erreichen die Adresse nicht. Ab 0.7.5 hängt Fadenstack den Container der Runtime darum
-zusätzlich an ein eigenes Docker-Netzwerk, `faden-runtimes`. Dort erreicht das Gateway das Modell unter einem Namen,
-der aus der ID der Runtime gebildet wird. Außer den Runtimes hängen nur das Gateway, das Backend und sein Worker an
-diesem Netzwerk. In diesem Netzwerk beantwortet das Backend nur die Suchen des Gateways in Wissensdatenbanken, und
-jede davon braucht das Token einer Person. Docker gibt dem Netzwerk keine Route aus dem Server hinaus. Runtimes, die vor 0.7.5 angelegt wurden,
-kommen beim Start des Backends dazu. Mit `faden dev` laufen diese Dienste direkt auf dem Server und nutzen wie bisher
-die Loopback-Adresse. Beantwortet eine Runtime trotzdem keine Chats, speichern Sie sie einmal. Dann legt Fadenstack
-ihren Container neu an, in diesem Netzwerk.
+(127.0.0.1). In einer Standardinstallation laufen das Gateway, das Backend und sein Worker in eigenen Containern und
+erreichen diese Adresse nicht. Ab 0.7.5 hängt Fadenstack den Container der Runtime zusätzlich an ein eigenes
+Docker-Netzwerk, `faden-runtimes`. Ältere Runtimes kommen beim Start des Backends dazu. Beantwortet eine Runtime
+trotzdem keine Chats, speichern Sie sie einmal. Dann legt Fadenstack ihren Container neu an, in diesem Netzwerk.
+
+Eine Runtime führt die Engine (vLLM) mit dem Modell aus. Ist die Option `trust-remote-code` der Runtime eingeschaltet,
+führt die Engine auch Code aus, der mit dem Modell kommt. In `faden-runtimes` kann eine Runtime das Gateway, das
+Backend und seinen Worker erreichen, die einzigen anderen Dienste dort. Über dieses Netzwerk beantwortet das Backend
+nur die Suchen des Gateways in Wissensdatenbanken, und jede braucht das Token einer Person. Runtimes dort erreichen
+außerdem gegenseitig ihre Engines. Bei ausgeschalteter Docker-Einstellung `icc` ist das neu in 0.7.5, denn sie gilt
+nur für das Standardnetzwerk von Docker. Das Netzwerk hat keine Route aus dem Server hinaus.
 
 ### Wer die Einstellungen einer Runtime speichern darf {#who-may-save-a-runtimes-settings}
 
