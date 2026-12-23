@@ -6165,6 +6165,18 @@
     "chip_memory": "{{size}} de memoria GPU",
     "memory_help": "Memoria GPU que macOS permite usar al modelo en el Mac.",
     "details_show": "Detalles",
-    "details_hide": "Ocultar detalles"
+    "details_hide": "Ocultar detalles",
+    "models_title": "Modelos en este Mac",
+    "models_empty": "No hay ningún modelo guardado en este Mac.",
+    "models_not_removable": "El agente de este Mac no puede eliminar modelos desde la consola. Actualice el agente para eliminarlos aquí.",
+    "models_in_use": "Un despliegue en este Mac usa los archivos de este modelo. Deténgalo primero.",
+    "models_delete": "Eliminar {{name}} de este Mac",
+    "models_delete_title": "¿Eliminar {{name}} de este Mac?",
+    "models_delete_message": "El Mac elimina los archivos del modelo y cada archivo compartido que ningún otro modelo usa en él. Si un despliegue necesita el modelo más adelante, se vuelve a copiar o descargar.",
+    "models_delete_button": "Eliminar",
+    "models_deleting": "Eliminando…",
+    "models_copying": "Copiando…",
+    "models_delete_failed": "No se pudo eliminar el modelo: {{error}}",
+    "models_load_failed": "No se pudieron cargar los modelos de este Mac: {{error}}"
   }
 }

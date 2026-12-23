@@ -93,6 +93,26 @@ export interface NodeProfileUpdatePayload {
   update_config?: Record<string, unknown>;
 }
 
+/** One model in a machine's own store (``GET /nodes/{id}/models``). */
+export interface MachineModel {
+  model_id: string;
+  name: string;
+  hf_repo_id: string | null;
+  status: string;
+  size_bytes: number;
+  /** Why the last delete failed, or what the last copy said. */
+  status_message: string | null;
+  updated_at: string;
+  /** A deployment on this machine serves it: the server refuses to delete it. */
+  in_use: boolean;
+}
+
+export interface MachineModels {
+  /** The machine's agent deletes models (a Mac with the native runtime). */
+  removable: boolean;
+  models: MachineModel[];
+}
+
 export interface NodeCommand {
   id: string;
   node_id: string;
@@ -238,6 +258,19 @@ export const nodesApi = {
   /** What draining this machine would do. Asks the cluster's head (seconds). */
   drainPlan(nodeId: string) {
     return request<DrainPlan>(`/nodes/${encodeURIComponent(nodeId)}/drain-plan`);
+  },
+
+  /** The models the server knows to be in this machine's store. */
+  models(nodeId: string) {
+    return request<MachineModels>(`/nodes/${encodeURIComponent(nodeId)}/models`);
+  },
+
+  /** Tell the machine to delete one model from its store; it reports back as a command. */
+  removeModel(nodeId: string, modelId: string) {
+    return request<NodeCommand>(
+      `/nodes/${encodeURIComponent(nodeId)}/models/${encodeURIComponent(modelId)}`,
+      { method: "DELETE" },
+    );
   },
 
   issueCommand(nodeId: string, payload: IssueNodeCommandPayload) {

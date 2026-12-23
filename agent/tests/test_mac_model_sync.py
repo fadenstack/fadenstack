@@ -284,6 +284,55 @@ async def test_remove_model_never_follows_symlinks_out_of_the_store(tmp_path: Pa
     assert (outside / "keep.txt").exists()
 
 
+XET = "ab" + "c" * 62
+
+
+def _share(store: Path, *names: str, size: int = 5000) -> Path:
+    """One file in the store's shared folder, linked from each named model's blobs, as the Hub library lays it out."""
+    shared = store / "blobs"
+    (shared / "ab").mkdir(parents=True, exist_ok=True)
+    (shared / ".huggingface-shared-blobs").write_text("1\n")
+    target = shared / "ab" / XET
+    target.write_bytes(b"s" * size)
+    for name in names:
+        (store / name / "blobs" / "sha-weights").symlink_to(f"../../blobs/ab/{XET}")
+    (shared / "ab" / f"{XET}.refs").write_text("".join(f"{name}/blobs/sha-weights\n" for name in names))
+    return target
+
+
+@pytest.mark.asyncio()
+async def test_remove_model_deletes_a_shared_file_once_no_other_model_links_to_it(tmp_path: Path) -> None:
+    store = tmp_path / "models"
+    _populate(store)
+    _populate(store, "models--org--other")
+    target = _share(store, DIR, "models--org--other")
+    mgr = _manager(store)
+    first = await mgr.remove_model({"model_dir_name": DIR}, in_use=lambda: ([], 0))
+    # The other model still links to the shared file: it stays, and only this model's own file is freed.
+    assert first["freed_bytes"] == 1000 and target.exists()
+    assert (target.parent / f"{XET}.refs").read_text() == "models--org--other/blobs/sha-weights\n"
+    second = await mgr.remove_model({"model_dir_name": "models--org--other"}, in_use=lambda: ([], 0))
+    assert second["freed_bytes"] == 1000 + 5000
+    assert not target.exists() and not (target.parent / f"{XET}.refs").exists()
+
+
+@pytest.mark.asyncio()
+async def test_remove_model_refuses_a_linked_shared_folder_and_deletes_nothing(tmp_path: Path) -> None:
+    store = tmp_path / "models"
+    base = _populate(store)
+    outside = tmp_path / "outside"
+    (outside / "ab").mkdir(parents=True)
+    victim = outside / "ab" / XET
+    victim.write_text("keep")
+    (store / "blobs").mkdir()
+    (store / "blobs" / ".huggingface-shared-blobs").write_text("1\n")
+    (store / "blobs" / "ab").symlink_to(outside / "ab")
+    (base / "blobs" / "sha-weights").symlink_to(f"../../blobs/ab/{XET}")
+    with pytest.raises(RuntimeManagerError, match="symlink"):
+        await _manager(store).remove_model({"model_dir_name": DIR}, in_use=lambda: ([], 0))
+    assert victim.read_text() == "keep" and base.exists()
+
+
 # ── dispatcher and capability gate ───────────────────────────────────────────
 
 @pytest.mark.asyncio()
@@ -333,7 +382,7 @@ async def test_model_remove_is_advertised_only_with_a_native_manager(tmp_path: P
     host = SimpleNamespace(_native=None, _config=config, _state_store=None, _client=None)
     caps: dict[str, Any] = {}
     assert await NodeAgentService._start_native(host, caps) is not None  # type: ignore[arg-type]
-    assert caps["model_remove"] == 1 and caps["native_runtime"] == 1
+    assert caps["model_remove"] == 2 and caps["native_runtime"] == 1
 
     # (b) a native runtime that cannot start advertises neither
     class Broken(FakeManager):

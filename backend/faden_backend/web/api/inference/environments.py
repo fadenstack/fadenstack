@@ -838,6 +838,8 @@ async def switch_model_downloads(
     from faden_backend.services.inference import machine_downloads  # noqa: PLC0415
 
     try:
-        return await machine_downloads.switch(session, _command_gateway(request), environment_id, on=body.on)
+        return await machine_downloads.switch(
+            session, _command_gateway(request), environment_id, on=body.on, actor_id=_user.id,
+        )
     except machine_downloads.MachineDownloadsError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

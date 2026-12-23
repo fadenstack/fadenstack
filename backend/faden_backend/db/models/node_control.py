@@ -54,6 +54,9 @@ class NodeCommandType(enum.StrEnum):
     RESUME_NODE = "resume_node"
     COLLECT_DIAGNOSTICS = "collect_diagnostics"
     SYNC_MODEL = "sync_model"
+    #: Delete one model from the machine's own store. Sent only to an agent that
+    #: advertises ``model_remove`` (``services/nodes/machine_models.py``).
+    REMOVE_MODEL = "remove_model"
     FETCH_CONTAINER_LOGS = "fetch_container_logs"
     HOST_OP = "host_op"
     SYNC_NODE_PROFILE = "sync_node_profile"

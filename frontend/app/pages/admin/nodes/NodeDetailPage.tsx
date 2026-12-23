@@ -54,6 +54,7 @@ import FoundVllmCard from "~/pages/admin/nodes/FoundVllmCard";
 import GaugeCard from "~/components/GaugeCard";
 import { DrainPlanDialog } from "../clusters/DrainPlanDialog";
 import { ExperimentalChip } from "~/components/macs/ExperimentalChip";
+import { MacModelsSection } from "~/components/macs/MacModelsSection";
 import { MacServeSection } from "~/components/macs/MacServeSection";
 import { isMacNode, isNativeNode } from "~/lib/driverCaps";
 
@@ -535,7 +536,10 @@ export default function NodeDetailPage() {
 
       {/* ── A Mac that can serve on its own ─────────────────────── */}
       {isNativeNode({ ...(node.capabilities ?? {}), ...caps }) && (
-        <MacServeSection nodeId={node.id} name={node.agent_id?.trim() || undefined} capabilities={{ ...(node.capabilities ?? {}), ...caps }} />
+        <>
+          <MacServeSection nodeId={node.id} name={node.agent_id?.trim() || undefined} capabilities={{ ...(node.capabilities ?? {}), ...caps }} />
+          <MacModelsSection nodeId={node.id} />
+        </>
       )}
 
       {/* ── Controls ─────────────────────────────────────────────── */}

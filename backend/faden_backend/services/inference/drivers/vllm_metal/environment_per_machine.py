@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from sqlalchemy import text
@@ -10,6 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import InferenceEnvironment
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, node_refusal
+
+#: The name agent 0.3.x and later gives a Mac by default: from its machine id, no host name in it.
+_NEUTRAL_MAC_NAME = re.compile(r"mac-[0-9a-f]{12}")
+
+
+def default_name(node: object, node_id: uuid.UUID) -> str:
+    """The environment's name when the administrator gives none: never the Mac's host name.
+
+    A Mac that joined under its host name carries it as its agent id, and a host
+    name often holds a person's name. Such a Mac's environment takes its name
+    from the machine's id in Fadenstack instead.
+    """
+    agent_id = str(getattr(node, "agent_id", None) or "")
+    return agent_id if _NEUTRAL_MAC_NAME.fullmatch(agent_id) else f"mac-{str(node_id)[:8]}"
 
 
 async def create_environment_per_machine(
@@ -62,10 +77,9 @@ async def create_environment_per_machine(
             name="standalone", driver=KEY,
             description="Each machine serves on its own: no cluster, no Ray.",
         )
-    label = getattr(node, "agent_id", None) or getattr(node, "host", None) or str(node_id)[:8]
     environment = await service.create(
-        control_plane_id=plane.id, name=(name or f"mac-{label}")[:128],
-        description=f"Serving on {label}.",
+        control_plane_id=plane.id, name=(name or default_name(node, node_id))[:128],
+        description="One Mac, serving on its own.",
     )
     await service.add_node(environment.id, node_id, "head")
     return environment, True

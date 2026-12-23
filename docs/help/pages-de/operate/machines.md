@@ -37,6 +37,11 @@ ist dasselbe.
 Die Maschine wird als **healthy** aufgeführt, und ihre Seite zeigt ihre GPUs. Als Nächstes: Nehmen Sie sie in einen
 [Cluster](clusters.md) auf.
 
+Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und zwölf
+Zeichen unter Linux, `mac-` und zwölf Zeichen auf einem Mac, etwa `mac-3f9a2c1b7d04`. Der Name enthält nichts vom
+Hostnamen der Maschine, der oft den Namen einer Person trägt. Ist in der Konfiguration des Agents eine Agent-ID
+gesetzt, gilt diese. Eine Maschine, die vor 0.7.5 beigetreten ist, behält den Namen, unter dem sie beigetreten ist.
+
 ??? info "Mehr zu den Adressen des Servers"
     Jede Adresse ist mit ihrer Netzwerkschnittstelle aufgeführt; der Befehl ändert sich mit Ihrer Auswahl.
 
@@ -86,18 +91,12 @@ Benutzer aus, der `sudo` verwenden darf (ein Administrator). `sudo` fragt nach d
 ältere macOS-Versionen werden abgelehnt, bevor etwas heruntergeladen wird. Ohne `sudo` bricht die Zeile ab und
 verlangt es: Auf einem Mac läuft der Agent immer als Systemdienst.
 
-Die Maschine und ihr Cluster erhalten den Hostnamen des Macs als Namen. Voreingestellt ist das der lokale Hostname,
-und macOS nimmt dafür meist den Vornamen des Benutzers. Die Konsole, die Protokolle und die Einträge im Audit-Log
-zeigen diesen Namen. Um ihn zu sehen, führen Sie im Terminal `hostname` aus: Genau diesen Namen übernimmt der Agent.
-Enthält er den Namen einer Person, ändern Sie ihn, bevor Sie den Agent installieren. Ein späteres Umbenennen ändert
-weder den Namen der Maschine noch Einträge, die schon geschrieben sind.
-
-Zum Ändern öffnen Sie in den **Systemeinstellungen** **Allgemein** > **Teilen**, wählen bei **Lokaler Hostname**
-**Bearbeiten …** und bestätigen mit **OK**. Oder führen Sie `sudo scutil --set LocalHostName <name>` aus. Führen
-Sie danach noch einmal `hostname` aus. Zeigt der Befehl noch den alten Namen, prüfen Sie zwei Einstellungen im selben
-Fenster. Ein Name unter **Hostname** hat Vorrang vor dem lokalen Hostnamen: Ändern Sie ihn ebenfalls, oder führen Sie
-`sudo scutil --set HostName <name>` aus. Ist **Dynamischen, globalen Hostnamen verwenden** an, nimmt der Mac seinen
-Namen vielleicht aus dem Netzwerk.
+Ein Mac tritt unter einem Namen bei, der aus seiner Maschinen-ID gebildet wird, nicht unter seinem Hostnamen, den
+macOS meist aus dem Vornamen des Benutzers bildet. Ein Mac, der vor 0.7.5 beigetreten ist, behält den Namen, unter
+dem er beigetreten ist, und die Konsole, die Protokolle und die Einträge im Audit-Log zeigen ihn. Seine Umgebung zum
+Bereitstellen von Modellen heißt stattdessen nach der ID des Macs in Fadenstack, außer Sie geben ihr im Assistenten
+unter „Cluster“ einen Namen (siehe [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md)). Eine
+Umgebung, die vor 0.7.5 angelegt wurde, behält ihren Namen und ihre Beschreibung, die den Hostnamen enthalten können.
 
 Das Installationsprogramm legt für den Agent ein verborgenes Konto an, `_fadenagent`, das sich nicht anmelden kann
 und kein Administrator ist. Nachdem Sie die Maschine genehmigt haben, läuft der Agent unter diesem Konto als
