@@ -623,7 +623,7 @@ class MonitoringProvisioner:
     async def _monitored_environments(
         session: AsyncSession,
     ) -> list[tuple[uuid.UUID, str, bool]]:
-        """Inference environments that should carry a dashboard: id, name, and whether it is a Ray cluster.
+        """Inference environments that should carry a dashboard: id, name, and whether it is a cluster.
 
         Best-effort and import-local: monitoring is a leaf service and must
         not take a hard dependency on the inference package, nor fail a
@@ -634,12 +634,13 @@ class MonitoringProvisioner:
                 InferenceControlPlane,
                 InferenceEnvironment,
             )
+            from faden_backend.services.inference.registry import registry  # noqa: PLC0415
 
             rows = await session.execute(
                 select(InferenceEnvironment.id, InferenceEnvironment.name, InferenceControlPlane.driver)
                 .join(InferenceControlPlane, InferenceControlPlane.id == InferenceEnvironment.control_plane_id)
             )
-            return [(env_id, name, driver == "ray") for env_id, name, driver in rows.all() if name]
+            return [(env_id, name, registry.forms_cluster(driver)) for env_id, name, driver in rows.all() if name]
         except Exception:  # noqa: BLE001 - a rebuild never fails over this
             log.warning("Could not list environments for the rebuild", exc_info=True)
             return []
