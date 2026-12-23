@@ -15,6 +15,7 @@ logs are, see [Failures and logs](failures.md).
 | **The browser warns about the certificate.** | The server uses a certificate it made, and this computer does not trust its authority yet. Import `~/fadenstack/tls/ca.crt` as a trusted certificate authority (see [HTTPS and trust](https.md#trusting-a-certificate-made-on-the-server)). |
 | **The browser console shows `Cannot read properties of undefined (reading 'keys')`.** | Grafana, in the dashboard panel on the console's front page, needs a secure page. Over plain HTTP it logs this error; the dashboard still works. Serve the console over HTTPS. |
 | **`faden upgrade` stops before it changes anything.** | Read its message; [Upgrading](upgrading.md#when-it-does-not-work) lists them. |
+| **Chats and apps get "The gateway is at capacity right now. Try again in a moment."** | Every database connection of a gateway worker stayed in use for 10 seconds, so the request stopped waiting for one (`503`, `gateway_overloaded`). The answer carries `Retry-After: 5`, and OpenAI's client libraries then try again by themselves. If it happens often, give the gateway more connections with `FADEN_GATEWAY_DB_POOL_SIZE` and `FADEN_GATEWAY_DB_MAX_OVERFLOW` in `.env`, then run `faden up`. At its start, the gateway logs whether Postgres accepts that many. `FADEN_GATEWAY_DB_POOL_TIMEOUT` sets the wait in seconds. |
 
 ## Adding a machine
 
