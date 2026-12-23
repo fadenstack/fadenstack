@@ -49,6 +49,10 @@ _OVER = frozenset({
 })
 
 
+class ProfileNameTaken(ValueError):
+    """Another node profile already has this name."""
+
+
 class NodeControlService:
     """Implements onboarding, command lifecycle, and scheduler selection."""
 
@@ -2065,8 +2069,12 @@ class NodeControlService:
     # ── profile CRUD ──────────────────────────────────────────
 
     async def create_profile(self, *, data: dict[str, Any]) -> dict[str, Any]:
+        """Store a new profile; :class:`ProfileNameTaken` if another one has its name."""
+        name = str(data.get("name", "")).strip()
+        if await self._dao.get_profile_by_name(name) is not None:
+            raise ProfileNameTaken(name)
         profile = await self._dao.create_profile(
-            name=str(data.get("name", "")).strip(),
+            name=name,
             description=data.get("description"),
             is_default=bool(data.get("is_default", False)),
             runtime_config=data.get("runtime_config"),
@@ -2090,9 +2098,15 @@ class NodeControlService:
         return [self.serialize_profile(p) for p in rows]
 
     async def update_profile(self, *, profile_id: uuid.UUID, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Change the fields in *data*: None without such a profile, :class:`ProfileNameTaken` for a used name."""
         profile = await self._dao.get_profile(profile_id)
         if profile is None:
             return None
+        if "name" in data:
+            data = {**data, "name": str(data["name"] or "").strip()}
+            other = await self._dao.get_profile_by_name(data["name"])
+            if other is not None and other.id != profile.id:
+                raise ProfileNameTaken(data["name"])
         updated = await self._dao.update_profile(profile, updates=data)
         return self.serialize_profile(updated)
 

@@ -26,6 +26,7 @@ from faden_backend.services.docker.client import DockerService
 from faden_backend.services.module_registry import module_registry
 from faden_backend.services.nodes import NodeControlService
 from faden_backend.services.nodes import signing as command_signing
+from faden_backend.services.nodes.service import ProfileNameTaken
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.system_settings import SettingsCrypto, SystemSettingsService
 from faden_backend.services.system_settings.executors import AgentApplyExecutor, LocalApplyExecutor
@@ -1467,18 +1468,12 @@ async def system_node_profile_create(
     service: NodeControlService = Depends(get_node_control_service),
 ) -> NodeProfileDTO:
     """Create a node profile."""
-    payload = await service.create_profile(
-        name=body.name,
-        description=body.description,
-        is_default=body.is_default,
-        runtime_config=body.runtime_config,
-        gpu_config=body.gpu_config,
-        storage_config=body.storage_config,
-        network_config=body.network_config,
-        logging_config=body.logging_config,
-        security_config=body.security_config,
-        update_config=body.update_config,
-    )
+    try:
+        payload = await service.create_profile(data=body.model_dump())
+    except ProfileNameTaken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="A profile with this name exists.",
+        ) from exc
     return NodeProfileDTO(**payload)
 
 
@@ -1522,9 +1517,13 @@ async def system_node_profile_update(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid profile id.") from exc
     updates = body.model_dump(exclude_unset=True)
     try:
-        payload = await service.update_profile(profile_id=parsed, **updates)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        payload = await service.update_profile(profile_id=parsed, data=updates)
+    except ProfileNameTaken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="A profile with this name exists.",
+        ) from exc
+    if payload is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
     return NodeProfileDTO(**payload)
 
 
@@ -1539,10 +1538,8 @@ async def system_node_profile_delete(
         parsed = uuid.UUID(profile_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid profile id.") from exc
-    try:
-        await service.delete_profile(profile_id=parsed)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if not await service.delete_profile(profile_id=parsed):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
 
 
 @router.put("/nodes/{node_id}/profile", response_model=NodeDTO, name="system_node_profile_assign")

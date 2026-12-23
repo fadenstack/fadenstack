@@ -836,6 +836,7 @@ class NodeControlDAO:
         )
         self.session.add(profile)
         await self.session.flush()
+        await self.session.refresh(profile)  # created_at and updated_at come from the database
         return profile
 
     async def get_profile(self, profile_id: uuid.UUID) -> InfraNodeProfile | None:
@@ -873,6 +874,8 @@ class NodeControlDAO:
         for key, value in updates.items():
             if key in allowed:
                 setattr(profile, key, value)
+        await self.session.flush()
+        await self.session.refresh(profile)  # updated_at comes from the database
         return profile
 
     async def delete_profile(self, profile_id: uuid.UUID) -> bool:
