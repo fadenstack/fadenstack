@@ -10,6 +10,10 @@
  * The head is chosen, not asked: it is derivable (most accelerators) and an
  * operator has no basis to answer it on their first cluster. It is stated,
  * with an override, rather than hidden.
+ *
+ * A Mac serves on its own: picked here, it gets its one-Mac environment, as
+ * "Serve models" on the Mac's page makes it, with no network step. It is
+ * picked alone, never with other machines.
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,6 +21,7 @@ import { useTranslation } from "react-i18next";
 import { inferenceApi } from "~/api/inference";
 import type { EnvironmentPlan, RuntimeBundle } from "~/api/inference";
 import type { ManagedNode } from "~/api/nodes";
+import { isNativeNode } from "~/lib/driverCaps";
 import { NetworkPicker } from "./NetworkPicker";
 import { machineStatusLabel, nodeLabel } from "./presentation";
 import { gpuCount, suggestHeadNode } from "./readiness";
@@ -44,8 +49,7 @@ const RAY_DRIVER = "ray";
 
 /** A machine that serves on its own (a Mac with a native runtime) cannot join a Ray cluster. */
 function isStandaloneOnly(node: ManagedNode): boolean {
-  const caps = (node.capabilities ?? {}) as Record<string, unknown>;
-  return Number(caps.native_runtime ?? 0) > 0;
+  return isNativeNode(node.capabilities as Record<string, unknown> | undefined);
 }
 
 const STEPS = ["name", "machines", "network"] as const;
@@ -67,7 +71,6 @@ export function CreateClusterWizard({
   onCreated,
 }: CreateClusterWizardProps) {
   const { t } = useTranslation();
-  nodes = nodes.filter((n) => !isStandaloneOnly(n));
   const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -101,8 +104,13 @@ export function CreateClusterWizard({
   // Which runtime image each machine picked will run.  Asked on every change
   // because the answer is per machine: adding an x86 box to a set of aarch64
   // ones does not change what they run, it adds a second image.
+  const chosen = nodes.filter((n) => selected.includes(n.id));
+  // A Mac picked: it serves on its own, so nothing else is picked with it.
+  const alone = chosen.find(isStandaloneOnly) ?? null;
+
   useEffect(() => {
-    if (!open || selected.length === 0) {
+    // A Mac runs no cluster image: it has its own runtime.
+    if (!open || selected.length === 0 || alone) {
       setBundles([]);
       return;
     }
@@ -117,9 +125,8 @@ export function CreateClusterWizard({
     return () => {
       cancelled = true;
     };
-  }, [open, selected]);
+  }, [open, selected, alone]);
 
-  const chosen = nodes.filter((n) => selected.includes(n.id));
   // node id -> the image that machine resolves to, if any.  The server sends
   // the assignment it will actually make, so nothing is re-derived here.
   const bundleByNode = new Map<string, RuntimeBundle>();
@@ -179,9 +186,32 @@ export function CreateClusterWizard({
     return created.id;
   }
 
+  /** A machine that cannot be picked with the ones already picked: a Mac goes alone. */
+  function excluded(node: ManagedNode): boolean {
+    if (selected.length === 0 || selected.includes(node.id)) return false;
+    return Boolean(alone) || isStandaloneOnly(node);
+  }
+
+  /** A Mac: its own environment, made as "Serve models" makes it (the same one when it has one). */
+  async function serveAlone(mac: ManagedNode) {
+    setWorking(t("clusters.create.working_alone"));
+    try {
+      const env = await inferenceApi.createStandaloneEnvironment(mac.id, name.trim());
+      onCreated(env.id);
+    } catch (err: unknown) {
+      setError(t("mac.serve_failed", { error: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setWorking("");
+    }
+  }
+
   /** Steps 1-2 committed, then ask the backend what networks exist. */
   async function createAndPlan() {
     setError(null);
+    if (alone) {
+      await serveAlone(alone);
+      return;
+    }
     setWorking(t("clusters.create.working_create"));
     try {
       const controlPlaneId = await ensureControlPlane();
@@ -358,9 +388,17 @@ export function CreateClusterWizard({
                 {t("clusters.create.no_machines")}
               </Alert>
             )}
+            {alone && (
+              <Alert severity="info">
+                {busyNodeIds?.has(alone.id)
+                  ? t("clusters.create.alone_existing", { name: nodeLabel(alone) })
+                  : t("clusters.create.alone_chosen", { name: nodeLabel(alone) })}
+              </Alert>
+            )}
             {nodes.map((node) => {
               const isSelected = selected.includes(node.id);
               const gpus = gpuCount(node);
+              const mac = isStandaloneOnly(node);
               return (
                 <Stack
                   key={node.id}
@@ -377,6 +415,7 @@ export function CreateClusterWizard({
                 >
                   <Checkbox
                     checked={isSelected}
+                    disabled={excluded(node)}
                     onChange={() => toggle(node.id)}
                     slotProps={{
                       input: { "aria-label": t("clusters.create.use_machine", { name: nodeLabel(node) }) },
@@ -389,15 +428,17 @@ export function CreateClusterWizard({
                     <Typography variant="caption" color="text.secondary">
                       {node.host}
                       {" · "}
-                      {gpus > 0
-                        ? t("clusters.list.accelerators", { count: gpus })
-                        : t("clusters.list.no_accelerators")}
+                      {mac
+                        ? t("clusters.create.serves_alone")
+                        : gpus > 0
+                          ? t("clusters.list.accelerators", { count: gpus })
+                          : t("clusters.list.no_accelerators")}
                       {" · "}
                       {machineStatusLabel(node.status)}
                       {busyNodeIds?.has(node.id) ? ` · ${t("clusters.create.in_other_cluster")}` : ""}
                     </Typography>
                   </Box>
-                  {isSelected && node.id === headId && (
+                  {isSelected && !mac && node.id === headId && (
                     <Chip size="small" color="primary" label={t("clusters.topology.leads")} />
                   )}
                 </Stack>
@@ -504,7 +545,11 @@ export function CreateClusterWizard({
             disabled={chosen.length === 0 || busy}
             onClick={() => void createAndPlan()}
           >
-            {chosen.length === 1 ? t("clusters.create.submit") : t("common.next")}
+            {alone
+              ? t("mac.serve_button")
+              : chosen.length === 1
+                ? t("clusters.create.submit")
+                : t("common.next")}
           </Button>
         )}
         {step === 2 && (

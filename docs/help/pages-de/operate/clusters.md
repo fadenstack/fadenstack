@@ -28,7 +28,8 @@ einem Cluster bereit (siehe [Bereitstellungen](../administer/deployments.md)).
     ![„Cluster erstellen“, Schritt „Maschinen wählen“: jede Maschine mit Adresse, Beschleunigern und Zustand, hier beide als bereits in einem anderen Cluster gekennzeichnet](../images/operate/cluster-create-machines.png)
 
 3. **Maschinen wählen**: Markieren Sie die Maschinen, die Modelle bereitstellen sollen. Bei mehr als einer Maschine
-   wählen Sie **Welche Maschine den Cluster leitet** (den Head). Wählen Sie **Weiter**.
+   wählen Sie **Welche Maschine den Cluster leitet** (den Head). Wählen Sie **Weiter**. Einen Mac wählen Sie allein
+   (siehe [Einen Mac wählen](#pick-a-mac)).
 4. **Netzwerk bestätigen**: Prüfen Sie das Netzwerk, das die Konsole vorschlägt: Eine VPN-Schnittstelle kann wie
    eine dedizierte Verbindung aussehen. Wählen Sie ein anderes Netzwerk, wenn der Vorschlag nicht das Netzwerk ist,
    auf dem der Cluster laufen soll.
@@ -59,6 +60,16 @@ nicht beigetreten: Öffnen Sie sie und lesen Sie ihren Status.
 | Eine Maschine in der Liste ist als bereits in einem anderen Cluster gekennzeichnet | Nehmen Sie sie aus diesem Cluster heraus, bevor Sie sie wählen. |
 | „Auf … läuft kein zertifiziertes Runtime-Image“ | Für diese Art von Maschine gibt es keine Runtime; nehmen Sie sie aus der Auswahl. |
 | **„Diese Maschinen können noch keinen Cluster bilden.“** | Der Netzwerkschritt hat kein Netzwerk gefunden, das alle gemeinsam haben. Prüfen Sie Verkabelung und Adressen und versuchen Sie es dann erneut. |
+
+## Einen Mac wählen {#pick-a-mac}
+
+Ein Mac mit Apple Silicon stellt Modelle allein bereit: ein Modell zur Zeit, ohne Cluster. Der Assistent kennzeichnet
+ihn mit *ein Mac: stellt allein bereit*. Einen Mac wählen Sie allein. Solange er markiert ist, lässt sich keine
+andere Maschine markieren, und solange eine andere Maschine markiert ist, kein Mac. Wählen Sie **Modelle
+bereitstellen**. Der Assistent legt die eigene Umgebung des Macs unter dem Namen an, den Sie angegeben haben,
+überspringt den Netzwerkschritt und öffnet die Umgebung. Es ist dieselbe Umgebung, die **Modelle bereitstellen** auf
+der Seite des Macs anlegt. Hat der Mac schon eine, öffnet der Assistent sie unter ihrem bisherigen Namen. Siehe
+[Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md).
 
 ## Die Seite des Clusters {#the-clusters-page}
 

@@ -3637,6 +3637,10 @@
       "working_members": "Añadiendo las máquinas…",
       "working_replan": "Las redes de las máquinas cambiaron: comprobando de nuevo…",
       "replanned": "Una de las máquinas informó nuevos datos de red mientras elegía, así que se actualizaron las opciones. Confirme para continuar.",
+      "serves_alone": "un Mac: sirve por sí solo",
+      "alone_chosen": "{{name}} sirve modelos por sí solo: un modelo a la vez, sin clúster ni paso de red. No se puede elegir otra máquina con él.",
+      "alone_existing": "{{name}} ya sirve por sí solo. Servir modelos abre su entorno, con el nombre que ya tiene.",
+      "working_alone": "Preparando el Mac…",
       "submit": "Crear clúster"
     },
     "deployments": {

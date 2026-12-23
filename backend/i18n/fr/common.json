@@ -3637,6 +3637,10 @@
       "working_members": "Ajout des machines…",
       "working_replan": "Les réseaux des machines ont changé — nouvelle vérification…",
       "replanned": "Une machine a signalé de nouvelles informations réseau pendant votre choix : les options ont été actualisées. Confirmez pour continuer.",
+      "serves_alone": "un Mac : sert seul",
+      "alone_chosen": "{{name}} sert des modèles seul : un modèle à la fois, sans cluster ni étape réseau. Aucune autre machine ne peut être choisie avec lui.",
+      "alone_existing": "{{name}} sert déjà seul. Servir des modèles ouvre son environnement, sous le nom qu'il porte déjà.",
+      "working_alone": "Configuration du Mac…",
       "submit": "Créer le cluster"
     },
     "deployments": {

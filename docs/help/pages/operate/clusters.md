@@ -27,7 +27,8 @@ and stop or start it. Models are deployed onto a cluster by an administrator (se
     ![Create a cluster, step Pick machines: each machine with its address, accelerators and state, here both marked already in another cluster](../images/operate/cluster-create-machines.png)
 
 3. **Pick machines**: tick the machines that will serve models. With more than one machine, choose
-   **Which machine leads the cluster** (the head). Select **Next**.
+   **Which machine leads the cluster** (the head). Select **Next**. Pick a Mac on its own (see
+   [Pick a Mac](#pick-a-mac)).
 4. **Confirm the network**: check the network the console suggests: a VPN interface can look like a dedicated
    link. Pick another if the suggestion is not the network you want the cluster on.
 5. Select **Create cluster**.
@@ -55,6 +56,15 @@ the totals are lower than you expect, a machine did not join: open it and read i
 | A machine in the list marked as already in another cluster | Take it out of that cluster before you pick it. |
 | "No certified runtime image runs on …" | There is no runtime for that kind of machine; remove it from the selection. |
 | **"These machines cannot form a cluster yet."** | The network step found no network all of them share. Check their cabling and addresses, then try again. |
+
+## Pick a Mac
+
+A Mac with Apple silicon serves models on its own: one model at a time, with no cluster. The wizard marks it
+*a Mac: serves on its own*. A Mac is picked alone. While it is ticked, no other machine can be, and while another
+machine is ticked, no Mac can be. Select **Serve models**. The wizard creates the Mac's own environment under the
+name you gave, skips the network step, and opens the environment. It is the same environment that **Serve models**
+on the Mac's page creates. If the Mac already has one, the wizard opens it under the name it already has. See
+[Serve models on a Mac](../administer/serve-on-a-mac.md).
 
 ## The cluster's page
 

@@ -19,7 +19,9 @@ nutzen darf und was ein Mac nicht kann.
 
 1. Öffnen Sie den Mac unter **KI-Infrastruktur → Maschinen**.
 2. Wählen Sie **Modelle bereitstellen**. Dadurch entsteht eine Umgebung nur für diesen Mac, die sich
-   öffnet. Wiederholen Sie den Schritt, öffnet sich dieselbe Umgebung.
+   öffnet. Wiederholen Sie den Schritt, öffnet sich dieselbe Umgebung. Sie können den Mac auch unter
+   **KI-Infrastruktur → Cluster → Cluster erstellen** wählen: Der Assistent legt dieselbe Umgebung unter dem Namen
+   an, den Sie ihr geben (siehe [Cluster](../operate/clusters.md#pick-a-mac)).
 3. Stellen Sie ein Modell wie üblich bereit (siehe [Bereitstellungen](deployments.md)). Die erste Bereitstellung lädt
    die Laufzeit auf den Mac, was einige Minuten dauert.
 
