@@ -36,7 +36,7 @@ const ANNA: AuthUser = {
 const FOUND: PairingLookup = {
   agent: { slug: "desk", name: "Desk" },
   available: true,
-  device_label: "Desktop agent on SACHI-PC",
+  device_label: "Desktop agent on WORKSTATION-01",
   client: { name: "Fadenstack Desktop", version: "0.1.0", os: "Windows 11" },
   requester_ip: "203.0.113.9",
   same_network: true,
@@ -238,13 +238,13 @@ describe("looking up, approving and denying", () => {
 
     const review = await screen.findByTestId("pair-review");
     const question = within(review).getByRole("heading", { level: 2 });
-    expect(question).toHaveTextContent("Sign in Desk on “Desktop agent on SACHI-PC”?");
+    expect(question).toHaveTextContent("Sign in Desk on “Desktop agent on WORKSTATION-01”?");
     expect(question).toHaveFocus();
     expect(within(review).getByTestId("pair-compare")).toHaveTextContent(
       `Check that the app on your computer shows ${CODE}.`,
     );
     expect(review).toHaveTextContent("Fadenstack Desktop 0.1.0, as the app says");
-    expect(review).toHaveTextContent("Desktop agent on SACHI-PC (Windows 11)");
+    expect(review).toHaveTextContent("Desktop agent on WORKSTATION-01 (Windows 11)");
     expect(review).toHaveTextContent(/From 203\.0\.113\.9 at \d{1,2}:\d{2}/);
     expect(review).toHaveTextContent("Up to 30 days; it ends sooner when the app goes unused for 7 days");
     expect(review).toHaveTextContent("Only approve if you started this yourself, just now.");
@@ -344,7 +344,7 @@ describe("one code for several agents", () => {
 
     const review = await screen.findByTestId("pair-review");
     expect(within(review).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Sign in these assistants on “Desktop agent on SACHI-PC”?",
+      "Sign in these assistants on “Desktop agent on WORKSTATION-01”?",
     );
     const items = within(screen.getByTestId("pair-agents")).getAllByRole("listitem");
     expect(items.map((li) => li.getAttribute("data-available"))).toEqual(["true", "false", "true"]);
