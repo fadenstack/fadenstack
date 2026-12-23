@@ -48,6 +48,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
 from faden_backend.db.models.inference import (
+    DeploymentDesiredState,
+    DeploymentPhase,
     InferenceDeployment,
     InferenceEnvironment,
     InferenceEnvironmentNode,
@@ -711,8 +713,11 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                     continue
                 left = copies_on(placement, str(entry.get("ray_node_id")))
                 stuck_names = {c["actor_name"] for c in entry.get("copies") or [] if not c.get("moves")}
-                to_stop = [r["actor_name"] for r in left if r.get("actor_name") in stuck_names]
+                stuck = [r for r in left if r.get("actor_name") in stuck_names]
+                to_stop = [r["actor_name"] for r in stuck]
                 if to_stop and entry.get("stop_unmovable"):
+                    await _lower_counts(session, client, environment, entry, stuck,
+                                        key=f"membership:{environment.id}:{node_key}:{tag}")
                     await client.stop_replicas(
                         head_node_id=environment.head_node_id, actor_names=to_stop,
                         key=f"membership:{environment.id}:{node_key}:{tag}:stop:{len(to_stop)}",
@@ -744,6 +749,7 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                 entry = None
             elif state == "resuming":
                 await manager.rejoin_member(session, environment, member, gateway=gateway, tag=tag, **ctx)
+                await _restore_counts(session, entry)
                 entry = None
         except RayCommandError as exc:
             entry.update(state="failed" if state == "starting" else state, message=exc.detail)
@@ -753,6 +759,121 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
         if state == "leaving" and entry is None:
             continue  # the membership row is gone with the machine
         await _write_back(session, member, began_as, entry)
+
+
+async def _lower_counts(
+    session: AsyncSession,
+    client: Any,
+    environment: InferenceEnvironment,
+    entry: dict[str, Any],
+    stuck: list[dict[str, Any]],
+    *,
+    key: str,
+) -> None:
+    """Take the copies that cannot move off their models' counts, so Serve starts no replacement.
+
+    Serve starts a replacement elsewhere for every copy on a draining
+    machine -- also one the plan says stops -- and places it by the GPU
+    share alone, not by memory (Ray Serve 2.58
+    ``migrate_replicas_on_draining_nodes``). On a GB10's unified memory
+    such a start can push out the copies serving on the machine it lands
+    on. With its count lower by its copies stuck here, a model asks for no
+    replacement: Serve stops the copy here itself, and any replacement it
+    began. A model with every copy here stops (scaled to none, then desired
+    stopped).
+
+    Once per model and drain (``entry["lowered"]``, which stopping the
+    drain reads to put the counts back: :func:`_restore_counts`); after a
+    removal they stay lower. A model that cannot change its count in place
+    -- autoscaled, deployed without Ray's external scaler, an agent without
+    the command -- keeps it, and only its copies are stopped by name.
+    """
+    from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
+
+    lowered = dict(entry.get("lowered") or {})
+    by_app: dict[str, int] = {}
+    for replica in stuck:
+        app = str(replica.get("app") or "")
+        if app.startswith(APP_PREFIX) and app not in lowered:
+            by_app[app] = by_app.get(app, 0) + 1
+    for app, count in sorted(by_app.items()):
+        deployment = await _scalable(session, environment, app)
+        if deployment is None:
+            continue
+        spec = dict(deployment.spec_json or {})
+        scale = dict(spec.get("scale") or {})
+        before = int(scale.get("replicas") or 1)
+        after = max(before - count, 0)
+        try:
+            result = await client.scale_serve_app(
+                head_node_id=environment.head_node_id, app_name=app, replicas=after,
+                idem_prefix=f"{key}:scale:{app}:{after}",
+            )
+        except Exception as exc:  # noqa: BLE001 - the copies are still stopped by name
+            log.info("Drain: could not lower %s to %d copies (%s)", app, after, exc)
+            continue
+        if not result.get("scaled"):
+            log.info("Drain: could not lower %s to %d copies (%s)", app, after, result.get("reason"))
+            continue
+        if after >= 1:
+            spec["scale"] = {**scale, "replicas": after}
+            deployment.spec_json = spec
+        else:
+            deployment.desired_state = DeploymentDesiredState.STOPPED.value
+            deployment.phase = DeploymentPhase.STOPPING.value
+            deployment.phase_message = "Stopped by a drain: its copies could not move."
+        deployment.generation += 1
+        lowered[app] = {"deployment_id": str(deployment.id), "replicas": before, "to": after}
+        wake_reconciler_after_commit(session)
+    if lowered:
+        entry["lowered"] = lowered
+
+
+async def _scalable(
+    session: AsyncSession, environment: InferenceEnvironment, app: str,
+) -> InferenceDeployment | None:
+    """The deployment behind *app* on *environment*, if Serve can change its count in place."""
+    from faden_backend.services.inference.drivers.ray.deployment import _reported_run  # noqa: PLC0415
+
+    try:
+        deployment = await session.get(InferenceDeployment, uuid.UUID(app.removeprefix(APP_PREFIX)))
+    except ValueError:
+        return None
+    if deployment is None or deployment.environment_id != environment.id:
+        return None
+    if ((deployment.spec_json or {}).get("scale") or {}).get("autoscale"):
+        return None
+    return deployment if _reported_run(deployment).get("external_scaler") else None
+
+
+async def _restore_counts(session: AsyncSession, entry: dict[str, Any]) -> None:
+    """Give the models a drain lowered their counts back (see :func:`_lower_counts`).
+
+    Not a count changed since: the operator's own change stays.
+    """
+    from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
+
+    for change in (entry.get("lowered") or {}).values():
+        try:
+            deployment = await session.get(InferenceDeployment, uuid.UUID(str(change.get("deployment_id"))))
+        except ValueError:
+            continue
+        if deployment is None or deployment.desired_state == DeploymentDesiredState.DELETED.value:
+            continue
+        spec = dict(deployment.spec_json or {})
+        scale = dict(spec.get("scale") or {})
+        after = int(change.get("to") or 0)
+        if after >= 1:
+            if scale.get("autoscale") or int(scale.get("replicas") or 1) != after:
+                continue
+            spec["scale"] = {**scale, "replicas": int(change.get("replicas") or after)}
+            deployment.spec_json = spec
+        elif deployment.desired_state == DeploymentDesiredState.STOPPED.value:
+            deployment.desired_state = DeploymentDesiredState.ACTIVE.value
+        else:
+            continue
+        deployment.generation += 1
+        wake_reconciler_after_commit(session)
 
 
 async def _forget_member(session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID) -> None:
