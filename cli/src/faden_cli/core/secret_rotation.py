@@ -402,12 +402,13 @@ def rotate(
         if not ops.restart(services):
             raise RotationError(
                 "Every value is re-sealed and the previous keys are gone from .env, but the services did not restart "
-                "with that. Start them with: faden up"
+                "with that. Start them with: faden up. No backup holds the new keys yet: then run faden backup."
             )
         if not ops.wait_until_healthy():
             raise RotationError(
                 "Every value is re-sealed and the previous keys are gone from .env, but the backend is not healthy "
-                "yet. Check: faden logs backend"
+                "yet. Check: faden logs backend. No backup holds the new keys yet: once it is healthy, run "
+                "faden backup."
             )
 
     say("Taking a backup with the new keys...")

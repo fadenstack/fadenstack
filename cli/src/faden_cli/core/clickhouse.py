@@ -34,7 +34,7 @@ def stale_log_tables(names: list[str]) -> list[str]:
 
 def _query(ctx: ComposeContext, sql: str) -> tuple[int, str]:
     """Run *sql* in the ClickHouse container, as the user the container was made with."""
-    cmd = ctx.base_cmd() + [
+    cmd = ctx.base_cmd(starts=False) + [
         "exec", "-T", "clickhouse", "sh", "-c",
         'clickhouse-client -u "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" -q "$1"',
         "sh", sql,

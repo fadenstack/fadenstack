@@ -24,6 +24,7 @@ import click
 from faden_cli import __version__
 from faden_cli.core.bundle import DEFAULT_INSTALL_DIR, bundled_files, installed_release, unpack
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build as compose_build,
     build_base_image,
@@ -68,7 +69,8 @@ def log_retention_problem(env: dict[str, str]) -> str | None:
 
     raw = (env.get("FADEN_LOG_RETENTION_DAYS") or "").strip()
     days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
-    if days.isdigit() and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+    # ASCII digits only: str.isdigit() takes "³" too, which int() then refuses.
+    if re.fullmatch(r"[0-9]+", days) and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
         return None
     return (
         f"FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days from {MIN_LOG_RETENTION_DAYS}"
@@ -1000,7 +1002,7 @@ def deploy_cmd(
         sys.exit(rc)
     success("Infrastructure services healthy.")
 
-    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=180)
+    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=HEALTHY_WITHIN)
     if rc != 0:
         error(f"docker compose up failed (exit code {rc}).")
         sys.exit(rc)
@@ -1053,7 +1055,7 @@ def deploy_cmd(
                 detach=True,
                 force_recreate=True,
                 wait=True,
-                timeout=60,
+                timeout=180,  # its migrations are done by now: only its own start
             )
             report_first_user(env_path, then=", fix what it shows, then run `faden deploy` again")
     else:

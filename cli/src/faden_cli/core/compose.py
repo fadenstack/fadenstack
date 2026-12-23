@@ -25,6 +25,11 @@ from faden_cli.core.console import console, error, info, warning
 if TYPE_CHECKING:
     from faden_cli.core.settings import FadenConfig
 
+#: How long a whole stack may take to become healthy (deploy, upgrade, restore, `faden up`). Langfuse's web
+#: container applies its database migrations before it answers its health check, over 400 on a first start, and
+#: its worker waits for it (docker-compose.yaml); on a slow or busy host that takes minutes.
+HEALTHY_WITHIN = 600
+
 
 # ── GPU detection ─────────────────────────────────────────────────
 
@@ -106,11 +111,13 @@ class ComposeContext:
     #: backup's values: the restore puts them back if it goes back (core/secret_files.py).
     kept_key_files: dict[str, str] = field(default_factory=dict)
 
-    def write_secret_files(self) -> list[str]:
+    def write_secret_files(self, *, starts: bool = True) -> list[str]:
         """Write the content keys' files from .env, for a compose file that mounts them; the required keys missing.
 
         Before every compose command: a file compose mounts that is not there becomes an empty folder Docker
-        makes in its place (core/secret_files.py).
+        makes in its place (core/secret_files.py). A file that cannot be written stops a command that creates or
+        starts containers (*starts*); any other (logs, down, ps, config, exec) goes on with the files as they
+        are, which the running containers already have, and says so.
         """
         from faden_cli.core import secret_files  # noqa: PLC0415
 
@@ -123,8 +130,15 @@ class ComposeContext:
                 Path(str(self.project_dir)), Path(str(self.env_file)), kept=self.kept_key_files,
             )
         except (secret_files.SecretFileError, OSError) as exc:
-            error(f"The keys' files could not be written: {exc}")
-            sys.exit(1)
+            if starts:
+                error(f"The keys' files could not be written: {exc}")
+                sys.exit(1)
+            first = (str(exc).splitlines() or [type(exc).__name__])[0]
+            warning(
+                f"The keys' files were left as they are: {first} A command that starts services stops on this "
+                "(Help: Backups, The key record)."
+            )
+            return []
 
     def recorded_keys(self) -> set[str]:
         """The keys the install's key record lists (core/key_record.py); empty without a record."""
@@ -147,13 +161,16 @@ class ComposeContext:
         folder = Path(str(self.compose_files[0])).parent
         return [folder / name for name in COMPOSE_OVERLAYS if (folder / name).is_file()]
 
-    def base_cmd(self) -> list[str]:
-        """Build the ``docker compose`` prefix with all file/profile flags."""
+    def base_cmd(self, *, starts: bool = True) -> list[str]:
+        """Build the ``docker compose`` prefix with all file/profile flags.
+
+        *starts*: the command creates or starts containers (:meth:`write_secret_files`).
+        """
         docker = shutil.which("docker")
         if not docker:
             error("docker not found on PATH")
             sys.exit(1)
-        self.write_secret_files()
+        self.write_secret_files(starts=starts)
 
         cmd: list[str] = [docker, "compose"]
         from faden_cli.core.pii_runtime import gpu_overlay
@@ -320,7 +337,7 @@ def up(
 
 def service_names(ctx: ComposeContext) -> list[str]:
     """The services this compose setup runs (its active profiles included); empty when compose cannot say."""
-    result = _run(ctx.base_cmd() + ["config", "--services"], capture=True)
+    result = _run(ctx.base_cmd(starts=False) + ["config", "--services"], capture=True)
     if result.returncode != 0:
         return []
     return [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
@@ -341,7 +358,7 @@ def stop_inactive_modules(ctx: ComposeContext) -> list[tuple[str, list[str]]]:
 
     # "*" makes compose see every profile, so the services of inactive ones are listed too.
     everything = replace(ctx, profiles=["*"])
-    config = _run(everything.base_cmd() + ["config", "--format", "json"], capture=True)
+    config = _run(everything.base_cmd(starts=False) + ["config", "--format", "json"], capture=True)
     if config.returncode != 0:
         return []
     try:
@@ -362,7 +379,7 @@ def stop_inactive_modules(ctx: ComposeContext) -> list[tuple[str, list[str]]]:
         return []
     names = sorted(present)
     failed = stop(everything, services=names)
-    failed = failed or _run(everything.base_cmd() + ["rm", "-f", *names], stream=True).returncode
+    failed = failed or _run(everything.base_cmd(starts=False) + ["rm", "-f", *names], stream=True).returncode
     if failed:
         # Not fatal for the command that called it: the active services run. Said, so it is not missed.
         containers = ", ".join(sorted(present.values()))
@@ -399,7 +416,7 @@ def stop_unrequested_services(ctx: ComposeContext) -> list[str]:
         return []
     names = sorted(present)
     failed = stop(everything, services=names)
-    failed = failed or _run(everything.base_cmd() + ["rm", "-f", *names], stream=True).returncode
+    failed = failed or _run(everything.base_cmd(starts=False) + ["rm", "-f", *names], stream=True).returncode
     if failed:
         containers = " ".join(sorted(present.values()))
         warning(f"Containers this release no longer runs could not be stopped and removed: {containers}. "
@@ -433,7 +450,7 @@ def down(
         rmi: Remove images. ``"all"`` removes all images, ``"local"``
              removes only images without a custom tag.
     """
-    cmd = ctx.base_cmd() + ["down"]
+    cmd = ctx.base_cmd(starts=False) + ["down"]
     if volumes:
         cmd.append("-v")
     if remove_orphans:
@@ -449,7 +466,7 @@ def stop(ctx: ComposeContext, *, services: list[str] | None = None) -> int:
 
     The containers stay, with their volumes and networks; ``down`` would remove them.
     """
-    cmd = ctx.base_cmd() + ["stop"]
+    cmd = ctx.base_cmd(starts=False) + ["stop"]
     if services:
         cmd.extend(services)
     result = _run(cmd, stream=True)
@@ -467,7 +484,7 @@ def restart(ctx: ComposeContext, *, services: list[str] | None = None) -> int:
 
 def pull(ctx: ComposeContext, *, services: list[str] | None = None) -> int:
     """Run ``docker compose pull``."""
-    cmd = ctx.base_cmd() + ["pull"]
+    cmd = ctx.base_cmd(starts=False) + ["pull"]
     if services:
         cmd.extend(services)
     result = _run(cmd, stream=True)
@@ -482,7 +499,7 @@ def build(
     pull: bool = False,
 ) -> int:
     """Run ``docker compose build``."""
-    cmd = ctx.base_cmd() + ["build"]
+    cmd = ctx.base_cmd(starts=False) + ["build"]
     if no_cache:
         cmd.append("--no-cache")
     if pull:
@@ -502,7 +519,7 @@ def logs(
     timestamps: bool = False,
 ) -> int:
     """Run ``docker compose logs``."""
-    cmd = ctx.base_cmd() + ["logs"]
+    cmd = ctx.base_cmd(starts=False) + ["logs"]
     if follow:
         cmd.append("-f")
     if tail is not None:
@@ -519,7 +536,7 @@ def ps(ctx: ComposeContext) -> list[ComposeService]:
     """Run ``docker compose ps`` and parse the output."""
     import json as _json
 
-    cmd = ctx.base_cmd() + ["ps", "--format", "json", "-a"]
+    cmd = ctx.base_cmd(starts=False) + ["ps", "--format", "json", "-a"]
     result = _run(cmd, capture=True)
     if result.returncode != 0:
         return []
@@ -562,7 +579,7 @@ def foreign_containers(ctx: ComposeContext) -> list[tuple[str, str]]:
     for a quarter of an hour. Returns ``(name, made by)`` pairs, where *made
     by* is the other compose project, or ``""`` for a plain ``docker run``.
     """
-    config = _run(ctx.base_cmd() + ["config", "--format", "json"], capture=True)
+    config = _run(ctx.base_cmd(starts=False) + ["config", "--format", "json"], capture=True)
     if config.returncode != 0:
         return []
     try:
@@ -596,7 +613,7 @@ def exec_cmd(
     capture: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``docker compose exec`` on a running service."""
-    cmd = ctx.base_cmd() + ["exec", service, *command]
+    cmd = ctx.base_cmd(starts=False) + ["exec", service, *command]
     return _run(cmd, capture=capture)
 
 

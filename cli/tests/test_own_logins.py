@@ -109,6 +109,7 @@ def test_rabbitmqs_goes_into_env_before_the_restart_and_the_others_wait(tmp_path
     env = read_env_file(env_path)
     assert env[own_logins.RABBITMQ] == logins.new[own_logins.RABBITMQ]
     assert env[own_logins.GRAFANA] == env[own_logins.LANGFUSE] == SHARED, "set once Grafana and Langfuse run"
+    assert env[own_logins.PENDING] == f"{own_logins.GRAFANA},{own_logins.LANGFUSE}", "what is left, by name"
 
 
 def test_nothing_changes_where_the_passwords_are_apart(tmp_path: Path) -> None:
@@ -208,6 +209,7 @@ def test_grafana_and_langfuse_get_theirs_once_they_run(
     assert "email = 'owner@example.com'" in update, "Langfuse stores the address in lower case"
     event = {"args": ("secrets.separate", "install", "logins"), "metadata": {"keys": logins.keys}}
     assert recorded == [event], "the keys' names, no password"
+    assert own_logins.PENDING not in env, "nothing left"
     assert "passwords of their own now" in said
     assert "My Profile, Change Password" in said
 
@@ -232,11 +234,12 @@ def test_a_langfuse_user_with_a_password_of_its_own_keeps_it(
     docker, langfuse, _recorded = running
     docker.rehashed = ""  # the shared password does not open the stored hash
 
-    done, env, logins, _said = _after(tmp_path, capsys)
+    done, env, logins, said = _after(tmp_path, capsys)
 
     assert done
     assert not any(sql.startswith("WITH changed") for sql, _db in langfuse.sql)
     assert env[own_logins.LANGFUSE] == logins.new[own_logins.LANGFUSE], ".env no longer holds the shared one"
+    assert own_logins.LANGFUSE_USER_KEPT in said, "and says that value does not open the user"
 
 
 def test_without_a_langfuse_user_only_env_changes(
@@ -260,10 +263,11 @@ def test_without_langfuses_database_only_env_changes(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize("failing", ["grafana", "backend", "postgres", "changed in between"])
-def test_a_failed_step_leaves_both_sharing_so_the_next_upgrade_tries_again(
+def test_a_failed_step_leaves_only_its_service_sharing_and_the_next_upgrade_finds_it(
     failing: str, tmp_path: Path, running: Running,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """A Grafana that is stopped, or a Langfuse database that cannot be written, holds back its own step only."""
     docker, langfuse, recorded = running
     if failing == "grafana":
         docker.grafana = 1
@@ -273,17 +277,47 @@ def test_a_failed_step_leaves_both_sharing_so_the_next_upgrade_tries_again(
         langfuse.fail = "ERROR:  permission denied\nLINE 1: UPDATE users SET password = '$2b$12$..."
     else:
         langfuse.updated = "0"
+    failed = own_logins.GRAFANA if failing == "grafana" else own_logins.LANGFUSE
+    other = own_logins.LANGFUSE if failed == own_logins.GRAFANA else own_logins.GRAFANA
 
     done, env, logins, said = _after(tmp_path, capsys)
 
     assert not done
-    assert env[own_logins.GRAFANA] == env[own_logins.LANGFUSE] == SHARED
+    assert env[failed] == SHARED, "its service still has the shared password"
+    assert env[other] == logins.new[other], "the other one's new password is in .env: its service has it"
     assert env[own_logins.RABBITMQ] == logins.new[own_logins.RABBITMQ], "it took effect at the restart"
-    assert own_logins.shared(env) is not None, "found again by the next upgrade"
-    assert recorded == []
+    assert env[own_logins.PENDING] == failed
+    found = own_logins.shared(env)
+    assert found is not None and found.keys == [failed], "found again by the next upgrade, alone as it is now"
+    assert found.old == SHARED, "the password that still opens it"
+    event = {"args": ("secrets.separate", "install", "logins"),
+             "metadata": {"keys": [key for key in logins.keys if key != failed]}}
+    assert recorded == [event], "what did change"
+    assert f"{own_logins.NAMES[failed]} keeps the password it shared" in said
     assert "the next `faden upgrade` tries again" in said
+    assert "passwords of their own now" not in said
     assert "$2b$" not in said, "psql's quoted statement is left out"
     assert not any(pw in said for pw in [SHARED, *logins.new.values()])
+
+
+def test_the_next_upgrade_finishes_what_one_left(
+    tmp_path: Path, running: Running, capsys: pytest.CaptureFixture[str],
+) -> None:
+    docker, _langfuse, _recorded = running
+    env_path = _write_env(tmp_path / ".env", _env(**{
+        own_logins.GRAFANA: SHARED, own_logins.RABBITMQ: "r-own", own_logins.LANGFUSE: "l-own",
+        own_logins.PENDING: own_logins.GRAFANA,
+    }))
+
+    logins = own_logins.before_restart(env_path)
+    assert logins is not None and logins.keys == [own_logins.GRAFANA]
+    assert own_logins.after_restart(env_path, logins)
+
+    env = read_env_file(env_path)
+    assert env[own_logins.GRAFANA] == logins.new[own_logins.GRAFANA]
+    assert (env[own_logins.RABBITMQ], env[own_logins.LANGFUSE]) == ("r-own", "l-own")
+    assert own_logins.PENDING not in env
+    assert [args for args, _ in docker.calls if own_logins.BACKEND_CONTAINER in args] == []
 
 
 def test_grafana_is_not_reset_when_it_does_not_share(

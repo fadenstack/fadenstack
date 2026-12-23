@@ -222,6 +222,29 @@ def test_a_failed_restart_keeps_the_previous_keys(tmp_path: Path) -> None:
     assert read_env_file(env)["FADEN_BACKEND_SETTINGS_MASTER_KEY_PREVIOUS"] == OWN_MASTER
 
 
+@pytest.mark.parametrize("late", ["restart", "healthy"])
+def test_a_failure_after_the_previous_keys_are_gone_says_to_take_a_backup(tmp_path: Path, late: str) -> None:
+    """By then every older backup holds the old keys only, and the backup at the end is not reached."""
+    env = _install(tmp_path)
+
+    class FailsAtTheEnd(FakeInstall):
+        def restart(self, services: list[str]) -> bool:
+            ok = super().restart(services)
+            return ok and not (late == "restart" and self.names().count("restart:" + ",".join(services)) == 2)
+
+        def wait_until_healthy(self) -> bool:
+            super().wait_until_healthy()
+            return not (late == "healthy" and self.names().count("healthy") == 2)
+
+    install = FailsAtTheEnd(env)
+    with pytest.raises(rot.RotationError) as caught:
+        _run(install)
+
+    text = str(caught.value)
+    assert "previous keys are gone from .env" in text and "run faden backup" in text
+    assert install.names().count("backup") == 1, "only the one before the rotation"
+
+
 def test_a_resume_asked_for_one_key_finishes_the_unfinished_one_first(tmp_path: Path) -> None:
     env = _install(tmp_path, FADEN_MCP_ENCRYPTION_KEY_PREVIOUS="old-mcp-iiiiiiiiiiiii")
     plan = rot.make_plan(read_env_file(env), ["mcp"], ["settings"])

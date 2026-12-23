@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from faden_cli.core.env_gen import read_env_file
-from faden_cli.core.private_files import private_dir, write_private
+from faden_cli.core.private_files import private_dir, sync_dir, write_private
 
 FOLDER = "secrets"
 #: The files, by the .env key each is written from; compose's ``secrets:`` names them.
@@ -160,7 +160,7 @@ def kept_values(project_dir: Path) -> dict[str, bytes | None]:
 
 
 def put_back(project_dir: Path, files: Mapping[str, bytes | None]) -> None:
-    """Write the sealing keys' files back as :func:`kept_values` read them (a restore going back)."""
+    """Write the sealing keys' files back as :func:`kept_values` read them (a restore going back), durably."""
     folder = private_dir(project_dir / FOLDER)
     for name, data in files.items():
         path = folder / name
@@ -169,7 +169,8 @@ def put_back(project_dir: Path, files: Mapping[str, bytes | None]) -> None:
         if data is None:
             path.unlink(missing_ok=True)
         elif _held(path) != data:
-            write_private(path, data, mode=_READABLE)
+            write_private(path, data, mode=_READABLE, durable=True)
+    sync_dir(folder)
 
 
 def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None = None) -> list[str]:
@@ -185,6 +186,7 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
     if found := replaced(project_dir, values, kept=kept):
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     folder = private_dir(project_dir / FOLDER)
+    changed = False
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):
         path = folder / name
         if path.is_dir():
@@ -194,5 +196,10 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
         if name in REQUIRED and not data.strip() and current:
             continue
         if current != data:
-            write_private(path, data, mode=_READABLE)
+            # In place (a mounted file keeps showing the file it was mounted from), and on disk before a
+            # service starts with it: the file can be a key's last copy.
+            write_private(path, data, mode=_READABLE, durable=True)
+            changed = True
+    if changed:
+        sync_dir(folder)
     return sorted(name for name in REQUIRED if not values.get(name, "").strip())

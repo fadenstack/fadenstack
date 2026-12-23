@@ -17,9 +17,10 @@
 # TO_REGISTRY  where <to>'s images are, when they are not in the registry the install uses: a local registry for
 #              a release that is not published yet (e.g. localhost:5000/fadenstack). Set in .env before the upgrade.
 # ALLOW        more tables the services write to on their own while the test runs, as <db>.<schema>.<table>,
-#              separated by spaces. Their row counts are reported, not judged. Langfuse's eval_templates are
-#              always allowed.
+#              separated by spaces. Their row counts are reported, not judged. Langfuse's built-in rows
+#              (evaluation templates, models and prices, dashboards) are always allowed.
 #
+# Refuses (exit 2) on a machine with a Fadenstack install, its faden command or its containers.
 # Prints PASS, FAIL or SKIP per check and exits 1 on any FAIL. Never prints a password or key: the CLI's own
 # output (deploy shows the admin's password) goes to logs in the work folder, and a failed step shows only its
 # last lines, with every line that names a password or key left out.
@@ -28,10 +29,26 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 FROM=${1:?from: a PyPI version}
 TO=${2:?to: a PyPI version or a wheel file}
 WORK=${3:-$HOME/faden-e2e}
-# Written by the services on their own, some time after a start: Langfuse adds its default evaluation templates
-# (none at a backup taken early, again after the restore restarts it).
-ALLOW="langfuse.public.eval_templates ${ALLOW:-}"
+# Written by the services on their own at a start: Langfuse adds its built-in evaluation templates, models with
+# their prices, and dashboards. A release whose Langfuse worker starts beside its web server (0.7.4) writes part of
+# them at the first start and the rest at the next, such as the restore's restart.
+LANGFUSE_OWN="langfuse.public.eval_templates langfuse.public.models langfuse.public.prices"
+LANGFUSE_OWN="$LANGFUSE_OWN langfuse.public.pricing_tiers langfuse.public.dashboards langfuse.public.dashboard_widgets"
+ALLOW="$LANGFUSE_OWN ${ALLOW:-}"
 export PATH=$HOME/.local/bin:$PATH
+# Never where Fadenstack is installed: the test puts its own CLI over any other (uv tool install --force), adds
+# tables of its own to every database and restores over the install.
+found=""
+[ -e "${FADEN_CONFIG:-$HOME/.config/faden/faden.yaml}" ] && found="${FADEN_CONFIG:-$HOME/.config/faden/faden.yaml}"
+[ -d "$HOME/fadenstack" ] && found="$found $HOME/fadenstack"
+command -v faden > /dev/null 2>&1 && found="$found the faden command"
+names=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -E '^faden-' | head -3 | tr '\n' ' ')
+[ -n "$names" ] && found="$found containers: $names"
+if [ -n "$found" ]; then
+  echo "REFUSED  this machine has Fadenstack on it ($found). Run the test on a machine of its own: a CI runner"
+  echo "         or a Docker-in-Docker container."
+  exit 2
+fi
 mkdir -p "$WORK/logs" "$WORK/snapshots" "$WORK/backups"
 cd "$WORK" || exit 2
 SNAP=(python3 "$HERE/snapshot.py")
@@ -84,17 +101,17 @@ unhealthy() {
 }
 restore_round() {  # label: probe, backup, more rows, restore, compare
   local label=$1 backup
-  "${SNAP[@]}" take "snapshots/$label-before.json"
+  "${SNAP[@]}" take "snapshots/$label-before.json" || { fail "$label: snapshot before the backup"; return 1; }
   run "backup-$label" faden backup -y --output-dir "$WORK/backups" || return 1
   backup=$(newest_backup)
   [ -n "$backup" ] || { fail "backup-$label: no backup folder in $WORK/backups"; return 1; }
-  "${SNAP[@]}" probe more
-  "${SNAP[@]}" take "snapshots/$label-changed.json"
+  "${SNAP[@]}" probe more || { fail "$label: rows after the backup (probe more)"; return 1; }
+  "${SNAP[@]}" take "snapshots/$label-changed.json" || { fail "$label: snapshot after the new rows"; return 1; }
   if "${SNAP[@]}" diff "snapshots/$label-before.json" "snapshots/$label-changed.json" --equal > /dev/null; then
     fail "$label: the rows added after the backup do not show (the probe does not work)"
   fi
   run "restore-$label" faden restore "$backup" -y || return 1
-  "${SNAP[@]}" take "snapshots/$label-restored.json"
+  "${SNAP[@]}" take "snapshots/$label-restored.json" || { fail "$label: snapshot after the restore"; return 1; }
   # The restore records itself in the audit log once the data is back: one row more, and it is that one.
   diff_snapshots "$label-before" "$label-restored" --equal "$label: the restore gives back what the backup held" \
     --plus faden_backend.public.audit_events=1
@@ -122,7 +139,12 @@ import sys
 env = dict(l.split("=", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if "=" in l and not l.startswith("#"))
 sys.exit(1 if env.get("LANGFUSE_SALT", "").strip() == "mysalt" or env.get("LANGFUSE_ENCRYPTION_KEY", "").strip() == "0" * 64 else 0)
 PY
-  if faden secrets status 2>&1 | grep -q "(Langfuse) are published defaults"; then
+  local said rc
+  said=$(faden secrets status 2>&1 < /dev/null); rc=$?
+  said=$(printf '%s' "$said" | tr -s ' \n' '  ')  # the console wraps long lines
+  if [ "$rc" -ne 0 ]; then
+    fail "faden secrets status exited $rc"
+  elif printf '%s' "$said" | grep -q "(Langfuse) are published defaults"; then
     fail "faden secrets status still warns about published Langfuse keys"
   else
     pass "faden secrets status: no published Langfuse key"
@@ -162,14 +184,14 @@ run "deploy-$FROM" faden deploy -y --runtime-images none --tls-name localhost ||
 INSTALL=$(install_dir)
 [ -f "$INSTALL/.env" ] || { fail "no install found after deploy (faden.yaml names '$INSTALL')"; exit 1; }
 echo "install: $INSTALL"
-"${SNAP[@]}" probe add
+"${SNAP[@]}" probe add || { fail "rows of the test's own in every database (probe add)"; exit 1; }
 langfuse_key_signs_in "$INSTALL/.env" "$FROM"
 
 step "2. Restore on $FROM"
 restore_round "on-$FROM"
 
 step "3. Upgrade to $TO"
-"${SNAP[@]}" take snapshots/pre-upgrade.json
+"${SNAP[@]}" take snapshots/pre-upgrade.json || { fail "snapshot before the upgrade"; exit 1; }
 install_cli "$TO" > "logs/cli-$(basename "$TO").log" 2>&1 || { fail "install the CLI $TO"; exit 1; }
 TO_VERSION=$(faden --version | grep -o -E '[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -1)
 echo "CLI $TO_VERSION"
@@ -182,7 +204,7 @@ if [ -n "${TO_REGISTRY:-}" ]; then
   echo "images from $TO_REGISTRY"
 fi
 run "upgrade-$TO_VERSION" faden upgrade -y --runtime-images none || exit 1
-"${SNAP[@]}" take snapshots/upgraded.json
+"${SNAP[@]}" take snapshots/upgraded.json || { fail "snapshot after the upgrade"; exit 1; }
 diff_snapshots pre-upgrade upgraded --kept "the upgrade loses no table and no row"
 left=$(docker ps -a --format '{{.Names}} {{.Image}}' | grep -E '/fadenstack/[a-z-]+:' | grep -v -E ":$TO_VERSION(-[a-z]+)?\$" || true)
 [ -z "$left" ] && pass "every Fadenstack container runs $TO_VERSION" || fail "containers on an earlier image: $left"

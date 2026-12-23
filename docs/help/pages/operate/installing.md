@@ -43,6 +43,8 @@ Run `faden doctor` after installing the tool to check the host first.
     (`LANGFUSE_INIT_USER_EMAIL` in `.env`: Langfuse takes no address without a domain such as example.com, so an
     address such as `admin@localhost` gets `.local` added, also on `faden upgrade`); an install made before this
     release has the console password it was deployed with in those three places, and `.env` holds what each runs on.
+    `faden upgrade` gives each of them a password of its own (see
+    [Passwords of their own](upgrading.md#passwords-of-their-own)).
 
 ### What it asks
 
@@ -195,14 +197,13 @@ gone for good. A default backup holds no logs; only a backup with `--include-vol
 `faden deploy --log-retention-days 30`:
 
 ```bash
-FADEN_LOG_RETENTION_DAYS=7
+FADEN_LOG_RETENTION_DAYS=30
 ```
 
-Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650.
-`faden upgrade` keeps it, as it keeps the rest of `.env`. `faden doctor` shows how long the logs are kept. With any
-other value, such as 0 or `30d`, `faden up` and `faden upgrade` stop before they change anything, and `faden doctor`
-flags it. More days take more disk space. Before release 0.7.5, Loki deleted nothing and its
-volume grew without end.
+Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650. With any
+other value, such as 0 or `30d`, `faden up` and `faden upgrade` stop before they change anything. To see how
+long the logs are kept, run `faden doctor`, which also flags such a value. Your value stays through `faden upgrade`,
+as the rest of `.env` does. More days take more disk space. Before release 0.7.5, Loki deleted nothing, and its volume grew without end.
 
 ### Redis memory
 

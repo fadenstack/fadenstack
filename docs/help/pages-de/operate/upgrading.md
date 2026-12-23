@@ -164,9 +164,9 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
        (siehe [Verschlüsselte Sicherungen](backups.md#encrypted-backups));
     4. sichert jede Datenbank, die `.env` und das Zertifikatsmaterial nach `~/fadenstack/backups/<time>/` und
        bricht ab, bevor es etwas ändert, wenn sich nichts sichern ließ oder eine Datenbank sich nicht dumpen ließ;
-    5. ersetzt die Dateien der Installation durch die des neuen Release und ergänzt in der `.env` nur die
-       Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
-       Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
+    5. ersetzt die Dateien der Installation durch die des neuen Release. In der `.env` ergänzt es nur die
+       Einstellungen, die das Release neu einführt. Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
+       Bemessung der Dienste: Sie wird wie bei `faden tune` neu für den Host berechnet. Fehlt ein Schlüssel, der
        gespeicherte Daten versiegelt, hält das Upgrade vor Schritt 1 an und ändert nichts (siehe
        [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen, beide nur, solange das
        [Schlüsselverzeichnis](backups.md#the-key-record) den Schlüssel nicht führt. Mit
@@ -293,6 +293,30 @@ wartet, solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server scha
 
 Führen Sie nach dem Upgrade nicht `ALTER EXTENSION vector UPDATE` aus. Er scheitert mit
 `no update path from version 1.0.0 to 0.8.7`. Daten und Vektorsuche funktionieren ohne ihn.
+
+### Eigene Passwörter {#passwords-of-their-own}
+
+Installationen, die zuerst mit Release 0.4.2 oder 0.4.3 eingerichtet wurden, haben drei weiteren Zugängen das
+Passwort des Konsolen-Administrators gegeben: Grafana, der RabbitMQ-Verwaltung und dem ersten Benutzer von
+Langfuse (`LANGFUSE_INIT_USER_EMAIL`). Teilen sich zwei oder mehr davon ein Passwort, gibt `faden upgrade` diesen je
+ein neues, zufälliges. Das tut es nur, wo die `.env` `FADEN_BACKEND_ENVIRONMENT=production` setzt.
+
+Die neuen Passwörter stehen nur in der `.env`, unter `GRAFANA_ADMIN_PASSWORD`, `RABBITMQ_ADMIN_PASS` und
+`LANGFUSE_INIT_USER_PASSWORD`.
+
+Das neue Passwort von Grafana ersetzt auch eines, das jemand in Grafana selbst geändert hat. Der erste Langfuse-Benutzer
+bekommt das neue nur, wenn das gemeinsame Passwort ihn noch geöffnet hat. Wenn nicht, oder wenn es
+diesen Benutzer noch nicht gibt, meldet das Upgrade das. Der neue Wert gilt dann nur für einen Benutzer, den
+Langfuse anlegt.
+
+Schlägt eine dieser Änderungen fehl, warnt das Upgrade, nennt den Dienst und läuft trotzdem zu Ende. Dieser Dienst
+behält das gemeinsame Passwort, auch in der `.env`, und `FADEN_LOGINS_TO_SEPARATE` führt ihn auf. Führen Sie
+`faden upgrade` für einen neuen Versuch aus.
+
+Ist das gemeinsame Passwort noch das des Konsolen-Administrators, ändern Sie auch dieses (siehe
+[Ihr Passwort ändern](../use/account.md#change-your-password)). Ältere unverschlüsselte Sicherungen enthalten es noch,
+vielleicht auch `.bootstrap-credentials` im Installationsordner. Löschen Sie diese Datei (siehe
+[Ohne Rückfragen](installing.md#without-questions)).
 
 ## Das PII-Modul aktualisieren {#upgrade-the-pii-module}
 

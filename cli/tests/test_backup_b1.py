@@ -134,6 +134,59 @@ def test_env_saved_to_a_new_file_readable_by_the_owner_only(
     assert target.read_text(encoding="utf-8") == ENV, "an existing file is never replaced"
 
 
+def test_env_writes_a_new_file_only_and_follows_no_link(tmp_path: Path) -> None:
+    """O_EXCL: a file that appeared since the check, or a link (also one that points nowhere), is refused."""
+    from faden_cli.core.private_files import write_new_private  # noqa: PLC0415
+
+    there = tmp_path / "there.txt"
+    there.write_text("kept", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        write_new_private(there, b"KEY=value\n")
+    assert there.read_text(encoding="utf-8") == "kept"
+    if os.name != "nt":
+        link, aim = tmp_path / "link.txt", tmp_path / "elsewhere" / "aim.txt"
+        aim.parent.mkdir()
+        link.symlink_to(aim)  # points nowhere yet
+        with pytest.raises(FileExistsError):
+            write_new_private(link, b"KEY=value\n")
+        assert not aim.exists(), "not written through the link"
+
+
+def test_env_records_a_save_once_it_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]],
+) -> None:
+    folder = _folder(tmp_path)
+    monkeypatch.setattr(backup_command, "load_config", lambda: _Config(tmp_path / "fadenstack"))
+
+    def appeared(path: Path, data: bytes, **_: Any) -> Path:
+        raise FileExistsError(str(path))
+
+    monkeypatch.setattr(backup_command, "write_new_private", appeared)
+
+    result = CliRunner().invoke(
+        backup_command.backup_cmd, ["env", str(folder), "--output", str(tmp_path / "env.txt")],
+    )
+
+    assert result.exit_code == 1 and "could not be written" in result.output
+    assert [e["metadata"]["saved"] for e in events] == [False], "read, and not saved"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the user database is POSIX's")
+def test_env_names_the_account_from_the_user_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]],
+) -> None:
+    import pwd  # noqa: PLC0415
+
+    folder = _folder(tmp_path)
+    monkeypatch.setattr(backup_command, "load_config", lambda: _Config(tmp_path / "fadenstack"))
+    for name in ("LOGNAME", "USER", "LNAME", "USERNAME"):
+        monkeypatch.setenv(name, "someone-else")
+
+    CliRunner().invoke(backup_command.backup_cmd, ["env", str(folder)])
+
+    assert events[0]["metadata"]["by"] == pwd.getpwuid(os.geteuid()).pw_name
+
+
 def test_env_refuses_a_folder_that_is_no_backup_and_a_wrong_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]],
 ) -> None:

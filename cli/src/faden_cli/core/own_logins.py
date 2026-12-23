@@ -13,9 +13,11 @@ are the same (ASVS 5.0 V13.2.1: a credential of its own per service, not a share
   by a bcrypt hash of the new one, made in the backend container. Langfuse reads LANGFUSE_INIT_USER_PASSWORD
   only when it creates the user, and keeps an existing user's password (read in its image, 22 December 2026).
 
-Grafana's and Langfuse's new passwords go into ``.env`` together, once both are set. When either step fails,
-``.env`` keeps the password they share, and the next ``faden upgrade`` tries again. A password goes to a
-container on stdin, never on a command line, and is never printed. Only an install whose ``.env`` says
+Grafana's and Langfuse's new passwords go into ``.env`` each right after its own step, so ``.env`` holds every
+password a service has. A step that fails leaves that service on the password it shared, and the steps are
+independent: one failing does not stop the other. :data:`PENDING` lists the services still on the shared
+password, so the next ``faden upgrade`` tries again even where no other key shares it any more. A password goes
+to a container on stdin, never on a command line, and is never printed. Only an install whose ``.env`` says
 FADEN_BACKEND_ENVIRONMENT=production is changed: a development stack gives Grafana and RabbitMQ one fixed
 development password.
 """
@@ -30,13 +32,22 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from faden_cli.core.env_gen import read_env_file, set_env_values
+from faden_cli.core.env_gen import read_env_file, rewrite_env
 
 GRAFANA = "GRAFANA_ADMIN_PASSWORD"
 RABBITMQ = "RABBITMQ_ADMIN_PASS"
 LANGFUSE = "LANGFUSE_INIT_USER_PASSWORD"
 #: The three passwords, and what the console calls each service.
 NAMES: dict[str, str] = {GRAFANA: "Grafana", RABBITMQ: "RabbitMQ's management", LANGFUSE: "Langfuse"}
+#: The keys of ``.env`` that still hold the password they shared, comma-separated: written before the restart,
+#: shortened as each service gets its own, removed once all have.
+PENDING = "FADEN_LOGINS_TO_SEPARATE"
+_HEADER = "Passwords of their own (faden upgrade)"
+#: Said when Langfuse's first user was not changed (rehash_langfuse returned False).
+LANGFUSE_USER_KEPT = (
+    "Langfuse's first user was not changed: it does not exist yet, or it has a password of its own. "
+    "The new LANGFUSE_INIT_USER_PASSWORD in .env is only for a user Langfuse creates."
+)
 GRAFANA_CONTAINER = "faden-grafana"
 BACKEND_CONTAINER = "faden-backend"
 #: As long as the longest a new install gets (env_gen.py, deploy.py): 24 letters and digits.
@@ -81,16 +92,23 @@ def new_password() -> str:
     return "".join(secrets.choice(_ALPHABET) for _ in range(LENGTH))
 
 
+def _pending(env: dict[str, str]) -> list[str]:
+    """The keys :data:`PENDING` lists that *env* holds a value for, in the order of :data:`NAMES`."""
+    listed = {name.strip() for name in env.get(PENDING, "").split(",")}
+    return [key for key in NAMES if key in listed and env.get(key)]
+
+
 def shared(env: dict[str, str]) -> Shared | None:
     """Which of the three passwords in *env* are the same, each with a new one; ``None`` when none are.
 
-    Three keys hold at most one shared value. An install that is not production is left as it is.
+    Three keys hold at most one shared value. Without two the same, the keys an earlier upgrade left on the
+    shared password (:data:`PENDING`). An install that is not production is left as it is.
     """
     if env.get("FADEN_BACKEND_ENVIRONMENT") != "production":
         return None
     values = {key: env.get(key, "") for key in NAMES}
     counts = Counter(value for value in values.values() if value)
-    keys = [key for key, value in values.items() if value and counts[value] > 1]
+    keys = [key for key, value in values.items() if value and counts[value] > 1] or _pending(env)
     if not keys:
         return None
     return Shared(old=values[keys[0]], new={key: new_password() for key in keys})
@@ -107,39 +125,53 @@ def before_restart(env_path: Path) -> Shared | None:
     if logins is None:
         return None
     info(f"{logins.names()} share one password: this upgrade gives each a password of its own.")
-    if RABBITMQ in logins.new:
-        set_env_values(env_path, {RABBITMQ: logins.new[RABBITMQ]})
+    values = {RABBITMQ: logins.new[RABBITMQ]} if RABBITMQ in logins.new else {}
+    later = [key for key in (GRAFANA, LANGFUSE) if key in logins.new]
+    rewrite_env(
+        env_path, set_values={**values, **({PENDING: ",".join(later)} if later else {})},
+        remove=() if later else (PENDING,), header=_HEADER,
+    )
     return logins
 
 
 def after_restart(env_path: Path, logins: Shared, *, docker: str = "docker") -> bool:
     """``faden upgrade``, once the services run: Grafana's and Langfuse's new passwords; whether all are set.
 
-    Said on the console, with a warning and nothing more in ``.env`` when a step fails.
+    Each step on its own: its new password goes into ``.env`` as soon as the service has it, and a step that
+    fails leaves that service on the shared password (listed in :data:`PENDING`), with a warning naming it.
     """
     from faden_cli.core.console import info, success, warning  # noqa: PLC0415
 
     later = {key: logins.new[key] for key in (GRAFANA, LANGFUSE) if key in logins.new}
-    try:
-        if GRAFANA in later:
-            reset_grafana(later[GRAFANA], docker=docker)
-        if LANGFUSE in later:
-            rehash_langfuse(read_env_file(env_path), logins.old, later[LANGFUSE], docker=docker)
-    except LoginStepFailed as exc:
-        keeping = " and ".join(NAMES[key] for key in later)
-        warning(
-            f"{exc} {keeping} keep the password they share in .env; the next `faden upgrade` tries again "
-            "(Help: Upgrading, Passwords of their own)."
+    left = list(later)
+    for key, password in later.items():
+        try:
+            if key == GRAFANA:
+                reset_grafana(password, docker=docker)
+            elif not rehash_langfuse(read_env_file(env_path), logins.old, password, docker=docker):
+                info(LANGFUSE_USER_KEPT)
+        except LoginStepFailed as exc:
+            warning(
+                f"{exc} {NAMES[key]} keeps the password it shared, in .env; the next `faden upgrade` tries "
+                "again (Help: Upgrading, Passwords of their own)."
+            )
+            continue
+        left.remove(key)
+        # At once: the service has its new password now, and .env is where it is kept.
+        rewrite_env(
+            env_path, set_values={key: password, **({PENDING: ",".join(left)} if left else {})},
+            remove=() if left else (PENDING,), header=_HEADER,
         )
+    done = [key for key in logins.keys if key not in left]
+    if done:
+        _record(done)
+    if left:
         return False
-    if later:
-        set_env_values(env_path, later)
     success(f"{logins.names()} have passwords of their own now, in .env.")
     info(
         "Installs set up with 0.4.2 or 0.4.3 gave them the console administrator's password. If yours did, "
         "change that one in the console (My Profile, Change Password)."
     )
-    _record(logins)
     return True
 
 
@@ -228,8 +260,8 @@ def _rehash(old: str, new: str, stored: str, docker: str) -> str:
     return rehashed
 
 
-def _record(logins: Shared) -> None:
-    """The change in the audit log: which keys, never a password."""
+def _record(keys: list[str]) -> None:
+    """The change in the audit log: which keys got a password of their own, never a password."""
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
 
-    record_event("secrets.separate", "install", "logins", metadata={"keys": logins.keys})
+    record_event("secrets.separate", "install", "logins", metadata={"keys": keys})

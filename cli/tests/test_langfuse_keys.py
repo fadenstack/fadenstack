@@ -130,6 +130,22 @@ def test_keys_of_the_installs_own_are_left(tmp_path: Path, quiet: list[str]) -> 
     assert quiet == []
 
 
+def test_langfuse_on_the_servers_own_database_keeps_its_keys(
+    tmp_path: Path, quiet: list[str], capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its tables were not moved: the upgrade's backup leaves that database out, so it holds no old seal."""
+    on_server = {**PUBLISHED_ENV, "LANGFUSE_DATABASE_URL": "postgresql://postgres:pw@postgres:5432/postgres"}
+    env_path = _write_env(tmp_path / ".env", on_server)
+    before = env_path.read_bytes()
+
+    assert not langfuse_keys.replace_step(object(), env_path, backed_up=True)
+
+    said = " ".join(capsys.readouterr().out.split())
+    assert "still runs on the database postgres" in said and "leaves them" in said
+    assert env_path.read_bytes() == before
+    assert quiet == [], "Langfuse is not stopped"
+
+
 def test_langfuse_that_does_not_stop_keeps_its_keys(
     tmp_path: Path, quiet: list[str], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -259,6 +275,28 @@ def test_when_env_cannot_be_written_the_values_are_sealed_under_the_old_key_agai
 
 
 @needs_docker
+def test_when_a_step_after_the_env_write_fails_the_new_seal_stays(
+    db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:
+    """.env took the new key and its key record step failed: the stored values stay sealed under the new key."""
+    _langfuse_tables(db)
+    env_path = _write_env(tmp_path / ".env", PUBLISHED_ENV)
+    from faden_cli.core import key_record  # noqa: PLC0415
+
+    def fails(*_: Any, **__: Any) -> None:
+        raise OSError("the key record could not be written")
+
+    monkeypatch.setattr(key_record, "carry", fails)
+
+    done = langfuse_keys.replace_keys(env_path)
+
+    new_key = read_env_file(env_path)[KEY]
+    assert new_key != ZEROS, ".env holds the new key"
+    assert done.moved == 5
+    assert langfuse_keys.open_value(_values(db)["provider"], new_key) == "sk-openai-1", "not sealed back"
+
+
+@needs_docker
 def test_without_langfuses_database_only_env_changes(db: SimpleNamespace, tmp_path: Path) -> None:  # noqa: F811
     db.sql("DROP DATABASE langfuse;")
     env_path = _write_env(tmp_path / ".env", PUBLISHED_ENV)
@@ -289,6 +327,7 @@ def test_the_step_stops_langfuse_says_what_it_did_and_records_it(
     said = " ".join(capsys.readouterr().out.split())
     assert "5 stored values are sealed under the new key" in said
     assert "1 value in Langfuse's database was sealed under an earlier key" in said
+    assert "No backup holds the new keys yet: once the upgrade is done, run faden backup." in said
     new = read_env_file(env_path)
     assert new[KEY] not in said
     assert new["LANGFUSE_SALT"] not in said

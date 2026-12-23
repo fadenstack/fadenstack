@@ -220,6 +220,11 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      langfuse-web:
+        # Langfuse's web container applies the database migrations when it starts, and the worker uses the same
+        # tables. Started together, a migration once deadlocked with the worker (PostgreSQL 40P01), and Langfuse
+        # then refused to start ("failed migrations", P3009) until resolved by hand.
+        condition: service_healthy
     ports:
       - "127.0.0.1:3030:3030"
     environment:
@@ -324,6 +329,15 @@ services:
       LANGFUSE_INIT_PROJECT_NAME: ${LANGFUSE_INIT_PROJECT_NAME:-fadenstack}
       LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
       LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+    healthcheck:
+      # Answers once the migrations are applied and the server runs. The server listens on the container's own
+      # hostname (Next.js takes HOSTNAME, which Docker sets), not on 127.0.0.1.
+      test: ["CMD-SHELL", "wget -q -O - http://$$(hostname):3000/api/public/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # A first start applies over 400 migrations: minutes on a slow host. The CLI waits as long (HEALTHY_WITHIN).
+      start_period: 600s
 
   # -----------------------------
   # Shared RabbitMQ broker (API + RAG + local backend dev)

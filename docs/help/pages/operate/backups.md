@@ -80,19 +80,19 @@ faden backup schedule --off
 Its output goes to `~/fadenstack/backups/backup.log`. While the install has no backup key, the log says
 **`This nightly backup is NOT encrypted`** for each run.
 
-Each run is recorded in the audit trail. The console shows administrators a notice at the top of every admin page
+Each run is recorded in the audit trail. Administrators see a notice at the top of every admin page in the console
 while:
 
-- the latest nightly backup failed. This is an error, and it stays until the next one is made;
+- the latest nightly backup failed. This notice shows as an error and stays until a nightly backup is made and
+  recorded;
 - the latest one is not encrypted, because the install has no backup key;
-- the latest one was made, but no older backup was removed, because `.env` disagrees with the key record (see
+- the latest one was made but removed no older backup, because `.env` disagrees with the key record (see
   [The key record](#the-key-record));
-- no nightly backup was recorded for two days. The schedule may have stopped or the server was off. Or the backend
-  was not running when the backup ran, so its record failed.
+- no nightly backup was recorded for two days. The schedule may have stopped, or the server was off. Or the backend
+  was not running at the time, so the backup could not be recorded.
 
-The log and the audit trail give the reason a backup failed. A notice goes once a nightly backup is made and
-recorded. After `faden backup schedule --off` the console expects no nightly backup. If you stopped it with an
-earlier release, run `faden backup schedule --off` once more.
+The log and the audit trail say why a backup failed. After `faden backup schedule --off`, the console expects no
+nightly backup. If you switched it off with a release before 0.7.5, run `faden backup schedule --off` once more.
 
 ??? info "How the nightly backup is started"
     It runs as a systemd user timer (`systemctl --user list-timers`), or from your crontab where there is no
@@ -157,7 +157,7 @@ encrypted ones exist.
 
 `faden backup env` shows the `.env` of a backup and restores nothing. For an encrypted backup it asks for the
 recovery key. It also takes the key that is still on the server, or the file that `--key-file` names. It decrypts
-only the `.env`, in memory, and writes nothing to disk.
+only the `.env`, in memory, and writes nothing to disk unless `--output` names a file.
 
 ```bash
 faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY
@@ -169,9 +169,9 @@ faden backup env <backup folder> --only FADEN_BACKEND_SETTINGS_MASTER_KEY
 | `--output FILE` | Saves to a new file that only you can read, instead of showing it. It never replaces an existing file |
 | `--key-file FILE` | Reads the recovery key from this file |
 
-The lines are keys. On screen they stay in the terminal's scrollback, so prefer `--only`. Delete a saved file once
-you are done. The audit trail records who read which backup's `.env` and whether it was saved, never a value. When
-the backend is not running, the command says that it could not record this.
+`.env` holds keys, and what the command shows stays in the terminal's scrollback. So prefer `--only`, and delete a
+saved file once you are done. The audit trail records who read which backup's `.env` and whether it was saved, never
+a value. When the backend is not running, the command says that it could not record this.
 
 Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse keys](rotating-keys.md#langfuse-keys) says what to do then.
 
@@ -193,16 +193,16 @@ From then on no `faden` command creates, replaces or removes one of these keys. 
 [Rotating the keys](rotating-keys.md)) and the handling of the provenance keys by `faden` itself change them, and the
 record follows.
 
-The services read the single-valued keys from their own files in `secrets/` in the install folder. `faden` writes
-these files from `.env` before it starts the services. It does not write another value over the one a key's file
-holds, unless `.env` keeps that value too (as `..._PREVIOUS` during a rotation): the file holds the key the services
-last started with. This holds with and without a key record. A restore may put the backup's keys into the files; if it
-goes back, it puts the server's own back.
+The services read the keys that have a single value from their own files in `secrets/`, in the install folder.
+Before it starts the services, `faden` writes these files from `.env`. A file holds the key the services last started
+with. So `faden` writes no other value over it, unless `.env` keeps the file's value too (as `..._PREVIOUS` during a
+rotation). This holds with and without a key record. A restore may put the backup's keys into the files. If it goes
+back, it puts the server's own keys back.
 
 | You see | What to do |
 |---|---|
 | **`Stopped before writing .env: it would create <KEY>, which the key record lists but .env lacks`** (or **`replace <KEY>`**, **`remove <KEY>`**, **`remove version N of <KEY>`**) | Nothing was changed. If the message names a file in `secrets/`, that file holds the recorded value: copy its content into `.env` as the key's value. Otherwise the message names the newest backup: its `.env.bak` holds the key. Put the value back into `.env` and run the command again. |
-| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, from a command that starts the services | Nothing was written. The file holds the key the services last started with, and data stored since then is sealed with it. The line in `.env` was put back from a backup older than a key rotation, or was given a new value. Copy the file's content into `.env` as the key's value. Only if `.env` holds the right value and no stored data needs the file's value, move the file out of `secrets/`. Then run the command again. |
+| **`secrets/<KEY> holds another value than .env has for <KEY>, and .env keeps that value nowhere else`**, from a command that starts the services | Nothing was written. The file holds the key the services last started with, and data stored since then is sealed with it. The line in `.env` was put back from a backup older than a key rotation, or was given a new value. Copy the file's content into `.env` as the key's value. Move the file out of `secrets/` only if `.env` holds the right value and no stored data needs the file's value. Then run the command again. |
 | **`--force-env writes .env anew, with new keys ...`**, from `faden deploy --force-env` or `faden up --env-gen` | Refused on an install with a key record. Only when the data is gone for good and you want new keys, remove `.faden-keys.json` first, then run the command again. |
 | **`The keys in .env do not open the data they sealed ...`**, from `faden up` (exit code 1) | The `.env` is not the one the data was sealed with. Put back the `.env` it was sealed with, such as the `.env.bak` of a backup, then run `faden up` again: the data is as it was. If no backup holds that `.env`, see [When no backup holds the right .env](#when-no-backup-holds-the-right-env). |
 
@@ -287,10 +287,10 @@ faden restore ~/fadenstack/backups/<time>
 It asks for confirmation (`-y` skips it). An encrypted backup asks for the recovery key first, unless the recovery
 key is still on the server (see [Encrypted backups](#encrypted-backups)): then the restore uses it.
 
-The restore opens an encrypted backup into `.opened` in the backup folder, which only you can read. It deletes that
-folder when it ends, also when the terminal closes or the command is stopped (Ctrl+C, `kill`). Only a hard stop, such
-as `kill -9` or a power cut, leaves the folder. `faden backup` and `faden secrets status` then name it, with the
-command that deletes it.
+The restore decrypts an encrypted backup into `.opened`, a folder inside the backup that only you can read. It
+deletes `.opened` when it ends, also when the terminal closes or the command is stopped (Ctrl+C, `kill`). Only a
+hard stop, such as `kill -9` or a power cut, leaves it behind. Then `faden backup` and `faden secrets status` name
+it, with the command that deletes it.
 
 A backup of a newer release than the `faden` that restores it is refused before anything is changed. It goes by the
 release the backup holds (shown as **Backup of release …**), not by the `faden` that took it. A backup that does not
@@ -320,9 +320,9 @@ before the restore.
        names in one step: each live database becomes `<name>__old`, each copy takes its name;
     9. keeps a copy of the `.env`, the volumes the backup holds and the certificate files, then puts in the
        backup's (unless told otherwise), with its key record;
-    10. starts everything. Once every service is healthy (within three minutes), it checks that the keys of the
-        restored `.env` open the restored data (it reads one stored value of each column they seal, and shows
-        none). A backup without a key record gets one now, written from the restored `.env`;
+    10. starts everything and waits up to ten minutes for every service to be healthy. Then it checks that the keys
+        of the restored `.env` open the restored data. It reads one stored value of each column they seal, and
+        shows none. A backup without a key record gets one now, written from the restored `.env`;
     11. only then drops the `__old` databases and the kept copies, takes the maintenance page down and says
         **Restore complete**. After this a restore cannot go back;
     12. if the services do not become healthy, or the keys do not open the data, it stops them, puts the databases

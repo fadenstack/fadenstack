@@ -30,6 +30,7 @@ from faden_cli import __version__
 from faden_cli.core.backup import create_backup
 from faden_cli.core.bundle import installed_release, unpack
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build as compose_build,
     build_base_image,
@@ -701,7 +702,7 @@ def _restart_and_check(
     # Bring everything up (force-recreate to pick up new images)
     rc = compose_up(
         ctx, services=rest, detach=True, build=False, pull="missing",
-        force_recreate=True, wait=True, timeout=180,
+        force_recreate=True, wait=True, timeout=HEALTHY_WITHIN,
     )
     if rc != 0:
         from faden_cli.commands.up import _not_healthy  # noqa: PLC0415

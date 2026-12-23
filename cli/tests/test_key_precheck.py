@@ -88,7 +88,7 @@ class Docker:
 
 @pytest.fixture
 def ctx(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    return SimpleNamespace(base_cmd=lambda: ["docker", "compose", "-f", "docker-compose.yaml"], profiles=[])
+    return SimpleNamespace(base_cmd=lambda **_: ["docker", "compose", "-f", "docker-compose.yaml"], profiles=[])
 
 
 @pytest.fixture(autouse=True)

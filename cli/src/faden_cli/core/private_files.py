@@ -47,10 +47,40 @@ def open_private(path: Path, *, mode: int = PRIVATE_FILE) -> BinaryIO:
     return os.fdopen(fd, "wb")
 
 
-def write_private(path: Path, data: bytes, *, mode: int = PRIVATE_FILE) -> Path:
-    """Write *data* to *path*, readable by its owner only (or with *mode*) from the start."""
+def write_private(path: Path, data: bytes, *, mode: int = PRIVATE_FILE, durable: bool = False) -> Path:
+    """Write *data* to *path*, readable by its owner only (or with *mode*) from the start.
+
+    In place, so a bind mount of *path* shows the new content. *durable*: flushed and fsynced before it is
+    closed, for a file that can hold the last copy of a key; :func:`write_durable` instead replaces the file.
+    """
     with open_private(path, mode=mode) as handle:
         handle.write(data)
+        if durable:
+            handle.flush()
+            os.fsync(handle.fileno())
+    return path
+
+
+def write_new_private(path: Path, data: bytes, *, mode: int = PRIVATE_FILE) -> Path:
+    """Write *data* to a new file *path*, owner-only; :class:`FileExistsError` when anything is there already.
+
+    ``O_EXCL``: a file, a folder or a link at *path*, also one that points nowhere, is refused and not followed.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags, mode)
+    try:
+        if _posix():
+            os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        path.unlink(missing_ok=True)  # made here (O_EXCL): no half-written copy is left
+        raise
     return path
 
 

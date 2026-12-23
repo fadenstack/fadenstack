@@ -36,7 +36,7 @@ These are not rotated:
 | Not rotated | Why |
 |---|---|
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | It keeps the machines' credentials valid. A credential is stored as a hash, and a hash cannot be re-made without the machine's secret, so changing it would disconnect every machine. `faden upgrade` adds it to `.env`, with the value the master key had until then |
-| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse seals its own data with them and cannot re-encrypt it. `faden secrets status` still says when they are published values |
+| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse seals its own data with them. `faden upgrade` replaces them where they still hold the published values (see [Langfuse keys](#langfuse-keys)) |
 | Passwords and tokens that seal nothing (`POSTGRES_PASSWORD`, the service tokens) | Nothing stored depends on them. Change them in `.env` and restart; `faden deploy` shows which belong together |
 
 ## Chats stored in plain text
@@ -172,17 +172,26 @@ Replace these as well:
 
 ## Langfuse keys {#langfuse-keys}
 
-These steps apply only if `faden secrets status` warns about `LANGFUSE_SALT` and `LANGFUSE_ENCRYPTION_KEY` below its table. `faden secrets rotate` does not change these keys. Put their old values back from a backup:
+From 0.7.5, `faden upgrade` replaces `LANGFUSE_SALT` and `LANGFUSE_ENCRYPTION_KEY` where they still hold
+the published values.
 
-1. Find an older backup whose `.env.bak` has other values in these two lines than your `.env` has now. If it is encrypted, see [Reading .env from an encrypted backup](backups.md#env-from-an-encrypted-backup).
-2. Copy both lines into your `.env`, in place of the current ones.
-3. Run `faden up`. Langfuse restarts, and `faden secrets status` no longer names the keys.
-4. In Langfuse, enter again the model provider connections and other integrations that you saved while the replaced values were in use.
+Everything Langfuse sealed under the published key is sealed again under the new one: model provider connections,
+integrations and single sign-on settings. You enter none of them again. API keys keep working, and traces stay readable.
 
-**If you have no such backup, or no recovery key for it,** make two new values. Run `openssl rand -hex 32` once for each line, put the results into `.env`, and run `faden up`. Then enter all model provider connections and other integrations in Langfuse again, older ones too.
+Values sealed under an earlier key of your own stay unreadable; the upgrade says how many. Enter those connections
+again in Langfuse. Do not put the earlier keys back: Langfuse opens values with one key only.
 
-Whichever way you took, run `faden backup` after `faden up`: until then, the newest backup can still hold the replaced values.
+The upgrade leaves the keys:
 
-In both cases, the traces stay readable. If neither way helps, contact [support](https://fadenstack.com/support/).
+- on a development stack (`faden dev`), on purpose;
+- with `--no-backup`. Run `faden upgrade` again without it;
+- while Langfuse's tables are still in the server's database `postgres`. The next `faden upgrade` that moves them
+  replaces the keys.
 
-If somebody else could read the database or a backup from the time of the replaced values, also [replace the secrets stored there](#after-a-leak).
+After the upgrade, run `faden backup`: until then, only `.env` holds the new keys.
+
+To replace your own keys, for example after a leak, run `openssl rand -hex 32` for each line. Put the results into
+`.env`, run `faden up`, and enter every connection in Langfuse again.
+
+If others could read the database or a backup while the published values were in use, also
+[replace the secrets stored there](#after-a-leak).
