@@ -44,6 +44,7 @@ from faden_gateway.services.gateway.agents import (
     AgentProfile,
     AgentRequest,
     ApiTokenRecord,
+    DeviceSignIn,
     TtlCache,
     UserFlags,
 )
@@ -473,6 +474,50 @@ async def test_a_deactivated_user_is_refused(client: AsyncClient, backend: _Back
     r = await client.post(URL, headers=_headers(), json=_chat())
     assert r.status_code == 403
     assert r.json()["error"]["code"] == "user_inactive"
+
+
+@pytest.mark.anyio
+async def test_a_signed_out_device_is_refused_at_once(
+    fastapi_app: FastAPI, client: AsyncClient, backend: _Backend,
+) -> None:
+    """Signing a device out ends the access token it holds now, not when it expires (ASVS 5.0 V7.4.1)."""
+    rows: dict[str, DeviceSignIn] = {"device-7": DeviceSignIn(USER, AGENT_ID, revoked=False)}
+    down = False
+
+    async def fetch_device_sign_in(device_id: str) -> DeviceSignIn | None:
+        if down:
+            raise AgentLookupError("database down")
+        return rows.get(device_id)
+
+    fastapi_app.state.agent_directory = AgentDirectory(
+        fetch_agent=backend.agent, fetch_user=backend.user, fetch_device_sign_in=fetch_device_sign_in,
+    )
+    profile = "/v1/agents/eplan-assistant/profile"
+    r = await client.get(profile, headers=_headers())
+    assert r.status_code == 200, r.text
+
+    for case, row in (
+        ("signed out", DeviceSignIn(USER, AGENT_ID, revoked=True)),
+        ("someone else's device", DeviceSignIn(MAINTAINER, AGENT_ID, revoked=False)),
+        ("a sign-in to another agent", DeviceSignIn(USER, OTHER_AGENT_ID, revoked=False)),
+        ("no such sign-in", None),
+    ):
+        rows.pop("device-7", None)
+        if row is not None:
+            rows["device-7"] = row
+        for r in (
+            await client.get(profile, headers=_headers()),
+            await client.post(URL, headers=_headers(), json=_chat()),
+        ):
+            assert r.status_code == 401, (case, r.text)
+            assert r.json()["error"]["code"] == "sign_in_ended", case
+
+    rows["device-7"] = DeviceSignIn(USER, AGENT_ID, revoked=False)
+    r = await client.get(profile, headers=_headers(_agent_token(did="")))
+    assert (r.status_code, r.json()["error"]["code"]) == (401, "sign_in_ended"), "a token that names no device"
+    down = True
+    r = await client.get(profile, headers=_headers())
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "agent_lookup_failed"), "unreadable: refused"
 
 
 def _api_token(sub: str, jti: str) -> str:

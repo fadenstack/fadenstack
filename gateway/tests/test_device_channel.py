@@ -14,6 +14,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+import jwt
 import pytest
 from fakeredis import FakeServer
 from fakeredis.aioredis import FakeRedis
@@ -21,6 +22,8 @@ from fastapi import FastAPI
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from faden_gateway.services.gateway import client_ws
+from faden_gateway.services.gateway.agents import AgentDirectory, DeviceSignIn
 from faden_gateway.services.gateway.client_ws import (
     DeviceHub,
     DeviceIdentity,
@@ -243,6 +246,27 @@ async def test_an_agent_token_signs_in_its_device_while_the_agent_lets_the_user_
     with pytest.raises(PermissionError) as forged:
         await authenticate_device(fastapi_app, "not.a.token")
     assert forged.value.args[0] == "invalid_token"
+
+
+@pytest.mark.anyio
+async def test_a_signed_out_device_is_let_in_no_more(
+    fastapi_app: FastAPI, backend: _Backend,  # noqa: F811 - the fixture
+) -> None:
+    """At connect, at each message and at each recheck (``authenticate_device``): 4401 on the channel."""
+    rows = {"device-7": DeviceSignIn(USER, AGENT_ID, revoked=False)}
+
+    async def fetch_device_sign_in(device_id: str) -> DeviceSignIn | None:
+        return rows.get(device_id)
+
+    fastapi_app.state.agent_directory = AgentDirectory(
+        fetch_agent=backend.agent, fetch_user=backend.user, fetch_device_sign_in=fetch_device_sign_in,
+    )
+    assert (await authenticate_device(fastapi_app, _agent_token())).device_id == "device-7"
+    rows["device-7"] = DeviceSignIn(USER, AGENT_ID, revoked=True)
+    with pytest.raises(PermissionError) as refused:
+        await authenticate_device(fastapi_app, _agent_token())
+    assert refused.value.args[0] == "sign_in_ended"
+    assert "sign_in_ended" in client_ws._UNAUTHENTICATED  # noqa: SLF001 - the channel closes with 4401
 
 
 # -- calls ---------------------------------------------------------------------------------
@@ -510,6 +534,59 @@ async def test_a_device_renews_its_token_in_place(quick_recheck: None) -> None:
     await asyncio.sleep(0.1)
     assert ws.closed is None and verdicts.seen[-1] == "renewed"
     await _drop(ws, task)
+
+
+def _token_ending_in(seconds: int) -> str:
+    return jwt.encode({"sub": USER, "exp": int(time.time()) + seconds}, "a-test-only-key-of-thirty-two-bytes", algorithm="HS256")
+
+
+async def _until_its_end(token: str) -> DeviceIdentity:
+    """Accepts a token until its ``exp``, as ``authenticate_device`` does."""
+    if time.time() >= jwt.decode(token, options={"verify_signature": False})["exp"]:
+        raise PermissionError("invalid_token", "Invalid JWT token.")
+    return ME
+
+
+async def _connect_on(hub: DeviceHub, token: str) -> tuple[_Socket, asyncio.Task[None]]:
+    ws = _Socket()
+    task = asyncio.create_task(handle_client_websocket(
+        ws, _Dao(), authenticate=_until_its_end, owns_session=_owns, hub=hub,
+    ))
+    ws.say(type="session_init", token=token, client_id="laptop", session_id=str(SESSION), tools=[])
+    assert (await ws.heard())["type"] == "session_ack"
+    return ws, task
+
+
+@pytest.mark.anyio
+async def test_the_channel_ends_with_its_token() -> None:
+    """The check between messages comes at the token's end too, not up to RECHECK_SEC after it."""
+    hub = DeviceHub()
+    ws, task = await _connect_on(hub, _token_ending_in(2))
+    told = await ws.heard(timeout=4.0)
+    assert told["code"] == "invalid_token"
+    await asyncio.wait_for(task, 2)
+    assert ws.closed == 4401
+
+
+@pytest.mark.anyio
+async def test_a_renewed_token_carries_the_channel_past_the_first_ones_end() -> None:
+    hub = DeviceHub()
+    ws, task = await _connect_on(hub, _token_ending_in(2))
+    ws.say(type="token_refresh", token=_token_ending_in(60))
+    assert await ws.heard() == {"type": "token_refreshed"}
+    await asyncio.sleep(3.0)
+    assert ws.closed is None and ws.outbox.empty()
+    await _drop(ws, task)
+
+
+def test_the_next_check_comes_at_the_tokens_end_when_that_is_sooner() -> None:
+    assert client_ws._next_check_in(client_ws._Caller(GOOD)) == client_ws.RECHECK_SEC  # noqa: SLF001 - not a JWT
+    assert client_ws._next_check_in(client_ws._Caller(None)) == client_ws.RECHECK_SEC  # noqa: SLF001
+    assert client_ws._next_check_in(client_ws._Caller(_token_ending_in(3600))) == client_ws.RECHECK_SEC  # noqa: SLF001
+    soon = client_ws._next_check_in(client_ws._Caller(_token_ending_in(10)))  # noqa: SLF001
+    assert 9.0 <= soon <= 10.0 + client_ws.PAST_EXPIRY_SEC
+    past = client_ws._next_check_in(client_ws._Caller(_token_ending_in(-5)))  # noqa: SLF001
+    assert past == client_ws.PAST_EXPIRY_SEC, "an ended token is checked at once, not in a tight loop"
 
 
 @pytest.mark.anyio

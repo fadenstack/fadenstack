@@ -37,6 +37,8 @@ What changed from the first version, and why:
   ``error`` saying why and the channel closes (4401: the token is no good,
   4403: the caller may not). A device renews its token in place with
   ``token_refresh`` -- an agent's lasts minutes -- as the same caller only.
+  A token's end is a check of its own: the channel never outlives the token it
+  runs on.
 
 Protocol (JSON text frames):
 
@@ -57,6 +59,8 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
+
+import jwt
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO
 from faden_gateway.services.gateway.tool_router import ToolCallResult
@@ -565,6 +569,8 @@ async def _error(ws: Any, code: str, message: str) -> None:
 #: or expired token, a suspended person, an agent whose access was taken away went on getting tool calls for
 #: as long as the device stayed connected -- hours.
 RECHECK_SEC = 60.0
+#: How long past a token's ``exp`` the check at its end comes, so the token reads as expired by then.
+PAST_EXPIRY_SEC = 0.5
 
 #: Refusals that mean "this token is no good" (4401); the others say the caller may not (4403).
 _UNAUTHENTICATED = frozenset({
@@ -580,6 +586,28 @@ class _Caller:
     """The token a connection runs on; ``token_refresh`` replaces it."""
 
     token: str | None
+
+
+def _expires_at(token: str | None) -> float | None:
+    """When *token* expires (its ``exp``); ``None`` when it says not.
+
+    Read without the signature: a connection keeps a token only once ``authenticate`` accepted it.
+    """
+    if not token:
+        return None
+    try:
+        exp = jwt.decode(token, options={"verify_signature": False}).get("exp")
+    except jwt.PyJWTError:
+        return None
+    return float(exp) if isinstance(exp, int | float) and not isinstance(exp, bool) else None
+
+
+def _next_check_in(caller: _Caller) -> float:
+    """Seconds to the caller's next check: ``RECHECK_SEC``, or just past its token's end when sooner."""
+    ends = _expires_at(caller.token)
+    if ends is None:
+        return RECHECK_SEC
+    return min(RECHECK_SEC, max(0.0, ends - time.time()) + PAST_EXPIRY_SEC)
 
 
 def _same_caller(identity: DeviceIdentity, conn: DeviceConnection) -> bool:
@@ -619,7 +647,7 @@ async def _still_allowed(ws: Any, caller: _Caller, conn: DeviceConnection, authe
 
 async def _recheck(ws: Any, caller: _Caller, conn: DeviceConnection, authenticate: Authenticator) -> None:
     while conn.connected:
-        await asyncio.sleep(RECHECK_SEC)
+        await asyncio.sleep(_next_check_in(caller))
         if not await _still_allowed(ws, caller, conn, authenticate):
             return
 
