@@ -30,7 +30,7 @@ from faden_gateway.services.gateway.pricing import PricingService
 from faden_gateway.services.gateway.provenance_client import ProvenanceClient
 from faden_gateway.services.gateway.proxy import create_shared_http_client
 from faden_gateway.services.gateway.jwt_secret import load_jwt_secret_from_backend_db
-from faden_gateway.services.gateway.settings_loader import load_system_settings_from_backend_db
+from faden_gateway.services.gateway import settings_loader
 from faden_gateway.services.extensions import load_plugin
 from faden_gateway.services.extensions import registry as extension_registry
 from faden_gateway.web import otlp
@@ -425,7 +425,8 @@ async def lifespan_setup(
         _litellm.ssl_verify = settings.tls_outbound_default_ca_bundle
 
     await _load_jwt_secret_from_backend_db()
-    await load_system_settings_from_backend_db()
+    # A read that fails is tried again for a while (the backend's database may still be being made).
+    await settings_loader.load_system_settings_at_start()
     # The usage time zone (the tokens-per-day cap's calendar day) and retention; read again at each
     # run of the usage rollup job.
     from faden_gateway.services.gateway import usage_settings  # noqa: PLC0415
@@ -506,6 +507,9 @@ async def lifespan_setup(
                 log.debug("Price cache refresh failed", exc_info=True)
 
     pricing_task = asyncio.create_task(_pricing_refresh_loop())
+    # The backend stores the default PII policy when it starts, which can end after this. While this worker
+    # does not know its PII settings, it reads them again; cloud routes wait for them (settings_loader).
+    pii_settings_task = settings_loader.start_following()
     turn_sweep_task = asyncio.create_task(_turn_sweep_loop(app), name="turn_sweep")
     # Chats people deleted are erased after the retention (features/admin-guardrails.md, phase 5).
     purge_task = asyncio.create_task(_purge_loop(app), name="purge_deleted_chats")
@@ -543,6 +547,7 @@ async def lifespan_setup(
     await trace_live.stop()
     await device_hub.stop()
     pricing_task.cancel()
+    pii_settings_task.cancel()
     turn_sweep_task.cancel()
     purge_task.cancel()
     if usage_rollup_task is not None:

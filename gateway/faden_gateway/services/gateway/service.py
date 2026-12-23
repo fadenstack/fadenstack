@@ -49,6 +49,7 @@ from faden_gateway.services.gateway import (
     picture_check,
     picture_marking,
     provider_address,
+    settings_loader,
     skill_files,
     system_tools,
     text_marking,
@@ -390,6 +391,25 @@ _PII_MODULE_OFF_MESSAGE = (
     "A PII policy is set for this workspace, but the PII module is not running, so nothing was sent. "
     "An administrator can start the PII module, or switch the policy off if it is not needed."
 )
+
+#: What a refused request says while the gateway does not know its PII settings yet.
+_PII_SETTINGS_PENDING_MESSAGE = (
+    "The gateway has not loaded its PII settings yet, so nothing was sent to the cloud model. Try again "
+    "shortly. If this goes on, tell an administrator."
+)
+#: When a client may try again after that refusal: the gateway reads its PII settings again within seconds.
+_PII_SETTINGS_RETRY_AFTER_S = 10
+
+
+def _pii_settings_unavailable() -> GatewayError:
+    """The refusal of a request that may only go to a cloud model while the PII settings are not known."""
+    return GatewayError(
+        status_code=503,
+        message=_PII_SETTINGS_PENDING_MESSAGE,
+        error_type="server_error",
+        code="pii_settings_unavailable",
+        headers={"Retry-After": str(_PII_SETTINGS_RETRY_AFTER_S)},
+    )
 
 
 _PII_POLICY_MISMATCH_MESSAGE = (
@@ -3651,6 +3671,28 @@ class GatewayService:
             return None
         return await self.dao.get_session_pii_override(sid, auth.tenant_id, auth.user_id)
 
+    @staticmethod
+    def _before_pii_settings(req: _Prepared, candidates: list[Any]) -> list[Any]:
+        """The routes a request may take while the gateway does not know its PII settings yet.
+
+        ``settings_loader.pii_settings_pending``: the start could not read the
+        stored settings, or the PII module is on and no stored default PII
+        policy was read (the backend stores it when it starts, which can end
+        after the gateway's start; the loader reads it again). What they ask
+        for is not known, so a request with no PII policy of its own goes to
+        local routes only, as with no policy, and is refused when it has none
+        (ASVS 5.0 V16.5.3, fail securely).
+        """
+        if req.pii_policy is not None or not any(_is_cloud(c) for c in candidates):
+            return candidates
+        if not settings_loader.pii_settings_pending():
+            return candidates
+        local = [c for c in candidates if not _is_cloud(c)]
+        if local:
+            return local
+        req.steps.note("pii.scan", "error", reason="refused")
+        raise _pii_settings_unavailable()
+
     async def _scan_egress(
         self,
         req: _Prepared,
@@ -3664,8 +3706,10 @@ class GatewayService:
         none, and the candidates left: only the local ones when a failed scan
         falls back to them. The route is chosen after this -- by the slot -- so
         the scan is made if any candidate needs it, and a route that does not
-        gets the payload as it was.
+        gets the payload as it was. While the PII settings are not known, only
+        local routes are left (``_before_pii_settings``).
         """
+        candidates = self._before_pii_settings(req, candidates)
         pii_policy = req.pii_policy
         if pii_policy is None or not any(_needs_scan(pii_policy, c) for c in candidates):
             req.steps.skip("pii.scan", "not_needed")
