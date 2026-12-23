@@ -57,6 +57,10 @@ lesen können. Es lädt den Agent herunter, installiert ihn und stellt eine Beit
 eigene Kopie der Agent-Builds bereithält, wird der Download gegen sie geprüft (siehe
 [Maschinen ohne Internetzugang](#machines-without-internet-access)).
 
+Mit `sudo` läuft der Systemdienst des Agents unter dem Konto, das die Zeile ausgeführt hat, oder als root, wenn die
+Zeile in einer Root-Shell läuft. Der Agent nimmt dieses Konto in die Gruppe `docker` auf. Die Mitgliedschaft in
+dieser Gruppe kommt Root-Rechten auf der Maschine gleich. Schützen Sie dieses Konto wie root.
+
 Tritt eine Maschine erneut bei, enden die Zugangsdaten, die sie vorher hatte.
 
 Solange der Server ein selbst erstelltes Zertifikat verwendet, ist die Zeile in der Konsole länger: Sie ruft zuerst
@@ -68,7 +72,8 @@ nichts als vertrauenswürdig gilt, was nicht von Ihrem Server stammt (siehe
 
 Lassen Sie `sudo` in der Zeile weg. Unter Ihrem eigenen Benutzer ausgeführt, legt das Installationsprogramm den
 Agent in `~/.local/bin` ab und betreibt ihn als systemd-Benutzerdienst. Nichts fragt nach einem Passwort. Ihr
-Benutzer muss aber Docker (oder Podman) verwenden dürfen.
+Benutzer muss aber Docker (oder Podman) verwenden dürfen. Ist er dafür in der Gruppe `docker`, schützen Sie sein
+Konto wie root.
 
 Ein Benutzerdienst endet, wenn Sie sich abmelden, es sei denn, *linger* ist für Ihren Benutzer eingeschaltet. Das
 Installationsprogramm schaltet es ein; wo die Maschine das nicht zulässt, meldet es das und nennt den Befehl, den ein

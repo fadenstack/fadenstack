@@ -50,6 +50,10 @@ server expects. It lands on disk before it runs, so you can read it first. It do
 and asks to join. When the server holds its own copy of the agent builds, the download is checked against it (see
 [Machines without internet access](#machines-without-internet-access)).
 
+With `sudo`, the agent's system service runs as the account that ran the line, or as root from a root shell. The
+agent adds that account to the `docker` group. Membership in that group equals root on the machine. Protect that
+account as you would root.
+
 Joining a machine again ends the credentials it had before.
 
 While the server uses a certificate it made itself, the console's line is longer: it first fetches the server's
@@ -59,7 +63,8 @@ not come from your server (see [HTTPS and trust](https.md#the-machines)).
 ### Without sudo
 
 Leave `sudo` out of the line. Run as yourself, the installer puts the agent in `~/.local/bin` and runs it as a
-systemd user service. Nothing asks for a password. Your user still needs to be able to use Docker (or Podman).
+systemd user service. Nothing asks for a password. Your user still needs to be able to use Docker (or Podman). If your
+user is in the `docker` group for this, protect your account as you would root.
 
 A user service stops when you log out unless *linger* is on for your user. The installer turns it on; where the
 machine does not allow that, it says so and names the command an administrator runs once:
