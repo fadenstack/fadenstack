@@ -13,12 +13,13 @@ This file is copied into the runtime container's site-packages by the
 Fadenstack agent (``ray/drain.py``) with a ``.pth`` line that calls
 :func:`install` in every Python process there. That only registers an import
 hook: the patch is applied when Serve's node cache module is imported, which
-the Serve controller does, and nothing else is touched. A Ray that carries the
-upstream fix (the base class answers itself) is left alone.
+the Serve controller does (Serve's HTTP proxy too), and nothing else is
+touched. A Ray that carries the upstream fix (the base class answers itself)
+is left alone.
 
-The controller records that it runs patched (``KV_KEY``, with its pid), so the
-agent can tell a controller started before the file was there from one that
-loaded it.
+Each process that loads the patch records it under its own key
+(:func:`marker_key`, with its pid), so the agent can tell a controller started
+before the file was there from one that loaded it.
 """
 
 from __future__ import annotations
@@ -38,6 +39,17 @@ KV_NAMESPACE = b"faden"
 NO_DEADLINE = 2**63 - 1
 #: How often the controller asks GCS which machines drain (its loop runs about every 0.1 s).
 REFRESH_SEC = 2.0
+
+
+def marker_key(pid: int) -> bytes:
+    """Where the process *pid* records that it runs with the patch.
+
+    One key per process: Serve's proxy loads Serve's node cache too. With one
+    key for all, the process that announced last decided, and the proxy (it
+    starts after the controller) made a patched controller read as unpatched.
+    ``KV_KEY`` alone is where a patch from before this kept it.
+    """
+    return KV_KEY + b":" + str(int(pid)).encode()
 
 
 def read_draining(gcs_client: Any, alive: Any) -> dict[str, int]:
@@ -61,14 +73,15 @@ def read_draining(gcs_client: Any, alive: Any) -> dict[str, int]:
 
 
 def _announce(cache: Any) -> None:
-    """Record once per process that this controller runs with the patch."""
+    """Record once per process that this process runs with the patch (:func:`marker_key`)."""
     if getattr(cache, "_faden_drain_announced", False):
         return
     cache._faden_drain_announced = True
     try:
-        value = json.dumps({"version": VERSION, "pid": os.getpid()}).encode()
-        cache._gcs_client.internal_kv_put(KV_KEY, value, True, KV_NAMESPACE)
-    except Exception:  # noqa: BLE001 - a missing marker only makes the agent restart the controller again
+        pid = os.getpid()
+        value = json.dumps({"version": VERSION, "pid": pid}).encode()
+        cache._gcs_client.internal_kv_put(marker_key(pid), value, True, KV_NAMESPACE)
+    except Exception:  # noqa: BLE001 - a missing marker only makes the controller read as unpatched
         pass
 
 

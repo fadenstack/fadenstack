@@ -10,6 +10,7 @@ group is named after its actor.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -50,6 +51,9 @@ _FAKE_RAY = {
         import json, os
         class _Gcs:
             def internal_kv_get(self, key, namespace):
+                if os.environ.get("FAKE_KV"):  # one value per key
+                    value = json.loads(os.environ["FAKE_KV"]).get(key.decode())
+                    return json.dumps(value).encode() if value is not None else None
                 return os.environ.get("FAKE_MARKER", "").encode() or None
             def get_cluster_resource_state(self, timeout_s=None):
                 return json.dumps({"nodes": [
@@ -202,8 +206,9 @@ def test_the_patched_cache_reports_what_gcs_says_drains(monkeypatch: pytest.Monk
     cache.update()
     assert cache.updated == 1, "Ray's own update still runs"
     assert cache.get_draining_nodes() == {WORKER: serve_drain_patch.NO_DEADLINE}
-    marker = json.loads(gcs.kv[serve_drain_patch.KV_KEY])
-    assert marker["version"] == serve_drain_patch.VERSION and isinstance(marker["pid"], int)
+    marker = json.loads(gcs.kv[serve_drain_patch.marker_key(os.getpid())])
+    assert marker == {"version": serve_drain_patch.VERSION, "pid": os.getpid()}
+    assert list(gcs.kv) == [serve_drain_patch.marker_key(os.getpid())], "under this process's own key only"
 
     cache.update()
     assert len(calls) == 1, "GCS is asked at most every REFRESH_SEC, not on every controller loop"
@@ -294,6 +299,44 @@ def test_enable_restarts_a_controller_that_started_without_the_patch(fake_ray: P
     assert doc["restarted"] is True
     assert doc["active"] is False, "the stand-in never comes back patched"
     assert "did not come back" in doc["error"]
+
+
+def _kv(**by_pid: int) -> str:
+    """Markers as the GCS holds them: ``shared`` under the one key of a patch before per-process keys."""
+    out = {}
+    for name, pid in by_pid.items():
+        key = serve_drain_patch.KV_KEY if name == "shared" else serve_drain_patch.marker_key(pid)
+        out[key.decode()] = {"version": serve_drain_patch.VERSION, "pid": pid}
+    return json.dumps(out)
+
+
+def test_the_proxy_s_marker_does_not_hide_a_patched_controller(fake_ray: Path) -> None:
+    # Serve's proxy loads the node cache too, and announces after the
+    # controller: with one key it overwrote the controller's marker, and a
+    # patched controller read as unpatched (seen on two Ray containers).
+    markers = _kv(controller=4242, proxy=4243, shared=4243)
+    doc, out = _run(fake_ray, drain.enable_script(wait_sec=1), FAKE_SERVE="1", FAKE_KV=markers, FAKE_PID="4242")
+    assert doc["active"] is True and "restarted" not in doc
+    assert "KILLED" not in out
+    placed, _ = _run(fake_ray, drain.placement_script(), FAKE_SERVE="1", FAKE_KV=markers, FAKE_PID="4242")
+    assert placed["drain_patch_active"] is True
+
+
+def test_only_the_controller_s_own_marker_counts(fake_ray: Path) -> None:
+    markers = _kv(proxy=4243)
+    doc, _ = _run(fake_ray, drain.enable_script(wait_sec=1, restart=False), FAKE_SERVE="1", FAKE_KV=markers,
+                  FAKE_PID="4242")
+    assert doc["active"] is False
+
+
+def test_an_older_patch_s_shared_marker_still_counts_for_its_controller(fake_ray: Path) -> None:
+    # A controller that loaded the patch before per-process keys wrote the one key.
+    doc, _ = _run(fake_ray, drain.enable_script(wait_sec=1, restart=False), FAKE_SERVE="1",
+                  FAKE_KV=_kv(shared=4242), FAKE_PID="4242")
+    assert doc["active"] is True
+    other, _ = _run(fake_ray, drain.enable_script(wait_sec=1, restart=False), FAKE_SERVE="1",
+                    FAKE_KV=_kv(shared=4243), FAKE_PID="4242")
+    assert other["active"] is False, "overwritten by another process: not this controller's"
 
 
 def test_enable_without_restart_only_puts_the_files_in_place(fake_ray: Path) -> None:
