@@ -270,6 +270,37 @@ Three modules can be added to the core services: `pii` (finds and masks personal
 chats and agents) and `skills` (saved instructions). They need more memory (see
 [System requirements](requirements.md)).
 
+!!! warning "Was PII on from the first start (0.4.2 to 0.7.4)?"
+    This concerns a new installation with the `pii` module on from the first start, for example with
+    `faden deploy --modules pii`. There the gateway can start before the default PII policy is stored. Requests to
+    cloud models then go out without the PII check, so personal data is not masked. The console's PII settings show
+    the default policy as stored, but the gateway runs without it. The chat shows no PII notice. This lasts until the
+    gateway starts again: when a gateway setting is saved, when the server or the gateway restarts, or with an update.
+
+    Upgrades do not send requests unmasked. A tenant with its own saved PII policy is not affected.
+
+    **To stop it**, do one of these before people use cloud models:
+
+    - Open **Settings → Modules → PII / Privacy → Module settings** and select **Save**, with nothing changed. Saving
+      restarts the gateway, so replies being written at that moment stop.
+    - Run `docker restart faden-gateway`.
+
+    **To check whether it happened** on 0.7.4:
+
+    1. Open **Observability → Cost Dashboard**, tab **Requests**, and open a request to a cloud model.
+    2. On its **Pipeline** tab, switch on **Show skipped steps**.
+    3. If your default PII policy scans cloud models, a **PII check** shown as **Skipped**, "not required by the
+       policy", means this request went out unmasked.
+
+    Versions before 0.7.4 did not record this step. On them, every request to a cloud model between the first start
+    and the first gateway restart may have gone out unmasked.
+
+    **If it happened**, the cloud provider received the affected requests in full, unmasked. Its terms decide what it
+    keeps. Where they allow it, ask it to delete those requests. Whether your organisation must report this under data
+    protection law is its own decision, for example with its data protection officer.
+
+    0.7.4.1 will fix this.
+
 ```bash
 faden module list
 faden module enable pii mcp skills
