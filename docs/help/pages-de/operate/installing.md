@@ -289,6 +289,41 @@ Drei Module lassen sich zu den Kerndiensten hinzufügen: `pii` (findet und maski
 (Tool-Server für Chats und Agenten) und `skills` (gespeicherte Anweisungen). Sie brauchen mehr Arbeitsspeicher
 (siehe [Systemanforderungen](requirements.md)).
 
+!!! warning "War PII ab dem ersten Start eingeschaltet (0.4.2 bis 0.7.4)?"
+    Das betrifft eine neue Installation, auf der das Modul `pii` ab dem ersten Start eingeschaltet war, etwa mit
+    `faden deploy --modules pii`. Dort kann das Gateway starten, bevor die Standardrichtlinie des PII-Moduls
+    gespeichert ist. Anfragen an Cloud-Modelle gehen dann ohne PII-Prüfung hinaus, personenbezogene Daten werden also
+    nicht maskiert. Die PII-Einstellungen der Konsole zeigen die Standardrichtlinie als gespeichert, aber das Gateway
+    läuft ohne sie. Der Chat zeigt keinen PII-Hinweis. Das hält an, bis das Gateway neu startet: wenn eine
+    Gateway-Einstellung gespeichert wird, wenn der Server oder das Gateway neu startet oder bei einem Update.
+
+    Upgrades senden keine Anfragen unmaskiert. Ein Mandant mit einer eigenen gespeicherten PII-Richtlinie ist nicht
+    betroffen.
+
+    **Um es zu beenden**, tun Sie eines davon, bevor Cloud-Modelle genutzt werden:
+
+    - Öffnen Sie **Einstellungen → Module → PII / Datenschutz → Moduleinstellungen**, und wählen Sie ohne Änderung
+      **Speichern**. Das Gateway startet dann neu, darum brechen Antworten ab, die in diesem Moment geschrieben werden.
+    - Führen Sie `docker restart faden-gateway` aus.
+
+    **Ob es passiert ist**, prüfen Sie unter 0.7.4 so:
+
+    1. Öffnen Sie **Observability → Kosten-Dashboard**, Reiter **Anfragen**, und dort eine Anfrage an ein
+       Cloud-Modell.
+    2. Schalten Sie auf ihrem Reiter **Pipeline** **Übersprungene Schritte zeigen** ein.
+    3. Prüft Ihre Standardrichtlinie Cloud-Modelle, heißt eine **PII-Prüfung** mit **Übersprungen**, „von der
+       Richtlinie nicht verlangt“, dass diese Anfrage unmaskiert hinausging.
+
+    Versionen vor 0.7.4 haben diesen Schritt nicht aufgezeichnet. Dort kann jede Anfrage an ein Cloud-Modell zwischen
+    dem ersten Start und dem ersten Neustart des Gateways unmaskiert hinausgegangen sein.
+
+    **Wenn es passiert ist**, hat der Cloud-Anbieter die betroffenen Anfragen vollständig und unmaskiert erhalten. Was
+    er davon behält, regeln seine Bedingungen. Wo sie es erlauben, bitten Sie ihn, diese Anfragen zu löschen. Ob Ihre
+    Organisation das nach Datenschutzrecht melden muss, entscheidet sie selbst, etwa mit ihrer oder ihrem
+    Datenschutzbeauftragten.
+
+    0.7.4.1 wird das beheben.
+
 ```bash
 faden module list
 faden module enable pii mcp skills
