@@ -79,13 +79,15 @@ describe("Usage (administrators)", () => {
     );
     const totals = screen.getByRole("region", { name: "Totals" });
     expect(within(totals).getByText("21")).toBeInTheDocument();
+    expect(within(totals).getByText("Most on one day")).toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "By usage group" });
     expect(within(table).getByText("Smaller teams and others")).toBeInTheDocument();
     expect(within(table).getByText("5 or more")).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "People (most on one day)" })).toBeInTheDocument();
     expect(container.querySelector("[data-usage-small-instance]")).toBeNull();
     expect(container.querySelector("[data-usage-days-left-out]")?.textContent).toMatch(
-      /Only finished days count.*the totals are a lower bound/,
+      /Only finished days count.*the totals are a lower bound.*People: the most on one day of the period, a lower bound, not the number of different people\./,
     );
   });
 
@@ -274,6 +276,8 @@ describe("teams as a tree", () => {
       expect(usage.admin).toHaveBeenLastCalledWith(expect.objectContaining({ reason: "Cost dispute of the pilot team" })),
     );
     await waitFor(() => expect(container.querySelector("[data-usage-unhidden]")).not.toBeNull());
+    // Shown anyway, the people are counted from the live figures: not the most on one day.
+    expect(screen.queryByText("Most on one day")).toBeNull();
   });
 
   it("drops the reason when the range, the bucket or the grouping changes", async () => {
