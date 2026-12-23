@@ -161,12 +161,22 @@ class RouterService:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, _ASK_EVERY_SEC)
         finally:
-            try:
-                if not taken:
-                    await self.lease_manager.leave_turn([c.instance_id for c in candidates], lease_id)
-            finally:
-                if person and asked_to_wait:
-                    await self.waiting.leave(person, lease_id)
+            if not taken or asked_to_wait:
+                # Shielded: a second cancel while it runs does not leave a slot or a place behind.
+                await asyncio.shield(self._stop_waiting(
+                    candidates, lease_id, person if asked_to_wait else None, taken=taken,
+                ))
+
+    async def _stop_waiting(
+        self, candidates: list[RoutedInstance], lease_id: str, person: str | None, *, taken: bool,
+    ) -> None:
+        """Leave the queues and the slots not taken, then the person's set (also when the first fails)."""
+        try:
+            if not taken:
+                await self.lease_manager.leave_turn([c.instance_id for c in candidates], lease_id)
+        finally:
+            if person:
+                await self.waiting.leave(person, lease_id)
 
     async def _take(
         self,

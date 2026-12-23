@@ -307,6 +307,41 @@ async def test_a_request_leaves_the_persons_set_even_when_leaving_the_queue_fail
     assert await _size(fake_redis_pool, WaitingPeople.key("p1")) == 0
 
 
+@pytest.mark.anyio
+async def test_a_second_cancel_does_not_stop_the_clean_up(
+    fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    router = _router(fake_redis_pool)
+    model = _candidate(slots=1)
+    await router.pick_and_lease(candidates=[model], request_id="holder", person="p0")
+    leave, cleaning = LeaseManager.leave_turn, asyncio.Event()
+
+    async def slow_leave(self: LeaseManager, *args: Any) -> None:
+        cleaning.set()
+        await asyncio.sleep(0.2)
+        await leave(self, *args)
+
+    monkeypatch.setattr(LeaseManager, "leave_turn", slow_leave)
+    waiting = asyncio.ensure_future(router.pick_and_lease(candidates=[model], request_id="w", person="p1"))
+
+    async def queued() -> bool:
+        return await _size(fake_redis_pool, LeaseManager.queue_keys(model.instance_id)[0]) == 1
+
+    await _until(queued)
+    waiting.cancel()
+    await cleaning.wait()
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+
+    async def left() -> bool:
+        sizes = [await _size(fake_redis_pool, k) for k in (
+            *LeaseManager.queue_keys(model.instance_id), WaitingPeople.key("p1"),
+        )]
+        return sizes == [0, 0, 0]
+
+    await _until(left)
+
+
 def test_a_request_waits_up_to_15_seconds_for_a_slot_by_default() -> None:
     assert Settings.model_fields["capacity_wait_sec"].default == 15.0
 
