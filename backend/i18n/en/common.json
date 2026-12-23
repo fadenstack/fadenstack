@@ -3795,6 +3795,19 @@
       "host_mode": "Encryption between the machines needs Ray to run in the agent's runtime container. {{hosts}} runs Ray on the machine itself and cannot apply it. Run the agent's runtime container there.",
       "switch_off_warning": "Ray's traffic between the machines will cross the network unencrypted."
     },
+    "head_models": {
+      "title": "Models on the head machine",
+      "runs": "Runs models",
+      "coordinates": "Coordinates only",
+      "restarting": "Restarting",
+      "runs_detail": "The head machine runs models like the other machines. It also runs Ray's control store and Serve's controller and proxy.",
+      "coordinates_detail": "The head machine runs Ray's control store and Serve's controller and proxy. It offers Ray no accelerator, so the models run on the other machines.",
+      "switch": "Run models on the head machine",
+      "help": "Switch this off when the head machine is also the Fadenstack server's host. A model there takes memory the server needs, above all on a GPU that shares the system memory.",
+      "off_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model. Models from the head machine need room on the other machines.",
+      "on_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model.",
+      "restart_confirm": "Restart the cluster"
+    },
     "model_downloads": {
       "title": "Where the machines get models",
       "title_standalone": "Where the Mac gets models",

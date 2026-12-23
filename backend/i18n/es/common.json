@@ -3797,6 +3797,19 @@
       "host_mode": "El cifrado entre máquinas necesita que Ray se ejecute en el contenedor de runtime del agente. {{hosts}} ejecuta Ray en la propia máquina y no puede aplicarlo. Ejecute allí el contenedor de runtime del agente.",
       "switch_off_warning": "El tráfico de Ray entre las máquinas cruzará la red sin cifrar."
     },
+    "head_models": {
+      "title": "Modelos en la máquina principal",
+      "runs": "Ejecuta modelos",
+      "coordinates": "Solo coordina",
+      "restarting": "Reiniciando",
+      "runs_detail": "La máquina principal ejecuta modelos como las demás máquinas. También ejecuta el almacén de control de Ray y el controlador y el proxy de Serve.",
+      "coordinates_detail": "La máquina principal ejecuta el almacén de control de Ray y el controlador y el proxy de Serve. No ofrece ningún acelerador a Ray, así que los modelos se ejecutan en las demás máquinas.",
+      "switch": "Ejecutar modelos en la máquina principal",
+      "help": "Desactívelo cuando la máquina principal aloje también el servidor de Fadenstack. Un modelo allí ocupa memoria que el servidor necesita, sobre todo con una GPU que comparte la memoria del sistema.",
+      "off_warning": "El clúster se reinicia en todas las máquinas. Sus modelos se detienen y vuelven a cargarse, lo que lleva minutos para un modelo grande. Los modelos de la máquina principal necesitan sitio en las demás máquinas.",
+      "on_warning": "El clúster se reinicia en todas las máquinas. Sus modelos se detienen y vuelven a cargarse, lo que lleva minutos para un modelo grande.",
+      "restart_confirm": "Reiniciar el clúster"
+    },
     "model_downloads": {
       "title": "De dónde obtienen los modelos las máquinas",
       "title_standalone": "De dónde obtiene los modelos el Mac",

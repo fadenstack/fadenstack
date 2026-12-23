@@ -35,6 +35,7 @@ import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { HostModelDialog } from "~/components/hosting/HostModelDialog";
 import { useAsyncData } from "~/lib/useAsyncData";
 import StrayModelsCard from "./StrayModelsCard";
+import HeadModelsCard from "./HeadModelsCard";
 import ModelTrafficCard from "./ModelTrafficCard";
 import ModelDownloadsCard from "./ModelDownloadsCard";
 import RayTlsCard from "./RayTlsCard";
@@ -739,6 +740,15 @@ export default function ClusterDetailPage() {
 
       {/* --- how its machines talk to each other ---------------------------- */}
       <RayTlsCard environmentId={id!} onSwitched={() => void deployments.refresh()} />
+
+      {/* --- whether the head machine runs models ---------------------------- */}
+      {!standalone && driverKnown && (
+        <HeadModelsCard
+          cluster={cluster}
+          machines={data.members.length}
+          onSwitched={() => void Promise.all([refreshCluster(), deployments.refresh()])}
+        />
+      )}
 
       {/* --- where its machines get models ----------------------------------- */}
       <ModelDownloadsCard environmentId={id!} standalone={standalone} />
