@@ -17,8 +17,8 @@
 # TO_REGISTRY  where <to>'s images are, when they are not in the registry the install uses: a local registry for
 #              a release that is not published yet (e.g. localhost:5000/fadenstack). Set in .env before the upgrade.
 # ALLOW        more tables the services write to on their own while the test runs, as <db>.<schema>.<table>,
-#              separated by spaces. Their row counts are reported, not judged. Langfuse's eval_templates are
-#              always allowed.
+#              separated by spaces. Their row counts are reported, not judged. Langfuse's built-in rows
+#              (evaluation templates, models and prices, dashboards) are always allowed.
 #
 # Refuses (exit 2) on a machine with a Fadenstack install, its faden command or its containers.
 # Prints PASS, FAIL or SKIP per check and exits 1 on any FAIL. Never prints a password or key: the CLI's own
@@ -29,9 +29,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 FROM=${1:?from: a PyPI version}
 TO=${2:?to: a PyPI version or a wheel file}
 WORK=${3:-$HOME/faden-e2e}
-# Written by the services on their own, some time after a start: Langfuse adds its default evaluation templates
-# (none at a backup taken early, again after the restore restarts it).
-ALLOW="langfuse.public.eval_templates ${ALLOW:-}"
+# Written by the services on their own at a start: Langfuse adds its built-in evaluation templates, models with
+# their prices, and dashboards. A release whose Langfuse worker starts beside its web server (0.7.4) writes part of
+# them at the first start and the rest at the next, such as the restore's restart.
+LANGFUSE_OWN="langfuse.public.eval_templates langfuse.public.models langfuse.public.prices"
+LANGFUSE_OWN="$LANGFUSE_OWN langfuse.public.pricing_tiers langfuse.public.dashboards langfuse.public.dashboard_widgets"
+ALLOW="$LANGFUSE_OWN ${ALLOW:-}"
 export PATH=$HOME/.local/bin:$PATH
 # Never where Fadenstack is installed: the test puts its own CLI over any other (uv tool install --force), adds
 # tables of its own to every database and restores over the install.
