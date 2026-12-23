@@ -92,14 +92,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p sbom
+          # +sbom-cataloger: the images carry CycloneDX files for what no package metadata names, such as the
+          # Brotli build in place of Pillow's (/usr/share/faden/swaps/pillow-brotli.cdx.json).
           if [ "$KIND" = cli ]; then
             for svc in base gateway backend frontend pii mcp skills; do
-              "$SYFT" "registry:ghcr.io/fadenstack/$svc:$VERSION" \
+              "$SYFT" "registry:ghcr.io/fadenstack/$svc:$VERSION" --select-catalogers "+sbom-cataloger" \
                 -o "spdx-json=sbom/fadenstack-$svc-$VERSION.spdx.json"
             done
           elif [ "$KIND" = runtime ]; then
             for flavor in gb10 x86_64; do
-              "$SYFT" "registry:ghcr.io/fadenstack/ray-runtime-$flavor:$VERSION" \
+              "$SYFT" "registry:ghcr.io/fadenstack/ray-runtime-$flavor:$VERSION" --select-catalogers "+sbom-cataloger" \
                 -o "spdx-json=sbom/ray-runtime-$flavor-$VERSION.spdx.json"
             done
           fi

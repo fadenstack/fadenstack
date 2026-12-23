@@ -18,6 +18,12 @@ COPY --from=runtime_manifests runtime-manifest*.json runtime-image/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --inexact --no-dev
 
+# Pillow's wheel bundles Brotli 1.2.0 for WOFF2 fonts; swap in 1.2.1, built from the base image's pinned source
+# (shared/base/pillow_brotli). The script stops the build when Pillow ships Brotli 1.2.1 or later: then drop this.
+RUN test -f /usr/local/share/faden/pillow-brotli/swap_pillow_brotli.py \
+      || { echo 'the base image has no Brotli swap: build shared/base of this commit first' >&2; exit 1; } \
+    && python /usr/local/share/faden/pillow-brotli/swap_pillow_brotli.py
+
 # What the image is, as GHCR shows it (the same as .github/workflows/docker-publish.yml; cli/tests/test_image_labels.py).
 LABEL org.opencontainers.image.title="Fadenstack backend" \
       org.opencontainers.image.description="The Fadenstack backend: the API behind the Fadenstack console. It keeps the installation's people, teams, agents, model providers, clusters, machines and settings in PostgreSQL, talks to the node agents on the machines, and runs the installation's background work, such as the daily update check." \
