@@ -167,6 +167,11 @@ _NESTED_GUARDED_KEYS: dict[str, dict[str, str]] = {
 #:   (``weight_cache/protocol.py``), ``modelexpress`` fetches from a server.
 #:   ``tensorizer`` and ``runai_streamer`` reach another store only through
 #:   ``model_loader_extra_config`` or a model address, which are checked already.
+#: - The multimodal processor cache stays in the process (``lru``, vLLM's default).
+#:   Checked against vLLM 0.31: its shared-memory cache (``shm``) passes the
+#:   cached inputs between processes as pickled Python objects
+#:   (``shm_object_storage.py``; ASVS 5.0
+#:   V15.3.1). Review this when the runtime's vLLM changes.
 REFUSED_WHY: dict[str, dict[str, str]] = {
     "prefix_caching_hash_algo": dict.fromkeys(
         ("xxhash", "xxhash_cbor"),
@@ -178,6 +183,10 @@ REFUSED_WHY: dict[str, dict[str, str]] = {
                      "leave it unset (auto) to load them from the model store",
         "modelexpress": "fetches the weights from a ModelExpress server; "
                         "leave it unset (auto) to load them from the model store",
+    },
+    "mm_processor_cache_type": {
+        "shm": "passes cached multimodal inputs between processes as pickled Python objects; "
+               "leave it unset (lru) to keep the cache in the process",
     },
 }
 REFUSED_VALUES: dict[str, frozenset[str]] = {setting: frozenset(why) for setting, why in REFUSED_WHY.items()}
