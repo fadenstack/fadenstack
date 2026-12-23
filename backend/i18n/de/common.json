@@ -3871,7 +3871,7 @@
       "moves_to": "Zieht um auf {{machines}}.",
       "stops": "Stoppt: {{reason}}",
       "keeps_serving": "Jede Kopie bedient weiter, bis ihr Ersatz auf der anderen Maschine läuft.",
-      "stopping_warning": "Kopien, die nicht umziehen können: {{count}}. Sie stoppen, wenn Sie bestätigen, und starten von selbst wieder, sobald eine Maschine Platz hat, etwa wenn das Leeren beendet wird.",
+      "stopping_warning": "Kopien, die nicht umziehen können: {{count}}. Sie stoppen, wenn Sie bestätigen. Ihre Modelle laufen mit weniger Kopien oder stoppen, bis Sie das Leeren beenden oder das Entfernen abbrechen. Ausnahmen stehen in der Hilfe.",
       "how_to_undo": "Beenden Sie das Leeren später, verlässt {{name}} Ray und tritt wieder bei; Kopien, die noch darauf laufen, starten neu.",
       "drain": "Leeren",
       "remove": "Entfernen",

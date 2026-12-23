@@ -3871,7 +3871,7 @@
       "moves_to": "Déplacée vers {{machines}}.",
       "stops": "S'arrête : {{reason}}",
       "keeps_serving": "Chaque copie continue de servir jusqu'à ce que sa remplaçante sur l'autre machine soit en service.",
-      "stopping_warning": "Copies qui ne peuvent pas être déplacées : {{count}}. Elles s'arrêtent quand vous confirmez, puis redémarrent d'elles-mêmes dès qu'une machine a de la place, par exemple quand le drainage est arrêté.",
+      "stopping_warning": "Copies qui ne peuvent pas être déplacées : {{count}}. Elles s'arrêtent quand vous confirmez. Leurs modèles tournent avec moins de copies, ou s'arrêtent, jusqu'à ce que vous arrêtiez le drainage ou annuliez le retrait. Pour les exceptions, consultez l'Aide.",
       "how_to_undo": "Si vous arrêtez le drainage plus tard, {{name}} quitte Ray puis le rejoint ; les copies encore présentes sur la machine redémarrent.",
       "drain": "Drainage",
       "remove": "Retirer",

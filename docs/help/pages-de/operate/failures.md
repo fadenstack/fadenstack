@@ -52,8 +52,8 @@ Modell meldet „Could not check the model just now; it is looked at again withi
 
 - Eine Maschine, die nicht zurückkommt: eine defekte Festplatte, ein kaputter Treiber, ein Kabel. Reparieren Sie sie,
   oder [nehmen Sie sie aus dem Cluster](clusters.md#remove-a-machine-from-a-cluster).
-- Eine Ursache, die bei jedem Versuch wiederkehrt. Fadenstack hört auf, es erneut zu versuchen, und meldet das (siehe
-  unten).
+- Ein Start der Engine, der bei jedem Versuch gleich scheitert, bevor eine Kopie der angewendeten Version Anfragen
+  bedient hat. Fadenstack hört auf, es erneut zu versuchen, und meldet das (siehe unten).
 - Der Server selbst: Speicherplatz, Zertifikate, Sicherungen. Die Liste **Handlungsbedarf** im Dashboard zeigt, was
   nicht stimmt.
 
@@ -73,7 +73,8 @@ Die Seite einer Bereitstellung sagt in einer Zeile, was sie gerade tut. Die Meld
 | Waiting for *Maschine* to reconnect before applying. | Eine Maschine des Clusters ist offline | Bringen Sie die Maschine zurück |
 | The cluster was restarted: applying the model again; its copies are starting. | Der Cluster wurde repariert; das Modell lädt neu | Warten Sie |
 | A start failed: … Ray is trying again. | Die Engine konnte nicht starten; der Grund stammt von ihr selbst | Lesen Sie den Grund; ist es eine Einstellung, ändern Sie sie |
-| Start failed: … Not tried again: this error comes back on every attempt. | Die Bereitstellung zeigt **Fehlgeschlagen** und versucht es nicht mehr | Ändern Sie, was der Grund nennt (z. B. die Engine-Einstellungen), dann wird sie erneut angewendet |
+| A start failed. Ray is trying again. | Ein Fehler wurde gefunden, aber nicht beim Start der Engine, zum Beispiel der Fehler einer Chat-Anfrage | Wählen Sie **Fehler anzeigen** und lesen Sie ihn |
+| Start failed: … Not tried again: this error comes back on every attempt. | Der Start der Engine scheitert jedes Mal, und noch keine Kopie dieser Version hat Anfragen bedient. Die Bereitstellung zeigt **Fehlgeschlagen** und versucht es nicht mehr | Ändern Sie, was der Grund nennt (z. B. die Engine-Einstellungen), dann wird sie erneut angewendet |
 | Port … is already in use on this machine by another program; publish this model on another port. | Der Port des Modells ist auf der Maschine belegt | Geben Sie den Port frei, oder veröffentlichen Sie das Modell auf einem anderen |
 
 Die häufigsten Startfehler sind ein Modell, das nicht in den Speicher der GPU passt, und ein Zahlenformat, das die

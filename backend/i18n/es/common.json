@@ -3871,7 +3871,7 @@
       "moves_to": "Se traslada a {{machines}}.",
       "stops": "Se detiene: {{reason}}",
       "keeps_serving": "Cada copia sigue sirviendo hasta que su sustituta en la otra máquina esté en marcha.",
-      "stopping_warning": "Copias que no se pueden trasladar: {{count}}. Se detienen cuando confirme y vuelven a arrancar solas en cuanto una máquina tenga sitio, por ejemplo, cuando se detenga el drain.",
+      "stopping_warning": "Copias que no se pueden trasladar: {{count}}. Se detienen cuando confirme. Sus modelos funcionan con menos copias, o se detienen, hasta que detenga el drain o cancele la retirada. Para las excepciones, consulte la Ayuda.",
       "how_to_undo": "Si más adelante detiene el drain, {{name}} sale de Ray y vuelve a unirse; las copias que sigan en ella se reinician.",
       "drain": "Drain",
       "remove": "Quitar",

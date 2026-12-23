@@ -3869,7 +3869,7 @@
       "moves_to": "Moves to {{machines}}.",
       "stops": "Stops: {{reason}}",
       "keeps_serving": "Every copy keeps serving until its replacement on the other machine is up.",
-      "stopping_warning": "Copies that cannot move: {{count}}. They stop when you confirm, and start again by themselves once a machine has room, for example when the drain is stopped.",
+      "stopping_warning": "Copies that cannot move: {{count}}. They stop when you confirm. Their models run with fewer copies, or stop, until you stop the drain or cancel the removal. For exceptions, see the Help.",
       "how_to_undo": "Stopping the drain later has {{name}} leave Ray and join again; copies still on it restart.",
       "drain": "Drain",
       "remove": "Remove",

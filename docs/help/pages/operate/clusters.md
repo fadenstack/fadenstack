@@ -165,23 +165,40 @@ A copy that cannot move says why:
 | It needs … GPU; the most another machine has free is … GPU. | Not enough free accelerators elsewhere |
 | It needs about … of GPU memory; the most another machine has free is … | Not enough free GPU memory elsewhere |
 
-??? info "When a copy moves, and when stopped copies come back"
+**A copy that cannot move is not started again elsewhere.** When you confirm, the drain lowers the model's copy
+count by its copies on this machine, and the deployment's page shows the lower count. The model runs with fewer
+copies until you stop the drain. A model with all its copies on this machine stops and reads **Stopped**. It keeps
+its count for when it starts again.
+
+Models with automatic scaling keep their count. So does a model with a fixed count that was last applied before the
+cluster's agent reached 0.2.10. Their copies on this machine stop, and Ray may start them again on another machine
+with a free GPU share. To change that for a model with a fixed count, the cluster's agent must first be 0.2.10 or
+later. Then apply the model again: save a change that deploys it, or stop and start the cluster. Its copies restart
+once.
+
+??? info "When does a copy move?"
     A copy moves only when another machine of the cluster holds the model's files and has both the accelerator
     share and the GPU memory the copy needs free. Each moving copy keeps serving until its replacement on the other
     machine is up; nothing is stopped early.
 
-    Copies you agreed to stop start again by themselves once a machine has room, for example after the drain is
-    stopped.
-
 While it runs, the cluster's page shows the drain with its state: **Starting the drain**, **Moving copies**,
-**Drained**. A drained machine runs nothing and takes nothing new; do your work on it.
+**Drained**. A drained machine runs nothing and takes nothing new; do your work on it. Ray may let it leave by
+itself once it runs nothing. The cluster then still shows it as drained, not as **Dropped out**, and takes it back
+only when you stop the drain.
 
 **Stop drain** (on the cluster's page, or **Stop Drain** on the machine's page) ends it: the machine leaves Ray and
-joins again, and copies still on it restart. Ray has no other way to undo a drain.
+joins again, and copies still on it restart. Ray has no other way to undo a drain. Once the machine is back in the
+cluster, each model the drain lowered gets its count back, and a stopped model starts again. A count someone
+changed in the meantime stays as they set it.
 
 The head cannot be drained while the cluster runs: the cluster cannot run without it. Stop the cluster instead,
 or drain the other machines. Draining needs a recent agent on the machine and on the head; the plan names the
 machines to update.
+
+If Ray Serve on the cluster started before it could follow drains, the plan refuses to drain a machine that runs
+model copies. This happens, for example, on a cluster that an older agent started and that still runs. Stop and
+start the cluster at a quiet time first; its models load again. After that, drains move copies. A machine with no
+copies can be drained anyway.
 
 **A copy has not moved after 30 minutes.** The drain says so ("… have not moved after 30 minutes: the replacement
 did not start"). Read the deployment's errors, or stop the drain.
@@ -193,7 +210,12 @@ did not start"). Read the deployment's errors, or stop the drain.
 3. Select **Remove** (or **Remove and stop** with the number of copies that would stop).
 
 The machine is drained first, then it leaves Ray and the cluster (**Leaving the cluster**). It stays enrolled and
-can join another cluster. **Cancel removal** stops it while it is still draining.
+can join another cluster. **Cancel removal** stops it while it is still draining, and gives the models their counts
+back as **Stop drain** does.
+
+After a removal, each model the drain lowered keeps its lower count, and a stopped model stays stopped. To raise a
+count, select **Scale** on the deployment's page, set **Copies** and select **Apply**. To start a stopped model,
+select **Start** on its page.
 
 On a stopped cluster nothing runs, so the machine only leaves the record. To take out the head, stop the cluster
 first.
