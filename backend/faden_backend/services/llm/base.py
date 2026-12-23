@@ -50,6 +50,10 @@ class ContainerSpec:
     ipc_mode: str | None = None
     healthcheck: dict[str, Any] | None = None
     labels: dict[str, str] | None = None
+    #: Linux capabilities the container goes without. A runtime runs a model's code and needs no raw socket:
+    #: without NET_RAW it cannot hand-craft packets to the backend's other addresses across the runtimes
+    #: network (``services/llm/runtime_network.py``).
+    cap_drop: list[str] = dataclasses.field(default_factory=lambda: ["NET_RAW"])
 
 
 class ProviderAdapter(ABC):

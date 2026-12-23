@@ -16,7 +16,7 @@ import re
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 from unittest.mock import MagicMock
 
 import pytest
@@ -36,7 +36,9 @@ from faden_backend.db.models.llm import (
     RuntimeStatus,
 )
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services.docker.client import DockerService
 from faden_backend.services.llm import runtime_network
+from faden_backend.services.llm.base import ContainerSpec
 from faden_backend.services.llm.gateway_sync import GatewaySyncService
 from faden_backend.services.llm.service import LLMService
 from faden_backend.settings import settings
@@ -277,6 +279,8 @@ async def test_a_save_puts_the_new_container_there_and_tells_the_gateway(
     assert gateway.health == [(runtime.id, "unhealthy")]
     # The engine's port stays on the loopback address for this machine.
     assert docker.created[-1]["ports"] == {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "0"}]}
+    # And the container goes without raw sockets.
+    assert docker.created[-1]["cap_drop"] == ["NET_RAW"]
 
 
 async def test_at_the_start_runtimes_made_before_join_and_the_gateway_follows(
@@ -560,6 +564,28 @@ async def test_the_subnets_are_read_in_the_background_and_docker_has_a_time_limi
     await _settled()
     assert docker.inspected == 1
     assert runtime_network.over_network("172.30.0.5") is True
+
+
+async def test_a_runtime_s_container_goes_without_raw_sockets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without NET_RAW, code in a runtime cannot hand-craft packets to the backend's other addresses."""
+    created: dict[str, Any] = {}
+
+    class _Container:
+        _container: ClassVar[dict[str, Any]] = {"Id": "c-1"}
+
+        async def show(self) -> None:
+            return None
+
+    class _Containers:
+        async def create(self, *, config: dict[str, Any], name: str | None = None) -> _Container:
+            created.update(config)
+            return _Container()
+
+    monkeypatch.setattr(DockerService, "client", property(lambda self: SimpleNamespace(containers=_Containers())))
+    spec = ContainerSpec(image="vllm/vllm-openai:latest")
+    assert spec.cap_drop == ["NET_RAW"]
+    await DockerService().create_container(image=spec.image, cap_drop=spec.cap_drop)
+    assert created["HostConfig"]["CapDrop"] == ["NET_RAW"]
 
 
 def test_the_guard_is_put_before_what_the_start_up_adds() -> None:

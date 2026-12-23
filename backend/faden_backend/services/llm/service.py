@@ -718,6 +718,7 @@ class LLMService:
                 healthcheck=spec.healthcheck,
                 labels=spec.labels,
                 ipc_mode=spec.ipc_mode,
+                cap_drop=spec.cap_drop,
                 auto_start=True,
             )
             container_id, endpoint_url = await self._place_container(container_info, runtime.id)
@@ -1146,6 +1147,7 @@ class LLMService:
             healthcheck=spec.healthcheck,
             labels=spec.labels,
             ipc_mode=spec.ipc_mode,
+            cap_drop=spec.cap_drop,
             auto_start=True,
         )
         container_id, endpoint_url = await self._place_container(container_info, runtime.id)
