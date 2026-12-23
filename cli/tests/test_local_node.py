@@ -421,11 +421,15 @@ def test_the_script_for_root_comes_from_a_checked_backend(https_console: tuple[s
     assert local_node._fetch_install_line(f"{url}/elsewhere", ca) is None  # a redirect
 
 
+@pytest.mark.parametrize("tty", [True, False])
 def test_a_mac_takes_no_script_for_root_from_another_machine_over_http(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tty: bool,
 ) -> None:
-    run = _mac(monkeypatch)
+    """Neither run here nor printed as a command to run, also with --local-node-allow-http."""
+    run = _mac(monkeypatch, tty=tty)
     monkeypatch.setattr(local_node, "_fetch_install_line", lambda *_a: pytest.fail("fetched"))
     assert not local_node._provision_release(**{**MAC, "backend_url": "http://192.0.2.7"}, allow_http=True)
     assert run == []
-    assert "HTTPS" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "HTTPS" in out
+    assert "curl" not in out
