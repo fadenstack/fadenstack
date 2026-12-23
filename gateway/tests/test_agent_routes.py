@@ -931,7 +931,9 @@ async def test_local_mcp_tools_pass_the_contract_only_where_local_mcp_is_allowed
     sent: list[dict[str, Any]] = []
     _model(monkeypatch, sent)
     tools = [_tool(n) for n in ("read_page", "count_terminals")]
-    r = await client.post(URL, headers=_headers(_agent_token(dev=dev)), json=_chat(tools=tools))
+    # As the SDKs send it: a client that reads no events is not offered an unclassified tool at all.
+    headers = _headers(_agent_token(dev=dev), **{"X-Faden-Events": "ag-ui"})
+    r = await client.post(URL, headers=headers, json=_chat(tools=tools))
     assert r.status_code == 200, r.text
     names = {t["function"]["name"] for t in sent[-1]["tools"]}
     if allowed:

@@ -791,6 +791,91 @@ def _ends_round(raw: str, calls: ToolCalls) -> bool:
     return ended
 
 
+def _parse_sse(raw: bytes) -> dict[str, Any] | str | None:
+    """One SSE event of a model's stream: its JSON body, ``DONE``, or ``None``.
+
+    As the SSE format reads an event: its ``data`` lines joined, each without the one space that may follow
+    the colon, so ``data:{...}`` counts as much as ``data: {...}``.
+    """
+    lines = re.split(r"\r\n|\r|\n", raw.decode("utf-8", errors="replace"))
+    data = "\n".join(line[5:].removeprefix(" ") for line in lines if line.startswith("data:"))
+    if data.strip() == DONE:
+        return DONE
+    try:
+        body = json.loads(data) if data else None
+    except json.JSONDecodeError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _unreadable(raw: bytes, request_id: str) -> list[bytes]:
+    """An event of a model's stream the gateway cannot read: passed on, unless it may carry a tool call."""
+    if b"tool_calls" not in raw:
+        return [raw + b"\n\n"]
+    logger.warning("Request %s: an unreadable event with tool calls was held back", request_id)
+    return []
+
+
+def _only_call_pieces(body: dict[str, Any]) -> bool:
+    """Whether a chunk, its call pieces taken out, has nothing left for the client."""
+    return "usage" not in body and all(
+        not c.get("delta") and not c.get("finish_reason") for c in body.get("choices") or []
+    )
+
+
+class _HeldCalls:
+    """The client's call pieces of a streamed round, taken out of the chunks and kept to the round's end."""
+
+    def __init__(self) -> None:
+        self.calls = ToolCalls()
+        self.head: dict[str, Any] = {}
+        self.dropped: set[Any] = set()  # the other answers (``n``) whose calls were taken out
+
+    def __bool__(self) -> bool:
+        return bool(self.calls)
+
+    def add(self, body: dict[str, Any]) -> tuple[bool, bool]:
+        """Take *body*'s call pieces out of it: whether it changed, and whether it ends the first answer.
+
+        Only the first answer's calls are kept; another answer's are dropped, and it ends as ``stop``.
+        """
+        self.head.update({k: body[k] for k in ("id", "object", "created", "model") if k in body})
+        took = ended = False
+        for choice in body.get("choices") or []:
+            first = choice.get("index", 0) == 0
+            delta = choice.get("delta")
+            if isinstance(delta, dict) and "tool_calls" in delta:
+                if first and delta["tool_calls"]:
+                    self.calls.add(delta["tool_calls"])
+                elif delta["tool_calls"]:
+                    self.dropped.add(choice.get("index"))
+                choice["delta"] = {k: v for k, v in delta.items() if k != "tool_calls"}
+                took = True
+            dropped = not first and choice.get("index") in self.dropped
+            if dropped and choice.get("finish_reason") == "tool_calls":
+                choice["finish_reason"] = "stop"
+                took = True
+            ended = ended or (first and bool(choice.get("finish_reason")))
+        return took, ended
+
+    def take(self) -> list[dict[str, Any]]:
+        """The whole calls kept so far, and none kept after."""
+        calls, self.calls = self.calls.calls(), ToolCalls()
+        return calls
+
+    def handed(self, kept: list[dict[str, Any]], body: dict[str, Any] | None) -> list[bytes]:
+        """The chunk that hands *kept* over; with none, *body*'s round ends as ``stop``."""
+        if not kept:
+            for choice in (body or {}).get("choices") or []:
+                if choice.get("index", 0) == 0 and choice.get("finish_reason") == "tool_calls":
+                    choice["finish_reason"] = "stop"
+            return []
+        deltas = [{"index": i, "id": c.get("id"), "type": "function", "function": c.get("function")}
+                  for i, c in enumerate(kept)]
+        choice = {"index": 0, "delta": {"tool_calls": deltas}, "finish_reason": None}
+        return [sse({**self.head, "choices": [choice]})]
+
+
 def _tool_arguments(call: dict[str, Any]) -> dict[str, Any]:
     raw = (call.get("function") or {}).get("arguments") or "{}"
     try:
@@ -1886,14 +1971,10 @@ class GatewayService:
                 req.tool_rounds = True
                 result = await self._tool_loop(req, result, auth=auth, request_id=request_id)
                 _close_tools(req)
-            if endpoint == "/v1/chat/completions" and req.faden_events and req.client_offered:
-                # Calls of the client's own tools: what it must hear about them, beside the answer.
-                choices = (result.payload or {}).get("choices") or [{}]
-                handed = (choices[0].get("message") or {}).get("tool_calls") or []
-                req.assigned_call_ids |= assign_ids(handed)  # in place: the client gets the same ids
-                req.faden_whole.extend(
-                    await self._client_call_events(req, handed, auth=auth, request_id=request_id),
-                )
+            if endpoint == "/v1/chat/completions" and req.client_offered:
+                # Calls of the client's own tools: what it must hear about them, or only the ones it may run
+                # unasked.
+                result = await self._hand_whole(req, result, auth=auth, request_id=request_id)
 
             # The model is done with this request: its slot is free for the
             # next one while the answer is saved and logged.
@@ -2322,8 +2403,8 @@ class GatewayService:
                 restored = restore_sse(raw_stream, req.token_mapping, req.client_tools)
                 if req.answer_varied:
                     restored = answer_variety.strip_sse(restored)
-                if req.faden_events and req.client_offered:
-                    restored = self._screen_client_stream(req, restored, auth=auth, request_id=request_id)
+                if req.client_offered:
+                    restored = self._client_stream(req, restored, auth=auth, request_id=request_id)
                 wrapped_stream, stats = await wrap_sse_stream(
                     _leading(_pii_events(req), self._govern_output(
                         req, restored, auth=auth, request_id=request_id, model_alias=model_alias,
@@ -2765,10 +2846,37 @@ class GatewayService:
         decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
         return decision is tool_classes.Decision.HIDDEN
 
+    def _asked_unheard(self, req: _Prepared, name: str) -> bool:
+        """Whether *name* is a tool of an agent's client that would ask first, and the client reads no events.
+
+        The client runs its own tools, and only a client that reads the gateway's events is told to ask about
+        a call (:meth:`_client_call_events`). One that cannot be told is not offered a tool that the chat's
+        tool mode or the agent's author asks about (``tool_classes.decide``: the class, ``approval``, a tool
+        that reaches outside), as for a rule (:meth:`_screen_client_tools`): the gateway decides, not a client
+        that may not ask (ASVS 5.0 V8.3.1). Without a tool mode it is offered none. ``/v1/chat/completions``
+        without an agent offers a caller's functions as it sends them.
+        """
+        if req.faden_events or req.agent is None or name not in req.client_tools:
+            return False
+        if req.tool_mode is None or req.classifier is None:
+            return True
+        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        return decision is not tool_classes.Decision.RUN
+
     def _offer_by_mode(self, req: _Prepared, egress: dict[str, Any]) -> dict[str, Any]:
-        """The tools the mode lets the model see; the others are not offered at all."""
+        """The tools the mode lets the model see; the others are not offered at all.
+
+        A client that reads no events is offered only those of its own tools that run without asking
+        (:meth:`_asked_unheard`). An agent's client offers its tools as ``tools``: the older ``functions``
+        and ``function_call`` would reach the model past the tool mode, so they are not sent on.
+        """
+        if req.agent is not None and {"functions", "function_call"} & egress.keys():
+            egress = {k: v for k, v in egress.items() if k not in {"functions", "function_call"}}
         tools = egress.get("tools") or []
-        kept = [t for t in tools if not self._hidden(req, _tool_definition_name(t))]
+        kept = [
+            t for t in tools
+            if not self._hidden(req, name := _tool_definition_name(t)) and not self._asked_unheard(req, name)
+        ]
         hidden = [_tool_definition_name(t) for t in tools if t not in kept]
         if req.faden_events and req.tool_mode is not None:
             req.faden_leading.append({"type": "CUSTOM", "name": "faden.tool_mode", "value": {
@@ -2784,6 +2892,8 @@ class GatewayService:
         choice = out.get("tool_choice")
         if not kept or (isinstance(choice, dict) and (choice.get("function") or {}).get("name") in hidden):
             out.pop("tool_choice", None)
+        if not kept:
+            out.pop("parallel_tool_calls", None)  # a model server may refuse it without tools
         return out
 
     async def _governance_checks(self, auth: AuthContext) -> list[Any]:
@@ -3235,6 +3345,142 @@ class GatewayService:
                 yield event
         if buffer:
             yield buffer
+
+    async def _withheld_calls(
+        self, req: _Prepared, calls: list[dict[str, Any]], *, auth: AuthContext, request_id: str,
+    ) -> set[int]:
+        """The places of the calls an agent's client that reads no events is not handed (ASVS 5.0 V8.3.1).
+
+        Such a client cannot be told to ask first, so a call of one of its own tools reaches it only where
+        the policy as it is now runs the call unasked. A call :meth:`_client_call_events` would mark or refuse
+        (a rule, a policy, the tool mode, the author's ``approval``, a tool that reaches outside) is held
+        back. So is a call by any name but that of a tool the client was offered (:meth:`_asked_unheard`):
+        a model may still name a tool it was not offered, a variant of a name, or a tool of the gateway's.
+        A refusal and a rule's or policy's verdict are recorded. ``/v1/chat/completions`` without an agent
+        hands a caller's calls over as the model makes them.
+        """
+        if req.faden_events or req.agent is None:
+            return set()
+        withheld: set[int] = set()
+        for place, call in enumerate(calls):
+            name = _tool_name(call)
+            if name not in req.client_tools or self._asked_unheard(req, name):
+                withheld.add(place)
+                continue
+            ctx = self._context(
+                req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name,
+                arguments=_tool_arguments(call),
+            )
+            verdict = await gov.decide(req.checks, ctx) if req.checks else None
+            if verdict is None:
+                continue
+            withheld.add(place)
+            if verdict.blocked or verdict.check != ToolModeCheck.name:
+                await gov.record_on_own_session(self.dao.session.bind, ctx, verdict, text=None)
+        return withheld
+
+    async def _kept_calls(
+        self, req: _Prepared, calls: list[dict[str, Any]], *, auth: AuthContext, request_id: str,
+    ) -> list[dict[str, Any]]:
+        """*calls* without the ones :meth:`_withheld_calls` holds back."""
+        withheld = await self._withheld_calls(req, calls, auth=auth, request_id=request_id)
+        if withheld:
+            logger.info(
+                "Request %s: %d tool call(s) held back from a client that reads no events",
+                request_id, len(withheld),
+            )
+        return [call for place, call in enumerate(calls) if place not in withheld]
+
+    async def _hand_whole(
+        self, req: _Prepared, result: UpstreamResult, *, auth: AuthContext, request_id: str,
+    ) -> UpstreamResult:
+        """A whole answer's calls of the client's own tools, as the client may have them.
+
+        A client that reads events hears what it must about them beside the answer. Any other agent's
+        client gets only the calls it may run unasked (:meth:`_withheld_calls`); an answer left with no
+        call ends as ``stop``.
+        """
+        choices = (result.payload or {}).get("choices") or [{}]
+        if req.faden_events:
+            handed = (choices[0].get("message") or {}).get("tool_calls") or []
+            req.assigned_call_ids |= assign_ids(handed)  # in place: the client gets the same ids
+            req.faden_whole.extend(
+                await self._client_call_events(req, handed, auth=auth, request_id=request_id),
+            )
+            return result
+        out = []
+        for choice in choices:
+            message = choice.get("message") or {}
+            handed = message.get("tool_calls") or []
+            kept = await self._kept_calls(req, handed, auth=auth, request_id=request_id)
+            if len(kept) == len(handed):
+                out.append(choice)
+                continue
+            message = {k: v for k, v in message.items() if k != "tool_calls"}
+            message |= {"tool_calls": kept} if kept else {}
+            stop = not kept and choice.get("finish_reason") == "tool_calls"
+            out.append({**choice, "message": message} | ({"finish_reason": "stop"} if stop else {}))
+        if out == choices:
+            return result
+        return UpstreamResult(
+            status_code=result.status_code, payload={**result.payload, "choices": out},
+            headers=dict(result.headers),
+        )
+
+    def _client_stream(
+        self, req: _Prepared, stream: AsyncIterator[bytes], *, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """The model's stream as the client may have it.
+
+        A client that reads events is told about its calls; any other agent's client gets only the ones it may
+        run unasked.
+        """
+        if req.faden_events:
+            return self._screen_client_stream(req, stream, auth=auth, request_id=request_id)
+        if req.agent is not None:
+            return self._hold_client_calls(req, stream, auth=auth, request_id=request_id)
+        return stream
+
+    async def _hold_client_calls(
+        self, req: _Prepared, stream: AsyncIterator[bytes], *, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """The model's stream for an agent's client that reads no events: its calls held to the round's end.
+
+        The text goes on as it comes. The client's tool calls come in pieces, and whether one is handed over
+        can turn on its arguments, so they are put together and handed over whole before the chunk that ends
+        the first answer, without the ones :meth:`_withheld_calls` holds back; a round left with no call ends
+        as ``stop``. Calls in a second answer (``n``) are never handed over. An event the gateway cannot read
+        is passed on unless it names tool calls.
+        """
+        held = _HeldCalls()
+
+        async def release(body: dict[str, Any] | None) -> list[bytes]:
+            kept = await self._kept_calls(req, held.take(), auth=auth, request_id=request_id)
+            req.assigned_call_ids |= assign_ids(kept)  # a call the model sent without an id gets one
+            return held.handed(kept, body)
+
+        async def event(raw: bytes) -> list[bytes]:
+            body = _parse_sse(raw)
+            if body == DONE:
+                return [*(await release(None) if held else []), raw + b"\n\n"]
+            if not isinstance(body, dict):
+                return _unreadable(raw, request_id)
+            took, ended = held.add(body)
+            released = ended and bool(held)
+            out = await release(body) if released else []  # *body* may now end as "stop"
+            if not took and not released:
+                return [raw + b"\n\n"]
+            return [*out, *([] if took and _only_call_pieces(body) else [sse(body)])]
+
+        buffer = b""  # bytes: a chunk may end inside a character
+        async for chunk in stream:
+            buffer += chunk
+            while b"\n\n" in buffer:
+                raw, buffer = buffer.split(b"\n\n", 1)
+                for out in await event(raw):
+                    yield out
+        for out in [*(await event(buffer) if buffer else []), *(await release(None) if held else [])]:
+            yield out
 
     async def _refused(
         self, req: _Prepared, call: dict[str, Any], name: str, verdict: gov.Verdict, answer: bool | None,
@@ -4695,19 +4941,10 @@ class GatewayService:
             if calls:
                 # Tools the client defined: its to run, as in any streamed answer -- after what it must hear
                 # about them (a refusal, or the user's approval first), on the policy as it is now.
-                handed = calls.calls()
-                if iteration:
-                    await self._read_tool_policy(req, auth)
-                told = await self._client_call_events(req, handed, auth=auth, request_id=request_id)
-                for notice in told:
-                    yield faden_events.sse_event(notice)
-                yield sse({**head, "choices": [{
-                    "index": 0,
-                    "delta": {"tool_calls": restore_tool_calls(
-                        calls.as_deltas(), req.token_mapping, req.client_tools,
-                    )},
-                    "finish_reason": None,
-                }]})
+                async for out in self._hand_round(
+                    req, calls.calls(), head, ended, iteration=iteration, auth=auth, request_id=request_id,
+                ):
+                    yield out
             req.finish_reason = ended["finish"] or ("tool_calls" if calls else "stop")
             last: dict[str, Any] = {
                 **head, "choices": [{"index": 0, "delta": {}, "finish_reason": req.finish_reason}],
@@ -4717,6 +4954,34 @@ class GatewayService:
             yield sse(last)
             yield sse(DONE)
             return
+
+    async def _hand_round(
+        self, req: _Prepared, handed: list[dict[str, Any]], head: dict[str, Any], ended: dict[str, Any], *,
+        iteration: int, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """A streamed round's calls of the client's own tools, after what the client must hear about them.
+
+        A client that reads no events gets only the calls it may run unasked (:meth:`_withheld_calls`); a
+        round left with no call ends as ``stop``.
+        """
+        if iteration:
+            await self._read_tool_policy(req, auth)
+        for notice in await self._client_call_events(req, handed, auth=auth, request_id=request_id):
+            yield faden_events.sse_event(notice)
+        kept = await self._kept_calls(req, handed, auth=auth, request_id=request_id)
+        if not kept:
+            if ended["finish"] in {None, "tool_calls"}:
+                ended["finish"] = "stop"  # "length" stays
+            return
+        deltas = [
+            {"index": i, "id": c["id"], "type": "function", "function": c["function"]}
+            for i, c in enumerate(kept)
+        ]
+        yield sse({**head, "choices": [{
+            "index": 0,
+            "delta": {"tool_calls": restore_tool_calls(deltas, req.token_mapping, req.client_tools)},
+            "finish_reason": None,
+        }]})
 
     def _take_faden_events(
         self, req: _Prepared, round_messages: list[dict[str, Any]],
