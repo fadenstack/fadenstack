@@ -113,7 +113,7 @@ async def _grant(client: AsyncClient, slug: str, *users: User) -> None:
     assert r.status_code == status.HTTP_200_OK, r.text
 
 
-async def _start(client: AsyncClient, agent: str = "desk", device: str = "Desktop agent on SACHI-PC") -> Any:
+async def _start(client: AsyncClient, agent: str = "desk", device: str = "Desktop agent on WORKSTATION-01") -> Any:
     r = await client.post(
         f"{BASE}/pairings",
         json={
@@ -215,7 +215,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
 
     started = _as_rfc_8628_says(await client.post(
         f"{BASE}/pairings",
-        json={"agent": "desk", "device_label": "Desktop agent on SACHI-PC",
+        json={"agent": "desk", "device_label": "Desktop agent on WORKSTATION-01",
               "client": {"name": "Fadenstack Desktop", "version": "0.1.0", "os": "Windows 11"}},
     ))
     code = started["user_code"]
@@ -232,7 +232,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
     assert r.headers["cache-control"] == "no-store"
     seen = r.json()
     assert seen["agent"] == {"slug": "desk", "name": "Desk"} and seen["available"] is True
-    assert seen["device_label"] == "Desktop agent on SACHI-PC"
+    assert seen["device_label"] == "Desktop agent on WORKSTATION-01"
     assert seen["client"] == {"name": "Fadenstack Desktop", "version": "0.1.0", "os": "Windows 11"}
     assert seen["requester_ip"] == "127.0.0.1" and seen["same_network"] is True
     assert seen["sign_in_lasts"] == {
@@ -256,7 +256,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
     assert claims["sub"] == str(anna.id) and claims["did"] == tokens["device_id"]
     # A sign-in like any other: in My sign-ins, with the pairing's device label; it refreshes.
     mine = (await client.get(f"{BASE}/mine")).json()
-    assert [(s["device_id"], s["device_label"]) for s in mine] == [(tokens["device_id"], "Desktop agent on SACHI-PC")]
+    assert [(s["device_id"], s["device_label"]) for s in mine] == [(tokens["device_id"], "Desktop agent on WORKSTATION-01")]
     r = await client.post(f"{BASE}/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert r.status_code == status.HTTP_200_OK and r.json()["user"]["id"] == str(anna.id)
 
@@ -687,7 +687,7 @@ def test_the_pairing_migrations_follow_the_second_sign_in_in_one_head() -> None:
 
 async def _start_many(client: AsyncClient, agents: list[str], **more: Any) -> Any:
     r = await client.post(
-        f"{BASE}/pairings", json={"agent": agents[0], "agents": agents, "device_label": "Word on SACHI-PC", **more},
+        f"{BASE}/pairings", json={"agent": agents[0], "agents": agents, "device_label": "Word on WORKSTATION-01", **more},
     )
     assert r.status_code == status.HTTP_201_CREATED, r.text
     return r.json()
@@ -847,7 +847,7 @@ async def test_each_approved_agent_gives_its_tokens_once_to_the_request_naming_i
     claims = jwt.decode(outlook["access_token"], secret, algorithms=["HS256"], audience=f"agent:{outlook['agent_id']}")
     assert claims["sub"] == str(anna.id)
     mine = (await client.get(f"{BASE}/mine")).json()
-    assert sorted(s["device_label"] for s in mine) == ["Word on SACHI-PC", "Word on SACHI-PC"]
+    assert sorted(s["device_label"] for s in mine) == ["Word on WORKSTATION-01", "Word on WORKSTATION-01"]
 
     # All approved agents collected: consumed.
     assert (await _pairing_row(dbsession, started)).status == AgentPairingStatus.CONSUMED
