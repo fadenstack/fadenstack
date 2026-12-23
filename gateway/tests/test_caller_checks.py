@@ -9,7 +9,13 @@ from typing import Any
 import jwt
 import pytest
 
-from faden_gateway.services.gateway.agents import AgentDirectory, AgentLookupError, ApiTokenRecord, UserFlags
+from faden_gateway.services.gateway.agents import (
+    AgentDirectory,
+    AgentLookupError,
+    ApiTokenRecord,
+    DeviceSignIn,
+    UserFlags,
+)
 from faden_gateway.services.gateway.auth import (
     API_TOKEN_TYPE,
     caller_context,
@@ -331,6 +337,33 @@ def test_the_route_is_the_pattern_not_its_values() -> None:
         "POST /v1/agents/{agent}/chat/completions"
     )
     assert request_route({"path": "/v1/models"}, "GET") == "GET /v1/models"
+
+
+@pytest.mark.anyio
+async def test_a_devices_sign_in_ends_its_agent_tokens_and_is_read_every_time() -> None:
+    """A sign-out moves no count of changes: only reading the device's sign-in sees it (ASVS 5.0 V7.4.1)."""
+    rows = {"live": DeviceSignIn(USER, "agent-1", revoked=False), "out": DeviceSignIn(USER, "agent-1", revoked=True)}
+    asked: list[str] = []
+
+    async def fetch_device_sign_in(device_id: str) -> DeviceSignIn | None:
+        asked.append(device_id)
+        return rows.get(device_id)
+
+    async def fetch_none(key: Any) -> None:
+        return None
+
+    directory = AgentDirectory(fetch_agent=fetch_none, fetch_user=fetch_none, fetch_device_sign_in=fetch_device_sign_in)
+    assert not await directory.device_signed_out("live", user_id=USER, agent_id="agent-1")
+    assert not await directory.device_signed_out("live", user_id=USER, agent_id="agent-1")
+    assert await directory.device_signed_out("out", user_id=USER, agent_id="agent-1"), "signed out"
+    assert await directory.device_signed_out("gone", user_id=USER, agent_id="agent-1"), "no such sign-in"
+    assert await directory.device_signed_out("live", user_id=OTHER, agent_id="agent-1"), "someone else's"
+    assert await directory.device_signed_out("live", user_id=USER, agent_id="agent-2"), "for another agent"
+    assert await directory.device_signed_out("", user_id=USER, agent_id="agent-1"), "a token that names no device"
+    assert asked == ["live", "live", "out", "gone", "live", "live"]
+
+    without_database = AgentDirectory(fetch_agent=fetch_none, fetch_user=fetch_none)
+    assert not await without_database.device_signed_out("out", user_id=USER, agent_id="agent-1")
 
 
 def test_to_the_millisecond_when_the_token_says() -> None:

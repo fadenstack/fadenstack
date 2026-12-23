@@ -1245,6 +1245,58 @@ async def test_an_idle_or_expired_sign_in_ends(
         assert r.json()["detail"]["code"] == "refresh_token_expired"
 
 
+async def test_an_access_token_never_outlives_its_sign_in(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """An access token made shortly before the sign-in ends lives only until then (ASVS 5.0 V7.4.1)."""
+    signed_in.user = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="ending-soon")
+    await _grant(client, "ending-soon", ("user", user.id))
+    signed_in.user = user
+    tokens = (await _sign_in(client, "ending-soon")).json()
+    row = (await dbsession.execute(
+        select(AgentRefreshToken).where(AgentRefreshToken.family_id == uuid.UUID(tokens["device_id"])),
+    )).scalar_one()
+    row.expires_at = datetime.now(UTC) + timedelta(seconds=90)
+    await dbsession.flush()
+
+    r = await client.post("/api/agent-tokens/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert r.status_code == status.HTTP_200_OK, r.text
+    body = r.json()
+    assert 0 < body["expires_in"] <= 90 < settings.agent_access_token_ttl_s
+    claims = jwt.decode(body["access_token"], options={"verify_signature": False})
+    assert claims["exp"] - claims["iat"] == body["expires_in"]
+
+
+async def test_a_token_renewed_while_its_device_was_signed_out_ends_with_it(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """A sign-out that ran beside a refresh did not see the refresh's new row: that row ends at its next use."""
+    signed_in.user = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="raced")
+    await _grant(client, "raced", ("user", user.id))
+    signed_in.user = user
+    first = (await _sign_in(client, "raced")).json()
+    second = (await client.post("/api/agent-tokens/refresh", json={"refresh_token": first["refresh_token"]})).json()
+    # What the sign-out wrote: every row it saw, which is the family's first one, not the refresh's new one.
+    first_row = await dbsession.get(AgentRefreshToken, uuid.UUID(first["device_id"]))
+    assert first_row is not None
+    first_row.revoked_at = datetime.now(UTC)
+    await dbsession.flush()
+
+    r = await client.post("/api/agent-tokens/refresh", json={"refresh_token": second["refresh_token"]})
+    assert r.status_code == status.HTTP_401_UNAUTHORIZED
+    assert r.json()["detail"]["code"] == "invalid_refresh_token"
+    live = (await dbsession.execute(
+        select(AgentRefreshToken).where(
+            AgentRefreshToken.family_id == uuid.UUID(first["device_id"]), AgentRefreshToken.revoked_at.is_(None),
+        ),
+    )).scalars().all()
+    assert live == [], "the whole sign-in is ended now"
+
+
 async def test_a_lowered_lifetime_takes_effect_at_the_next_refresh(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1344,7 +1396,8 @@ async def test_token_lifetimes_come_from_the_registered_policy(
     await _grant(client, "per-agent", ("user", user.id))
     signed_in.user = user
     body = (await _sign_in(client, "per-agent")).json()
-    assert (body["expires_in"], body["refresh_expires_in"]) == (120, 100)
+    # The agent's 120 s, cut to the sign-in's 100 s: an access token never outlives its sign-in.
+    assert (body["expires_in"], body["refresh_expires_in"]) == (100, 100)
 
 
 # -- developer mode -----------------------------------------------------------------------

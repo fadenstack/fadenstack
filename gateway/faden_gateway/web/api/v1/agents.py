@@ -258,6 +258,13 @@ async def _agent_request(
             # made within the minute: the token's agent decides, so read it once more before refusing.
             profile = await directory.agent(auth.tenant_id, agent, fresh=True)
         user = await directory.user(auth.user_id) if profile is not None else None
+        # The app's sign-in on the device the token names: a sign-out ends its access tokens at once.
+        signed_out = (
+            agent_token and profile is not None and f"agent:{profile.id}" in _audiences(claims)
+            and await directory.device_signed_out(
+                str(claims.get("did") or ""), user_id=auth.user_id, agent_id=profile.id,
+            )
+        )
     except AgentLookupError as exc:
         raise GatewayError(
             status_code=503,
@@ -267,7 +274,7 @@ async def _agent_request(
         ) from exc
     if profile is None:
         raise GatewayError(status_code=404, message=f"No agent '{agent}'.", code="agent_not_found")
-    if agent_token and sign_in_ended_before(claims, user):
+    if agent_token and (sign_in_ended_before(claims, user) or signed_out):
         raise GatewayError(
             status_code=401, message="This sign-in has ended. Sign in again.", code="sign_in_ended",
         )

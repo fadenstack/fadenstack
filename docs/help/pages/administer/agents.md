@@ -334,10 +334,12 @@ agent off when it should come back soon.
 | End one device's sign-in | **Sign out** on the **Activity** tab: that person must sign in again. |
 
 ??? info "How long agent sign-ins last"
-    An agent sign-in on a device lasts 30 days, and ends after 7 days without use. Removing someone's access,
-    deactivating them or turning the agent off takes effect at their next request. Signing out one device takes
-    effect within five minutes: an application's access token lasts at most 300 seconds, and the application
-    renews it with its sign-in. These are **Agent sign-in lifetime (s)**, **Agent sign-in idle timeout (s)** and
+    An agent sign-in on a device lasts 30 days, and ends after 7 days without use.
+    Removing someone's access, deactivating them, turning the agent off or signing out one device takes effect at the
+    next request. A signed-out device gets no more tool calls over its open connection for local tools. That
+    connection closes within a minute. The access token's lifetime sets how often an application renews it with
+    its sign-in.
+    These are **Agent sign-in lifetime (s)**, **Agent sign-in idle timeout (s)** and
     **Agent access token lifetime (s)** (60 to 300, 300 by default) under **Settings → General**.
 
     <span class="fs-enterprise" title="Needs Fadenstack Enterprise">Enterprise</span> With Enterprise, an agent can have shorter ones: **Sign-in lifetimes** on its **Definition** tab, in

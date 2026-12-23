@@ -115,3 +115,36 @@ async def test_a_draft_serves_its_newest_version_a_published_agent_its_published
         assert await backend.user("not-a-uuid") is None
     finally:
         await backend.close()
+
+
+@pytest.mark.anyio
+async def test_a_devices_sign_in_reads_as_the_backend_keeps_it(rows: dict[str, str]) -> None:
+    """The family's first row carries the device id; signing out sets its revoked_at (``revoke_family``)."""
+    device, renewed = str(uuid.uuid4()), str(uuid.uuid4())
+    conn = await asyncpg.connect(rows["dsn"])
+    backend = BackendAgents(rows["dsn"])
+    try:
+        for row_id, token_hash in ((device, uuid.uuid4().hex * 2), (renewed, uuid.uuid4().hex * 2)):
+            await conn.execute(
+                "INSERT INTO agent_refresh_tokens (id, family_id, agent_id, user_id, tenant_id, token_hash, "
+                "created_at, last_used_at, expires_at, idle_expires_at) VALUES ($1::uuid, $2::uuid, $3::uuid, "
+                "$4::uuid, 'default', $5, now(), now(), now() + interval '30 days', now() + interval '7 days')",
+                row_id, device, rows["agent"], rows["user"], token_hash,
+            )
+        await conn.execute("UPDATE agent_refresh_tokens SET replaced_by = $1::uuid WHERE id = $2::uuid", renewed, device)
+        live = await backend.device_sign_in(device)
+        assert live is not None
+        assert (live.user_id, live.agent_id, live.revoked) == (rows["user"], rows["agent"], False)
+
+        await conn.execute(
+            "UPDATE agent_refresh_tokens SET revoked_at = now() WHERE family_id = $1::uuid AND revoked_at IS NULL",
+            device,
+        )
+        ended = await backend.device_sign_in(device)
+        assert ended is not None and ended.revoked
+        assert await backend.device_sign_in(str(uuid.uuid4())) is None
+        assert await backend.device_sign_in("device-7") is None, "not a device id"
+    finally:
+        await conn.execute("DELETE FROM agent_refresh_tokens WHERE family_id = $1::uuid", device)
+        await conn.close()
+        await backend.close()

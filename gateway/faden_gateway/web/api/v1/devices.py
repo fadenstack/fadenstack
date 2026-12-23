@@ -74,11 +74,18 @@ async def authenticate_device(app: Any, token: str) -> DeviceIdentity:
         await directory.note_epoch()
         profile = await directory.agent(auth.tenant_id, agent_id)
         user = await directory.user(auth.user_id) if profile is not None else None
+        # Checked at connect, at each message and at each recheck: a signed-out device is let go then.
+        signed_out = (
+            profile is not None and profile.id == agent_id
+            and await directory.device_signed_out(
+                str(claims.get("did") or "").strip(), user_id=auth.user_id, agent_id=agent_id,
+            )
+        )
     except AgentLookupError as exc:
         raise PermissionError("agent_lookup_failed", "The agent could not be looked up; try again.") from exc
     if profile is None or profile.id != agent_id:
         raise PermissionError("agent_not_found", "No such agent.")
-    if sign_in_ended_before(claims, user):
+    if sign_in_ended_before(claims, user) or signed_out:
         raise PermissionError("sign_in_ended", "This sign-in has ended. Sign in again.")
     resolver = getattr(app.state, "group_membership_resolver", None)
     groups = (await resolver.resolve(auth.user_id) or ()) if resolver is not None else ()

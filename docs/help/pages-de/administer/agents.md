@@ -356,10 +356,12 @@ dem Löschen des Agenten. Schalten Sie den Agenten aus, wenn er bald zurückkomm
 | die Anmeldung eines Geräts zu beenden | **Abmelden** auf dem Reiter **Aktivität**: Die Person muss sich erneut anmelden. |
 
 ??? info "Wie lange Agent-Anmeldungen gelten"
-    Eine Agent-Anmeldung auf einem Gerät gilt 30 Tage und endet nach 7 Tagen ohne Nutzung. Das Entziehen des
-    Zugriffs, das Deaktivieren der Person oder das Ausschalten des Agenten wirkt bei ihrer nächsten Anfrage. Das
-    Abmelden eines einzelnen Geräts wirkt innerhalb von fünf Minuten: Das Zugriffstoken einer Anwendung gilt
-    höchstens 300 Sekunden, und die Anwendung erneuert es mit ihrer Anmeldung. Diese Werte sind
+    Eine Agent-Anmeldung auf einem Gerät gilt 30 Tage und endet nach 7 Tagen ohne Nutzung.
+    Das Entziehen des Zugriffs, das Deaktivieren der Person, das Ausschalten des Agenten oder das Abmelden eines
+    einzelnen Geräts wirkt bei der nächsten Anfrage. Ein abgemeldetes Gerät bekommt über seine offene Verbindung für
+    lokale Tools keine Tool-Aufrufe mehr. Diese Verbindung schließt sich innerhalb einer Minute. Die Lebensdauer des
+    Zugriffstokens legt fest, wie oft eine Anwendung es mit ihrer Anmeldung erneuert.
+    Diese Werte sind
     **Agent sign-in lifetime (s)**, **Agent sign-in idle timeout (s)** und **Agent access token lifetime (s)**
     (60 bis 300, in der Voreinstellung 300) unter **Einstellungen → Allgemein**.
 
