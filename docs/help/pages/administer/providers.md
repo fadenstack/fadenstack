@@ -100,7 +100,7 @@ server.
 
 ### Who may save a runtime's settings {#who-may-save-a-runtimes-settings}
 
-From 0.7.4, only an administrator (superuser) may save these settings:
+Only an administrator (superuser) may save these settings:
 
 - an image outside the console's image list (**Custom image…**);
 - a command of its own, on a machine;
@@ -109,18 +109,18 @@ From 0.7.4, only an administrator (superuser) may save these settings:
   [deployments](deployments.md#engine-settings).
 
 Flags in **Other flags, as text** count as vLLM reads them. A shortened flag or an unclear word counts as
-administrator-only. Nobody may set `--config`, a non-cryptographic prefix-cache hash, or the load formats `ipc_cache`
-and `modelexpress`.
+administrator-only. Nobody may set `--config`, a non-cryptographic prefix-cache hash, the load formats `ipc_cache` and
+`modelexpress`, or `--mm-processor-cache-type shm`.
 
 After an administrator's save, others can change the rest, and start, restart or update the runtime, as their
 permissions allow. Through the API, they get error 403 if they add or change an administrator-only setting.
 
-After the upgrade to 0.7.4, a runtime saved earlier with such settings keeps running. It does not start, restart or
-update (error 409) until an administrator saves it again. A runtime with a setting nobody may set starts or
-restarts only once it is saved without that setting.
+A runtime saved before 0.7.4 with such settings keeps running. It does not start, restart or update (error 409)
+until an administrator saves it again. A value nobody may set is left out at start, and vLLM uses its default.
+Saving that value is refused (error 409).
 
-At the top of every console page, a banner for administrators names these runtimes. A runtime drops off the list once
-it can start again.
+On every console page, a banner for administrators names these runtimes. A runtime drops off the list once it can
+start again.
 
 ## What leaves the organisation
 

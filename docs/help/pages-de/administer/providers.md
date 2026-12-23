@@ -106,7 +106,7 @@ nur für das Standardnetzwerk von Docker. Das Netzwerk hat keine Route aus dem S
 
 ### Wer die Einstellungen einer Runtime speichern darf {#who-may-save-a-runtimes-settings}
 
-Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
+Nur ein Administrator (Superuser) darf diese Einstellungen speichern:
 
 - ein Image außerhalb der Image-Liste der Konsole (**Benutzerdefiniertes Image…**);
 - ein eigener Befehl, auf einer Maschine;
@@ -115,19 +115,20 @@ Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
   [Bereitstellungen](deployments.md#engine-settings).
 
 Flags in **Weitere Flags als Text** zählen so, wie vLLM sie liest. Gekürzte Flags und unklare Wörter gelten als
-Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash oder
-die Ladeformate `ipc_cache` und `modelexpress` setzen.
+Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash, die
+Ladeformate `ipc_cache` und `modelexpress` oder `--mm-processor-cache-type shm` setzen.
 
 Hat ein Administrator gespeichert, können andere den Rest ändern und die Runtime starten, neu starten oder
 aktualisieren, soweit ihre Rechte reichen. Über die API erhalten sie Fehler 403, wenn sie eine Einstellung nur für
 Administratoren hinzufügen oder ändern.
 
-Nach dem Upgrade auf 0.7.4 läuft eine zuvor gespeicherte Runtime mit solchen Einstellungen weiter. Bis ein
-Administrator sie erneut speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Eine
-Runtime mit einer Einstellung, die niemand setzen darf, startet erst wieder, wenn sie ohne diese gespeichert ist.
+Eine vor 0.7.4 gespeicherte Runtime mit solchen Einstellungen läuft weiter. Bis ein Administrator sie erneut
+speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Ein früher gespeicherter Wert,
+den niemand setzen darf, entfällt beim Start, und vLLM nutzt seinen Standardwert. Wer ihn speichert, erhält Fehler
+409.
 
-Oben auf jeder Seite der Konsole nennt ein Hinweis für Administratoren diese Runtimes. Eine Runtime verschwindet
-daraus, sobald sie wieder starten kann.
+Auf jeder Seite der Konsole nennt ein Hinweis für Administratoren diese Runtimes. Eine Runtime verschwindet daraus,
+sobald sie wieder starten kann.
 
 ## Was die Organisation verlässt {#what-leaves-the-organisation}
 
