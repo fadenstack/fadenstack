@@ -1074,6 +1074,7 @@ def deploy_cmd(
     run_step(cfg, value=runtime_images)
 
     # ── 8. Optional local-node provisioning ───────────────────────
+    node_failed = False
     if local_node:
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
@@ -1126,9 +1127,8 @@ def deploy_cmd(
             workdir_override=local_node_workdir.strip() or None,
             ca_file=node_ca,
         )
-        if not ok:
-            error("Local-node provisioning failed.")
-            sys.exit(1)
+        # The server runs either way: its backups and the rest below are set up before this ends as failed.
+        node_failed = not ok
 
     # ── 7b. Nightly backups ───────────────────────────────────────
     from faden_cli.core import schedule  # noqa: PLC0415
@@ -1161,7 +1161,13 @@ def deploy_cmd(
     backup_key.key_step(env_path.parent, yes=yes, deploy=True)
 
     # ── 8. Endpoint summary ───────────────────────────────────────
-    console.print("\n[bold green]✨ Deployment complete![/bold green]\n")
+    if node_failed:
+        console.print(
+            "\n[bold yellow]The server is deployed; installing the agent on the machine failed."
+            "[/bold yellow]\n"
+        )
+    else:
+        console.print("\n[bold green]✨ Deployment complete![/bold green]\n")
 
     from rich.table import Table
 
@@ -1200,3 +1206,6 @@ def deploy_cmd(
         "  faden ports         — the HTTP and HTTPS ports\n"
         "  faden deploy --help — deployment options[/dim]"
     )
+    if node_failed:
+        error("Local-node provisioning failed: see step 8 above.")
+        sys.exit(1)
