@@ -7,6 +7,7 @@ import sys
 import click
 
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build_context_from_config,
     ps as compose_ps,
@@ -18,7 +19,7 @@ from faden_cli.core.env_gen import write_env_file, default_env_vars
 from faden_cli.core.settings import load_config
 
 #: How long `faden up` waits for the services to be healthy: as `faden upgrade` waits after starting them.
-WAIT_SECONDS = 180
+WAIT_SECONDS = HEALTHY_WITHIN
 
 
 def _not_healthy(ctx: ComposeContext) -> list[str]:

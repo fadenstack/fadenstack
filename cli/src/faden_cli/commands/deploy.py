@@ -24,6 +24,7 @@ import click
 from faden_cli import __version__
 from faden_cli.core.bundle import DEFAULT_INSTALL_DIR, bundled_files, installed_release, unpack
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build as compose_build,
     build_base_image,
@@ -947,7 +948,7 @@ def deploy_cmd(
         sys.exit(rc)
     success("Infrastructure services healthy.")
 
-    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=180)
+    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=HEALTHY_WITHIN)
     if rc != 0:
         error(f"docker compose up failed (exit code {rc}).")
         sys.exit(rc)
@@ -994,7 +995,7 @@ def deploy_cmd(
                 detach=True,
                 force_recreate=True,
                 wait=True,
-                timeout=60,
+                timeout=180,  # its migrations are done by now: only its own start
             )
             report_first_user(env_path, then=", fix what it shows, then run `faden deploy` again")
     else:
