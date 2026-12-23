@@ -13,6 +13,7 @@ talk to it as the restore does, through ``docker exec``; nothing else is reached
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import secrets
@@ -336,17 +337,23 @@ def test_names_and_files_out_of_the_backup_are_refused(db: SimpleNamespace, tmp_
 def test_the_restore_refuses_without_room(db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _backend_060(db)
     manifest = _backup(db, tmp_path / "b", ["faden_backend"])
-    filesystem, _ = restore_swap.data_free()
-    # Exactly too little: what the copy and the reserve need, less one byte.
-    need = backup.disk_need(backup.dump_files(tmp_path / "b", manifest), restore_swap.databases(), [],
-                            SimpleNamespace(env_file=None), tmp_path)  # type: ignore[arg-type]
-    monkeypatch.setattr(restore_swap, "data_free", lambda: (filesystem, need.databases + need.reserve - 1))
+    # The free room is set from the need prepare_restore computes itself. The live databases' size can move by a
+    # few bytes between two readings (Postgres writes as it runs), so a need the test read beforehand can differ.
+    real_disk_need = backup.disk_need
+    room = SimpleNamespace(short=1)
 
+    def disk_need(*args: Any, **kwargs: Any) -> restore_swap.DiskNeed:
+        need = real_disk_need(*args, **kwargs)
+        return dataclasses.replace(need, data_free=need.databases + need.reserve - room.short)
+
+    monkeypatch.setattr(backup, "disk_need", disk_need)
+
+    # Exactly too little: what the copy and the reserve need, less one byte.
     with pytest.raises(restore_swap.RestoreRefused, match=r"Not enough room.*Nothing was changed"):
         _prepare(tmp_path, tmp_path / "b", manifest)
     assert _databases(db) == ["faden_backend"], "no copy was started"
 
-    monkeypatch.setattr(restore_swap, "data_free", lambda: (filesystem, need.databases + need.reserve))
+    room.short = 0  # exactly enough
     prepared, _ = _prepare(tmp_path, tmp_path / "b", manifest)
     assert prepared.names == ["faden_backend"]
 
