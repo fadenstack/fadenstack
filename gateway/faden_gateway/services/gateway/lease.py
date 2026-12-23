@@ -58,9 +58,10 @@ return redis.call('ZCARD', KEYS[1])
 # them one after another, as an agent does. Within a round, the earlier comes first. A waiter that stopped
 # asking (its worker went away) leaves the queue after ``stale_sec``.
 #
-# KEYS: per candidate, in the order to try them, its slots, its queue and its seen set. ARGV: the request id,
-# the lease TTL, stale_sec, the request's round (empty: it only tries, without queueing), the number of
-# candidates, then each one's slots. Returns the candidate taken (1-based), or 0.
+# KEYS: per candidate, in the order to try them, its slots, its queue and its seen set. ARGV: the lease member
+# (one per request, made by the gateway), the lease TTL, stale_sec, the request's round (empty: it only tries,
+# without queueing), the number of candidates, then each one's slots. Returns the candidate taken (1-based),
+# or 0.
 _TURN_LUA = """
 local rid = ARGV[1]
 local ttl = tonumber(ARGV[2])
@@ -187,6 +188,7 @@ class LeaseManager:
     ) -> int | None:
         """The index of the candidate (instance id, slots) whose slot *request_id* took, if any.
 
+        *request_id* is the lease member: unique per request, made by the gateway, never a client's id.
         With a round, the request waits in turn (``_TURN_LUA``); without one it only takes a slot that
         nobody waits for. With ``NoOpCache`` the first candidate is taken (fail-open, as ``try_acquire``).
         """
@@ -204,8 +206,15 @@ class LeaseManager:
         return taken - 1 if 0 < taken <= len(candidates) else None
 
     async def leave_turn(self, instance_ids: Sequence[uuid.UUID | str], request_id: str) -> None:
-        """*request_id* waits no longer for any of *instance_ids*."""
-        keys = [key for instance_id in instance_ids for key in self.queue_keys(instance_id)]
+        """*request_id* waits no longer for any of *instance_ids*, and holds none of their slots.
+
+        A request that stops before it learns that it took a slot (cancelled while the script's answer
+        was on its way) gives the slot back here rather than at the lease's expiry.
+        """
+        keys = [
+            key for instance_id in instance_ids
+            for key in (self.active_key(instance_id), *self.queue_keys(instance_id))
+        ]
         await self.cache.eval_lua(_LEAVE_LUA, len(keys), *keys, request_id)
 
     async def in_flight(self, instance_id: uuid.UUID | str) -> int:

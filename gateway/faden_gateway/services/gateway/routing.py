@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -49,6 +50,9 @@ class RoutingDecision:
 
     candidate: RoutedInstance
     request_id: str
+    #: The slot's member in the cache: made per request by the gateway, so that a client's own request id
+    #: (``x-request-id``) cannot stand for several requests or for someone else's.
+    lease_id: str
 
 
 class RouterService:
@@ -123,21 +127,29 @@ class RouterService:
         comes before anyone's second (*person*, ``lease.person_of``), so the steps of an agent, sent one after
         another, keep their turn beside someone's burst (``lease._TURN_LUA``). The request is refused only
         after the wait, or at once when as many of the person's requests wait already as allowed: 429.
+
+        The slot, the queues and the person's set know the request by a lease id made here, not by
+        *request_id*, which a client may choose (``x-request-id``).
         """
         deadline = time.monotonic() + max(self.capacity_wait_sec, 0.0)
-        decision = await self._take(candidates, request_id, round_=None)
-        if decision is not None:
-            return decision
-        if self.capacity_wait_sec <= 0:
-            raise _no_capacity()
-        round_ = await self.waiting.join(person, request_id) if person else 0
-        if round_ is None:
-            raise _too_many_waiting()
-        taken = False
+        lease_id = uuid.uuid4().hex
+        taken = asked_to_wait = False
         try:
+            decision = await self._take(candidates, request_id, lease_id, round_=None)
+            if decision is not None:
+                taken = True
+                return decision
+            if self.capacity_wait_sec <= 0:
+                raise _no_capacity()
+            round_: int | None = 0
+            if person:
+                asked_to_wait = True
+                round_ = await self.waiting.join(person, lease_id)
+                if round_ is None:
+                    raise _too_many_waiting()
             delay = 0.05
             while True:
-                decision = await self._take(candidates, request_id, round_=round_)
+                decision = await self._take(candidates, request_id, lease_id, round_=round_)
                 if decision is not None:
                     taken = True
                     return decision
@@ -146,13 +158,20 @@ class RouterService:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, _ASK_EVERY_SEC)
         finally:
-            if not taken:
-                await self.lease_manager.leave_turn([c.instance_id for c in candidates], request_id)
-            if person:
-                await self.waiting.leave(person, request_id)
+            try:
+                if not taken:
+                    await self.lease_manager.leave_turn([c.instance_id for c in candidates], lease_id)
+            finally:
+                if person and asked_to_wait:
+                    await self.waiting.leave(person, lease_id)
 
     async def _take(
-        self, candidates: list[RoutedInstance], request_id: str, *, round_: int | None,
+        self,
+        candidates: list[RoutedInstance],
+        request_id: str,
+        lease_id: str,
+        *,
+        round_: int | None,
     ) -> RoutingDecision | None:
         """A slot on the least-loaded candidate that has one for this request (``LeaseManager.take_turn``)."""
         active_counts = await self._active_counts(candidates)
@@ -166,16 +185,18 @@ class RouterService:
         )
         taken = await self.lease_manager.take_turn(
             candidates=[(c.instance_id, c.max_concurrency) for c in ordered],
-            request_id=request_id,
+            request_id=lease_id,
             round_=round_,
         )
-        return None if taken is None else RoutingDecision(candidate=ordered[taken], request_id=request_id)
+        if taken is None:
+            return None
+        return RoutingDecision(candidate=ordered[taken], request_id=request_id, lease_id=lease_id)
 
     async def release(self, decision: RoutingDecision) -> None:
         """Release lease associated with routing decision."""
         await self.lease_manager.release(
             instance_id=decision.candidate.instance_id,
-            request_id=decision.request_id,
+            request_id=decision.lease_id,
         )
 
     async def _active_counts(self, candidates: list[RoutedInstance]) -> dict[str, int]:

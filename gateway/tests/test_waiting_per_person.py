@@ -72,6 +72,27 @@ async def test_a_persons_fifth_waiting_request_is_refused_at_once_and_another_pe
 
 
 @pytest.mark.anyio
+async def test_one_request_id_sent_many_times_counts_each_time(fake_redis_pool: ConnectionPool) -> None:
+    line = _Line(fake_redis_pool, _router(fake_redis_pool), _candidate())
+    await line.hold("first", person="p0")
+    for _ in range(4):
+        line.tasks.append(asyncio.ensure_future(
+            line.router.pick_and_lease(candidates=[line.model], request_id="same", person="burst"),
+        ))
+
+    async def four_wait() -> bool:
+        return await _size(fake_redis_pool, WaitingPeople.key("burst")) == 4
+
+    await _until(four_wait)
+    with pytest.raises(GatewayError) as refused:
+        await line.router.pick_and_lease(candidates=[line.model], request_id="same", person="burst")
+    assert refused.value.code == "too_many_waiting"
+    for task in line.tasks:
+        task.cancel()
+    await asyncio.gather(*line.tasks, return_exceptions=True)
+
+
+@pytest.mark.anyio
 async def test_requests_that_get_a_slot_at_once_do_not_count(fake_redis_pool: ConnectionPool) -> None:
     router = _router(fake_redis_pool, per_person=1)
     model = _candidate(slots=3)

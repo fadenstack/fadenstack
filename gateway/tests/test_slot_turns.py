@@ -236,6 +236,57 @@ async def test_a_chat_waits_in_the_turn_of_the_person_who_sent_it(
     assert people == [person_of("tenant-a", "user-1")]
 
 
+@pytest.mark.anyio
+async def test_a_clients_request_id_stands_for_one_request_only(fake_redis_pool: ConnectionPool) -> None:
+    # A client chooses its own request id (x-request-id); two requests with the same id hold two slots.
+    router = _router(fake_redis_pool, wait=0.4)
+    model = _candidate(slots=1)
+    first = await router.pick_and_lease(candidates=[model], request_id="same", person="p1")
+    with pytest.raises(GatewayError) as refused:
+        await router.pick_and_lease(candidates=[model], request_id="same", person="p2")
+    assert refused.value.code == "no_capacity"
+    assert first.lease_id != "same"
+    assert await router.lease_manager.in_flight(model.instance_id) == 1
+    await router.release(first)
+    assert await router.lease_manager.in_flight(model.instance_id) == 0
+
+
+@pytest.mark.anyio
+async def test_a_slot_taken_as_the_request_stops_is_given_back(
+    fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Cancelled while the script's answer was on its way: the slot was taken, the request never knew.
+    router = _router(fake_redis_pool)
+    model = _candidate(slots=1)
+    take = LeaseManager.take_turn
+
+    async def taken_then_cancelled(self: LeaseManager, **kw: Any) -> int | None:
+        await take(self, **kw)
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(LeaseManager, "take_turn", taken_then_cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await router.pick_and_lease(candidates=[model], request_id="r", person="p1")
+    assert await router.lease_manager.in_flight(model.instance_id) == 0
+
+
+@pytest.mark.anyio
+async def test_a_request_leaves_the_persons_set_even_when_leaving_the_queue_fails(
+    fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    router = _router(fake_redis_pool, wait=0.3)
+    model = _candidate(slots=1)
+    await router.pick_and_lease(candidates=[model], request_id="holder", person="p0")
+
+    async def broken(self: LeaseManager, *_: Any) -> None:
+        raise ConnectionError
+
+    monkeypatch.setattr(LeaseManager, "leave_turn", broken)
+    with pytest.raises(ConnectionError):
+        await router.pick_and_lease(candidates=[model], request_id="w", person="p1")
+    assert await _size(fake_redis_pool, WaitingPeople.key("p1")) == 0
+
+
 def test_a_request_waits_up_to_15_seconds_for_a_slot_by_default() -> None:
     assert Settings.model_fields["capacity_wait_sec"].default == 15.0
 
