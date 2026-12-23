@@ -263,6 +263,44 @@ async def test_a_lost_worker_is_rejoined_and_the_head_left_alone(
     assert env.observed_status_json["last_recovery"]["kind"] == "members"
 
 
+async def test_a_machine_ray_drained_is_not_dropped_out_and_never_rejoined(
+    probe_env: Any, dbsession: AsyncSession, quick: None,  # noqa: F811 - the fixture, by name
+) -> None:
+    """Ray lets a drained machine go once it runs nothing (.242, 23 Dec 2026).
+
+    The health check read it as dropped out: the cluster went degraded, it
+    tried to rejoin the machine, and every model on the cluster waited
+    "Queued" until the machine was removed.
+    """
+    from sqlalchemy import select
+
+    from faden_backend.db.models.inference import InferenceEnvironmentNode
+
+    _cp, env, nodes = probe_env
+    _head, worker = nodes
+    _up(env)
+    member = (await dbsession.execute(select(InferenceEnvironmentNode).where(
+        InferenceEnvironmentNode.environment_id == env.id,
+        InferenceEnvironmentNode.node_id == worker.id,
+    ))).scalar_one()
+    member.observed_json = {"drain": {"state": "drained", "ray_drained": True, "message": "No copies left on this machine."}}
+    fake = _Scripted({STATUS: [_probe(HEAD_IP)]})
+
+    await _pass(dbsession, env, fake)
+    await _pass(dbsession, env, fake)
+
+    assert fake.types == [STATUS, STATUS], "no leave, no join: the drain is not undone"
+    assert env.status == EnvironmentStatus.READY
+    assert env.status_message is None
+    assert "recovery" not in env.observed_status_json
+
+    # A drain that never reached Ray is no excuse: that machine did drop out.
+    member.observed_json = {"drain": {"state": "failed", "message": "refused"}}
+    await _pass(dbsession, env, fake)
+    assert env.status == EnvironmentStatus.DEGRADED
+    assert "dropped out" in env.status_message
+
+
 async def test_recovery_gives_up_after_three_attempts_and_says_what_it_tried(
     probe_env, dbsession: AsyncSession, quick: None,
 ) -> None:

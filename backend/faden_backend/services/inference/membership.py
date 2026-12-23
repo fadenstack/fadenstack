@@ -524,6 +524,16 @@ def _drain_of(member: InferenceEnvironmentNode | None) -> dict[str, Any] | None:
     return (member.observed_json or {}).get("drain") if member is not None else None
 
 
+def drained_in_ray(member: InferenceEnvironmentNode | None) -> bool:
+    """Whether Ray has drained *member* and its drain has not ended.
+
+    Such a machine can leave Ray by itself once it runs nothing. That is the
+    drain at work: the cluster's health check must not read it as a machine
+    that dropped out, and must not join it again (``RayEnvironmentManager``).
+    """
+    return bool((_drain_of(member) or {}).get("ray_drained"))
+
+
 def _set_drain(member: InferenceEnvironmentNode, entry: dict[str, Any] | None) -> None:
     observed = dict(member.observed_json or {})
     if entry is None:
