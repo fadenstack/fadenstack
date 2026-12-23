@@ -1825,7 +1825,7 @@ def _cmd_start_darwin(user: bool | None, ca_file: str | None) -> None:
     try:
         darwin_service.activate(
             darwin_service.Runner(), layout, identity, source, _AGENT_VERSION, say=print,
-            packet_filter=_darwin_pf_settings(env),
+            packet_filter=_darwin_pf_settings(env), app=darwin_service.bundled_app(),
         )
     except darwin_service.DarwinServiceError as exc:
         _err(str(exc))

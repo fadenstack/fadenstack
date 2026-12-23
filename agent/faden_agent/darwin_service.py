@@ -78,6 +78,14 @@ TEST = "/bin/test"
 TOUCH = "/usr/bin/touch"
 MKDIR = "/bin/mkdir"
 PFCTL = "/sbin/pfctl"
+DITTO = "/usr/bin/ditto"
+CODESIGN = "/usr/bin/codesign"
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+)
+#: "Fadenstack Agent.app" (agent/macos/app): the name and the icon of the two jobs in System Settings.
+APP_ID = "com.fadenstack.agent"
+APP_ARCHIVE = "agent-app.zip"
 
 
 class DarwinServiceError(RuntimeError):
@@ -157,6 +165,14 @@ class Layout:
     @property
     def current_binary(self) -> Path:
         return self.current / "faden-agent"
+
+    @property
+    def app(self) -> Path:
+        return self.library / "Fadenstack Agent.app"
+
+    @property
+    def app_program(self) -> Path:
+        return self.app / "Contents" / "MacOS" / "fadenstack-agent"
 
     @property
     def env_file(self) -> Path:
@@ -739,6 +755,42 @@ def link_cli(layout: Layout) -> None:
     _atomic_symlink(layout.cli_link, layout.real(layout.current_binary))
 
 
+def bundled_app() -> Path | None:
+    """The app this build carries (node_agent.spec); None in a source checkout or a build without it."""
+    folder = getattr(sys, "_MEIPASS", None)
+    archive = Path(folder) / APP_ARCHIVE if folder else None
+    return archive if archive is not None and archive.is_file() else None
+
+
+def install_app(
+    runner: Runner, layout: Layout, archive: Path | None, *, say: Callable[[str], None] = print,
+) -> None:
+    """Put the app that names the two jobs beside the agent, and tell macOS about it.
+
+    Unpacked in a folder of root's that no one else can enter, then moved into place. Only the name and the icon
+    in System Settings depend on it, so a failure is said and the install goes on.
+    """
+    if archive is None:
+        return
+    work = layout.library / f".app.{os.getpid()}.tmp"
+    try:
+        _root_dir(layout, layout.library)
+        shutil.rmtree(work, ignore_errors=True)
+        os.mkdir(work, 0o700)
+        new = work / layout.app.name
+        _must(runner, [DITTO, "-x", "-k", str(archive), str(work)])
+        _must(runner, [CODESIGN, "--verify", "--strict", str(new)])
+        _must(runner, [CHOWN, "-R", "-h", "0:0", str(new)])
+        if os.path.lexists(layout.app):
+            os.rename(layout.app, work / "old")
+        os.rename(new, layout.app)
+        _must(runner, [LSREGISTER, "-f", str(layout.app)])
+    except (DarwinServiceError, OSError) as exc:
+        say(f"  System Settings may show the agent without its name: {exc}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def prune_builds(layout: Layout, keep: Sequence[str]) -> None:
     for entry in layout.builds.iterdir():
         if entry.name == "current" or entry.name in keep or not entry.is_dir():
@@ -751,6 +803,7 @@ def plist_content(layout: Layout, identity: Identity) -> bytes:
     state = layout.real(layout.state_dir)
     job = {
         "Label": LABEL,
+        "AssociatedBundleIdentifiers": [APP_ID],
         "UserName": identity.name,
         "GroupName": identity.name,
         "ProgramArguments": [layout.real(layout.current_binary), "run"],
@@ -943,7 +996,11 @@ def install_packet_filter(
     layout.pf_expected.unlink(missing_ok=True)
     layout.pf_status.unlink(missing_ok=True)
     _record_expected_rules(runner, layout, callers)
-    _atomic_write(layout.pf_plist, plistlib.dumps(darwin_pf.plist_dict(layout.real(layout.pf_script)), sort_keys=False), 0o644)
+    named = layout.app_program.is_file()
+    job = darwin_pf.plist_dict(
+        layout.real(layout.pf_script), app=layout.real(layout.app_program) if named else None, app_id=APP_ID,
+    )
+    _atomic_write(layout.pf_plist, plistlib.dumps(job, sort_keys=False), 0o644)
     _chown(runner, "0:0", layout.pf_plist)
     try:
         bootstrap(runner, layout, PF_LABEL, layout.pf_plist)
@@ -1025,6 +1082,7 @@ def activate(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     packet_filter: PfSettings | None = None,
+    app: Path | None = None,
 ) -> None:
     """Install *source* as the service's build and (re)start the job; roll back if it does not settle.
 
@@ -1034,6 +1092,7 @@ def activate(
     callers the last install stored and the default metrics port.
     """
     name = stage_binary(runner, layout, source, version)
+    install_app(runner, layout, app, say=say)  # before the jobs that carry its name
     install_packet_filter(
         runner, layout, identity,
         packet_filter if packet_filter is not None else PfSettings(read_pf_callers(layout)),
@@ -1281,6 +1340,8 @@ def uninstall(
         exc = info[1] if isinstance(info, tuple) else info  # onerror (3.11) gives exc_info
         left.append(f"{path} ({getattr(exc, 'strerror', None) or exc})")
 
+    if os.path.lexists(layout.app):
+        runner.run([LSREGISTER, "-u", str(layout.app)])
     # rmtree does not follow symlinks, and unlinking a hardlink only removes the entry.
     for path in (layout.state_dir, layout.log_dir, layout.library):
         if os.path.lexists(path):

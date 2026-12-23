@@ -110,9 +110,15 @@ Systemdienst `com.fadenstack.agent`, ab dem Start des Macs und ohne dass jemand 
 | Was | Wo |
 |---|---|
 | Der Agent | `/Library/Fadenstack/agent/` und der Befehl `/usr/local/bin/faden-agent` |
+| Sein Name und sein Symbol in den **Systemeinstellungen**, ab Agent-Version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Einstellungen | `/Library/Fadenstack/agent.env` |
 | Seine Identität und sein Zustand, nur für den Agent lesbar | `/var/db/fadenstack/agent/` |
 | Protokoll, vom System rotiert | `/var/log/fadenstack/agent.log` |
+
+In den **Systemeinstellungen** unter **Allgemein** > **Anmeldeobjekte & Erweiterungen** stehen der Agent und seine
+Paketfilter-Prüfung bei den Objekten, die im Hintergrund laufen dürfen: ab Agent-Version 0.3.1 als **Fadenstack Agent**,
+davor unter dem Firmennamen des Unterzeichners. Lassen Sie den Eintrag eingeschaltet. Ist er aus, startet macOS den
+Agent nicht.
 
 !!! warning "FileVault"
     Mit eingeschaltetem FileVault startet ein Mac, der unerwartet neu gestartet ist (etwa nach einem

@@ -98,9 +98,14 @@ the Mac's start and with nobody logged in. Its files:
 | What | Where |
 |---|---|
 | The agent | `/Library/Fadenstack/agent/`, and the command `/usr/local/bin/faden-agent` |
+| Its name and icon in **System Settings**, from agent version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Settings | `/Library/Fadenstack/agent.env` |
 | Its identity and state, readable only by the agent | `/var/db/fadenstack/agent/` |
 | Log, rotated by the system | `/var/log/fadenstack/agent.log` |
+
+**System Settings** > **General** > **Login Items & Extensions** lists the agent and its packet-filter check among the
+items that may run in the background: as **Fadenstack Agent** from agent version 0.3.1, under the signer's company name
+before that. Leave it switched on. If it is off, macOS does not start the agent.
 
 !!! warning "FileVault"
     With FileVault on, a Mac that restarted unexpectedly (after a power cut, for example) starts the agent only

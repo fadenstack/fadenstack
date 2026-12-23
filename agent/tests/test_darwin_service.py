@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import os
 import plistlib
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from faden_agent import __version__
 from faden_agent import darwin_service as ds
 from faden_agent.darwin_service import Layout, Result
 
@@ -97,6 +101,12 @@ class FakeMac:
             return Result(0)
         if prog in (ds.TOUCH, ds.TEST):
             return Result(1 if self.unwritable else 0)
+        if prog == ds.DITTO:  # -x -k archive folder
+            assert os.stat(argv[-1]).st_mode & 0o777 == 0o700
+            program = Path(argv[-1]) / "Fadenstack Agent.app" / "Contents" / "MacOS" / "fadenstack-agent"
+            program.parent.mkdir(parents=True)
+            program.write_bytes(Path(argv[3]).read_bytes())
+            return Result(0)
         if prog == ds.ID:
             return Result(0, "_fadenagent everyone localaccounts com.apple.sharepoint.group.1 _lpoperator\n")
         if prog == ds.PGREP:
@@ -622,6 +632,7 @@ class TestThePlist:
     def test_is_the_reviewed_job_and_never_sets_number_of_files(self, layout: Layout) -> None:
         job = plistlib.loads(ds.plist_content(layout, ds.Identity(ds.SERVICE_USER, 452, 452)))
         assert job["Label"] == "com.fadenstack.agent"
+        assert job["AssociatedBundleIdentifiers"] == ["com.fadenstack.agent"]
         assert job["UserName"] == job["GroupName"] == "_fadenagent"
         assert job["ProgramArguments"] == ["/Library/Fadenstack/agent/current/faden-agent", "run"]
         assert job["KeepAlive"] is True
@@ -633,6 +644,80 @@ class TestThePlist:
         assert job["EnvironmentVariables"]["FADEN_NODE_AGENT_LOG_FILE"] == "/var/log/fadenstack/agent.log"
         assert "NumberOfFiles" not in str(job)
         assert "SoftResourceLimits" not in job and "HardResourceLimits" not in job
+
+
+class TestTheApp:
+    """System Settings lists a job under the app it names; the check's shell script under "sh" without one."""
+
+    @pytest.fixture
+    def archive(self, tmp_path: Path) -> Path:
+        path = tmp_path / "agent-app.zip"
+        path.write_bytes(b"app 1")
+        return path
+
+    def _pf_job(self, mac: FakeMac, layout: Layout) -> dict:
+        ds.install_packet_filter(mac, layout, _svc(), ds.PfSettings(()), say=lambda _: None, sleep=lambda _: None)
+        return plistlib.loads(layout.pf_plist.read_bytes())
+
+    def test_is_placed_by_root_and_made_known_and_the_check_starts_through_it(
+        self, mac: FakeMac, layout: Layout, archive: Path
+    ) -> None:
+        said: list[str] = []
+        for content in (b"app 1", b"app 2"):  # an update replaces it
+            archive.write_bytes(content)
+            ds.install_app(mac, layout, archive, say=said.append)
+            assert layout.app_program.read_bytes() == content
+        assert said == []
+        assert [p.name for p in layout.library.iterdir() if ".tmp" in p.name] == []
+        assert [ds.LSREGISTER, "-f", str(layout.app)] in mac.calls
+        verified = next(i for i, c in enumerate(mac.calls) if c[0] == ds.CODESIGN)
+        owned = next(i for i, c in enumerate(mac.calls) if c[:4] == [ds.CHOWN, "-R", "-h", "0:0"])
+        assert verified < owned
+        job = self._pf_job(mac, layout)
+        assert job["ProgramArguments"] == [
+            "/Library/Fadenstack/Fadenstack Agent.app/Contents/MacOS/fadenstack-agent", "check-packet-filter"]
+        assert job["AssociatedBundleIdentifiers"] == ["com.fadenstack.agent"]
+
+    @pytest.mark.parametrize("broken", [ds.DITTO, ds.CODESIGN, ds.CHOWN])
+    def test_a_failure_is_said_and_the_check_runs_as_before(
+        self, mac: FakeMac, layout: Layout, archive: Path, broken: str
+    ) -> None:
+        said: list[str] = []
+        mac.fail_on = (broken,)
+        ds.install_app(mac, layout, archive, say=said.append)
+        mac.fail_on = None
+        assert len(said) == 1 and "without its name" in said[0]
+        assert not layout.app.exists() and [p for p in layout.library.iterdir() if ".tmp" in p.name] == []
+        job = self._pf_job(mac, layout)
+        assert job["ProgramArguments"] == ["/bin/sh", "/Library/Fadenstack/pf/check.sh"]
+        assert "AssociatedBundleIdentifiers" not in job
+
+    def test_a_build_without_the_app_installs_without_it(self, mac: FakeMac, layout: Layout) -> None:
+        assert ds.bundled_app() is None  # a source checkout
+        ds.install_app(mac, layout, None)
+        assert mac.calls == []
+
+    def test_its_sources_name_what_the_installer_expects(self) -> None:
+        folder = Path(ds.__file__).parents[1] / "macos" / "app"
+        info = plistlib.loads((folder / "Info.plist").read_bytes())
+        real = Layout()
+        assert info["CFBundleIdentifier"] == ds.APP_ID
+        assert info["CFBundleExecutable"] == real.app_program.name
+        assert f"{info['CFBundleName']}.app" == real.app.name
+        assert f'"{real.pf_script}"' in (folder / "main.c").read_text()
+
+    @pytest.mark.skipif(sys.platform != "darwin" or shutil.which("xcrun") is None, reason="needs a Mac with clang")
+    def test_builds_signed_and_does_nothing_when_opened(self, tmp_path: Path) -> None:
+        folder = Path(ds.__file__).parents[1] / "macos" / "app"
+        out = tmp_path / "app.zip"
+        env = {k: v for k, v in os.environ.items() if k != "FADEN_MAC_CODESIGN_IDENTITY"}
+        subprocess.run(["/bin/sh", str(folder / "build.sh"), str(out)], check=True, env=env, capture_output=True)
+        subprocess.run([ds.DITTO, "-x", "-k", str(out), str(tmp_path / "x")], check=True)
+        app = tmp_path / "x" / Layout().app.name
+        subprocess.run([ds.CODESIGN, "--verify", "--strict", str(app)], check=True)
+        assert plistlib.loads((app / "Contents" / "Info.plist").read_bytes())["CFBundleVersion"] == __version__
+        done = subprocess.run([str(app / "Contents" / "MacOS" / "fadenstack-agent")], capture_output=True, check=False)
+        assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
 
 
 class TestDirectorySearch:
