@@ -521,7 +521,7 @@ services:
       # Chat replies one user may have written at once, across their chats.
       FADEN_GATEWAY_CHAT_TURNS_PER_USER: ${FADEN_GATEWAY_CHAT_TURNS_PER_USER:-3}
       # Seconds a request waits in turn for a free slot on its model; 0 refuses at once.
-      FADEN_GATEWAY_CAPACITY_WAIT_SEC: ${FADEN_GATEWAY_CAPACITY_WAIT_SEC:-30}
+      FADEN_GATEWAY_CAPACITY_WAIT_SEC: ${FADEN_GATEWAY_CAPACITY_WAIT_SEC:-15}
       # How many of one person's requests may wait for a slot at the same time; one more gets 429.
       FADEN_GATEWAY_CAPACITY_WAIT_PER_USER: ${FADEN_GATEWAY_CAPACITY_WAIT_PER_USER:-4}
       FADEN_GATEWAY_DB_POOL_SIZE: ${FADEN_GATEWAY_DB_POOL_SIZE:-5}

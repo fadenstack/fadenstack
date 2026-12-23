@@ -20,6 +20,7 @@ from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.lease import LeaseManager, WaitingPeople, person_of
 from faden_gateway.services.gateway.llm_adapter import LLMAdapter
 from faden_gateway.services.gateway.routing import RouterService, RoutingDecision
+from faden_gateway.settings import Settings
 from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _seed, _token
 from tests.test_slot_wait_db_pool import _client, _model
 
@@ -233,6 +234,10 @@ async def test_a_chat_waits_in_the_turn_of_the_person_who_sent_it(
         })
     assert r.status_code == 200, r.text
     assert people == [person_of("tenant-a", "user-1")]
+
+
+def test_a_request_waits_up_to_15_seconds_for_a_slot_by_default() -> None:
+    assert Settings.model_fields["capacity_wait_sec"].default == 15.0
 
 
 def test_a_person_is_known_to_the_cache_by_a_digest_only() -> None:

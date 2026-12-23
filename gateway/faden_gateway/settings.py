@@ -180,9 +180,9 @@ class Settings(BaseSettings):
     # Gateway behavior
     http_timeout_sec: float = 30.0
     lease_ttl_sec: int = 90
-    # How long a request waits for a free slot on its model before it is
-    # refused with 503. 0 refuses at once, as it used to.
-    capacity_wait_sec: float = 30.0
+    # How long a request waits in turn for a free slot on its model before it is refused with 503
+    # ``no_capacity`` and Retry-After. 0 refuses at once (ASVS 5.0 V15.2.2).
+    capacity_wait_sec: float = 15.0
     # How many of one person's requests may wait for a model slot at the same time, on all models and
     # gateway workers together. Another is refused at once with 429 ``too_many_waiting`` (ASVS 5.0 V2.4.1).
     capacity_wait_per_user: int = Field(default=4, ge=1)
