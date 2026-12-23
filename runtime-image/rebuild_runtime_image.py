@@ -48,6 +48,9 @@ Usage
     python3 rebuild_runtime_image.py --flavor gb10-vllm --build --distribute admin@spark-1
     python3 rebuild_runtime_image.py --verify-peer admin@spark-1
 
+    # a new build of a release that is already out: a runtime of its own (-2 after its names)
+    python3 rebuild_runtime_image.py --flavor x86_64 --build --revision 2
+
     # after certifying on the hardware (deploy_and_certify_2node.ps1):
     python3 rebuild_runtime_image.py --manifest runtime-manifest-gb10-vllm0.29.0.json \
         --record-certification dgx_spark_2node_certification_report.json --channel stable
@@ -74,7 +77,8 @@ import re
 import shlex
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -159,6 +163,26 @@ FLAVORS: dict[str, Flavor] = {
     )
 }
 
+def revised(flavor: Flavor, revision: int | None) -> Flavor:
+    """The flavor's names for a new build of a release that is already out: ``-<revision>`` after each.
+
+    Clusters record the ``runtime_id`` they run, and the Runtime card offers another id as an update. A new
+    build under the old id would reach a cluster with no notice, at its next restart or recovery. So a new
+    build is a runtime of its own, and the tag the earlier build was published under stays where it is.
+    """
+    if revision is None:
+        return flavor
+    if revision < 2:  # noqa: PLR2004 - the first build of a release has no suffix
+        raise SystemExit("--revision starts at 2: the first build of a release has no suffix")
+    suffix = f"-{revision}"
+    return replace(
+        flavor,
+        manifest=flavor.manifest.removesuffix(".json") + suffix + ".json",
+        default_tag=flavor.default_tag + suffix,
+        runtime_id=flavor.runtime_id + suffix,
+    )
+
+
 #: The certification runner's verdicts, in the catalogue's words.
 _VERDICTS = {"PASSED": "passed", "PASSED_WITH_PARTIAL": "partial", "FAILED": "failed"}
 #: ``stable``: what clusters get unless they choose otherwise. ``preview``:
@@ -226,6 +250,9 @@ def build(tag: str, flavor: Flavor, *, no_cache: bool, platform: str | None = No
     else:
         cmd = ["docker", "build", "-t", tag]
     cmd += ["-f", str(HERE / flavor.dockerfile)]
+    # The x86_64 image installs the operating system's updates in a step keyed on this value, so a build takes the
+    # updates of its own day, not those of a cached layer.
+    cmd += ["--build-arg", f"SYSTEM_UPDATE={datetime.now(timezone.utc):%Y-%m-%dT%H:%MZ}"]
     if no_cache:
         cmd.append("--no-cache")
     cmd.append(str(HERE))
@@ -529,6 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--flavor", choices=sorted(FLAVORS), default="gb10-vllm", help="which runtime image (default gb10-vllm)")
     parser.add_argument("--tag", help="image reference to build/inspect (default: the flavor's local tag)")
+    parser.add_argument(
+        "--revision", type=int, metavar="N",
+        help="a new build of a release that is out: -N after the manifest, runtime id and local tag (from 2)",
+    )
     parser.add_argument("--build", action="store_true", help="run docker build first")
     parser.add_argument("--no-cache", action="store_true", help="build without the layer cache")
     parser.add_argument(
@@ -562,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
         help="with --record-certification: stable (clusters get it) or preview (only when chosen)",
     )
     args = parser.parse_args(argv)
-    flavor = FLAVORS[args.flavor]
+    flavor = revised(FLAVORS[args.flavor], args.revision)
     tag = args.tag or flavor.default_tag
     manifest_path = Path(args.manifest) if args.manifest else HERE / flavor.manifest
 

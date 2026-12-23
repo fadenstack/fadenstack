@@ -12,3 +12,6 @@ agent/licenses/* -text
 
 # Shell scripts run in Linux containers and in bash on Windows: LF in every checkout.
 *.sh text eol=lf
+
+# Test fonts byte for byte.
+*.woff2 -text

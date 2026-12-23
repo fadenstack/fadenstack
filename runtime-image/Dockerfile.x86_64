@@ -24,17 +24,24 @@ ENV PIP_NO_CACHE_DIR=1 \
     PYTHONUNBUFFERED=1 \
     DEBIAN_FRONTEND=noninteractive
 
-# gcc/libc6-dev: Triton compiles its launcher stubs at first use.
-# procps: Ray's own process management shells out to ps/pkill.
-RUN apt-get update \
+# gcc/libc6-dev: Triton compiles its launcher stubs at first use; gcc's binutils also build and check the Brotli swap
+# below. procps: Ray's own process management shells out to ps/pkill.
+# The upgrade brings Debian's fixes since the Python image was built. rebuild_runtime_image.py passes the time of the
+# build as SYSTEM_UPDATE: a layer from the build cache would hold the fixes of the day it was made.
+ARG SYSTEM_UPDATE=
+RUN echo "Debian's updates: ${SYSTEM_UPDATE:-from the build cache, if it has them}" \
+ && apt-get update && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends gcc libc6-dev curl procps \
  && rm -rf /var/lib/apt/lists/*
 
 # Ray's [llm] extra pins vLLM 0.26, so the rest of that extra is named here
 # instead, as in the GB10 image: all of it but vllm and nixl (disaggregated
-# serving only).
-RUN pip install "vllm[audio]==0.31.0" "ray[serve]==2.58.0" \
-        pyarrow jsonschema jsonref typer hf_transfer pandas ninja pybind11 meson mmh3 smart_open colorful
+# serving only). Every package at the version the certified image holds
+# (constraints-x86_64-vllm0.31.0.txt), so a rebuild changes only what that
+# file names.
+COPY constraints-x86_64-vllm0.31.0.txt /opt/llm-port/build/constraints.txt
+RUN pip install -c /opt/llm-port/build/constraints.txt "vllm[audio]==0.31.0" "ray[serve]==2.58.0" \
+        "pyarrow>=26.0.1" jsonschema jsonref typer hf_transfer pandas ninja pybind11 meson mmh3 smart_open colorful
 
 # Ray 2.58 imports two vLLM modules from where vLLM 0.29 and later no longer
 # have them (vllm_compat.py, temporary); then every vLLM module and name Ray
@@ -60,7 +67,7 @@ ENV HF_HUB_OFFLINE=1 \
 # fails the agent never binds --metrics-export-port, so the head looks healthy
 # while every worker stays silent. Importing the real modules is the only
 # check that catches it.
-RUN pip install --no-cache-dir aiohttp-cors opencensus opentelemetry-exporter-prometheus \
+RUN pip install --no-cache-dir -c /opt/llm-port/build/constraints.txt aiohttp-cors opencensus opentelemetry-exporter-prometheus \
  && python3 -c "import aiohttp_cors, opencensus; \
 import ray._private.prometheus_exporter as pe; \
 import ray.dashboard.modules.reporter.reporter_agent as ra; \
@@ -78,6 +85,19 @@ COPY fixtures.json test_local_validation.py /opt/llm-port/runtime/
 
 RUN pip install --no-cache-dir /opt/llm-port/runtime && \
     llm-port-ray-runtime versions
+
+# Pillow's wheel bundles Brotli 1.2.0 for WOFF2 fonts; swap in 1.2.1, built from its upstream archive at the pinned
+# SHA-256 (pillow_brotli/README.md, the same pin as the base image and the Mac runtime). After every pip install, so
+# nothing puts the old files back. The script stops the build when Pillow ships Brotli 1.2.1 or later: then drop this.
+ADD --checksum=sha256:98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f \
+    https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz /opt/llm-port/build/pillow-brotli/brotli-1.2.1.tar.gz
+COPY pillow_brotli/swap_pillow_brotli.py pillow_brotli/faden-test.woff2 pillow_brotli/README.md \
+     /opt/llm-port/build/pillow-brotli/
+RUN python3 /opt/llm-port/build/pillow-brotli/swap_pillow_brotli.py
+
+# pyarrow carries its own Brotli; 26.0.1 is the first with 1.2.1.
+RUN python3 -c "import pyarrow as p, re; v = tuple(int(x) for x in re.findall(r'\d+', p.__version__)[:3]); \
+assert v >= (26, 0, 1), f'pyarrow {p.__version__} bundles Brotli before 1.2.1'; print('pyarrow', p.__version__)"
 
 # The helper is the host/runtime control contract: a build whose helper lacks
 # a verb would leave the agent unable to deploy or tear down a Serve

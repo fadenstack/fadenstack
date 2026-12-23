@@ -4,6 +4,7 @@ Each section names the library, its version, where it is in the images, and its 
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
 Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu.
+Part J covers images from 0.7.4.1 on: the Brotli build that replaces Pillow's copy in the console API, gateway and provenance images.
 
 TABLE OF CONTENTS
 
@@ -196,6 +197,7 @@ TABLE OF CONTENTS
 187. pybind11 | text of 3.0.4 (the LICENSE file is byte-identical in the versions the builds allow, see notes) | Part I | BSD 3-Clause (LICENSE)
 188. LLVM (in triton 3.6.0) | commit f6ded0be897e2878612dd903f7e8bb85448269e5 | Part I | Apache License 2.0 with LLVM Exceptions (llvm/LICENSE.TXT)
 189. xxHash, LLVM copy (in triton 3.6.0) | as in LLVM commit f6ded0be897e2878612dd903f7e8bb85448269e5 | Part I | BSD 2-Clause licence (header of llvm/lib/Support/xxhash.cpp)
+190. Brotli (in Pillow, built from source for these images) | 1.2.1 | Part J | MIT licence (LICENSE)
 
 Part A: console API image (ghcr.io/fadenstack/backend:0.7.3)
 Part B: gateway image (ghcr.io/fadenstack/gateway:0.7.3)
@@ -206,6 +208,7 @@ Part F: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:0.7.3-cpu)
 Part G: skills image (ghcr.io/fadenstack/skills:0.7.3)
 Part H: PII image with the tag 0.7.3 (ghcr.io/fadenstack/pii:0.7.3)
 Part I: PII image with the tag ending in -gpu (ghcr.io/fadenstack/pii:0.7.3-gpu)
+Part J: the Brotli build in place of Pillow's, from 0.7.4.1 on, in the console API, gateway and provenance images (ghcr.io/fadenstack/backend, gateway and provenance, 0.7.4.1)
 
 This file does not cover libraries that packages built from Rust compile in, for example zstd, xxHash and BoringSSL in hf-xet. The Help covers NVIDIA libraries in its NVIDIA section.
 
@@ -13288,3 +13291,40 @@ Note: Evidence: the three files hold XXH3_len_129to240_64b.
  *  - xxHash homepage: http://www.xxhash.com
  *  - xxHash source repository : https://github.com/Cyan4973/xxHash
  */
+
+==============================================================================
+Library: Brotli (in Pillow, built from source for these images)
+Version: 1.2.1
+Where: console API image (ghcr.io/fadenstack/backend:0.7.4.1), gateway image (ghcr.io/fadenstack/gateway:0.7.4.1) and provenance image (ghcr.io/fadenstack/provenance:0.7.4.1)
+       Python package pillow 13.0.0, folder pillow.libs, files libbrotlicommon-*.so.1.2.0 and libbrotlidec-*.so.1.2.0 (in /usr/local/lib/python3.13/site-packages). The files keep the names the wheel gives them.
+Licence: MIT licence (LICENSE)
+Source archive: brotli-1.2.1.tar.gz (GitHub archive of tag v1.2.1, commit db24a98aed38a16de78cc05ca15cdd8dc2a0d92d)
+  URL: https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz
+  SHA-256: 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f
+  Verified: the image build refuses an archive with any other SHA-256 (ADD --checksum in shared/base/Dockerfile; PIN in shared/base/pillow_brotli/swap_pillow_brotli.py). The Mac runtime pins the same archive (runtime-image/mac/deps.json).
+Texts:
+  brotli-1.2.1/LICENSE
+Note: Pillow 13.0.0 is changed in these images. Its wheel bundles Brotli 1.2.0 in these two files, and Brotli 1.2.1 fixes a decoder flaw. The image build replaces both files with Brotli 1.2.1, built from the archive above. Pillow's RECORD lists the new hashes. Each image records the swap in /usr/share/faden/swaps/pillow-brotli.json and holds this licence text in /usr/share/licenses/brotli/LICENSE.
+Note: The text is byte for byte the same as runtime-image/mac/third-party/native/brotli-1.2.1/LICENSE, which the Mac runtime takes from the same archive.
+==============================================================================
+
+----- brotli-1.2.1/LICENSE -----
+Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

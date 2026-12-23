@@ -10,8 +10,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Install via pip (uv pip) so the model lands in UV_PROJECT_ENVIRONMENT
 # and benefits from the Docker layer cache, avoiding `spacy download`
 # which shells out to pip in a way that can bypass the uv environment.
-RUN uv pip install --system \
-  https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl
+# The wheel is checked against its pinned sha256 (model-wheels/standard.txt); its
+# dependencies come from uv.lock above, so nothing else is resolved here.
+RUN --mount=type=bind,source=model-wheels/standard.txt,target=/tmp/model-wheels.txt \
+  uv pip install --system --no-deps --require-hashes -r /tmp/model-wheels.txt
 
 COPY . .
 
@@ -35,11 +37,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM ${BASE_IMAGE} AS neural-base
 WORKDIR /app/src
 COPY pyproject.toml uv.lock ./
-RUN uv pip install --system \
-  https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl \
-  https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl \
-  https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl \
-  https://github.com/explosion/spacy-models/releases/download/es_core_news_sm-3.8.0/es_core_news_sm-3.8.0-py3-none-any.whl
+# Each wheel is checked against its pinned sha256 (model-wheels/neural.txt). Their dependencies
+# (spaCy and what it needs) come from uv.lock in the stages below, not from an unpinned resolve here.
+RUN --mount=type=bind,source=model-wheels/neural.txt,target=/tmp/model-wheels.txt \
+  uv pip install --system --no-deps --require-hashes -r /tmp/model-wheels.txt
 COPY . .
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 CMD ["/usr/local/bin/python", "-m", "faden_pii"]
