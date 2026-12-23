@@ -525,3 +525,57 @@ bereitstellen.
 | **`Stopped before writing .env: it would create <KEY> ...`** (oder **`replace`**, **`remove`**) | Das Schlüsselverzeichnis nennt einen Schlüssel, der in der `.env` fehlt oder geändert ist, und `faden` überschreibt ihn nicht. Nichts wurde geändert. Die Meldung nennt die neueste Sicherung: Tragen Sie den Wert aus ihrer `.env.bak` wieder in die `.env` ein und führen Sie `faden upgrade` erneut aus. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record). |
 | **`... this release names a build that is on no registry.`** | Ein Runtime-Image für eine Maschinenart ist nicht veröffentlicht. Das Upgrade ist davon nicht betroffen, und laufende Cluster behalten ihre Images. Eine Maschine dieser Art kann das Image weiterhin von einer anderen Maschine ihres Clusters bekommen, die es hat. |
 | Die Festplatte ist voll: Postgres, der Log-Speicher und die anderen Speicher starten immer wieder neu | Nichts funktioniert, bis wieder Platz da ist: Entfernen Sie Images, die kein Container verwendet (`docker image prune`), verschieben Sie alte Sicherungen vom Server und führen Sie das Upgrade dann erneut aus. Das Dashboard warnt früher: **Wenig Speicherplatz**. |
+| **Langfuse startet immer wieder neu, und `faden logs langfuse-web` zeigt `Error: P3009`** | Ein früherer Start von Langfuse brach während einer Datenbankmigration ab. Langfuse führt keine weitere Migration aus, bis diese markiert ist. Siehe [Langfuse stoppt mit P3009](#langfuse-stops-with-p3009). |
+
+### Langfuse stoppt mit P3009 {#langfuse-stops-with-p3009}
+
+Der Langfuse-Webdienst startet immer wieder neu. `faden logs langfuse-web` zeigt Zeilen wie diese:
+
+```text
+Error: P3009
+
+migrate found failed migrations in the target database, new migrations will not be applied. [...]
+The `20260707170000_add_project_home_dashboard` migration started at 2026-12-22 23:41:27.066499 UTC failed
+```
+
+Ein früherer Langfuse-Start brach während einer Datenbankmigration ab. Gesehen wurde das bei einer
+Erstinstallation: Worker und Webdienst von Langfuse blockierten sich gegenseitig (Deadlock). Ein Deadlock macht die
+ganze Migration rückgängig, daher kann sie erneut laufen.
+
+1. Prüfen Sie, warum die Migration fehlschlug. Dieser Befehl liest nur:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "SELECT migration_name, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   Er zeigt eine Zeile: den Namen der Migration und ihr Log. Machen Sie nur weiter, wenn im Log `deadlock detected`
+   steht. Bei jedem anderen Grund wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
+
+2. Erstellen Sie eine Sicherung: `faden backup`.
+3. Stoppen Sie beide Langfuse-Container, damit sie nicht mehr neu starten:
+
+   ```bash
+   docker stop faden-web faden-worker
+   ```
+
+4. Markieren Sie die fehlgeschlagene Migration als rückgängig gemacht:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   Die Ausgabe lautet `UPDATE 1`.
+
+5. Starten Sie nur den Webdienst, damit er die Migration vor dem Worker ausführt:
+
+   ```bash
+   docker start faden-web
+   ```
+
+6. Warten Sie, bis `faden logs langfuse-web` unter den P3009-Zeilen `All migrations have been successfully applied`
+   zeigt.
+7. Führen Sie `faden up` aus. Es startet den Worker und alles Übrige.
+
+Die Befehle setzen die Datenbank `langfuse` und den Benutzer `postgres` voraus, wie `faden deploy` sie einrichtet.
+Endet `LANGFUSE_DATABASE_URL` in `.env` auf einen anderen Datenbanknamen oder nennt `POSTGRES_USER` einen anderen
+Benutzer, wenden Sie sich an den Support.
