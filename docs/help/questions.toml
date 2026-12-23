@@ -284,6 +284,7 @@
 "How do I check for updates without internet access?" = "a-server-without-internet-access"
 "How do I update the agents on the GPU machines?" = "update-the-machines-agents"
 "How do I go back to the previous version?" = "going-back"
+"What do I do when Langfuse keeps restarting with P3009?" = "langfuse-stops-with-p3009"
 
 ["operate/apps.md"]
 "How do I hear about new versions of the Fadenstack apps?" = "notices"
