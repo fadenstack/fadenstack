@@ -12,6 +12,7 @@ is sent in the ``X-Faden-Bootstrap-Token`` header.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -175,6 +176,24 @@ def display_credentials(creds: dict) -> None:
     )
 
 
+#: An error code the backend answers with (fastapi-users: ``LOGIN_BAD_CREDENTIALS``).
+_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{2,63}")
+
+
+def refusal(resp: httpx.Response) -> str:
+    """``HTTP <status>``, with the backend's error code if it sends one: ``HTTP 400: LOGIN_BAD_CREDENTIALS``.
+
+    Only a code is shown: a detail of another shape, such as a validation error, can quote what was sent, the
+    e-mail and the password too.
+    """
+    try:
+        detail = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    code = detail if isinstance(detail, str) and _ERROR_CODE.fullmatch(detail) else ""
+    return f"HTTP {resp.status_code}: {code}" if code else f"HTTP {resp.status_code}"
+
+
 def sign_in_with_saved_credentials(backend_url: str, directory: Path) -> str | None:
     """A sign-in for the administrator saved in *directory*'s ``.bootstrap-credentials``, or ``None``."""
     creds_path = directory / ".bootstrap-credentials"
@@ -199,7 +218,7 @@ def sign_in_with_saved_credentials(backend_url: str, directory: Path) -> str | N
         warning(f"Could not sign in with the saved credentials: {exc}")
         return None
     if resp.status_code != 200:  # noqa: PLR2004
-        warning(f"Signing in with the saved credentials failed (HTTP {resp.status_code}).")
+        warning(f"Signing in with the saved credentials failed ({refusal(resp)}).")
         return None
     return resp.json().get("access_token") or None
 

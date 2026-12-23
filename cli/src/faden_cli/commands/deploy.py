@@ -397,6 +397,7 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
 
     import httpx  # noqa: PLC0415
 
+    from faden_cli.core.bootstrap import refusal  # noqa: PLC0415
     from faden_cli.core.console import error, success  # noqa: PLC0415
     from faden_cli.core.edge import verify_for  # noqa: PLC0415
 
@@ -413,7 +414,7 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
             if token:
                 success("Logged in — creating enrollment token…")
                 return token
-        error(f"Login failed (HTTP {resp.status_code})")
+        error(f"Login failed ({refusal(resp)})")
         return None
     except httpx.HTTPError as exc:
         error(f"Could not reach backend for login: {exc}")
@@ -1014,7 +1015,11 @@ def deploy_cmd(
     # ── 6. Initial admin setup ────────────────────────────────────
     console.print("\n[bold cyan]Step 6: Initial admin setup…[/bold cyan]")
 
-    from faden_cli.core.bootstrap import bootstrap_interactive, wait_for_backend  # noqa: PLC0415
+    from faden_cli.core.bootstrap import (  # noqa: PLC0415
+        bootstrap_interactive,
+        sign_in_with_saved_credentials,
+        wait_for_backend,
+    )
     from faden_cli.core.edge import console_url  # noqa: PLC0415
 
     # HTTPS as soon as the install holds a certificate: plain HTTP only redirects then.
@@ -1089,9 +1094,12 @@ def deploy_cmd(
             info("No enrollment token provided — creating one automatically…")
             enrollment_token = create_enrollment_token(backend_url, creds["api_token"]) or ""
         if not enrollment_token.strip():
-            # Bootstrap already happened — try logging in to get a token.
-            info("No API token from bootstrap — attempting login…")
-            api_token = _login_for_api_token(backend_url, cfg.admin_email)
+            # No setup ran in this deploy, or its token made none: sign in as the administrator, with the
+            # password saved by the setup before asking for it.
+            info("Signing in as the administrator for an enrollment token…")
+            api_token = sign_in_with_saved_credentials(backend_url, shared_dir) or _login_for_api_token(
+                backend_url, cfg.admin_email
+            )
             if api_token:
                 enrollment_token = create_enrollment_token(backend_url, api_token) or ""
         if not enrollment_token.strip():
