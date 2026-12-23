@@ -1,11 +1,11 @@
 # Usage and privacy
 
 Usage figures say who used which model, how much and when. At work, that makes them data about employees. Out of
-the box, each person sees their own usage figures, and the **Usage** page shows administrators figures for
-groups of at least five people. An agent's **Activity** tab is the exception: it shows that agent's counts,
-without names, however few people used it. This page says what is stored, who sees it, how long it is kept,
-and what each setting changes, so that you can decide with your data protection officer (DPO) and, where there
-is one, your works council.
+the box, each person sees their own usage figures. The **Usage** page shows administrators figures for groups of
+at least five people, and an agent's **Activity** tab follows the same rule. Both count finished days only, so
+their totals are a lower bound, and both say how many days they left out. This page says what is stored, who sees
+it, how long it is kept, and what each setting changes, so that you can decide with your data protection officer
+(DPO) and, where there is one, your works council.
 
 !!! note "Not legal advice"
     These pages describe what Fadenstack does and offer templates; they are not legal advice. Your organisation
@@ -17,14 +17,15 @@ is one, your works council.
 
 As installed, and until you change a setting:
 
-- **The Usage page names nobody.** Person-level reporting is off. The **Usage** page shows teams,
-  agents, models and providers only where at least five people are behind a figure, and its totals only when at
-  least five people used the instance (see [The minimum group size](usage.md#the-minimum-group-size)).
+- **The Usage page names nobody.** Person-level reporting is off, and every figure on **Usage** needs at least five
+  people behind it (see [The minimum group size](usage.md#the-minimum-group-size)).
+- **Usage counts finished days only.** Its totals are a lower bound, and it says how many days it left out (see
+  [Which days count](usage.md#which-days-count)).
 - **No page lists requests by person.** **Cost Observability** and **LLM Calls** never show who sent a request,
   and do not find requests by person. **LLM Calls** shows no session, conversation, device or project of a
   request either, and finds none by them: each would lead to one person.
-- **An agent's figures show however few people used it.** Its **Activity** tab shows its counts by day, without
-  names. If only one or two people used the agent, the counts are about them.
+- **An agent's figures follow the same rule.** Its **Activity** tab shows daily counts only on days **Usage** shows
+  the agent, and other people's events only as counts. The counts include the viewer's own.
 - **Everyone who may see the agent's details sees them** (see [Agents and add-ins](agents.md)).
 - **Everyone sees their own**, under **My usage**, and can download it.
 - **Nothing ranks or compares people**: no top users, no leaderboards, no scores.
@@ -176,9 +177,12 @@ days (**Request log**, `usage.request_log_retention_days`); erased with the acco
 
 | Table | One row per | Also holds | Kept (setting) | Who sees it |
 |---|---|---|---|---|
-| `usage_hourly` | Hour (UTC), team, agent, model, provider and currency | `people`: how many people are behind the row. `group_path`: the usage team's position in the team tree at the time of use. No person, no project, no device | 90 days (`usage.hourly_retention_days`) | Administrators and auditors (`usage:read`) on **Usage**, only hours of at least five people |
-| `usage_daily` | Day (usage time zone), team, agent, model, provider and currency | `people`, `group_path`. No person, no project, no device | 25 months (`usage.daily_retention_months`) | Administrators and auditors on **Usage**, under the minimum group size |
+| `usage_hourly` | Hour (UTC), team, agent, model, provider and currency | `people`: how many people are behind the row. `group_path`: the usage team's position in the team tree at the time of use. No person, no project, no device | 90 days (`usage.hourly_retention_days`) | Nobody directly: it is read when a day is finished |
+| `usage_daily` | Day (usage time zone), team, agent, model, provider and currency | `people`, `group_path`. No person, no project, no device | 25 months (`usage.daily_retention_months`) | Nobody directly. It is read when a day is finished, and for a usage auditor's **Show anyway** |
 | `usage_daily_person` | Day, person, team, project, agent, model and currency | `group_path`. No device, no time of day | 90 days (`usage.person_retention_days`); erased with the account | The person, on **My usage** and in the download. Usage auditors while person-level reporting is on, by day or month (`usage.person_granularity`), and in a download they take for one person |
+| `usage_closed_day` | Finished day (usage time zone) | The day's measures and number of people, its time zone and whether it counts. Of smaller groups and hours, only that there were some, and their people only when five or more together. A day of fewer than five people keeps only that it was used. No person | As long as the daily figures (`usage.daily_retention_months`) | Administrators and auditors on **Usage**, under the minimum group size |
+| `usage_closed_unit` | Finished day and team, agent, model, provider or hour of at least five people | Its measures and number of people (at least and at most), its place in the order of hiding; for an agent, the day's conversations. No person | As long as its day; hours only as long as the hourly figures (`usage.hourly_retention_days`) | As above; an agent's rows also on its **Activity** tab |
+| `agent_closed_event` | Finished day, agent and kind of event that at least five people sent | The number of events and of people. No person, no time of day, no event data | As long as its day (`usage.daily_retention_months`) | On the agent's **Activity** tab, where at least the minimum group size sent that kind |
 | `usage_rollup_state` | One row in all | How far the figures are added up, and when they were last added up and deleted. No personal data | Kept | Nobody |
 
 **The limits**: the values set (`rpm_limit`, `tpm_limit`, `tokens_per_day` of the instance's policy), and their
@@ -262,4 +266,4 @@ Usage figures are about your colleagues. Before you work with them:
 | **Give a reason of 10 to 500 characters.** | Enter why you look. It is recorded, and the person sees it. |
 | **Turn on root mode to change this switch.**, or **Turning person-level reporting on or off needs root mode.** | Start **Root Mode** in the top bar, then save again. |
 | **A whole number from … to ….** under a setting | The ranges are in [The settings](#the-settings): the minimum group size cannot go below 5, nor a retention below its lowest value. |
-| **Usage** shows almost nothing | Few people used the instance in the range, or the minimum group size is high: see [The minimum group size](usage.md#the-minimum-group-size). |
+| **Usage** shows almost nothing | Few people used the instance, the minimum group size is high, or the days are not finished yet. See [The minimum group size](usage.md#the-minimum-group-size) and [Which days count](usage.md#which-days-count). |

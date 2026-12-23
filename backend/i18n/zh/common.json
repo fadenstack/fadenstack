@@ -5690,6 +5690,9 @@
       "days_left_out": "本时间段未计入的天数：{{total}}。少于 {{k}} 人：{{under_k}}。尚未完结：{{open}}。时区变更前后：{{not_counted}}。早于每日数据的保留期：{{gone}}。",
       "hours_gone": "早于按小时数据保留期的小时未显示。",
       "hours_not_counted": "若某天各小时之和与当天数据不符，则不显示该天的小时数据，例如在偏移半小时的时区。",
+      "people_detail": "单日最高值",
+      "people_header": "人数（单日最高值）",
+      "people_note": "人数：该时段内的单日最高值，是下限，不是不同人员的总数。",
       "group_by_label": "分组方式",
       "group_by": {
         "team": "用量归属组",

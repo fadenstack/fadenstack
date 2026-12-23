@@ -5688,6 +5688,9 @@
       "days_left_out": "Days not counted in this period: {{total}}. Fewer than {{k}} people: {{under_k}}. Not finished yet: {{open}}. Around a change of the time zone: {{not_counted}}. Older than the daily figures are kept: {{gone}}.",
       "hours_gone": "Hours older than the time hourly figures are kept are left out.",
       "hours_not_counted": "Hours are left out on days whose hours do not add up to the day, for example in time zones with a half-hour offset.",
+      "people_detail": "Most on one day",
+      "people_header": "People (most on one day)",
+      "people_note": "People: the most on one day of the period, a lower bound, not the number of different people.",
       "group_by_label": "Group by",
       "group_by": {
         "team": "Usage group",

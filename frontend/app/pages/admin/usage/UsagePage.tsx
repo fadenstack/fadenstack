@@ -217,6 +217,7 @@ export default function UsagePage() {
             <Box component="span" data-usage-days-left-out>
               {" "}
               {t("usage.admin.lower_bound", { k })}
+              {` ${t("usage.admin.people_note")}`}
               {leftOut > 0 &&
                 ` ${t("usage.admin.days_left_out", { k, total: leftOut, ...data.days_left_out })}`}
             </Box>
@@ -239,6 +240,9 @@ export default function UsagePage() {
                   <StatTile
                     label={t("usage.measures.people")}
                     value={data.totals.people == null ? null : fmtInt(data.totals.people, i18n.language)}
+                    // From closed days: the most people on one day (a lower bound). A usage auditor's look
+                    // at a small instance counts distinct people from the live figures instead.
+                    detail={data.totals.people == null || data.unhidden ? undefined : t("usage.admin.people_detail")}
                     emptyText={t("usage.admin.people_below_k", { k })}
                     emptyHint={t("usage.admin.k_rule", { k })}
                   />

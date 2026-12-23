@@ -5690,6 +5690,9 @@
       "days_left_out": "Nicht gezählte Tage in diesem Zeitraum: {{total}}. Weniger als {{k}} Personen: {{under_k}}. Noch nicht abgeschlossen: {{open}}. Um eine Änderung der Zeitzone: {{not_counted}}. Älter als die Aufbewahrungszeit der Tageswerte: {{gone}}.",
       "hours_gone": "Stunden, die älter sind als die Aufbewahrungszeit der Stundenwerte, sind ausgelassen.",
       "hours_not_counted": "Stunden sind an Tagen ausgelassen, deren Stundenwerte nicht genau den Tageswert ergeben, etwa in Zeitzonen mit einer halben Stunde Versatz.",
+      "people_detail": "Höchster Wert eines Tages",
+      "people_header": "Personen (höchster Wert eines Tages)",
+      "people_note": "Personen: der höchste Wert eines Tages im Zeitraum, eine Untergrenze, nicht die Zahl verschiedener Personen.",
       "group_by_label": "Gruppieren nach",
       "group_by": {
         "team": "Nutzungsgruppe",

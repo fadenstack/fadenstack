@@ -5690,6 +5690,9 @@
       "days_left_out": "Jours non comptés sur cette période : {{total}}. Moins de {{k}} personnes : {{under_k}}. Pas encore terminés : {{open}}. Autour d'un changement de fuseau horaire : {{not_counted}}. Plus anciens que la durée de conservation des chiffres journaliers : {{gone}}.",
       "hours_gone": "Les heures plus anciennes que la durée de conservation des chiffres horaires sont omises.",
       "hours_not_counted": "Les heures sont omises les jours où leur somme ne correspond pas au chiffre du jour, par exemple dans les fuseaux horaires décalés d'une demi-heure.",
+      "people_detail": "Maximum sur un jour",
+      "people_header": "Personnes (maximum sur un jour)",
+      "people_note": "Personnes : le maximum sur un jour de la période, une borne inférieure, pas le nombre de personnes différentes.",
       "group_by_label": "Grouper par",
       "group_by": {
         "team": "Groupe d'usage",

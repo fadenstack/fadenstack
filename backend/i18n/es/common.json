@@ -5690,6 +5690,9 @@
       "days_left_out": "Días no contados en este periodo: {{total}}. Menos de {{k}} personas: {{under_k}}. Aún no cerrados: {{open}}. En torno a un cambio de zona horaria: {{not_counted}}. Más antiguos que el tiempo de conservación de las cifras diarias: {{gone}}.",
       "hours_gone": "Se omiten las horas más antiguas que el tiempo de conservación de las cifras por hora.",
       "hours_not_counted": "Se omiten las horas de los días en que su suma no coincide con la cifra del día, por ejemplo en zonas horarias con media hora de desfase.",
+      "people_detail": "Máximo de un día",
+      "people_header": "Personas (máximo de un día)",
+      "people_note": "Personas: el máximo de un día del periodo, un límite inferior, no el número de personas distintas.",
       "group_by_label": "Agrupar por",
       "group_by": {
         "team": "Grupo de uso",

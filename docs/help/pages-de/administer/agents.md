@@ -60,7 +60,7 @@ Die Seite des Agenten öffnet sich. Sein Status in der Liste ist **Entwurf**, **
 | **Versionen** | Jede Version. Mit **Veröffentlichen** eine Version veröffentlichen, mit **Zurücksetzen** zu einer früheren zurückkehren, unter **Änderungen** die Unterschiede sehen. |
 | **Zugriff** | **Wer ihn nutzen darf**, die Liste **Ausgeschlossene Personen** <span class="fs-enterprise" title="Erfordert Fadenstack Enterprise">Enterprise</span> und seine **Betreuer** (mit Enterprise: **Betreuer und Prüfer** <span class="fs-enterprise" title="Erfordert Fadenstack Enterprise">Enterprise</span>). **Zugriff prüfen** zeigt, ob eine Person den Agenten nutzen darf, und warum. |
 | **Skills** | Die Skills der Organisation, die in die Chats des Agenten kommen, ohne dass jemand sie auswählt: die allen zugewiesenen und die diesem Agenten zugewiesenen. Für alle, die den Agenten verwalten. |
-| **Aktivität** | Nutzung über einen Zeitraum, nach Tag (Anfragen, Fehler, Tokens, Benutzer, Unterhaltungen: nur Zahlen, nie Inhalte), auch wenn nur wenige Personen den Agenten genutzt haben. Nutzen nur wenige Personen den Agenten, können diese Zahlen die Aktivität einer einzelnen Person zeigen. Was die Anwendungen gemeldet haben (ausgeführte Tools, Zustimmungen, unverschlüsseltes HTTP für einen Server ein- oder ausgeschaltet). **Angemeldete Geräte**, jedes mit dem, was seine Anwendung zuletzt über es gemeldet hat (siehe [Was ein Gerät meldet](#what-a-device-reports)). Der Reiter nennt niemanden außer Ihnen selbst. Ereignisse anderer Personen erscheinen ohne die Person und ohne das Gerät, ihre Geräte ohne die Person und ohne den Gerätenamen. Ein lokaler MCP-Server aus der App einer anderen Person erscheint nur mit dem Dateinamen des Programms sowie Schema, Host und Port der Adresse. Ein Betreuer kann das Gerät einer anderen Person trotzdem abmelden. Ihre eigenen Einträge erscheinen vollständig. |
+| **Aktivität** | Die Nutzung des Agenten über 7, 30 oder 90 Tage, nach Tag: Anfragen, Fehler, Tokens, Benutzer und Unterhaltungen, nur Zahlen, nie Inhalte. Ein Tag zeigt nur Zahlen, wenn **Nutzung** den Agenten zeigt: ein abgeschlossener Tag, an dem mindestens fünf Personen ihn genutzt haben (die [Mindestgruppengröße](usage.md#the-minimum-group-size)). Andere Tage sind Lücken, und der Reiter sagt, wie viele. Die Summen zählen die angezeigten Tage zusammen und enthalten Ihre eigene Nutzung. Benutzer und Unterhaltungen sind der höchste Wert eines Tages, eine Untergrenze. **Was die Anwendungen gemeldet haben, nach Art** zählt die Ereignisse aller, Ihre eingeschlossen: ausgeführte Tools, Zustimmungen, angebundene lokale MCP-Server, unverschlüsseltes HTTP ein- oder ausgeschaltet, Sitzungsstatistiken. Eine Art zählt an einem abgeschlossenen Tag nur, wenn mindestens fünf Personen sie gesendet haben. **Was Ihre Anwendungen gemeldet haben** listet Ihre eigenen Ereignisse einzeln. **Angemeldete Geräte**, jedes mit dem, was seine Anwendung zuletzt über es gemeldet hat (siehe [Was ein Gerät meldet](#what-a-device-reports)). Er nennt niemanden außer Ihnen. Das Gerät einer anderen Person erscheint ohne die Person, ohne den Gerätenamen und ohne jede Zeit. Sein Bericht listet weiterhin die lokalen MCP-Server, die es lädt: Namen, Dateinamen der Programme und SHA-256. Ein Betreuer kann das Gerät einer anderen Person trotzdem abmelden. Ihre eigenen Einträge erscheinen vollständig. |
 | **Apps** | Was die Anwendungen mitbringen, verglichen mit der Version des Agenten (siehe [Wenn eine Anwendung neue Tools mitbringt](#when-an-application-brings-new-tools)). |
 
 ??? info "Mehr zu Server-Tools"
@@ -87,7 +87,9 @@ Die Seite des Agenten öffnet sich. Sein Status in der Liste ist **Entwurf**, **
     Ergebnisse, die Inhalte von Dokumenten enthalten können. Nutzen Sie es nie mit Geheimnissen: Über
     unverschlüsseltes HTTP lehnt die Anwendung einen Server ab, der einen Schlüssel oder eine Anmeldung braucht. Der
     **Entwicklermodus** setzt diese Einstellung nicht außer Kraft. Schaltet eine Person unverschlüsseltes HTTP für
-    einen Server ein oder aus, meldet die Anwendung das mit der Adresse des Servers auf dem Reiter **Aktivität**.
+    einen Server ein oder aus, hält das Audit-Protokoll unter **Logs → Audit** das innerhalb von Minuten fest. Der
+    Eintrag (`agent.local_mcp.plain_http`) nennt, wer es war, Schema, Host und Port des Servers und ob ein oder aus.
+    Der Reiter **Aktivität** zeigt nur, wie oft das geschah.
 
 ??? info "Mehr zu lokalen Skills"
     **Lokale Skills**: **Nicht erlaubt** (die Voreinstellung) beschränkt den Agenten auf die Skills Ihrer
@@ -154,15 +156,13 @@ damit niemand Ausgeschlossenes ihn zurückbekommt; der Reiter **Zugriff** sagt d
 **Für alle Berechtigten öffnen** hebt das auf: Alle, denen der Agent freigegeben ist, können ihn wieder nutzen.
 Sobald die Lizenz wieder gültig ist, bleiben die noch aufgeführten ausgeschlossenen Personen wieder außen vor.
 
-![Der Reiter „Aktivität“: Anfragen, Fehler, Tokens, Nutzer und Gespräche der letzten 30 Tage mit einem Diagramm, darunter, was die Anwendungen gemeldet haben, etwa ausgeführte Tools und Freigaben](../images/administer/agent-activity.png)
-
 ### Was ein Gerät meldet {#what-a-device-reports}
 
 Jede Anwendung meldet beim Start das Gerät, auf dem sie läuft: das Betriebssystem, die Version der Anwendung und
 die Plugins und lokalen MCP-Serverprogramme, die sie lädt, jedes mit dem SHA-256 seiner Datei. Der Reiter
-**Aktivität** zeigt das unter jedem angemeldeten Gerät; jede Person sieht ihre eigenen Geräte unter
-**Mein Profil**. Um ein geändertes Programm zu finden, vergleichen Sie seinen SHA-256 mit dem, den Ihre IT
-freigegeben hat.
+**Aktivität** zeigt das unter jedem angemeldeten Gerät, beim Gerät einer anderen Person ohne jede Zeit und ohne
+Tag. Jede Person sieht ihre eigenen Geräte mit ihren Zeiten unter **Mein Profil**. Um ein geändertes Programm zu
+finden, vergleichen Sie seinen SHA-256 mit dem, den Ihre IT freigegeben hat.
 
 Ein Programm wird mit seinem Dateinamen gespeichert, ohne seinen Ordner, damit kein Benutzername über einen Pfad
 hereinkommt. Die Meldung eines Geräts wird gelöscht, wenn das Konto der Person gelöscht wird, und 90 Tage nach der
