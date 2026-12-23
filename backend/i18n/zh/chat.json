@@ -105,6 +105,7 @@
   "pictures_refused_picture": "请移除图片后重新发送。",
   "pictures_refused_file": "请从项目的文件中移除 {{file}}，以使用此项目的聊天。",
   "picture_not_seen": "此模型无法识别图片",
+  "picture_refused_by_model": "该模型不支持图片。请选择支持图片的模型，或不带图片重新发送消息。",
   "thinking_pill": "思考：{{level}}",
   "thinking_aria": "思考程度：{{level}}",
   "thinking_tooltip": "模型回答前思考的程度。按模型分别记住。",

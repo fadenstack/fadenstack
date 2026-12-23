@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 
 import { chatApi } from "~/api/chatClient";
-import type { ChatSession } from "~/api/chatTypes";
+import { isPictureRefusal, type ChatSession } from "~/api/chatTypes";
 import type { UiLanguage } from "~/api/i18n";
 import { budgetRefusalKey } from "~/components/budgets/budgetFormat";
 import { fmtWhen } from "~/components/usage/usageFormat";
@@ -350,8 +350,13 @@ export default function ChatWindow({
                           ns: "chat",
                           defaultValue: "The server restarted while this reply was being written.",
                         })
-                      : msg.error ||
-                        t("turn_failed", { ns: "chat", defaultValue: "The reply failed." })
+                      : isPictureRefusal(msg.error)
+                        ? t("picture_refused_by_model", {
+                            ns: "chat",
+                            defaultValue: "The model does not take pictures. Choose a model that does, or send the message again without the picture.",
+                          })
+                        : msg.error ||
+                          t("turn_failed", { ns: "chat", defaultValue: "The reply failed." })
                   }
                   onRetry={onRetry}
                 />
@@ -499,6 +504,11 @@ export default function ChatWindow({
                               defaultValue: "Remove the picture and send again.",
                             }),
                       ].join(" ")
+                  : errorInfo?.kind === "no_pictures"
+                    ? t("picture_refused_by_model", {
+                        ns: "chat",
+                        defaultValue: "The model does not take pictures. Choose a model that does, or send the message again without the picture.",
+                      })
                   : errorInfo?.kind === "budget"
                     ? [
                         // Worded here from the kind of budget, in the reader's language.

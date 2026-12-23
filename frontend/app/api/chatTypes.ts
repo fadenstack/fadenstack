@@ -140,6 +140,18 @@ export function isPictureFile(name: string): boolean {
   return PICTURE_FILE.test(name);
 }
 
+/** vLLM's words (Ray Serve's too) when a picture goes to a model that takes none. */
+const NOT_MULTIMODAL = /\bis not a multimodal model\b/i;
+
+/**
+ * Whether a failed reply's text says its model takes no pictures. The gateway passes the engine's refusal on
+ * as it came ("upstream 400: ... is not a multimodal model ...", with the engine's class path and request id);
+ * the chat shows a plain line in its place.
+ */
+export function isPictureRefusal(text: string | null | undefined): boolean {
+  return typeof text === "string" && NOT_MULTIMODAL.test(text);
+}
+
 export interface Capacity {
   projects: {
     current: number;
