@@ -243,7 +243,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: pii/uv.lock
       - run: uv sync --locked
-      - run: uv pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl
+      - run: uv pip install --no-deps --require-hashes -r model-wheels/standard.txt
       - run: uv run --no-sync python -m pytest -q
 
   skills:
