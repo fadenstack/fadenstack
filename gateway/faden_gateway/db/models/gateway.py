@@ -1035,9 +1035,16 @@ class AgentClientEvent(Base):
     Tool executions, approval decisions, attached local MCP servers, session
     statistics: names, counts, durations and outcomes, for usage and audit.
     Arguments, results and messages are refused when the event arrives.
+
+    The console reads it by day (``created_at``: counts per agent and kind when a usage day closes) and by
+    kind (``type``, in order of time: plain-http switches for the audit log), so both have an index.
     """
 
     __tablename__ = "agent_client_event"
+    __table_args__ = (
+        Index("ix_agent_client_event_created_at", "created_at"),
+        Index("ix_agent_client_event_type_created_at", "type", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[str] = mapped_column(String(128), nullable=False)
