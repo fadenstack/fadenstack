@@ -180,6 +180,7 @@ async def sync_native_targets(session: Any, environment: Any) -> None:
             environment_id=environment.id,
             environment_name=environment.name,
             models=await cluster_models(session, environment.id),
+            cluster=False,
         )
     except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
         log.exception("Could not register Prometheus targets for environment %s", getattr(environment, "id", "?"))
