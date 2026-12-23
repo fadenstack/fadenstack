@@ -292,9 +292,9 @@ async def test_a_drain_moves_the_copies_then_the_machine_leaves(dbsession: Async
     await membership.remove_member(dbsession, None, env.id, worker.id)
     manager = _Manager()
 
-    # Pass 1: Serve is told to follow drains, Ray drains the machine; one copy is still there.
+    # Pass 1: Ray drains the machine, Serve's controller left alone; one copy is still there.
     await membership.advance(dbsession, None, env, manager=manager, ctx={})
-    assert ("enable", head.id) in fake.calls and ("drain", worker.id) in fake.calls
+    assert ("drain", worker.id) in fake.calls and ("enable", head.id) not in fake.calls
     entry = await _drain(dbsession, env, worker)
     assert entry["state"] == "moving" and entry["left"] == 1 and entry["message"] == "Still moving 1 copy."
 
@@ -360,19 +360,19 @@ async def test_stopping_a_drain_that_never_reached_ray_just_forgets_it(dbsession
 async def test_a_drain_that_failed_before_ray_drained_is_forgotten_not_rejoined(
     dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Live on the DGX pair: the agent could not enable Serve's drain, so Ray
-    # never drained the machine. Rejoining it would have restarted the only
-    # copy of the 27B, which was running on it.
+    # Live on the DGX pair: the drain failed before Ray drained the machine.
+    # Rejoining it would have restarted the only copy of the 27B, which was
+    # running on it.
     from faden_backend.services.inference.drivers.ray.client import RayCommandError
 
     env, _head, worker = await _cluster(dbsession)
     fake = _Client(_placement(_copy("faden-a", [(WORKER, 0.5)], name="a1")))
 
     async def refuse(**_: Any) -> dict[str, Any]:
-        raise RayCommandError(command_type="enable_serve_drain", node_id=None, error_code="runtime_error",
+        raise RayCommandError(command_type="drain_ray_node", node_id=None, error_code="runtime_error",
                               error_message="No such file or directory")
 
-    fake.enable_serve_drain = refuse  # type: ignore[method-assign]
+    fake.drain_node = refuse  # type: ignore[method-assign]
     monkeypatch.setattr(membership, "_client", lambda gateway: fake)
     await membership.start_drain(dbsession, None, worker.id)
     await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
@@ -381,6 +381,35 @@ async def test_a_drain_that_failed_before_ray_drained_is_forgotten_not_rejoined(
 
     result = await membership.stop_drain(dbsession, worker.id)
     assert result["resuming"] is False and await _drain(dbsession, env, worker) is None
+
+
+@pytest.mark.anyio()
+async def test_a_drain_never_restarts_serve_s_controller(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    # .242, 23 Dec 2026: the drain restarted Serve's controller to load the
+    # patch, and both copies of the 27B were gone before Ray drained the
+    # machine; two new ones loaded on the head for minutes.
+    env, head, worker = await _cluster(dbsession)
+    unpatched = {**_placement(_copy("faden-a", [(WORKER, 0.5)], name="a1")), "drain_patch_active": False}
+    fake = _Client(unpatched)
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+
+    plan = await membership.drain_plan(dbsession, None, worker.id)
+    assert plan["can_drain"] is False and "started before it could follow drains" in plan["reason"]
+    assert "Stop and start" in plan["reason"] and "note" not in plan
+    with pytest.raises(membership.MembershipError):
+        await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    assert worker.draining is False and await _drain(dbsession, env, worker) is None
+    assert {c[0] for c in fake.calls} == {"placement"}, "nothing but a look at the cluster"
+
+    # Nothing to move: the drain only keeps new work off the machine, and
+    # still leaves the controller alone.
+    fake.placements = [{**_placement(), "drain_patch_active": False}]
+    plan = await membership.drain_plan(dbsession, None, worker.id)
+    assert plan["can_drain"] is True and plan["copies"] == []
+    await membership.start_drain(dbsession, None, worker.id)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert ("drain", worker.id) in fake.calls and ("enable", head.id) not in fake.calls
+    assert (await _drain(dbsession, env, worker))["state"] == "drained"
 
 
 @pytest.mark.anyio()

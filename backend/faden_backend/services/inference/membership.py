@@ -7,7 +7,9 @@ leaves the cluster. The work is split between Ray and Fadenstack:
 - Ray: a machine drained in GCS gets no new work, and Serve (with the patch
   the agent installs, ``faden_agent/ray/serve_drain_patch.py``) moves each
   copy by starting its replacement elsewhere, waiting until it serves, and
-  only then stopping the old one. Nothing is stopped early.
+  only then stopping the old one. Nothing is stopped early. Serve's
+  controller loads the patch when it starts; a drain never restarts it for
+  that, and a drain that would need the patch is refused (:func:`drain_plan`).
 - Fadenstack: say beforehand which copies can move and which cannot
   (:func:`plan_drain`: a copy needs room for all of its GPU bundles on the
   other machines, and a copy spread over two machines needs room for both
@@ -523,8 +525,16 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
     memory = await _gpu_memory(session, ray_of)
     base.update(plan_drain(placement, target, deployments=deployments, names=names, memory=memory))
     base["ray_node_id"] = target
-    if not placement.get("drain_patch_active") and placement.get("serve_running"):
-        base["note"] = "Serve on this cluster restarts its controller once to follow drains; the models keep serving."
+    if placement.get("serve_running") and not placement.get("drain_patch_active") and base["copies"]:
+        # Serve's controller started without the patch cannot see a drain, so
+        # nothing would move. Restarting it to load the patch can lose copies on
+        # the machines that stay: on .242 on 23 Dec 2026 both copies of the 27B
+        # were gone before the drain reached Ray.
+        base.update(can_drain=False, reason=(
+            f"Serve on {environment.name} started before it could follow drains, so the copies on "
+            f"{_name(node)} cannot move. Stop and start {environment.name} at a quiet time (its models "
+            f"load again), then drain {_name(node)}."
+        ))
     return base
 
 
@@ -687,9 +697,8 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
         tag = str(entry.get("started_at") or "")
         try:
             if state == "starting":
-                await client.enable_serve_drain(
-                    head_node_id=environment.head_node_id, key=f"membership:{environment.id}:{node_key}:{tag}:enable",
-                )
+                # Never ENABLE_SERVE_DRAIN here: it restarts Serve's controller
+                # when it runs without the patch (see drain_plan).
                 await client.drain_node(node_id=node_id, key=f"membership:{environment.id}:{node_key}:{tag}:drain")
                 # From here Ray has drained it: only leaving and joining again undoes that.
                 entry.update(state="moving", ray_drained=True, moving_since=_now().isoformat(),
