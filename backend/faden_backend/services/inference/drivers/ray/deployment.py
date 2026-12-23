@@ -53,7 +53,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -187,6 +187,28 @@ _READINESS_PASS_BUDGET_SEC = 60.0
 #: looked again, by which time the application was long gone.
 STOP_DEADLINE_SEC = 600.0
 
+#: How an apply ends whose outcome nobody saw: the agent's helper exited
+#: cleanly and printed nothing (``agent/faden_agent/ray/container.py``,
+#: ``run_serve_app``). After a reboot on 23 Dec 2026 the 27B's apply ended so,
+#: and Ray served the copy six minutes later while the row read Failed.
+_NO_RESULT = "(exit 0): no result from helper"
+#: How long such an apply is checked again, never sent again, while the
+#: cluster cannot say what it runs: sending it again replaces every copy
+#: (``_scale``). Then it reads Failed, as before, until Check now. It also
+#: bounds sending it again when the app is missing and each answer is lost.
+_UNCONFIRMED_WAIT = timedelta(minutes=20)
+_UNCONFIRMED_MESSAGE = (
+    "The model was sent to the cluster and its answer did not come back. "
+    "Checking whether it runs before sending it again."
+)
+#: Serve's states of an app that runs or is starting what it was given: a
+#: failed deployment that Serve runs so is taken over by Check now.
+_TAKEN_OVER_STATES = frozenset({"RUNNING", "DEPLOYING"})
+#: An apply nobody saw end is taken over in any of Serve's states of an app
+#: given it, so readiness judges it as after an apply that answered (a start
+#: that failed reads Failed with its cause, and is not sent again).
+_UNCONFIRMED_STATES = frozenset({"RUNNING", "DEPLOYING", "UNHEALTHY", "DEPLOY_FAILED"})
+
 
 def app_name_for(deployment: InferenceDeployment) -> str:
     """Stable, collision-free Ray Serve app name for a deployment.
@@ -228,6 +250,60 @@ def _cluster_head(environment: Any) -> str | None:
             continue
         return str(node.get("node_id") or "") or None
     return None
+
+
+def _outcome_unknown(exc: Any) -> bool:
+    """Whether a refused RUN_SERVE_APP left its outcome unknown rather than failed (``_NO_RESULT``).
+
+    The helper exited cleanly without saying what Serve did, so serve.run may
+    well have taken the app. A helper that exits with an error, or answers
+    with one, failed.
+    """
+    return _NO_RESULT in str(getattr(exc, "detail", "") or "")
+
+
+def _pending_apply(deployment: InferenceDeployment) -> dict[str, Any] | None:
+    """This generation's apply whose outcome is unknown, if one was made (any configuration)."""
+    pending = (deployment.observed_status_json or {}).get("unconfirmed_apply")
+    if not isinstance(pending, dict) or pending.get("generation") != deployment.generation:
+        return None
+    return pending
+
+
+def _unconfirmed_apply(deployment: InferenceDeployment, config_hash: str) -> dict[str, Any] | None:
+    """The apply of *config_hash* in this generation whose outcome is unknown, if one was made."""
+    pending = _pending_apply(deployment)
+    if pending is None or pending.get("config_hash") != config_hash:
+        return None
+    return pending
+
+
+def _waited_out(pending: dict[str, Any], field: str = "at") -> bool:
+    """Whether *field* of an unconfirmed apply lies over ``_UNCONFIRMED_WAIT`` back (or is unknown)."""
+    try:
+        at = datetime.fromisoformat(str(pending.get(field)))
+    except (TypeError, ValueError):
+        return True
+    return datetime.now(tz=UTC) - at > _UNCONFIRMED_WAIT
+
+
+def _verdict_of(doc: Any, app_name: str, states: frozenset[str]) -> tuple[str, dict[str, Any] | None]:
+    """What the head's description (DESCRIBE_RAY_CLUSTER) says of *app_name*: see ``_runs_as_compiled``.
+
+    ``("taken", app)`` with the app's entry; otherwise ``("apply", None)`` or
+    ``("unknown", None)``.
+    """
+    if not isinstance(doc, dict) or not doc.get("attached"):
+        return "unknown", None
+    if any(str(e).startswith("serve:") for e in doc.get("errors") or []):
+        return "unknown", None  # Serve's apps could not be listed: absence is not shown
+    app = next((a for a in doc.get("apps") or [] if isinstance(a, dict) and a.get("name") == app_name), None)
+    if app is None or str(app.get("status") or "").upper() not in states:
+        return "apply", None
+    check = app.get("verify")
+    if not isinstance(check, dict) or check.get("error"):
+        return "unknown", None
+    return ("taken", app) if check.get("equal") else ("apply", None)
 
 
 def _no_serve_instance(detail: str | None) -> bool:
@@ -1091,6 +1167,7 @@ class RayDeploymentManager:
         current_head = _cluster_head(facts.environment)
         applied_head = (deployment.observed_status_json or {}).get("applied_head")
         head_moved = bool(applied_head and current_head and applied_head != current_head)
+        pending = _pending_apply(deployment)
         need_apply = (
             (applied_hash != config_hash)
             or (deployment.phase == DeploymentPhase.FAILED.value)
@@ -1098,12 +1175,17 @@ class RayDeploymentManager:
             # re-formed after it died, or its machine rebooted -- and a new
             # head starts with no Serve applications at all.
             or head_moved
+            # An apply nobody saw end is settled below, never by readiness:
+            # the applied hash may already match (a failed start recorded
+            # it), and the last run's output is not this one's.
+            or pending is not None
         )
         config_shape = shape_hash(llm_serving_args)
         if (
             need_apply
             and applied_hash
             and not head_moved
+            and pending is None
             and deployment.phase != DeploymentPhase.FAILED.value
             and (deployment.observed_status_json or {}).get("applied_shape_hash") == config_shape
         ):
@@ -1129,6 +1211,8 @@ class RayDeploymentManager:
             # not redeploy on it — readiness below keeps the row pending.
 
         run_result: dict[str, Any] = {}
+        # What Serve already ran as applied, taken over instead of a deploy.
+        taken_run: dict[str, Any] | None = None
         if need_apply:
             missing = engine_guard.unapproved(facts.spec_data or {})
             if missing:
@@ -1169,42 +1253,121 @@ class RayDeploymentManager:
                     json.dumps(llm_serving_args, sort_keys=True).encode()
                 ).hexdigest()
                 config_shape = shape_hash(llm_serving_args)
-            try:
-                run_result = await client.run_serve_app(
-                    head_node_id=facts.head_node_id,
-                    app_name=app_name,
-                    llm_serving_args=llm_serving_args,
-                    serve_options=serve_options,
-                    idem_prefix=f"inference-dep:run:{deployment.id}:{deployment.generation}",
-                    runtime_bundle=facts.runtime_bundle_payload,
+            # Serve may already run exactly this: the last apply failed --
+            # Check now applies a failed deployment again -- or nobody saw how
+            # it ended. Sending it again would replace every copy (``_scale``).
+            # Only Serve LLM's configurations are checked by the head
+            # (``inspect.py``): a picture model's are not, and it is applied
+            # as before.
+            verifiable = bool(llm_serving_args.get("llm_configs"))
+            # A failed deployment has none pending: Check now starts it over.
+            failed = deployment.phase == DeploymentPhase.FAILED.value
+            unconfirmed = _unconfirmed_apply(deployment, config_hash) if verifiable and not failed else None
+            if verifiable and (unconfirmed is not None or failed):
+                verdict, taken_run = await self._runs_as_compiled(
+                    facts, client, llm_serving_args,
+                    _UNCONFIRMED_STATES if unconfirmed is not None else _TAKEN_OVER_STATES,
                 )
-            except RayCommandError as exc:
-                if exc.error_code == "command_timeout":
-                    # Outcome unknown, not a failure: the next pass resumes the
-                    # same in-flight command through its idempotency key.
+                if verdict == "unknown" and unconfirmed is not None:
+                    if not _waited_out(unconfirmed):
+                        self._observe(
+                            deployment, DeploymentPhase.APPLYING,
+                            _UNCONFIRMED_MESSAGE, False,
+                            observed={"reconciled": False, "reason": "apply-unconfirmed", "app": app_name},
+                            mark_observed=False,
+                        )
+                        return
+                    # Still no answer: failed, as before, and not sent again
+                    # by itself, since it may serve. Check now decides.
+                    observed_now = dict(deployment.observed_status_json or {})
+                    observed_now.pop("unconfirmed_apply", None)
+                    deployment.observed_status_json = observed_now
                     self._observe(
-                        deployment, DeploymentPhase.APPLYING,
-                        f"serve.run({app_name}) submitted; result not observed yet", False,
-                        observed={"reconciled": False, "reason": "apply-unobserved"},
-                        mark_observed=False,
+                        deployment, DeploymentPhase.FAILED,
+                        f"serve.run({app_name}) failed: its answer did not come back, and the cluster could "
+                        "not say within 20 minutes whether the model runs.", False,
+                        observed={"reconciled": False, "reason": "apply-unconfirmed", "app": app_name},
                     )
                     return
-                self._observe(
-                    deployment, DeploymentPhase.FAILED,
-                    f"serve.run({app_name}) failed: {exc.detail}", False,
-                    observed={"reconciled": False, "reason": "apply", "error_code": exc.error_code},
-                )
-                return
+            if taken_run is not None:
+                run_result = taken_run
+                log.info("Deployment %s: Serve already runs config %s; taken over without a deploy",
+                         deployment.id, config_hash[:8])
+            else:
+                try:
+                    run_result = await client.run_serve_app(
+                        head_node_id=facts.head_node_id,
+                        app_name=app_name,
+                        llm_serving_args=llm_serving_args,
+                        serve_options=serve_options,
+                        idem_prefix=f"inference-dep:run:{deployment.id}:{deployment.generation}",
+                        runtime_bundle=facts.runtime_bundle_payload,
+                    )
+                except RayCommandError as exc:
+                    if exc.error_code == "command_timeout":
+                        # Outcome unknown, not a failure: the next pass resumes the
+                        # same in-flight command through its idempotency key.
+                        self._observe(
+                            deployment, DeploymentPhase.APPLYING,
+                            f"serve.run({app_name}) submitted; result not observed yet", False,
+                            observed={"reconciled": False, "reason": "apply-unobserved"},
+                            mark_observed=False,
+                        )
+                        return
+                    # Sent again while the app was missing, and again no
+                    # answer: after ``_UNCONFIRMED_WAIT`` of that, it failed.
+                    since = (unconfirmed or {}).get("since")
+                    bounded = bool(since) and _waited_out(unconfirmed or {}, "since")
+                    if verifiable and _outcome_unknown(exc) and not bounded:
+                        # Not a failure either, and the command is over: the
+                        # next pass asks the cluster what runs before sending
+                        # it again (above), and goes on waiting meanwhile.
+                        now = datetime.now(tz=UTC).isoformat()
+                        observed_now = dict(deployment.observed_status_json or {})
+                        observed_now["unconfirmed_apply"] = {
+                            "config_hash": config_hash,
+                            "generation": deployment.generation,
+                            "at": now,
+                            # The first such answer of this configuration.
+                            "since": since or now,
+                        }
+                        deployment.observed_status_json = observed_now
+                        self._observe(
+                            deployment, DeploymentPhase.APPLYING,
+                            _UNCONFIRMED_MESSAGE, False,
+                            observed={"reconciled": False, "reason": "apply-unconfirmed", "app": app_name,
+                                      "error_code": exc.error_code},
+                            mark_observed=False,
+                            # As after an apply that answered: a new head runs
+                            # none of the copies counted before.
+                            ready_replicas=0 if head_moved else None,
+                        )
+                        return
+                    observed_now = dict(deployment.observed_status_json or {})
+                    observed_now.pop("unconfirmed_apply", None)
+                    deployment.observed_status_json = observed_now
+                    self._observe(
+                        deployment, DeploymentPhase.FAILED,
+                        f"serve.run({app_name}) failed: {exc.detail}", False,
+                        observed={"reconciled": False, "reason": "apply", "error_code": exc.error_code},
+                    )
+                    return
             # Kept apart from ``observation``, which the passes that wait for
             # the copies replace: publishing reads it (route prefix, model TLS).
             observed_now = dict(deployment.observed_status_json or {})
+            observed_now.pop("unconfirmed_apply", None)
             observed_now["last_run"] = run_result
             # What a later change is compared with: one that differs from it
             # only in the copy count is made without a deploy (``_scale``).
             observed_now["applied_shape_hash"] = config_shape
             # From here on the engine's output is this run's: an earlier
             # run's failure is never taken for it (``engine_root_cause``).
-            observed_now["applied_at"] = datetime.now(tz=UTC).isoformat()
+            # Taken over, the copies are those of the apply nobody saw end,
+            # or of the last one.
+            applied_at = datetime.now(tz=UTC).isoformat()
+            if taken_run is not None:
+                applied_at = (unconfirmed or {}).get("at") or observed_now.get("applied_at") or applied_at
+            observed_now["applied_at"] = applied_at
             # How its answers are watermarked, never the key: published with
             # the endpoint for the gateway's receipts, and kept for step 2.
             observed_now["applied_watermark"] = watermark.published(
@@ -1223,14 +1386,20 @@ class RayDeploymentManager:
             # while the model was in fact being applied again. (A serving
             # model being scaled keeps reading Running: it is.)
             restarted = bool(applied_head and current_head and applied_head != current_head)
+            if taken_run is not None:
+                message = "The cluster already runs this model as set: taken over without starting it again."
+            elif restarted:
+                message = "The cluster was restarted: applying the model again; its copies are starting."
+            else:
+                message = "Applied; waiting for the copies to start."
             self._observe(
                 deployment, DeploymentPhase.APPLYING,
-                "The cluster was restarted: applying the model again; its copies are starting."
-                if restarted else "Applied; waiting for the copies to start.",
+                message,
                 False,
-                observed={"reconciled": False, "action": "run", "app": app_name, "run": run_result},
+                observed={"reconciled": False, "action": "taken-over" if taken_run is not None else "run",
+                          "app": app_name, "run": run_result},
                 mark_observed=False,
-                **({"ready_replicas": 0} if restarted else {}),
+                **({"ready_replicas": 0} if restarted and taken_run is None else {}),
             )
             await self._commit_progress(session)
 
@@ -1244,6 +1413,57 @@ class RayDeploymentManager:
             session, deployment, facts, client,
             config_hash=config_hash, run_result=run_result,
         )
+
+    async def _runs_as_compiled(
+        self,
+        facts: _DeploymentFacts,
+        client: RayClusterClient,
+        llm_serving_args: dict[str, Any],
+        states: frozenset[str],
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Whether Serve already runs this app exactly as *llm_serving_args* say.
+
+        ``("taken", run)`` when the app is in one of *states* with them --
+        *run* is recorded as the agent reports a run: route prefix, external
+        scaler, where Serve listens. ``("apply", None)`` when the app is
+        absent, in another state, or runs something else. ``("unknown",
+        None)`` when the cluster could not say.
+
+        The head checks it as for a takeover (``takeover.py``): against the
+        configuration Serve holds, both validated by Ray's own ``LLMConfig``
+        (``agent/faden_agent/ray/inspect.py``). So a different watermark key
+        or engine setting never counts as the same.
+        """
+        from faden_backend.services.inference import takeover  # noqa: PLC0415
+
+        app_name = facts.app_name
+        if facts.head_node_id is None:
+            return "unknown", None
+        try:
+            doc = await client.describe_cluster(
+                node_id=facts.head_node_id, verify={app_name: llm_serving_args}, budget_sec=60,
+            )
+        except Exception as exc:  # a check that fails is no answer (an agent without it, a fake)
+            log.info("Deployment app %s: could not ask the cluster what runs (%s)", app_name, exc)
+            return "unknown", None
+        verdict, app = _verdict_of(doc, app_name, states)
+        if app is None or doc is None:
+            return verdict, None
+        head_name = facts.environment.name if facts.environment is not None else "the head"
+        try:
+            serving = await takeover._serving(  # noqa: SLF001 - the takeover's own reading of where Serve listens
+                client, head_node_id=facts.head_node_id, head_name=head_name, doc=doc,
+            )
+        except Exception as exc:  # unconfirmed (TakeoverError) or no answer from the proxy
+            log.info("Deployment app %s: where Serve listens is unconfirmed (%s)", app_name, exc)
+            return "unknown", None
+        run: dict[str, Any] = {"app": app_name, "deployed": True, "taken_over": True}
+        if isinstance(app.get("route_prefix"), str):
+            run["route_prefix"] = app["route_prefix"]
+        if app.get("external_scaler"):
+            run["external_scaler"] = True
+        run.update(serving or {})
+        return "taken", run
 
     async def _scale(
         self,

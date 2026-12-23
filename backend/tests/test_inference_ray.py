@@ -1924,6 +1924,441 @@ async def test_deployment_run_timeout_stays_applying(
     assert dep.observed_generation != dep.generation
 
 
+_NO_RESULT = "run_serve_app failed in container (exit 0): no result from helper"
+
+
+def _described(
+    app_name: str, *, status: str = "RUNNING", equal: bool = True, present: bool = True,
+    verify_error: str | None = None,
+) -> dict[str, Any]:
+    """A DESCRIBE_RAY_CLUSTER result (``agent/faden_agent/ray/inspect.py``) with the app's check."""
+    verdict: dict[str, Any] = {"equal": equal, "diff": [] if equal else [
+        {"path": "llm_configs.0.engine_kwargs.max_model_len", "running": 4096, "candidate": 8192},
+    ]}
+    if verify_error:
+        verdict = {"equal": False, "error": verify_error}
+    app = {
+        "name": app_name, "route_prefix": f"/{app_name}", "status": status, "message": "",
+        "deployments": [], "llm_configs": [], "external_scaler": True, "verify": verdict,
+    }
+    return {
+        "running": True, "attached": True, "errors": [], "nodes": [],
+        "serve": {"running": True, "http_options": {"host": "0.0.0.0", "port": 8000}},  # noqa: S104 - as Serve reports it
+        "apps": [app] if present else [],
+    }
+
+
+def _not_described() -> dict[str, Any]:
+    """The head could not say: the inspection printed nothing (as after a reboot on 23 Dec 2026)."""
+    return {"running": True, "attached": False, "error": "inspection produced no result (exit 0): "}
+
+
+def _runs(monkeypatch: pytest.MonkeyPatch, *answers: Exception | None) -> list[dict[str, Any]]:
+    """RUN_SERVE_APP answering in turn: an exception is raised, ``None`` is a run that took."""
+    from faden_backend.services.inference.drivers.ray.client import RayClusterClient
+
+    calls: list[dict[str, Any]] = []
+
+    async def run(self: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        answer = answers[min(len(calls), len(answers)) - 1]
+        if answer is not None:
+            raise answer
+        return {"app": kwargs["app_name"], "deployed": True, "route_prefix": f"/{kwargs['app_name']}"}
+
+    monkeypatch.setattr(RayClusterClient, "run_serve_app", run)
+    return calls
+
+
+def _no_result() -> Exception:
+    from faden_backend.services.inference.drivers.ray.client import RayCommandError
+
+    return RayCommandError(
+        command_type="run_serve_app", node_id=None, error_code="internal_error", error_message=_NO_RESULT,
+    )
+
+
+def _pass(app: str, describe: dict[str, Any] | None) -> _FakeNodeControl:
+    results: dict[str, Any] = {NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_status(app)}
+    if describe is not None:
+        results[NodeCommandType.DESCRIBE_RAY_CLUSTER.value] = describe
+    return _FakeNodeControl(result_json=_healthy_probe_result(), results=results)
+
+
+async def test_an_apply_whose_answer_never_came_back_waits_then_takes_over_what_runs(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The 27B after a reboot (23 Dec 2026): the helper said nothing, and Ray served the copy six minutes later.
+
+    It read Failed 0/1 and was not routed; Check now then replaced the copy that served.
+    """
+    from faden_backend.services.inference.drivers.ray.deployment import shape_hash
+    from faden_backend.services.provenance import watermark
+
+    calls = _runs(monkeypatch, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "applying", dep.phase_message
+    assert dep.observed_generation != dep.generation, "checked again on the next pass"
+    assert dep.phase_message.startswith("The model was sent to the cluster and its answer did not come back.")
+    pending = dep.observed_status_json["unconfirmed_apply"]
+    assert pending["generation"] == dep.generation and pending["config_hash"]
+    assert len(calls) == 1
+
+    # The head cannot say yet: it goes on waiting, and sends nothing again.
+    silent = _pass(app, _not_described())
+    await manager.reconcile_deployment(dbsession, dep, node_control=silent)
+    assert dep.phase == "applying" and dep.observed_generation != dep.generation
+    assert len(calls) == 1, "not sent again while the cluster cannot say what runs"
+    (asked,) = silent.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value)
+    assert asked["payload"]["verify"] == {app: calls[0]["llm_serving_args"]}, "checked against what was sent"
+
+    # Serve runs it as sent: taken over, not deployed again.
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _described(app)))
+    assert len(calls) == 1
+    assert dep.phase == "running", dep.phase_message
+    assert dep.ready_replicas == 1 and dep.observed_generation == dep.generation
+    observed = dep.observed_status_json
+    assert observed["applied_config_hash"] == pending["config_hash"]
+    assert "unconfirmed_apply" not in observed
+    assert observed["applied_at"] == pending["at"], "the copies are those of the apply nobody saw end"
+    assert observed["last_run"]["taken_over"] is True
+    assert observed["last_run"]["external_scaler"] is True, "its count still changes in place"
+    assert observed["last_run"]["route_prefix"] == f"/{app}"
+    assert observed["applied_shape_hash"] == shape_hash(calls[0]["llm_serving_args"])
+    assert observed["applied_watermark"] == watermark.published(
+        calls[0]["llm_serving_args"], watermark.installed_keys(), tokenizer="org/tiny-model",
+    ), "the AI mark's record is that of what Serve runs"
+
+
+async def test_a_copy_still_starting_is_taken_over_and_waited_for(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Taken over while Serve still starts it: later passes wait for it, and send nothing."""
+    _fast_readiness(monkeypatch)
+    calls = _runs(monkeypatch, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+
+    starting = _FakeNodeControl(result_json=_healthy_probe_result(), results={
+        NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_starting(app),
+        NodeCommandType.DESCRIBE_RAY_CLUSTER.value: _described(app, status="DEPLOYING"),
+    })
+    await manager.reconcile_deployment(dbsession, dep, node_control=starting)
+    assert dep.phase == "applying" and dep.observed_generation != dep.generation
+    assert dep.observed_status_json["last_run"]["taken_over"] is True
+
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert len(calls) == 1, "never sent again"
+    assert dep.phase == "running", dep.phase_message
+
+
+def _backdate(dep: InferenceDeployment, **minutes: int) -> None:
+    """Move the unconfirmed apply's times back by so many minutes."""
+    from datetime import UTC, datetime, timedelta
+
+    observed = dict(dep.observed_status_json)
+    pending = dict(observed["unconfirmed_apply"])
+    for field, ago in minutes.items():
+        pending[field] = (datetime.now(tz=UTC) - timedelta(minutes=ago)).isoformat()
+    observed["unconfirmed_apply"] = pending
+    dep.observed_status_json = observed
+
+
+@pytest.mark.parametrize("describe", [{"present": False}, {"equal": False}], ids=["absent", "other-settings"])
+async def test_an_apply_whose_answer_never_came_back_is_sent_again_when_nothing_runs_it(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, describe: dict[str, Any],
+) -> None:
+    calls = _runs(monkeypatch, _no_result(), None)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert len(calls) == 1
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _described(app, **describe)))
+    assert len(calls) == 2
+    assert dep.phase == "running", dep.phase_message
+    assert "unconfirmed_apply" not in dep.observed_status_json
+    assert "taken_over" not in dep.observed_status_json["last_run"]
+
+
+async def test_an_apply_the_cluster_cannot_confirm_for_twenty_minutes_fails_and_is_not_sent_again(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may serve: sending it again would replace it, so it reads Failed as before, and Check now decides."""
+    from faden_backend.services.inference.service import DeploymentService
+
+    calls = _runs(monkeypatch, _no_result(), None)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    _backdate(dep, at=21, since=21)
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _not_described()))
+    assert len(calls) == 1
+    assert dep.phase == "failed"
+    assert "could not say within 20 minutes" in dep.phase_message
+    assert dep.observed_generation == dep.generation and dep.ready_replicas == 0
+    assert "unconfirmed_apply" not in dep.observed_status_json
+
+    # Check now: asked again first, and taken over now that the head can say.
+    await DeploymentService(dbsession).request_reconcile(dep.id)
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _described(app)))
+    assert len(calls) == 1
+    assert dep.phase == "running", dep.phase_message
+
+
+async def test_an_apply_sent_again_and_again_without_an_answer_fails_after_twenty_minutes(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app stays missing and every answer is lost: it is not sent again without end."""
+    calls = _runs(monkeypatch, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    absent = _described(app, present=False)
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, absent))
+    assert len(calls) == 2 and dep.phase == "applying"
+    first = dep.observed_status_json["unconfirmed_apply"]
+    assert first["since"] < first["at"], "the first lost answer is kept"
+
+    _backdate(dep, since=21)
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, absent))
+    assert len(calls) == 3
+    assert dep.phase == "failed"
+    assert dep.phase_message.endswith(_NO_RESULT)
+    assert "unconfirmed_apply" not in dep.observed_status_json
+
+
+@pytest.mark.parametrize("status", ["DEPLOY_FAILED", "UNHEALTHY"])
+async def test_an_apply_whose_answer_never_came_back_is_judged_as_one_that_answered(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, status: str,
+) -> None:
+    """Serve took it and the start went wrong: readiness says so, as after an answer, and nothing is sent again."""
+    calls = _runs(monkeypatch, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _described(app, status=status)))
+    assert len(calls) == 1
+    assert dep.observed_status_json["last_run"]["taken_over"] is True
+    assert "unconfirmed_apply" not in dep.observed_status_json
+
+
+async def test_an_apply_whose_answer_never_came_back_is_settled_even_when_its_config_was_recorded(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed start recorded the configuration: the next pass still asks, and readiness never reads the old run.
+
+    Readiness reads the engine's output since ``applied_at``. Left at the
+    failed start's time, it took that start's error for the new copy's and
+    stopped it (``_stop_failed_start``).
+    """
+    from faden_backend.services.inference.service import DeploymentService
+
+    _fast_readiness(monkeypatch)
+    calls = _runs(monkeypatch, None, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "running"
+    observed = dict(dep.observed_status_json)
+    observed["applied_at"] = "2026-12-23T10:00:00+00:00"
+    dep.observed_status_json = observed
+    dep.phase = "failed"
+    await DeploymentService(dbsession).request_reconcile(dep.id)
+
+    # Check now: the app is gone, so it is sent, and the answer is lost.
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, _described(app, present=False)))
+    assert len(calls) == 2 and dep.phase == "applying"
+    pending = dep.observed_status_json["unconfirmed_apply"]
+    assert pending["config_hash"] == dep.observed_status_json["applied_config_hash"]
+
+    starting = _FakeNodeControl(result_json=_healthy_probe_result(), results={
+        NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_starting(app),
+        NodeCommandType.DESCRIBE_RAY_CLUSTER.value: _described(app, status="DEPLOYING"),
+    })
+    await manager.reconcile_deployment(dbsession, dep, node_control=starting)
+    assert len(starting.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value)) == 1, "asked, not left to readiness"
+    assert len(calls) == 2
+    assert dep.observed_status_json["applied_at"] == pending["at"]
+    assert dep.observed_status_json["last_run"]["taken_over"] is True
+
+
+async def test_an_apply_after_a_head_restart_whose_answer_never_came_back_counts_no_copies(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As after an apply that answered: a new head runs none of the copies counted before, so none is routed."""
+    calls = _runs(monkeypatch, None, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    env = await dbsession.get(InferenceEnvironment, dep.environment_id)
+    assert env is not None
+
+    def head(node_id: str) -> None:
+        env.observed_status_json = {
+            "cluster": {"alive": True, "nodes": [{"is_head": True, "node_id": node_id, "state": "ALIVE"}]},
+        }
+
+    head("the-head-before")
+    await dbsession.flush()
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+    assert dep.observed_status_json["applied_head"] == "the-head-before"
+    head("the-head-started-since")
+    await dbsession.flush()
+
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert len(calls) == 2
+    assert dep.phase == "applying" and "unconfirmed_apply" in dep.observed_status_json
+    assert dep.ready_replicas == 0
+
+
+async def test_a_picture_model_whose_answer_never_came_back_failed_as_before(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The head checks only Serve LLM's configurations: a picture model's would always read the same."""
+    from faden_backend.services.inference.drivers.ray.deployment import RayDeploymentManager
+    from faden_backend.services.inference.service import DeploymentService
+
+    compile_llm = RayDeploymentManager._compile  # noqa: SLF001 - wrapped to compile a picture model's document
+
+    def as_picture(self: Any, facts: Any, **kwargs: Any) -> dict[str, Any]:
+        args = dict(compile_llm(self, facts, **kwargs))
+        args["image_configs"] = args.pop("llm_configs")
+        return args
+
+    monkeypatch.setattr(RayDeploymentManager, "_compile", as_picture)
+    calls = _runs(monkeypatch, _no_result(), None)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    first = _pass(app, _described(app))
+    await manager.reconcile_deployment(dbsession, dep, node_control=first)
+    assert dep.phase == "failed" and dep.phase_message.endswith(_NO_RESULT)
+
+    # Check now applies it again without asking the head.
+    await DeploymentService(dbsession).request_reconcile(dep.id)
+    again = _pass(app, _described(app))
+    await manager.reconcile_deployment(dbsession, dep, node_control=again)
+    assert len(calls) == 2
+    assert first.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value) == []
+    assert again.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value) == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "run_serve_app failed in container (exit 1): no result from helper",
+        "run_serve_app failed in container (exit 0): ValueError: max_model_len is too large",
+    ],
+    ids=["helper-crashed", "helper-said-why"],
+)
+async def test_an_apply_that_failed_is_still_failed(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, message: str,
+) -> None:
+    from faden_backend.services.inference.drivers.ray.client import RayCommandError
+
+    _runs(monkeypatch, RayCommandError(
+        command_type="run_serve_app", node_id=None, error_code="internal_error", error_message=message,
+    ))
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "failed"
+    assert dep.observed_generation == dep.generation
+    assert "unconfirmed_apply" not in (dep.observed_status_json or {})
+
+
+def _failed(dep: InferenceDeployment) -> None:
+    """A deployment whose last apply failed, as Check now leaves it (``request_reconcile``)."""
+    dep.phase = "failed"
+    dep.phase_message = f"serve.run(faden-{dep.id}) failed: {_NO_RESULT}"
+    dep.observed_generation = dep.generation - 1
+    dep.observed_status_json = {"applied_config_hash": "an-earlier-config", "observation": {"reason": "apply"}}
+
+
+async def test_check_now_takes_over_a_failed_deployment_that_serves_as_set(
+    deployment_env, dbsession: AsyncSession
+) -> None:
+    """Check now applied a failed deployment again, and Ray replaced the copy that served (six more minutes)."""
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    _failed(dep)
+    await dbsession.flush()
+    fake = _pass(app, _described(app))
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+
+    assert fake.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+    assert dep.phase == "running", dep.phase_message
+    assert dep.ready_replicas == 1
+    assert dep.observed_status_json["applied_config_hash"] != "an-earlier-config"
+    assert dep.observed_status_json["last_run"]["taken_over"] is True
+    (asked,) = fake.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value)
+    assert list(asked["payload"]["verify"]) == [app]
+
+
+@pytest.mark.parametrize(
+    "describe",
+    [
+        {"status": "DEPLOY_FAILED"},
+        {"status": "UNHEALTHY"},
+        {"equal": False},
+        {"present": False},
+        {"verify_error": "verify: 1 validation error for LLMConfig"},
+        None,
+    ],
+    ids=["deploy-failed", "unhealthy", "other-settings", "absent", "check-failed", "no-answer"],
+)
+async def test_check_now_applies_a_failed_deployment_again_unless_it_serves_as_set(
+    deployment_env, dbsession: AsyncSession, describe: dict[str, Any] | None,
+) -> None:
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    _failed(dep)
+    await dbsession.flush()
+    fake = _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={
+            NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+            NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_status(app),
+            NodeCommandType.DESCRIBE_RAY_CLUSTER.value: _described(app, **describe) if describe else _not_described(),
+        },
+    )
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+
+    (run,) = fake.by_type(NodeCommandType.RUN_SERVE_APP.value)
+    (asked,) = fake.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value)
+    assert asked["payload"]["verify"] == {app: run["payload"]["llm_serving_args"]}
+    assert "taken_over" not in dep.observed_status_json["last_run"]
+
+
+async def test_a_change_is_applied_without_asking_what_runs(deployment_env, dbsession: AsyncSession) -> None:
+    """Only a failed deployment, or an apply nobody saw end, is checked first: a change goes straight on."""
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    fake = _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={
+            NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+            NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_status(app),
+            NodeCommandType.DESCRIBE_RAY_CLUSTER.value: _described(app),
+        },
+    )
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+    assert len(fake.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+    assert fake.by_type(NodeCommandType.DESCRIBE_RAY_CLUSTER.value) == []
+
+
 async def test_request_reconcile_preserves_driver_bookkeeping(
     deployment_env, dbsession: AsyncSession
 ) -> None:
