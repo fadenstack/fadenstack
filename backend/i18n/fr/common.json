@@ -1909,6 +1909,7 @@
     "f_tenant": "Locataire",
     "f_group": "Groupe d’usage",
     "f_agent": "Agent",
+    "too_few_people": "Non affiché : trop peu de personnes",
     "f_turn": "Tour",
     "f_skills": "Skills",
     "f_rag": "Connaissances (RAG)",

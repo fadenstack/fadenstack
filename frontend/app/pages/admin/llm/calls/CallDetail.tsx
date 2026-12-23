@@ -533,11 +533,22 @@ function Details({ call, onFilterModel }: { call: LlmCall; onFilterModel: Props[
       <Section title={t("llm_calls.section_who")}>
         <FieldGrid>
           {/* The server names nobody here: a call's person is hidden, and calls are not found by person.
-              No session, conversation, device or project either: each would point to one person. */}
+              No session, conversation, device or project either: each would point to one person. An agent
+              or a team only when enough people hold it; else the server leaves its id out. */}
           <Field label={t("llm_calls.f_user")} value={call.user_id ?? t("observability.user_hidden")} />
           <Field label={t("llm_calls.f_tenant")} value={call.tenant_id} />
-          <Field label={t("llm_calls.f_group")} value={call.group_id} mono />
-          {call.agent_id && <Field label={t("llm_calls.f_agent")} value={call.agent_id} mono />}
+          <Field
+            label={t("llm_calls.f_group")}
+            value={call.group_hidden ? t("llm_calls.too_few_people") : call.group_id}
+            mono={!call.group_hidden}
+          />
+          {(call.agent_id || call.agent_hidden) && (
+            <Field
+              label={t("llm_calls.f_agent")}
+              value={call.agent_hidden ? t("llm_calls.too_few_people") : call.agent_id}
+              mono={!call.agent_hidden}
+            />
+          )}
         </FieldGrid>
       </Section>
       <Section title={t("llm_calls.section_context")}>
@@ -695,7 +706,7 @@ export default function CallDetail({ callId, preview, p95LatencyMs, onClose, onS
           {call && <StatusDot call={call} />}
           <Typography variant="subtitle1" sx={{ fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
             {call ? callName(call.endpoint) : t("common.loading")}
-            {call && isAgentCall(call.endpoint, call.agent_id) && (
+            {call && isAgentCall(call.endpoint, call.agent_id, call.agent_hidden) && (
               <Chip size="small" label={t("llm_calls.agent")} color="secondary" variant="outlined" sx={{ ml: 1, height: 20 }} />
             )}
           </Typography>

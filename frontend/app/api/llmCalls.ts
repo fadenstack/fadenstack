@@ -38,14 +38,19 @@ export interface LlmCall {
   stream: boolean | null;
   /** Not sent (see the module's note); not shown. */
   session_id?: string | null;
-  /** Shown when the server sends it. */
+  /** Shown when the server sends it: only when enough people hold the agent. */
   agent_id?: string | null;
+  /** The call has an agent that too few people hold: its id is not sent. */
+  agent_hidden?: boolean;
   /** Not sent; not shown. */
   device_id?: string | null;
   /** Not sent; not shown. */
   conversation_id?: string | null;
   turn_id: string | null;
+  /** Sent only when enough people have their usage booked to the team. */
   group_id: string | null;
+  /** The call has a usage team that too few people hold: its id is not sent. */
+  group_hidden?: boolean;
   /** Not sent; not shown. */
   project_id?: string | null;
   finish_reason: string | null;
@@ -131,8 +136,10 @@ export interface LlmTurn {
   conversation_id?: string | null;
   /** Not sent; not shown. */
   session_id?: string | null;
-  /** Shown (as an agent's call) when the server sends it. */
+  /** Shown (as an agent's call) when the server sends it: only when enough people hold the agent. */
   agent_id?: string | null;
+  /** The request has an agent that too few people hold: its id is not sent. */
+  agent_hidden?: boolean;
   /** Not sent; not shown. */
   device_id?: string | null;
   tenant_id: string;

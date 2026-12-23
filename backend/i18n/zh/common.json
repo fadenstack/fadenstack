@@ -1902,6 +1902,7 @@
     "f_tenant": "租户",
     "f_group": "用量组",
     "f_agent": "智能体",
+    "too_few_people": "未显示：人数过少",
     "f_turn": "轮次",
     "f_skills": "技能",
     "f_rag": "知识库 (RAG)",
