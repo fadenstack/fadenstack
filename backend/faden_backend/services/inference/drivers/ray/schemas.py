@@ -4,7 +4,7 @@ import ipaddress
 from collections.abc import Iterable
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from faden_backend.services.inference.drivers.ray import runtime_env_names
 
@@ -76,6 +76,14 @@ class RayEnvironmentConfig(BaseModel):
     #: starts. A cluster of one machine keeps it on
     #: (``admission.RayEnvironmentManager.prepare_config``).
     head_runs_models: bool = True
+    #: The share of each accelerator's memory the cluster's models may take
+    #: together on a machine, by the machine's node id (0 < share <= 1). A
+    #: machine without one is not checked (``machine_caps.check``).
+    machine_caps: dict[str, float] = Field(default_factory=dict)
+    #: The node id of the machine that also runs the Fadenstack server. Its cap
+    #: is the share ``faden tune`` keeps for models on that host
+    #: (``settings.model_reserve_pct``), unless ``machine_caps`` sets one.
+    server_host_machine: str | None = None
 
 
 #: Environment variables a cluster's ``node_env_vars`` may not set: Ray's

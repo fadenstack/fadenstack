@@ -197,6 +197,18 @@ class DeploymentManager(Protocol):
         """Optional hook that raises AdmissionRefused if the spec cannot be admitted."""
         ...
 
+    async def admit_change(
+        self, session: AsyncSession, environment: InferenceEnvironment, deployment: InferenceDeployment,
+        spec: dict, *, desired_state: str | None,
+    ) -> None:
+        """Optional hook that raises AdmissionRefused if a change of *deployment* cannot be admitted.
+
+        Called before a new spec or a start is stored, with the spec and
+        desired state the deployment will have; *deployment* still holds the
+        ones it has. ``admit`` covers a new deployment only.
+        """
+        ...
+
     async def request_force_delete(
         self, session: AsyncSession, deployment: InferenceDeployment, environment: InferenceEnvironment
     ) -> None:

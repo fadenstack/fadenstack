@@ -78,7 +78,7 @@ Open **Clusters** and select the cluster.
 | A summary | **Machines** up, **Accelerators**, **Free accelerators**, **Deployments**. |
 | **How this cluster is wired** | The machines and how they connect. Select a machine to see what it runs, and to **Drain** it or **Remove from cluster**. If the server collects the cluster's metrics, **Open the metrics dashboard** opens its Grafana dashboard. |
 | **Models on this cluster** | Each deployment with its state and copies. |
-| Cards | The **Runtime**, **Model traffic**, **Traffic between machines**, **Models on the head machine** (two or more machines) and **Where the machines get models**. |
+| Cards | The **Runtime**, **Model traffic**, **Traffic between machines**, **Models on the head machine** (two or more machines), **Memory for models per machine** and **Where the machines get models**. |
 | **Advanced** | The **Health checks** the server ran, **Change the network**, and the raw status. |
 
 When a deployment on the cluster fails to start, a banner at the top says so, with the message the engine gave.
@@ -275,6 +275,13 @@ Both are explained in [HTTPS and trust](https.md#model-traffic-the-gateway-and-t
 On a cluster of two or more machines, you can switch off **Run models on the head machine**. The head then offers
 Ray no accelerator, so the models run on the other machines. Use this when the head machine also hosts the
 Fadenstack server. Switching it either way restarts the cluster and its models.
+
+## Memory for models per machine
+
+The **Memory for models per machine** card caps how much of a machine's accelerator memory this cluster's models
+take together. Tick the machine that also runs the Fadenstack server. Without a cap of its own, it takes the share
+`faden tune` keeps for models. A save, scale-up or start that would pass a cap is refused. Copies that Ray places
+freely are not counted.
 
 ## Where the machines get models
 

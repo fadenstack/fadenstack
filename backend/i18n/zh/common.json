@@ -3810,6 +3810,22 @@
       "on_warning": "集群将在每台机器上重启。其模型会停止并重新加载，大型模型需要几分钟。",
       "restart_confirm": "重启集群"
     },
+    "machine_caps": {
+      "title": "每台机器的模型内存",
+      "detail": "上限规定此集群的模型合计可占用某台机器加速器内存的比例。保存模型、提高其份额或副本数，或启动模型时，如果会超过上限，将被拒绝。没有上限的机器不受检查。",
+      "col_machine": "机器",
+      "col_server": "Fadenstack 服务器",
+      "col_cap": "上限（%）",
+      "server_label": "{{machine}} 运行 Fadenstack 服务器",
+      "cap_label": "{{machine}} 的上限（百分比）",
+      "from_tune": "来自 faden tune",
+      "none": "无",
+      "server_help": "勾选同时运行 Fadenstack 服务器的机器。若未单独设置上限，则使用 faden tune 在该机器上为模型保留的份额。",
+      "placement_note": "Ray 在多台机器之间自由放置的副本不计入任何单台机器。",
+      "invalid": "请输入 1 到 100 之间的整数，或将此栏留空。",
+      "save": "保存",
+      "saved": "已保存。"
+    },
     "model_downloads": {
       "title": "机器从哪里获取模型",
       "title_standalone": "Mac 从哪里获取模型",

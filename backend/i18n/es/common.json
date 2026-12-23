@@ -3810,6 +3810,22 @@
       "on_warning": "El clúster se reinicia en todas las máquinas. Sus modelos se detienen y vuelven a cargarse, lo que lleva minutos para un modelo grande.",
       "restart_confirm": "Reiniciar el clúster"
     },
+    "machine_caps": {
+      "title": "Memoria para modelos por máquina",
+      "detail": "Un límite fija cuánta memoria de los aceleradores de una máquina ocupan juntos los modelos de este clúster. Guardar un modelo, aumentar su cuota o sus copias, o iniciarlo se rechaza si superara el límite. Una máquina sin límite no se comprueba.",
+      "col_machine": "Máquina",
+      "col_server": "Servidor de Fadenstack",
+      "col_cap": "Límite (%)",
+      "server_label": "{{machine}} ejecuta el servidor de Fadenstack",
+      "cap_label": "Límite para {{machine}} en porcentaje",
+      "from_tune": "De faden tune",
+      "none": "Ninguno",
+      "server_help": "Marque la máquina que también ejecuta el servidor de Fadenstack. Sin un límite propio, se le aplica la cuota que faden tune reserva allí para los modelos.",
+      "placement_note": "Las copias que Ray reparte libremente entre varias máquinas no se cuentan para ninguna máquina concreta.",
+      "invalid": "Introduzca un número entero de 1 a 100 o deje el campo vacío.",
+      "save": "Guardar",
+      "saved": "Guardado."
+    },
     "model_downloads": {
       "title": "De dónde obtienen los modelos las máquinas",
       "title_standalone": "De dónde obtiene los modelos el Mac",
