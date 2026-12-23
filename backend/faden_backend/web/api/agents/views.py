@@ -46,6 +46,7 @@ from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import approval_config
 from faden_backend.services.agents import access, app_review, app_templates, pairing, tokens
 from faden_backend.services.extensions import registry
+from faden_backend.services.llm import runtime_network
 from faden_backend.services.principals import PrincipalOption, find_principals
 from faden_backend.services.skills.client import forget_agent
 from faden_backend.services.usage import closed, closed_events, closed_figures
@@ -1310,7 +1311,17 @@ def _caller(request: Request) -> str | None:
 
 
 def _via_proxy(request: Request) -> bool:
-    """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``)."""
+    """Whether the caller's address may be a proxy's nobody named: nginx says so (``pairing.via_proxy``).
+
+    Only nginx can say so. A model runtime's container reaches the backend without nginx on the runtimes
+    network and could send the header itself, with an address of its choosing in ``X-Forwarded-For``: a
+    request that may come from there counts as through a proxy, whatever it says
+    (``runtime_network.may_come_from_a_runtime``; ASVS 5.0 V4.1.3).
+    """
+    runtime_network.load_subnets_soon(getattr(request.app.state, "docker", None))
+    server = request.scope.get("server")
+    if runtime_network.may_come_from_a_runtime(str(server[0]) if server else None):
+        return True
     return pairing.via_proxy(request.headers.get(pairing.VIA_PROXY_HEADER))
 
 

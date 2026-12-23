@@ -402,6 +402,37 @@ class GatewaySyncService:
                 "Gateway sync: failed to update health for %s", runtime_id,
             )
 
+    async def set_instance_base_url(
+        self,
+        *,
+        runtime_id: uuid.UUID,
+        base_url: str | None,
+    ) -> None:
+        """Point a published runtime's gateway instance at a new address.
+
+        Only an instance the gateway already has is changed; a runtime that was
+        never published stays unpublished, and no address changes nothing. Used
+        when a Local Docker runtime gets a new container or moves onto the
+        runtimes network (``runtime_network.py``).
+        """
+        if not self.enabled or not base_url:
+            return
+        try:
+            async with self._sf() as session:  # type: ignore[union-attr]
+                await session.execute(
+                    text("""
+                        UPDATE llm_provider_instance
+                        SET base_url = :base_url, updated_at = NOW()
+                        WHERE id = :iid AND base_url IS DISTINCT FROM :base_url
+                    """),
+                    {"iid": runtime_id, "base_url": _normalize_base_url(base_url)},
+                )
+                await session.commit()
+        except Exception:
+            log.exception(
+                "Gateway sync: failed to update the address for %s", runtime_id,
+            )
+
     async def set_instance_enabled(
         self,
         *,

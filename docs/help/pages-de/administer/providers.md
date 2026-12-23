@@ -91,10 +91,16 @@ werden auf der Seite ihrer Bereitstellung verwaltet, nicht hier (siehe [Deployme
 Fadenstack kann ein Modell auch in einem Container ausführen, mit dem Ziel **Lokaler Docker** oder auf einer
 angebundenen Maschine.
 
-Eine Runtime mit dem Ziel **Lokaler Docker** beantwortet Chats nur, wenn das Gateway direkt auf dem Server läuft, wie
-mit `faden dev`. In einer Standardinstallation lässt Docker Compose das Gateway in einem eigenen Container laufen.
-Dieser Container erreicht den Port der Runtime nicht, denn der Port ist nur auf der Loopback-Adresse des Servers
-(127.0.0.1) offen. Führen Sie das Modell in einer Standardinstallation darum auf einer angebundenen Maschine aus.
+Eine Runtime mit dem Ziel **Lokaler Docker** öffnet den Port der Engine nur auf der Loopback-Adresse des Servers
+(127.0.0.1). In einer Standardinstallation lässt Docker Compose das Gateway, das Backend und seinen Worker in eigenen
+Containern laufen, und diese erreichen die Adresse nicht. Ab 0.7.5 hängt Fadenstack den Container der Runtime darum
+zusätzlich an ein eigenes Docker-Netzwerk, `faden-runtimes`. Dort erreicht das Gateway das Modell unter einem Namen,
+der aus der ID der Runtime gebildet wird. Außer den Runtimes hängen nur das Gateway, das Backend und sein Worker an
+diesem Netzwerk. In diesem Netzwerk beantwortet das Backend nur die Suchen des Gateways in Wissensdatenbanken, und
+jede davon braucht das Token einer Person. Docker gibt dem Netzwerk keine Route aus dem Server hinaus. Runtimes, die vor 0.7.5 angelegt wurden,
+kommen beim Start des Backends dazu. Mit `faden dev` laufen diese Dienste direkt auf dem Server und nutzen wie bisher
+die Loopback-Adresse. Beantwortet eine Runtime trotzdem keine Chats, speichern Sie sie einmal. Dann legt Fadenstack
+ihren Container neu an, in diesem Netzwerk.
 
 ### Wer die Einstellungen einer Runtime speichern darf {#who-may-save-a-runtimes-settings}
 

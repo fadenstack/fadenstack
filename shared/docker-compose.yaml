@@ -448,8 +448,8 @@ services:
       FADEN_GATEWAY_PORT: 8000
       # Behind nginx, which sets X-Forwarded-Proto/For; uvicorn honours them
       # only from these addresses (its default is 127.0.0.1, which nginx is
-      # not here). Every peer is on the compose network; the host port above
-      # is loopback-only.
+      # not here). Every peer is on the compose network or, a model runtime,
+      # on the runtimes network; the host port above is loopback-only.
       FORWARDED_ALLOW_IPS: "*"
       FADEN_GATEWAY_RELOAD: "false"
       FADEN_GATEWAY_ENVIRONMENT: ${FADEN_GATEWAY_ENVIRONMENT:-production}
@@ -539,6 +539,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # The runtimes network too: a model runtime on this server's Docker answers there by name
+    # (backend services/llm/runtime_network.py).
+    networks:
+      - default
+      - runtimes
 
   # -----------------------------
   # faden_backend (control-plane)
@@ -605,8 +610,9 @@ services:
       FADEN_BACKEND_PORT: 8000
       # Behind nginx, which sets X-Forwarded-Proto/For; uvicorn honours them
       # only from these addresses (its default is 127.0.0.1, which nginx is
-      # not here). Only the compose network reaches the backend, so any peer
-      # is ours. Without this the backend believes every request is plain
+      # not here). Only the compose network reaches the backend; over the
+      # runtimes network it answers the gateway's calls only (web/middleware.py).
+      # Without this the backend believes every request is plain
       # HTTP: it would refuse a TLS upload and never mark a cookie Secure.
       FORWARDED_ALLOW_IPS: "*"
       FADEN_BACKEND_RELOAD: "false"
@@ -671,6 +677,9 @@ services:
       FADEN_BACKEND_RABBIT_POOL_SIZE: ${FADEN_BACKEND_RABBIT_POOL_SIZE:-2}
       FADEN_BACKEND_RABBIT_CHANNEL_POOL_SIZE: ${FADEN_BACKEND_RABBIT_CHANNEL_POOL_SIZE:-10}
       FADEN_BACKEND_MODEL_STORE_ROOT: /srv/faden/models
+      # The network the backend puts its model runtimes on, beside the default one: the gateway, the
+      # backend and its worker reach a runtime there by name (services/llm/runtime_network.py).
+      FADEN_BACKEND_RUNTIME_NETWORK: faden-runtimes
       FADEN_BACKEND_HOST_HF_CACHE_DIR: ${FADEN_BACKEND_HOST_HF_CACHE_DIR:-}
       # Runtime monitoring: the clusters' and runtimes' scrape targets for the
       # Prometheus above and their Grafana dashboards. The cluster page and the
@@ -715,6 +724,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # The runtimes network too: a model runtime on this server's Docker answers there by name
+    # (backend services/llm/runtime_network.py).
+    networks:
+      - default
+      - runtimes
 
   faden-backend-worker:
     image: ${REGISTRY:-ghcr.io/fadenstack}/backend:${VERSION:-latest}
@@ -792,6 +806,9 @@ services:
       FADEN_BACKEND_RABBIT_POOL_SIZE: ${FADEN_BACKEND_RABBIT_POOL_SIZE:-2}
       FADEN_BACKEND_RABBIT_CHANNEL_POOL_SIZE: ${FADEN_BACKEND_RABBIT_CHANNEL_POOL_SIZE:-10}
       FADEN_BACKEND_MODEL_STORE_ROOT: /srv/faden/models
+      # The network the backend puts its model runtimes on, beside the default one: the gateway, the
+      # backend and its worker reach a runtime there by name (services/llm/runtime_network.py).
+      FADEN_BACKEND_RUNTIME_NETWORK: faden-runtimes
       FADEN_BACKEND_HOST_HF_CACHE_DIR: ${FADEN_BACKEND_HOST_HF_CACHE_DIR:-}
       # Ranges a model download fetches at once, up to 64 MB each in memory
       # (set via faden tune: fewer on a server short of memory).
@@ -801,6 +818,11 @@ services:
       - faden_models:/srv/faden/models
       - ${FADEN_DATA_DIR:-faden_rag_lite}${FADEN_DATA_DIR:+/knowledge}:/data/faden/rag-lite
       - faden_audit:/data/faden/audit
+    # The runtimes network too: a model runtime on this server's Docker answers there by name, also to
+    # the knowledge bases' embedding and rerank calls (backend services/llm/runtime_network.py).
+    networks:
+      - default
+      - runtimes
 
   # -----------------------------
   # frontend (React admin console)
@@ -1261,6 +1283,18 @@ services:
       - loki
 
 
+
+networks:
+  # The model runtimes' network. A Local Docker runtime publishes its engine on 127.0.0.1 only, which the
+  # services' containers do not reach, so the backend also puts it here (services/llm/runtime_network.py).
+  # Internal, and besides the runtimes only the gateway (chats), the backend (health checks) and its worker
+  # (knowledge bases) are on it: a runtime reaches no other service through it (Prometheus neither, so their
+  # metrics are not collected), and nothing gets a route out through it. The backend answers a request from
+  # it only for the gateway's knowledge-base calls (web/middleware.py). A fixed name, so the backend can
+  # name it.
+  runtimes:
+    name: faden-runtimes
+    internal: true
 
 volumes:
   pg_data:
