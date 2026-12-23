@@ -558,7 +558,7 @@ def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, st
     backend_url = console_url(shared_dir, read_env_file(env_path) if env_path.exists() else {})
 
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
-    if wait_for_backend(backend_url, timeout=120):
+    if wait_for_backend(backend_url, timeout=120, install_dir=shared_dir):
         success("Backend is healthy.")
     else:
         warning(
