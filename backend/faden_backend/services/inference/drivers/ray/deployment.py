@@ -1213,10 +1213,8 @@ class RayDeploymentManager:
             deployment.observed_status_json = observed_now
         else:
             run_result = _reported_run(deployment) or {"app": app_name, "deployed": True, "cached": True}
-            log.info(
-                "Deployment %s config_hash %s already applied; observing only",
-                deployment.id, config_hash[:8],
-            )
+            # No piece of the digest: it covers the text watermark key (ASVS 5.0 V14.2.6).
+            log.info("Deployment %s already applied as compiled; observing only", deployment.id)
 
         if need_apply and deployment.phase != DeploymentPhase.RUNNING.value:
             # Waiting for the copies takes minutes and the pass commits only at

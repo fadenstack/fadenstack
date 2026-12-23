@@ -63,6 +63,7 @@ from faden_backend.services.inference.schemas import (
     parse_inference_deployment_spec,
 )
 from faden_backend.services.inference.wakeup import wake_reconciler_after_commit
+from faden_backend.services.nodes import payload_secrets
 
 log = logging.getLogger(__name__)
 
@@ -516,6 +517,7 @@ class EnvironmentService:
             return None
 
         machines: dict[str, dict[str, Any]] = {}
+        digits = payload_secrets.secret_digits()
         for row in rows:  # newest first: keep the first seen per machine
             node = str(row.node_id)
             if node in machines:
@@ -524,7 +526,8 @@ class EnvironmentService:
             pct = payload.get("progress_pct")
             machines[node] = {
                 "node_id": node,
-                "message": row.message,
+                # Stored before keys were taken out of progress messages (ASVS 5.0 V14.2.6).
+                "message": payload_secrets.without_keys(row.message, digits),
                 "progress_pct": pct if isinstance(pct, (int, float)) else None,
                 "step": row.command_type,
                 "at": row.created_at.isoformat() if row.created_at else None,

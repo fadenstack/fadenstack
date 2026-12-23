@@ -59,9 +59,13 @@ The card says why, and **Take over…** stays disabled:
 | *Machine* runs the cluster runtime but could not say what it serves | Its agent is too old, or did not answer: run the install line on it again |
 
 If the check in the last step finds a difference, the dialog shows the setting and both values, for example
-`llm_configs.0.engine_kwargs.max_model_len: running 8192, would deploy 32768`. Nothing was recorded. The model was deployed by a version of
-Fadenstack that set it up differently. Either deploy it again from this server (it restarts), or leave it running
-unmanaged.
+`llm_configs.0.engine_kwargs.max_model_len: running 8192, would deploy 32768`. The dialog shows a text watermark key as
+`hidden`. Nothing was recorded. The model was deployed by a version of Fadenstack that set it up differently. Either
+deploy it again from this server (it restarts), or leave it running unmanaged.
+
+Where the [text watermark](../administer/content-marking.md#text-answers) is on and the cluster's runtime has it, the
+check also compares the watermark key of each chat model. A chat model that runs with a key this server does not keep,
+or with none, is not taken over. Otherwise, a model that runs with a watermark key is not taken over.
 
 ## Related
 

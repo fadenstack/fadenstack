@@ -62,9 +62,15 @@ Die Karte nennt den Grund, und **Übernehmen…** bleibt deaktiviert:
 | *Maschine* führt die Cluster-Runtime aus, konnte aber nicht angeben, was sie bereitstellt | Ihr Agent ist zu alt oder hat nicht geantwortet: Führen Sie die Installationszeile erneut auf ihr aus |
 
 Findet die Prüfung im letzten Schritt einen Unterschied, zeigt der Dialog die Einstellung und beide Werte, z. B.
-`llm_configs.0.engine_kwargs.max_model_len: running 8192, would deploy 32768`. Es wurde nichts erfasst. Das Modell
-wurde von einer Version von Fadenstack bereitgestellt, die es anders eingerichtet hat. Stellen Sie es entweder von
-diesem Server aus neu bereit (es startet neu), oder lassen Sie es unverwaltet weiterlaufen.
+`llm_configs.0.engine_kwargs.max_model_len: running 8192, would deploy 32768`. Einen Text-Wasserzeichen-Schlüssel
+zeigt der Dialog als `hidden`. Es wurde nichts erfasst. Das Modell wurde von einer Version von Fadenstack
+bereitgestellt, die es anders eingerichtet hat. Stellen Sie es entweder von diesem Server aus neu bereit (es startet
+neu), oder lassen Sie es unverwaltet weiterlaufen.
+
+Ist das [Text-Wasserzeichen](../administer/content-marking.md#text-answers) an und hat die Runtime des Clusters es,
+vergleicht die Prüfung bei jedem Chat-Modell auch den Wasserzeichen-Schlüssel. Ein Chat-Modell, das mit einem
+Schlüssel läuft, den dieser Server nicht aufbewahrt, oder ganz ohne Schlüssel, wird nicht übernommen. Andernfalls wird
+ein Modell, das mit einem Wasserzeichen-Schlüssel läuft, nicht übernommen.
 
 ## Verwandte Themen {#related}
 
