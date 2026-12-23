@@ -8,6 +8,10 @@ the backend's install line, which checks the SHA-256 this core pins.
 
 from __future__ import annotations
 
+import http.server
+import ssl
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -258,7 +262,7 @@ def _mac(monkeypatch: pytest.MonkeyPatch, *, silicon: bool = True, root: bool = 
     monkeypatch.setattr(local_node, "apple_silicon", lambda: silicon)
     monkeypatch.setattr(local_node.os, "geteuid", lambda: 0 if root else 501)
     monkeypatch.setattr(local_node.sys, "stdin", type("S", (), {"isatty": lambda _s: tty})())
-    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda _url, _ca: "#!/bin/sh\n")
     monkeypatch.setattr(local_node, "_run", lambda cmd, **_kw: sudo_n)
     run: list[list[str]] = []
     done = type("P", (), {"returncode": 0})()
@@ -292,7 +296,9 @@ def test_a_mac_runs_the_install_line_with_sudo(monkeypatch: pytest.MonkeyPatch, 
     assert local_node._provision_release(**MAC, ca_file=ca)
     (cmd,) = run
     assert cmd[:2] == ["sudo", "sh"]
-    assert cmd[3:] == ["--token", "tok", "--backend", "https://localhost", "--ca-file", str(ca)]
+    assert cmd[3] == "--token-file"
+    assert cmd[5:] == ["--backend", "https://localhost", "--ca-file", str(ca)]
+    assert "tok" not in cmd  # every account can read a command's arguments
 
 
 def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
@@ -301,16 +307,19 @@ def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
     """Between writing it and the password, no other account may put something else in its place."""
     _mac(monkeypatch)
     monkeypatch.setattr(local_node.Path, "home", lambda: tmp_path)
-    seen: list[tuple[Path, int, str]] = []
+    seen: list[tuple[Any, ...]] = []
 
-    def run(cmd: list[str], **_kw: Any) -> Any:
-        script = Path(cmd[2])
-        seen.append((script.parent.parent, script.parent.stat().st_mode & 0o777, script.read_text()))
+    def run(cmd: list[str], **kw: Any) -> Any:
+        script, token = Path(cmd[2]), Path(cmd[4])
+        assert token.parent == script.parent
+        assert "FADEN_NODE_AGENT_ENROLLMENT_TOKEN" not in kw["env"]
+        seen.append((script.parent.parent, script.parent.stat().st_mode & 0o777, script.read_text(),
+                     token.stat().st_mode & 0o777, token.read_text()))
         return type("P", (), {"returncode": 0})()
 
     monkeypatch.setattr(local_node.subprocess, "run", run)
     assert local_node._provision_release(**MAC)
-    assert seen == [(tmp_path, 0o700, "#!/bin/sh\n")]
+    assert seen == [(tmp_path, 0o700, "#!/bin/sh\n", 0o600, "tok")]
     assert list(tmp_path.iterdir()) == []
 
 
@@ -342,8 +351,9 @@ def test_without_a_terminal_the_command_is_printed(
     assert run == []
     out = capsys.readouterr().out
     assert (
-        f"curl -fsSL --cacert {ca} -o faden-agent.sh https://localhost/api/install/faden-agent.sh && "
-        f"sudo sh faden-agent.sh --join https://localhost --ca-file {ca}"
+        'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
+        f'curl -fsS --cacert {ca} -o "$d/faden-agent.sh" https://localhost/api/install/faden-agent.sh && '
+        f'sudo sh "$d/faden-agent.sh" --join https://localhost --ca-file {ca}; rm -rf "$d"'
     ) in out
     assert "tok" not in out.split()  # a printed token can end up in a log
     assert "approve this Mac in the console" in out
@@ -361,3 +371,61 @@ def test_what_a_mac_cannot_do_is_said(
     assert not local_node._provision_release(**{**MAC, **kw})
     assert run == []
     assert says in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.fixture()
+def https_console(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    """A console on this machine over HTTPS with a certificate of the install's own authority: its URL, the authority."""
+    from faden_cli.core import tls
+
+    install = tmp_path / "install"
+    install.mkdir()
+    tls.generate(install)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/api/install/faden-agent.sh":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"#!/bin/sh\n")
+            else:
+                self.send_response(302)
+                self.send_header("Location", "/api/install/faden-agent.sh")
+                self.end_headers()
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(install / tls.TLS_DIR / tls.CERT_FILE, install / tls.TLS_DIR / tls.KEY_FILE)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"https://localhost:{server.server_address[1]}", install / tls.TLS_DIR / tls.CA_PUBLIC_FILE
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_script_for_root_comes_from_a_checked_backend(https_console: tuple[str, Path], tmp_path: Path) -> None:
+    """Checked on this machine too (``trust_for``), and without a redirect: root runs what comes back."""
+    from faden_cli.core import tls
+
+    url, ca = https_console
+    assert local_node._fetch_install_line(url, ca) == "#!/bin/sh\n"
+    other = tmp_path / "other"
+    other.mkdir()
+    tls.generate(other)
+    assert local_node._fetch_install_line(url, other / tls.TLS_DIR / tls.CA_PUBLIC_FILE) is None
+    assert local_node._fetch_install_line(url, None) is None  # not a public certificate
+    assert local_node._fetch_install_line(url, tmp_path / "missing.crt") is None
+    assert local_node._fetch_install_line(f"{url}/elsewhere", ca) is None  # a redirect
+
+
+def test_a_mac_takes_no_script_for_root_from_another_machine_over_http(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = _mac(monkeypatch)
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda *_a: pytest.fail("fetched"))
+    assert not local_node._provision_release(**{**MAC, "backend_url": "http://192.0.2.7"}, allow_http=True)
+    assert run == []
+    assert "HTTPS" in capsys.readouterr().out

@@ -402,7 +402,7 @@ def _provision_mac_release(
         if not sys.stdin.isatty() and _run(["sudo", "-n", "true"], check=False) != 0:
             # Asking to join, not with the token: what is printed here may end up in a log.
             join = _install_line_args(backend_url, "", True, ca)
-            _print_mac_install_command(backend_url, [*sudo, "sh", "faden-agent.sh", *join], ca_file)
+            _print_mac_install_command(backend_url, sudo, join, ca_file)
             return False
     script = _fetch_install_line(backend_url, ca_file)
     if script is None:
@@ -426,14 +426,17 @@ def _provision_mac_release(
     return True
 
 
-def _print_mac_install_command(backend_url: str, install: list[str], ca_file: Path | None) -> None:
-    """What to run in a terminal instead: fetch the install line, then run it with sudo."""
+def _print_mac_install_command(backend_url: str, sudo: list[str], args: list[str], ca_file: Path | None) -> None:
+    """What to run in a terminal instead: fetch the install line into a folder of one's own, then run it."""
     trust = ["--cacert", str(ca_file)] if ca_file else []
     url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
-    fetch = ["curl", "-fsSL", *trust, "-o", "faden-agent.sh", url]
     error("Installing the agent needs your password, and there is no terminal to ask in. Run this in one:")
     # As it is: no markup (an IPv6 address has brackets) and no wrapping, so that it can be copied.
-    command = f"{shlex.join(fetch)} && {shlex.join(install)}"
+    command = (
+        'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
+        f'{shlex.join(["curl", "-fsS", *trust])} -o "$d/faden-agent.sh" {shlex.quote(url)} && '
+        f'{shlex.join([*sudo, "sh"])} "$d/faden-agent.sh" {shlex.join(args)}; rm -rf "$d"'
+    )
     console.print(command, markup=False, highlight=False, soft_wrap=True)
     info("Then approve this Mac in the console, under Machines.")
 
