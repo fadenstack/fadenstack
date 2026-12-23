@@ -42,6 +42,21 @@ def _sudo(cmd: list[str]) -> list[str]:
     return cmd
 
 
+#: The apt and fwupdmgr command lines this module runs through ``sudo``, word
+#: for word. ``faden-agent init`` lets the agent's user run exactly these as
+#: root, so a call below that changes its arguments must change here too:
+#: tests/test_sudo_rule.py compares the two. The dnf and yum upgrade is not in
+#: that rule.
+SUDO_COMMANDS: tuple[tuple[str, ...], ...] = (
+    ("apt", "update", "-qq"),
+    ("apt", "upgrade", "-y"),
+    ("apt", "full-upgrade", "-y"),
+    ("fwupdmgr", "refresh", "--force"),
+    ("fwupdmgr", "get-updates"),
+    ("fwupdmgr", "update", "-y", "--no-reboot-check"),
+)
+
+
 # ── helpers ─────────────────────────────────────────────────────
 
 
