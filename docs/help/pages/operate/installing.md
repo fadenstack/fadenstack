@@ -401,7 +401,8 @@ CPU processing is slower, especially with concurrent requests or long documents.
 
 ??? info "CPU threads and GPU memory"
     `gpu-shared` is for a GPU used by other software too. `gpu-dedicated` is for a GPU kept available for PII;
-    selecting it does not stop other software from using that GPU.
+    selecting it does not stop other software from using that GPU. Both need an x86_64 server: on an arm64 one, such
+    as an NVIDIA DGX Spark, the GPU image does not exist and PII runs on the CPU.
 
     Automatic CPU threads use half of the available threads for CPU execution, at most eight, and a quarter, at
     most two, for GPU execution. `--pii-cpu-threads 2` sets an explicit count. Container CPU limits also apply at startup.

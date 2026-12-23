@@ -20,6 +20,22 @@ def gpu_info():
     )
 
 
+@pytest.fixture(autouse=True)
+def x86_64_server(monkeypatch):
+    """The GPU image is built for x86_64 only; the tests mean such a server, also when they run on an arm64 one."""
+    monkeypatch.setattr(pii_hardware, "host_arch", lambda: "amd64")
+
+
+def test_an_arm64_server_is_never_offered_the_gpu_image(monkeypatch):
+    """A DGX Spark or a Grace server has an NVIDIA GPU, but there is no GPU image for its processor."""
+    monkeypatch.setattr(pii_hardware, "host_arch", lambda: "arm64")
+    monkeypatch.setattr(compose, "has_nvidia_gpu", lambda: True)
+    support = pii_hardware.detect_support(gpu_info())
+    assert not support.available
+    assert "x86_64" in support.reasons[0] and "linux/arm64" in support.reasons[0]
+    assert "NVIDIA" in pii_hardware.detect_support(detect.GpuInfo()).reasons[0]  # a Mac: no such GPU at all
+
+
 @pytest.mark.parametrize(
     ("capability", "free", "supported"),
     [("7.5", 6000, True), ("6.1", 6000, False), ("8.9", 6000, True), ("7.5", 4000, False)],

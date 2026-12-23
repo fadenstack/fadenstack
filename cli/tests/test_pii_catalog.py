@@ -115,3 +115,25 @@ def test_candidate_warmup_is_cpu_bounded_and_always_cleans_its_container(tmp_pat
     name = calls[0][calls[0].index("--name") + 1]
     assert name.startswith("faden-pii-validate-")
     assert calls[1] == ["docker", "rm", "-f", name]
+
+
+def test_an_image_without_a_build_for_this_processor_is_named(tmp_path, monkeypatch):
+    """Not "check the model and the RAM": Docker had no image to start. Other output stays out of the message."""
+    import subprocess
+    from types import SimpleNamespace
+
+    from faden_cli.core import image_platform
+
+    env = tmp_path / ".env"
+    set_env_values(env, {"FADEN_PII_BACKEND": "gliner-onnx", "FADEN_PII_IMAGE": "ghcr.io/fadenstack/pii:1.2.3-cpu"})
+    stderr = "no matching manifest for linux/arm64/v8 in the manifest list entries: not found"
+    monkeypatch.setattr(image_platform, "host_arch", lambda: "arm64")
+    monkeypatch.setattr(subprocess, "run", lambda command, **kw: SimpleNamespace(returncode=1, stdout="", stderr=stderr))
+    ctx = SimpleNamespace(env_file=env, base_cmd=lambda: ["docker", "compose"])
+    with pytest.raises(ValueError, match="PII startup stopped") as caught:
+        pii_runtime.warm_candidate(ctx)
+    assert "ghcr.io/fadenstack/pii:1.2.3-cpu" in str(caught.value) and "linux/arm64" in str(caught.value)
+    stderr = "Traceback: token=not-for-the-screen"
+    with pytest.raises(ValueError, match="warm-up failed") as caught:
+        pii_runtime.warm_candidate(ctx)
+    assert "not-for-the-screen" not in str(caught.value)

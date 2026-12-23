@@ -451,6 +451,8 @@ def warm_candidate(ctx) -> None:
     import subprocess
     import uuid
 
+    from faden_cli.core.image_platform import host_arch
+
     if ctx.env_file is None:
         return
     saved = read_env_file(ctx.env_file)
@@ -519,6 +521,15 @@ def warm_candidate(ctx) -> None:
             warning(f"Could not remove PII validation container {name}; remove it before retrying.")
         if paused and _ask_docker([command[0], "start", paused], timeout=60) is None:
             warning("The PII service that ran before did not start again; start it with faden up.")
+    # Docker's words when an image has no build for the host's processor. Only this case is named: other
+    # output of the candidate can hold settings.
+    if result.returncode and "no matching manifest" in (getattr(result, "stderr", None) or ""):
+        image = saved.get("FADEN_PII_IMAGE") or "the PII image"
+        raise ValueError(
+            f"Docker found no build of {image} for this server's processor (linux/{host_arch()}); PII startup "
+            "stopped and the running services were not replaced. Use a release whose images are published for "
+            f"linux/{host_arch()}, or take PII away again with faden module disable pii."
+        )
     if result.returncode:
         raise ValueError(
             "PII model/locale warm-up failed; PII startup stopped. Check the selected image, manifest, calibration and available RAM before retrying."

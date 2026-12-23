@@ -427,7 +427,8 @@ oder langen Dokumenten.
 
 ??? info "CPU-Threads und GPU-Speicher"
     `gpu-shared` ist für eine GPU vorgesehen, die auch andere Software nutzt. `gpu-dedicated` ist für eine GPU,
-    die Sie für PII freihalten. Die Auswahl sperrt andere Software nicht aus.
+    die Sie für PII freihalten. Die Auswahl sperrt andere Software nicht aus. Beide brauchen einen x86_64-Server: Für
+    arm64, etwa eine NVIDIA DGX Spark, gibt es das GPU-Image nicht, und PII läuft dort auf der CPU.
 
     Automatisch wird bei CPU-Ausführung die Hälfte der verfügbaren CPU-Threads verwendet, höchstens acht, bei
     GPU-Ausführung ein Viertel, höchstens zwei. `--pii-cpu-threads 2` setzt eine ausdrückliche Anzahl. Beim Start gelten
