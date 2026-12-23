@@ -21,10 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import (
+    DeploymentPhase,
     InferenceControlPlane,
+    InferenceDeployment,
     InferenceEnvironment,
     InferenceEnvironmentNode,
 )
+from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference import membership
 from faden_backend.services.inference.membership import MembershipError, copies_on, plan_drain
@@ -204,6 +207,7 @@ class _Client:
     def __init__(self, *placements: dict[str, Any]) -> None:
         self.placements = list(placements)
         self.calls: list[tuple[str, Any]] = []
+        self.bundles: list[Any] = []
 
     async def describe_placement(self, *, head_node_id: Any, budget_sec: float | None = None) -> dict[str, Any]:
         self.calls.append(("placement", head_node_id))
@@ -220,6 +224,13 @@ class _Client:
     async def stop_replicas(self, *, head_node_id: Any, actor_names: list[str], key: str) -> dict[str, Any]:
         self.calls.append(("stop", tuple(actor_names)))
         return {"stopped": actor_names}
+
+    async def scale_serve_app(
+        self, *, head_node_id: Any, app_name: str, replicas: int, idem_prefix: str, runtime_bundle: Any = None,
+    ) -> dict[str, Any]:
+        self.calls.append(("scale", (app_name, replicas)))
+        self.bundles.append(runtime_bundle)
+        return {"scaled": True}
 
 
 class _Manager:
@@ -292,9 +303,9 @@ async def test_a_drain_moves_the_copies_then_the_machine_leaves(dbsession: Async
     await membership.remove_member(dbsession, None, env.id, worker.id)
     manager = _Manager()
 
-    # Pass 1: Serve is told to follow drains, Ray drains the machine; one copy is still there.
+    # Pass 1: Ray drains the machine, Serve's controller left alone; one copy is still there.
     await membership.advance(dbsession, None, env, manager=manager, ctx={})
-    assert ("enable", head.id) in fake.calls and ("drain", worker.id) in fake.calls
+    assert ("drain", worker.id) in fake.calls and ("enable", head.id) not in fake.calls
     entry = await _drain(dbsession, env, worker)
     assert entry["state"] == "moving" and entry["left"] == 1 and entry["message"] == "Still moving 1 copy."
 
@@ -319,6 +330,247 @@ async def test_copies_that_cannot_move_are_stopped_once_agreed(dbsession: AsyncS
     await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
     assert ("stop", ("big",)) in fake.calls
     assert (await _drain(dbsession, env, worker))["state"] == "drained"
+
+
+async def _deployment(
+    session: AsyncSession, env: InferenceEnvironment, *, replicas: int, scaler: bool = True, shape: str = "s1",
+) -> InferenceDeployment:
+    model = LLMModel(display_name="27b", source=ModelSource.HUGGINGFACE, status=ModelStatus.AVAILABLE,
+                     hf_repo_id=f"org/{uuid.uuid4().hex[:8]}", hf_revision="main")
+    session.add(model)
+    await session.flush()
+    deployment = InferenceDeployment(
+        environment_id=env.id, model_id=model.id, name=f"dep-{uuid.uuid4().hex[:8]}",
+        spec_json={"scale": {"replicas": replicas}}, phase=DeploymentPhase.RUNNING.value, desired_state="active",
+        generation=4, observed_generation=4,
+        observed_status_json={"last_run": {"external_scaler": scaler}, "applied_shape_hash": shape},
+    )
+    session.add(deployment)
+    await session.flush()
+    return deployment
+
+
+@pytest.mark.anyio()
+async def test_a_model_with_a_copy_that_cannot_move_runs_one_copy_fewer(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A lab cluster, 23 Dec 2026: Serve starts a replacement for every copy on a
+    # draining machine, placed by GPU share alone, also for the 27B copy the
+    # plan said stops (it needed 46 GB; the head had 30 GB free).
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    here = _copy(app, [(WORKER, 0.35)], name="big-w")
+    fake = _Client(_placement(here, _copy(app, [(HEAD, 0.35)], name="big-h"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    manager = _Manager()
+
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert fake.calls.index(("scale", (app, 1))) < fake.calls.index(("stop", ("big-w",)))
+    assert big.spec_json["scale"]["replicas"] == 1 and big.generation == 5
+    entry = await _drain(dbsession, env, worker)
+    assert entry["state"] == "drained"
+    assert entry["lowered"] == {app: {"deployment_id": str(big.id), "replicas": 2, "to": 1}}
+
+    # Stopping the drain gives the model its copies back once the machine is in again.
+    await membership.stop_drain(dbsession, worker.id)
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert manager.calls == [("rejoin", worker.id)]
+    assert big.spec_json["scale"]["replicas"] == 2 and big.generation == 6
+    assert [c for c in fake.calls if c[0] == "scale"] == [("scale", (app, 1))], "lowered once"
+
+
+@pytest.mark.anyio()
+async def test_a_model_with_every_copy_on_the_machine_stops_and_starts_again(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    small = await _deployment(dbsession, env, replicas=1)
+    app = f"faden-{small.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 1.0)], name="s1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert ("scale", (app, 0)) in fake.calls
+    assert small.desired_state == "stopped" and small.phase == "stopping"
+    assert small.spec_json["scale"]["replicas"] == 1, "its count is kept for when it starts again"
+
+    await membership.stop_drain(dbsession, worker.id)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert small.desired_state == "active"
+
+
+@pytest.mark.anyio()
+async def test_a_count_changed_meanwhile_is_not_put_back(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=3)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="b1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert big.spec_json["scale"]["replicas"] == 2
+    big.spec_json = {"scale": {"replicas": 4}}
+    await membership.stop_drain(dbsession, worker.id)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert big.spec_json["scale"]["replicas"] == 4
+
+
+@pytest.mark.anyio()
+@pytest.mark.parametrize("kind", ["no_scaler", "no_shape", "failed", "stopped"])
+async def test_a_model_that_cannot_scale_in_place_keeps_its_count(
+    kind: str, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A failed deployment, or one without the shape of what was applied, the
+    # deployment reconciler would deploy again: every copy restarted, also
+    # those that stay.
+    env, _head, worker = await _cluster(dbsession)
+    old = await _deployment(
+        dbsession, env, replicas=2, scaler=kind != "no_scaler", shape="s1" if kind != "no_shape" else "",
+    )
+    if kind == "failed":
+        old.phase = DeploymentPhase.FAILED.value
+    if kind == "stopped":
+        old.desired_state = "stopped"  # its copies are going anyway; Stop drain must not start it
+    await dbsession.flush()
+    app = f"faden-{old.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="o1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert ("stop", ("o1",)) in fake.calls and not [c for c in fake.calls if c[0] == "scale"]
+    assert old.spec_json["scale"]["replicas"] == 2 and old.generation == 4
+    assert "lowered" not in (await _drain(dbsession, env, worker))
+
+
+@pytest.mark.anyio()
+async def test_the_scale_names_the_cluster_s_runtime_container(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Without the bundle the agent answers "no_container" and nothing is lowered.
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="b1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+
+    async def bundle(session: Any, environment: Any) -> dict[str, Any]:
+        assert environment.id == env.id
+        return {"name": "faden-ray-runtime"}
+
+    monkeypatch.setattr(membership, "_runtime_bundle", bundle)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert fake.bundles == [{"name": "faden-ray-runtime"}]
+
+
+class _StoppedWhileScaling(_Client):
+    """Stop drain from the console while Serve scales (a pass can take minutes)."""
+
+    def __init__(self, session: AsyncSession, node_id: uuid.UUID, *placements: dict[str, Any]) -> None:
+        super().__init__(*placements)
+        self.session, self.node_id = session, node_id
+
+    async def scale_serve_app(self, **kwargs: Any) -> dict[str, Any]:
+        await membership.stop_drain(self.session, self.node_id)
+        return await super().scale_serve_app(**kwargs)
+
+
+@pytest.mark.anyio()
+async def test_a_drain_stopped_while_it_lowers_a_count_still_gives_it_back(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _StoppedWhileScaling(dbsession, worker.id, _placement(_copy(app, [(WORKER, 0.35)], name="b1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    manager = _Manager()
+
+    # The stop saw a drain not yet in Ray and dropped it; the pass had drained
+    # the machine in Ray and lowered the count: both are undone.
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    entry = await _drain(dbsession, env, worker)
+    assert entry["state"] == "resuming" and entry["ray_drained"] is True
+    assert entry["lowered"] == {app: {"deployment_id": str(big.id), "replicas": 2, "to": 1}}
+
+    # Draining it again would replace the record that gives the count back.
+    plan = await membership.drain_plan(dbsession, None, worker.id)
+    assert plan["can_drain"] is False and "still joining" in plan["reason"]
+    with pytest.raises(membership.MembershipError):
+        await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert manager.calls == [("rejoin", worker.id)] and big.spec_json["scale"]["replicas"] == 2
+
+
+class _ChangedWhileScaling(_Client):
+    """A save from the console while Serve scales."""
+
+    def __init__(self, session: AsyncSession, deployment: InferenceDeployment, *placements: dict[str, Any]) -> None:
+        super().__init__(*placements)
+        self.session, self.deployment = session, deployment
+
+    async def scale_serve_app(self, **kwargs: Any) -> dict[str, Any]:
+        self.deployment.spec_json = {"scale": {"replicas": 5}}
+        self.deployment.generation += 1
+        await self.session.flush()
+        return await super().scale_serve_app(**kwargs)
+
+
+@pytest.mark.anyio()
+async def test_a_save_from_the_console_while_serve_scales_wins(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _ChangedWhileScaling(dbsession, big, _placement(_copy(app, [(WORKER, 0.35)], name="b1"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert big.spec_json["scale"]["replicas"] == 5 and big.generation == 5
+    assert "lowered" not in (await _drain(dbsession, env, worker))
+
+
+async def _member(session: AsyncSession, env: InferenceEnvironment, node: InfraNode) -> InferenceEnvironmentNode:
+    return (await session.execute(select(InferenceEnvironmentNode).where(
+        InferenceEnvironmentNode.environment_id == env.id, InferenceEnvironmentNode.node_id == node.id))).scalar_one()
+
+
+@pytest.mark.anyio()
+@pytest.mark.parametrize("first", ["x", "y"])
+async def test_two_drains_that_lowered_one_model_each_give_back_their_own_copy(
+    first: str, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Machines X and Y each took one copy off a model of three: stopping
+    # either drain gives back one copy, and both together three.
+    env, head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=3)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement())
+    machines = {"x": worker, "y": head}
+    for name, node in machines.items():
+        entry: dict[str, Any] = {"state": "moving", "ray_drained": True}
+        await membership._lower_counts(  # noqa: SLF001
+            dbsession, fake, env, entry, [{"app": app, "actor_name": f"{name}1"}], key=name, node_id=node.id,
+        )
+        membership._set_drain(await _member(dbsession, env, node), entry)  # noqa: SLF001
+        await dbsession.flush()
+    assert big.spec_json["scale"]["replicas"] == 1
+
+    order = [first, "y" if first == "x" else "x"]
+    counts = []
+    for name in order:
+        node = machines[name]
+        member = await _member(dbsession, env, node)
+        await membership._restore_counts(dbsession, env.id, node.id, membership._drain_of(member))  # noqa: SLF001
+        membership._set_drain(member, None)  # noqa: SLF001
+        await dbsession.flush()
+        counts.append(big.spec_json["scale"]["replicas"])
+    assert counts == [2, 3]
 
 
 @pytest.mark.anyio()
@@ -360,19 +612,19 @@ async def test_stopping_a_drain_that_never_reached_ray_just_forgets_it(dbsession
 async def test_a_drain_that_failed_before_ray_drained_is_forgotten_not_rejoined(
     dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Live on the DGX pair: the agent could not enable Serve's drain, so Ray
-    # never drained the machine. Rejoining it would have restarted the only
-    # copy of the 27B, which was running on it.
+    # Live on the DGX pair: the drain failed before Ray drained the machine.
+    # Rejoining it would have restarted the only copy of the 27B, which was
+    # running on it.
     from faden_backend.services.inference.drivers.ray.client import RayCommandError
 
     env, _head, worker = await _cluster(dbsession)
     fake = _Client(_placement(_copy("faden-a", [(WORKER, 0.5)], name="a1")))
 
     async def refuse(**_: Any) -> dict[str, Any]:
-        raise RayCommandError(command_type="enable_serve_drain", node_id=None, error_code="runtime_error",
+        raise RayCommandError(command_type="drain_ray_node", node_id=None, error_code="runtime_error",
                               error_message="No such file or directory")
 
-    fake.enable_serve_drain = refuse  # type: ignore[method-assign]
+    fake.drain_node = refuse  # type: ignore[method-assign]
     monkeypatch.setattr(membership, "_client", lambda gateway: fake)
     await membership.start_drain(dbsession, None, worker.id)
     await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
@@ -381,6 +633,35 @@ async def test_a_drain_that_failed_before_ray_drained_is_forgotten_not_rejoined(
 
     result = await membership.stop_drain(dbsession, worker.id)
     assert result["resuming"] is False and await _drain(dbsession, env, worker) is None
+
+
+@pytest.mark.anyio()
+async def test_a_drain_never_restarts_serve_s_controller(dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A lab cluster, 23 Dec 2026: the drain restarted Serve's controller to load the
+    # patch, and both copies of the 27B were gone before Ray drained the
+    # machine; two new ones loaded on the head for minutes.
+    env, head, worker = await _cluster(dbsession)
+    unpatched = {**_placement(_copy("faden-a", [(WORKER, 0.5)], name="a1")), "drain_patch_active": False}
+    fake = _Client(unpatched)
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+
+    plan = await membership.drain_plan(dbsession, None, worker.id)
+    assert plan["can_drain"] is False and "started before it could follow drains" in plan["reason"]
+    assert "Stop and start" in plan["reason"] and "note" not in plan
+    with pytest.raises(membership.MembershipError):
+        await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    assert worker.draining is False and await _drain(dbsession, env, worker) is None
+    assert {c[0] for c in fake.calls} == {"placement"}, "nothing but a look at the cluster"
+
+    # Nothing to move: the drain only keeps new work off the machine, and
+    # still leaves the controller alone.
+    fake.placements = [{**_placement(), "drain_patch_active": False}]
+    plan = await membership.drain_plan(dbsession, None, worker.id)
+    assert plan["can_drain"] is True and plan["copies"] == []
+    await membership.start_drain(dbsession, None, worker.id)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert ("drain", worker.id) in fake.calls and ("enable", head.id) not in fake.calls
+    assert (await _drain(dbsession, env, worker))["state"] == "drained"
 
 
 @pytest.mark.anyio()
@@ -393,6 +674,39 @@ async def test_removing_a_machine_from_a_stopped_cluster_is_just_the_record(dbse
     rows = (await dbsession.execute(select(InferenceEnvironmentNode.node_id).where(
         InferenceEnvironmentNode.environment_id == env.id))).scalars().all()
     assert rows == [head.id]
+
+
+@pytest.mark.anyio()
+async def test_a_plan_names_the_cluster_as_it_is(dbsession: AsyncSession, client: _Client) -> None:
+    """A lab cluster, 23 Dec 2026: a cluster that was running and checking a machine read "<name> is stopped"."""
+    env, _head, worker = await _cluster(dbsession)
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "running"
+    env.status = "degraded"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "running"
+    env.status = "pending"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "pending"
+    env.desired_state, env.status = "stopped", "ready"
+    assert (await membership.drain_plan(dbsession, None, worker.id))["cluster_state"] == "stopped"
+
+
+@pytest.mark.parametrize(("status", "word"), [("failed", "failed"), ("preparing", "starting")])
+@pytest.mark.anyio()
+async def test_a_cluster_meant_to_run_that_is_not_ready_keeps_its_machines(
+    dbsession: AsyncSession, client: _Client, status: str, word: str,
+) -> None:
+    """Taking the machine off the record alone would leave what Ray runs on it unseen."""
+    env, head, worker = await _cluster(dbsession, status=status)
+    plan = await membership.removal_plan(dbsession, None, env.id, worker.id)
+    assert plan["can_drain"] is False and plan["cluster_state"] == status
+    assert plan["reason"].startswith(f"{env.name} is {word} right now.")
+    with pytest.raises(MembershipError, match="once the cluster is ready again"):
+        await membership.remove_member(dbsession, None, env.id, worker.id)
+    head_plan = await membership.removal_plan(dbsession, None, env.id, head.id)
+    assert head_plan["can_drain"] is False, "nor its head"
+    rows = (await dbsession.execute(select(InferenceEnvironmentNode.node_id).where(
+        InferenceEnvironmentNode.environment_id == env.id))).scalars().all()
+    assert sorted(map(str, rows)) == sorted([str(head.id), str(worker.id)])
+    assert client.calls == []
 
 
 @pytest.mark.anyio()

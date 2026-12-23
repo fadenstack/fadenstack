@@ -1658,6 +1658,120 @@ async def test_a_failed_start_is_said_at_once_and_stopped_when_it_would_recur(
         assert "trying again" in dep.phase_message
 
 
+async def test_the_old_version_s_copies_are_not_the_new_one_serving(
+    deployment_env: Any, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """While Serve rolls out a new version (DEPLOYING), the old version's copies count as ready.
+
+    They are no copy of the new version serving: when they are gone and the
+    new version's start fails the same way every time, it is stopped.
+    """
+    from faden_backend.services.inference.drivers.ray import deployment as deployment_mod
+    from faden_backend.services.inference.drivers.ray.logs import EngineFailure
+
+    _fast_readiness(monkeypatch)
+
+    async def failed(app_name: str, *, after: Any = None) -> EngineFailure:
+        return EngineFailure(
+            cause="ValueError: There is no module or parameter named 'ngram_embedding.weight_scale' (on 192.0.2.49)",
+            start_failed=True,
+        )
+
+    monkeypatch.setattr(deployment_mod, "engine_root_cause", failed)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+
+    def _fake(serve_result: dict[str, Any]) -> _FakeNodeControl:
+        return _FakeNodeControl(
+            result_json=_healthy_probe_result(),
+            results={
+                NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+                NodeCommandType.GET_RAY_SERVE_STATUS.value: serve_result,
+                NodeCommandType.DELETE_SERVE_APP.value: {"deleted": True},
+            },
+        )
+
+    rolling = _fake(_serve_status(app, app_status="DEPLOYING"))
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=rolling)
+    assert "served_at" not in (dep.observed_status_json or {})
+
+    gone = _fake(_serve_starting(app))
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=gone)
+    assert dep.phase == "failed" and len(gone.by_type(NodeCommandType.DELETE_SERVE_APP.value)) == 1
+
+
+async def test_a_version_that_has_served_is_never_stopped_as_a_failed_start(
+    deployment_env: Any, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lab cluster, 23 Dec 2026: a drain left no copy up, and the app was deleted as a failed start.
+
+    The "cause" was a chat's error. A version that served is restarted by
+    Serve when its copies fail; it is not stopped.
+    """
+    from faden_backend.services.inference.drivers.ray import deployment as deployment_mod
+    from faden_backend.services.inference.drivers.ray.logs import EngineFailure
+
+    _fast_readiness(monkeypatch)
+
+    async def failed(app_name: str, *, after: Any = None) -> EngineFailure:
+        return EngineFailure(cause="ValueError: comes back every time (on 192.0.2.49)", start_failed=True)
+
+    monkeypatch.setattr(deployment_mod, "engine_root_cause", failed)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+
+    def _fake(serve_result: dict[str, Any]) -> _FakeNodeControl:
+        return _FakeNodeControl(
+            result_json=_healthy_probe_result(),
+            results={
+                NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+                NodeCommandType.GET_RAY_SERVE_STATUS.value: serve_result,
+                NodeCommandType.DELETE_SERVE_APP.value: {"deleted": True},
+            },
+        )
+
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=_fake(_serve_status(app)))
+    assert dep.phase == "running" and dep.observed_status_json["served_at"] >= dep.observed_status_json["applied_at"]
+
+    lost = _fake(_serve_starting(app))
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=lost)
+    assert lost.by_type(NodeCommandType.DELETE_SERVE_APP.value) == []
+    assert lost.by_type(NodeCommandType.RUN_SERVE_APP.value) == [], "Serve starts the copies; nothing is redeployed"
+    assert dep.phase == "applying" and "trying again" in dep.phase_message
+
+
+async def test_a_cause_that_is_not_the_start_s_own_never_stops_it(
+    deployment_env: Any, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine's last error may be a request's; it is not named as the reason a start failed."""
+    from faden_backend.services.inference.drivers.ray import deployment as deployment_mod
+    from faden_backend.services.inference.drivers.ray.logs import EngineFailure
+
+    _fast_readiness(monkeypatch)
+
+    async def hint(app_name: str, *, after: Any = None) -> EngineFailure:
+        return EngineFailure(
+            cause="vllm.exceptions.VLLMValidationError: System message must be at the beginning. (on 192.0.2.49)",
+            start_failed=True, own_cause=False,
+        )
+
+    monkeypatch.setattr(deployment_mod, "engine_root_cause", hint)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    fake = _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={
+            NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+            NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_starting(app),
+            NodeCommandType.DELETE_SERVE_APP.value: {"deleted": True},
+        },
+    )
+    await _ray_driver().deployment_manager.reconcile_deployment(dbsession, dep, node_control=fake)
+
+    assert fake.by_type(NodeCommandType.DELETE_SERVE_APP.value) == []
+    assert dep.phase == "applying" and dep.phase_message == "A start failed. Ray is trying again."
+
+
 _SETUP_TRACEBACK = (
     "Traceback (most recent call last):\n"
     '  File "/usr/local/lib/python3.12/dist-packages/ray/llm/_internal/serve/core/server/llm_server.py", '

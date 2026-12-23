@@ -347,6 +347,35 @@ describe("ClusterDetailPage", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith(ENV_ID, WORKER_NODE_ID, true));
   });
 
+  it("names a running cluster as running when the machine is not in Ray", async () => {
+    // .242, 23 Dec 2026: a drained machine Ray had let go read "dgx-pair is stopped".
+    vi.spyOn(inferenceApi, "memberRemovalPlan").mockResolvedValue({
+      ...removalPlan([]),
+      cluster_state: "running",
+      ray_node_id: null,
+    });
+    await renderDetail();
+
+    await userEvent.click(screen.getByRole("button", { name: "gpu-01, worker" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove from cluster" }));
+    expect(await screen.findByText(/gpu-01 is not in Ray right now/)).toBeInTheDocument();
+    expect(screen.queryByText(/is stopped/)).not.toBeInTheDocument();
+  });
+
+  it("says a cluster that never started has not started", async () => {
+    vi.spyOn(inferenceApi, "memberRemovalPlan").mockResolvedValue({
+      ...removalPlan([]),
+      cluster_running: false,
+      cluster_state: "pending",
+      ray_node_id: null,
+    });
+    await renderDetail();
+
+    await userEvent.click(screen.getByRole("button", { name: "gpu-01, worker" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove from cluster" }));
+    expect(await screen.findByText("dgx-pair has not started yet: gpu-01 only leaves its record.")).toBeInTheDocument();
+  });
+
   it("does not offer to remove the head while the cluster runs", async () => {
     vi.spyOn(inferenceApi, "memberRemovalPlan").mockResolvedValue({
       ...removalPlan([]),

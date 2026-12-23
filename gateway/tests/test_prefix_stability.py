@@ -26,7 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_gateway.db.models.gateway import ProviderType
 from faden_gateway.services.gateway import llm_adapter
 from faden_gateway.services.gateway.context_assembler import ContextAssembler
-from faden_gateway.services.gateway.llm_adapter import CompletionResult, LLMAdapter, _system_first
+from faden_gateway.services.gateway.llm_adapter import (
+    CompletionResult,
+    LLMAdapter,
+    _leading_systems_as_one,
+    _system_first,
+)
 from faden_gateway.services.gateway.service import GatewayService
 from faden_gateway.services.gateway.skills_client import ResolvedSkill, SkillResolveResult, SkillsClient
 from faden_gateway.services.registry import service_registry
@@ -267,14 +272,50 @@ async def test_a_refused_stream_goes_again_with_system_messages_up_front() -> No
 
 @pytest.mark.anyio
 @pytest.mark.usefixtures("fresh_memory")
-async def test_two_system_messages_before_the_history_go_again_as_one() -> None:
-    """Qwen3.8, 2026-09-30: "System message must be at the beginning." with none after the history."""
+async def test_two_system_messages_before_the_history_go_as_one_at_once() -> None:
+    """Qwen3.8, 2026-09-30: "System message must be at the beginning." with none after the history.
+
+    Sent as one from the start, the request is never refused: no second
+    attempt, and nothing remembered for the model.
+    """
     seen: list[httpx.Request] = []
     refusal = "System message must be at the beginning."
     async with _refusing_engine(seen, refusal=refusal) as http:
         out = await _stream(LLMAdapter(http_client=http), payload={"model": "qwen3.8", "messages": TWO_LEADING})
     assert b"ok" in b"".join(out)
-    assert [_contents(request) for request in seen] == [["date", "pii", "q1"], ["date\n\npii", "q1"]]
+    assert [_contents(request) for request in seen] == [["date\n\npii", "q1"]]
+    assert "qwen3.8" not in llm_adapter._SYSTEM_FIRST  # noqa: SLF001 - nothing remembered
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("fresh_memory")
+async def test_a_leading_run_goes_as_one_and_a_late_system_message_still_goes_again() -> None:
+    """The run before the history is one from the start; a turn's skill after it keeps its place until refused."""
+    seen: list[httpx.Request] = []
+    messages = [{"role": "system", "content": "date"}, {"role": "system", "content": "pii"}, *LATE_SYSTEM[1:]]
+    refusal = "System message must be at the beginning."
+    async with _refusing_engine(seen, refusal=refusal, status=500) as http:
+        out = await _stream(LLMAdapter(http_client=http), payload={"model": "qwen3.8", "messages": messages})
+    assert b"ok" in b"".join(out)
+    assert [_contents(request) for request in seen] == [
+        ["date\n\npii", "q1", "a1", "skill", "q2"],
+        ["date\n\npii\n\nskill", "q1", "a1", "q2"],
+    ]
+
+
+def test_a_leading_run_with_more_than_text_is_left_as_it_is() -> None:
+    marked = [
+        {"role": "system", "content": [{"type": "text", "text": "date", "cache_control": {"type": "ephemeral"}}]},
+        {"role": "system", "content": "pii"},
+        {"role": "user", "content": "q"},
+    ]
+    named = [{"role": "system", "content": "date", "name": "clock"}, {"role": "system", "content": "pii"}]
+    assert _leading_systems_as_one(marked) is marked
+    assert _leading_systems_as_one(named) is named
+    assert _leading_systems_as_one(TWO_LEADING) == [
+        {"role": "system", "content": "date\n\npii"}, {"role": "user", "content": "q1"},
+    ]
+    assert _leading_systems_as_one(LATE_SYSTEM) is LATE_SYSTEM, "one system message first: left as it is"
 
 
 @pytest.mark.anyio

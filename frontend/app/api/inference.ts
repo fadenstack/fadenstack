@@ -753,6 +753,8 @@ export interface DrainPlan {
   environment_id?: string;
   environment_name?: string;
   cluster_running?: boolean;
+  /** "running", "stopped", "pending" (never started), or the status of a cluster that is not ready. */
+  cluster_state?: string;
   copies: DrainCopy[];
   moving: number;
   stopping: number;
