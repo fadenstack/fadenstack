@@ -97,6 +97,14 @@ def _access_token(*, secret: str, user: User, agent: Agent, device_id: uuid.UUID
 ACCESS_TOKEN_MAX_S = 300
 
 
+def _access_ttl(life: Lifetimes, now: datetime, ends: datetime) -> int:
+    """How long an access token lives: its lifetime, never past *ends*, its sign-in's end (ASVS 5.0 V7.4.1).
+
+    Nothing else ends an access token there. Its idle end does not count: using the token is use.
+    """
+    return max(1, min(life.access_s, int((ends - now).total_seconds())))
+
+
 async def lifetimes(dao: AgentsDAO, agent: Agent) -> Lifetimes:
     """How long *agent*'s tokens live, after its published version's settings; access never past the ceiling.
 
@@ -122,6 +130,8 @@ async def issue(
         raise AgentTokenError(403, decision.code, decision.detail)
     life = await lifetimes(dao, agent)
     now = datetime.now(UTC)
+    ends, idle = now + timedelta(seconds=life.refresh_s), now + timedelta(seconds=life.idle_s)
+    ttl = _access_ttl(life, now, ends)
     refresh = secrets.token_urlsafe(32)
     family = uuid.uuid4()
     await dao.add_refresh_token(
@@ -135,15 +145,15 @@ async def issue(
             device_label=device_label,
             created_at=now,
             last_used_at=now,
-            expires_at=now + timedelta(seconds=life.refresh_s),
-            idle_expires_at=now + timedelta(seconds=life.idle_s),
+            expires_at=ends,
+            idle_expires_at=idle,
         ),
     )
     return IssuedTokens(
         access_token=_access_token(
-            secret=secret, user=user, agent=agent, device_id=family, ttl=life.access_s,
+            secret=secret, user=user, agent=agent, device_id=family, ttl=ttl,
         ),
-        expires_in=life.access_s,
+        expires_in=ttl,
         refresh_token=refresh,
         refresh_expires_in=life.refresh_s,
         device_id=family,
@@ -177,7 +187,12 @@ async def refresh(dao: AgentsDAO, *, secret: str, refresh_token: str) -> IssuedT
         await dao.revoke_family(row.family_id, now)
         raise AgentTokenError(401, "invalid_refresh_token", "The refresh token is not valid.")
     first = await dao.session.get(AgentRefreshToken, row.family_id)
-    started = first.created_at if first is not None else row.created_at
+    if first is None or first.revoked_at is not None:
+        # Signed out while this token was being replaced: the sign-out did not see the new row. It ends with
+        # the rest of its sign-in; the gateway refuses its access tokens by the first row already.
+        await dao.revoke_family(row.family_id, now)
+        raise AgentTokenError(401, "invalid_refresh_token", "The refresh token is not valid.")
+    started = first.created_at
     if user.sessions_valid_after is not None and started < user.sessions_valid_after:
         # The person's sign-ins were ended since (a password change, a suspension, a change of rights): this
         # one too (ASVS 5.0 V7.4.1).
@@ -192,6 +207,10 @@ async def refresh(dao: AgentsDAO, *, secret: str, refresh_token: str) -> IssuedT
     # The sign-in ends where it always would; only idleness is renewed. A
     # lifetime lowered since takes effect now: the end moves closer.
     expires_at = min(row.expires_at, started + timedelta(seconds=life.refresh_s))
+    if expires_at <= now:
+        raise AgentTokenError(401, "refresh_token_expired", "The sign-in has expired; sign in again.")
+    idle_expires_at = now + timedelta(seconds=life.idle_s)
+    ttl = _access_ttl(life, now, expires_at)
     new_refresh = secrets.token_urlsafe(32)
     replacement = await dao.add_refresh_token(
         AgentRefreshToken(
@@ -204,7 +223,7 @@ async def refresh(dao: AgentsDAO, *, secret: str, refresh_token: str) -> IssuedT
             created_at=now,
             last_used_at=now,
             expires_at=expires_at,
-            idle_expires_at=now + timedelta(seconds=life.idle_s),
+            idle_expires_at=idle_expires_at,
         ),
     )
     row.replaced_by = replacement.id
@@ -212,9 +231,9 @@ async def refresh(dao: AgentsDAO, *, secret: str, refresh_token: str) -> IssuedT
     await dao.session.flush()
     return IssuedTokens(
         access_token=_access_token(
-            secret=secret, user=user, agent=agent, device_id=row.family_id, ttl=life.access_s,
+            secret=secret, user=user, agent=agent, device_id=row.family_id, ttl=ttl,
         ),
-        expires_in=life.access_s,
+        expires_in=ttl,
         refresh_token=new_refresh,
         refresh_expires_in=max(0, int((replacement.expires_at - now).total_seconds())),
         device_id=row.family_id,
