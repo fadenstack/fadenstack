@@ -149,8 +149,9 @@ def test_another_host_is_checked_against_the_installs_authority_by_name(tmp_path
     assert isinstance(context, ssl.SSLContext)
     assert context.check_hostname
     authority = x509.load_pem_x509_certificate((install / tls.TLS_DIR / tls.CA_PUBLIC_FILE).read_bytes())
-    held = [c.get("serialNumber") for c in context.get_ca_certs()]
-    assert format(authority.serial_number, "X") in held
+    # OpenSSL writes the serial in whole bytes (a leading 0 for an odd count of hex digits): compare numbers.
+    held = [int(c["serialNumber"], 16) for c in context.get_ca_certs()]
+    assert authority.serial_number in held
 
 
 # ── against a console that answers ──────────────────────────────────────
