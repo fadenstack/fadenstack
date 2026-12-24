@@ -16,7 +16,9 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 FROM ${PYTHON_BASE}
 
 # gcc is required by several services for native C extensions
-# (asyncpg, cryptography, pydantic-core, uvloop, etc.)
+# (asyncpg, cryptography, pydantic-core, uvloop, etc.); libc6-dev holds the C
+# library's headers and link files it needs to build anything, such as the
+# Brotli swap below (pillow_brotli/).
 # The upgrade brings Debian's fixes since the Python image was built (glibc, zlib, PAM and util-linux in December 2026).
 # docker-build-reusable.yml passes the time of a release as SYSTEM_UPDATE: a layer from the build cache would hold the
 # fixes of the day it was made.
@@ -25,6 +27,7 @@ RUN echo "Debian's updates: ${SYSTEM_UPDATE:-from the build cache, if it has the
     && apt-get update && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     gcc \
+    libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Bake uv into the image so downstream Dockerfiles don't need the
@@ -54,6 +57,15 @@ COPY requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system --compile-bytecode --require-hashes -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
+
+# Brotli 1.2.1 for the services whose Pillow wheel bundles Brotli 1.2.0 (backend, gateway, provenance): the upstream
+# archive at its pinned SHA-256 (the pin in swap_pillow_brotli.py and runtime-image/mac/deps.json), the script and
+# its test font. Each of those services runs the script after its own install (pillow_brotli/README.md). The base
+# itself has no Pillow, so nothing changes here.
+ADD --checksum=sha256:98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f \
+    https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz /usr/local/share/faden/pillow-brotli/brotli-1.2.1.tar.gz
+COPY pillow_brotli/swap_pillow_brotli.py pillow_brotli/faden-test.woff2 pillow_brotli/README.md \
+     /usr/local/share/faden/pillow-brotli/
 
 # What the image is, as GHCR shows it. .github/workflows/docker-publish.yml sets the same title, description and
 # licence on the published image and its index; cli/tests/test_image_labels.py keeps the two equal. The services
