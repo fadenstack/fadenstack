@@ -93,17 +93,21 @@ def test_a_checkout_is_never_cloned_over(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_the_release_path_runs_the_install_line_with_the_token(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url, ca: "#!/bin/sh\n")
     run: list[list[str]] = []
     monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or type("P", (), {"returncode": 0})())
     assert local_node._provision_release(
-        backend_url="http://b:8000", advertise_host="", enrollment_token="tok", use_sudo=False
+        backend_url="http://127.0.0.1:8000", advertise_host="", enrollment_token="tok", use_sudo=False,
+        allow_http=True,
     )
     assert run[0][0] == "sh"
-    assert run[0][2:] == ["--token", "tok", "--backend", "http://b:8000", "--user"]
+    assert run[0][2] == "--token-file"
+    assert run[0][4:] == ["--backend", "http://127.0.0.1:8000", "--user"]
+    assert "tok" not in run[0]  # every account can read a command's arguments
 
 
 def test_on_https_the_install_line_gets_the_installs_authority(
@@ -112,13 +116,17 @@ def test_on_https_the_install_line_gets_the_installs_authority(
     ca = tmp_path / "ca.crt"
     ca.write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", encoding="ascii")
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node.Path, "home", lambda: tmp_path)
+    fetched: list[Any] = []
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda _u, ca: fetched.append(ca) or "#!/bin/sh\n")
     run: list[list[str]] = []
     monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or type("P", (), {"returncode": 0})())
     assert local_node._provision_release(
         backend_url="https://localhost", advertise_host="", enrollment_token="tok", use_sudo=True, ca_file=ca
     )
-    assert run[0][2:] == ["--token", "tok", "--backend", "https://localhost", "--ca-file", str(ca)]
+    assert fetched == [ca]  # the line itself is fetched through it too
+    assert run[0][2] == "--token-file"
+    assert run[0][4:] == ["--backend", "https://localhost", "--ca-file", str(ca)]
 
 
 def test_a_remote_host_gets_the_authority_in_the_script(
@@ -140,7 +148,7 @@ def test_a_remote_host_gets_the_authority_in_the_script(
     )
     (script,) = sent
     assert "MIIB" in script
-    assert 'curl -fsSL --cacert "$CA"' in script
+    assert 'curl -fsSL --max-redirs 0 --cacert "$CA"' in script
     assert script.rstrip().endswith('--ca-file "$CA"')
 
 

@@ -15,7 +15,7 @@ import httpx
 
 from faden_cli.core.console import error, info, success, warning
 from faden_cli.core.private_files import write_private
-from faden_cli.core.edge import verify_for
+from faden_cli.core.edge import is_this_machine_url, trust_for, verify_for
 from faden_cli.core.registry import CORE_REPO, core_repo_clone_url
 
 # The agent lives in the core repository, under agent/.
@@ -27,10 +27,12 @@ def create_enrollment_token(
     api_token: str,
     *,
     note: str = "Auto-enrolled local node",
+    install_dir: Path | None = None,
 ) -> str | None:
     """Create an enrollment token via the backend API.
 
-    Returns the plaintext token string, or None on failure.
+    Returns the plaintext token string, or None on failure. *install_dir* is the install the console's
+    certificate is checked against (verify_for).
     """
     url = f"{backend_url.rstrip('/')}/api/admin/system/nodes/enrollment-tokens"
     headers = {
@@ -38,7 +40,10 @@ def create_enrollment_token(
         "Content-Type": "application/json",
     }
     try:
-        resp = httpx.post(url, json={"note": note}, headers=headers, timeout=15)
+        resp = httpx.post(
+            url, json={"note": note}, headers=headers, timeout=15,
+            verify=verify_for(backend_url, install_dir),
+        )
         if resp.status_code in (200, 201):
             token = resp.json().get("token", "")
             if token:
@@ -169,6 +174,7 @@ def provision_local_node_agent(
     github_token: str = "",
     workdir_override: str | None = None,
     ca_file: Path | None = None,
+    allow_http: bool = False,
 ) -> bool:
     """Install the node agent on this or a remote host.
 
@@ -178,7 +184,8 @@ def provision_local_node_agent(
     through the running backend's install line, which checks it against the
     SHA-256 this core release pins. *ca_file* is the install's ``tls/ca.crt``
     for a backend on HTTPS: the line fetches from the backend through it, and
-    the agent keeps it.
+    the agent keeps it. *allow_http* (development only) lets the line come
+    over plain HTTP from this machine.
     """
     agent_dir = core_agent_dir(workspace)
     branch = branch.strip() or "main"
@@ -214,6 +221,7 @@ def provision_local_node_agent(
             enrollment_token=enrollment_token,
             use_sudo=use_sudo,
             ca_file=ca_file,
+            allow_http=allow_http,
         )
 
     # Try binary-first: if a pre-built executable exists, skip the venv.
@@ -244,6 +252,7 @@ def _provision_release(
     enrollment_token: str,
     use_sudo: bool,
     ca_file: Path | None = None,
+    allow_http: bool = False,
 ) -> bool:
     """Install the released agent through the backend's own install line (Linux).
 
@@ -257,22 +266,29 @@ def _provision_release(
             "or run from a development workspace."
         )
         return False
-    script = _fetch_install_line(backend_url)
+    refused = _install_line_refusal(backend_url, allow_http=allow_http)
+    if refused:
+        error(refused)
+        return False
+    script = _fetch_install_line(backend_url, ca_file)
     if script is None:
         return False
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".sh", newline="\n") as handle:
-        handle.write(script)
-        path = Path(handle.name)
-    try:
-        env = {**os.environ}
-        for line in _build_env_lines(backend_url, advertise_host, enrollment_token):
-            key, _, value = line.partition("=")
+    env = {**os.environ}
+    for line in _build_env_lines(backend_url, advertise_host, enrollment_token):
+        key, _, value = line.partition("=")
+        if key != _TOKEN_VARIABLE:  # the line reads the token from a file
             env[key] = value
-        args = _install_line_args(backend_url, enrollment_token, use_sudo, str(ca_file) if ca_file else None)
+    # The line and the token lie in a new folder of this user's own (0700, in the home folder, not a shared
+    # /tmp). The token is a file there (0600), not an argument: every account can read a command's arguments.
+    with tempfile.TemporaryDirectory(prefix=".faden-agent-", dir=Path.home()) as folder:
+        path = Path(folder) / "faden-agent.sh"
+        path.write_text(script, encoding="utf-8", newline="\n")
+        token_file = ""
+        if enrollment_token:
+            token_file = str(write_private(Path(folder) / "token", enrollment_token.encode()))
+        args = _install_line_args(backend_url, token_file, use_sudo, str(ca_file) if ca_file else None)
         info("Installing the released node agent through the backend's install line.")
         proc = subprocess.run(["sh", str(path), *args], env=env)  # noqa: S603, S607
-    finally:
-        path.unlink(missing_ok=True)
     if proc.returncode != 0:
         error("Installing the released node agent failed.")
         return False
@@ -280,20 +296,66 @@ def _provision_release(
     return True
 
 
-def _install_line_args(backend_url: str, enrollment_token: str, use_sudo: bool, ca_file: str | None) -> list[str]:
-    args = ["--token", enrollment_token, "--backend", backend_url] if enrollment_token else ["--join", backend_url]
+#: Where the agent finds its enrolment token. The install line takes it from a file (--token-file).
+_TOKEN_VARIABLE = "FADEN_NODE_AGENT_ENROLLMENT_TOKEN"  # noqa: S105 - the variable's name, not a token
+
+
+def _install_line_args(backend_url: str, token_file: str, use_sudo: bool, ca_file: str | None) -> list[str]:
+    """The install line's options: with *token_file* it enrols with the token there, else it asks to join.
+
+    The token itself is never an argument: every account on the machine can read a command's arguments.
+    """
+    args = ["--token-file", token_file, "--backend", backend_url] if token_file else ["--join", backend_url]
     if ca_file:
         args += ["--ca-file", ca_file]
     return args if use_sudo else [*args, "--user"]
 
 
-def _fetch_install_line(backend_url: str) -> str | None:
+def _install_line_refusal(backend_url: str, *, remote: bool = False, allow_http: bool = False) -> str | None:
+    """Why the install line is not taken from *backend_url*, or None.
+
+    The line runs with root rights (it calls sudo), so it comes over HTTPS (ASVS 5.0 V12.3.1). Plain HTTP
+    only with *allow_http*, for development, and only from this machine (``localhost`` or a loopback
+    address): any account here that answers on that port while the console is down could hand over its own
+    line. On a *remote* host, never: there those addresses name that host, not this one's console.
+    """
+    scheme = urlparse(backend_url).scheme
+    if scheme == "https":
+        return None
+    if scheme == "http" and allow_http and not remote and is_this_machine_url(backend_url):
+        return None
+    if remote:
+        why = "on the remote host, so it is taken from an https:// address only"
+    else:
+        why = (
+            "so it comes over HTTPS. For development only, --local-node-allow-http takes it over plain HTTP "
+            "from this machine (localhost)"
+        )
+    return (
+        f"{backend_url} is not an HTTPS address. The install line runs with root rights {why}. Give an "
+        "https:// address with --local-node-backend-url, or turn HTTPS on first (faden tls generate)."
+    )
+
+
+def _fetch_install_line(backend_url: str, ca_file: Path | None) -> str | None:
+    """The backend's install line, from a server whose certificate was checked, without a redirect.
+
+    The line runs with root rights. Its server's certificate is checked against the system's authorities and
+    *ca_file*, the install's own ``tls/ca.crt``, with the name checked (ASVS 5.0 V12.3.2), as the line's own
+    curl checks it. A redirect is refused: it could lead to another server, or to plain HTTP.
+    """
     url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
     try:
-        resp = httpx.get(url, timeout=30, verify=verify_for(backend_url), follow_redirects=True)
+        resp = httpx.get(url, timeout=30, verify=trust_for(ca_file), follow_redirects=False)
         resp.raise_for_status()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, OSError) as exc:
         error(f"Could not fetch the install line from {url}: {exc}")
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            checked = f"{ca_file} and the system's authorities" if ca_file else "the system's authorities"
+            info(
+                f"Its certificate is checked against {checked}, for the name in the address. If the "
+                "certificate names another, give that name with --local-node-backend-url."
+            )
         return None
     return resp.text
 
@@ -312,6 +374,13 @@ def _provision_remote_release(
     With *ca_file* the install's authority goes along in the script itself: the
     remote host fetches the line through it, and the agent keeps it.
     """
+    refused = _install_line_refusal(backend_url, remote=True)
+    if refused:
+        error(refused)
+        return False
+    if not enrollment_token.isprintable():
+        error("The enrolment token holds a character that does not fit on one line.")
+        return False
     ssh = shutil.which("ssh")
     if not ssh:
         error("ssh is not installed or not on PATH.")
@@ -320,25 +389,42 @@ def _provision_remote_release(
     env = " ".join(
         f"{q(key)}={q(value)}"
         for key, _, value in (line.partition("=") for line in _build_env_lines(backend_url, advertise_host, enrollment_token))
+        if key != _TOKEN_VARIABLE
     )
     ca_pem = ca_file.read_text(encoding="ascii").strip() if ca_file else ""
-    args = " ".join(q(a) for a in _install_line_args(backend_url, enrollment_token, use_sudo, None))
+    # The token goes to the remote host on ssh's input, into a file the script makes there (mktemp: 0600).
+    token_file = '"$TOKF"' if enrollment_token else ""
+    options = _install_line_args(backend_url, token_file, use_sudo, None)
+    args = " ".join(a if a == token_file else q(a) for a in options)
     line_url = q(backend_url.rstrip("/") + "/api/install/faden-agent.sh")
+    files = ['"$TMP"']
+    setup = ""
     if ca_pem:
-        trust = f"""CA=$(mktemp)
-trap 'rm -f "$TMP" "$CA"' EXIT
+        files.append('"$CA"')
+        cleanup = " ".join(files)
+        setup += f"""CA=$(mktemp)
+trap 'rm -f {cleanup}' EXIT
 cat > "$CA" <<'FADEN_CA'
 {ca_pem}
 FADEN_CA
-curl -fsSL --cacert "$CA" -o "$TMP" {line_url}
 """
         args += ' --ca-file "$CA"'
-    else:
-        trust = f'curl -fsSL -o "$TMP" {line_url}\n'
+    if enrollment_token:
+        files.append('"$TOKF"')
+        cleanup = " ".join(files)
+        setup += f"""TOKF=$(mktemp)
+trap 'rm -f {cleanup}' EXIT
+cat > "$TOKF" <<'FADEN_TOKEN'
+{enrollment_token}
+FADEN_TOKEN
+"""
+    trust = '--cacert "$CA" ' if ca_pem else ""
+    # No redirect is followed (--max-redirs 0): it could lead to another server, or to plain HTTP.
     script = f"""set -eu
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
-{trust}env {env} sh "$TMP" {args}
+{setup}curl -fsSL --max-redirs 0 {trust}-o "$TMP" {line_url}
+env {env} sh "$TMP" {args}
 """
     info(f"Installing the released node agent on remote host '{remote_host}'")
     proc = subprocess.run([ssh, remote_host, "bash -s"], input=script, text=True, capture_output=True)  # noqa: S603

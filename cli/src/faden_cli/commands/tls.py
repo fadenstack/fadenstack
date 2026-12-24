@@ -98,7 +98,7 @@ def apply_to_proxy(install_dir: Path, *, recreate: bool = False, reload: bool = 
         error(f"Restarting the proxy failed (exit code {rc}); see: faden logs {PROXY_SERVICE}")
         return False
     url = console_url(install_dir, read_env_file(install_dir / ".env"))
-    if wait_for_backend(url, timeout=90):
+    if wait_for_backend(url, timeout=90, install_dir=install_dir):
         success(f"The console answers at {url}")
         return True
     error(f"The console does not answer at {url}; see: faden logs {PROXY_SERVICE}")
