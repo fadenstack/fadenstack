@@ -63,6 +63,16 @@ _TOOLS = frozenset({"env", "apt-get", "apt", "dnf", "yum", "fwupdmgr", "systemct
 # apt-get without questions: debconf takes its defaults, dpkg keeps a
 # configuration file the administrator changed. sudo drops the environment,
 # so env sets it inside the command line.
+#
+# sudo compares a command's arguments as one string joined with spaces, so the
+# caller can regroup the words: `env LC_ALL=C 'DEBIAN_FRONTEND=noninteractive
+# /usr/bin/apt-get' -q update` matches the rule, and env reads the second word
+# as an assignment and runs `-q`, looked up on PATH. So the rule sets
+# secure_path for the agent's user (sudo_rule): whatever env looks up comes from
+# the system directories, and no word starts with PATH=, however the words are
+# regrouped. A PATH word here would not do: merged with the Dpkg::Options words,
+# its value gains empty and relative entries, which name the caller's directory.
+# tests/test_sudo_rule.py tries every regrouping.
 _APT = ("env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-q")
 _APT_UPGRADE = (*_APT, "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold")
 
@@ -178,7 +188,10 @@ def sudo_rule(user: str) -> str | None:
 
     One entry per command line, arguments included: sudo refuses the same
     programs with any other arguments. Only the lines whose programs this host
-    has, and none at all on a host without a package or firmware tool.
+    has, and none at all on a host without a package or firmware tool. A first
+    line sets secure_path for *user*, so a program env looks up comes from
+    SYSTEM_PATH, never from the caller's PATH (see ``_APT``). A user in sudo's
+    exempt_group is exempt from secure_path.
     """
     entries: list[str] = []
     for cmd in SUDO_COMMANDS:
@@ -190,7 +203,7 @@ def sudo_rule(user: str) -> str | None:
             entries.append(entry)
     if not entries:
         return None
-    return f"{user} ALL=(root) NOPASSWD: {', '.join(entries)}\n"
+    return f'Defaults:{user} secure_path="{SYSTEM_PATH}"\n{user} ALL=(root) NOPASSWD: {", ".join(entries)}\n'
 
 
 def _needs_sudo() -> bool:

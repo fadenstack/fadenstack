@@ -90,9 +90,11 @@ def _sudo_lines(monkeypatch: pytest.MonkeyPatch, manager: str = "apt") -> set[tu
 
 def _entries(rule: str) -> list[tuple[str, ...]]:
     """The rule's command lines, each as the words sudo compares, with sudoers' escapes undone."""
-    head, _, commands = rule.partition(" NOPASSWD: ")
+    defaults, _, entry_line = rule.partition("\n")
+    assert defaults == 'Defaults:svc secure_path="/usr/sbin:/usr/bin:/sbin:/bin"'
+    head, _, commands = entry_line.partition(" NOPASSWD: ")
     assert head == "svc ALL=(root)"
-    assert rule.endswith("\n") and rule.count("\n") == 1
+    assert rule.endswith("\n") and rule.count("\n") == 2
     lines = []
     for entry in commands.strip().split(", "):
         # sudoers reads , : = and \ in an argument as syntax unless a backslash comes first.
@@ -121,6 +123,56 @@ def test_the_rule_is_exactly_what_the_updater_runs_through_sudo(
     assert len(apt_lines) == 3
     assert all(line[:4] == (ENV, "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", APT_GET) for line in apt_lines)
     assert (SYSTEMCTL, "reboot") in allowed
+
+
+def _regroupings(words: tuple[str, ...]) -> list[list[str]]:
+    """Every way to join neighbouring words with a space: argument lists sudo compares as the same string."""
+    out: list[list[str]] = []
+    for cuts in range(2 ** (len(words) - 1)):
+        groups, current = [], words[0]
+        for i, word in enumerate(words[1:]):
+            if cuts >> i & 1:
+                current += " " + word
+            else:
+                groups.append(current)
+                current = word
+        out.append([*groups, current])
+    return out
+
+
+def _env_runs(args: list[str]) -> tuple[str, dict[str, str]]:
+    """What GNU env does with *args*: the leading words with = are assignments, the next word is the program."""
+    assigned: dict[str, str] = {}
+    for i, word in enumerate(args):
+        if "=" not in word:
+            return word, assigned
+        name, _, value = word.partition("=")
+        assigned[name] = value
+    return "", assigned
+
+
+def test_regrouped_words_never_make_env_look_up_a_program_on_the_callers_path(
+    monkeypatch: pytest.MonkeyPatch, tools: dict[str, str]
+) -> None:
+    # sudo joins the arguments with spaces and compares that one string with the rule's, so
+    # `env LC_ALL=C 'DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get' -q update` matches too.
+    rule = system_updater.sudo_rule("svc")
+    assert rule is not None
+    # A bare word env runs is looked up on PATH: secure_path makes that the system directories.
+    assert rule.startswith('Defaults:svc secure_path="/usr/sbin:/usr/bin:/sbin:/bin"\n')
+    system_dirs = system_updater.SYSTEM_PATH.split(":")
+    env_lines = [line for line in _entries(rule) if line[0] == ENV]
+    assert len(env_lines) == 3
+    for line in env_lines:
+        for args in _regroupings(line[1:]):
+            program, assigned = _env_runs(args)
+            # No regrouping sets PATH, LD_* or another variable that changes what runs.
+            assert not {"PATH", "LD_PRELOAD", "LD_LIBRARY_PATH"} & set(assigned), args
+            if program.startswith("/"):
+                # apt-get, or a name with words appended in its directory (/usr/bin/apt-get -q): root's.
+                assert any(program.startswith(d + "/") for d in system_dirs), args
+            else:
+                assert "/" not in program, args
 
 
 def test_each_package_manager_runs_only_its_own_upgrade(
@@ -380,7 +432,7 @@ def test_init_leaves_a_file_it_did_not_write_alone(
     assert root.calls == []
     err = capsys.readouterr().err
     assert "left as it is" in err
-    assert _rule().strip() in err
+    assert all(f"    {line}\n" in err for line in _rule().strip().splitlines())
 
 
 def test_a_rule_that_fails_visudo_is_never_put_in_place(

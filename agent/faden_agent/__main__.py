@@ -1132,7 +1132,8 @@ def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
     if current is not None and not _is_wide_rule(current, svc_user):
         print(f"  {_SUDOERS_FILE} holds entries this agent did not write; it is left as it is.", file=sys.stderr)
         print("  System updates need only this rule:", file=sys.stderr)
-        print(f"    {rule.strip()}", file=sys.stderr)
+        for line in rule.strip().splitlines():
+            print(f"    {line}", file=sys.stderr)
         return False
     if not _write_sudoers(sudo, visudo, rule):
         print(f"  ERROR: Failed to install {_SUDOERS_FILE}", file=sys.stderr)
