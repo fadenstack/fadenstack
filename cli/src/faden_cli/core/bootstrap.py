@@ -19,7 +19,13 @@ from pathlib import Path
 import httpx
 
 from faden_cli.core.console import console, error, success, warning
-from faden_cli.core.edge import verify_for
+from faden_cli.core.edge import (
+    PROXY_CONTAINER,
+    first_certificate,
+    is_this_machine_url,
+    served_certificate,
+    verify_for,
+)
 from faden_cli.core.env_gen import BOOTSTRAP_TOKEN_KEY, read_env_file
 from faden_cli.core.private_files import write_durable
 
@@ -50,9 +56,29 @@ def wait_for_backend(base_url: str, *, timeout: int = 120, install_dir: Path | N
     if refused:
         warning(
             f"The console at {base_url} answers, but its certificate did not pass the check: {refused}. "
-            "faden tls status shows the certificate the install serves."
+            + _reload_hint(base_url, install_dir)
+            + "faden tls status shows the certificate the install serves."
         )
     return False
+
+
+def _reload_hint(base_url: str, install_dir: Path | None) -> str:
+    """How to have the proxy load tls/edge.crt when it presents another certificate; empty otherwise.
+
+    A renewal or faden tls with --no-restart writes the file; the proxy goes on presenting what it loaded.
+    """
+    from faden_cli.core import tls  # noqa: PLC0415
+
+    if install_dir is None or not is_this_machine_url(base_url):
+        return ""
+    on_disk = first_certificate(Path(install_dir) / tls.TLS_DIR / tls.CERT_FILE)
+    served = served_certificate(base_url)
+    if on_disk is None or served is None or served == on_disk:
+        return ""
+    return (
+        "The proxy presents another certificate than tls/edge.crt. If that file is new (a renewal, or"
+        f" faden tls with --no-restart), reload the proxy: docker exec {PROXY_CONTAINER} nginx -s reload. "
+    )
 
 
 def check_needs_bootstrap(base_url: str, install_dir: Path | None = None) -> bool | None:

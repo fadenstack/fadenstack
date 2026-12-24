@@ -232,6 +232,33 @@ def test_a_refused_certificate_is_named_when_the_health_gate_gives_up(
     assert "faden tls status" in out
 
 
+def test_a_certificate_the_proxy_has_not_loaded_yet_names_the_reload(
+    serve: Serve, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A renewal (or faden tls --no-restart) wrote tls/edge.crt; the proxy still presents the one before."""
+    install = _made_here(tmp_path / "install")
+    url = serve(*_served(_made_here(tmp_path / "before")))  # what the proxy loaded
+    assert not bootstrap.wait_for_backend(url, timeout=1, install_dir=install)
+    out = " ".join(capsys.readouterr().out.split())
+    assert "The proxy presents another certificate than tls/edge.crt." in out
+    assert "reload the proxy: docker exec faden-nginx nginx -s reload." in out
+    assert "faden tls status" in out
+
+
+def test_a_certificate_the_proxy_serves_but_the_check_refuses_names_no_reload(
+    serve: Serve, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proxy presents tls/edge.crt and the check refuses it anyway (it ran out): no reload helps."""
+    install = _made_here(tmp_path / "install")
+    url = serve(*_served(install))
+    monkeypatch.setattr(edge, "verify_for", lambda *_a, **_k: ssl.create_default_context())
+    monkeypatch.setattr(bootstrap, "verify_for", lambda *_a, **_k: ssl.create_default_context())
+    assert not bootstrap.wait_for_backend(url, timeout=1, install_dir=install)
+    out = " ".join(capsys.readouterr().out.split())
+    assert "certificate did not pass the check" in out
+    assert "reload the proxy" not in out
+
+
 # ── every caller names its install ──────────────────────────────────────
 
 
