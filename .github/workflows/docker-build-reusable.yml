@@ -19,6 +19,8 @@
 #               comment). GHCR shows the description on the package's page.
 #   licenses  — SPDX expression (default Apache-2.0, the repository's licence).
 #
+# Output: digest — the pushed image's digest (sha256:...), for a caller that signs it.
+#
 # Labels and annotations: metadata-action fills the OCI keys from the repository
 # (its description and the title "fadenstack" for every image); the title,
 # description and licenses here replace them, both as the image's labels and as
@@ -79,6 +81,10 @@ on:
         required: false
         type: string
         default: Apache-2.0
+    outputs:
+      digest:
+        description: The pushed image's digest (sha256:...)
+        value: ${{ jobs.build-and-push.outputs.digest }}
 
 permissions:
   contents: read
@@ -89,6 +95,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - name: Checkout
@@ -181,6 +189,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ${{ inputs.context }}
