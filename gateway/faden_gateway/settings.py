@@ -217,6 +217,9 @@ class Settings(BaseSettings):
     # through, instead of through LiteLLM (see LLMAdapter._stream_direct).
     # False sends it through LiteLLM as before.
     vllm_direct_stream: bool = True
+    # Whose requests share a prompt cache on the gateway's own engines (cache_salt.py): each person's
+    # own ("person"), or a usage group's ("team"). A person without a team keeps their own.
+    prompt_cache_scope: Literal["person", "team"] = "person"
 
     # Langfuse observability
     langfuse_enabled: bool = False
