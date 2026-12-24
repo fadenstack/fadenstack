@@ -187,8 +187,8 @@ def root_only(path: str) -> bool:
 def wrapper_text(name: str) -> str | None:
     """The program init writes for the apt action *name*, or None on a host without apt-get.
 
-    It sets APT_ENV and runs apt-get with the action's words; it reads no argument and no
-    variable of its caller.
+    It sets APT_ENV and runs apt-get with the action's words. It reads no argument; of the
+    environment, it relies on sudo's env_reset (the default) for what it does not set.
     """
     apt_get = system_tool("apt-get")
     if apt_get is None:
