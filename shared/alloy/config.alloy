@@ -36,5 +36,22 @@ discovery.relabel "docker_labeled" {
 loki.source.docker "dockerlogs" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.docker_labeled.output
+  forward_to = [loki.process.audit_stream.receiver]
+}
+
+// The backend's audit lines ("AUDIT {...}", backend services/audit/chain.py) go to a stream of their
+// own: log_stream="audit". The console's log viewer leaves that stream out for whoever may not read
+// the audit log (backend web/api/logs/views.py, AUDIT_STREAM_LABEL).
+loki.process "audit_stream" {
   forward_to = [loki.write.default.receiver]
+
+  stage.match {
+    selector = "{container=~\"faden-backend|faden-backend-worker\"} |= \"AUDIT {\""
+
+    stage.static_labels {
+      values = {
+        log_stream = "audit",
+      }
+    }
+  }
 }

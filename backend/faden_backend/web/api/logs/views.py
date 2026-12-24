@@ -46,7 +46,13 @@ _WS_LOGS_PERMISSION = ("logs", "read")
 #: are for those who may read the audit log (``audit:read``; ASVS 5.0 V8.2.2, GDPR Art. 5(1)(c), 25(2)).
 _AUDIT_READ = ("audit", "read")
 AUDIT_LINE_MARK = "AUDIT {"
-#: A line filter put right after each stream selector of a query for someone without ``audit:read``.
+#: Alloy puts the backend's audit lines in a stream of their own, with this label
+#: (``shared/alloy/config.alloy``, ``loki.process "audit_stream"``). A query for someone without
+#: ``audit:read`` leaves that stream out by its label, inside each stream selector; an answer drops it whole.
+AUDIT_STREAM_LABEL = ("log_stream", "audit")
+_AUDIT_STREAM_MATCHER = f'{AUDIT_STREAM_LABEL[0]}!="{AUDIT_STREAM_LABEL[1]}"'
+#: And a line filter right after each stream selector: for lines stored before Alloy labelled them, and for a
+#: stream the label missed.
 _AUDIT_LINE_FILTER = f' != "{AUDIT_LINE_MARK}"'
 
 
@@ -298,12 +304,14 @@ class _UnreadableQueryError(Exception):
 
 
 def _filter_each_selector(query: str) -> str:
-    """*query* with ``_AUDIT_LINE_FILTER`` right after each of its stream selectors.
+    """*query* without the audit stream, and with ``_AUDIT_LINE_FILTER`` right after each stream selector.
 
-    *query* is Loki's own formatting (:func:`_without_audit_lines`): no comments, every string closed. The
-    line filter runs before any other stage of its selector's pipeline, so no parser, ``line_format``, label
-    filter or metric reaches an audit line. Anything that does not read as such a query is refused, never
-    passed on: a comment, a single-quoted or unclosed string, an unbalanced brace, no selector at all.
+    *query* is Loki's own formatting (:func:`_without_audit_lines`): no comments, every string closed.
+    ``_AUDIT_STREAM_MATCHER`` goes into each selector, so a selector that asks for the audit stream selects
+    nothing. The line filter runs before any other stage of its selector's pipeline, so no parser,
+    ``line_format``, label filter or metric reaches an audit line. Anything that does not read as such a query
+    is refused, never passed on: a comment, a single-quoted or unclosed string, an unbalanced brace, no
+    selector at all.
     """
     out: list[str] = []
     depth = 0
@@ -313,7 +321,6 @@ def _filter_each_selector(query: str) -> str:
             raise _UnreadableQueryError(tok[:1])
         if tok[0] in '"`' and not _FORMATTED_STRING.fullmatch(tok):
             raise _UnreadableQueryError("string")
-        out.append(tok)
         if tok == "{":
             depth += 1
         elif tok == "}":
@@ -322,7 +329,11 @@ def _filter_each_selector(query: str) -> str:
             depth -= 1
             if depth == 0:
                 selectors += 1
-                out.append(_AUDIT_LINE_FILTER)
+                empty = next((t for t in reversed(out) if not t.isspace()), "") == "{"
+                matcher = _AUDIT_STREAM_MATCHER if empty else ", " + _AUDIT_STREAM_MATCHER
+                out.extend((matcher, tok, _AUDIT_LINE_FILTER))
+                continue
+        out.append(tok)
     if depth or not selectors:
         raise _UnreadableQueryError("selector")
     return "".join(out)
@@ -353,6 +364,11 @@ def _is_audit_line(line: object) -> bool:
     return not isinstance(line, str) or AUDIT_LINE_MARK in line
 
 
+def _is_audit_stream(labels: object) -> bool:
+    """Whether a stream's *labels* are the audit stream's (``AUDIT_STREAM_LABEL``), or cannot be read."""
+    return not isinstance(labels, dict) or labels.get(AUDIT_STREAM_LABEL[0]) == AUDIT_STREAM_LABEL[1]
+
+
 def _frame_without_audit_lines(message: str) -> str | None:
     """A tail frame from Loki without the audit log's lines; ``None`` when nothing is left to send.
 
@@ -367,7 +383,7 @@ def _frame_without_audit_lines(message: str) -> str | None:
         return None
     streams: list[dict[str, Any]] = []
     for stream in frame.get("streams") or []:
-        if not isinstance(stream, dict):
+        if not isinstance(stream, dict) or _is_audit_stream(stream.get("stream") or {}):
             continue
         values = [
             v
@@ -422,8 +438,8 @@ def _maybe_parse_structured(line: str) -> dict[str, Any] | None:
 def _normalize_query_range(payload: dict[str, Any], *, hide_audit: bool = False) -> dict[str, Any]:
     """Loki's answer for the console.
 
-    *hide_audit* drops the audit log's lines (a second check after the query's line filter), and a stream
-    left with none of its lines.
+    *hide_audit* drops the audit stream and the audit log's lines (a second check after the query's matcher
+    and line filter), and a stream left with none of its lines.
     """
     data = payload.get("data", {})
     streams_out: list[dict[str, Any]] = []
@@ -433,6 +449,8 @@ def _normalize_query_range(payload: dict[str, Any], *, hide_audit: bool = False)
 
         values = stream_item.get("values", [])
         if hide_audit and data.get("resultType", "streams") == "streams":
+            if _is_audit_stream(labels):
+                continue
             kept = [v for v in values if not _is_audit_line(v[1])]
             if values and not kept:
                 continue
