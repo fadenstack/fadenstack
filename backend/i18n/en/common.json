@@ -1946,6 +1946,8 @@
       "auth_hint": "The token is missing, expired or revoked, or the user lacks the permission. The caller has to sign in again or get a new token.",
       "rate_limited": "A rate or resource limit was reached",
       "rate_limited_hint": "The caller hit a limit set for its tenant, group or token. Limits are under Governance.",
+      "too_many_waiting": "The caller had too many requests waiting for a model",
+      "too_many_waiting_hint": "Every instance of this model was busy, and the same person already had as many requests waiting as the gateway allows. Add replicas, raise the limit, or send fewer requests at once.",
       "too_large": "The request was too large",
       "too_large_hint": "The body or an attachment is over the gateway's size limit.",
       "timeout": "Failed after waiting {{wait}}",

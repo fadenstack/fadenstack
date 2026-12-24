@@ -1941,6 +1941,8 @@
       "auth_hint": "Das Token fehlt, ist abgelaufen oder widerrufen, oder dem Benutzer fehlt die Berechtigung. Der Aufrufer muss sich neu anmelden oder ein neues Token holen.",
       "rate_limited": "Ein Raten- oder Ressourcenlimit wurde erreicht",
       "rate_limited_hint": "Der Aufrufer hat ein Limit seines Mandanten, seiner Gruppe oder seines Tokens erreicht. Limits stehen unter Governance.",
+      "too_many_waiting": "Der Aufrufer hatte zu viele Anfragen, die auf ein Modell warteten",
+      "too_many_waiting_hint": "Jede Instanz dieses Modells war belegt, und dieselbe Person hatte schon so viele wartende Anfragen, wie das Gateway zulässt. Replikate hinzufügen, das Limit erhöhen oder weniger Anfragen auf einmal senden.",
       "too_large": "Die Anfrage war zu groß",
       "too_large_hint": "Der Inhalt oder ein Anhang überschreitet das Größenlimit des Gateways.",
       "timeout": "Nach {{wait}} Wartezeit fehlgeschlagen",

@@ -1948,6 +1948,8 @@
       "auth_hint": "Le jeton manque, a expiré ou a été révoqué, ou l’utilisateur n’a pas la permission. L’appelant doit se reconnecter ou obtenir un nouveau jeton.",
       "rate_limited": "Une limite de débit ou de ressources a été atteinte",
       "rate_limited_hint": "L’appelant a atteint une limite de son locataire, de son groupe ou de son jeton. Les limites sont sous Gouvernance.",
+      "too_many_waiting": "L’appelant avait trop de requêtes en attente d’un modèle",
+      "too_many_waiting_hint": "Chaque instance de ce modèle était occupée, et la même personne avait déjà autant de requêtes en attente que la passerelle le permet. Ajoutez des réplicas, augmentez la limite ou envoyez moins de requêtes à la fois.",
       "too_large": "La requête était trop volumineuse",
       "too_large_hint": "Le corps ou une pièce jointe dépasse la taille maximale de la passerelle.",
       "timeout": "Échec après {{wait}} d’attente",

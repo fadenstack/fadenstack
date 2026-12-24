@@ -182,6 +182,7 @@ def _setup_db(app: FastAPI) -> None:  # pragma: no cover
         pool_size=settings.db_pool_size,
         connect_args={"ssl": build_asyncpg_ssl(settings.db_ssl_mode, settings.db_ssl_ca_bundle)},
         max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout,
     )
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     app.state.db_engine = engine

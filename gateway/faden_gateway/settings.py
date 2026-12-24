@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     # beyond four workers each opens 3 on demand (``_default_overflow``).
     db_pool_size: int = 5
     db_max_overflow: int = _default_overflow(_default_workers())
+    # How long a request waits for a connection while all of its worker's are in use. Then it is refused
+    # with 503 ``gateway_overloaded`` (application.py). Without it SQLAlchemy waits 30 s (ASVS 5.0 V15.2.2).
+    db_pool_timeout: float = Field(default=10.0, gt=0)
     db_url_override: str | None = None
     # PostgreSQL TLS — disable | prefer | require | verify-ca | verify-full
     db_ssl_mode: str = "disable"
@@ -177,9 +180,12 @@ class Settings(BaseSettings):
     # Gateway behavior
     http_timeout_sec: float = 30.0
     lease_ttl_sec: int = 90
-    # How long a request waits for a free slot on its model before it is
-    # refused with 503. 0 refuses at once, as it used to.
-    capacity_wait_sec: float = 30.0
+    # How long a request waits in turn for a free slot on its model before it is refused with 503
+    # ``no_capacity`` and Retry-After. 0 refuses at once (ASVS 5.0 V15.2.2).
+    capacity_wait_sec: float = 15.0
+    # How many of one person's requests may wait for a model slot at the same time, on all models and
+    # gateway workers together. Another is refused at once with 429 ``too_many_waiting`` (ASVS 5.0 V2.4.1).
+    capacity_wait_per_user: int = Field(default=4, ge=1)
     retry_pre_first_token: int = 1
     request_max_body_bytes: int = 2 * 1024 * 1024
     #: The largest guided-output schema the gateway builds a grammar for (``request_schemas``). Past this

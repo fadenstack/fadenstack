@@ -250,22 +250,22 @@ async def test_requests_waiting_for_a_slot_leave_the_pool_to_the_others(
 
     waiting: set[str] = set()
     two_wait = asyncio.Event()
-    tried = LeaseManager.try_acquire
+    tried = LeaseManager.take_turn
 
-    async def try_and_count(self: LeaseManager, **kw: Any) -> bool:
-        acquired = await tried(self, **kw)
-        if not acquired:
+    async def try_and_count(self: LeaseManager, **kw: Any) -> int | None:
+        taken = await tried(self, **kw)
+        if taken is None and kw["round_"] is not None:
             waiting.add(kw["request_id"])
             if len(waiting) >= 2:
                 two_wait.set()
-        return acquired
+        return taken
 
     async def model(self: LLMAdapter, **kwargs: Any) -> Any:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(two_wait.wait(), 4)
         return await _model(self, **kwargs)
 
-    monkeypatch.setattr(LeaseManager, "try_acquire", try_and_count)
+    monkeypatch.setattr(LeaseManager, "take_turn", try_and_count)
     monkeypatch.setattr(LLMAdapter, "completion", model)
     earlier = set(_BACKGROUND)
     try:
