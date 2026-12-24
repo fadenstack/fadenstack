@@ -229,6 +229,8 @@ def test_the_guard_runs_on_every_manual_run_with_the_registry_the_jobs_use() -> 
     ("refs/heads/ci/arm64-images", "GHCR.io/Fadenstack/", False),
     ("refs/heads/ci/arm64-images", " ghcr.io/fadenstack", False),
     ("refs/tags/test-1", "ghcr.io/fadenstack", False),
+    ("refs/tags/vtest", "ghcr.io/fadenstack", False),
+    ("refs/tags/core-vtest", "ghcr.io/fadenstack", False),
     ("refs/heads/mainline", "ghcr.io/fadenstack", False),
 ])
 def test_a_manual_run_from_a_branch_cannot_write_to_the_release_packages(ref: str, registry: str, allowed: bool) -> None:

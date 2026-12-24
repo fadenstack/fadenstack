@@ -89,7 +89,7 @@ jobs:
           registry="${registry//[[:space:]]/}"
           registry="${registry%/}"
           case "$GITHUB_REF" in
-            refs/heads/main|refs/tags/v*|refs/tags/core-v*) exit 0 ;;
+            refs/heads/main|refs/tags/v[0-9]*|refs/tags/core-v[0-9]*) exit 0 ;;
           esac
           if [ "$registry" = ghcr.io/fadenstack ]; then
             echo "::error::A manual run from $GITHUB_REF writes only outside ghcr.io/fadenstack. Set the registry to another path, such as ghcr.io/fadenstack/test."
