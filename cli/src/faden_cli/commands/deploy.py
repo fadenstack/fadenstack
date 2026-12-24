@@ -413,6 +413,19 @@ def _proxy_change(shared_dir: Path) -> bool | None:
     return served is not None and on_disk is not None
 
 
+def _plain_http_notice(backend_url: str, what: str) -> None:
+    """Say that *what* goes to the console over plain HTTP, with HTTPS off (ASVS 5.0 V12.3.1).
+
+    console_url falls back to http://localhost without the install's certificate: the operator switched HTTPS
+    off (faden tls off, deploy --tls off). The traffic stays on this machine, so it is named, not refused.
+    """
+    if backend_url.startswith("http://"):
+        warning(
+            f"HTTPS is off: this deploy exchanges {what} with {backend_url} unencrypted,"
+            " on this machine only. faden tls generate switches HTTPS on."
+        )
+
+
 def _login_for_api_token(backend_url: str, email: str, install_dir: Path | None = None) -> str | None:
     """Prompt for password, login via the auth endpoint, and return an access token.
 
@@ -1074,6 +1087,11 @@ def deploy_cmd(
 
         if not key_check.step(env_path, sorted(profiles)):
             sys.exit(1)
+        if backend_url.startswith("http://"):
+            from faden_cli.core.bootstrap import check_needs_bootstrap  # noqa: PLC0415
+
+            if check_needs_bootstrap(backend_url, shared_dir) is True:
+                _plain_http_notice(backend_url, "the first administrator's password")
         creds = bootstrap_interactive(
             backend_url,
             shared_dir,
@@ -1131,6 +1149,8 @@ def deploy_cmd(
         # Auto-create enrollment token if none was provided and
         # bootstrap gave us an API token.
         enrollment_token = local_node_enrollment_token
+        if not enrollment_token.strip():
+            _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
         if not enrollment_token.strip() and creds and creds.get("api_token"):
             info("No enrollment token provided — creating one automatically…")
             enrollment_token = (
