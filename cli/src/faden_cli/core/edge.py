@@ -121,6 +121,10 @@ def first_certificate(cert_file: Path) -> bytes | None:
         return None
 
 
+#: The proxy's container (shared/docker-compose.yaml, container_name of the nginx service).
+PROXY_CONTAINER = "faden-nginx"
+
+
 def served_certificate(url: str, *, timeout: float = 5) -> bytes | None:
     """The certificate the server at *url* presents (DER), unchecked; None when nothing answers with TLS.
 

@@ -20,14 +20,13 @@ import click
 
 from faden_cli.core import tls
 from faden_cli.core.console import console, error, info, success, warning
-from faden_cli.core.edge import console_url, url_for
+from faden_cli.core.edge import PROXY_CONTAINER, console_url, url_for
 from faden_cli.core.env_gen import read_env_file
 from faden_cli.core.settings import load_config
 
 PROXY_SERVICE = "nginx"
 #: A connected agent asks for the authority every minute (agent's TRUST_REFRESH_SEC).
 MACHINE_TRUST_WAIT_SEC = 70
-PROXY_CONTAINER = "faden-nginx"
 RELOAD_COMMAND = "sh /etc/nginx/faden/select-config.sh && nginx -s reload"
 
 
