@@ -197,6 +197,9 @@ _NO_RESULT = "(exit 0): no result from helper"
 #: (``_scale``). Then it reads Failed, as before, until Check now. It also
 #: bounds sending it again when the app is missing and each answer is lost.
 _UNCONFIRMED_WAIT = timedelta(minutes=20)
+#: How long after an apply a "RUNNING" from Serve may still be the earlier
+#: version's, when no rollout was seen in between (``_follow_restart``).
+_RESTART_TAKE_UP = timedelta(seconds=60)
 _UNCONFIRMED_MESSAGE = (
     "The model was sent to the cluster and its answer did not come back. "
     "Checking whether it runs before sending it again."
@@ -430,19 +433,40 @@ def _follow_restart(
 ) -> bool:
     """Whether Serve still replaces the copies (``_restarting``), the mark dropped once it is done.
 
-    Done when Serve runs the new version or gave up on it. Right after the
-    apply, "RUNNING" may still be the earlier version's. Only then is a
-    serving copy taken as the new version's (``_note_served``).
+    Done when Serve runs the new version or gave up on it. A "RUNNING" or
+    "DEPLOY_FAILED" may still be the earlier version's right after the apply,
+    so it counts once the rollout was seen (a status in between, or no copy
+    up) or ``_RESTART_TAKE_UP`` has passed. Only then is a serving copy taken
+    as the new version's (``_note_served``).
     """
     restarting = _restarting(deployment)
-    if restarting and (app_status == "DEPLOY_FAILED" or (app_status == "RUNNING" and not applied_now)):
+    if restarting:
         observed = dict(deployment.observed_status_json or {})
-        observed.pop("restart", None)
+        mark = dict(observed["restart"])
+        if app_status in ("DEPLOYING", "UNHEALTHY") or (app_status and ready < 1):
+            mark["rolling"] = True
+        applied_at = _applied_at(deployment)
+        taken_up = bool(mark.get("rolling")) or (
+            not applied_now and (applied_at is None or datetime.now(tz=UTC) - applied_at > _RESTART_TAKE_UP)
+        )
+        if taken_up and app_status in ("RUNNING", "DEPLOY_FAILED"):
+            observed.pop("restart", None)
+            restarting = False
+        else:
+            observed["restart"] = mark
         deployment.observed_status_json = observed
-        restarting = False
     if not restarting:
         _note_served(deployment, ready, app_status)
     return restarting
+
+
+def _may_scale_to_zero(spec_data: dict[str, Any] | None) -> bool:
+    """Whether Serve may take the model down to no copy while it is idle (autoscaled, minimum 0).
+
+    Its requests are what start a copy again, so it stays routed at 0 copies.
+    """
+    autoscale = ((spec_data or {}).get("scale") or {}).get("autoscale") or {}
+    return autoscale.get("min_replicas") == 0
 
 
 def _waiting_message(failure: EngineFailure | None, reason: str | None) -> tuple[str | None, bool]:
@@ -1211,6 +1235,8 @@ class RayDeploymentManager:
             # it), and the last run's output is not this one's.
             or pending is not None
         )
+        # The settings differ from what Serve was given: an apply replaces the copies.
+        changed = applied_hash != config_hash
         config_shape = shape_hash(llm_serving_args)
         if (
             need_apply
@@ -1399,12 +1425,16 @@ class RayDeploymentManager:
             if taken_run is not None:
                 applied_at = (unconfirmed or {}).get("at") or observed_now.get("applied_at") or applied_at
             observed_now["applied_at"] = applied_at
-            # Serve now replaces the copies of a model that served; a new head
-            # runs none of them, and a takeover replaces nothing.
+            # Serve now replaces the copies of a model that served with other
+            # settings. A new head runs none of them, a takeover replaces
+            # nothing, and a failed row's count is not of copies that serve. A
+            # serving row may read Applying or Preparing here: an apply whose
+            # answer did not come, or a model file it waited for.
             if (
                 taken_run is None
                 and not head_moved
-                and deployment.phase in (DeploymentPhase.RUNNING.value, DeploymentPhase.DEGRADED.value)
+                and changed
+                and deployment.phase != DeploymentPhase.FAILED.value
                 and (deployment.ready_replicas or 0) > 0
             ):
                 observed_now["restart"] = {"generation": deployment.generation}
@@ -1672,15 +1702,27 @@ class RayDeploymentManager:
             return
 
         wanted, autoscaled = _copies_wanted(facts.spec_data)
+        environment = facts.environment
+        cluster = ((environment.observed_status_json or {}).get("cluster") or {}) if environment else {}
+        scaling_message = _scaling_message(
+            ready=ready,
+            wanted=wanted,
+            autoscaled=autoscaled,
+            gpus_per_copy=_gpus_per_copy(facts.spec_data),
+            cluster_gpus=float(cluster.get("total_gpus") or 0),
+            app=observed,
+        )
         if restarting and ready >= 1:
             # Copies answer while Serve replaces them, earlier ones or new: it
             # serves, and is routed by the copies that answer, but the change
             # is not done. It said "Serving on 1 copy" for four minutes after
             # Save and restart (one-box test, 23 Dec 2026). Queued, so the
-            # next pass looks again.
+            # next pass looks again. Short of the count or over it, how far
+            # and whether the rest can be placed says more.
+            message = f"Serving on {_plural(ready, 'copy')} while the copies restart with the new settings."
             self._observe(
                 deployment, DeploymentPhase.RUNNING,
-                f"Serving on {_plural(ready, 'copy')} while the copies restart with the new settings.", False,
+                message if autoscaled or ready == wanted else scaling_message, False,
                 observed={
                     "reconciled": False,
                     "action": "restarting",
@@ -1701,17 +1743,8 @@ class RayDeploymentManager:
             # Serving, and still changing size: a scale up or down in
             # progress, or copies that cannot be placed. It stays Serving --
             # it is -- and stays queued so the count is followed to the end.
-            cluster = ((facts.environment.observed_status_json or {}).get("cluster") or {}) if facts.environment else {}
-            message = _scaling_message(
-                ready=ready,
-                wanted=wanted,
-                autoscaled=autoscaled,
-                gpus_per_copy=_gpus_per_copy(facts.spec_data),
-                cluster_gpus=float(cluster.get("total_gpus") or 0),
-                app=observed,
-            )
             self._observe(
-                deployment, DeploymentPhase.RUNNING, message, False,
+                deployment, DeploymentPhase.RUNNING, scaling_message, False,
                 observed={
                     "reconciled": False,
                     "action": "scaling",
@@ -1765,8 +1798,9 @@ class RayDeploymentManager:
                     # No copy answers (Serve said so): the count it had kept
                     # the page at 1 of 1 and the model routed while nothing
                     # served (one-box test, 23 Dec 2026). Publication goes by
-                    # it, as for an unhealthy app.
-                    ready_replicas=ready,
+                    # it, as for an unhealthy app. A model that may scale to
+                    # zero keeps it: its requests start a copy again.
+                    ready_replicas=None if _may_scale_to_zero(facts.spec_data) else ready,
                     config_hash=config_hash,
                 )
             return

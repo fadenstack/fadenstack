@@ -23,6 +23,7 @@ imported at module level: importing ``drivers.ray.driver`` registers the
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -2574,7 +2575,7 @@ async def test_a_restart_after_a_change_says_so_and_counts_only_the_copies_that_
     assert dep.phase == "running"
     assert dep.phase_message == "Serving on 1 copy while the copies restart with the new settings."
     assert dep.observed_generation < dep.generation, "queued: the next pass looks again"
-    assert dep.observed_status_json["restart"] == {"generation": dep.generation}
+    assert dep.observed_status_json["restart"]["generation"] == dep.generation
     assert dep.ready_replicas == 1
     assert gateway.publish_inference_endpoint.await_args.kwargs["health_status"] == "healthy"
     served = dep.observed_status_json.get("served_at")
@@ -2596,8 +2597,10 @@ async def test_a_restart_after_a_change_says_so_and_counts_only_the_copies_that_
     )
 
     # The new version runs.
-    context._node_control = _restart_fake(app, _serve_status(app))  # noqa: SLF001 - inject the fake service
+    done = _restart_fake(app, _serve_status(app))
+    context._node_control = done  # noqa: SLF001 - inject the fake service
     await reconcile_deployment(context, dep)
+    assert done.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
     assert dep.phase == "running"
     assert dep.phase_message == "Serving on 1 copy."
     assert dep.ready_replicas == 1
@@ -2665,3 +2668,146 @@ async def test_a_copy_that_died_counts_0_and_an_old_restart_mark_counts_for_noth
     gateway.set_source_health.assert_awaited_with(
         source_kind="inference_deployment", source_id=dep.id, health_status="unhealthy", enabled=False,
     )
+
+
+def _restart_row(**mark: Any) -> SimpleNamespace:
+    applied_at = mark.pop("applied_at", datetime.now(tz=UTC))
+    return SimpleNamespace(
+        generation=2,
+        observed_status_json={"restart": {"generation": 2, **mark}, "applied_at": applied_at.isoformat()},
+    )
+
+
+@pytest.mark.parametrize(
+    ("row", "status", "ready", "applied_now", "still"),
+    [
+        ({}, "RUNNING", 1, True, True),
+        ({}, "RUNNING", 1, False, True),
+        ({"rolling": True}, "RUNNING", 1, False, False),
+        ({"applied_at": datetime.now(tz=UTC) - timedelta(minutes=2)}, "RUNNING", 1, False, False),
+        ({}, "DEPLOYING", 1, False, True),
+        ({}, "DEPLOY_FAILED", 1, True, True),
+        ({"rolling": True}, "DEPLOY_FAILED", 1, True, False),
+    ],
+    ids=[
+        "running-at-the-apply", "running-at-once-after", "running-after-the-rollout", "running-a-while-after",
+        "rolling", "failed-at-the-apply", "failed-after-the-rollout",
+    ],
+)
+def test_a_restart_ends_once_serve_has_taken_up_the_new_version(
+    row: dict[str, Any], status: str, ready: int, applied_now: bool, still: bool,
+) -> None:
+    """A "RUNNING" or "DEPLOY_FAILED" right after the apply may be the earlier version's.
+
+    Any pass may follow at once (a change elsewhere wakes the reconciler).
+    Either ends the restart once Serve was seen rolling it out, or a minute
+    after the apply.
+    """
+    from faden_backend.services.inference.drivers.ray.deployment import _follow_restart
+
+    deployment = _restart_row(**row)
+    assert _follow_restart(deployment, ready, status, applied_now=applied_now) is still
+    assert ("restart" in deployment.observed_status_json) is still
+    if status == "DEPLOYING":
+        assert deployment.observed_status_json["restart"]["rolling"] is True
+
+
+async def test_a_restart_after_an_apply_with_no_answer_is_still_a_restart(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An apply that timed out leaves a serving model on Applying; its next try still replaces copies that serve."""
+    from faden_backend.services.inference.drivers.ray.client import RayCommandError
+
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    timeout = RayCommandError(
+        command_type="run_serve_app", node_id=None, error_code="command_timeout", error_message="no result",
+    )
+    calls = _runs(monkeypatch, timeout, None)
+    rolling = _restart_fake(app, _serve_status(app, app_status="DEPLOYING"))
+    await manager.reconcile_deployment(dbsession, dep, node_control=rolling)
+    assert dep.phase == "applying" and dep.ready_replicas == 1
+
+    await manager.reconcile_deployment(dbsession, dep, node_control=rolling)
+    assert len(calls) == 2
+    assert dep.observed_status_json["restart"]["generation"] == dep.generation
+    assert dep.phase_message == "Serving on 1 copy while the copies restart with the new settings."
+
+
+async def test_an_apply_of_a_lost_app_is_no_restart(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Applied again because Serve lost the app, with the same settings: no copy is replaced."""
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+
+    lost = _restart_fake(app, _serve_status_without_apps())
+    await manager.reconcile_deployment(dbsession, dep, node_control=lost)
+    assert len(lost.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+    assert "restart" not in dep.observed_status_json
+    assert "restart" not in (dep.phase_message or "")
+
+
+async def test_a_restart_short_of_its_count_says_how_far_it_is(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Changed and given another copy: while short of the count, the count says more than "restart".
+
+    Copies that cannot be placed keep Serve rolling out with no end; the page
+    must go on saying so, not that the copies restart.
+    """
+    _fast_readiness(monkeypatch)
+    _no_engine_failure(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running"
+
+    dep.spec_json = {
+        **dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}, "scale": {"replicas": 2},
+    }
+    dep.generation += 1
+    await manager.reconcile_deployment(
+        dbsession, dep, node_control=_restart_fake(app, _serve_status(app, app_status="DEPLOYING")),
+    )
+    assert dep.observed_status_json["restart"]["generation"] == dep.generation
+    assert dep.phase == "running"
+    assert dep.phase_message == "Serving on 1 of 2 copies; 1 more starting."
+    assert (dep.ready_replicas, dep.total_replicas) == (1, 2)
+
+
+async def test_a_model_that_may_scale_to_zero_stays_routed_at_0_copies(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Autoscaled with a minimum of 0: idle, Serve runs no copy, and the next request is what starts one."""
+    from faden_backend.services.inference.reconciliation import reconcile_deployment
+
+    _fast_readiness(monkeypatch)
+    _no_engine_failure(monkeypatch)
+    dep, _node = deployment_env
+    dep.spec_json = {**dep.spec_json, "scale": {"autoscale": {"min_replicas": 0, "max_replicas": 2}}}
+    app = f"faden-{dep.id}"
+    context, gateway = _restart_context(dbsession)
+    context._node_control = _restart_fake(app, _serve_status(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "running" and dep.ready_replicas == 1
+
+    idle = _serve_status(app)
+    idle["serve"]["apps"][app]["deployments"]["LLMServer:tiny-model"]["num_replicas_ready"] = 0
+    gateway.set_source_health.reset_mock()
+    context._node_control = _restart_fake(app, idle)  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.ready_replicas == 1
+    assert all(call.kwargs.get("enabled") is not False for call in gateway.set_source_health.await_args_list)
