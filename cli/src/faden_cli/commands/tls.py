@@ -52,6 +52,11 @@ def _proxy_running() -> bool:
     return result.returncode == 0 and result.stdout.strip() == "true"
 
 
+def proxy_running() -> bool:
+    """Whether the proxy container runs; one that ran before a certificate was written serves the old one."""
+    return _proxy_running()
+
+
 def _reload_proxy() -> bool:
     """Swap the certificate without dropping a connection: select-config.sh, then ``nginx -s reload``."""
     docker = shutil.which("docker")
