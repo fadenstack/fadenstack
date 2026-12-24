@@ -88,7 +88,7 @@ Each finding names what happened and what to check next. The most common ones:
 | **The model server sent an error inside its answer** | The client got a reply that broke off with an error. Usually the prompt is longer than the model's context, or a parameter is not supported. The deployment's logs have the model server's reason. |
 | **The provider could not be reached** | Check the provider's address, that it is running, and the HTTPS settings (see [Remote providers](providers.md)). |
 | **No provider had free capacity** | Every copy of the model was busy. Raise its limit or add copies (see [Deployments](deployments.md)). |
-| **The caller had too many requests waiting for a model** | Every copy of the model was busy, and the same person already had as many requests waiting as the server allows. Add copies or raise the model's limit (see [Deployments](deployments.md)), or send fewer requests at once. [Troubleshooting](../operate/troubleshooting.md#models) names the setting. |
+| **The caller had too many requests waiting for a model** | Every copy of the model was busy, and the caller already had as many requests waiting as the server allows. Add copies or raise **Requests at once** (see [Deployments](deployments.md)), or send fewer requests at once. [Troubleshooting](../operate/troubleshooting.md#models) names the setting. |
 | **The caller was not allowed** | The sign-in or API token is missing, expired or revoked, or the person lacks the permission. |
 | **Blocked by a governance policy** | A policy refused the call (see [Policies and personal data](policies.md)). |
 | **The answer was cut off at … tokens** | The call's token limit or the model's context ran out. Raise the limit or shorten the prompt. |
