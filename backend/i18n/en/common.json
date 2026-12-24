@@ -2036,7 +2036,8 @@
     "by_headings": "Split by headings",
     "last_updated": "Last updated",
     "not_configured": "Runtime config is not configured yet.",
-    "lite_settings_hint": "RAG Lite settings are managed on the Settings page under the RAG category.",
+    "lite_settings_hint": "RAG Lite settings are under Settings → Modules, on the RAG Lite card.",
+    "lite_settings_open": "Open Modules",
     "file_store": "File Store"
   },
   "rag_collectors": {

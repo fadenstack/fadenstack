@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link as RouterLink } from "react-router";
 import { useTranslation } from "react-i18next";
 import {
   ragRuntime,
@@ -70,7 +71,16 @@ function RagLiteRuntimeConfig() {
         </Typography>
       </Stack>
 
-      <Alert severity="info">{t("rag_runtime.lite_settings_hint")}</Alert>
+      <Alert
+        severity="info"
+        action={
+          <Button component={RouterLink} to="/admin/settings?tab=modules" color="inherit" size="small">
+            {t("rag_runtime.lite_settings_open")}
+          </Button>
+        }
+      >
+        {t("rag_runtime.lite_settings_hint")}
+      </Alert>
 
       {config && (
         <Card variant="outlined">

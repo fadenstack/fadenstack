@@ -88,10 +88,9 @@ function isSkillsSettingKey(key: string): boolean {
   );
 }
 
+/** RAG Lite's settings are `rag_lite.*` in the registry (backend services/system_settings/registry.py). */
 function isRagLiteSettingKey(key: string): boolean {
-  return (
-    key.startsWith("faden_gateway.rag_lite_") || key.startsWith("faden_rag.")
-  );
+  return key.startsWith("rag_lite.");
 }
 
 function isProvenanceSettingKey(key: string): boolean {
@@ -115,6 +114,8 @@ function isModuleEnableFlag(key: string): boolean {
     "faden_skills.enabled",
     "faden_rag.enabled",
     "faden_provenance.enabled",
+    // The card's switch keeps it (services/core_modules.py, _sync_rag_lite_enabled).
+    "rag_lite.enabled",
   ]);
   if (explicitModuleFlags.has(key)) return true;
   return /(?:^|\.)(pii|mailer|mcp|skills|rag_lite|provenance)_enabled$/.test(

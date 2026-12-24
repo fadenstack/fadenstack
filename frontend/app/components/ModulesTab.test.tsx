@@ -293,3 +293,47 @@ describe("ModulesTab: other modules", () => {
     expect(status).not.toHaveBeenCalled();
   });
 });
+
+describe("ModulesTab: RAG Lite", () => {
+  const RAG_LITE: ServiceInfo = {
+    name: "rag_lite",
+    display_name: "RAG Lite",
+    description: "Embedded RAG.",
+    configured: true,
+    enabled: true,
+    status: "healthy",
+    module_type: "plugin",
+    containers: [],
+    disable_warning: null,
+  };
+  const setting = (
+    key: string,
+    label: string,
+    type: SystemSettingSchemaItem["type"] = "string",
+  ): SystemSettingSchemaItem => ({
+    key, type, category: "modules", group: "rag_lite", label, description: "", is_secret: false,
+    default: "", apply_scope: "live_reload", service_targets: [], protected: false, enum_values: [],
+  });
+
+  it("shows the registry's rag_lite settings, leaving the enable flag to the card's switch", async () => {
+    services.mockReturnValue({
+      services: [RAG_LITE],
+      loading: false,
+      error: null,
+      isModuleEnabled: () => true,
+      getModule: () => RAG_LITE,
+      refresh,
+    });
+    vi.spyOn(systemSettingsApi, "schema").mockResolvedValue([
+      setting("rag_lite.enabled", "RAG Lite Enabled", "bool"),
+      setting("rag_lite.embedding_model", "Embedding Model"),
+      setting("rag_lite.file_store_root", "File Store Root Path"),
+    ]);
+    render(<ModulesTab />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Module settings" }));
+    expect(await screen.findByRole("textbox", { name: "Embedding Model" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "File Store Root Path" })).toBeInTheDocument();
+    expect(screen.queryByText("RAG Lite Enabled")).not.toBeInTheDocument();
+  });
+});
