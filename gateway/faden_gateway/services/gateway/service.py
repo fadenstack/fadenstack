@@ -442,6 +442,8 @@ _PROJECT_PICTURE_REFUSED_MESSAGE = (
 )
 #: What a client that reads events is told about a call whose arguments the gateway cannot read.
 _UNREAD_ARGUMENTS_MESSAGE = "The gateway could not read this call's arguments, so it needs your approval."
+#: What a client that reads events is told about a call by a name it did not offer.
+_UNOFFERED_TOOL_MESSAGE = "This client did not offer a tool by this name, so the call may not run."
 
 
 def _picture_count(payload: dict[str, Any]) -> int:
@@ -1991,9 +1993,9 @@ class GatewayService:
                 req.tool_rounds = True
                 result = await self._tool_loop(req, result, auth=auth, request_id=request_id)
                 _close_tools(req)
-            if endpoint == "/v1/chat/completions" and req.client_offered:
+            if endpoint == "/v1/chat/completions" and (req.agent is not None or req.faden_events):
                 # Calls of the client's own tools: what it must hear about them, or only the ones it may run
-                # unasked.
+                # unasked. Also where it offered none: a model may still make a call.
                 result = await self._hand_whole(req, result, auth=auth, request_id=request_id)
 
             # The model is done with this request: its slot is free for the
@@ -2423,7 +2425,7 @@ class GatewayService:
                 restored = restore_sse(raw_stream, req.token_mapping, req.client_tools)
                 if req.answer_varied:
                     restored = answer_variety.strip_sse(restored)
-                if req.client_offered:
+                if req.agent is not None or req.faden_events:  # also where the client offered no tools
                     restored = self._client_stream(req, restored, auth=auth, request_id=request_id)
                 wrapped_stream, stats = await wrap_sse_stream(
                     _leading(_pii_events(req), self._govern_output(
@@ -3296,8 +3298,12 @@ class GatewayService:
 
         A call whose arguments the gateway cannot read as a JSON object (:func:`_arguments_unread`) is asked
         about with ``rule: true`` where it is not refused, and no grant covers it: the checks saw none.
+        A call by any name but that of a tool the client offered is ``faden.tool_denied`` (ASVS 5.0 V8.3.1):
+        a model may name a tool it was not offered, a variant of a name, or a tool of the gateway's.
         """
-        if not req.faden_events or not (req.checks or any(_arguments_unread(c) for c in calls)):
+        if not req.faden_events or not (req.checks or any(
+            _arguments_unread(c) or _tool_name(c) not in req.client_offered for c in calls
+        )):
             return []
         req.grant_covered = {}
         req.grant_results = {}  # the device's results come in its next request (:meth:`_note_client_results`)
@@ -3305,7 +3311,10 @@ class GatewayService:
         for call in calls:
             name = _tool_name(call)
             if name not in req.client_offered:
-                continue  # not the client's: a name the model made up, which the client cannot run
+                events.append(gov.tool_denied_event(
+                    call, name, _UNOFFERED_TOOL_MESSAGE, None, index=_call_index(req, calls, call),
+                ))
+                continue
             unread = _arguments_unread(call)
             ctx = self._context(
                 req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name,
