@@ -253,6 +253,14 @@ def _setup_service_registry(app: FastAPI) -> None:
     app.state.service_registry = service_registry
 
 
+#: The start-up warning while the provenance module is off (EU AI Act Art. 50(2) asks for the marks).
+PROVENANCE_OFF = (
+    "Content provenance is off: Fadenstack does not mark generated content as AI-generated "
+    "(EU AI Act Art. 50(2)). Switch it on under Modules in the console. faden module enable provenance "
+    "and faden up switch it on only where the console has not switched it off."
+)
+
+
 def _setup_provenance(app: FastAPI) -> None:
     """The provenance service's client on ``app.state.provenance_client``; ``None`` with the module off.
 
@@ -260,7 +268,15 @@ def _setup_provenance(app: FastAPI) -> None:
     whose answer carries pictures has them marked with it (``GatewayService``,
     ``picture_marking``), and the services manifest checks the module with the
     client's probe, which reads the engine's contract and capabilities.
+
+    With the module off, each worker says so once, as a warning (:data:`PROVENANCE_OFF`): the
+    gateway then marks no picture, signs no receipt and lets unmarked text through
+    (``text_marking``). The backend follows the same switch and gives no runtime a watermark key. Both
+    read the console's stored setting (``faden_gateway.provenance_enabled``) over their environment at
+    start (``settings_loader``), so ``faden module enable`` alone does not undo the console's Stop.
     """
+    if not settings.provenance_enabled:
+        log.warning(PROVENANCE_OFF)
     client: ProvenanceClient | None = None
     url = service_registry.get_url("provenance")
     if url:
