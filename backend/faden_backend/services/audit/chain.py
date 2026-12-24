@@ -10,7 +10,8 @@
   how many there were and a digest over them (:func:`start_chain`).
 - **Copies.** Each event is also appended, with its hash, to ``audit.jsonl`` in the audit folder (a volume
   of its own, in every backup) and written to the log as one ``AUDIT {...}`` line (so it reaches Loki).
-  Someone who edits the table from the database cannot edit those from there.
+  Someone who edits the table from the database cannot edit those from there. The log line stays below
+  ``LOG_LINE_MAX_BYTES``, with long fields cut (:func:`log_line`); the file copy keeps the whole event.
 
 Without a session factory (the test suite does not start the app) the event is written on the caller's
 connection, chained the same way, without flushing the caller's own work.
@@ -43,6 +44,17 @@ GENESIS = "0" * 64
 _LOCK_KEY = 0x6661_6465_6E61_7564 & 0x7FFF_FFFF_FFFF_FFFF
 #: The file copy starts a new file past this size; old ones are never deleted.
 _ROTATE_BYTES = 64 * 1024 * 1024
+#: The longest log line an event gets, in bytes of its JSON. Docker's json-file log driver splits a longer
+#: line into parts of 16 KiB, and only the first part would carry the ``AUDIT {`` mark that Alloy labels and
+#: the console's log viewer filters by (``web/api/logs/views.py``). The rest of the 16 KiB is room for the log
+#: format's prefix. The database row and ``audit.jsonl`` keep the whole event.
+LOG_LINE_MAX_BYTES = 8 * 1024
+#: Above that, a field longer than its limit (bytes of its JSON string) is cut to it, and ``cut`` names it.
+#: With 15 fields, five of them never cut and short, the cut line stays below ``LOG_LINE_MAX_BYTES``.
+_LOG_FIELD_MAX_BYTES = {"metadata_json": 2048}
+_LOG_OTHER_FIELD_MAX_BYTES = 512
+#: Never cut: they name the event and place it in the chain.
+_LOG_NEVER_CUT = frozenset({"id", "time", "result", "prev_hash", "hash"})
 
 @dataclass(slots=True)
 class _Settings:
@@ -264,10 +276,45 @@ def copy_line(event: AuditEvent) -> str:
     return _dumps({**canonical(event), "hash": event.hash})
 
 
+def _json_bytes(value: str) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+
+def _cut(value: str, max_bytes: int) -> str:
+    """The longest start of *value* whose JSON string takes at most *max_bytes*."""
+    low, high = 0, min(len(value), max_bytes)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _json_bytes(value[:middle]) <= max_bytes:
+            low = middle
+        else:
+            high = middle - 1
+    return value[:low]
+
+
+def log_line(event: AuditEvent) -> str:
+    """The event's log line: :func:`copy_line`, or, above ``LOG_LINE_MAX_BYTES``, with long fields cut.
+
+    A cut line names the fields it cut (``cut``) and keeps the whole event's ``hash``, which finds the event
+    in the database and in ``audit.jsonl``; the cut line itself does not hash to it.
+    """
+    line = copy_line(event)
+    if len(line.encode("utf-8")) <= LOG_LINE_MAX_BYTES:
+        return line
+    body: dict[str, Any] = {**canonical(event), "hash": event.hash}
+    cut: list[str] = []
+    for name, value in body.items():
+        limit = _LOG_FIELD_MAX_BYTES.get(name, _LOG_OTHER_FIELD_MAX_BYTES)
+        if name not in _LOG_NEVER_CUT and isinstance(value, str) and _json_bytes(value) > limit:
+            body[name] = _cut(value, limit)
+            cut.append(name)
+    return _dumps({**body, "cut": sorted(cut)})
+
+
 def _copy(event: AuditEvent) -> None:
     """Append to the file copy and write the log line; a failure is logged, never raised."""
     line = copy_line(event)
-    logger.info("AUDIT %s", line)
+    logger.info("AUDIT %s", log_line(event))
     folder = _settings.audit_dir
     if folder is None:
         return
