@@ -21,6 +21,7 @@ from faden_agent.event_buffer import EventBuffer
 from faden_agent.policy_guard import PolicyGuard
 from faden_agent.ray.container import RayContainerRuntime
 from faden_agent.runtime_manager import RuntimeManager
+from faden_agent.runtimes import ContainerRuntimeError
 from faden_agent.state_store import StateStore
 
 
@@ -111,20 +112,44 @@ async def test_not_knowing_whether_ray_runs_stops_it(tmp_path: Path, applied: li
     assert applied == []
 
 
-@pytest.mark.asyncio
-async def test_the_ray_probe_raises_when_docker_cannot_be_asked() -> None:
-    handler = MagicMock()
-    handler.exists = AsyncMock(side_effect=RuntimeError("Cannot connect to the Docker daemon"))
+def _ray_container(handler: Any) -> Any:
     container = MagicMock(spec=RayContainerRuntime)
     container._handler = MagicMock(return_value=handler)
     container._spec_for = MagicMock(return_value=None)
-    with pytest.raises(RuntimeError, match="Docker daemon"):
+    return container
+
+
+@pytest.mark.asyncio
+async def test_the_ray_probe_raises_when_the_daemon_is_down_or_hangs() -> None:
+    # inspect reads a down or hung daemon as "no such container"; ps fails on it.
+    handler = MagicMock()
+    handler.exists = AsyncMock(return_value=False)
+    handler.ps = AsyncMock(side_effect=ContainerRuntimeError("docker ps -a timed out after 20s"))
+    container = _ray_container(handler)
+    with pytest.raises(ContainerRuntimeError, match="timed out"):
         await RayContainerRuntime.running_or_raise(container, "faden-ray-runtime")
     assert await RayContainerRuntime.is_running(container, "faden-ray-runtime") is False, "the lenient probe stays"
 
-    handler.exists = AsyncMock(return_value=True)
-    handler.inspect = AsyncMock(return_value={"State": {"Running": True}})
-    assert await RayContainerRuntime.running_or_raise(container, "faden-ray-runtime") is True
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("lines", "running"), [
+    (['{"Names": "faden-ray-runtime"}'], True),  # docker
+    (['{"Names": ["other", "faden-ray-runtime"]}'], True),  # podman
+    (['{"Names": "faden-ray-runtime-old"}', "not json"], False),
+    ([], False),
+])
+async def test_the_ray_probe_reads_the_running_containers(lines: list[str], running: bool) -> None:
+    handler = MagicMock()
+    handler.ps = AsyncMock(return_value=lines)
+    assert await RayContainerRuntime.running_or_raise(_ray_container(handler), "faden-ray-runtime") is running
+    handler.ps.assert_awaited_once_with(all_=False)
+
+
+@pytest.mark.asyncio
+async def test_a_machine_without_the_container_program_runs_no_ray_container() -> None:
+    handler = MagicMock()
+    handler.ps = AsyncMock(side_effect=FileNotFoundError("docker"))
+    assert await RayContainerRuntime.running_or_raise(_ray_container(handler), "faden-ray-runtime") is False
 
 
 @pytest.mark.asyncio
@@ -163,7 +188,7 @@ def _manager(tmp_path: Path, docker: _Docker, workloads: dict[str, dict[str, Any
 
 @pytest.mark.asyncio
 async def test_running_workloads_are_the_recorded_containers_that_run(tmp_path: Path) -> None:
-    docker = _Docker([{"Names": "faden-rt-1"}, {"Names": "faden-ray-runtime"}, {"Names": "other,faden-rt-3"}])
+    docker = _Docker([{"Names": "faden-rt-1"}, {"Names": "faden-ray-runtime"}, {"Names": ["other", "faden-rt-3"]}])
     workloads = {
         "r1": {"container_name": "faden-rt-1"},
         "r2": {"container_name": "faden-rt-2"},  # stopped: its record stays until it is removed

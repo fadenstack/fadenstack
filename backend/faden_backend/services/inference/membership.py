@@ -690,6 +690,9 @@ async def _no_system_update_under(session: AsyncSession, node: InfraNode) -> Non
 
     One still queued for the machine is cancelled; one the machine has is waited for (409). Other
     starts wait on the machine anyway: it runs its changes one at a time (agent command_order).
+    The queued rows are locked in the order dispatch locks them (``list_pending_commands``), so a
+    dispatch at the same moment either sends the update first, and this sees it in flight, or
+    waits and then finds it cancelled.
     """
     from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
     from faden_backend.db.models.node_control import (  # noqa: PLC0415
@@ -698,22 +701,26 @@ async def _no_system_update_under(session: AsyncSession, node: InfraNode) -> Non
         NodeCommandType,
     )
 
-    open_states = (NodeCommandStatus.QUEUED, NodeCommandStatus.DISPATCHED, NodeCommandStatus.ACKED,
-                   NodeCommandStatus.RUNNING)
-    updates = list((await session.execute(
-        select(InfraNodeCommand).where(
+    def updates(*states: NodeCommandStatus) -> Any:
+        return select(InfraNodeCommand).where(
             InfraNodeCommand.node_id == node.id,
             InfraNodeCommand.command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value,
-            InfraNodeCommand.status.in_([s.value for s in open_states]),
-        ),
+            InfraNodeCommand.status.in_([s.value for s in states]),
+        ).order_by(InfraNodeCommand.issued_at.asc())
+
+    queued = list((await session.execute(
+        updates(NodeCommandStatus.QUEUED).with_for_update(),
     )).scalars().all())
-    if any(command.status != NodeCommandStatus.QUEUED.value for command in updates):
+    in_flight = (await session.execute(
+        updates(NodeCommandStatus.DISPATCHED, NodeCommandStatus.ACKED, NodeCommandStatus.RUNNING).limit(1),
+    )).scalars().first()
+    if in_flight is not None:
         raise MembershipError(
-            f"System updates are being installed on {_name(node)}. "
+            f"System updates are being installed on {_name(node)}, or it is rebooting after them. "
             "Stop the drain once they have finished.",
         )
     dao = NodeControlDAO(session)
-    for command in updates:
+    for command in queued:
         reason = "Cancelled: the machine's drain was stopped."
         await dao.set_command_status(command, status=NodeCommandStatus.CANCELED, error_message=reason)
         await dao.append_command_event(

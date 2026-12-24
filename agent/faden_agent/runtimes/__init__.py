@@ -7,6 +7,7 @@ that probes the host and returns the first working backend.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from typing import Any, Protocol, runtime_checkable
@@ -14,6 +15,21 @@ from typing import Any, Protocol, runtime_checkable
 
 class ContainerRuntimeError(RuntimeError):
     """Raised when a container-runtime operation fails."""
+
+
+def listed_names(line: str) -> set[str]:
+    """The container names in one line of ``ps --format '{{json .}}'``.
+
+    docker writes ``"Names": "a,b"``, podman ``"Names": ["a", "b"]``. A line that is not JSON names none.
+    """
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return set()
+    names = row.get("Names") if isinstance(row, dict) else None
+    if isinstance(names, list):
+        return {str(name).strip() for name in names}
+    return {name.strip() for name in str(names or "").split(",") if name.strip()}
 
 
 #: A container image reference as Docker writes one: ``ghcr.io/org/name:tag``,

@@ -999,6 +999,8 @@ async def system_node_command_issue(
     machine (``drain_checked``), which checks again either way; the console cannot send that key
     (``_check_hand_command``). Idempotency keys starting with ``sync-profile-`` are the profile
     sync's own (``NodeControlService._queue_profile_sync``): a hand command may not take one.
+    An update gets at least ``_SYSTEM_UPDATE_TIMEOUT_SEC``: timed out, it would no longer hold back
+    stopping the drain (``membership.stop_drain``) while the machine still installs.
     """
     from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
     from faden_backend.services.nodes import update_guard  # noqa: PLC0415
@@ -1023,6 +1025,9 @@ async def system_node_command_issue(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=check.refusal)
         if check.drain_checked:
             payload = {**payload, "drain_checked": True}
+    timeout_sec = body.timeout_sec
+    if body.command_type == "apply_system_updates":
+        timeout_sec = max(timeout_sec or 0, _SYSTEM_UPDATE_TIMEOUT_SEC)
     try:
         command = await service.issue_command(
             node_id=parsed,
@@ -1030,7 +1035,7 @@ async def system_node_command_issue(
             payload=payload,
             issued_by=user.id,
             correlation_id=body.correlation_id,
-            timeout_sec=body.timeout_sec,
+            timeout_sec=timeout_sec,
             idempotency_key=body.idempotency_key,
         )
     except ValueError as exc:
@@ -1205,6 +1210,12 @@ async def _drain_commands(
         await websocket.send_json({"type": "commands", "items": items})
     await session.commit()
 
+
+#: The least time an apply_system_updates command is given before it counts as timed out. The
+#: agent's own step limits add up to about 3720 s (agent system_updater.py: package lists 300,
+#: upgrade 1800, firmware 300 + 900, reboot 60, and the earlier sudo rule's second try and checks);
+#: the rest is for commands the machine runs before it.
+_SYSTEM_UPDATE_TIMEOUT_SEC = 4200
 
 #: Close code for a stream whose session the stale-session reaper ended
 #: (beside 4401 unauthorised and 4408 idle timeout).

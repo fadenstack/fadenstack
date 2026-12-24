@@ -14,8 +14,10 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import (
     InferenceAdoption,
     InferenceControlPlane,
@@ -219,6 +221,22 @@ async def test_stopping_a_drain_cancels_a_queued_update_and_waits_for_a_running_
     assert worker.draining is False
 
 
+async def test_dispatch_locks_the_commands_it_changes(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Dispatch and stop_drain change the same rows: one waits, then reads the status again.
+    seen: list[str] = []
+    execute = dbsession.execute
+
+    async def recording(statement: object, *args: object, **kwargs: object) -> object:
+        seen.append(str(statement.compile(dialect=postgresql.dialect())))  # type: ignore[attr-defined]
+        return await execute(statement, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(dbsession, "execute", recording)
+    await NodeControlDAO(dbsession).list_pending_commands(node_id=uuid.uuid4())
+    assert seen[-1].rstrip().endswith("FOR UPDATE")
+
+
 async def _superuser(dbsession: AsyncSession, fastapi_app: FastAPI) -> None:
     user = User(email=f"su-{uuid.uuid4().hex}@test.local", hashed_password="x",  # noqa: S106 - a test user
                 is_verified=True, is_active=True, is_superuser=True)
@@ -256,6 +274,13 @@ async def test_the_route_refuses_and_tells_the_machine_only_what_it_proved(
     command = await dbsession.get(InfraNodeCommand, uuid.UUID(sent.json()["id"]))
     assert command is not None
     assert command.payload_json == {"scope": "system", "reboot_policy": "if_required", "drain_checked": True}
+    # Longer than the machine's own step limits: timed out early, it would no longer hold back stop_drain.
+    assert command.timeout_sec == 4200
+
+    longer = await client.post(url, json={"command_type": "apply_system_updates", "payload": {"scope": "all"},
+                                          "timeout_sec": 7200})
+    assert longer.status_code == 200, longer.text
+    assert longer.json()["timeout_sec"] == 7200
 
 
 async def test_a_machine_in_no_cluster_gets_no_drain_confirmation(

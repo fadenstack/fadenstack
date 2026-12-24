@@ -19,7 +19,7 @@ import httpx
 ProgressEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
 from faden_agent.event_buffer import EventBuffer
-from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, check_image_ref
+from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, check_image_ref, listed_names
 from faden_agent.state_store import StateStore
 
 log = logging.getLogger(__name__)
@@ -691,12 +691,7 @@ class RuntimeManager:
             return []
         running: set[str] = set()
         for line in await self._runtime.ps(all_=False):
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            listed = {name.strip() for name in str(row.get("Names") or "").split(",")}
-            running.update(listed & names)
+            running.update(listed_names(line) & names)
         return sorted(running)
 
     async def stop_workload(self, payload: dict[str, Any]) -> dict[str, Any]:

@@ -517,6 +517,12 @@ class NodeControlDAO:
         return list(result.scalars().all())
 
     async def list_pending_commands(self, *, node_id: uuid.UUID, limit: int = 50) -> list[InfraNodeCommand]:
+        """Queued and dispatched commands of *node_id*, oldest first, locked until the transaction ends.
+
+        Callers change their status (dispatch, a cancelled profile sync or update). The lock makes
+        one of two writers at the same moment wait, and PostgreSQL then reads the status again, so
+        a command cancelled meanwhile is not sent, and one sent meanwhile is not cancelled.
+        """
         result = await self.session.execute(
             select(InfraNodeCommand)
             .where(
@@ -524,7 +530,8 @@ class NodeControlDAO:
                 InfraNodeCommand.status.in_([NodeCommandStatus.QUEUED.value, NodeCommandStatus.DISPATCHED.value]),
             )
             .order_by(InfraNodeCommand.issued_at.asc())
-            .limit(limit),
+            .limit(limit)
+            .with_for_update(),
         )
         return list(result.scalars().all())
 
