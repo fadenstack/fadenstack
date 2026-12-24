@@ -203,11 +203,12 @@ speichert erst nach **Freigeben und speichern**.
     ist, aber nie darüber anheben; ein höherer Wert wird begrenzt, und der Dialog sagt das.
 
 !!! warning
-    **Speichern und neu starten** startet jede Kopie mit den neuen Einstellungen neu. Das Modell ist nicht
-    verfügbar, bis sie wieder laufen. Solange frühere Kopien noch antworten, steht unter **Letzte Meldung** zum
-    Beispiel „Serving on 1 copy while the copies restart with the new settings.“ Antwortet keine mehr, steht die
-    Bereitstellung auf **Wird gestartet** und zeigt 0 Kopien. Das Gateway schickt ihr dann keine Anfragen.
-    Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die Einstellungen zurücksetzen.
+    **Speichern und neu starten** startet jede Kopie mit den neuen Einstellungen neu. Frühere Kopien
+    beantworten Anfragen, bis sie ersetzt sind. In dieser Zeit steht unter **Letzte Meldung** zum Beispiel
+    „Serving on 1 copy while the copies restart with the new settings.“ Antwortet keine Kopie mehr, steht die
+    Bereitstellung auf **Wird gestartet** und zeigt 0 Kopien. Das Gateway schickt ihr dann keine Anfragen, bis
+    wieder eine Kopie läuft. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die
+    Einstellungen zurücksetzen.
 
 ## Stoppen, starten und löschen {#stop-start-and-delete}
 
