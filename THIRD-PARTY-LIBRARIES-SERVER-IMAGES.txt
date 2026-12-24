@@ -3,7 +3,7 @@ Licence texts of third-party libraries in the Fadenstack server images whose own
 Each section names the library, its version, where it is in the images, and its source archive with the SHA-256.
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
-Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu.
+Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu, all for linux/amd64. For linux/arm64: the PII image with the tag ending in -cpu, built from the 0.7.4 sources (Part J).
 
 TABLE OF CONTENTS
 
@@ -196,6 +196,36 @@ TABLE OF CONTENTS
 187. pybind11 | text of 3.0.4 (the LICENSE file is byte-identical in the versions the builds allow, see notes) | Part I | BSD 3-Clause (LICENSE)
 188. LLVM (in triton 3.6.0) | commit f6ded0be897e2878612dd903f7e8bb85448269e5 | Part I | Apache License 2.0 with LLVM Exceptions (llvm/LICENSE.TXT)
 189. xxHash, LLVM copy (in triton 3.6.0) | as in LLVM commit f6ded0be897e2878612dd903f7e8bb85448269e5 | Part I | BSD 2-Clause licence (header of llvm/lib/Support/xxhash.cpp)
+190. OpenSSL (built into cryptography) | 4.0.3 | Part J | Apache License 2.0 (LICENSE.txt)
+191. BoringSSL (in grpcio) | commit c63fadbde60a2224c22189d14c4001bbd2a3a629 (git submodule third_party/boringssl-with-bazel) | Part J | Apache License 2.0 with BSD-3-Clause parts from the Go project (LICENSE); third_party/fiat: Apache License 2.0
+192. c-ares (in grpcio) | 1.34.5 (commit d3a507e920e7af18a5efb7f9f1d8044ed4750013, git submodule third_party/cares/cares) | Part J | MIT licence (LICENSE.md)
+193. abseil-cpp (in grpcio) | LTS 20250512 patch level 1 (commit 76bb24329e8bf5f39704eb10d21b9a80befa7c81, git submodule third_party/abseil-cpp) | Part J | Apache License 2.0 (LICENSE)
+194. RE2 (in grpcio) | commit 0c5616df9c0aaa44c9440d87422012423d91c7d1 (git submodule third_party/re2) | Part J | BSD 3-Clause licence (LICENSE)
+195. zlib (in grpcio) | 1.3.1.1-motley (commit f1f503da85d52e56aae11557b4d79a42bcaa2b86, git submodule third_party/zlib) | Part J | zlib licence (LICENSE)
+196. upb (in grpcio) | grpc v1.78.0 tree third_party/upb (git tree f4397438f313a04ccfbbcc4b43170576987629d3) | Part J | BSD 3-Clause licence (the protobuf LICENSE; the upb sources say 'BSD-style license that can be found in the LICENSE file')
+197. utf8_range (in grpcio) | grpc v1.78.0 tree third_party/utf8_range (git tree a9bc3d59d9d4f249e986260ea805833adf919960) | Part J | MIT licence (LICENSE)
+198. xxHash (in grpcio) | 0.8.1 (grpc v1.78.0 tree third_party/xxhash) | Part J | BSD 2-Clause licence (LICENSE, xxHash library part)
+199. address_sorting (in grpcio) | grpc v1.78.0 tree third_party/address_sorting (git tree f1b57fe215020beb5028603d402aa5f90d084603) | Part J | BSD 3-Clause licence (LICENSE; WIDE Project copyright)
+200. libffi (in cffi) | 3.4.6 | Part J | MIT licence (LICENSE)
+201. libuv (in uvloop) | 1.48.0 | Part J | MIT licence (LICENSE); LICENSE-extra holds the licences of single files that come from other projects
+202. llhttp (in httptools) | 9.3.0 | Part J | MIT licence (LICENSE)
+203. http-parser (in httptools) | 2.9.4 | Part J | MIT licence (LICENSE-MIT)
+204. LibYAML (in PyYAML) | 0.2.5 | Part J | MIT licence (License)
+205. hiredis (C library, in hiredis-py) | 1.3.0 | Part J | BSD 3-Clause licence (COPYING)
+206. double-conversion (in ujson) | 3.2.0 | Part J | BSD 3-Clause licence (LICENSE; Copyright the V8 project authors)
+207. tokenizers (own licence text) | 0.23.3 | Part J | Apache License 2.0 (tokenizers/LICENSE in the sdist)
+208. libgomp (GCC OpenMP runtime, in torch) | GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1 | Part J | GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
+209. libgfortran (GCC Fortran runtime, in torch) | GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1 | Part J | GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
+210. OpenBLAS (in torch) | 0.3.30 | Part J | BSD 3-Clause licence (LICENSE), the LAPACK licence (lapack-netlib/LICENSE) and LAPACKE's BSD 3-Clause licence (lapack-netlib/LAPACKE/LICENSE)
+211. Arm Compute Library (in torch) | v52.6.0 | Part J | MIT licence (LICENSES/MIT.txt)
+212. half (in the Arm Compute Library in torch) | 1.12.0 | Part J | MIT licence (LICENSE.txt)
+213. KleidiAI (in torch and in the Arm Compute Library in torch) | v1.15.0 (torch) and v0.5.0 (Arm Compute Library) | Part J | Apache License 2.0 (LICENSES/Apache-2.0.txt)
+214. DLPack | 1.3 (DLPACK_MAJOR_VERSION 1, DLPACK_MINOR_VERSION 3) | Part J | Apache License 2.0 (LICENSE)
+215. nlohmann/json (JSON for Modern C++) | 3.12.0 | Part J | MIT (LICENSE.MIT)
+216. SentencePiece | 0.2.2 | Part J | Apache License 2.0 (LICENSE)
+217. abseil-cpp (in sentencepiece) | LTS 20260526 | Part J | Apache License 2.0 (LICENSE)
+218. protobuf-lite (in sentencepiece) | protobuf-lite copy in third_party/protobuf-lite of sentencepiece 0.2.2 (version not stated in the tree) | Part J | BSD 3-Clause (LICENSE of protobuf)
+219. pybind11 | text of 3.0.4 (the LICENSE file is byte-identical in the versions the builds allow, see notes) | Part J | BSD 3-Clause (LICENSE)
 
 Part A: console API image (ghcr.io/fadenstack/backend:0.7.3)
 Part B: gateway image (ghcr.io/fadenstack/gateway:0.7.3)
@@ -206,6 +236,7 @@ Part F: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:0.7.3-cpu)
 Part G: skills image (ghcr.io/fadenstack/skills:0.7.3)
 Part H: PII image with the tag 0.7.3 (ghcr.io/fadenstack/pii:0.7.3)
 Part I: PII image with the tag ending in -gpu (ghcr.io/fadenstack/pii:0.7.3-gpu)
+Part J: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu). Built from the same Dockerfile and pii/uv.lock as Part F; the Python packages are the same versions.
 
 This file does not cover libraries that packages built from Rust compile in, for example zstd, xxHash and BoringSSL in hf-xet. The Help covers NVIDIA libraries in its NVIDIA section.
 
@@ -13288,3 +13319,587 @@ Note: Evidence: the three files hold XXH3_len_129to240_64b.
  *  - xxHash homepage: http://www.xxhash.com
  *  - xxHash source repository : https://github.com/Cyan4973/xxHash
  */
+
+==============================================================================
+Library: OpenSSL (built into cryptography)
+Version: 4.0.3
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package cryptography 50.0.2, file cryptography/hazmat/bindings/_rust.abi3.so (in /usr/local/lib/python3.13/site-packages)
+       OpenSSL is linked statically into this file.
+Licence: Apache License 2.0 (LICENSE.txt)
+Source archive: same as in section 3
+Texts: identical to section 3
+Note: Evidence for the version in the arm64 image: the file holds 'OpenSSL 4.0.3 29 Sep 2026', and the cryptography backend reports the same.
+==============================================================================
+
+==============================================================================
+Library: BoringSSL (in grpcio)
+Version: commit c63fadbde60a2224c22189d14c4001bbd2a3a629 (git submodule third_party/boringssl-with-bazel)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/boringssl-with-bazel in the grpcio sdist.
+Licence: Apache License 2.0 with BSD-3-Clause parts from the Go project (LICENSE); third_party/fiat: Apache License 2.0
+Source archive: same as in section 27
+Texts: identical to section 27
+==============================================================================
+
+==============================================================================
+Library: c-ares (in grpcio)
+Version: 1.34.5 (commit d3a507e920e7af18a5efb7f9f1d8044ed4750013, git submodule third_party/cares/cares)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/cares/cares in the grpcio sdist.
+Licence: MIT licence (LICENSE.md)
+Source archive: same as in section 5
+Texts: identical to section 5
+==============================================================================
+
+==============================================================================
+Library: abseil-cpp (in grpcio)
+Version: LTS 20250512 patch level 1 (commit 76bb24329e8bf5f39704eb10d21b9a80befa7c81, git submodule third_party/abseil-cpp)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/abseil-cpp in the grpcio sdist.
+Licence: Apache License 2.0 (LICENSE)
+Source archive: same as in section 6
+Texts: identical to section 6
+==============================================================================
+
+==============================================================================
+Library: RE2 (in grpcio)
+Version: commit 0c5616df9c0aaa44c9440d87422012423d91c7d1 (git submodule third_party/re2)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/re2 in the grpcio sdist.
+Licence: BSD 3-Clause licence (LICENSE)
+Source archive: same as in section 7
+Texts: identical to section 7
+==============================================================================
+
+==============================================================================
+Library: zlib (in grpcio)
+Version: 1.3.1.1-motley (commit f1f503da85d52e56aae11557b4d79a42bcaa2b86, git submodule third_party/zlib)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/zlib in the grpcio sdist.
+Licence: zlib licence (LICENSE)
+Source archive: same as in section 8
+Texts: identical to section 8
+Note: Evidence for the version in the arm64 image: the file holds 'deflate 1.3.1.1 Copyright 1995-2024 Jean-loup Gailly and Mark Adler'.
+==============================================================================
+
+==============================================================================
+Library: upb (in grpcio)
+Version: grpc v1.78.0 tree third_party/upb (git tree f4397438f313a04ccfbbcc4b43170576987629d3)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/upb in the grpcio sdist.
+Licence: BSD 3-Clause licence (the protobuf LICENSE; the upb sources say 'BSD-style license that can be found in the LICENSE file')
+Source archive: same as in section 32
+Texts: identical to section 32
+==============================================================================
+
+==============================================================================
+Library: utf8_range (in grpcio)
+Version: grpc v1.78.0 tree third_party/utf8_range (git tree a9bc3d59d9d4f249e986260ea805833adf919960)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/utf8_range in the grpcio sdist.
+Licence: MIT licence (LICENSE)
+Source archive: same as in section 33
+Texts: identical to section 33
+==============================================================================
+
+==============================================================================
+Library: xxHash (in grpcio)
+Version: 0.8.1 (grpc v1.78.0 tree third_party/xxhash)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/xxhash in the grpcio sdist.
+Licence: BSD 2-Clause licence (LICENSE, xxHash library part)
+Source archive: same as in section 11
+Texts: identical to section 11
+==============================================================================
+
+==============================================================================
+Library: address_sorting (in grpcio)
+Version: grpc v1.78.0 tree third_party/address_sorting (git tree f1b57fe215020beb5028603d402aa5f90d084603)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from third_party/address_sorting in the grpcio sdist.
+Licence: BSD 3-Clause licence (LICENSE; WIDE Project copyright)
+Source archive: same as in section 35
+Texts: identical to section 35
+==============================================================================
+
+==============================================================================
+Library: libffi (in cffi)
+Version: 3.4.6
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package cffi 2.0.0, file _cffi_backend.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       libffi is linked statically.
+Licence: MIT licence (LICENSE)
+Source archive: same as in section 17
+Texts: identical to section 17
+==============================================================================
+
+==============================================================================
+Library: libuv (in uvloop)
+Version: 1.48.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package uvloop 0.22.1, file uvloop/loop.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       libuv is built into this file.
+Licence: MIT licence (LICENSE); LICENSE-extra holds the licences of single files that come from other projects
+Source archive: same as in section 18
+Texts: identical to section 18
+==============================================================================
+
+==============================================================================
+Library: llhttp (in httptools)
+Version: 9.3.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package httptools 0.7.1, file httptools/parser/parser.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       llhttp is built into this file.
+Licence: MIT licence (LICENSE)
+Source archive: same as in section 20
+Texts: identical to section 20
+==============================================================================
+
+==============================================================================
+Library: http-parser (in httptools)
+Version: 2.9.4
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package httptools 0.7.1, file httptools/parser/url_parser.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       http-parser is built into this file.
+Licence: MIT licence (LICENSE-MIT)
+Source archive: same as in section 21
+Texts: identical to section 21
+==============================================================================
+
+==============================================================================
+Library: LibYAML (in PyYAML)
+Version: 0.2.5
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package PyYAML 6.0.3, file yaml/_yaml.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       LibYAML is linked statically.
+Licence: MIT licence (License)
+Source archive: same as in section 22
+Texts: identical to section 22
+Note: Evidence for the version in the arm64 image: yaml._yaml.get_version_string() reports 0.2.5.
+==============================================================================
+
+==============================================================================
+Library: hiredis (C library, in hiredis-py)
+Version: 1.3.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package hiredis 3.3.0, file hiredis/hiredis.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       The hiredis C library is built into this file.
+Licence: BSD 3-Clause licence (COPYING)
+Source archive: same as in section 46
+Texts: identical to section 46
+==============================================================================
+
+==============================================================================
+Library: double-conversion (in ujson)
+Version: 3.2.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package ujson 6.1.0, file ujson.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       double-conversion is built into this file.
+Licence: BSD 3-Clause licence (LICENSE; Copyright the V8 project authors)
+Source archive: same as in section 19
+Texts: identical to section 19
+==============================================================================
+
+==============================================================================
+Library: tokenizers (own licence text)
+Version: 0.23.3
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package tokenizers 0.23.3, file tokenizers/tokenizers.abi3.so (in /usr/local/lib/python3.13/site-packages)
+       The image has no licence file for this package.
+Licence: Apache License 2.0 (tokenizers/LICENSE in the sdist)
+Source archive: same as in section 64
+Texts: identical to section 64
+==============================================================================
+
+==============================================================================
+Library: libgomp (GCC OpenMP runtime, in torch)
+Version: GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, file torch/lib/libgomp.so.1 (in /usr/local/lib/python3.13/site-packages)
+       The library comes from the AlmaLinux 8.10 gcc package, not from a torch source build.
+Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
+Source archive: same as in section 70
+Texts: identical to section 70
+Note: Evidence for the version in the arm64 image: the file holds 'annobin gcc 8.5.0 20210514' and 'GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28)'. The file libgfortran.so.5 beside it has the debug-link name 'libgfortran.so.5.0.0-8.5.0-28.el8_10.alma.1.aarch64.debug', from the same AlmaLinux gcc package build.
+==============================================================================
+
+==============================================================================
+Library: libgfortran (GCC Fortran runtime, in torch)
+Version: GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, file torch/lib/libgfortran.so.5 (in /usr/local/lib/python3.13/site-packages)
+       The library comes from the AlmaLinux 8.10 gcc package, not from a torch source build. The OpenBLAS file in torch, libopenblas-24fd393f.so.0, names it as a library it needs.
+Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
+Source archive: same as in section 70
+Texts: identical to section 70
+Note: Evidence for the version: the file has the debug-link name 'libgfortran.so.5.0.0-8.5.0-28.el8_10.alma.1.aarch64.debug'.
+Note: Distro source package: https://vault.almalinux.org/8.10/BaseOS/Source/Packages/gcc-8.5.0-28.el8_10.alma.1.src.rpm. It is not downloaded here. The texts are from the upstream GCC 8.5.0 release the package is based on.
+==============================================================================
+
+==============================================================================
+Library: OpenBLAS (in torch)
+Version: 0.3.30
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, file torch/lib/libopenblas-24fd393f.so.0 (in /usr/local/lib/python3.13/site-packages)
+Licence: BSD 3-Clause licence (LICENSE); the LAPACK code in it under the LAPACK licence (lapack-netlib/LICENSE); LAPACKE under a BSD 3-Clause licence (lapack-netlib/LAPACKE/LICENSE)
+Source archive: OpenBLAS-0.3.30.tar.gz
+  URL: https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.30/OpenBLAS-0.3.30.tar.gz
+  SHA-256: 27342cff518646afb4c2b976d809102e368957974c250a25ccc965e53063c95d
+  Verified: SHA-256 equals GitHub's release asset digest (api.github.com/repos/OpenMathLib/OpenBLAS/releases/tags/v0.3.30)
+Texts:
+  OpenBLAS-0.3.30/LICENSE
+  OpenBLAS-0.3.30/lapack-netlib/LICENSE
+  OpenBLAS-0.3.30/lapack-netlib/LAPACKE/LICENSE
+Note: Evidence for the version: the file holds 'OpenBLAS 0.3.30 DYNAMIC_ARCH NO_AFFINITY USE_OPENMP'. torch reports BLAS_INFO=open and LAPACK_INFO=open.
+Note: The file holds LAPACK symbols (dgesv_) and LAPACKE symbols (LAPACKE_dgesv_work), so both texts apply. It holds no ReLAPACK code (no 'relapack' string), so relapack/LICENSE does not.
+==============================================================================
+
+----- OpenBLAS-0.3.30/LICENSE -----
+Copyright (c) 2011-2014, The OpenBLAS Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   1. Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+   2. Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+   3. Neither the name of the OpenBLAS project nor the names of 
+      its contributors may be used to endorse or promote products 
+      derived from this software without specific prior written 
+      permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
+USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----- OpenBLAS-0.3.30/lapack-netlib/LICENSE -----
+Copyright (c) 1992-2023 The University of Tennessee and The University
+                        of Tennessee Research Foundation.  All rights
+                        reserved.
+Copyright (c) 2000-2023 The University of California Berkeley. All
+                        rights reserved.
+Copyright (c) 2006-2023 The University of Colorado Denver.  All rights
+                        reserved.
+
+$COPYRIGHT$
+
+Additional copyrights may follow
+
+$HEADER$
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+- Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer listed
+  in this license in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holders nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+The copyright holders provide no reassurances that the source code
+provided does not infringe any patent, copyright, or any other
+intellectual property rights of third parties.  The copyright holders
+disclaim any liability to any recipient for claims brought against
+recipient by any third party for infringement of that parties
+intellectual property rights.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----- OpenBLAS-0.3.30/lapack-netlib/LAPACKE/LICENSE -----
+  Copyright (c) 2012, Intel Corp.
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of Intel Corporation nor the names of its contributors
+      may be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+  THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+Library: Arm Compute Library (in torch)
+Version: v52.6.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, files torch/lib/libarm_compute.so and torch/lib/libarm_compute_graph.so (in /usr/local/lib/python3.13/site-packages)
+Licence: MIT licence (LICENSES/MIT.txt). The text leaves the copyright line as a template; the REUSE files name Arm Limited as the copyright holder of Arm's files.
+Source: git repository https://github.com/ARM-software/ComputeLibrary, tag v52.6.0, commit 007264fa740de5723ebddef16b7bb3657692c088 (no source archive)
+  Verified: the git blob id of each text below, read at the tag with the GitHub contents API and recomputed from the bytes
+Texts:
+  ComputeLibrary v52.6.0/LICENSES/MIT.txt (git blob id d817195dad53ec992418c28ffca5fbd1cd86502a)
+Note: Evidence for the version: the file libarm_compute.so holds 'arm_compute_version=v52.6.0', with the build options neon 1, opencl 0, os linux, arch armv8a.
+Note: LICENSES/ at the tag holds Apache-2.0.txt, BSD-3-Clause.txt and MIT.txt. The REUSE files map MIT to Arm's documentation and data files (REUSE.toml, git blob id b6073d359a670a5c5d7a727bfadb6160d314dd89), MIT to half, libnpy and stb, and Apache-2.0 to the OpenCL headers (include/REUSE.toml, git blob id 97a8d566fd449cc942a30205c55ad93a921ddc41) and to perfetto (third_party/REUSE.toml, git blob id 71cfa7b44c7702f38a875b9552aa7ef59fc5fcc0). The README names Apache-2.0 for KleidiAI and its benchmark library and BSD-3-Clause for GoogleTest, which KleidiAI uses.
+Note: In the files: half (next section) and KleidiAI (the section after it). Not in the files: the OpenCL headers (no OpenCL calls, opencl 0), libnpy, stb, perfetto, GoogleTest and the benchmark library (no strings of any of them). So the Apache-2.0 text belongs to the KleidiAI section, and BSD-3-Clause.txt does not apply.
+==============================================================================
+
+----- ComputeLibrary v52.6.0/LICENSES/MIT.txt -----
+MIT License
+
+Copyright (c) <year> <copyright holders>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+Library: half (in the Arm Compute Library in torch)
+Version: 1.12.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, file torch/lib/libarm_compute.so (in /usr/local/lib/python3.13/site-packages)
+       half is a header-only library in the Arm Compute Library's include/half; its code is compiled into that file.
+Licence: MIT licence (LICENSE.txt)
+Source: git repository https://github.com/ARM-software/ComputeLibrary, tag v52.6.0, commit 007264fa740de5723ebddef16b7bb3657692c088 (no source archive)
+  Verified: the git blob id of the text below, read at the tag with the GitHub contents API and recomputed from the bytes
+Texts:
+  ComputeLibrary v52.6.0/include/half/LICENSE.txt (git blob id 9e4618bb77d000e29573dbb18a3dc028c70a5be7)
+Note: Evidence: libarm_compute.so holds 'half_float' symbols. The version is the newest entry of include/half/ChangeLog.txt at the tag ('1.12.0 release (2017-03-06)').
+Note: The source file has CRLF line endings; this file gives the text with LF.
+==============================================================================
+
+----- ComputeLibrary v52.6.0/include/half/LICENSE.txt -----
+The MIT License
+
+Copyright (c) 2012-2017 Christian Rau
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==============================================================================
+Library: KleidiAI (in torch and in the Arm Compute Library in torch)
+Version: v1.15.0 in torch (torch v2.10.0's submodule third_party/kleidiai, commit d7770c89632329a9914ef1a90289917597639cbe, tag v1.15.0); v0.5.0 in the Arm Compute Library (its copy in third_party/kleidiai at v52.6.0)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (v1.15.0) (in /usr/local/lib/python3.13/site-packages)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, file torch/lib/libarm_compute.so (v0.5.0) (in /usr/local/lib/python3.13/site-packages)
+Licence: Apache License 2.0 (LICENSES/Apache-2.0.txt)
+Source: git repository https://github.com/ARM-software/kleidiai, commit d7770c89632329a9914ef1a90289917597639cbe (tag v1.15.0) (no source archive)
+  Verified: the git blob id of the text below, read at that commit with the GitHub contents API and recomputed from the bytes
+Texts:
+  kleidiai v1.15.0/LICENSES/Apache-2.0.txt (git blob id 137069b823873b8bcf42979bcf8e9371052d26a2)
+Note: Evidence: the files hold KleidiAI source paths (kleidiai/kai/ukernels/matmul/...). The version of the copy in the Arm Compute Library is the newest entry of its CHANGELOG.md ('## v0.5.0').
+Note: The same blob, 137069b823873b8bcf42979bcf8e9371052d26a2, is LICENSES/Apache-2.0.txt in kleidiai at the tag v0.5.0 and in the Arm Compute Library at v52.6.0. The Arm Compute Library's copy of KleidiAI has no licence file of its own; its files carry 'SPDX-License-Identifier: Apache-2.0' and 'Copyright 2024 Arm Limited and/or its affiliates'.
+Note: kleidiai has no NOTICE file at v1.15.0 or v0.5.0, nor has the Arm Compute Library's copy. Its LICENSES/BSD-3-Clause.txt is GoogleTest's, used by its tests only.
+==============================================================================
+
+----- kleidiai v1.15.0/LICENSES/Apache-2.0.txt -----
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+"License" shall mean the terms and conditions for use, reproduction, and distribution as defined by Sections 1 through 9 of this document.
+
+"Licensor" shall mean the copyright owner or entity authorized by the copyright owner that is granting the License.
+
+"Legal Entity" shall mean the union of the acting entity and all other entities that control, are controlled by, or are under common control with that entity. For the purposes of this definition, "control" means (i) the power, direct or indirect, to cause the direction or management of such entity, whether by contract or otherwise, or (ii) ownership of fifty percent (50%) or more of the outstanding shares, or (iii) beneficial ownership of such entity.
+
+"You" (or "Your") shall mean an individual or Legal Entity exercising permissions granted by this License.
+
+"Source" form shall mean the preferred form for making modifications, including but not limited to software source code, documentation source, and configuration files.
+
+"Object" form shall mean any form resulting from mechanical transformation or translation of a Source form, including but not limited to compiled object code, generated documentation, and conversions to other media types.
+
+"Work" shall mean the work of authorship, whether in Source or Object form, made available under the License, as indicated by a copyright notice that is included in or attached to the work (an example is provided in the Appendix below).
+
+"Derivative Works" shall mean any work, whether in Source or Object form, that is based on (or derived from) the Work and for which the editorial revisions, annotations, elaborations, or other modifications represent, as a whole, an original work of authorship. For the purposes of this License, Derivative Works shall not include works that remain separable from, or merely link (or bind by name) to the interfaces of, the Work and Derivative Works thereof.
+
+"Contribution" shall mean any work of authorship, including the original version of the Work and any modifications or additions to that Work or Derivative Works thereof, that is intentionally submitted to Licensor for inclusion in the Work by the copyright owner or by an individual or Legal Entity authorized to submit on behalf of the copyright owner. For the purposes of this definition, "submitted" means any form of electronic, verbal, or written communication sent to the Licensor or its representatives, including but not limited to communication on electronic mailing lists, source code control systems, and issue tracking systems that are managed by, or on behalf of, the Licensor for the purpose of discussing and improving the Work, but excluding communication that is conspicuously marked or otherwise designated in writing by the copyright owner as "Not a Contribution."
+
+"Contributor" shall mean Licensor and any individual or Legal Entity on behalf of whom a Contribution has been received by Licensor and subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license to reproduce, prepare Derivative Works of, publicly display, publicly perform, sublicense, and distribute the Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of this License, each Contributor hereby grants to You a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer the Work, where such license applies only to those patent claims licensable by such Contributor that are necessarily infringed by their Contribution(s) alone or by combination of their Contribution(s) with the Work to which such Contribution(s) was submitted. If You institute patent litigation against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that the Work or a Contribution incorporated within the Work constitutes direct or contributory patent infringement, then any patent licenses granted to You under this License for that Work shall terminate as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the Work or Derivative Works thereof in any medium, with or without modifications, and in Source or Object form, provided that You meet the following conditions:
+
+     (a) You must give any other recipients of the Work or Derivative Works a copy of this License; and
+
+     (b) You must cause any modified files to carry prominent notices stating that You changed the files; and
+
+     (c) You must retain, in the Source form of any Derivative Works that You distribute, all copyright, patent, trademark, and attribution notices from the Source form of the Work, excluding those notices that do not pertain to any part of the Derivative Works; and
+
+     (d) If the Work includes a "NOTICE" text file as part of its distribution, then any Derivative Works that You distribute must include a readable copy of the attribution notices contained within such NOTICE file, excluding those notices that do not pertain to any part of the Derivative Works, in at least one of the following places: within a NOTICE text file distributed as part of the Derivative Works; within the Source form or documentation, if provided along with the Derivative Works; or, within a display generated by the Derivative Works, if and wherever such third-party notices normally appear. The contents of the NOTICE file are for informational purposes only and do not modify the License. You may add Your own attribution notices within Derivative Works that You distribute, alongside or as an addendum to the NOTICE text from the Work, provided that such additional attribution notices cannot be construed as modifying the License.
+
+     You may add Your own copyright statement to Your modifications and may provide additional or different license terms and conditions for use, reproduction, or distribution of Your modifications, or for any such Derivative Works as a whole, provided Your use, reproduction, and distribution of the Work otherwise complies with the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in the Work by You to the Licensor shall be under the terms and conditions of this License, without any additional terms or conditions. Notwithstanding the above, nothing herein shall supersede or modify the terms of any separate license agreement you may have executed with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or agreed to in writing, Licensor provides the Work (and each Contributor provides its Contributions) on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. You are solely responsible for determining the appropriateness of using or redistributing the Work and assume any risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory, whether in tort (including negligence), contract, or otherwise, unless required by applicable law (such as deliberate and grossly negligent acts) or agreed to in writing, shall any Contributor be liable to You for damages, including any direct, indirect, special, incidental, or consequential damages of any character arising as a result of this License or out of the use or inability to use the Work (including but not limited to damages for loss of goodwill, work stoppage, computer failure or malfunction, or any and all other commercial damages or losses), even if such Contributor has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing the Work or Derivative Works thereof, You may choose to offer, and charge a fee for, acceptance of support, warranty, indemnity, or other liability obligations and/or rights consistent with this License. However, in accepting such obligations, You may act only on Your own behalf and on Your sole responsibility, not on behalf of any other Contributor, and only if You agree to indemnify, defend, and hold each Contributor harmless for any liability incurred by, or claims asserted against, such Contributor by reason of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+To apply the Apache License to your work, attach the following boilerplate notice, with the fields enclosed by brackets "[]" replaced with your own identifying information. (Don't include the brackets!)  The text should be enclosed in the appropriate comment syntax for the file format. We also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives.
+
+Copyright [yyyy] [name of copyright owner]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+==============================================================================
+Library: DLPack
+Version: 1.3 (DLPACK_MAJOR_VERSION 1, DLPACK_MINOR_VERSION 3)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (in /usr/local/lib/python3.13/site-packages)
+       torch's header torch/include/ATen/dlpack.h defines DLPACK_MAJOR_VERSION 1 and DLPACK_MINOR_VERSION 3.
+Licence: Apache License 2.0 (LICENSE)
+Source archive: same as in section 71
+Texts: identical to section 71
+==============================================================================
+
+==============================================================================
+Library: nlohmann/json (JSON for Modern C++)
+Version: 3.12.0
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (in /usr/local/lib/python3.13/site-packages)
+       The binaries hold the inline namespace nlohmann::json_abi_v3_12_0.
+Licence: MIT (LICENSE.MIT)
+Source archive: same as in section 72
+Texts: identical to section 72
+==============================================================================
+
+==============================================================================
+Library: SentencePiece
+Version: 0.2.2
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       The package ships no licence file of its own.
+Licence: Apache License 2.0 (LICENSE)
+Source archive: same as in section 127
+Texts: identical to section 127
+==============================================================================
+
+==============================================================================
+Library: abseil-cpp (in sentencepiece)
+Version: LTS 20260526
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from sentencepiece's third_party/absl.
+Licence: Apache License 2.0 (LICENSE)
+Source archive: same as in section 128
+Texts: identical to section 128
+==============================================================================
+
+==============================================================================
+Library: protobuf-lite (in sentencepiece)
+Version: protobuf-lite copy in third_party/protobuf-lite of sentencepiece 0.2.2 (version not stated in the tree)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       Compiled into that file from sentencepiece's third_party/protobuf-lite.
+Licence: BSD 3-Clause (LICENSE of protobuf)
+Source archive: same as in section 129
+Texts: identical to section 129
+==============================================================================
+
+==============================================================================
+Library: pybind11
+Version: text of 3.0.4 (the LICENSE file is byte-identical in the versions the builds allow, see notes)
+Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+       Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
+       pybind11 is a header-only library; its code is compiled into that file.
+Licence: BSD 3-Clause (LICENSE)
+Source archive: same as in section 130
+Texts: identical to section 130
+==============================================================================
