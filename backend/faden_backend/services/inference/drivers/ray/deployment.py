@@ -200,6 +200,11 @@ _UNCONFIRMED_WAIT = timedelta(minutes=20)
 #: How long after an apply a "RUNNING" from Serve may still be the earlier
 #: version's, when no rollout was seen in between (``_follow_restart``).
 _RESTART_TAKE_UP = timedelta(seconds=60)
+#: Phases whose copy count is of copies that serve, and those whose count is not.
+_SERVING = frozenset({DeploymentPhase.RUNNING.value, DeploymentPhase.DEGRADED.value})
+_NOT_SERVING = frozenset({
+    DeploymentPhase.FAILED.value, DeploymentPhase.STOPPING.value, DeploymentPhase.STOPPED.value,
+})
 _UNCONFIRMED_MESSAGE = (
     "The model was sent to the cluster and its answer did not come back. "
     "Checking whether it runs before sending it again."
@@ -232,6 +237,19 @@ def _serve_app_entry(status: Any, name: str) -> dict[str, Any] | None:
     if not app or not isinstance(app, dict):
         return None
     return app
+
+
+def _apply_again(entry: dict[str, Any] | None) -> bool:
+    """Whether Serve's entry for an applied app means it must be applied again.
+
+    When Serve does not run it, or it failed with no copy that answers. A
+    failed change whose earlier copies still answer is degraded, not gone:
+    the same settings again would restart those copies too, on every pass,
+    until none answers. Saving other settings applies them (``need_apply``).
+    """
+    if entry is None:
+        return True
+    return (entry.get("status") or "").upper() == "DEPLOY_FAILED" and _replica_counts(entry)[0] < 1
 
 
 def _cluster_head(environment: Any) -> str | None:
@@ -428,9 +446,7 @@ def _restarting(deployment: InferenceDeployment) -> bool:
     return isinstance(mark, dict) and mark.get("generation") == deployment.generation
 
 
-def _follow_restart(
-    deployment: InferenceDeployment, ready: int, app_status: str, *, applied_now: bool,
-) -> bool:
+def _follow_restart(deployment: InferenceDeployment, ready: int, app_status: str) -> bool:
     """Whether Serve still replaces the copies (``_restarting``), the mark dropped once it is done.
 
     Done when Serve runs the new version or gave up on it. A "RUNNING" or
@@ -447,7 +463,7 @@ def _follow_restart(
             mark["rolling"] = True
         applied_at = _applied_at(deployment)
         taken_up = bool(mark.get("rolling")) or (
-            not applied_now and (applied_at is None or datetime.now(tz=UTC) - applied_at > _RESTART_TAKE_UP)
+            applied_at is None or datetime.now(tz=UTC) - applied_at > _RESTART_TAKE_UP
         )
         if taken_up and app_status in ("RUNNING", "DEPLOY_FAILED"):
             observed.pop("restart", None)
@@ -1235,8 +1251,6 @@ class RayDeploymentManager:
             # it), and the last run's output is not this one's.
             or pending is not None
         )
-        # The settings differ from what Serve was given: an apply replaces the copies.
-        changed = applied_hash != config_hash
         config_shape = shape_hash(llm_serving_args)
         if (
             need_apply
@@ -1257,8 +1271,7 @@ class RayDeploymentManager:
                 client, facts.head_node_id, app_name, facts.runtime_bundle_payload
             )
             if serve_status is not None and serve_status.alive:
-                current = _serve_app_entry(serve_status, app_name)
-                if current is None or (current.get("status") or "").upper() == "DEPLOY_FAILED":
+                if _apply_again(_serve_app_entry(serve_status, app_name)):
                     need_apply = True
             elif serve_status is not None and _no_serve_instance(serve_status.detail):
                 # The cluster answered, and it has no Serve at all: the app is
@@ -1426,15 +1439,15 @@ class RayDeploymentManager:
                 applied_at = (unconfirmed or {}).get("at") or observed_now.get("applied_at") or applied_at
             observed_now["applied_at"] = applied_at
             # Serve now replaces the copies of a model that served with other
-            # settings. A new head runs none of them, a takeover replaces
-            # nothing, and a failed row's count is not of copies that serve. A
-            # serving row may read Applying or Preparing here: an apply whose
-            # answer did not come, or a model file it waited for.
+            # settings (taken over: the apply nobody saw end did). A new head
+            # runs none of them, and the count of a failed or stopping row is
+            # not of copies that serve. A serving row may read Applying or
+            # Preparing here: an apply whose answer did not come, or a model
+            # file it waited for.
             if (
-                taken_run is None
-                and not head_moved
-                and changed
-                and deployment.phase != DeploymentPhase.FAILED.value
+                not head_moved
+                and applied_hash != config_hash
+                and deployment.phase not in _NOT_SERVING
                 and (deployment.ready_replicas or 0) > 0
             ):
                 observed_now["restart"] = {"generation": deployment.generation}
@@ -1471,7 +1484,9 @@ class RayDeploymentManager:
                 message = "Applied; waiting for the copies to start."
             self._observe(
                 deployment,
-                DeploymentPhase(deployment.phase) if restarting else DeploymentPhase.APPLYING,
+                DeploymentPhase(deployment.phase)
+                if restarting and deployment.phase in _SERVING
+                else DeploymentPhase.APPLYING,
                 message,
                 False,
                 observed={"reconciled": False, "action": "taken-over" if taken_run is not None else "run",
@@ -1490,7 +1505,6 @@ class RayDeploymentManager:
         await self._observe_serving(
             session, deployment, facts, client,
             config_hash=config_hash, run_result=run_result,
-            applied_now=need_apply and taken_run is None,
         )
 
     async def _runs_as_compiled(
@@ -1610,13 +1624,11 @@ class RayDeploymentManager:
         config_hash: str,
         run_result: dict[str, Any],
         observing: bool = False,
-        applied_now: bool = False,
     ) -> None:
         """Read how the applied app is doing and record it (steps 5 and 6).
 
         *observing* is a health check of an app applied earlier, as opposed
-        to the follow-up of an apply this pass made. *applied_now*: this pass
-        sent the apply, so Serve may not have taken it up yet.
+        to the follow-up of an apply this pass made.
         """
         app_name = facts.app_name
 
@@ -1630,7 +1642,7 @@ class RayDeploymentManager:
 
         app_status = ((observed or {}).get("status") or "").upper()
         applied_at = _applied_at(deployment)
-        restarting = _follow_restart(deployment, ready, app_status, applied_now=applied_now)
+        restarting = _follow_restart(deployment, ready, app_status)
         if app_status == "DEPLOY_FAILED" and ready > 0:
             # New copies could not start, and the ones already serving go on:
             # Serve keeps the old version when the new one fails. Serving with
@@ -1678,6 +1690,8 @@ class RayDeploymentManager:
                 deployment, DeploymentPhase(deployment.phase),
                 "Could not check the model just now; it is looked at again within a minute.", False,
                 observed={"reconciled": False, "action": "observe", "app": app_name, "run": run_result},
+                # A restart is followed to its end, not left to the health check.
+                mark_observed=not restarting,
                 config_hash=config_hash,
             )
             return
@@ -2541,8 +2555,7 @@ class RayDeploymentManager:
             client, facts.head_node_id, facts.app_name, facts.runtime_bundle_payload
         )
         if status is not None and status.alive:
-            entry = _serve_app_entry(status, facts.app_name)
-            if entry is None or (entry.get("status") or "").upper() == "DEPLOY_FAILED":
+            if _apply_again(_serve_app_entry(status, facts.app_name)):
                 return True
         elif status is not None and _no_serve_instance(status.detail):
             return True

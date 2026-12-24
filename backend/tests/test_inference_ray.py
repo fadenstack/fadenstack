@@ -2634,6 +2634,21 @@ async def test_a_restart_serve_gives_up_on_leaves_the_earlier_copies_serving(
     assert dep.ready_replicas == 1
     assert "restart" not in dep.observed_status_json
 
+    # Later passes look: the same settings again would restart the copy that serves too.
+    for _ in range(2):
+        look = _restart_fake(app, gave_up)
+        await manager.reconcile_deployment(dbsession, dep, node_control=look)
+        assert look.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+        assert dep.phase == "degraded" and dep.ready_replicas == 1
+
+    # Once no copy answers, it is applied again.
+    none_left = _serve_status(app, app_status="DEPLOY_FAILED", message="Engine core initialization failed")
+    for entry in none_left["serve"]["apps"][app]["deployments"].values():
+        entry["num_replicas_ready"] = 0
+    again = _restart_fake(app, none_left)
+    await manager.reconcile_deployment(dbsession, dep, node_control=again)
+    assert len(again.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+
 
 async def test_a_copy_that_died_counts_0_and_an_old_restart_mark_counts_for_nothing(
     deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
@@ -2679,37 +2694,71 @@ def _restart_row(**mark: Any) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize(
-    ("row", "status", "ready", "applied_now", "still"),
+    ("row", "status", "ready", "still"),
     [
-        ({}, "RUNNING", 1, True, True),
-        ({}, "RUNNING", 1, False, True),
-        ({"rolling": True}, "RUNNING", 1, False, False),
-        ({"applied_at": datetime.now(tz=UTC) - timedelta(minutes=2)}, "RUNNING", 1, False, False),
-        ({}, "DEPLOYING", 1, False, True),
-        ({}, "DEPLOY_FAILED", 1, True, True),
-        ({"rolling": True}, "DEPLOY_FAILED", 1, True, False),
+        ({}, "RUNNING", 1, True),
+        ({"rolling": True}, "RUNNING", 1, False),
+        ({"applied_at": datetime.now(tz=UTC) - timedelta(minutes=2)}, "RUNNING", 1, False),
+        ({}, "DEPLOYING", 1, True),
+        ({}, "UNHEALTHY", 1, True),
+        ({}, "RUNNING", 0, False),
+        ({}, "DEPLOY_FAILED", 1, True),
+        ({"rolling": True}, "DEPLOY_FAILED", 1, False),
     ],
     ids=[
-        "running-at-the-apply", "running-at-once-after", "running-after-the-rollout", "running-a-while-after",
-        "rolling", "failed-at-the-apply", "failed-after-the-rollout",
+        "running-soon-after", "running-after-the-rollout", "running-a-while-after", "rolling", "unhealthy",
+        "running-with-no-copy-up", "failed-soon-after", "failed-after-the-rollout",
     ],
 )
 def test_a_restart_ends_once_serve_has_taken_up_the_new_version(
-    row: dict[str, Any], status: str, ready: int, applied_now: bool, still: bool,
+    row: dict[str, Any], status: str, ready: int, still: bool,
 ) -> None:
     """A "RUNNING" or "DEPLOY_FAILED" right after the apply may be the earlier version's.
 
     Any pass may follow at once (a change elsewhere wakes the reconciler).
-    Either ends the restart once Serve was seen rolling it out, or a minute
-    after the apply.
+    Either ends the restart once Serve was seen rolling it out (another
+    status, or no copy up), or a minute after the apply.
     """
     from faden_backend.services.inference.drivers.ray.deployment import _follow_restart
 
     deployment = _restart_row(**row)
-    assert _follow_restart(deployment, ready, status, applied_now=applied_now) is still
+    assert _follow_restart(deployment, ready, status) is still
     assert ("restart" in deployment.observed_status_json) is still
-    if status == "DEPLOYING":
+    if status in ("DEPLOYING", "UNHEALTHY"):
         assert deployment.observed_status_json["restart"]["rolling"] is True
+
+
+async def test_a_lost_apply_of_a_change_taken_over_while_serve_rolls_it_out_is_a_restart(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The apply nobody saw end replaced the copies too: taken over mid-rollout, the page says they restart."""
+    _fast_readiness(monkeypatch)
+    calls = _runs(monkeypatch, None, _no_result())
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    await manager.reconcile_deployment(dbsession, dep, node_control=_pass(app, None))
+    assert dep.phase == "applying" and dep.ready_replicas == 1
+    assert "unconfirmed_apply" in dep.observed_status_json
+
+    rolling = _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={
+            NodeCommandType.GET_RAY_SERVE_STATUS.value: _serve_status(app, app_status="DEPLOYING"),
+            NodeCommandType.DESCRIBE_RAY_CLUSTER.value: _described(app, status="DEPLOYING"),
+        },
+    )
+    await manager.reconcile_deployment(dbsession, dep, node_control=rolling)
+    assert len(calls) == 2, "taken over, not sent again"
+    assert dep.observed_status_json["last_run"]["taken_over"] is True
+    assert dep.observed_status_json["restart"]["generation"] == dep.generation
+    assert dep.phase == "running"
+    assert dep.phase_message == "Serving on 1 copy while the copies restart with the new settings."
 
 
 async def test_a_restart_after_an_apply_with_no_answer_is_still_a_restart(
@@ -2735,10 +2784,86 @@ async def test_a_restart_after_an_apply_with_no_answer_is_still_a_restart(
     await manager.reconcile_deployment(dbsession, dep, node_control=rolling)
     assert dep.phase == "applying" and dep.ready_replicas == 1
 
+    noted: list[tuple[str, str]] = []
+
+    async def note(session: Any) -> None:
+        noted.append((dep.phase, dep.phase_message))
+
+    monkeypatch.setattr(type(manager), "_commit_progress", staticmethod(note))
+    dep.phase = "pending"  # read so for another reason meanwhile (a cluster that was not ready)
     await manager.reconcile_deployment(dbsession, dep, node_control=rolling)
     assert len(calls) == 2
+    assert noted[0] == ("applying", "Applied; the copies restart with the new settings."), (
+        "a serving phase, or Applying: never one it had for another reason"
+    )
     assert dep.observed_status_json["restart"]["generation"] == dep.generation
     assert dep.phase_message == "Serving on 1 copy while the copies restart with the new settings."
+
+
+async def test_a_restart_stays_queued_when_serve_does_not_answer_a_look(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A look Serve did not answer leaves a restart to the next pass, not to the health check."""
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    await manager.reconcile_deployment(
+        dbsession, dep, node_control=_restart_fake(app, _serve_status(app, app_status="DEPLOYING")),
+    )
+    assert dep.observed_generation < dep.generation
+
+    silent = _restart_fake(app, {"alive": False, "serve": None, "detail": "no answer"})
+    await manager.reconcile_deployment(dbsession, dep, node_control=silent)
+    assert silent.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+    assert "restart" in dep.observed_status_json
+    assert dep.phase_message == "Could not check the model just now; it is looked at again within a minute."
+    assert dep.observed_generation < dep.generation, "still queued: the next pass follows the restart"
+
+
+async def test_a_change_on_a_new_head_or_while_stopping_is_no_restart(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new head runs no copy to replace, and a stopping model's count is not of copies that serve."""
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    env = await dbsession.get(InferenceEnvironment, dep.environment_id)
+    assert env is not None
+
+    def head(node_id: str) -> None:
+        env.observed_status_json = {
+            "cluster": {"alive": True, "nodes": [{"is_head": True, "node_id": node_id, "state": "ALIVE"}]},
+        }
+
+    head("the-head-before")
+    await dbsession.flush()
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+
+    head("the-head-started-since")
+    await dbsession.flush()
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    starting = _restart_fake(app, _serve_starting(app))
+    await manager.reconcile_deployment(dbsession, dep, node_control=starting)
+    assert len(starting.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+    assert "restart" not in dep.observed_status_json
+    assert dep.phase == "applying" and dep.ready_replicas == 0
+
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running" and dep.ready_replicas == 1
+    dep.phase = "stopping"  # started again before its stop was done: it still counts its copy
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 16}}}
+    dep.generation += 1
+    again = _restart_fake(app, _serve_starting(app))
+    await manager.reconcile_deployment(dbsession, dep, node_control=again)
+    assert len(again.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+    assert "restart" not in dep.observed_status_json
 
 
 async def test_an_apply_of_a_lost_app_is_no_restart(
