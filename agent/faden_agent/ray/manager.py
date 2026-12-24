@@ -961,8 +961,11 @@ class RayManager:
         return doc
 
     async def runtime_running(self) -> bool:
-        """Whether the Ray runtime container (``faden-ray-runtime``) runs on this machine; False if unsure."""
-        return await self._container.is_running(DEFAULT_CONTAINER_NAME)
+        """Whether the Ray runtime container (``faden-ray-runtime``) runs on this machine.
+
+        Raises when the container runtime cannot be asked: not knowing is not "no".
+        """
+        return await self._container.running_or_raise(DEFAULT_CONTAINER_NAME)
 
     async def describe_placement(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Machines and Serve copies, with where each copy's resources are held (on the head)."""

@@ -19,11 +19,14 @@ from faden_agent import system_updater
 from faden_agent.dispatcher import CommandDispatcher
 from faden_agent.event_buffer import EventBuffer
 from faden_agent.policy_guard import PolicyGuard
+from faden_agent.ray.container import RayContainerRuntime
 from faden_agent.runtime_manager import RuntimeManager
 from faden_agent.state_store import StateStore
 
 
-def _dispatcher(tmp_path: Path, *, running: list[str] | Exception, ray_running: bool | None) -> CommandDispatcher:
+def _dispatcher(
+    tmp_path: Path, *, running: list[str] | Exception, ray_running: bool | Exception | None,
+) -> CommandDispatcher:
     runtime = MagicMock()
     runtime.running_workloads = AsyncMock(side_effect=running) if isinstance(running, Exception) else AsyncMock(
         return_value=running,
@@ -31,7 +34,10 @@ def _dispatcher(tmp_path: Path, *, running: list[str] | Exception, ray_running: 
     ray = None
     if ray_running is not None:
         ray = MagicMock()
-        ray.runtime_running = AsyncMock(return_value=ray_running)
+        ray.runtime_running = (
+            AsyncMock(side_effect=ray_running) if isinstance(ray_running, Exception)
+            else AsyncMock(return_value=ray_running)
+        )
     return CommandDispatcher(
         state_store=StateStore(tmp_path / "state.json"),
         runtime_manager=runtime,
@@ -94,6 +100,31 @@ async def test_ray_needs_the_servers_drain_check(tmp_path: Path, applied: list[d
                            {"scope": "system", "reboot_policy": "if_required", "drain_checked": True})
     assert allowed["success"] is True
     assert applied == [{"scope": "system", "reboot_policy": "if_required"}]
+
+
+@pytest.mark.asyncio
+async def test_not_knowing_whether_ray_runs_stops_it(tmp_path: Path, applied: list[dict[str, Any]]) -> None:
+    result = await _apply(_dispatcher(tmp_path, running=[], ray_running=RuntimeError("docker is down")),
+                          {"scope": "all"})
+    assert result["error_code"] == "policy_violation"
+    assert "Could not check whether Ray runs" in result["error_message"]
+    assert applied == []
+
+
+@pytest.mark.asyncio
+async def test_the_ray_probe_raises_when_docker_cannot_be_asked() -> None:
+    handler = MagicMock()
+    handler.exists = AsyncMock(side_effect=RuntimeError("Cannot connect to the Docker daemon"))
+    container = MagicMock(spec=RayContainerRuntime)
+    container._handler = MagicMock(return_value=handler)
+    container._spec_for = MagicMock(return_value=None)
+    with pytest.raises(RuntimeError, match="Docker daemon"):
+        await RayContainerRuntime.running_or_raise(container, "faden-ray-runtime")
+    assert await RayContainerRuntime.is_running(container, "faden-ray-runtime") is False, "the lenient probe stays"
+
+    handler.exists = AsyncMock(return_value=True)
+    handler.inspect = AsyncMock(return_value={"State": {"Running": True}})
+    assert await RayContainerRuntime.running_or_raise(container, "faden-ray-runtime") is True
 
 
 @pytest.mark.asyncio

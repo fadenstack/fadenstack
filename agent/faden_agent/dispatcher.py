@@ -460,7 +460,13 @@ class CommandDispatcher:
                 f"Model containers run on this machine ({', '.join(running)}). Stop them before installing "
                 "updates or rebooting: a drain does not move them."
             )
-        if self._ray is not None and payload.get("drain_checked") is not True and await self._ray.runtime_running():
+        if self._ray is None or payload.get("drain_checked") is True:
+            return None
+        try:
+            ray_runs = await self._ray.runtime_running()
+        except Exception as exc:  # noqa: BLE001 - not knowing is a no
+            return f"Could not check whether Ray runs on this machine ({exc}). Nothing was installed."
+        if ray_runs:
             return (
                 "Ray runs on this machine, and the server has not confirmed that its drain is done. "
                 "Drain the machine first."

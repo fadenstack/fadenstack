@@ -920,6 +920,19 @@ class RayContainerRuntime:
         except Exception:  # noqa: BLE001 - a probe failure is "not running"
             return False
 
+    async def running_or_raise(self, container_name: str = DEFAULT_CONTAINER_NAME) -> bool:
+        """Is the runtime container up right now? Raises when the runtime cannot be asked.
+
+        For a check where not knowing must count as a no (system updates), unlike
+        :meth:`is_running`, which reads a failed probe as "not running".
+        """
+        handler = self._handler(self._spec_for(container_name))
+        if not await handler.exists(container_name):
+            return False
+        info = await handler.inspect(container_name)
+        state = (info.get("State") or {}) if isinstance(info, dict) else {}
+        return bool(state.get("Running"))
+
     async def run_python(
         self,
         script: str,

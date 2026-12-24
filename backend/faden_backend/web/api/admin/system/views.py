@@ -995,8 +995,10 @@ async def system_node_command_issue(
     """Issue one of the console's hand commands (``_HAND_NODE_COMMANDS``) to one node.
 
     System updates (Install, Reboot Now) are refused with 409 while the machine serves model copies
-    (``update_guard``). Once that check passed, the payload says so to the machine (``drain_checked``),
-    which checks again; the console cannot send that key (``_check_hand_command``).
+    (``update_guard``). Where the stored state proves its drain is done, the payload says so to the
+    machine (``drain_checked``), which checks again either way; the console cannot send that key
+    (``_check_hand_command``). Idempotency keys starting with ``sync-profile-`` are the profile
+    sync's own (``NodeControlService._queue_profile_sync``): a hand command may not take one.
     """
     from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
     from faden_backend.services.nodes import update_guard  # noqa: PLC0415
@@ -1006,15 +1008,21 @@ async def system_node_command_issue(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid node id.") from exc
     _check_hand_command(body.command_type, body.payload)
+    if (body.idempotency_key or "").startswith("sync-profile-"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Idempotency keys starting with sync-profile- are reserved for profile syncs.",
+        )
     payload = body.payload
     if body.command_type == "apply_system_updates":
         node = await session.get(InfraNode, parsed)
         if node is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found.")
-        refusal = await update_guard.system_update_refusal(session, node)
-        if refusal:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
-        payload = {**payload, "drain_checked": True}
+        check = await update_guard.system_update_check(session, node)
+        if check.refusal:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=check.refusal)
+        if check.drain_checked:
+            payload = {**payload, "drain_checked": True}
     try:
         command = await service.issue_command(
             node_id=parsed,

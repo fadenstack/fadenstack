@@ -1,8 +1,9 @@
 """System updates (Install, Reboot Now) wait until a machine serves no model copies.
 
-``services/nodes/update_guard.py`` refuses from what the server stores; the route answers 409 and,
-once the check passed, tells the machine so (``drain_checked``), which checks again (agent
-``dispatcher.py``). The console cannot send that key itself.
+``services/nodes/update_guard.py`` refuses from what the server stores; the route answers 409. Where
+the stored state proves the drain is done, the route tells the machine so (``drain_checked``); the
+machine checks again either way (agent ``dispatcher.py``). The console cannot send that key itself.
+A drain is not stopped under an update the machine already has (``membership.stop_drain``).
 """
 
 from __future__ import annotations
@@ -15,11 +16,18 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_backend.db.models.inference import InferenceEnvironmentNode
+from faden_backend.db.models.inference import (
+    InferenceAdoption,
+    InferenceControlPlane,
+    InferenceEnvironment,
+    InferenceEnvironmentNode,
+)
 from faden_backend.db.models.llm import LLMRuntime, RuntimeStatus
-from faden_backend.db.models.node_control import InfraNode, InfraNodeCommand
+from faden_backend.db.models.node_control import InfraNode, InfraNodeCommand, NodeCommandStatus
 from faden_backend.db.models.users import User, current_active_user
-from faden_backend.services.nodes.update_guard import system_update_refusal
+from faden_backend.services.inference import membership
+from faden_backend.services.inference.membership import MembershipError
+from faden_backend.services.nodes.update_guard import UpdateCheck, system_update_check
 from tests.test_cluster_membership import _cluster, _machine
 from tests.test_runtime_guard import _provider_and_model
 
@@ -38,20 +46,43 @@ async def _runtime_on(dbsession: AsyncSession, node: InfraNode, status: RuntimeS
     return runtime
 
 
-async def _set_drain(dbsession: AsyncSession, node: InfraNode, drain: dict[str, object] | None) -> None:
-    member = (await dbsession.execute(
+async def _set_drain(dbsession: AsyncSession, node: InfraNode, drain: dict[str, object] | None,
+                     *, draining: bool = True) -> None:
+    members = (await dbsession.execute(
         select(InferenceEnvironmentNode).where(InferenceEnvironmentNode.node_id == node.id),
-    )).scalar_one()
-    node.draining = drain is not None
-    member.observed_json = {"drain": drain} if drain else {}
+    )).scalars().all()
+    node.draining = draining
+    for member in members:
+        member.observed_json = {"drain": drain} if drain else {}
     await dbsession.flush()
 
 
-async def test_a_machine_that_serves_nothing_may_update(dbsession: AsyncSession) -> None:
+async def _also_in(dbsession: AsyncSession, node: InfraNode, *, status: str) -> InferenceEnvironment:
+    """A second cluster *node* is a worker of."""
+    head = await _machine(dbsession, "192.0.2.90")
+    plane = InferenceControlPlane(name=f"cp-{uuid.uuid4().hex[:6]}", driver="ray")
+    dbsession.add(plane)
+    await dbsession.flush()
+    env = InferenceEnvironment(control_plane_id=plane.id, name=f"zz-{uuid.uuid4().hex[:6]}", desired_state="running",
+                               status=status, head_node_id=head.id, generation=1, observed_generation=1,
+                               observed_status_json={})
+    dbsession.add(env)
+    await dbsession.flush()
+    for member, role in ((head, "head"), (node, "worker")):
+        dbsession.add(InferenceEnvironmentNode(environment_id=env.id, node_id=member.id, role=role, observed_json={}))
+    await dbsession.flush()
+    return env
+
+
+async def _check(dbsession: AsyncSession, node: InfraNode) -> UpdateCheck:
+    return await system_update_check(dbsession, node)
+
+
+async def test_a_machine_that_serves_nothing_may_update_and_checks_ray_itself(dbsession: AsyncSession) -> None:
     node = await _machine(dbsession, "192.0.2.10")
-    assert await system_update_refusal(dbsession, node) is None
+    assert await _check(dbsession, node) == UpdateCheck(None, drain_checked=False)
     await _runtime_on(dbsession, node, RuntimeStatus.STOPPED)
-    assert await system_update_refusal(dbsession, node) is None, "a stopped runtime runs nothing"
+    assert (await _check(dbsession, node)).refusal is None, "a stopped runtime runs nothing"
 
 
 @pytest.mark.parametrize("status", [RuntimeStatus.CREATING, RuntimeStatus.STARTING, RuntimeStatus.RUNNING,
@@ -59,59 +90,144 @@ async def test_a_machine_that_serves_nothing_may_update(dbsession: AsyncSession)
 async def test_a_runtime_of_its_own_stops_it(dbsession: AsyncSession, status: RuntimeStatus) -> None:
     node = await _machine(dbsession, "192.0.2.11")
     runtime = await _runtime_on(dbsession, node, status)
-    refusal = await system_update_refusal(dbsession, node)
+    refusal = (await _check(dbsession, node)).refusal
     assert refusal is not None
     assert runtime.name in refusal
-    assert "a drain does not move them" in refusal
+    assert "a drain does not move it" in refusal
+
+
+async def test_a_routed_vllm_container_stops_it(dbsession: AsyncSession) -> None:
+    node = await _machine(dbsession, "192.0.2.12")
+    adoption = InferenceAdoption(node_id=node.id, container_name="vllm-a", alias="qwen-local",
+                                 served_model_name="qwen", base_url="http://192.0.2.12:8000/v1", state="routed")
+    dbsession.add(adoption)
+    await dbsession.flush()
+    refusal = (await _check(dbsession, node)).refusal
+    assert refusal is not None
+    assert "qwen-local" in refusal
+    assert "Stop routing it" in refusal
+
+    adoption.state = "released"
+    await dbsession.flush()
+    assert (await _check(dbsession, node)).refusal is None, "no longer routed by Fadenstack"
 
 
 async def test_a_cluster_member_waits_for_its_drain(dbsession: AsyncSession) -> None:
     env, head, worker = await _cluster(dbsession, status="ready")
-    assert "Drain it first" in (await system_update_refusal(dbsession, worker) or "")
+    assert "Drain it first" in ((await _check(dbsession, worker)).refusal or "")
 
     await _set_drain(dbsession, worker, {"state": "moving", "left": 2})
-    assert "still draining: 2 copies left" in (await system_update_refusal(dbsession, worker) or "")
+    assert "still draining: 2 copies left" in ((await _check(dbsession, worker)).refusal or "")
+    await _set_drain(dbsession, worker, {"state": "starting"})
+    assert "still draining. Wait" in ((await _check(dbsession, worker)).refusal or "")
 
     for done in ("drained", "leaving"):
         await _set_drain(dbsession, worker, {"state": done, "left": 0})
-        assert await system_update_refusal(dbsession, worker) is None
+        assert await _check(dbsession, worker) == UpdateCheck(None, drain_checked=True)
 
-    head_refusal = await system_update_refusal(dbsession, head)
+    head_refusal = (await _check(dbsession, head)).refusal
     assert head_refusal is not None
     assert f"Stop {env.name} first" in head_refusal
 
 
-async def test_a_stopped_cluster_serves_nothing(dbsession: AsyncSession) -> None:
+async def test_a_drain_that_failed_or_is_undone_says_so(dbsession: AsyncSession) -> None:
+    env, _head, worker = await _cluster(dbsession, status="ready")
+    await _set_drain(dbsession, worker, {"state": "failed", "message": "The copy did not start elsewhere."})
+    refusal = (await _check(dbsession, worker)).refusal or ""
+    assert refusal == (
+        f"Draining {worker.agent_id} out of {env.name} failed: The copy did not start elsewhere. "
+        "Stop the drain and drain it again."
+    )
+
+    await _set_drain(dbsession, worker, {"state": "resuming", "ray_drained": True}, draining=False)
+    assert "is rejoining" in ((await _check(dbsession, worker)).refusal or "")
+
+
+async def test_a_machine_marked_draining_with_no_drain_record_is_told_how_to_get_out(
+    dbsession: AsyncSession,
+) -> None:
+    # Not in Ray when the drain started: no record, and nothing will empty it.
+    env, _head, worker = await _cluster(dbsession, status="ready")
+    await _set_drain(dbsession, worker, None)
+    refusal = (await _check(dbsession, worker)).refusal or ""
+    assert "has no drain for it" in refusal
+    assert f"Stop {env.name}, or remove {worker.agent_id} from it" in refusal
+
+
+async def test_a_stopped_cluster_is_proof_only_once_it_has_stopped(dbsession: AsyncSession) -> None:
     env, head, worker = await _cluster(dbsession, status="stopped")
     env.desired_state = "stopped"
     await dbsession.flush()
-    assert await system_update_refusal(dbsession, head) is None
-    assert await system_update_refusal(dbsession, worker) is None
+    assert await _check(dbsession, head) == UpdateCheck(None, drain_checked=True)
+    assert await _check(dbsession, worker) == UpdateCheck(None, drain_checked=True)
+
+    env.status = "ready"  # meant to stop, still tearing down
+    await dbsession.flush()
+    assert await _check(dbsession, worker) == UpdateCheck(None, drain_checked=False)
 
 
 async def test_a_cluster_meant_to_run_and_not_up(dbsession: AsyncSession) -> None:
     _env, _head, worker = await _cluster(dbsession, status="pending")
-    assert "pending right now" in (await system_update_refusal(dbsession, worker) or "")
-    # Never started: a drain keeps no record there, only the flag (membership.start_drain).
-    worker.draining = True
-    await dbsession.flush()
-    assert await system_update_refusal(dbsession, worker) is None
+    assert "pending right now" in ((await _check(dbsession, worker)).refusal or "")
+    # Never started, or no head bound: a drain keeps no record, only the flag. Unproven.
+    await _set_drain(dbsession, worker, None)
+    assert await _check(dbsession, worker) == UpdateCheck(None, drain_checked=False)
 
     _env, _head, failed = await _cluster(dbsession, status="failed")
-    failed.draining = True
+    await _set_drain(dbsession, failed, None)
+    assert "failed right now" in ((await _check(dbsession, failed)).refusal or ""), "copies may still run"
+
+
+async def test_every_cluster_the_machine_is_in_counts(dbsession: AsyncSession) -> None:
+    _env, _head, worker = await _cluster(dbsession, status="ready")
+    other = await _also_in(dbsession, worker, status="ready")
+    await _set_drain(dbsession, worker, {"state": "drained", "left": 0})
+    member = (await dbsession.execute(select(InferenceEnvironmentNode).where(
+        InferenceEnvironmentNode.node_id == worker.id, InferenceEnvironmentNode.environment_id == other.id,
+    ))).scalar_one()
+    member.observed_json = {}
     await dbsession.flush()
-    assert "failed right now" in (await system_update_refusal(dbsession, failed) or ""), "copies may still run"
+    refusal = (await _check(dbsession, worker)).refusal or ""
+    assert other.name in refusal, "drained out of one cluster, not out of the other"
+
+    other.desired_state = "stopped"
+    other.status = "stopped"
+    await dbsession.flush()
+    assert await _check(dbsession, worker) == UpdateCheck(None, drain_checked=True)
+
+
+async def test_stopping_a_drain_cancels_a_queued_update_and_waits_for_a_running_one(
+    dbsession: AsyncSession,
+) -> None:
+    _env, _head, worker = await _cluster(dbsession, status="ready")
+    await _set_drain(dbsession, worker, {"state": "drained", "left": 0, "ray_drained": True})
+    queued = InfraNodeCommand(node_id=worker.id, command_type="apply_system_updates", status="queued",
+                              idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={"drain_checked": True})
+    running = InfraNodeCommand(node_id=worker.id, command_type="apply_system_updates", status="running",
+                               idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={"drain_checked": True})
+    dbsession.add_all([queued, running])
+    await dbsession.flush()
+
+    with pytest.raises(MembershipError, match="System updates are being installed"):
+        await membership.stop_drain(dbsession, worker.id)
+    assert worker.draining is True
+
+    running.status = NodeCommandStatus.SUCCEEDED.value
+    await dbsession.flush()
+    await membership.stop_drain(dbsession, worker.id)
+    assert queued.status == NodeCommandStatus.CANCELED.value
+    assert worker.draining is False
 
 
 async def _superuser(dbsession: AsyncSession, fastapi_app: FastAPI) -> None:
-    user = User(email=f"su-{uuid.uuid4().hex}@test.local", hashed_password="x",
+    user = User(email=f"su-{uuid.uuid4().hex}@test.local", hashed_password="x",  # noqa: S106 - a test user
                 is_verified=True, is_active=True, is_superuser=True)
     dbsession.add(user)
     await dbsession.flush()
     fastapi_app.dependency_overrides[current_active_user] = lambda: user
 
 
-async def test_the_route_refuses_and_tells_the_machine_once_checked(
+async def test_the_route_refuses_and_tells_the_machine_only_what_it_proved(
     client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession,
 ) -> None:
     await _superuser(dbsession, fastapi_app)
@@ -126,6 +242,10 @@ async def test_the_route_refuses_and_tells_the_machine_once_checked(
                                           "payload": {"scope": "all", "drain_checked": True}})
     assert forged.status_code == 422, "the console cannot say the check passed"
 
+    reserved = await client.post(url, json={"command_type": "check_system_updates", "payload": {},
+                                            "idempotency_key": f"sync-profile-{worker.id}-none"})
+    assert reserved.status_code == 422, "the profile sync's keys are its own"
+
     checked = await client.post(url, json={"command_type": "check_system_updates", "payload": {}})
     assert checked.status_code == 200, "checking for updates changes nothing and stays allowed"
 
@@ -136,3 +256,17 @@ async def test_the_route_refuses_and_tells_the_machine_once_checked(
     command = await dbsession.get(InfraNodeCommand, uuid.UUID(sent.json()["id"]))
     assert command is not None
     assert command.payload_json == {"scope": "system", "reboot_policy": "if_required", "drain_checked": True}
+
+
+async def test_a_machine_in_no_cluster_gets_no_drain_confirmation(
+    client: AsyncClient, fastapi_app: FastAPI, dbsession: AsyncSession,
+) -> None:
+    # A Ray cluster found on it and not taken over has no record here: the machine's own check decides.
+    await _superuser(dbsession, fastapi_app)
+    node = await _machine(dbsession, "192.0.2.13")
+    sent = await client.post(f"/api/admin/system/nodes/{node.id}/commands",
+                             json={"command_type": "apply_system_updates", "payload": {"scope": "all"}})
+    assert sent.status_code == 200, sent.text
+    command = await dbsession.get(InfraNodeCommand, uuid.UUID(sent.json()["id"]))
+    assert command is not None
+    assert command.payload_json == {"scope": "all"}
