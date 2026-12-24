@@ -399,8 +399,8 @@
     },
     "node_profiles": {
       "title": "Machine Profiles",
-      "description": "Reusable settings for machines: runtime, GPU, storage, network, logging, security and updates.",
-      "action_create": "Create a profile from JSON settings",
+      "description": "Reusable settings for machines: what System Updates does on them.",
+      "action_create": "Create a profile with its update settings",
       "action_assign": "Assign a profile to a machine on that machine's page"
     },
     "node_detail": {

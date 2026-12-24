@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 import psutil
@@ -25,7 +25,7 @@ import psutil
 from faden_agent import __version__
 from faden_agent.config import AgentConfig, _default_state_path, _detect_routable_ip
 from faden_agent.identity import default_agent_id
-from faden_agent import darwin_pf, darwin_service, server_trust
+from faden_agent import darwin_pf, darwin_service, server_trust, system_updater
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
 
@@ -988,7 +988,11 @@ def _win_remove_autostart() -> None:
 
 
 _SUDOERS_FILE = Path("/etc/sudoers.d/faden-agent")
-_SUDOERS_CMDS = ["apt", "fwupdmgr"]
+# sudo skips files in sudoers.d whose name holds a dot, so a new rule waits
+# here until it has been read back and checked.
+_SUDOERS_STAGED = Path("/etc/sudoers.d/faden-agent.new")
+# What `init` wrote before 0.7.5: apt and fwupdmgr with any arguments.
+_WIDE_RULE = re.compile(r"(\S+) ALL=\(ALL\) NOPASSWD: (/[^,\s]+(?:, /[^,\s]+)?)\n?")
 
 
 def _emit(text: str) -> None:
@@ -1064,8 +1068,140 @@ def cmd_license(third_party: bool = False) -> None:
     _emit("(The full text was not bundled with this build.)")
 
 
+def _is_wide_rule(text: str, svc_user: str) -> bool:
+    """Whether *text* is exactly the rule an earlier `init` wrote for *svc_user*."""
+    match = _WIDE_RULE.fullmatch(text)
+    if not match or match.group(1) != svc_user:
+        return False
+    return all(Path(p).name in ("apt", "fwupdmgr") for p in match.group(2).split(", "))
+
+
+def _exists_as_root(sudo: list[str], path: PurePath) -> bool:
+    """Whether *path* exists, asked with root's rights."""
+    return subprocess.run([*sudo, "test", "-e", str(path)], capture_output=True, check=False).returncode == 0
+
+
+def _read_as_root(sudo: list[str], path: PurePath) -> str | None:
+    """The text of *path* read with root's rights: None if it does not exist, "" if unreadable."""
+    if not _exists_as_root(sudo, path):
+        return None
+    out = subprocess.run([*sudo, "cat", "--", str(path)], capture_output=True, text=True, check=False)
+    return out.stdout if out.returncode == 0 else ""
+
+
+def _put_as_root(sudo: list[str], path: PurePath, text: str, mode: str, check: list[str] | None = None) -> bool:
+    """Put *text* at *path*, root's with *mode*, once root's own copy reads back unchanged and passes *check*.
+
+    The copy waits beside *path* under a name with ".new" appended (sudo skips it in sudoers.d).
+    """
+    staged_path = path.with_name(path.name + ".new")
+    staged = str(staged_path)
+    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".faden") as sf:
+        sf.write(text)
+        tmp = sf.name
+    try:
+        done = (
+            _run_cmd([*sudo, "install", "-m", mode, tmp, staged]) == 0
+            and _read_as_root(sudo, staged_path) == text
+            and (check is None or _run_cmd([*sudo, *check, staged], quiet=True) == 0)
+            and _run_cmd([*sudo, "mv", "-f", staged, str(path)]) == 0
+        )
+    finally:
+        os.unlink(tmp)
+    if not done:
+        _run_cmd([*sudo, "rm", "-f", staged], check=False, quiet=True)
+    return done
+
+
+def _write_sudoers(sudo: list[str], visudo: str, rule: str) -> bool:
+    """Put *rule* in place once root's own copy reads back unchanged and passes visudo."""
+    return _put_as_root(sudo, _SUDOERS_FILE, rule, "0440", check=[visudo, "-c", "-f"])
+
+
+def _install_update_programs(sudo: list[str]) -> bool:
+    """Write the programs system updates run apt-get through, in system_updater.WRAPPER_DIR.
+
+    Root's files with mode 0755, in folders only root may change: the sudo rule lets the agent's
+    user run each as root, without arguments (ASVS 5.0 V13.2.2). Each is put in place once root's
+    own copy reads back as written. Nothing to do on a host without apt-get.
+    """
+    texts = {name: system_updater.wrapper_text(name) for name in system_updater.APT_ACTIONS}
+    if None in texts.values():
+        return True
+    folder = PurePosixPath(system_updater.WRAPPER_DIR)
+    missing: list[PurePosixPath] = []
+    level = folder
+    while level != level.parent and not _exists_as_root(sudo, level):
+        missing.append(level)
+        level = level.parent
+    if not system_updater.root_only(str(level)):
+        print(
+            f"  ERROR: {level}, or a folder above it, may be changed by others than root, so system "
+            f"updates cannot keep their programs in {folder}.",
+            file=sys.stderr,
+        )
+        return False
+    for part in reversed(missing):
+        if _run_cmd([*sudo, "install", "-d", "-m", "0755", str(part)]) != 0:
+            print(f"  ERROR: Failed to create {part}", file=sys.stderr)
+            return False
+    for name, text in texts.items():
+        path = folder / name
+        if _read_as_root(sudo, path) == text and system_updater.wrapper(name) is not None:
+            continue
+        if not (_put_as_root(sudo, path, str(text), "0755") and system_updater.wrapper(name) is not None):
+            print(f"  ERROR: Failed to write {path}", file=sys.stderr)
+            return False
+        print(f"  Wrote {path}")
+    return True
+
+
+def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
+    """Let *svc_user* run the updater's command lines as root, and nothing else.
+
+    The programs that run apt-get, which the rule names, are written first
+    (``_install_update_programs``). An existing file is replaced only when it holds exactly the wider rule an
+    earlier `init` wrote for the same user. Anything else in it was written by
+    somebody else, so it stays as it is, and the answer is False: the file may
+    still allow more than system updates need.
+    """
+    if svc_user == "root":
+        print("  The agent runs as root, so it needs no sudoers rule.")
+        return True
+    visudo = system_updater.system_tool("visudo")
+    if visudo is None:
+        print("  sudo is not installed here, so there is no sudoers rule to write.")
+        return True
+    # The rule names these programs, so they are in place first.
+    if not _install_update_programs(sudo):
+        return False
+    rule = system_updater.sudo_rule(svc_user)
+    if rule is None:
+        print("  No package or firmware tool found on this system — skipping sudoers.")
+        return True
+
+    current = _read_as_root(sudo, _SUDOERS_FILE)
+    if current == rule:
+        print(f"  {_SUDOERS_FILE} is up to date.")
+        return True
+    if current is not None and not _is_wide_rule(current, svc_user):
+        print(f"  {_SUDOERS_FILE} holds entries this agent did not write; it is left as it is.", file=sys.stderr)
+        print("  System updates need only this rule:", file=sys.stderr)
+        for line in rule.strip().splitlines():
+            print(f"    {line}", file=sys.stderr)
+        return False
+    if not _write_sudoers(sudo, visudo, rule):
+        print(f"  ERROR: Failed to install {_SUDOERS_FILE}", file=sys.stderr)
+        return False
+    print(f"  {'Replaced the wider rule in' if current else 'Installed'} {_SUDOERS_FILE}")
+    print(f"    {svc_user} may run these as root without a password:")
+    for entry in rule.split("NOPASSWD: ", 1)[1].strip().split(", "):
+        print(f"      {entry}")
+    return True
+
+
 def cmd_init() -> None:
-    """One-time host initialisation: sudoers, directories, etc."""
+    """One-time host initialisation: the sudoers rule for system updates."""
     if _IS_WINDOWS:
         print("init is not required on Windows.")
         return
@@ -1073,28 +1209,8 @@ def cmd_init() -> None:
     _require_linux()
     sudo = _sudo_prefix()
     svc_user, _, _ = _resolve_service_user()
-
-    # ── sudoers for passwordless apt / fwupdmgr ──
-    # Resolve absolute paths (required by sudoers for security).
-    resolved = [shutil.which(c) for c in _SUDOERS_CMDS]
-    cmds = ", ".join(p for p in resolved if p)
-    if not cmds:
-        print("  No privileged commands found on this system — skipping sudoers.")
-    elif _SUDOERS_FILE.exists():
-        print(f"  {_SUDOERS_FILE} already exists — skipping.")
-    else:
-        sudoers_line = f"{svc_user} ALL=(ALL) NOPASSWD: {cmds}\n"
-        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sudoers") as sf:
-            sf.write(sudoers_line)
-            tmp = sf.name
-        try:
-            if _run_cmd([*sudo, "install", "-m", "0440", tmp, str(_SUDOERS_FILE)]) == 0:
-                print(f"  Installed {_SUDOERS_FILE}")
-                print(f"    {svc_user} NOPASSWD: {cmds}")
-            else:
-                print(f"  ERROR: Failed to install {_SUDOERS_FILE}", file=sys.stderr)
-        finally:
-            os.unlink(tmp)
+    if not _install_sudoers_rule(sudo, svc_user):
+        sys.exit(1)
 
     print("\n  Host initialisation complete.")
 

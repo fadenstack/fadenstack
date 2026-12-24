@@ -685,6 +685,49 @@ async def start_drain(
     return await drain_plan(session, gateway, node_id) if not remove else plan
 
 
+async def _no_system_update_under(session: AsyncSession, node: InfraNode) -> None:
+    """A drain is not stopped under a system update: it was allowed because the machine was drained.
+
+    One still queued for the machine is cancelled; one the machine has is waited for (409). Other
+    starts wait on the machine anyway: it runs its changes one at a time (agent command_order).
+    The queued rows are locked in the order dispatch locks them (``list_pending_commands``), so a
+    dispatch at the same moment either sends the update first, and this sees it in flight, or
+    waits and then finds it cancelled.
+    """
+    from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
+    from faden_backend.db.models.node_control import (  # noqa: PLC0415
+        InfraNodeCommand,
+        NodeCommandStatus,
+        NodeCommandType,
+    )
+
+    def updates(*states: NodeCommandStatus) -> Any:
+        return select(InfraNodeCommand).where(
+            InfraNodeCommand.node_id == node.id,
+            InfraNodeCommand.command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value,
+            InfraNodeCommand.status.in_([s.value for s in states]),
+        ).order_by(InfraNodeCommand.issued_at.asc())
+
+    queued = list((await session.execute(
+        updates(NodeCommandStatus.QUEUED).with_for_update(),
+    )).scalars().all())
+    in_flight = (await session.execute(
+        updates(NodeCommandStatus.DISPATCHED, NodeCommandStatus.ACKED, NodeCommandStatus.RUNNING).limit(1),
+    )).scalars().first()
+    if in_flight is not None:
+        raise MembershipError(
+            f"System updates are being installed on {_name(node)}, or it is rebooting after them. "
+            "Stop the drain once they have finished.",
+        )
+    dao = NodeControlDAO(session)
+    for command in queued:
+        reason = "Cancelled: the machine's drain was stopped."
+        await dao.set_command_status(command, status=NodeCommandStatus.CANCELED, error_message=reason)
+        await dao.append_command_event(
+            command_id=command.id, phase="canceled", message=reason, payload_json=None,
+        )
+
+
 async def stop_drain(session: AsyncSession, node_id: uuid.UUID) -> dict[str, Any]:
     """Stop draining *node_id*. In a running cluster it leaves Ray and joins again (Ray has no undo)."""
     node = await session.get(InfraNode, node_id)
@@ -692,6 +735,7 @@ async def stop_drain(session: AsyncSession, node_id: uuid.UUID) -> dict[str, Any
         raise MembershipError("There is no such machine.", status_code=404)
     from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
 
+    await _no_system_update_under(session, node)
     await NodeControlDAO(session).set_node_draining(node=node, enabled=False)
     found = await _cluster_of(session, node_id)
     resuming = False

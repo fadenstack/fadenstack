@@ -33,3 +33,13 @@ export function isMacNode(capabilities: Record<string, unknown> | undefined | nu
   const os = String(capabilities?.os ?? "").toLowerCase();
   return isNativeNode(capabilities) || os.startsWith("darwin") || os.startsWith("macos");
 }
+
+/**
+ * Whether the console offers System Updates: the agent manages them on Linux only and refuses
+ * them on macOS and Windows (agent system_updater.py). A machine whose OS is not reported yet
+ * keeps the button, as before.
+ */
+export function hasSystemUpdates(capabilities: Record<string, unknown> | undefined | null): boolean {
+  const os = String(capabilities?.os ?? "").toLowerCase();
+  return !isMacNode(capabilities) && !os.startsWith("windows");
+}
