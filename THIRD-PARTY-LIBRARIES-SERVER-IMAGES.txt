@@ -3,7 +3,7 @@ Licence texts of third-party libraries in the Fadenstack server images whose own
 Each section names the library, its version, where it is in the images, and its source archive with the SHA-256.
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
-Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu, all for linux/amd64. For linux/arm64: pii:ci-arm64-images-cpu, the PII image with the tag ending in -cpu built from the 0.7.4 sources (Part J).
+Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu, all for linux/amd64. For linux/arm64: pii:ci-arm64-images-cpu, the PII image with the tag ending in -cpu built from the 0.7.4 sources (Part J). The same run also publishes base:ci-arm64-images and pii:ci-arm64-images for linux/amd64 and linux/arm64, and pii:ci-arm64-images-cpu for linux/amd64. Their linux/amd64 entries hold the third-party packages of base:0.7.3, pii:0.7.3 and pii:0.7.3-cpu at the same versions. Their linux/arm64 entries hold no native library beyond those in Part J (checked file by file on 24 Dec 2026).
 
 TABLE OF CONTENTS
 
