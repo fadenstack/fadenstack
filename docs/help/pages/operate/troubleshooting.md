@@ -15,6 +15,7 @@ logs are, see [Failures and logs](failures.md).
 | **The browser warns about the certificate.** | The server uses a certificate it made, and this computer does not trust its authority yet. Import `~/fadenstack/tls/ca.crt` as a trusted certificate authority (see [HTTPS and trust](https.md#trusting-a-certificate-made-on-the-server)). |
 | **The browser console shows `Cannot read properties of undefined (reading 'keys')`.** | Grafana, in the dashboard panel on the console's front page, needs a secure page. Over plain HTTP it logs this error; the dashboard still works. Serve the console over HTTPS. |
 | **`faden upgrade` stops before it changes anything.** | Read its message; [Upgrading](upgrading.md#when-it-does-not-work) lists them. |
+| **Chats and apps get "The gateway has not loaded its PII settings yet, so nothing was sent to the cloud model. Try again shortly. If this goes on, tell an administrator."** | The gateway does not know the PII settings yet. Until it does, it sends nothing to cloud models for a tenant without its own PII policy (`503`, `pii_settings_unavailable`, `Retry-After: 10`). Local models still answer. Wait a moment and try again. If it goes on, check that the gateway can reach the console's database. |
 
 ## Adding a machine
 
