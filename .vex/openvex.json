@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 13,
-  "last_updated": "2026-12-23T19:49:00Z",
+  "version": 14,
+  "last_updated": "2026-12-24T08:04:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -17485,7 +17485,7 @@
           "CVE-2026-127109"
         ]
       },
-      "timestamp": "2026-12-22T09:31:00Z",
+      "timestamp": "2026-12-24T08:04:00Z",
       "products": [
         {
           "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
@@ -17497,8 +17497,8 @@
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool. Only `npm init` and `npm create` load it. The image starts the MCP service (`python -m faden_mcp`). It starts the configured MCP servers with npx, node, python or uv, and npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool, which loads it for `npm init` and `npm create`. The MCP service (`python -m faden_mcp`) does not run these commands. It starts only the stdio MCP servers that an administrator configures, with the command and arguments the administrator sets; npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
     },
     {
       "vulnerability": {
@@ -17625,7 +17625,7 @@
           "PYSEC-2026-139"
         ]
       },
-      "timestamp": "2026-12-23T19:01:00Z",
+      "timestamp": "2026-12-24T08:04:00Z",
       "products": [
         {
           "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
@@ -17641,7 +17641,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "The defect is in loading pt2 archives (torch.export.load and the torch._inductor package loaders). Neither the PII service nor the libraries it uses call these loaders, and a start of the service does not import their modules. The CPU image runs the model on ONNX Runtime (pii/faden_pii/services/pii/detectors.py:273-277 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). The GPU image loads weights from safetensors files, or with torch.load(weights_only=True) for a pytorch_model.bin file (gliner2/models/loading.py)."
+      "impact_statement": "The defect is in loading pt2 archives (torch.export.load and the torch._inductor package loaders). Neither the PII service nor the libraries it uses call these loaders. The CPU image runs the model on ONNX Runtime (pii/faden_pii/services/pii/detectors.py:273-277 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). The GPU image loads weights from safetensors files, or with torch.load(weights_only=True) for a pytorch_model.bin file (gliner2/models/loading.py)."
     }
   ]
 }
