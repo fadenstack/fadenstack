@@ -15,6 +15,7 @@ und wo die Logs liegen, steht unter [Fehler und Logs](failures.md).
 | **Der Browser warnt vor dem Zertifikat.** | Der Server verwendet ein Zertifikat, das er selbst erstellt hat, und dieser Computer vertraut dessen Zertifizierungsstelle noch nicht. Importieren Sie `~/fadenstack/tls/ca.crt` als vertrauenswürdige Zertifizierungsstelle (siehe [HTTPS und Vertrauen](https.md#trusting-a-certificate-made-on-the-server)). |
 | **Die Browser-Konsole zeigt `Cannot read properties of undefined (reading 'keys')`.** | Grafana im Dashboard-Bereich auf der Startseite der Konsole braucht eine sichere Seite. Über einfaches HTTP protokolliert es diesen Fehler; das Dashboard funktioniert trotzdem. Stellen Sie die Konsole über HTTPS bereit. |
 | **`faden upgrade` bricht ab, bevor es etwas ändert.** | Lesen Sie seine Meldung; [Upgrade](upgrading.md#when-it-does-not-work) listet die Meldungen auf. |
+| **Chats und Anwendungen erhalten „The gateway has not loaded its PII settings yet, so nothing was sent to the cloud model. Try again shortly. If this goes on, tell an administrator.“** | Das Gateway kennt die PII-Einstellungen noch nicht. Bis dahin sendet es für einen Mandanten ohne eigene PII-Richtlinie nichts an Cloud-Modelle (`503`, `pii_settings_unavailable`, `Retry-After: 10`). Lokale Modelle antworten weiter. Warten Sie einen Moment und versuchen Sie es erneut. Hält es an, prüfen Sie, ob das Gateway die Datenbank der Konsole erreicht. |
 
 ## Eine Maschine hinzufügen {#adding-a-machine}
 

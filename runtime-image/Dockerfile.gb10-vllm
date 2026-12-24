@@ -38,12 +38,12 @@ RUN set -e; apt-get update; \
 # vllm and nixl (disaggregated serving only); what the base has already stays.
 # What `pip check` already says about the base is kept, so the check below
 # holds our layer to adding nothing to it. pyarrow is the one exception: it
-# may move up to the release with the Brotli fix (26.0.1).
+# moves up to the release with the Brotli fix and is held there (26.0.1).
 WORKDIR /opt/llm-port/build
 RUN pip list --format=freeze | grep -v '^pyarrow==' > base-packages.txt && \
     { pip check > base-pip-check.txt 2>&1 || true; }
 RUN pip install --no-cache-dir -c base-packages.txt \
-        "ray[serve]==2.58.0" "pyarrow>=26.0.1" aiohttp-cors opencensus opentelemetry-exporter-prometheus \
+        "ray[serve]==2.58.0" "pyarrow==26.0.1" aiohttp-cors opencensus opentelemetry-exporter-prometheus \
         jsonschema jsonref typer hf_transfer pandas ninja pybind11 meson mmh3 smart_open colorful
 RUN { pip check > pip-check.txt 2>&1 || true; } && \
     if grep -vxFf base-pip-check.txt pip-check.txt | grep -v '^No broken requirements found'; then \

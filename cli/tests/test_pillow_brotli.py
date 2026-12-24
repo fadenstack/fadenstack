@@ -100,7 +100,9 @@ def test_each_runtime_swaps_after_its_last_pip_install(dockerfile: str) -> None:
     assert text.count(step) == 1
     assert text.rindex("pip install") < text.index(step)
     assert "assert v >= (26, 0, 1)" in text[text.index(step) :]
-    assert '"pyarrow>=26.0.1"' in text
+    # x86_64 holds it to 26.0.1 through its constraints; GB10 names the version itself.
+    pyarrow = {"Dockerfile.x86_64": '"pyarrow>=26.0.1"', "Dockerfile.gb10-vllm": '"pyarrow==26.0.1"'}
+    assert pyarrow[dockerfile] in text
 
 
 def test_the_x86_64_runtime_is_held_to_the_certified_versions() -> None:
@@ -231,6 +233,9 @@ def test_the_release_sbom_reads_the_images_cyclonedx_files() -> None:
 def test_the_gb10_runtime_lets_only_pyarrow_move_past_its_base() -> None:
     text = _text(ROOT / "runtime-image" / "Dockerfile.gb10-vllm")
     assert "RUN pip list --format=freeze | grep -v '^pyarrow==' > base-packages.txt" in text
+    # ...and only to the release it was tested with, so a rebuild cannot pick up a newer one.
+    assert '"pyarrow==26.0.1"' in text
+    assert not re.search(r'"pyarrow(>|~|!|\s*")', text)
 
 
 def test_the_base_image_can_build_the_swap() -> None:
