@@ -3,7 +3,7 @@ Licence texts of third-party libraries in the Fadenstack server images whose own
 Each section names the library, its version, where it is in the images, and its source archive with the SHA-256.
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
-Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu, all for linux/amd64. For linux/arm64: the PII image with the tag ending in -cpu, built from the 0.7.4 sources (Part J).
+Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/base:0.7.3, backend:0.7.3 (console API), gateway:0.7.3, provenance:0.7.3, mcp:0.7.3, skills:0.7.3, pii:0.7.3, pii:0.7.3-cpu and pii:0.7.3-gpu, all for linux/amd64. For linux/arm64: pii:ci-arm64-images-cpu, the PII image with the tag ending in -cpu built from the 0.7.4 sources (Part J).
 
 TABLE OF CONTENTS
 
@@ -236,7 +236,7 @@ Part F: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:0.7.3-cpu)
 Part G: skills image (ghcr.io/fadenstack/skills:0.7.3)
 Part H: PII image with the tag 0.7.3 (ghcr.io/fadenstack/pii:0.7.3)
 Part I: PII image with the tag ending in -gpu (ghcr.io/fadenstack/pii:0.7.3-gpu)
-Part J: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu). Built from the same Dockerfile and pii/uv.lock as Part F; the Python packages are the same versions.
+Part J: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64). The same image index holds linux/amd64, and the run also tags it with the id of the commit it was built from, followed by -cpu. Built from the same Dockerfile and pii/uv.lock as Part F; the Python packages are the same versions.
 
 This file does not cover libraries that packages built from Rust compile in, for example zstd, xxHash and BoringSSL in hf-xet. The Help covers NVIDIA libraries in its NVIDIA section.
 
@@ -13323,7 +13323,7 @@ Note: Evidence: the three files hold XXH3_len_129to240_64b.
 ==============================================================================
 Library: OpenSSL (built into cryptography)
 Version: 4.0.3
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package cryptography 50.0.2, file cryptography/hazmat/bindings/_rust.abi3.so (in /usr/local/lib/python3.13/site-packages)
        OpenSSL is linked statically into this file.
 Licence: Apache License 2.0 (LICENSE.txt)
@@ -13335,7 +13335,7 @@ Note: Evidence for the version in the arm64 image: the file holds 'OpenSSL 4.0.3
 ==============================================================================
 Library: BoringSSL (in grpcio)
 Version: commit c63fadbde60a2224c22189d14c4001bbd2a3a629 (git submodule third_party/boringssl-with-bazel)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/boringssl-with-bazel in the grpcio sdist.
 Licence: Apache License 2.0 with BSD-3-Clause parts from the Go project (LICENSE); third_party/fiat: Apache License 2.0
@@ -13346,7 +13346,7 @@ Texts: identical to section 27
 ==============================================================================
 Library: c-ares (in grpcio)
 Version: 1.34.5 (commit d3a507e920e7af18a5efb7f9f1d8044ed4750013, git submodule third_party/cares/cares)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/cares/cares in the grpcio sdist.
 Licence: MIT licence (LICENSE.md)
@@ -13357,7 +13357,7 @@ Texts: identical to section 5
 ==============================================================================
 Library: abseil-cpp (in grpcio)
 Version: LTS 20250512 patch level 1 (commit 76bb24329e8bf5f39704eb10d21b9a80befa7c81, git submodule third_party/abseil-cpp)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/abseil-cpp in the grpcio sdist.
 Licence: Apache License 2.0 (LICENSE)
@@ -13368,7 +13368,7 @@ Texts: identical to section 6
 ==============================================================================
 Library: RE2 (in grpcio)
 Version: commit 0c5616df9c0aaa44c9440d87422012423d91c7d1 (git submodule third_party/re2)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/re2 in the grpcio sdist.
 Licence: BSD 3-Clause licence (LICENSE)
@@ -13379,7 +13379,7 @@ Texts: identical to section 7
 ==============================================================================
 Library: zlib (in grpcio)
 Version: 1.3.1.1-motley (commit f1f503da85d52e56aae11557b4d79a42bcaa2b86, git submodule third_party/zlib)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/zlib in the grpcio sdist.
 Licence: zlib licence (LICENSE)
@@ -13391,7 +13391,7 @@ Note: Evidence for the version in the arm64 image: the file holds 'deflate 1.3.1
 ==============================================================================
 Library: upb (in grpcio)
 Version: grpc v1.78.0 tree third_party/upb (git tree f4397438f313a04ccfbbcc4b43170576987629d3)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/upb in the grpcio sdist.
 Licence: BSD 3-Clause licence (the protobuf LICENSE; the upb sources say 'BSD-style license that can be found in the LICENSE file')
@@ -13402,7 +13402,7 @@ Texts: identical to section 32
 ==============================================================================
 Library: utf8_range (in grpcio)
 Version: grpc v1.78.0 tree third_party/utf8_range (git tree a9bc3d59d9d4f249e986260ea805833adf919960)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/utf8_range in the grpcio sdist.
 Licence: MIT licence (LICENSE)
@@ -13413,7 +13413,7 @@ Texts: identical to section 33
 ==============================================================================
 Library: xxHash (in grpcio)
 Version: 0.8.1 (grpc v1.78.0 tree third_party/xxhash)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/xxhash in the grpcio sdist.
 Licence: BSD 2-Clause licence (LICENSE, xxHash library part)
@@ -13424,7 +13424,7 @@ Texts: identical to section 11
 ==============================================================================
 Library: address_sorting (in grpcio)
 Version: grpc v1.78.0 tree third_party/address_sorting (git tree f1b57fe215020beb5028603d402aa5f90d084603)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package grpcio 1.78.0, file grpc/_cython/cygrpc.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from third_party/address_sorting in the grpcio sdist.
 Licence: BSD 3-Clause licence (LICENSE; WIDE Project copyright)
@@ -13435,7 +13435,7 @@ Texts: identical to section 35
 ==============================================================================
 Library: libffi (in cffi)
 Version: 3.4.6
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package cffi 2.0.0, file _cffi_backend.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        libffi is linked statically.
 Licence: MIT licence (LICENSE)
@@ -13446,7 +13446,7 @@ Texts: identical to section 17
 ==============================================================================
 Library: libuv (in uvloop)
 Version: 1.48.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package uvloop 0.22.1, file uvloop/loop.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        libuv is built into this file.
 Licence: MIT licence (LICENSE); LICENSE-extra holds the licences of single files that come from other projects
@@ -13457,7 +13457,7 @@ Texts: identical to section 18
 ==============================================================================
 Library: llhttp (in httptools)
 Version: 9.3.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package httptools 0.7.1, file httptools/parser/parser.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        llhttp is built into this file.
 Licence: MIT licence (LICENSE)
@@ -13468,7 +13468,7 @@ Texts: identical to section 20
 ==============================================================================
 Library: http-parser (in httptools)
 Version: 2.9.4
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package httptools 0.7.1, file httptools/parser/url_parser.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        http-parser is built into this file.
 Licence: MIT licence (LICENSE-MIT)
@@ -13479,7 +13479,7 @@ Texts: identical to section 21
 ==============================================================================
 Library: LibYAML (in PyYAML)
 Version: 0.2.5
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package PyYAML 6.0.3, file yaml/_yaml.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        LibYAML is linked statically.
 Licence: MIT licence (License)
@@ -13491,7 +13491,7 @@ Note: Evidence for the version in the arm64 image: yaml._yaml.get_version_string
 ==============================================================================
 Library: hiredis (C library, in hiredis-py)
 Version: 1.3.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package hiredis 3.3.0, file hiredis/hiredis.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        The hiredis C library is built into this file.
 Licence: BSD 3-Clause licence (COPYING)
@@ -13502,7 +13502,7 @@ Texts: identical to section 46
 ==============================================================================
 Library: double-conversion (in ujson)
 Version: 3.2.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package ujson 6.1.0, file ujson.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        double-conversion is built into this file.
 Licence: BSD 3-Clause licence (LICENSE; Copyright the V8 project authors)
@@ -13513,7 +13513,7 @@ Texts: identical to section 19
 ==============================================================================
 Library: tokenizers (own licence text)
 Version: 0.23.3
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package tokenizers 0.23.3, file tokenizers/tokenizers.abi3.so (in /usr/local/lib/python3.13/site-packages)
        The image has no licence file for this package.
 Licence: Apache License 2.0 (tokenizers/LICENSE in the sdist)
@@ -13524,7 +13524,7 @@ Texts: identical to section 64
 ==============================================================================
 Library: libgomp (GCC OpenMP runtime, in torch)
 Version: GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, file torch/lib/libgomp.so.1 (in /usr/local/lib/python3.13/site-packages)
        The library comes from the AlmaLinux 8.10 gcc package, not from a torch source build.
 Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
@@ -13536,7 +13536,7 @@ Note: Evidence for the version in the arm64 image: the file holds 'annobin gcc 8
 ==============================================================================
 Library: libgfortran (GCC Fortran runtime, in torch)
 Version: GCC 8.5.0, AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, file torch/lib/libgfortran.so.5 (in /usr/local/lib/python3.13/site-packages)
        The library comes from the AlmaLinux 8.10 gcc package, not from a torch source build. The OpenBLAS file in torch, libopenblas-24fd393f.so.0, names it as a library it needs.
 Licence: GNU GPL version 3 or later with the GCC Runtime Library Exception 3.1 (COPYING3, COPYING.RUNTIME)
@@ -13549,7 +13549,7 @@ Note: Distro source package: https://vault.almalinux.org/8.10/BaseOS/Source/Pack
 ==============================================================================
 Library: OpenBLAS (in torch)
 Version: 0.3.30
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, file torch/lib/libopenblas-24fd393f.so.0 (in /usr/local/lib/python3.13/site-packages)
 Licence: BSD 3-Clause licence (LICENSE); the LAPACK code in it under the LAPACK licence (lapack-netlib/LICENSE); LAPACKE under a BSD 3-Clause licence (lapack-netlib/LAPACKE/LICENSE)
 Source archive: OpenBLAS-0.3.30.tar.gz
@@ -13676,7 +13676,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ==============================================================================
 Library: Arm Compute Library (in torch)
 Version: v52.6.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, files torch/lib/libarm_compute.so and torch/lib/libarm_compute_graph.so (in /usr/local/lib/python3.13/site-packages)
 Licence: MIT licence (LICENSES/MIT.txt). The text leaves the copyright line as a template; the REUSE files name Arm Limited as the copyright holder of Arm's files.
 Source: git repository https://github.com/ARM-software/ComputeLibrary, tag v52.6.0, commit 007264fa740de5723ebddef16b7bb3657692c088 (no source archive)
@@ -13711,7 +13711,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 ==============================================================================
 Library: half (in the Arm Compute Library in torch)
 Version: 1.12.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, file torch/lib/libarm_compute.so (in /usr/local/lib/python3.13/site-packages)
        half is a header-only library in the Arm Compute Library's include/half; its code is compiled into that file.
 Licence: MIT licence (LICENSE.txt)
@@ -13749,9 +13749,9 @@ THE SOFTWARE.
 ==============================================================================
 Library: KleidiAI (in torch and in the Arm Compute Library in torch)
 Version: v1.15.0 in torch (torch v2.10.0's submodule third_party/kleidiai, commit d7770c89632329a9914ef1a90289917597639cbe, tag v1.15.0); v0.5.0 in the Arm Compute Library (its copy in third_party/kleidiai at v52.6.0)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (v1.15.0) (in /usr/local/lib/python3.13/site-packages)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, file torch/lib/libarm_compute.so (v0.5.0) (in /usr/local/lib/python3.13/site-packages)
 Licence: Apache License 2.0 (LICENSES/Apache-2.0.txt)
 Source: git repository https://github.com/ARM-software/kleidiai, commit d7770c89632329a9914ef1a90289917597639cbe (tag v1.15.0) (no source archive)
@@ -13841,7 +13841,7 @@ limitations under the License.
 ==============================================================================
 Library: DLPack
 Version: 1.3 (DLPACK_MAJOR_VERSION 1, DLPACK_MINOR_VERSION 3)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (in /usr/local/lib/python3.13/site-packages)
        torch's header torch/include/ATen/dlpack.h defines DLPACK_MAJOR_VERSION 1 and DLPACK_MINOR_VERSION 3.
 Licence: Apache License 2.0 (LICENSE)
@@ -13852,7 +13852,7 @@ Texts: identical to section 71
 ==============================================================================
 Library: nlohmann/json (JSON for Modern C++)
 Version: 3.12.0
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package torch 2.10.0+cpu, files torch/lib/libtorch_cpu.so and torch/lib/libtorch_python.so (in /usr/local/lib/python3.13/site-packages)
        The binaries hold the inline namespace nlohmann::json_abi_v3_12_0.
 Licence: MIT (LICENSE.MIT)
@@ -13863,7 +13863,7 @@ Texts: identical to section 72
 ==============================================================================
 Library: SentencePiece
 Version: 0.2.2
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        The package ships no licence file of its own.
 Licence: Apache License 2.0 (LICENSE)
@@ -13874,7 +13874,7 @@ Texts: identical to section 127
 ==============================================================================
 Library: abseil-cpp (in sentencepiece)
 Version: LTS 20260526
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from sentencepiece's third_party/absl.
 Licence: Apache License 2.0 (LICENSE)
@@ -13885,7 +13885,7 @@ Texts: identical to section 128
 ==============================================================================
 Library: protobuf-lite (in sentencepiece)
 Version: protobuf-lite copy in third_party/protobuf-lite of sentencepiece 0.2.2 (version not stated in the tree)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        Compiled into that file from sentencepiece's third_party/protobuf-lite.
 Licence: BSD 3-Clause (LICENSE of protobuf)
@@ -13896,7 +13896,7 @@ Texts: identical to section 129
 ==============================================================================
 Library: pybind11
 Version: text of 3.0.4 (the LICENSE file is byte-identical in the versions the builds allow, see notes)
-Where: PII image with the tag ending in -cpu, linux/arm64 (ghcr.io/fadenstack/pii:<tag>-cpu)
+Where: PII image with the tag ending in -cpu (ghcr.io/fadenstack/pii:ci-arm64-images-cpu, linux/arm64)
        Python package sentencepiece 0.2.2, file sentencepiece/_sentencepiece.cpython-313-aarch64-linux-gnu.so (in /usr/local/lib/python3.13/site-packages)
        pybind11 is a header-only library; its code is compiled into that file.
 Licence: BSD 3-Clause (LICENSE)
