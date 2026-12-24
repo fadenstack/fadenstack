@@ -20,6 +20,13 @@ lines as root (ASVS 5.0 V13.2.2). A line sudo does not allow fails at once,
 with a message that says how to install the rule, instead of waiting for a
 password.
 
+An agent updated from an earlier release keeps the rule its earlier init
+wrote until init runs again: apt and fwupdmgr with any arguments. The
+fwupdmgr lines run under it as they are. Where sudo refuses an apt-get line
+and allows the matching apt line of ``EARLIER_RULE_LINES``, that line runs
+instead, as the earlier agent ran it, and the console is told to run init.
+Those lines are never part of the rule init writes now.
+
 Progress is streamed via the standard ``emit_progress`` callback.
 """
 
@@ -50,8 +57,8 @@ _PLAIN_PATH = re.compile(r"/[A-Za-z0-9._/+-]+")
 #: Such a copy is refused.
 _SINGLE_FILE = frozenset({"env"})
 
-#: The words of SUDO_COMMANDS that name a program; each runs by its real path.
-_TOOLS = frozenset({"env", "apt-get", "dnf", "yum", "fwupdmgr", "systemctl"})
+#: The words of SUDO_COMMANDS and EARLIER_RULE_LINES that name a program; each runs by its real path.
+_TOOLS = frozenset({"env", "apt-get", "apt", "dnf", "yum", "fwupdmgr", "systemctl"})
 
 # apt-get without questions: debconf takes its defaults, dpkg keeps a
 # configuration file the administrator changed. sudo drops the environment,
@@ -83,6 +90,25 @@ SUDO_COMMANDS: tuple[tuple[str, ...], ...] = (
     FIRMWARE_LIST,
     FIRMWARE_UPDATE,
     REBOOT,
+)
+
+# The rule an earlier `faden-agent init` wrote lets the agent's user run apt and fwupdmgr with any
+# arguments, and nothing else. Under it, each apt-get line runs as the apt line below. sudo drops
+# the environment and that rule allows no env, so debconf may ask here: such a step waits until its
+# timeout and fails. Running init again replaces the rule.
+_EARLIER_APT = ("apt", "-q")
+_EARLIER_APT_UPGRADE = (
+    *_EARLIER_APT, "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",
+)
+EARLIER_RULE_LINES: dict[tuple[str, ...], tuple[str, ...]] = {
+    APT_REFRESH: (*_EARLIER_APT, "update"),
+    APT_UPGRADE: (*_EARLIER_APT_UPGRADE, "upgrade"),
+    APT_DIST_UPGRADE: (*_EARLIER_APT_UPGRADE, "full-upgrade"),
+}
+EARLIER_RULE_NOTICE = (
+    "This machine still has the sudo rule of an earlier agent, which lets the agent's user run apt with "
+    "any arguments as root. System updates use it for now. Run `sudo faden-agent init` once on this "
+    "machine: it replaces the rule with one for the exact commands system updates run."
 )
 
 #: What apt-get update prints for a source it could not read. It exits 0 on
@@ -233,23 +259,49 @@ def _missing(cmd: Sequence[str]) -> str:
     return next((w for w in cmd if w in _TOOLS and system_tool(w) is None), cmd[0])
 
 
+async def _earlier_rule_line(cmd: tuple[str, ...]) -> list[str] | None:
+    """The line of EARLIER_RULE_LINES for *cmd*, when sudo lets the agent's user run it (``sudo -l``: nothing runs)."""
+    earlier = EARLIER_RULE_LINES.get(cmd)
+    line = command_line(earlier) if earlier else None
+    if line is None:
+        return None
+    code, _ = await _run(["sudo", "-n", "-l", *line], timeout=30)
+    return line if code == 0 else None
+
+
 async def _as_root(
     cmd: tuple[str, ...], what: str, *, timeout: int, ok: tuple[int, ...] = (0,),
+    emit_progress: ProgressEmitter | None = None,
 ) -> tuple[int, str]:
-    """Run *cmd*, one of SUDO_COMMANDS, as root; raise _StepFailed when it does not work."""
+    """Run *cmd*, one of SUDO_COMMANDS, as root; raise _StepFailed when it does not work.
+
+    When sudo refuses *cmd* and allows its line of EARLIER_RULE_LINES, that line runs, and
+    *emit_progress* (when given) tells the console to run init.
+    """
     line = command_line(cmd)
-    if line is None:
-        raise _StepFailed(f"{what} failed: {_missing(cmd)} is not installed in {SYSTEM_PATH}, or not owned by root.")
     sudo = _needs_sudo()
-    code, output = await _run(["sudo", "-n", *line] if sudo else line, timeout=timeout)
-    if sudo and code == 1 and _SUDO_REFUSED.search(output):
-        raise _StepFailed(
-            f"{what} failed: sudo does not let the agent's user run `{' '.join(line)}` without a password. "
-            "Run `sudo faden-agent init` on this machine: it installs the rule for the commands system "
-            "updates run.",
-            code=code,
-            output=output,
-        )
+    code, output, refused = 0, "", False
+    if line is not None:
+        code, output = await _run(["sudo", "-n", *line] if sudo else line, timeout=timeout)
+        refused = sudo and code == 1 and bool(_SUDO_REFUSED.search(output))
+    if line is None or refused:
+        earlier = await _earlier_rule_line(cmd) if sudo else None
+        if earlier is None and line is None:
+            raise _StepFailed(
+                f"{what} failed: {_missing(cmd)} is not installed in {SYSTEM_PATH}, or not owned by root.",
+            )
+        if earlier is None:
+            raise _StepFailed(
+                f"{what} failed: sudo does not let the agent's user run `{' '.join(line or ())}` without a "
+                "password. Run `sudo faden-agent init` on this machine: it installs the rule for the commands "
+                "system updates run.",
+                code=code,
+                output=output,
+            )
+        log.warning("The sudo rule of an earlier agent is in place; running %s", " ".join(earlier))
+        if emit_progress is not None:
+            await emit_progress({"phase": "sudo_rule", "message": EARLIER_RULE_NOTICE})
+        code, output = await _run(["sudo", "-n", *earlier], timeout=timeout)
     if code not in ok:
         raise _StepFailed(f"{what} failed (exit {code}){_tail(output)}", code=code, output=output)
     return code, output
@@ -266,7 +318,7 @@ async def _plain(cmd: list[str], what: str, *, timeout: int, ok: tuple[int, ...]
 async def _refresh_apt(emit_progress: ProgressEmitter) -> None:
     """apt-get update, failing on a source it could not read as well as on its exit code."""
     await emit_progress({"phase": "check_updates", "message": "Refreshing the package lists…"})
-    _, output = await _as_root(APT_REFRESH, "Refreshing the package lists", timeout=300)
+    _, output = await _as_root(APT_REFRESH, "Refreshing the package lists", timeout=300, emit_progress=emit_progress)
     failed = _APT_FETCH_FAILED.findall(output)
     if failed:
         raise _StepFailed(
