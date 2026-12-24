@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from faden_backend.db.models.containers import AuditEvent, AuditResult
 from faden_backend.services.audit import chain
@@ -105,3 +108,51 @@ def test_the_log_gets_the_cut_line_and_the_file_copy_the_whole_event(
     assert logged == chain.log_line(event)
     assert _size("AUDIT " + logged) < DOCKER_SPLIT_BYTES
     assert (tmp_path / "audit.jsonl").read_text(encoding="utf-8") == chain.copy_line(event) + "\n"
+
+
+@pytest.fixture
+async def own_trail(_engine: AsyncEngine, tmp_path: Path) -> AsyncGenerator[Path]:
+    """The trail as the running app has it: committed on its own, copied to a folder; cleaned up after."""
+    factory = async_sessionmaker(_engine, expire_on_commit=False)
+    chain.configure(factory, tmp_path)
+    try:
+        yield tmp_path
+    finally:
+        chain.configure(None, None)
+        async with factory() as session:
+            await session.execute(delete(AuditEvent))
+            await session.commit()
+
+
+@pytest.mark.anyio
+async def test_a_long_event_is_one_marked_line_and_the_chain_and_file_keep_it_whole(
+    _engine: AsyncEngine, own_trail: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    log = MagicMock()
+    monkeypatch.setattr(chain, "logger", log)
+    metadata = json.dumps({"note": "\u00e4\u00f6\u00fc \u201cquoted\u201d " * 3000}, ensure_ascii=False)
+    await chain.append(chain.NewEvent("thing.make", "thing", "1", AuditResult.ALLOW, metadata_json=metadata))
+
+    factory = async_sessionmaker(_engine, expire_on_commit=False)
+    async with factory() as session:
+        event = (await session.execute(select(AuditEvent).where(AuditEvent.action == "thing.make"))).scalar_one()
+        assert (await chain.verify(session, own_trail)).ok
+    # The chain keeps the whole event.
+    assert event.metadata_json == metadata
+    assert chain.event_hash(event) == event.hash
+
+    # The log gets it as one marked line, below Docker's split.
+    logged = [call.args[1] for call in log.info.call_args_list if call.args[:1] == ("AUDIT %s",)]
+    assert len(logged) == 1
+    line = "AUDIT " + logged[0]
+    assert line.startswith("AUDIT {")
+    assert "\n" not in line
+    assert _size(line) < DOCKER_SPLIT_BYTES
+    assert json.loads(logged[0])["hash"] == event.hash
+    assert json.loads(logged[0])["cut"] == ["metadata_json"]
+
+    # The file copy keeps the whole event.
+    copy = (own_trail / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    whole = json.loads(copy[-1])
+    assert whole["metadata_json"] == metadata
+    assert whole["hash"] == event.hash
