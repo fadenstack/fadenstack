@@ -7,7 +7,7 @@ import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import select, update
 
@@ -52,6 +52,13 @@ _OVER = frozenset({
 
 class ProfileNameTaken(ValueError):
     """Another node profile already has this name."""
+
+
+class DispatchClaim(NamedTuple):
+    """A command one send marked dispatched, and the time it set (``release_unsent``)."""
+
+    command_id: uuid.UUID
+    dispatched_at: datetime | None
 
 
 class NodeControlService:
@@ -873,14 +880,15 @@ class NodeControlService:
 
     async def list_commands_for_dispatch(
         self, *, node_id: uuid.UUID, limit: int = 50, unacked: bool = False,
-        claimed: list[uuid.UUID] | None = None,
+        claimed: list[DispatchClaim] | None = None,
     ) -> list[dict[str, Any]]:
         """The queued commands for *node_id*, marked dispatched.
 
         The caller commits before it sends them: the rows are locked until then
         (``list_pending_commands``), and a lock held over network I/O would tie
-        up a pooled connection. The ids marked here are added to *claimed*, for
-        ``release_unsent`` when the send fails.
+        up a pooled connection. The commands marked here are added to *claimed*,
+        for ``release_unsent`` when the send fails. ``dispatched_at`` is when a
+        command was last sent: a command sent again with *unacked* gets a new one.
 
         With *unacked*, also those sent before and never acknowledged: only
         for a new connection, as the old one may have lost them. Re-sent on
@@ -902,26 +910,34 @@ class NodeControlService:
                     payload_json=None,
                 )
                 if claimed is not None:
-                    claimed.append(command.id)
+                    claimed.append(DispatchClaim(command.id, command.dispatched_at))
             elif not unacked:
                 continue
+            else:
+                # Sent again on a new connection: a failed send of the old one no longer queues it again.
+                command.dispatched_at = datetime.now(tz=UTC)
             items.append(self.serialize_command(command, for_machine=True))
         return items
 
-    async def release_unsent(self, command_ids: list[uuid.UUID]) -> None:
-        """Queue again the commands a failed send did not deliver (those still dispatched).
+    async def release_unsent(self, claims: list[DispatchClaim]) -> None:
+        """Queue again the commands a failed send did not deliver.
 
-        Only the ids ``list_commands_for_dispatch`` marked for that send: a command sent on an
-        earlier connection stays dispatched, as the machine may have it. A queued command can be
-        cancelled again, so stopping a drain is not held back by an update the machine never got.
+        Only what ``list_commands_for_dispatch`` marked for that send, and only while nothing has
+        happened to it since: still dispatched, never acknowledged, and not sent again (its
+        ``dispatched_at`` unchanged). A command sent on an earlier connection, or again on a newer
+        one, stays dispatched, as the machine may have it. A queued command can be cancelled again,
+        so stopping a drain is not held back by an update the machine never got. The row is checked
+        again after any lock wait, so a newer connection's send at the same moment wins.
         """
-        for command_id in command_ids:
+        for claim in claims:
+            command_id = claim.command_id
             reset = await self._dao.session.execute(
                 update(InfraNodeCommand)
                 .where(
                     InfraNodeCommand.id == command_id,
                     InfraNodeCommand.status == NodeCommandStatus.DISPATCHED.value,
                     InfraNodeCommand.acked_at.is_(None),
+                    InfraNodeCommand.dispatched_at == claim.dispatched_at,
                 )
                 .values(status=NodeCommandStatus.QUEUED.value, dispatched_at=None)
                 .returning(InfraNodeCommand.id),
@@ -936,7 +952,7 @@ class NodeControlService:
             )
 
     async def list_dispatchable_commands(
-        self, *, node_id: uuid.UUID, limit: int = 50, claimed: list[uuid.UUID] | None = None,
+        self, *, node_id: uuid.UUID, limit: int = 50, claimed: list[DispatchClaim] | None = None,
     ) -> list[dict[str, Any]]:
         """Pending commands plus overdue in-flight commands, for re-dispatch.
 

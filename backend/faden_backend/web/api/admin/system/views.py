@@ -25,6 +25,7 @@ from faden_backend.db.models.users import User
 from faden_backend.services.docker.client import DockerService
 from faden_backend.services.module_registry import module_registry
 from faden_backend.services.nodes import NodeControlService
+from faden_backend.services.nodes.service import DispatchClaim
 from faden_backend.services.nodes import signing as command_signing
 from faden_backend.services.nodes.service import ProfileNameTaken
 from faden_backend.services.nodes.wakeup import get_command_notifier
@@ -1206,11 +1207,12 @@ async def _drain_commands(
     before the send, so no row lock is held over network I/O; a send that
     fails queues them again (``_send_claimed``).
     """
-    claimed: list[uuid.UUID] = []
+    claimed: list[DispatchClaim] = []
     dispatch_items = await service.list_commands_for_dispatch(node_id=node.id, claimed=claimed)
+    # Signed before the commit: a failure here rolls the dispatch back with the rest.
+    items = command_signing.sign_all(dispatch_items, signing_key)
     await session.commit()
-    if dispatch_items:
-        items = command_signing.sign_all(dispatch_items, signing_key)
+    if items:
         await _send_claimed(websocket, {"type": "commands", "items": items}, service, session, claimed)
 
 
@@ -1219,7 +1221,7 @@ async def _send_claimed(
     frame: dict[str, Any],
     service: NodeControlService,
     session: AsyncSession,
-    claimed: list[uuid.UUID],
+    claimed: list[DispatchClaim],
 ) -> None:
     """Send *frame*; when that fails, queue the *claimed* commands again, so they can still be cancelled."""
     try:
@@ -1315,7 +1317,7 @@ async def system_node_stream(websocket: WebSocket) -> None:
         # result frame lost).  Done at hello_ack only — NOT on the per-message
         # path — so a long-running transfer is never re-sent every heartbeat
         # while the agent is still legitimately executing it.
-        claimed: list[uuid.UUID] = []
+        claimed: list[DispatchClaim] = []
         commands = await service.list_dispatchable_commands(node_id=_node_id, claimed=claimed)
         # Finished while the agent was away: sent again for the stored result.
         queued = {item["id"] for item in commands}
@@ -1323,22 +1325,17 @@ async def system_node_stream(websocket: WebSocket) -> None:
             if str(command.id) not in queued:
                 commands.append(service.serialize_command(command, for_machine=True) | {"redispatch": True})
         profile_payload = await service.get_node_profile(node_id=_node_id)
+        hello_ack = {
+            "type": "hello_ack",
+            "session_id": str(stream_session.id),
+            "node_id": str(node.id),
+            "commands": command_signing.sign_all(commands, signing_key),
+            "profile": profile_payload,
+            "signs_commands": signing_key is not None,
+        }
         # Committed before the send, like every dispatch (_drain_commands).
         await session.commit()
-        await _send_claimed(
-            websocket,
-            {
-                "type": "hello_ack",
-                "session_id": str(stream_session.id),
-                "node_id": str(node.id),
-                "commands": command_signing.sign_all(commands, signing_key),
-                "profile": profile_payload,
-                "signs_commands": signing_key is not None,
-            },
-            service,
-            session,
-            claimed,
-        )
+        await _send_claimed(websocket, hello_ack, service, session, claimed)
 
         idle_timeout_sec = max(settings.node_stream_idle_timeout_sec, 5)
         notifier = get_command_notifier()

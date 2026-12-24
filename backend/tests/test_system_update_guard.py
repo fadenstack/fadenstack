@@ -31,7 +31,7 @@ from faden_backend.db.models.node_control import InfraNode, InfraNodeCommand, No
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.inference import membership
 from faden_backend.services.inference.membership import MembershipError
-from faden_backend.services.nodes.service import NodeControlService
+from faden_backend.services.nodes.service import DispatchClaim, NodeControlService
 from faden_backend.services.nodes.update_guard import UpdateCheck, system_update_check
 from tests.test_cluster_membership import _cluster, _machine
 from tests.test_runtime_guard import _provider_and_model
@@ -287,7 +287,7 @@ async def test_an_update_marked_for_sending_holds_back_stopping_the_drain(
 ) -> None:
     factory, node_id = committed
     async with factory() as stream, factory() as console:
-        claimed: list[uuid.UUID] = []
+        claimed: list[DispatchClaim] = []
         sent = await _dispatcher(stream).list_commands_for_dispatch(node_id=node_id, claimed=claimed)
         assert len(sent) == len(claimed) == 1
         # Stopping the drain now waits on the row, then finds the update on its way, not queued.
@@ -336,14 +336,36 @@ async def test_a_release_leaves_what_an_earlier_connection_sent(dbsession: Async
     dbsession.add_all([earlier, now])
     await dbsession.flush()
     service = _dispatcher(dbsession)
-    claimed: list[uuid.UUID] = []
+    claimed: list[DispatchClaim] = []
     await service.list_commands_for_dispatch(node_id=node.id, unacked=True, claimed=claimed)
-    assert claimed == [now.id]
+    assert [claim.command_id for claim in claimed] == [now.id]
     await service.release_unsent(claimed)
     await dbsession.refresh(earlier)
     await dbsession.refresh(now)
     assert (earlier.status, now.status) == ("dispatched", "queued")
     assert now.dispatched_at is None
+
+
+async def test_a_failed_send_does_not_queue_again_what_a_newer_connection_sent(dbsession: AsyncSession) -> None:
+    # The old connection marks the update and its send fails; the machine connects again before the old
+    # connection releases it, and the new hello_ack sends it again. The machine may have it now.
+    node = InfraNode(agent_id=f"rel-{uuid.uuid4().hex[:6]}", host="192.0.2.62", status="healthy", capabilities_json={})
+    dbsession.add(node)
+    await dbsession.flush()
+    update = InfraNodeCommand(node_id=node.id, command_type="apply_system_updates", status="queued",
+                              idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={})
+    dbsession.add(update)
+    await dbsession.flush()
+    service = _dispatcher(dbsession)
+    old: list[DispatchClaim] = []
+    await service.list_commands_for_dispatch(node_id=node.id, claimed=old)
+    newer: list[DispatchClaim] = []
+    again = await service.list_dispatchable_commands(node_id=node.id, claimed=newer)
+    assert [item["id"] for item in again] == [str(update.id)] and newer == []
+    await dbsession.flush()
+    await service.release_unsent(old)
+    await dbsession.refresh(update)
+    assert update.status == "dispatched"
 
 
 async def _superuser(dbsession: AsyncSession, fastapi_app: FastAPI) -> None:
