@@ -440,6 +440,8 @@ _PROJECT_PICTURE_REFUSED_MESSAGE = (
     "Pictures are not checked for personal data, and your organisation does not send them unchecked. "
     "Remove {file} from the project's Files to use this project's chats."
 )
+#: What a client that reads events is told about a call whose arguments the gateway cannot read.
+_UNREAD_ARGUMENTS_MESSAGE = "The gateway could not read this call's arguments, so it needs your approval."
 
 
 def _picture_count(payload: dict[str, Any]) -> int:
@@ -877,12 +879,30 @@ class _HeldCalls:
 
 
 def _tool_arguments(call: dict[str, Any]) -> dict[str, Any]:
+    """A call's arguments as the gateway reads them: ``{}`` for none, and for any that are not an object."""
     raw = (call.get("function") or {}).get("arguments") or "{}"
     try:
         parsed = json.loads(raw) if isinstance(raw, str) else raw
-    except (json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # ValueError: also a number of over 4300 digits
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _arguments_unread(call: Mapping[str, Any]) -> bool:
+    """Whether *call* has arguments the gateway cannot read as a JSON object (ASVS 5.0 V8.3.1).
+
+    Its checks then saw ``{}`` (:func:`_tool_arguments`), where a client's lenient parser may still find
+    arguments. None at all (``""`` or missing) is ``{}`` and is read.
+    """
+    raw = (call.get("function") or {}).get("arguments")
+    if raw is None or raw == "" or isinstance(raw, Mapping):
+        return False
+    if not isinstance(raw, str):
+        return True
+    try:
+        return not isinstance(json.loads(raw), dict)
+    except (ValueError, RecursionError):  # ValueError: also a number of over 4300 digits
+        return True
 
 
 def _message_text(content: Any) -> str:
@@ -3273,8 +3293,11 @@ class GatewayService:
         A call a grant covers is ``faden.grant_used``: counted here, the client runs it without asking. That
         event names the call by its id alone, so a call only its place tells is asked about instead: the
         client would take the one grant for every call with that id.
+
+        A call whose arguments the gateway cannot read as a JSON object (:func:`_arguments_unread`) is asked
+        about with ``rule: true`` where it is not refused, and no grant covers it: the checks saw none.
         """
-        if not req.faden_events or not req.checks:
+        if not req.faden_events or not (req.checks or any(_arguments_unread(c) for c in calls)):
             return []
         req.grant_covered = {}
         req.grant_results = {}  # the device's results come in its next request (:meth:`_note_client_results`)
@@ -3283,20 +3306,27 @@ class GatewayService:
             name = _tool_name(call)
             if name not in req.client_offered:
                 continue  # not the client's: a name the model made up, which the client cannot run
+            unread = _arguments_unread(call)
             ctx = self._context(
                 req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name,
                 arguments=_tool_arguments(call),
             )
             verdict = await gov.decide(req.checks, ctx)
+            if verdict is None and unread:
+                events.append(gov.client_approval_event(
+                    call, name, _UNREAD_ARGUMENTS_MESSAGE, None, tool_class=self._class_of(req, name),
+                    rule=True, open_world=self._open_world_of(req, name), index=_call_index(req, calls, call),
+                ))
+                continue
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
                 continue
-            if not _told_by_place(calls, call):
+            if not unread and not _told_by_place(calls, call):
                 grant_id = await self._covered(req, auth, call, name, verdict, side="client")
                 if grant_id is not None:
                     events.append(grants.used_event(call, name, grant_id))
                     continue
-            rule = _floor(req, name, verdict)
+            rule = unread or _floor(req, name, verdict)
             decision_id = None
             if verdict.blocked or verdict.check != ToolModeCheck.name:
                 decision_id, _ = await gov.record_on_own_session(
@@ -3356,8 +3386,9 @@ class GatewayService:
         (a rule, a policy, the tool mode, the author's ``approval``, a tool that reaches outside) is held
         back. So is a call by any name but that of a tool the client was offered (:meth:`_asked_unheard`):
         a model may still name a tool it was not offered, a variant of a name, or a tool of the gateway's.
-        A refusal and a rule's or policy's verdict are recorded. ``/v1/chat/completions`` without an agent
-        hands a caller's calls over as the model makes them.
+        So is a call whose arguments the gateway cannot read as a JSON object (:func:`_arguments_unread`):
+        its checks saw none. A refusal and a rule's or policy's verdict are recorded.
+        ``/v1/chat/completions`` without an agent hands a caller's calls over as the model makes them.
         """
         if req.faden_events or req.agent is None:
             return set()
@@ -3373,6 +3404,8 @@ class GatewayService:
             )
             verdict = await gov.decide(req.checks, ctx) if req.checks else None
             if verdict is None:
+                if _arguments_unread(call):
+                    withheld.add(place)
                 continue
             withheld.add(place)
             if verdict.blocked or verdict.check != ToolModeCheck.name:
