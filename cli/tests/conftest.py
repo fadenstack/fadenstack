@@ -26,6 +26,7 @@ import subprocess
 
 import pytest
 
+from faden_cli.commands import tls as tls_cmd
 from faden_cli.commands.dev import dev_up
 from faden_cli.core import backend_tool, backup, runtime_images, sealing
 
@@ -46,6 +47,10 @@ def never_touch_real_processes(monkeypatch: pytest.MonkeyPatch) -> None:
         runtime_images, "_run",
         lambda cmd, **_k: subprocess.CompletedProcess(cmd, 1, "", "no Docker in the tests"),
     )
+
+    # The proxy: deploy reloads or restarts a running one that serves other HTTPS files than the install's,
+    # and a restart through docker compose passes the guard below. None runs here.
+    monkeypatch.setattr(tls_cmd, "_proxy_running", lambda: False)
 
     # Nothing to find...
     monkeypatch.setattr(dev_up.psutil, "process_iter", lambda *_a, **_k: [])

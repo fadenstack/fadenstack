@@ -354,6 +354,28 @@ def _find_shared_dir(workspace: Path) -> Path | None:
     return None
 
 
+def _proxy_change(shared_dir: Path) -> bool | None:
+    """What a running proxy needs to serve the install's HTTPS files: None, reload (True), restart (False).
+
+    docker compose up leaves a running proxy as it is when only the files it mounts changed. Those are the
+    files step 3d wrote, replaced or removed, those of an earlier deploy that stopped before this point, or
+    those of faden tls with --no-restart.
+    """
+    from faden_cli.core import tls  # noqa: PLC0415
+    from faden_cli.core.edge import first_certificate, served_certificate, url_for  # noqa: PLC0415
+
+    env_path = shared_dir / ".env"
+    env = read_env_file(env_path) if env_path.exists() else {}
+    cert_file = shared_dir / tls.TLS_DIR / tls.CERT_FILE
+    on_disk = first_certificate(cert_file) if tls.material_present(shared_dir) else None
+    served = served_certificate(url_for("localhost", https=True, env=env))
+    if served == on_disk:
+        return None
+    # HTTPS staying on reloads it, so open connections stay up. Switching it on or off restarts it, since the
+    # proxy picks its configuration when it starts (select-config.sh).
+    return served is not None and on_disk is not None
+
+
 def _login_for_api_token(backend_url: str, email: str, install_dir: Path | None = None) -> str | None:
     """Prompt for password, login via the auth endpoint, and return an access token.
 
@@ -968,6 +990,13 @@ def deploy_cmd(
     from faden_cli.core.compose import report_inactive_modules  # noqa: PLC0415
 
     report_inactive_modules(ctx)
+    from faden_cli.commands.tls import apply_to_proxy, proxy_running  # noqa: PLC0415
+
+    if proxy_running():
+        change = _proxy_change(shared_dir)
+        if change is not None:
+            info("The proxy takes the install's HTTPS files…")
+            apply_to_proxy(shared_dir, reload=change)
 
     # ── 6. Initial admin setup ────────────────────────────────────
     console.print("\n[bold cyan]Step 6: Initial admin setup…[/bold cyan]")
