@@ -1197,18 +1197,38 @@ async def _drain_commands(
     session: AsyncSession,
     signing_key: bytes | None = None,
 ) -> None:
-    """Send whatever is queued for *node*, and commit the dispatch.
+    """Send whatever is queued for *node*, its dispatch committed first.
 
     Called from every path out of the stream loop's wait -- an agent frame, a
     wake-up, or a replayed frame -- because a command that is ready and not
     sent is indistinguishable, from the operator's side, from a command that
-    was never accepted.
+    was never accepted. The commands are marked dispatched and committed
+    before the send, so no row lock is held over network I/O; a send that
+    fails queues them again (``_send_claimed``).
     """
-    dispatch_items = await service.list_commands_for_dispatch(node_id=node.id)
+    claimed: list[uuid.UUID] = []
+    dispatch_items = await service.list_commands_for_dispatch(node_id=node.id, claimed=claimed)
+    await session.commit()
     if dispatch_items:
         items = command_signing.sign_all(dispatch_items, signing_key)
-        await websocket.send_json({"type": "commands", "items": items})
-    await session.commit()
+        await _send_claimed(websocket, {"type": "commands", "items": items}, service, session, claimed)
+
+
+async def _send_claimed(
+    websocket: WebSocket,
+    frame: dict[str, Any],
+    service: NodeControlService,
+    session: AsyncSession,
+    claimed: list[uuid.UUID],
+) -> None:
+    """Send *frame*; when that fails, queue the *claimed* commands again, so they can still be cancelled."""
+    try:
+        await websocket.send_json(frame)
+    except Exception:
+        with contextlib.suppress(Exception):
+            await service.release_unsent(claimed)
+            await session.commit()
+        raise
 
 
 #: The least time an apply_system_updates command is given before it counts as timed out. The
@@ -1295,14 +1315,18 @@ async def system_node_stream(websocket: WebSocket) -> None:
         # result frame lost).  Done at hello_ack only — NOT on the per-message
         # path — so a long-running transfer is never re-sent every heartbeat
         # while the agent is still legitimately executing it.
-        commands = await service.list_dispatchable_commands(node_id=_node_id)
+        claimed: list[uuid.UUID] = []
+        commands = await service.list_dispatchable_commands(node_id=_node_id, claimed=claimed)
         # Finished while the agent was away: sent again for the stored result.
         queued = {item["id"] for item in commands}
         for command in replay:
             if str(command.id) not in queued:
                 commands.append(service.serialize_command(command, for_machine=True) | {"redispatch": True})
         profile_payload = await service.get_node_profile(node_id=_node_id)
-        await websocket.send_json(
+        # Committed before the send, like every dispatch (_drain_commands).
+        await session.commit()
+        await _send_claimed(
+            websocket,
             {
                 "type": "hello_ack",
                 "session_id": str(stream_session.id),
@@ -1311,8 +1335,10 @@ async def system_node_stream(websocket: WebSocket) -> None:
                 "profile": profile_payload,
                 "signs_commands": signing_key is not None,
             },
+            service,
+            session,
+            claimed,
         )
-        await session.commit()
 
         idle_timeout_sec = max(settings.node_stream_idle_timeout_sec, 5)
         notifier = get_command_notifier()

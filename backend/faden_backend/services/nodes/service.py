@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from faden_backend.services.docker.image_ref import check_runtime_images
 
@@ -873,8 +873,14 @@ class NodeControlService:
 
     async def list_commands_for_dispatch(
         self, *, node_id: uuid.UUID, limit: int = 50, unacked: bool = False,
+        claimed: list[uuid.UUID] | None = None,
     ) -> list[dict[str, Any]]:
         """The queued commands for *node_id*, marked dispatched.
+
+        The caller commits before it sends them: the rows are locked until then
+        (``list_pending_commands``), and a lock held over network I/O would tie
+        up a pooled connection. The ids marked here are added to *claimed*, for
+        ``release_unsent`` when the send fails.
 
         With *unacked*, also those sent before and never acknowledged: only
         for a new connection, as the old one may have lost them. Re-sent on
@@ -895,12 +901,43 @@ class NodeControlService:
                     message="Command dispatched to stream session.",
                     payload_json=None,
                 )
+                if claimed is not None:
+                    claimed.append(command.id)
             elif not unacked:
                 continue
             items.append(self.serialize_command(command, for_machine=True))
         return items
 
-    async def list_dispatchable_commands(self, *, node_id: uuid.UUID, limit: int = 50) -> list[dict[str, Any]]:
+    async def release_unsent(self, command_ids: list[uuid.UUID]) -> None:
+        """Queue again the commands a failed send did not deliver (those still dispatched).
+
+        Only the ids ``list_commands_for_dispatch`` marked for that send: a command sent on an
+        earlier connection stays dispatched, as the machine may have it. A queued command can be
+        cancelled again, so stopping a drain is not held back by an update the machine never got.
+        """
+        for command_id in command_ids:
+            reset = await self._dao.session.execute(
+                update(InfraNodeCommand)
+                .where(
+                    InfraNodeCommand.id == command_id,
+                    InfraNodeCommand.status == NodeCommandStatus.DISPATCHED.value,
+                    InfraNodeCommand.acked_at.is_(None),
+                )
+                .values(status=NodeCommandStatus.QUEUED.value, dispatched_at=None)
+                .returning(InfraNodeCommand.id),
+            )
+            if reset.scalar_one_or_none() is None:
+                continue
+            await self._dao.append_command_event(
+                command_id=command_id,
+                phase="requeued",
+                message="The connection failed before the command reached the machine; it is queued again.",
+                payload_json=None,
+            )
+
+    async def list_dispatchable_commands(
+        self, *, node_id: uuid.UUID, limit: int = 50, claimed: list[uuid.UUID] | None = None,
+    ) -> list[dict[str, Any]]:
         """Pending commands plus overdue in-flight commands, for re-dispatch.
 
         In-flight = dispatched-but-unacked, or acked/running.  These are only
@@ -909,7 +946,9 @@ class NodeControlService:
         re-send because the agent deduplicates: an already-executed command
         is replayed from its persisted result store.
         """
-        items = await self.list_commands_for_dispatch(node_id=node_id, limit=limit, unacked=True)
+        items = await self.list_commands_for_dispatch(
+            node_id=node_id, limit=limit, unacked=True, claimed=claimed,
+        )
         try:
             inflight = await self._dao.list_inflight_commands(node_id=node_id, limit=limit)
         except Exception:  # pragma: no cover - defensive; DAO unavailable in some tests

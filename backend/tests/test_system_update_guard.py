@@ -8,14 +8,16 @@ A drain is not stopped under an update the machine already has (``membership.sto
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from collections.abc import AsyncGenerator
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
 from faden_backend.db.models.inference import (
@@ -29,6 +31,7 @@ from faden_backend.db.models.node_control import InfraNode, InfraNodeCommand, No
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.inference import membership
 from faden_backend.services.inference.membership import MembershipError
+from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.services.nodes.update_guard import UpdateCheck, system_update_check
 from tests.test_cluster_membership import _cluster, _machine
 from tests.test_runtime_guard import _provider_and_model
@@ -235,6 +238,112 @@ async def test_dispatch_locks_the_commands_it_changes(
     monkeypatch.setattr(dbsession, "execute", recording)
     await NodeControlDAO(dbsession).list_pending_commands(node_id=uuid.uuid4())
     assert seen[-1].rstrip().endswith("FOR UPDATE")
+
+
+# -- dispatch and stopping the drain at the same moment, on two connections --------------------
+
+
+@pytest.fixture
+async def committed(_engine: AsyncEngine) -> AsyncGenerator[tuple[async_sessionmaker[AsyncSession], uuid.UUID]]:
+    """A draining machine with a queued update, committed (two connections must see it); removed after."""
+    factory = async_sessionmaker(_engine, expire_on_commit=False)
+    async with factory() as setup:
+        node = InfraNode(agent_id=f"race-{uuid.uuid4().hex[:6]}", host="192.0.2.60", status="healthy",
+                         capabilities_json={}, draining=True)
+        setup.add(node)
+        await setup.flush()
+        setup.add(InfraNodeCommand(node_id=node.id, command_type="apply_system_updates", status="queued",
+                                   idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={"drain_checked": True}))
+        await setup.commit()
+        node_id = node.id
+    try:
+        yield factory, node_id
+    finally:
+        async with factory() as cleanup:
+            await cleanup.execute(delete(InfraNode).where(InfraNode.id == node_id))  # commands go with it
+            await cleanup.commit()
+
+
+def _dispatcher(session: AsyncSession) -> NodeControlService:
+    return NodeControlService(
+        NodeControlDAO(session), pepper="test-pepper", enrollment_ttl_minutes=60, default_command_timeout_sec=60,
+    )
+
+
+async def _update_status(factory: async_sessionmaker[AsyncSession], node_id: uuid.UUID) -> str:
+    async with factory() as look:
+        return (await look.execute(
+            select(InfraNodeCommand.status).where(InfraNodeCommand.node_id == node_id),
+        )).scalar_one()
+
+
+async def _still_waiting(task: asyncio.Task[object]) -> bool:
+    await asyncio.sleep(0.5)
+    return not task.done()
+
+
+async def test_an_update_marked_for_sending_holds_back_stopping_the_drain(
+    committed: tuple[async_sessionmaker[AsyncSession], uuid.UUID],
+) -> None:
+    factory, node_id = committed
+    async with factory() as stream, factory() as console:
+        claimed: list[uuid.UUID] = []
+        sent = await _dispatcher(stream).list_commands_for_dispatch(node_id=node_id, claimed=claimed)
+        assert len(sent) == len(claimed) == 1
+        # Stopping the drain now waits on the row, then finds the update on its way, not queued.
+        stopping = asyncio.create_task(membership.stop_drain(console, node_id))
+        assert await _still_waiting(stopping)  # type: ignore[arg-type]
+        await stream.commit()  # before the send, so no lock is held over the network
+        with pytest.raises(MembershipError, match="System updates are being installed"):
+            await stopping
+        await console.rollback()
+    assert await _update_status(factory, node_id) == "dispatched"
+
+    # The send fails: the update is queued again, and stopping the drain cancels it.
+    async with factory() as stream:
+        await _dispatcher(stream).release_unsent(claimed)
+        await stream.commit()
+    assert await _update_status(factory, node_id) == "queued"
+    async with factory() as console:
+        await membership.stop_drain(console, node_id)
+        await console.commit()
+    assert await _update_status(factory, node_id) == "canceled"
+
+
+async def test_an_update_cancelled_by_stopping_the_drain_is_never_sent(
+    committed: tuple[async_sessionmaker[AsyncSession], uuid.UUID],
+) -> None:
+    factory, node_id = committed
+    async with factory() as stream, factory() as console:
+        await membership.stop_drain(console, node_id)  # the queued update is locked and cancelled
+        dispatching = asyncio.create_task(_dispatcher(stream).list_commands_for_dispatch(node_id=node_id))
+        assert await _still_waiting(dispatching)  # type: ignore[arg-type]
+        await console.commit()
+        # PostgreSQL reads the status again after the lock: cancelled, so nothing goes out.
+        assert await dispatching == []
+        await stream.commit()
+    assert await _update_status(factory, node_id) == "canceled"
+
+
+async def test_a_release_leaves_what_an_earlier_connection_sent(dbsession: AsyncSession) -> None:
+    node = InfraNode(agent_id=f"rel-{uuid.uuid4().hex[:6]}", host="192.0.2.61", status="healthy", capabilities_json={})
+    dbsession.add(node)
+    await dbsession.flush()
+    earlier = InfraNodeCommand(node_id=node.id, command_type="apply_system_updates", status="dispatched",
+                               idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={})
+    now = InfraNodeCommand(node_id=node.id, command_type="apply_system_updates", status="queued",
+                           idempotency_key=f"u-{uuid.uuid4().hex}", payload_json={})
+    dbsession.add_all([earlier, now])
+    await dbsession.flush()
+    service = _dispatcher(dbsession)
+    claimed: list[uuid.UUID] = []
+    await service.list_commands_for_dispatch(node_id=node.id, unacked=True, claimed=claimed)
+    assert claimed == [now.id]
+    await service.release_unsent(claimed)
+    await dbsession.refresh(earlier)
+    await dbsession.refresh(now)
+    assert (earlier.status, now.status) == ("dispatched", "queued")
+    assert now.dispatched_at is None
 
 
 async def _superuser(dbsession: AsyncSession, fastapi_app: FastAPI) -> None:

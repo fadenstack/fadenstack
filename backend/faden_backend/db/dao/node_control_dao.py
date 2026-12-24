@@ -519,9 +519,10 @@ class NodeControlDAO:
     async def list_pending_commands(self, *, node_id: uuid.UUID, limit: int = 50) -> list[InfraNodeCommand]:
         """Queued and dispatched commands of *node_id*, oldest first, locked until the transaction ends.
 
-        Callers change their status (dispatch, a cancelled profile sync or update). The lock makes
-        one of two writers at the same moment wait, and PostgreSQL then reads the status again, so
-        a command cancelled meanwhile is not sent, and one sent meanwhile is not cancelled.
+        Callers change their status (dispatch, a cancelled profile sync or update) and commit before
+        any network I/O. The lock makes one of two writers at the same moment wait, and PostgreSQL
+        then reads the status again, so a command cancelled meanwhile is not sent, and one marked
+        dispatched meanwhile is not cancelled.
         """
         result = await self.session.execute(
             select(InfraNodeCommand)
