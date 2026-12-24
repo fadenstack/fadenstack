@@ -18,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from faden_backend.db.models.users import User, current_active_user
@@ -27,6 +28,7 @@ from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.system.views import get_node_control_service
 from faden_backend.web.api.llm.schema import RuntimeCreateRequest, RuntimeUpdateRequest
+from tests.test_cluster_membership import _machine
 
 DIGEST = "sha256:" + "a" * 64
 
@@ -124,12 +126,26 @@ def hand(fastapi_app: FastAPI) -> tuple[FastAPI, _Service]:
     ],
 )
 async def test_the_consoles_hand_commands_are_sent(
-    hand: tuple[FastAPI, _Service], client: AsyncClient, body: dict[str, Any],
+    hand: tuple[FastAPI, _Service], client: AsyncClient, dbsession: AsyncSession, body: dict[str, Any],
 ) -> None:
     app, service = hand
-    r = await client.post(app.url_path_for("system_node_command_issue", node_id=str(uuid.uuid4())), json=body)
+    # A stored machine: the route checks an update against what it stores about the machine.
+    node = await _machine(dbsession, "192.0.2.10")
+    r = await client.post(app.url_path_for("system_node_command_issue", node_id=str(node.id)), json=body)
     assert r.status_code == status.HTTP_200_OK, r.text
     assert service.issued == [(body["command_type"], body.get("payload", {}))]
+
+
+@pytest.mark.anyio
+async def test_an_update_for_a_machine_that_is_not_stored_is_refused(
+    hand: tuple[FastAPI, _Service], client: AsyncClient,
+) -> None:
+    # No stored state proves the machine serves nothing, so nothing is sent.
+    app, service = hand
+    body = {"command_type": "apply_system_updates", "payload": {"scope": "all"}}
+    r = await client.post(app.url_path_for("system_node_command_issue", node_id=str(uuid.uuid4())), json=body)
+    assert r.status_code == status.HTTP_404_NOT_FOUND, r.text
+    assert service.issued == []
 
 
 @pytest.mark.anyio

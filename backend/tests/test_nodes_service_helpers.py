@@ -79,6 +79,7 @@ def _node(**overrides: object) -> SimpleNamespace:
         "draining": False,
         "scheduler_eligible": True,
         "profile_id": None,
+        "profile_applied": None,
         "last_seen": now,
         "created_at": now,
         "updated_at": now,
@@ -97,6 +98,7 @@ def test_serialize_node_renders_fields_and_coerces_ids() -> None:
     assert out["labels"] == {"env": "dev"}
     assert out["capabilities"] == {"cpu": 8}
     assert out["profile_id"] is not None and isinstance(out["profile_id"], str)
+    assert out["profile_applied"] is None
     assert out["last_seen"] is not None and out["created_at"] is not None
 
 
@@ -185,6 +187,7 @@ def _profile(**overrides: object) -> SimpleNamespace:
         "name": "nvidia-a100",
         "description": "A100 profile",
         "is_default": True,
+        "revision": 1,
         "runtime_config": {"memory": "16g"},
         "gpu_config": {"devices": "all"},
         "storage_config": None,
@@ -200,8 +203,11 @@ def _profile(**overrides: object) -> SimpleNamespace:
 
 
 def test_serialize_profile_passes_config_through() -> None:
-    out = NodeControlService.serialize_profile(_profile())  # type: ignore[arg-type]
+    profile = _profile()
+    out = NodeControlService.serialize_profile(profile)  # type: ignore[arg-type]
     assert isinstance(out["id"], str)
+    # What a machine confirms it holds: the profile's id and revision.
+    assert out["sync_revision"] == f"{profile.id}:1"
     assert out["name"] == "nvidia-a100"
     assert out["runtime_config"] == {"memory": "16g"}
     assert out["gpu_config"] == {"devices": "all"}
