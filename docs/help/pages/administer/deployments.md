@@ -190,8 +190,9 @@ Before a save in the console records new approvals, the console names the settin
     **Save and restart** restarts every copy with the new settings. Earlier copies answer requests until they
     are replaced. Meanwhile **Last message** reads, for example, "Serving on 1 copy while the copies restart
     with the new settings." Once no copy answers, the deployment reads **Starting** and shows 0 copies. The
-    gateway then sends it no requests until a copy is back up. If a copy does not start, the page says why, and
-    you can change the settings back.
+    gateway then sends it no requests until a copy is back up. A deployment set up through the API to scale
+    itself down to 0 copies keeps showing its number of copies and still gets requests. A request then starts a
+    copy. If a copy does not start, the page says why, and you can change the settings back.
 
 ## Stop, start and delete
 

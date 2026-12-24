@@ -207,8 +207,10 @@ speichert erst nach **Freigeben und speichern**.
     beantworten Anfragen, bis sie ersetzt sind. In dieser Zeit steht unter **Letzte Meldung** zum Beispiel
     „Serving on 1 copy while the copies restart with the new settings.“ Antwortet keine Kopie mehr, steht die
     Bereitstellung auf **Wird gestartet** und zeigt 0 Kopien. Das Gateway schickt ihr dann keine Anfragen, bis
-    wieder eine Kopie läuft. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die
-    Einstellungen zurücksetzen.
+    wieder eine Kopie läuft. Eine Bereitstellung, die über die API so eingerichtet ist, dass sie sich bis auf
+    0 Kopien selbst skaliert, behält ihre Kopienzahl und bekommt weiter Anfragen. Eine Anfrage startet dann
+    eine Kopie. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die Einstellungen
+    zurücksetzen.
 
 ## Stoppen, starten und löschen {#stop-start-and-delete}
 
