@@ -342,11 +342,11 @@ and every model on the cluster loads again. Plan a window for it.
     whole server taken before the upgrade: a virtual machine snapshot or a disk image.
 
 Every upgrade leaves a backup in `~/fadenstack/backups/<time>/` and names it. To go back to the release before
-this one (0.7.2), restore that backup with the `faden` you have now. Then install that release's `faden` and run
+this one (0.7.3), restore that backup with the `faden` you have now. Then install that release's `faden` and run
 `faden deploy` with it: three steps in all. Everything done after the backup is lost: chats, usage, approvals
 given since.
 
-!!! warning "Earlier releases do not have the security fixes of 0.7.3"
+!!! warning "Earlier releases do not have the security fixes of 0.7.4"
     Upgrade again as soon as you can. Keys and passwords that you replaced after the backup are the old ones
     again. Replace them once more (see [Rotating the keys](rotating-keys.md)).
 
@@ -366,14 +366,14 @@ given since.
     It starts the earlier release, which the backup's `.env` names (`VERSION`). Its images must be on the server
     or in the registry the `.env` names. The restore also records that release as the one the install runs. The
     earlier release's `faden` then accepts the install as its own. The summary at the end names the release
-    (**.env: restored (release 0.7.2)**) and what is still to do.
+    (**.env: restored (release 0.7.3)**) and what is still to do.
 
 2. **Install the earlier release's `faden`**, the way `faden` is installed on the server (`FADEN_CLI_INSTALLER` in
    `.env` says which). If the summary names another release, use that one in the command:
 
     ```bash
-    pipx install --force fadenstack==0.7.2      # installed with pipx
-    uv tool install --force fadenstack==0.7.2   # installed with uv
+    pipx install --force fadenstack==0.7.3      # installed with pipx
+    uv tool install --force fadenstack==0.7.3   # installed with uv
     faden --version
     ```
 

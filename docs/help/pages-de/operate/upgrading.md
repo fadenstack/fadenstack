@@ -370,11 +370,11 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.2) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+diesem (0.7.3) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
 Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
 Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
 
-!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.3 nicht"
+!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.4 nicht"
     Führen Sie das Upgrade so bald wie möglich erneut aus. Schlüssel und Passwörter, die Sie nach der Sicherung
     ersetzt haben, sind wieder die alten. Ersetzen Sie sie noch einmal (siehe
     [Schlüssel erneuern](rotating-keys.md)).
@@ -397,7 +397,7 @@ Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seit
     Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
     müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
     dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
-    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.2)**) und was noch zu
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.3)**) und was noch zu
     tun ist.
 
 2. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
@@ -405,8 +405,8 @@ Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seit
    dieses im Befehl:
 
     ```bash
-    pipx install --force fadenstack==0.7.2      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.2   # mit uv installiert
+    pipx install --force fadenstack==0.7.3      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.3   # mit uv installiert
     faden --version
     ```
 
