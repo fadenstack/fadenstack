@@ -214,11 +214,41 @@ And its actions:
 | **Drain** / **Stop Drain** | Moves its model copies to the cluster's other machines (see [Clusters](clusters.md#drain-a-machine)) |
 | **Refresh Inventory** | The agent reads the hardware again |
 | **Diagnostics** | Collects the agent's diagnostic logs and system state |
-| **System Updates** | Checks for and installs the machine's operating-system packages and firmware updates, and can reboot it |
+| **System Updates** | On Linux machines: checks for and installs operating-system packages and firmware updates, and can reboot the machine |
 | Enrollment token | A one-time token for this machine |
 
-**System Updates** runs the package manager with `sudo`, so it works only where the agent's user may do that
-without a password.
+### System Updates
+
+Run this once on each Linux machine whose agent does not run as root:
+
+```bash
+sudo faden-agent init
+```
+
+It gives the agent's account `sudo` rights for the commands System Updates uses, and no others. If an earlier
+agent's init ran, run it again. Where `sudo` would ask for a password, the step fails and tells you
+to run init.
+
+apt answers no questions and keeps changed configuration files. An apt upgrade can take up to 30 minutes.
+
+While the machine serves models, installing and **Reboot Now** are refused, with the reason. **Check Updates** still works.
+
+| If the machine | What to do |
+|---|---|
+| Has a model runtime that is starting, running or stopping | Stop the runtime. A drain does not move it. |
+| Is in a cluster that is not stopped | [Drain it](clusters.md#drain-a-machine) until no copies are left. |
+| Is a cluster's head | Stop the cluster. A head cannot be drained. |
+| Has a vLLM container that Fadenstack routes | Stop routing it. |
+
+The machine reboots by itself only when its profile allows it and the machine reports that it needs a reboot. Only
+Debian and Ubuntu report this. Otherwise System Updates says that a reboot is needed and offers **Reboot Now**.
+
+### Machine profiles
+
+A profile in **Machine Profiles** holds only settings for System Updates. It sets the package manager, whether an
+apt upgrade may add or remove packages, reboots and firmware updates. Any change to a machine's profile is sent to the
+machine at once. The machine's page shows **Pending** until the machine confirms it, then **Applied**. A machine that
+has not confirmed it gets it again when it connects.
 
 ## Maintenance and draining
 
@@ -294,5 +324,9 @@ it did the first time.
 | **`… _fadenagent … Refusing to continue`** on a Mac | An account of that name exists that Fadenstack did not create, or that changed since. Nothing was changed; ask whoever manages the Mac. |
 | The machine never shows up for approval | A request expires if nobody approves it in time; run the line again for a new code. If the machine cannot reach the server at all, the installer says `could not reach` with the address: pick another address in **Add a machine**. |
 | The machine joined but shows no GPU | The driver works in your shell but not for the service. Check that `nvidia-smi` is on a standard path, and that the service runs the agent you installed: `sudo systemctl show faden-agent -p ExecStart` (or `systemctl --user show faden-agent -p ExecStart`). |
+| System Updates fails and says to run `sudo faden-agent init` | Run it once on that machine, then try again. Updating the agent does not run it. |
+| `sudo faden-agent init` refuses because of `/opt` | A user other than root may change `/opt` or a folder above it. Make sure only root can change them, then run init again. |
+| The machine itself refuses the update | Model containers it started still run, its Ray runtime runs without a confirmed drain, or Docker does not answer. Stop the containers, drain the machine, or check Docker. |
+| **Update All** installed no firmware | It includes firmware only when the profile's **Firmware updates (fwupd)** is on and `fwupdmgr` is installed. **Firmware** ignores the profile's setting. |
 
 More: [Troubleshooting](troubleshooting.md).
