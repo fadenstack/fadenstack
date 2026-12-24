@@ -232,11 +232,42 @@ Und ihre Aktionen:
 | **Leeren** / **Leeren beenden** | Zieht ihre Modellkopien auf die anderen Maschinen des Clusters um (siehe [Cluster](clusters.md#drain-a-machine)) |
 | **Inventar aktualisieren** | Der Agent liest die Hardware erneut ein |
 | **Diagnose** | Sammelt die Diagnoselogs des Agents und den Systemzustand |
-| **Systemaktualisierungen** | Sucht nach Paketen des Betriebssystems und Firmware-Updates der Maschine, installiert sie und kann die Maschine neu starten |
+| **Systemaktualisierungen** | Auf Linux-Maschinen: Sucht nach Paketen des Betriebssystems und Firmware-Updates, installiert sie und kann die Maschine neu starten |
 | Enrollment token | Ein einmal verwendbares Token für diese Maschine |
 
-**Systemaktualisierungen** führt den Paketmanager mit `sudo` aus und funktioniert daher nur, wo der Benutzer des
-Agents das ohne Passwort darf.
+### Systemaktualisierungen {#system-updates}
+
+Führen Sie dies einmal auf jeder Linux-Maschine aus, deren Agent nicht als root läuft:
+
+```bash
+sudo faden-agent init
+```
+
+Damit bekommt das Konto des Agents `sudo`-Rechte für die Befehle, die Systemaktualisierungen verwendet, und für keine
+anderen. Lief init mit einem früheren Agent, führen Sie es erneut aus. Wo
+`sudo` ein Passwort verlangen würde, schlägt der Schritt fehl und nennt init.
+
+apt stellt keine Rückfragen und behält geänderte Konfigurationsdateien. Ein apt-Upgrade dauert bis zu 30 Minuten.
+
+Solange die Maschine Modelle bedient, werden das Installieren und **Jetzt neu starten** mit Begründung abgelehnt. **Nach Updates suchen** bleibt möglich.
+
+| Wenn die Maschine | Was Sie tun |
+|---|---|
+| eine Modell-Runtime hat, die startet, läuft oder stoppt | Stoppen Sie die Runtime. Leeren zieht sie nicht um. |
+| in einem Cluster ist, der nicht gestoppt ist | [Leeren Sie sie](clusters.md#drain-a-machine), bis keine Kopien übrig sind. |
+| der Head eines Clusters ist | Stoppen Sie den Cluster. Der Head kann nicht geleert werden. |
+| einen vLLM-Container hat, den Fadenstack routet | Beenden Sie das Routing. |
+
+Die Maschine startet nur von selbst neu, wenn ihr Profil das erlaubt und sie meldet, dass ein Neustart nötig ist.
+Das melden nur Debian und Ubuntu. Sonst meldet Systemaktualisierungen den nötigen Neustart und bietet **Jetzt neu starten** an.
+
+### Maschinenprofile {#machine-profiles}
+
+Ein Profil unter **Maschinenprofile** enthält nur Einstellungen für Systemaktualisierungen. Es bestimmt die
+Paketverwaltung, ob ein Upgrade mit apt Pakete hinzufügen oder entfernen darf, Neustarts und Firmware-Updates. Jede
+Änderung am Profil einer Maschine geht sofort an die Maschine. Die Seite der Maschine zeigt **Ausstehend**, bis die
+Maschine sie bestätigt, dann **Übernommen**. Hat eine Maschine sie nicht bestätigt, bekommt sie sie erneut, wenn sie
+sich verbindet.
 
 ## Wartung und Leeren {#maintenance-and-draining}
 
@@ -315,5 +346,9 @@ erneut auf ihr aus; sie stellt dann wie beim ersten Mal eine Beitrittsanfrage.
 | **`… _fadenagent … Refusing to continue`** auf einem Mac | Es gibt ein Konto dieses Namens, das Fadenstack nicht angelegt hat oder das sich seitdem verändert hat. Es wurde nichts geändert; fragen Sie, wer den Mac verwaltet. |
 | Die Maschine erscheint nie zur Genehmigung | Eine Anfrage läuft ab, wenn sie niemand rechtzeitig genehmigt; führen Sie die Zeile erneut aus, um einen neuen Code zu erhalten. Kann die Maschine den Server überhaupt nicht erreichen, meldet das Installationsprogramm `could not reach` mit der Adresse: Wählen Sie in **Maschine hinzufügen** eine andere Adresse. |
 | Die Maschine ist beigetreten, zeigt aber keine GPU | Der Treiber funktioniert in Ihrer Shell, aber nicht für den Dienst. Prüfen Sie, ob `nvidia-smi` in einem Standardpfad liegt und ob der Dienst den Agent ausführt, den Sie installiert haben: `sudo systemctl show faden-agent -p ExecStart` (oder `systemctl --user show faden-agent -p ExecStart`). |
+| Systemaktualisierungen schlägt fehl und nennt `sudo faden-agent init` | Führen Sie es einmal auf dieser Maschine aus und versuchen Sie es erneut. Ein Update des Agents führt es nicht aus. |
+| `sudo faden-agent init` lehnt wegen `/opt` ab | Ein anderer Benutzer als root darf `/opt` oder einen Ordner darüber ändern. Sorgen Sie dafür, dass nur root sie ändern darf, und führen Sie init erneut aus. |
+| Die Maschine selbst lehnt das Update ab | Von ihr gestartete Modell-Container laufen noch, ihre Ray-Runtime läuft ohne bestätigtes Leeren, oder Docker antwortet nicht. Stoppen Sie die Container, leeren Sie die Maschine oder prüfen Sie Docker. |
+| **Alles aktualisieren** hat keine Firmware installiert | Firmware ist nur dabei, wenn im Profil **Firmware-Updates (fwupd)** eingeschaltet und `fwupdmgr` installiert ist. **Firmware** beachtet diese Einstellung nicht. |
 
 Mehr: [Fehlerbehebung](troubleshooting.md).
