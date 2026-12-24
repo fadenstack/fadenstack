@@ -204,8 +204,10 @@ speichert erst nach **Freigeben und speichern**.
 
 !!! warning
     **Speichern und neu starten** startet jede Kopie mit den neuen Einstellungen neu. Das Modell ist nicht
-    verfügbar, bis sie wieder laufen. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die
-    Einstellungen zurücksetzen.
+    verfügbar, bis sie wieder laufen. Solange frühere Kopien noch antworten, steht unter **Letzte Meldung** zum
+    Beispiel „Serving on 1 copy while the copies restart with the new settings.“ Antwortet keine mehr, steht die
+    Bereitstellung auf **Wird gestartet** und zeigt 0 Kopien. Das Gateway schickt ihr dann keine Anfragen.
+    Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die Einstellungen zurücksetzen.
 
 ## Stoppen, starten und löschen {#stop-start-and-delete}
 

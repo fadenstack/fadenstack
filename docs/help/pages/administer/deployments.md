@@ -188,7 +188,10 @@ Before a save in the console records new approvals, the console names the settin
 
 !!! warning
     **Save and restart** restarts every copy with the new settings. The model is unavailable until they are
-    back up. If a copy does not start, the page says why, and you can change the settings back.
+    back up. While earlier copies still answer, **Last message** reads, for example, "Serving on 1 copy while
+    the copies restart with the new settings." Once none answers, the deployment reads **Starting** and shows 0
+    copies. The gateway then sends it no requests. If a copy does not start, the page says why, and you can
+    change the settings back.
 
 ## Stop, start and delete
 
