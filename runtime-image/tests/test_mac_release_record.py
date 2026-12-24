@@ -772,17 +772,16 @@ def test_only_fetch_and_push_have_the_environment_or_any_write_permission_and_on
     assert jobs["push"]["needs"] == "build" and jobs["push"]["if"] == "${{ inputs.push }}"
 
 
-def test_the_push_job_runs_on_a_hosted_runner_on_the_prebuilt_path_and_checks_the_typed_sha256_again(workflow) -> None:
-    runs_on = workflow["jobs"]["push"]["runs-on"]
-    assert runs_on == "${{ inputs.prebuilt_tag != '' && 'macos-latest' || vars.MAC_RUNTIME_RUNNER || 'macos-latest' }}"
-    assert runs_on.index("prebuilt_tag") < runs_on.index("vars.MAC_RUNTIME_RUNNER")
+def test_the_push_job_runs_on_a_hosted_linux_runner_and_checks_the_typed_sha256_again(workflow) -> None:
+    # crane needs no Mac, and the Mac that builds never holds a token that can write packages.
+    assert workflow["jobs"]["push"]["runs-on"] == "ubuntu-latest"
     names = [s.get("name") or s.get("uses", "") for s in workflow["jobs"]["push"]["steps"]]
     assert names.index("Check the downloaded image is the typed one") < names.index("Push to GHCR")
     step = _steps(workflow, "push")["Check the downloaded image is the typed one"]
     assert step["if"] == PREBUILT
     assert SHA_PATTERN in step["run"]
-    assert step["run"].index(SHA_PATTERN) < step["run"].index("shasum")
-    assert 'echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | shasum -a 256 -c -' in step["run"]
+    assert step["run"].index(SHA_PATTERN) < step["run"].index("sha256sum")
+    assert 'echo "${TYPED_SHA256}  $RUNNER_TEMP/image/mac-runtime.oci.tar" | sha256sum -c -' in step["run"]
 
 
 def test_the_workflow_says_built_on_a_workstation_and_no_build_provenance_and_nothing_stronger(workflow) -> None:
@@ -912,8 +911,11 @@ def test_the_workflow_only_views_and_downloads_a_release_and_never_creates_edits
     assert not [u for u in uses if "action-gh-release" in u or "release" in u.split("@")[0]]
     releases = re.findall(r"gh\s+release\s+(\S+)", commands)
     assert sorted(releases) == ["download", "view"]
-    for word in ("gh api", "repos/", "gh release create", "gh release edit", "gh release upload", "gh release delete"):
+    for word in ("repos/", "gh release create", "gh release edit", "gh release upload", "gh release delete"):
         assert word not in commands, word
+    # The only API calls read the package's visibility, before and after the push: no method, no fields.
+    calls = re.findall(r"gh\s+api\b[^)\n]*", commands)
+    assert calls == ['gh api "orgs/$owner/packages/container/$name" --jq .visibility'] * 2
     assert "action-gh-release" not in WORKFLOW.read_text(encoding="utf-8")
 
 
@@ -921,9 +923,12 @@ def test_the_push_target_is_the_fixed_image_and_only_the_tag_comes_from_an_input
     assert workflow["env"]["IMAGE"] == "ghcr.io/fadenstack/mac-runtime-arm64"
     push = _steps(workflow, "push")["Push to GHCR"]
     assert push["env"]["TAG"] == "${{ inputs.tag }}"
-    assert 'go run "$CRANE" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"' in push["run"]
+    assert '"$crane" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"' in push["run"]
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert text.count("ghcr.io/") == text.count("ghcr.io/fadenstack/mac-runtime-arm64")
+    # The visibility checks read the package's name from the fixed image; that is the only other ghcr.io/.
+    strip = '${IMAGE#ghcr.io/"$owner"/}'
+    assert text.count(strip) == 2
+    assert text.count("ghcr.io/") == text.count("ghcr.io/fadenstack/mac-runtime-arm64") + text.count(strip)
     assert "vars.IMAGE" not in text and "inputs.image" not in text and "inputs.repo" not in text
 
 
