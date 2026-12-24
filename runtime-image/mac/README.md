@@ -81,8 +81,9 @@ checks the tree against the watermark and both inputs records before it writes i
 
 A Mac runs no model repository's own code, whatever the setting. At start, the agent refuses a model whose files bring
 code. That is any `*.py` or `*.pyc` file at any depth, an `auto_map` key in any `*config.json`, or a `model_file` key
-in the top-level `config.json`. The refusal reads `model files bring code (<file>): running a repository's own code is
-not offered on a Mac` (error code `model_code`, `agent/faden_agent/native/worker.py`). For a key, the parentheses hold
+in the top-level `config.json`. The refusal reads
+`model files bring code (<file>): running a repository's own code is not offered on a Mac` (error code `model_code`,
+`agent/faden_agent/native/worker.py`). For a key, the parentheses hold
 `<file>: <key>`, for example `config.json: auto_map`. The check reads a `*config.json` of up to 4,194,304 bytes
 (4 MiB). A larger top-level `config.json` is refused at start, since it cannot be checked. A larger one elsewhere is left
 to the engine.
