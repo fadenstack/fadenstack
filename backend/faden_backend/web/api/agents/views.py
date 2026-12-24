@@ -938,11 +938,18 @@ def _others_event_data(kind: str, data: Any) -> dict[str, Any]:
 
     A local MCP server's ``command`` keeps the program's file name only, as the device's own report does
     (the gateway's ``DeviceMcpProgram``); its ``url`` keeps its origin. Names, counts, outcomes and tools
-    stay.
+    stay. A switch of plain http (``local_mcp.plain_http``) keeps the server's origin and on or off, and
+    nothing else, whatever the stored event holds.
     """
     if isinstance(data, str):
         data = json.loads(data)
     data = dict(data or {})
+    if kind == "local_mcp.plain_http":
+        source, state = data.get("source"), data.get("state")
+        return {
+            "source": _origin(source) if isinstance(source, str) else None,
+            "state": state if state in {"on", "off"} else None,
+        }
     if kind == "local_mcp.attached":
         if isinstance(data.get("command"), str):
             data["command"] = _program_name(data["command"])

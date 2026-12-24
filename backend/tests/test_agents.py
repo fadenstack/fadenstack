@@ -759,6 +759,24 @@ async def test_agents_read_sees_an_agents_details_but_changes_nothing(
         fastapi_app.dependency_overrides.pop(RbacDAO)
 
 
+async def test_without_agents_read_an_agents_events_and_sign_ins_are_refused(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    # Who may use an agent sees it, not what its devices report or who signed in to it.
+    signed_in.user = await _user(dbsession, admin=True)
+    await _agent(client, slug="used-not-inspected")
+    user, stranger = await _user(dbsession), await _user(dbsession)
+    await _grant(client, "used-not-inspected", ("user", user.id))
+
+    signed_in.user = user
+    assert (await client.get("/api/agents/used-not-inspected")).status_code == status.HTTP_200_OK
+    for who in (user, stranger):
+        signed_in.user = who
+        for path in ("events", "sign-ins"):
+            refused = await client.get(f"/api/agents/used-not-inspected/{path}")
+            assert refused.status_code == status.HTTP_403_FORBIDDEN, (path, refused.text)
+
+
 async def test_me_access_says_whether_the_user_maintains_an_agent(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:

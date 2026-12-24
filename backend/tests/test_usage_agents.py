@@ -187,3 +187,22 @@ def test_a_url_gives_its_origin_only(url: str, origin: str | None) -> None:
     from faden_backend.web.api.agents.views import _origin
 
     assert _origin(url) == origin
+
+
+@pytest.mark.parametrize(
+    ("data", "shown"),
+    [
+        (
+            {"source": "http://jdoe:secret@nas.local:8080/mcp?token=abc", "state": "on", "label": "Files of J. Doe"},
+            {"source": "http://nas.local:8080", "state": "on"},
+        ),
+        ('{"source": "http://192.0.2.5:3000", "state": "off"}', {"source": "http://192.0.2.5:3000", "state": "off"}),
+        ({"source": 5, "state": "maybe", "note": "free text"}, {"source": None, "state": None}),
+        (None, {"source": None, "state": None}),
+    ],
+)
+def test_another_persons_plain_http_switch_keeps_its_origin_and_state_only(data: Any, shown: dict[str, Any]) -> None:
+    # Another person's event names no one: the server's origin and on or off, nothing typed in.
+    from faden_backend.web.api.agents.views import _others_event_data
+
+    assert _others_event_data("local_mcp.plain_http", data) == shown
