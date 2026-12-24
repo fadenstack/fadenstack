@@ -99,11 +99,8 @@ def trust_for(ca_file: Path | None) -> ssl.SSLContext:
     return context
 
 
-def _served_certificate_only(cert_file: Path) -> ssl.SSLContext | None:
-    """Trust in the first certificate of *cert_file* and in nothing else; None without one.
-
-    Its name is not checked: a server that does not hold the certificate's key cannot present it.
-    """
+def _first_pem(cert_file: Path) -> str | None:
+    """The first certificate of a PEM file, as PEM; None without one."""
     try:
         text = Path(cert_file).read_text(encoding="ascii")
     except (OSError, UnicodeDecodeError):
@@ -112,10 +109,43 @@ def _served_certificate_only(cert_file: Path) -> ssl.SSLContext | None:
     end = text.find(end_mark, begin)
     if begin < 0 or end < 0:
         return None
+    return text[begin : end + len(end_mark)]
+
+
+def first_certificate(cert_file: Path) -> bytes | None:
+    """The first certificate of a PEM file (DER); None without one."""
+    pem = _first_pem(cert_file)
+    try:
+        return ssl.PEM_cert_to_DER_cert(pem) if pem else None
+    except ValueError:
+        return None
+
+
+def served_certificate(url: str, *, timeout: float = 5) -> bytes | None:
+    """The certificate the server at *url* presents (DER), unchecked; None when nothing answers with TLS.
+
+    It is only compared with a file of the install, and nothing is sent over the connection.
+    """
+    parts = urlsplit(url)
+    try:
+        pem = ssl.get_server_certificate((parts.hostname or "localhost", parts.port or 443), timeout=timeout)
+        return ssl.PEM_cert_to_DER_cert(pem)
+    except (OSError, ValueError):  # ssl.SSLError is an OSError
+        return None
+
+
+def _served_certificate_only(cert_file: Path) -> ssl.SSLContext | None:
+    """Trust in the first certificate of *cert_file* and in nothing else; None without one.
+
+    Its name is not checked: a server that does not hold the certificate's key cannot present it.
+    """
+    pem = _first_pem(cert_file)
+    if pem is None:
+        return None
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # certificates required
     context.check_hostname = False
     try:
-        context.load_verify_locations(cadata=text[begin : end + len(end_mark)])
+        context.load_verify_locations(cadata=pem)
     except ssl.SSLError:
         return None
     # The certificate itself is the trust anchor, not an authority above it.
