@@ -30,25 +30,37 @@ BOOTSTRAP_TOKEN_HEADER = "X-Faden-Bootstrap-Token"  # noqa: S105 - a header name
 MIN_PASSWORD_LENGTH = 8
 
 
-def wait_for_backend(base_url: str, *, timeout: int = 120) -> bool:
-    """Poll the backend health endpoint until it responds 200."""
+def wait_for_backend(base_url: str, *, timeout: int = 120, install_dir: Path | None = None) -> bool:
+    """Poll the backend health endpoint until it responds 200.
+
+    *install_dir* is the install the console belongs to: its certificate is checked against it (verify_for).
+    A certificate that does not pass the check (expired, or not the install's) is named when time runs out.
+    """
     deadline = time.monotonic() + timeout
     health_url = f"{base_url}/api/health"
+    refused = ""
     while time.monotonic() < deadline:
         try:
-            resp = httpx.get(health_url, timeout=5, verify=verify_for(base_url))
+            resp = httpx.get(health_url, timeout=5, verify=verify_for(base_url, install_dir))
             if resp.status_code == 200:  # noqa: PLR2004
                 return True
-        except httpx.HTTPError:
-            pass
+        except httpx.HTTPError as exc:
+            refused = str(exc) if "CERTIFICATE_VERIFY_FAILED" in str(exc) else ""
         time.sleep(2)
+    if refused:
+        warning(
+            f"The console at {base_url} answers, but its certificate did not pass the check: {refused}. "
+            "faden tls status shows the certificate the install serves."
+        )
     return False
 
 
-def check_needs_bootstrap(base_url: str) -> bool | None:
+def check_needs_bootstrap(base_url: str, install_dir: Path | None = None) -> bool | None:
     """Return True if the system needs bootstrap, False if already done, None on error."""
     try:
-        resp = httpx.get(f"{base_url}/api/bootstrap/status", timeout=10, verify=verify_for(base_url))
+        resp = httpx.get(
+            f"{base_url}/api/bootstrap/status", timeout=10, verify=verify_for(base_url, install_dir),
+        )
         if resp.status_code == 200:  # noqa: PLR2004
             return resp.json().get("needs_bootstrap", False)
     except httpx.HTTPError:
@@ -69,10 +81,12 @@ def run_bootstrap(
     generate_api_token: bool = True,
     tenant_id: str = "default",
     token: str | None = None,
+    install_dir: Path | None = None,
 ) -> dict | None:
     """Call the bootstrap endpoint and return the credentials dict, or None on failure.
 
-    *token* is the install's bootstrap token; the backend refuses without it.
+    *token* is the install's bootstrap token; the backend refuses without it. *install_dir* is the install
+    the console's certificate is checked against (verify_for).
     """
     payload: dict = {
         "email": email,
@@ -88,7 +102,7 @@ def run_bootstrap(
             json=payload,
             headers={BOOTSTRAP_TOKEN_HEADER: token} if token else None,
             timeout=30,
-            verify=verify_for(base_url),
+            verify=verify_for(base_url, install_dir),
         )
     except httpx.HTTPError as exc:
         error(f"Could not reach backend: {exc}")
@@ -212,7 +226,7 @@ def sign_in_with_saved_credentials(backend_url: str, directory: Path) -> str | N
             f"{backend_url.rstrip('/')}/api/auth/jwt/login",
             data={"username": email, "password": password},
             timeout=15,
-            verify=verify_for(backend_url),
+            verify=verify_for(backend_url, directory),
         )
     except httpx.HTTPError as exc:
         warning(f"Could not sign in with the saved credentials: {exc}")
@@ -262,7 +276,7 @@ def bootstrap_interactive(
     import click  # noqa: PLC0415
 
     # ── Check if bootstrap is needed ──────────────────────────
-    needs = check_needs_bootstrap(base_url)
+    needs = check_needs_bootstrap(base_url, install_dir)
     if needs is None:
         warning("Could not determine bootstrap status — skipping admin setup.")
         return None
@@ -285,6 +299,7 @@ def bootstrap_interactive(
         password=password,
         generate_api_token=True,
         token=read_bootstrap_token(install_dir),
+        install_dir=install_dir,
     )
     if not creds:
         return None

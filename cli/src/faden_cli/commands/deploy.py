@@ -391,8 +391,11 @@ def _find_shared_dir(workspace: Path) -> Path | None:
     return None
 
 
-def _login_for_api_token(backend_url: str, email: str) -> str | None:
-    """Prompt for password, login via the auth endpoint, and return an access token."""
+def _login_for_api_token(backend_url: str, email: str, install_dir: Path | None = None) -> str | None:
+    """Prompt for password, login via the auth endpoint, and return an access token.
+
+    *install_dir* is the install the console's certificate is checked against (verify_for).
+    """
     import click  # noqa: PLC0415
 
     import httpx  # noqa: PLC0415
@@ -407,7 +410,7 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
             f"{backend_url.rstrip('/')}/api/auth/jwt/login",
             data={"username": email, "password": password},
             timeout=15,
-            verify=verify_for(backend_url),
+            verify=verify_for(backend_url, install_dir),
         )
         if resp.status_code == 200:  # noqa: PLR2004
             token = resp.json().get("access_token", "")
@@ -544,6 +547,14 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     help="Backend URL written to node-agent environment. Default: same as deploy target.",
 )
 @click.option(
+    "--local-node-allow-http",
+    is_flag=True,
+    default=False,
+    help="Development only: take the node agent's install line over plain HTTP from this machine. The line "
+    "runs with root rights, and any account here that answers on the console's port while it is down could "
+    "hand over its own; without this flag it comes over HTTPS only.",
+)
+@click.option(
     "--local-node-advertise-host",
     default="",
     help="Host/IP that node agent advertises for runtime endpoints.",
@@ -614,6 +625,7 @@ def deploy_cmd(
     local_node_workdir: str,
     local_node_branch: str,
     local_node_backend_url: str,
+    local_node_allow_http: bool,
     local_node_advertise_host: str,
     local_node_enrollment_token: str,
     local_node_sudo: bool,
@@ -1026,7 +1038,7 @@ def deploy_cmd(
     backend_url = console_url(shared_dir, read_env_file(env_path) if env_path.exists() else {})
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
     creds = None
-    if wait_for_backend(backend_url):
+    if wait_for_backend(backend_url, install_dir=shared_dir):
         # The keys in .env against the data stored with them (an existing install's, or the session secret a new
         # one just sealed); passed, the key record is written (core/key_check.py, key_record.py).
         from faden_cli.core import key_check  # noqa: PLC0415
@@ -1092,16 +1104,20 @@ def deploy_cmd(
         enrollment_token = local_node_enrollment_token
         if not enrollment_token.strip() and creds and creds.get("api_token"):
             info("No enrollment token provided — creating one automatically…")
-            enrollment_token = create_enrollment_token(backend_url, creds["api_token"]) or ""
+            enrollment_token = (
+                create_enrollment_token(backend_url, creds["api_token"], install_dir=shared_dir) or ""
+            )
         if not enrollment_token.strip():
             # No setup ran in this deploy, or its token made none: sign in as the administrator, with the
             # password saved by the setup before asking for it.
             info("Signing in as the administrator for an enrollment token…")
             api_token = sign_in_with_saved_credentials(backend_url, shared_dir) or _login_for_api_token(
-                backend_url, cfg.admin_email
+                backend_url, cfg.admin_email, shared_dir
             )
             if api_token:
-                enrollment_token = create_enrollment_token(backend_url, api_token) or ""
+                enrollment_token = (
+                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir) or ""
+                )
         if not enrollment_token.strip():
             warning(
                 "No enrollment token available. Provide one with"
@@ -1134,6 +1150,7 @@ def deploy_cmd(
             github_token=github_token,
             workdir_override=local_node_workdir.strip() or None,
             ca_file=node_ca,
+            allow_http=local_node_allow_http,
         )
         # The server runs either way: its backups and the rest below are set up before this ends as failed.
         node_failed = not ok

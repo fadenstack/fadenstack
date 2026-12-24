@@ -509,7 +509,8 @@ class ComposeOperations:
         from faden_cli.core.bootstrap import wait_for_backend  # noqa: PLC0415
         from faden_cli.core.edge import console_url  # noqa: PLC0415
 
-        return wait_for_backend(console_url(self.install_dir, read_env_file(self.env_path)), timeout=120)
+        url = console_url(self.install_dir, read_env_file(self.env_path))
+        return wait_for_backend(url, timeout=120, install_dir=self.install_dir)
 
     def run_job(self, job: Job, *, skip_unreadable: bool) -> JobResult:
         from faden_cli.core.compose import run_cmd  # noqa: PLC0415

@@ -354,6 +354,7 @@ def render_installer(origin: str) -> str:
 #   sudo sh faden-agent.sh --join [{origin}]     system service
 #   sh faden-agent.sh --join [{origin}]          no sudo: user service
 #   sh faden-agent.sh --backend {origin} --token <token>
+#   ... --token-file FILE    the token from a file: every account can read a command's arguments
 #   ... --ca-file ca.crt     the backend's own authority, when its HTTPS certificate is of its making
 #
 # Run it as root and the agent becomes a system service. Run it as yourself,
@@ -373,6 +374,7 @@ INSTALL_PATH="/usr/local/bin/faden-agent"
 INSTALL_PATH_SET=0
 FORCE_USER=0
 CA_FILE=""
+TOKEN_FILE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -382,14 +384,23 @@ while [ $# -gt 0 ]; do
       ;;
     --backend) BACKEND="$2"; shift ;;
     --token) MODE="token"; TOKEN="$2"; shift ;;
+    --token-file) MODE="token"; TOKEN_FILE="$2"; shift ;;
     --install-path) INSTALL_PATH="$2"; INSTALL_PATH_SET=1; shift ;;
     --user) FORCE_USER=1 ;;
     --ca-file) CA_FILE="$2"; shift ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+if [ -n "$TOKEN_FILE" ]; then
+  TOKEN=$(cat "$TOKEN_FILE") || TOKEN=""
+  if [ -z "$TOKEN" ]; then
+    echo "ERROR: $TOKEN_FILE holds no token." >&2
+    exit 1
+  fi
+fi
 
 # -- the backend's own authority --------------------------------------------
 # A backend on HTTPS with a certificate from the install's own authority. The

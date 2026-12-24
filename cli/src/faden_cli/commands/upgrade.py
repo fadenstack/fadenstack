@@ -750,7 +750,7 @@ def _health_gate(
     backend_url = console_url(shared_dir, read_env_file(env_path) if env_path.exists() else {})
 
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
-    if not wait_for_backend(backend_url, timeout=120):
+    if not wait_for_backend(backend_url, timeout=120, install_dir=shared_dir):
         _fail("The backend did not become healthy within 120 s. Check: faden logs backend", going_back)
     success("Backend is healthy.")
     console.print("  [dim]Checking the keys against the stored data…[/dim]")

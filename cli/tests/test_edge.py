@@ -22,7 +22,8 @@ def test_the_console_url_follows_the_edge_material(tmp_path: Path) -> None:
     assert console_url(tmp_path, {"FADEN_HTTPS_PORT": "8443"}) == "https://localhost:8443"
 
 
-def test_this_machine_is_not_asked_to_trust_its_own_certificate() -> None:
-    assert verify_for("https://localhost") is False
-    assert verify_for("https://localhost:8443") is False
+def test_the_certificate_check_stays_on_for_this_machine() -> None:
+    """test_console_certificate.py checks what it trusts."""
+    assert verify_for("https://localhost") is not False
+    assert verify_for("https://localhost:8443") is not False
     assert verify_for("http://localhost") is True
