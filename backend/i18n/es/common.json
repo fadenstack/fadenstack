@@ -3194,7 +3194,11 @@
     "reboot_if_required": "Por sí sola cuando una actualización lo necesita",
     "reboot_never": "Nunca por sí sola",
     "reboot_help": "Si la máquina no se reinicia por sí sola, las actualizaciones del sistema muestran cuándo hace falta reiniciar y ofrecen «Reiniciar ahora».",
-    "firmware_enabled": "Actualizaciones de firmware (fwupd)"
+    "firmware_enabled": "Actualizaciones de firmware (fwupd)",
+    "sync_applied": "Aplicado",
+    "sync_applied_help": "La máquina confirmó que tiene esta versión del perfil.",
+    "sync_pending": "Pendiente",
+    "sync_pending_help": "La máquina aún no ha confirmado esta versión del perfil. Se vuelve a enviar cuando la máquina se conecta."
   },
   "found": {
     "title": "vLLM en esta máquina",

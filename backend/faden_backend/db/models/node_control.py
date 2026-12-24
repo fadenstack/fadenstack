@@ -138,6 +138,8 @@ class InfraNodeProfile(Base):
     logging_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     security_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     update_config: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    #: Raised by each saved change a machine holds; machines confirm it (``profile_revision`` in the service).
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -167,6 +169,8 @@ class InfraNode(Base):
         ForeignKey("infra_node_profile.id", ondelete="SET NULL"),
         nullable=True,
     )
+    #: The profile revision this machine's agent last confirmed holding; empty until it confirms one.
+    profile_applied: Mapped[str | None] = mapped_column(String(80), nullable=True)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

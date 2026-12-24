@@ -541,11 +541,12 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); closed event counts (``4ctk3vt``) are the one head."""
+    """It follows the local skills migration (``l0c4lsk``); profile revisions (``pr0f1lv``) are the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["4ctk3vt"]
+    assert scripts.get_heads() == ["pr0f1lv"]
+    assert scripts.get_revision("pr0f1lv").down_revision == "4ctk3vt"
     assert scripts.get_revision("4ctk3vt").down_revision == "fr0z3nd"
     assert scripts.get_revision("fr0z3nd").down_revision == "c4llr0l"
     assert scripts.get_revision("c4llr0l").down_revision == "p41rv14"

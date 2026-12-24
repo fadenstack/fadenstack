@@ -3194,7 +3194,11 @@
     "reboot_if_required": "更新需要时自动重启",
     "reboot_never": "从不自动重启",
     "reboot_help": "机器不自动重启时，系统更新会显示何时需要重启，并提供“立即重启”。",
-    "firmware_enabled": "固件更新 (fwupd)"
+    "firmware_enabled": "固件更新 (fwupd)",
+    "sync_applied": "已应用",
+    "sync_applied_help": "机器已确认拥有此版本的配置文件。",
+    "sync_pending": "待应用",
+    "sync_pending_help": "机器尚未确认此版本的配置文件。机器连接时会再次发送。"
   },
   "found": {
     "title": "此机器上的 vLLM",

@@ -35,6 +35,27 @@ _NATIVE_COMMANDS = frozenset({
 })
 
 
+def synced_profile(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The profile and its revision from a ``sync_node_profile`` payload.
+
+    The server sends ``{"profile": {...} or None, "revision": "..."}``; None unassigns. A 0.7.4 server
+    sent the profile itself as the payload, on assign only: that shape is read as the profile, with no
+    revision. The revision is opaque here: the agent confirms it in its answer and never orders by it.
+    It is not kept in the state file, which stays readable by 0.2.12 (test_compat_0_2_12.py).
+    """
+    if "profile" in payload:
+        profile = payload.get("profile")
+    elif "id" in payload and "update_config" in payload:
+        profile = payload
+    else:
+        profile = None
+    revision = payload.get("revision")
+    return (
+        profile if isinstance(profile, dict) else None,
+        revision if isinstance(revision, str) and revision else None,
+    )
+
+
 def _without_secrets(normalized: dict[str, Any]) -> dict[str, Any]:
     result = normalized.get("result")
     if not isinstance(result, dict) or not SECRET_RESULT_KEYS & result.keys():
@@ -388,11 +409,12 @@ class CommandDispatcher:
                 "reason": "host_op not enabled by default on agent.",
             }
         if command_type == NodeCommandType.SYNC_NODE_PROFILE.value:
-            profile = payload.get("profile")
-            self._state.state.profile = profile if isinstance(profile, dict) else None
+            profile, revision = synced_profile(payload)
+            self._state.state.profile = profile
             self._state.save()
-            log.info("Node profile synced: %s", profile.get("name") if isinstance(profile, dict) else None)
-            return {"synced": True}
+            log.info("Node profile synced: %s (revision %s)", profile.get("name") if profile else None, revision)
+            # The revision confirms what was stored; the server shows the profile as applied on it.
+            return {"synced": True, "revision": revision}
         if command_type == NodeCommandType.CHECK_SYSTEM_UPDATES.value:
             profile = self._state.state.profile or {}
             result = await system_updater.check_updates(

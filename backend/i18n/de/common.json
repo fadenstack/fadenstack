@@ -3194,7 +3194,11 @@
     "reboot_if_required": "Von selbst, wenn ein Update es braucht",
     "reboot_never": "Nie von selbst",
     "reboot_help": "Startet die Maschine nicht von selbst neu, zeigt Systemaktualisierungen, wann ein Neustart nötig ist, und bietet „Jetzt neu starten“ an.",
-    "firmware_enabled": "Firmware-Updates (fwupd)"
+    "firmware_enabled": "Firmware-Updates (fwupd)",
+    "sync_applied": "Übernommen",
+    "sync_applied_help": "Die Maschine hat bestätigt, dass sie diese Version des Profils hat.",
+    "sync_pending": "Ausstehend",
+    "sync_pending_help": "Die Maschine hat diese Version des Profils noch nicht bestätigt. Sie wird erneut gesendet, wenn sich die Maschine verbindet."
   },
   "found": {
     "title": "vLLM auf dieser Maschine",

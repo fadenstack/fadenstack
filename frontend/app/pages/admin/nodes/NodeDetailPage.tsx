@@ -48,6 +48,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SystemUpdateAltIcon from "@mui/icons-material/SystemUpdateAlt";
 import VpnKeyIcon from "@mui/icons-material/VpnKey";
 import SystemUpdateDialog from "~/pages/admin/nodes/SystemUpdateDialog";
+import { profileSyncState } from "~/pages/admin/nodes/profileSync";
 import AgentUpdateChip from "~/pages/admin/nodes/AgentUpdateChip";
 import FoundVllmCard from "~/pages/admin/nodes/FoundVllmCard";
 
@@ -690,6 +691,33 @@ export default function NodeDetailPage() {
               ))}
             </Select>
             {profileBusy && <CircularProgress size={18} />}
+            {(() => {
+              const sync = profileSyncState(
+                node,
+                profiles.find((p) => p.id === node.profile_id),
+              );
+              if (!sync) return null;
+              return (
+                <Tooltip
+                  title={t(
+                    sync === "applied"
+                      ? "node_profiles.sync_applied_help"
+                      : "node_profiles.sync_pending_help",
+                  )}
+                >
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color={sync === "applied" ? "success" : "warning"}
+                    label={t(
+                      sync === "applied"
+                        ? "node_profiles.sync_applied"
+                        : "node_profiles.sync_pending",
+                    )}
+                  />
+                </Tooltip>
+              );
+            })()}
             {node.profile_id && (
               <Typography variant="caption" color="text.secondary">
                 {profiles.find((p) => p.id === node.profile_id)?.description ??

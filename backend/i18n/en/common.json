@@ -3366,7 +3366,11 @@
     "reboot_if_required": "By itself when an update needs it",
     "reboot_never": "Never by itself",
     "reboot_help": "Unless the machine reboots by itself, System Updates shows when a reboot is needed and offers Reboot Now.",
-    "firmware_enabled": "Firmware updates (fwupd)"
+    "firmware_enabled": "Firmware updates (fwupd)",
+    "sync_applied": "Applied",
+    "sync_applied_help": "The machine confirmed it holds this version of the profile.",
+    "sync_pending": "Pending",
+    "sync_pending_help": "The machine has not confirmed this version of the profile yet. It is sent again when the machine connects."
   },
   "system_updates": {
     "title": "System Updates",

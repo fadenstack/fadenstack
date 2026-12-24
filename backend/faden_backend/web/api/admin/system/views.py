@@ -1251,6 +1251,8 @@ async def system_node_stream(websocket: WebSocket) -> None:
         if report is not None:
             running, finished = report
             replay = await service.settle_commands_on_connect(node_id=_node_id, running=running, finished=finished)
+        # The profile the machine holds is confirmed by a command's answer; hello_ack's copy is not.
+        await service.resync_profile_on_connect(node_id=_node_id)
         # Reconnect is the safe moment to re-send in-flight commands that
         # went past their timeout without a result (agent WS died mid-deploy,
         # result frame lost).  Done at hello_ack only — NOT on the per-message

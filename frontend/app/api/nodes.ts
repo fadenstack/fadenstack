@@ -47,12 +47,16 @@ export interface ManagedNode {
   created_at: string;
   updated_at: string;
   profile_id?: string | null;
+  /** The profile revision the machine last confirmed holding: compare with a profile's sync_revision. */
+  profile_applied?: string | null;
   latest_inventory?: Record<string, unknown> | null;
   latest_utilization?: Record<string, unknown> | null;
 }
 
 export interface NodeProfile {
   id: string;
+  /** What a machine confirms once it holds this version of the profile. */
+  sync_revision?: string;
   name: string;
   description?: string | null;
   is_default: boolean;

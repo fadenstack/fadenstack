@@ -878,15 +878,17 @@ class NodeControlDAO:
         await self.session.refresh(profile)  # updated_at comes from the database
         return profile
 
+    async def list_nodes_with_profile(self, profile_id: uuid.UUID) -> list[InfraNode]:
+        """The machines *profile_id* is assigned to."""
+        result = await self.session.execute(select(InfraNode).where(InfraNode.profile_id == profile_id))
+        return list(result.scalars().all())
+
     async def delete_profile(self, profile_id: uuid.UUID) -> bool:
         profile = await self.get_profile(profile_id)
         if profile is None:
             return False
         # Unassign any nodes pointing to this profile
-        nodes = await self.session.execute(
-            select(InfraNode).where(InfraNode.profile_id == profile_id),
-        )
-        for node in nodes.scalars().all():
+        for node in await self.list_nodes_with_profile(profile_id):
             node.profile_id = None
         await self.session.delete(profile)
         await self.session.flush()
