@@ -990,18 +990,36 @@ async def system_node_command_issue(
     body: NodeCommandIssueRequest,
     user: Annotated[User, Depends(require_permission("system.node_commands", "manage"))],
     service: NodeControlService = Depends(get_node_control_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> NodeCommandDTO:
-    """Issue one of the console's hand commands (``_HAND_NODE_COMMANDS``) to one node."""
+    """Issue one of the console's hand commands (``_HAND_NODE_COMMANDS``) to one node.
+
+    System updates (Install, Reboot Now) are refused with 409 while the machine serves model copies
+    (``update_guard``). Once that check passed, the payload says so to the machine (``drain_checked``),
+    which checks again; the console cannot send that key (``_check_hand_command``).
+    """
+    from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
+    from faden_backend.services.nodes import update_guard  # noqa: PLC0415
+
     try:
         parsed = uuid.UUID(node_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid node id.") from exc
     _check_hand_command(body.command_type, body.payload)
+    payload = body.payload
+    if body.command_type == "apply_system_updates":
+        node = await session.get(InfraNode, parsed)
+        if node is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found.")
+        refusal = await update_guard.system_update_refusal(session, node)
+        if refusal:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
+        payload = {**payload, "drain_checked": True}
     try:
         command = await service.issue_command(
             node_id=parsed,
             command_type=body.command_type,
-            payload=body.payload,
+            payload=payload,
             issued_by=user.id,
             correlation_id=body.correlation_id,
             timeout_sec=body.timeout_sec,

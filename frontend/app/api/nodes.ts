@@ -155,6 +155,20 @@ interface IssueNodeCommandPayload {
   timeout_sec?: number;
 }
 
+/**
+ * The text of a failed response: FastAPI's ``detail`` when it is a sentence (a refusal such as
+ * "Drain it first" reads as that, not as JSON), else the body as it came.
+ */
+export function responseErrorText(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch {
+    // not JSON: the body is the text
+  }
+  return body;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   // A leading "/api/" means the caller named a full path: the install
   // endpoints sit outside the admin/system tree.
@@ -169,7 +183,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${text}`);
+    throw new Error(`API ${res.status}: ${responseErrorText(text)}`);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;

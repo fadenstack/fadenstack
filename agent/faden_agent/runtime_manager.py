@@ -676,6 +676,29 @@ class RuntimeManager:
         )
         return {"runtime_id": runtime_id, "container_name": container_name, "endpoint_url": endpoint}
 
+    async def running_workloads(self) -> list[str]:
+        """The containers of the workloads this agent started that run now (one ``docker ps``).
+
+        A stopped workload keeps its record until it is removed, so the record alone does not say.
+        Raises when the container runtime cannot be asked.
+        """
+        names = {
+            str(row.get("container_name"))
+            for row in self._state.state.workloads.values()
+            if isinstance(row, dict) and row.get("container_name")
+        }
+        if not names:
+            return []
+        running: set[str] = set()
+        for line in await self._runtime.ps(all_=False):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            listed = {name.strip() for name in str(row.get("Names") or "").split(",")}
+            running.update(listed & names)
+        return sorted(running)
+
     async def stop_workload(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Stop a running workload container.
 

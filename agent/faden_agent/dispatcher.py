@@ -425,6 +425,9 @@ class CommandDispatcher:
                 raise RuntimeManagerError(result["error"])
             return result
         if command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value:
+            refusal = await self._serving_refusal(payload)
+            if refusal:
+                raise PolicyViolationError(refusal)
             profile = self._state.state.profile or {}
             ucfg = dict(profile.get("update_config") or {})
             scope = str(payload.get("scope", "all"))
@@ -437,6 +440,32 @@ class CommandDispatcher:
                 raise RuntimeManagerError(result["error"])
             return result
         raise RuntimeManagerError(f"Unsupported command type: {command_type}")
+
+    async def _serving_refusal(self, payload: dict[str, Any]) -> str | None:
+        """Why this machine must not install updates or reboot now; None when it may.
+
+        An update can restart the container runtime or the GPU driver, and a reboot stops all that
+        runs. The server refuses first, from what it stores (backend services/nodes/update_guard.py).
+        This is the machine's own check of what runs on it: model containers this agent started,
+        which a drain does not move, and the Ray runtime, which holds copies until a drain is done.
+        Ray is accepted only with ``drain_checked``, which the server adds once its check passed;
+        a server older than 0.7.5 never adds it.
+        """
+        try:
+            running = await self._runtime.running_workloads()
+        except Exception as exc:  # noqa: BLE001 - not knowing is a no
+            return f"Could not check for model containers on this machine ({exc}). Nothing was installed."
+        if running:
+            return (
+                f"Model containers run on this machine ({', '.join(running)}). Stop them before installing "
+                "updates or rebooting: a drain does not move them."
+            )
+        if self._ray is not None and payload.get("drain_checked") is not True and await self._ray.runtime_running():
+            return (
+                "Ray runs on this machine, and the server has not confirmed that its drain is done. "
+                "Drain the machine first."
+            )
+        return None
 
     @staticmethod
     def _resolve_image(payload: dict[str, Any]) -> str:

@@ -33,6 +33,7 @@ import httpx
 from faden_agent.event_buffer import EventBuffer
 from faden_agent.ray import errors
 from faden_agent.ray.container import (
+    DEFAULT_CONTAINER_NAME,
     RayContainerRuntime,
     RuntimeBundleSpec,
 )
@@ -958,6 +959,10 @@ class RayManager:
             raise ContainerRuntimeError(doc.get("error") or "Ray did not accept the drain")
         self._events.add(event_type="ray.node_drained", payload={"node_id": doc.get("node_id")})
         return doc
+
+    async def runtime_running(self) -> bool:
+        """Whether the Ray runtime container (``faden-ray-runtime``) runs on this machine; False if unsure."""
+        return await self._container.is_running(DEFAULT_CONTAINER_NAME)
 
     async def describe_placement(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Machines and Serve copies, with where each copy's resources are held (on the head)."""
