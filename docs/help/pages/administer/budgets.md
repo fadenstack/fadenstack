@@ -110,9 +110,23 @@ Budgets follow the team tree (see [Teams in a tree](users.md#teams-in-a-tree)):
 | **Soft** | Nothing is refused. The alerts go out, and the bar stays red. | Watching costs without stopping anyone. |
 | **Shadow** | Nothing is refused. The list counts how many requests a hard budget would have refused. | Trying out an amount before you switch the budget to **Hard**. |
 
-A hard budget can be exceeded while the server cannot check it. When the server cannot reach its counters (Redis),
-it lets requests through. When it cannot look up a person's team, the budgets of that team and of the teams above it
-do not apply to the request. Its use may then count toward no team. If you use an outside provider, set a spending
+When the server cannot check a budget, a hard budget refuses the requests it applies to. A soft or shadow budget lets
+them through. The server cannot check a budget when it cannot reach its counters (Redis) or has no Redis. The same
+holds when it cannot read the past use a counter is made from. It also holds when another worker of the gateway takes
+more than about six seconds to make a counter. People then see, in English, that the budget cannot be checked right
+now. The request log shows the code `budget_unavailable`.
+
+A hard budget can still be exceeded while the server cannot read the budgets themselves. A gateway worker process that
+could not read them since it started lets requests through. A worker that read them before keeps that list. A budget
+added or changed meanwhile applies only once the list can be read again. Use can also count late or not at all. If
+Redis was away when an answer ended, its use counts once the counter is made again from the request log, within 15
+minutes. A request whose log row could not be written does not count.
+
+When the server cannot look up a person's team, it uses the answer it last got for that person. Each of the gateway's
+worker processes keeps the last answer for up to 10,000 people since it started. If the process has no earlier answer
+for the person, it refuses the request while the organisation has any hard team budget. Otherwise their team's budgets
+and those of the teams above do not apply, and the use counts toward no team. If the person was moved to another team
+while lookups fail, the old team's budgets apply until one works again. If you use an outside provider, set a spending
 limit there too.
 
 ### What people see when a budget refuses
@@ -126,6 +140,10 @@ Applications and agents get the answer OpenAI's API gives for a quota: HTTP stat
 `insufficient_quota`, `error.code` `budget_exceeded` and the kind of budget in `error.param` (`personal`,
 `team`, `agent` or `organisation`), `Retry-After` with the seconds until the period ends, and
 `x-should-retry: false`, so OpenAI's client libraries do not try again by themselves.
+
+When a hard budget cannot be checked, applications and agents get HTTP status `503` with `error.type` `server_error`,
+`error.code` `budget_unavailable` and `Retry-After: 30`. OpenAI's client libraries then try again by themselves.
+`error.param` names the kind of budget, except when the person's team is not known.
 
 ## Alerts and who gets them
 
