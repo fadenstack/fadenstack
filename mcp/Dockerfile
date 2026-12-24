@@ -4,7 +4,7 @@ ARG BASE_IMAGE=ghcr.io/fadenstack/base:latest
 # support since April 2025, and current MCP servers need 20 or later (server-everything 2.0 stopped on its missing
 # global crypto, 0.5.0 on the release server). The tag moves with the 24 line: each build has its latest security
 # release (24.24.0 or later, whose npm is 11.21.3 or later).
-FROM node:24-bookworm-slim AS node
+FROM node:25-bookworm-slim AS node
 
 FROM ${BASE_IMAGE} AS prod
 
