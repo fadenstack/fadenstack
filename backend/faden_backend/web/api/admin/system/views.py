@@ -1013,7 +1013,7 @@ async def system_node_command_issue(
     _check_hand_command(body.command_type, body.payload)
     if (body.idempotency_key or "").startswith("sync-profile-"):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Idempotency keys starting with sync-profile- are reserved for profile syncs.",
         )
     payload = body.payload
