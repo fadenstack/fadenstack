@@ -414,6 +414,37 @@ def _note_served(deployment: InferenceDeployment, ready: int, app_status: str) -
         }
 
 
+def _restarting(deployment: InferenceDeployment) -> bool:
+    """Whether Serve replaces the copies of a model that served, for this generation's apply (``restart``).
+
+    Every apply replaces every copy (``_scale``). While it does, the copies
+    that answer may be the earlier version's: they serve, but they are no
+    sign that the new settings run.
+    """
+    mark = (deployment.observed_status_json or {}).get("restart")
+    return isinstance(mark, dict) and mark.get("generation") == deployment.generation
+
+
+def _follow_restart(
+    deployment: InferenceDeployment, ready: int, app_status: str, *, applied_now: bool,
+) -> bool:
+    """Whether Serve still replaces the copies (``_restarting``), the mark dropped once it is done.
+
+    Done when Serve runs the new version or gave up on it. Right after the
+    apply, "RUNNING" may still be the earlier version's. Only then is a
+    serving copy taken as the new version's (``_note_served``).
+    """
+    restarting = _restarting(deployment)
+    if restarting and (app_status == "DEPLOY_FAILED" or (app_status == "RUNNING" and not applied_now)):
+        observed = dict(deployment.observed_status_json or {})
+        observed.pop("restart", None)
+        deployment.observed_status_json = observed
+        restarting = False
+    if not restarting:
+        _note_served(deployment, ready, app_status)
+    return restarting
+
+
 def _waiting_message(failure: EngineFailure | None, reason: str | None) -> tuple[str | None, bool]:
     """What a pass says while no copy serves yet, and whether Ray is trying a failed start again."""
     if failure is None or not failure.start_failed:
@@ -1368,6 +1399,17 @@ class RayDeploymentManager:
             if taken_run is not None:
                 applied_at = (unconfirmed or {}).get("at") or observed_now.get("applied_at") or applied_at
             observed_now["applied_at"] = applied_at
+            # Serve now replaces the copies of a model that served; a new head
+            # runs none of them, and a takeover replaces nothing.
+            if (
+                taken_run is None
+                and not head_moved
+                and deployment.phase in (DeploymentPhase.RUNNING.value, DeploymentPhase.DEGRADED.value)
+                and (deployment.ready_replicas or 0) > 0
+            ):
+                observed_now["restart"] = {"generation": deployment.generation}
+            else:
+                observed_now.pop("restart", None)
             # How its answers are watermarked, never the key: published with
             # the endpoint for the gateway's receipts, and kept for step 2.
             observed_now["applied_watermark"] = watermark.published(
@@ -1379,7 +1421,8 @@ class RayDeploymentManager:
             # No piece of the digest: it covers the text watermark key (ASVS 5.0 V14.2.6).
             log.info("Deployment %s already applied as compiled; observing only", deployment.id)
 
-        if need_apply and deployment.phase != DeploymentPhase.RUNNING.value:
+        restarting = need_apply and _restarting(deployment)
+        if need_apply and (deployment.phase != DeploymentPhase.RUNNING.value or restarting):
             # Waiting for the copies takes minutes and the pass commits only at
             # its end. After a cluster restart the page went on reading
             # "Checking again before restarting anything" for the whole wait
@@ -1390,10 +1433,15 @@ class RayDeploymentManager:
                 message = "The cluster already runs this model as set: taken over without starting it again."
             elif restarted:
                 message = "The cluster was restarted: applying the model again; its copies are starting."
+            elif restarting:
+                # Its copies serve until Serve stops them: not Starting yet,
+                # and not "Serving" as set either (one-box test, 23 Dec 2026).
+                message = "Applied; the copies restart with the new settings."
             else:
                 message = "Applied; waiting for the copies to start."
             self._observe(
-                deployment, DeploymentPhase.APPLYING,
+                deployment,
+                DeploymentPhase(deployment.phase) if restarting else DeploymentPhase.APPLYING,
                 message,
                 False,
                 observed={"reconciled": False, "action": "taken-over" if taken_run is not None else "run",
@@ -1412,6 +1460,7 @@ class RayDeploymentManager:
         await self._observe_serving(
             session, deployment, facts, client,
             config_hash=config_hash, run_result=run_result,
+            applied_now=need_apply and taken_run is None,
         )
 
     async def _runs_as_compiled(
@@ -1531,11 +1580,13 @@ class RayDeploymentManager:
         config_hash: str,
         run_result: dict[str, Any],
         observing: bool = False,
+        applied_now: bool = False,
     ) -> None:
         """Read how the applied app is doing and record it (steps 5 and 6).
 
         *observing* is a health check of an app applied earlier, as opposed
-        to the follow-up of an apply this pass made.
+        to the follow-up of an apply this pass made. *applied_now*: this pass
+        sent the apply, so Serve may not have taken it up yet.
         """
         app_name = facts.app_name
 
@@ -1549,7 +1600,7 @@ class RayDeploymentManager:
 
         app_status = ((observed or {}).get("status") or "").upper()
         applied_at = _applied_at(deployment)
-        _note_served(deployment, ready, app_status)
+        restarting = _follow_restart(deployment, ready, app_status, applied_now=applied_now)
         if app_status == "DEPLOY_FAILED" and ready > 0:
             # New copies could not start, and the ones already serving go on:
             # Serve keeps the old version when the new one fails. Serving with
@@ -1621,6 +1672,31 @@ class RayDeploymentManager:
             return
 
         wanted, autoscaled = _copies_wanted(facts.spec_data)
+        if restarting and ready >= 1:
+            # Copies answer while Serve replaces them, earlier ones or new: it
+            # serves, and is routed by the copies that answer, but the change
+            # is not done. It said "Serving on 1 copy" for four minutes after
+            # Save and restart (one-box test, 23 Dec 2026). Queued, so the
+            # next pass looks again.
+            self._observe(
+                deployment, DeploymentPhase.RUNNING,
+                f"Serving on {_plural(ready, 'copy')} while the copies restart with the new settings.", False,
+                observed={
+                    "reconciled": False,
+                    "action": "restarting",
+                    "app": app_name,
+                    "app_status": (observed or {}).get("status"),
+                    "ready_replicas": ready,
+                },
+                mark_observed=False,
+                ready_replicas=ready,
+                total_replicas=wanted,
+                config_hash=config_hash,
+            )
+            await self._publish_endpoint(
+                session, deployment, facts, app_name, ready_replicas=ready,
+            )
+            return
         if ready >= 1 and not _settled(observed, ready, wanted, autoscaled=autoscaled):
             # Serving, and still changing size: a scale up or down in
             # progress, or copies that cannot be placed. It stays Serving --
@@ -1686,6 +1762,11 @@ class RayDeploymentManager:
                         **({"reason": "start-retrying"} if retrying else {}),
                     },
                     mark_observed=False,
+                    # No copy answers (Serve said so): the count it had kept
+                    # the page at 1 of 1 and the model routed while nothing
+                    # served (one-box test, 23 Dec 2026). Publication goes by
+                    # it, as for an unhealthy app.
+                    ready_replicas=ready,
                     config_hash=config_hash,
                 )
             return

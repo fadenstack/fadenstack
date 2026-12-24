@@ -2502,3 +2502,166 @@ async def test_a_chat_model_starts_with_the_watermark_and_keeps_its_key_version_
     await manager.reconcile_deployment(dbsession, dep, node_control=fake)
     assert keys_run()[-1]["key"] == 7340917254
     assert dep.observed_status_json["applied_watermark"]["key_version"] == 2
+
+
+# ---------------------------------------------------------------------------
+# A change to a serving model: Serve replaces its copies (one-box test, 23 Dec 2026)
+# ---------------------------------------------------------------------------
+
+
+def _restart_context(dbsession: AsyncSession) -> tuple[Any, SimpleNamespace]:
+    gateway = SimpleNamespace(
+        enabled=True,
+        publish_inference_endpoint=AsyncMock(),
+        set_source_health=AsyncMock(),
+        deactivate_source=AsyncMock(),
+        retire_source=AsyncMock(),
+    )
+    return ReconciliationContext(session=dbsession, gateway_sync=gateway, **_services_stub()), gateway
+
+
+def _restart_fake(app: str, serve_result: dict[str, Any]) -> _FakeNodeControl:
+    return _FakeNodeControl(
+        result_json=_healthy_probe_result(),
+        results={
+            NodeCommandType.RUN_SERVE_APP.value: _run_serve_result(app),
+            NodeCommandType.GET_RAY_SERVE_STATUS.value: serve_result,
+        },
+    )
+
+
+def _no_engine_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from faden_backend.services.inference.drivers.ray import deployment as deployment_mod
+
+    async def none(app_name: str, *, after: Any = None) -> None:
+        return None
+
+    monkeypatch.setattr(deployment_mod, "engine_root_cause", none)
+
+
+@pytest.mark.parametrize("first_look", ["RUNNING", "DEPLOYING"], ids=["not-taken-up-yet", "rolling"])
+async def test_a_restart_after_a_change_says_so_and_counts_only_the_copies_that_answer(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch, first_look: str,
+) -> None:
+    """After Save and restart the page read "Serving 1/1" for four minutes while no engine ran.
+
+    The copy that answered right after the apply was the earlier version's,
+    and once Serve had stopped it the row kept its count: the page read 1 of
+    1 and the gateway went on routing to a model with no copy. Now it says
+    the copies restart while one answers, counts 0 and is not routed while
+    none does, and serves as set once Serve runs the new version.
+    """
+    from faden_backend.services.inference.reconciliation import reconcile_deployment
+
+    _fast_readiness(monkeypatch)
+    _no_engine_failure(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    context, gateway = _restart_context(dbsession)
+
+    context._node_control = _restart_fake(app, _serve_status(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "running" and dep.ready_replicas == 1
+    assert "restart" not in dep.observed_status_json, "a first start replaces nothing"
+
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    applying = _restart_fake(app, _serve_status(app, app_status=first_look))
+    context._node_control = applying  # noqa: SLF001 - inject the fake service
+    gateway.publish_inference_endpoint.reset_mock()
+    await reconcile_deployment(context, dep)
+    assert len(applying.by_type(NodeCommandType.RUN_SERVE_APP.value)) == 1
+    assert dep.phase == "running"
+    assert dep.phase_message == "Serving on 1 copy while the copies restart with the new settings."
+    assert dep.observed_generation < dep.generation, "queued: the next pass looks again"
+    assert dep.observed_status_json["restart"] == {"generation": dep.generation}
+    assert dep.ready_replicas == 1
+    assert gateway.publish_inference_endpoint.await_args.kwargs["health_status"] == "healthy"
+    served = dep.observed_status_json.get("served_at")
+    assert served is None or served < dep.observed_status_json["applied_at"], (
+        "the earlier version's copy is no sign that the new one serves"
+    )
+
+    # Serve has stopped the earlier copy; the new one loads.
+    gateway.publish_inference_endpoint.reset_mock()
+    loading = _restart_fake(app, _serve_starting(app))
+    context._node_control = loading  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert loading.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+    assert dep.phase == "applying"
+    assert dep.ready_replicas == 0
+    gateway.publish_inference_endpoint.assert_not_awaited()
+    gateway.set_source_health.assert_awaited_with(
+        source_kind="inference_deployment", source_id=dep.id, health_status="unhealthy", enabled=False,
+    )
+
+    # The new version runs.
+    context._node_control = _restart_fake(app, _serve_status(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "running"
+    assert dep.phase_message == "Serving on 1 copy."
+    assert dep.ready_replicas == 1
+    assert dep.observed_generation == dep.generation
+    assert "restart" not in dep.observed_status_json
+    assert dep.observed_status_json["served_at"] >= dep.observed_status_json["applied_at"]
+    assert gateway.publish_inference_endpoint.await_args.kwargs["health_status"] == "healthy"
+
+
+async def test_a_restart_serve_gives_up_on_leaves_the_earlier_copies_serving(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Serve keeps the earlier version when the new one fails: degraded, and the restart is over."""
+    _fast_readiness(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    manager = _ray_driver().deployment_manager
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, _serve_status(app)))
+    assert dep.phase == "running"
+
+    dep.spec_json = {**dep.spec_json, "engine": {"name": "vllm", "config": {"max_num_seqs": 32}}}
+    dep.generation += 1
+    await manager.reconcile_deployment(
+        dbsession, dep, node_control=_restart_fake(app, _serve_status(app, app_status="DEPLOYING")),
+    )
+    assert "restart" in dep.observed_status_json
+
+    gave_up = _serve_status(app, app_status="DEPLOY_FAILED", message="Engine core initialization failed")
+    await manager.reconcile_deployment(dbsession, dep, node_control=_restart_fake(app, gave_up))
+    assert dep.phase == "degraded"
+    assert dep.ready_replicas == 1
+    assert "restart" not in dep.observed_status_json
+
+
+async def test_a_copy_that_died_counts_0_and_an_old_restart_mark_counts_for_nothing(
+    deployment_env, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a change: a copy Serve starts again is no restart, and while none answers it counts 0.
+
+    A mark left from an earlier change (another generation) does not make a
+    later look read as a restart.
+    """
+    from faden_backend.services.inference.reconciliation import reconcile_deployment
+
+    _fast_readiness(monkeypatch)
+    _no_engine_failure(monkeypatch)
+    dep, _node = deployment_env
+    app = f"faden-{dep.id}"
+    context, gateway = _restart_context(dbsession)
+    context._node_control = _restart_fake(app, _serve_status(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "running"
+    dep.observed_status_json = {**dep.observed_status_json, "restart": {"generation": dep.generation - 1}}
+
+    adding = _restart_fake(app, _serve_status(app, app_status="DEPLOYING"))
+    context._node_control = adding  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert adding.by_type(NodeCommandType.RUN_SERVE_APP.value) == []
+    assert dep.phase_message == "Serving on 1 copy; finishing the change."
+
+    context._node_control = _restart_fake(app, _serve_starting(app))  # noqa: SLF001 - inject the fake service
+    await reconcile_deployment(context, dep)
+    assert dep.phase == "applying"
+    assert dep.ready_replicas == 0
+    gateway.set_source_health.assert_awaited_with(
+        source_kind="inference_deployment", source_id=dep.id, health_status="unhealthy", enabled=False,
+    )
