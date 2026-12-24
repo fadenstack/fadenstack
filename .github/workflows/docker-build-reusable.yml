@@ -19,6 +19,9 @@
 #   title, description — this image's own name and what it is (plain text, at
 #               most 512 characters, no "#": metadata-action reads "#" as a
 #               comment). GHCR shows the description on the package's page.
+#               An image pushed to any registry path but ghcr.io/fadenstack is a
+#               test image: its title ends in "(test image)", and its description
+#               starts with the test note (see the step that sets them).
 #   licenses  — SPDX expression (default Apache-2.0, the repository's licence).
 #
 # Labels and annotations: metadata-action fills the OCI keys from the repository
@@ -134,21 +137,40 @@ jobs:
 
       # GHCR takes at most 512 characters of plain text; a newline would split the
       # key=value lists below, and metadata-action drops what follows a "#".
-      - name: The image's description fits
+      # An image pushed anywhere but the release packages (ghcr.io/fadenstack) is a test
+      # image: its title ends in "(test image)" and its description starts with the test
+      # note. Where the note and the description pass 512 characters together, the
+      # description's middle sentences go; its first and last sentences stay.
+      - name: The image's title and description
+        id: text
         shell: bash
         env:
           TITLE: ${{ inputs.title }}
           DESCRIPTION: ${{ inputs.description }}
+          REGISTRY: ${{ inputs.registry }}
         run: |
-          if [ -z "$TITLE" ] || [ -z "$DESCRIPTION" ]; then
-            echo "::error::Every image needs its own title and description"; exit 1
-          fi
-          if [ "${#DESCRIPTION}" -gt 512 ]; then
-            echo "::error::The description has ${#DESCRIPTION} characters; GHCR takes 512"; exit 1
-          fi
-          case "$TITLE$DESCRIPTION" in
-            *$'\n'*|*'#'*) echo "::error::No newline or # in the title or description"; exit 1 ;;
-          esac
+          python3 - <<'PY'
+          import os, re, sys
+          title, text, registry = os.environ["TITLE"], os.environ["DESCRIPTION"], os.environ["REGISTRY"]
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+          if not title or not text:
+              fail("Every image needs its own title and description")
+          if re.search(r"[\r\n#]", title + text):
+              fail("No newline or # in the title or description")
+          if re.sub(r"\s", "", registry).lower().rstrip("/") != "ghcr.io/fadenstack":
+              note = "Test build from a branch. Not a release: no support and no security updates. Do not install."
+              title += " (test image)"
+              sentences = re.split(r"(?<=\.) +", text)
+              while len(" ".join([note, *sentences])) > 512 and len(sentences) > 2:
+                  del sentences[1]
+              text = " ".join([note, *sentences])
+          if len(text) > 512:
+              fail(f"The description has {len(text)} characters; GHCR takes 512")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"title={title}\ndescription={text}\n")
+          PY
 
       - name: Docker meta
         id: meta
@@ -159,13 +181,13 @@ jobs:
         with:
           images: ${{ inputs.registry }}/${{ inputs.service }}
           labels: |
-            org.opencontainers.image.title=${{ inputs.title }}
-            org.opencontainers.image.description=${{ inputs.description }}
+            org.opencontainers.image.title=${{ steps.text.outputs.title }}
+            org.opencontainers.image.description=${{ steps.text.outputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
             org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           annotations: |
-            org.opencontainers.image.title=${{ inputs.title }}
-            org.opencontainers.image.description=${{ inputs.description }}
+            org.opencontainers.image.title=${{ steps.text.outputs.title }}
+            org.opencontainers.image.description=${{ steps.text.outputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
             org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           # With the default (auto), every type=match tag would also move `latest`, a

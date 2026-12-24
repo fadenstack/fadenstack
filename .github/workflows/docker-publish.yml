@@ -9,7 +9,10 @@
 #
 # The services are published from their Dockerfile's `prod` stage, built FROM the
 # base image of the same commit (base:<sha>, built first).
-#   - Manual dispatch (choose which services to build)
+#   - Manual dispatch (choose which services to build). From main or a release tag
+#     it may write to ghcr.io/fadenstack; from any other branch or tag only to another
+#     registry path, such as ghcr.io/fadenstack/test, and the images there are marked
+#     as test images (docker-build-reusable.yml).
 #
 # Each image's title and description are below, in its job: plain text, at most
 # 512 characters, what the image is. GHCR shows the description on the package's
@@ -73,6 +76,25 @@ jobs:
       mcp: ${{ steps.filter.outputs.mcp }}
       skills: ${{ steps.filter.outputs.skills }}
     steps:
+      # A manual run that left the registry at its default would put a branch's tags and the commit's tags into
+      # the release packages. From a branch, or from a tag that is not a release tag, it must name another path.
+      - name: A manual run from a branch stays out of the release packages
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          REGISTRY: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
+        run: |
+          set -euo pipefail
+          registry="${REGISTRY,,}"
+          registry="${registry//[[:space:]]/}"
+          registry="${registry%/}"
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/tags/v*|refs/tags/core-v*) exit 0 ;;
+          esac
+          if [ "$registry" = ghcr.io/fadenstack ]; then
+            echo "::error::A manual run from $GITHUB_REF writes only outside ghcr.io/fadenstack. Set the registry to another path, such as ghcr.io/fadenstack/test."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Check notices required by vendored API docs
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/core-v')

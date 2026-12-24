@@ -9,8 +9,12 @@ building a release itself); this keeps the two equal, so neither drifts.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +25,8 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 PUBLISH = WORKFLOWS / "docker-publish.yml"
 REUSABLE = WORKFLOWS / "docker-build-reusable.yml"
 SOURCE = "https://github.com/fadenstack/fadenstack"
+RELEASE_REGISTRY = "ghcr.io/fadenstack"
+TEST_NOTE = "Test build from a branch. Not a release: no support and no security updates. Do not install."
 
 if not PUBLISH.exists():  # the CLI's own sdist has no workflows
     pytest.skip("not a checkout of the whole repository", allow_module_level=True)
@@ -114,8 +120,8 @@ def test_the_reusable_workflow_annotates_the_index() -> None:
     assert set(meta["env"]["DOCKER_METADATA_ANNOTATIONS_LEVELS"].split(",")) == {"manifest", "index"}
     for field in ("labels", "annotations"):
         lines = meta["with"][field].splitlines()
-        assert "org.opencontainers.image.title=${{ inputs.title }}" in lines
-        assert "org.opencontainers.image.description=${{ inputs.description }}" in lines
+        assert "org.opencontainers.image.title=${{ steps.text.outputs.title }}" in lines
+        assert "org.opencontainers.image.description=${{ steps.text.outputs.description }}" in lines
         assert "org.opencontainers.image.licenses=${{ inputs.licenses }}" in lines
     push = next(step for step in jobs["build"]["steps"] if step.get("name") == "Build and push")
     assert push["with"]["labels"] == "${{ needs.prepare.outputs.labels }}"
@@ -136,3 +142,97 @@ def test_each_service_finds_a_base_for_its_platforms() -> None:
     for job, wanted in platforms.items():
         assert wanted <= base, f"{job} wants {sorted(wanted - base)}, the base is built for {sorted(base)}"
     assert base <= {"linux/amd64", "linux/arm64"}  # the platforms the reusable workflow has a native runner for
+
+
+def _bash() -> str | None:
+    found = shutil.which("bash")
+    if found and os.name == "nt" and Path(found).parent.name.lower() in {"system32", "windowsapps"}:
+        return None  # the WSL launcher, which would run the script in a Linux distribution instead
+    return found
+
+
+def _image_text(title: str, description: str, registry: str, tmp_path: Path) -> tuple[int, dict[str, str], str]:
+    """Run the Python of the reusable workflow's text step, as the runner does, and read what it writes."""
+    steps = yaml.safe_load(REUSABLE.read_text(encoding="utf-8"))["jobs"]["prepare"]["steps"]
+    (step,) = [step for step in steps if step.get("id") == "text"]
+    script = step["run"]
+    code = script.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    output = tmp_path / "github_output"
+    output.write_text("", encoding="utf-8")
+    env = {**os.environ, "TITLE": title, "DESCRIPTION": description, "REGISTRY": registry,
+           "GITHUB_OUTPUT": str(output)}
+    done = subprocess.run([sys.executable, "-c", code], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          check=False)
+    values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines() if line)
+    return done.returncode, values, done.stdout
+
+
+@pytest.mark.parametrize("image", IMAGES, ids=[image["job"] for image in IMAGES])
+def test_a_release_image_keeps_its_title_and_description(image: dict[str, str], tmp_path: Path) -> None:
+    code, values, _ = _image_text(image["title"], image["description"], RELEASE_REGISTRY, tmp_path)
+    assert code == 0
+    assert values == {"title": image["title"], "description": image["description"]}
+
+
+@pytest.mark.parametrize("image", IMAGES, ids=[image["job"] for image in IMAGES])
+def test_an_image_outside_the_release_packages_says_it_is_a_test_image(image: dict[str, str], tmp_path: Path) -> None:
+    code, values, _ = _image_text(image["title"], image["description"], "ghcr.io/fadenstack/test", tmp_path)
+    assert code == 0
+    assert values["title"] == image["title"] + " (test image)"
+    text = values["description"]
+    assert text.startswith(TEST_NOTE + " ") and len(text) <= 512
+    assert "\n" not in text and "#" not in text
+    sentences = re.split(r"(?<=\.) +", image["description"])
+    assert text.endswith(sentences[-1])  # the last sentence (for the PII images: their licences) stays
+    assert sentences[0] in text  # and so does the first, what the image is
+
+
+@pytest.mark.parametrize("registry", ["ghcr.io/fadenstack", "GHCR.io/Fadenstack/", " ghcr.io/fadenstack "])
+def test_only_the_release_registry_counts_as_the_release_packages(registry: str, tmp_path: Path) -> None:
+    code, values, _ = _image_text("Fadenstack PII", "The PII module.", registry, tmp_path)
+    assert code == 0 and values["title"] == "Fadenstack PII"
+
+
+@pytest.mark.parametrize("title, description", [("", "x."), ("A", ""), ("A", "one#two."), ("A\nB", "x.")])
+def test_the_text_step_refuses_what_ghcr_cannot_take(title: str, description: str, tmp_path: Path) -> None:
+    code, values, stdout = _image_text(title, description, "ghcr.io/fadenstack/test", tmp_path)
+    assert code == 1 and values == {} and stdout.startswith("::error::")
+
+
+GUARD = "A manual run from a branch stays out of the release packages"
+
+
+def _guard() -> dict:
+    steps = yaml.safe_load(PUBLISH.read_text(encoding="utf-8"))["jobs"]["changes"]["steps"]
+    assert steps[0].get("name") == GUARD  # before anything else in the job every build job needs
+    return steps[0]
+
+
+def test_the_guard_runs_on_every_manual_run_with_the_registry_the_jobs_use() -> None:
+    step = _guard()
+    assert step["if"] == "github.event_name == 'workflow_dispatch'"
+    assert step["env"]["REGISTRY"] == "${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}"
+    workflow = yaml.safe_load(PUBLISH.read_text(encoding="utf-8"))
+    assert workflow["env"]["REGISTRY"] == step["env"]["REGISTRY"]
+    for name, job in workflow["jobs"].items():
+        if job.get("uses") == "./.github/workflows/docker-build-reusable.yml":
+            assert job["with"]["registry"] == step["env"]["REGISTRY"], name
+
+
+@pytest.mark.skipif(_bash() is None, reason="needs bash (Git Bash on Windows, not the WSL launcher)")
+@pytest.mark.parametrize("ref, registry, allowed", [
+    ("refs/heads/main", "ghcr.io/fadenstack", True),
+    ("refs/tags/v0.7.4", "ghcr.io/fadenstack", True),
+    ("refs/tags/core-v0.7.4", "ghcr.io/fadenstack", True),
+    ("refs/heads/ci/arm64-images", "ghcr.io/fadenstack/test", True),
+    ("refs/heads/ci/arm64-images", "ghcr.io/fadenstack", False),
+    ("refs/heads/ci/arm64-images", "GHCR.io/Fadenstack/", False),
+    ("refs/heads/ci/arm64-images", " ghcr.io/fadenstack", False),
+    ("refs/tags/test-1", "ghcr.io/fadenstack", False),
+    ("refs/heads/mainline", "ghcr.io/fadenstack", False),
+])
+def test_a_manual_run_from_a_branch_cannot_write_to_the_release_packages(ref: str, registry: str, allowed: bool) -> None:
+    env = {**os.environ, "GITHUB_REF": ref, "REGISTRY": registry}
+    done = subprocess.run([_bash(), "-c", _guard()["run"]], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, check=False)
+    assert (done.returncode == 0) is allowed, done.stdout + done.stderr
