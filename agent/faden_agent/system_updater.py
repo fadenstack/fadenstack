@@ -16,9 +16,10 @@ Windows machines are refused: their updates are not managed here.
 
 What runs as root runs through ``sudo -n`` and is, word for word, one of
 ``SUDO_COMMANDS``. ``faden-agent init`` lets the agent's user run exactly those
-lines as root (ASVS 5.0 V13.2.2). A line sudo does not allow fails at once,
-with a message that says how to install the rule, instead of waiting for a
-password.
+lines as root (ASVS 5.0 V13.2.2). apt-get runs through small programs that init
+writes in ``WRAPPER_DIR``, one per apt action, which take no arguments. A line
+sudo does not allow fails at once, with a message that says how to install the
+rule, instead of waiting for a password.
 
 An agent updated from an earlier release keeps the rule its earlier init
 wrote until init runs again: apt and fwupdmgr with any arguments. The
@@ -37,6 +38,7 @@ import logging
 import os
 import platform
 import re
+import shlex
 import shutil
 import sys
 from collections.abc import Awaitable, Callable, Sequence
@@ -51,34 +53,35 @@ ProgressEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 #: copies, never one found earlier on somebody's PATH.
 SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 _PLAIN_PATH = re.compile(r"/[A-Za-z0-9._/+-]+")
-#: Programs that some systems ship as one name of a multi-call binary
-#: (coreutils, busybox). sudo matches a rule by the program's file, so a rule
-#: naming that file would let rm and the rest run with the same arguments.
-#: Such a copy is refused.
-_SINGLE_FILE = frozenset({"env"})
 
 #: The words of SUDO_COMMANDS and EARLIER_RULE_LINES that name a program; each runs by its real path.
-_TOOLS = frozenset({"env", "apt-get", "apt", "dnf", "yum", "fwupdmgr", "systemctl"})
+_TOOLS = frozenset({"apt-get", "apt", "dnf", "yum", "fwupdmgr", "systemctl"})
+
+#: Where `faden-agent init` writes the programs that run apt-get for system updates
+#: (``wrapper_text``). /opt and the folders above it are root's alone on the distributions apt runs
+#: on, where /usr/local may be writable by the staff group.
+WRAPPER_DIR = "/opt/faden-agent/libexec"
 
 # apt-get without questions: debconf takes its defaults, dpkg keeps a
-# configuration file the administrator changed. sudo drops the environment,
-# so env sets it inside the command line.
-#
-# sudo compares a command's arguments as one string joined with spaces, so the
-# caller can regroup the words: `env LC_ALL=C 'DEBIAN_FRONTEND=noninteractive
-# /usr/bin/apt-get' -q update` matches the rule, and env reads the second word
-# as an assignment and runs `-q`, looked up on PATH. So the rule sets
-# secure_path for the agent's user (sudo_rule): whatever env looks up comes from
-# the system directories, and no word starts with PATH=, however the words are
-# regrouped. A PATH word here would not do: merged with the Dpkg::Options words,
-# its value gains empty and relative entries, which name the caller's directory.
-# tests/test_sudo_rule.py tries every regrouping.
-_APT = ("env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-q")
-_APT_UPGRADE = (*_APT, "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold")
+# configuration file the administrator changed. sudo drops the environment, so
+# each apt action is a program of its own that sets the environment and runs
+# apt-get with fixed words (``wrapper_text``). The rule names it with "": no
+# arguments, so none can be added or regrouped. It needs no env line either: on
+# some systems env is one name of a multi-call binary, and sudo, which matches a
+# rule by the program's file, would allow that file's other names too.
+_APT_ASSUME = ("-q", "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold")
+#: Each apt action: the name of its program in WRAPPER_DIR, and the words it gives apt-get.
+APT_ACTIONS: dict[str, tuple[str, ...]] = {
+    "apt-update": ("-q", "update"),
+    "apt-upgrade": (*_APT_ASSUME, "upgrade"),
+    "apt-dist-upgrade": (*_APT_ASSUME, "dist-upgrade"),
+}
+#: apt-get's environment: the program init writes sets it, or the agent when it runs as root.
+APT_ENV = {"PATH": SYSTEM_PATH, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
 
-APT_REFRESH = (*_APT, "update")
-APT_UPGRADE = (*_APT_UPGRADE, "upgrade")
-APT_DIST_UPGRADE = (*_APT_UPGRADE, "dist-upgrade")
+APT_REFRESH = ("apt-update",)
+APT_UPGRADE = ("apt-upgrade",)
+APT_DIST_UPGRADE = ("apt-dist-upgrade",)
 DNF_UPGRADE = ("dnf", "-y", "-q", "upgrade")
 YUM_UPGRADE = ("yum", "-y", "-q", "upgrade")
 FIRMWARE_REFRESH = ("fwupdmgr", "refresh", "--force")
@@ -103,9 +106,9 @@ SUDO_COMMANDS: tuple[tuple[str, ...], ...] = (
 )
 
 # The rule an earlier `faden-agent init` wrote lets the agent's user run apt and fwupdmgr with any
-# arguments, and nothing else. Under it, each apt-get line runs as the apt line below. sudo drops
-# the environment and that rule allows no env, so debconf may ask here: such a step waits until its
-# timeout and fails. Running init again replaces the rule.
+# arguments, and nothing else. Under it, each apt action runs as the apt line below. sudo drops
+# the environment and that rule allows nothing that sets it, so debconf may ask here: such a step
+# waits until its timeout and fails. Running init again replaces the rule.
 _EARLIER_APT = ("apt", "-q")
 _EARLIER_APT_UPGRADE = (
     *_EARLIER_APT, "-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold",
@@ -158,19 +161,72 @@ def system_tool(name: str) -> str | None:
             st = os.stat(part)
             if st.st_uid != 0 or st.st_mode & 0o022:
                 return None
-            if part == path and name in _SINGLE_FILE and (os.path.basename(path) != name or st.st_nlink != 1):
-                return None
     except OSError:
         return None
     return path
 
 
+def root_only(path: str) -> bool:
+    """Whether only root can change *path* and every folder above it, with no link on the way."""
+    if not _PLAIN_PATH.fullmatch(path) or os.path.realpath(path) != path:
+        return False
+    part = path
+    try:
+        while True:
+            st = os.lstat(part)
+            if st.st_uid != 0 or st.st_mode & 0o022:
+                return False
+            parent = os.path.dirname(part)
+            if parent == part:
+                return True
+            part = parent
+    except OSError:
+        return False
+
+
+def wrapper_text(name: str) -> str | None:
+    """The program init writes for the apt action *name*, or None on a host without apt-get.
+
+    It sets APT_ENV and runs apt-get with the action's words; it reads no argument and no
+    variable of its caller.
+    """
+    apt_get = system_tool("apt-get")
+    if apt_get is None:
+        return None
+    assignments = " ".join(f"{key}={value}" for key, value in APT_ENV.items())
+    words = " ".join(shlex.quote(word) for word in (apt_get, *APT_ACTIONS[name]))
+    return (
+        "#!/bin/sh\n"
+        "# Written by faden-agent init. System updates run this as root through sudo, without arguments.\n"
+        f"export {assignments}\n"
+        f"exec {words}\n"
+    )
+
+
+def wrapper(name: str) -> str | None:
+    """The path of the program init wrote for the apt action *name*, or None (run init).
+
+    None unless only root can change it and it is, to the byte, what this agent would write: an
+    agent updated without init running again finds an older program or none.
+    """
+    path = f"{WRAPPER_DIR}/{name}"
+    expected = wrapper_text(name)
+    if expected is None or not root_only(path) or not os.access(path, os.X_OK):
+        return None
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read(len(expected) + 1)
+    except (OSError, UnicodeDecodeError):
+        return None
+    return path if text == expected else None
+
+
 def command_line(cmd: Sequence[str]) -> list[str] | None:
-    """*cmd* with each program named by its real path, or None when one of them is missing here."""
+    """*cmd* with each program named by its path, or None when one of them is missing here."""
     line: list[str] = []
     for word in cmd:
-        if word in _TOOLS:
-            path = system_tool(word)
+        if word in APT_ACTIONS or word in _TOOLS:
+            path = wrapper(word) if word in APT_ACTIONS else system_tool(word)
             if path is None:
                 return None
             word = path
@@ -187,11 +243,12 @@ def sudo_rule(user: str) -> str | None:
     """The sudoers rule that lets *user* run this host's SUDO_COMMANDS as root, or None when none is needed.
 
     One entry per command line, arguments included: sudo refuses the same
-    programs with any other arguments. Only the lines whose programs this host
-    has, and none at all on a host without a package or firmware tool. A first
-    line sets secure_path for *user*, so a program env looks up comes from
-    SYSTEM_PATH, never from the caller's PATH (see ``_APT``). A user in sudo's
-    exempt_group is exempt from secure_path.
+    programs with any other arguments, and a program without arguments (the apt
+    actions) with any at all (""). Only the lines whose programs this host has,
+    and none at all on a host without a package or firmware tool. A first line
+    sets secure_path for *user*, so what the programs start comes from
+    SYSTEM_PATH, never from the caller's PATH. A user in sudo's exempt_group is
+    exempt from secure_path; the apt programs set PATH themselves.
     """
     entries: list[str] = []
     for cmd in SUDO_COMMANDS:
@@ -199,6 +256,8 @@ def sudo_rule(user: str) -> str | None:
         if line is None or (cmd is REBOOT and not entries):
             continue
         entry = " ".join(_sudoers_word(word) for word in line)
+        if len(line) == 1:
+            entry += ' ""'
         if entry not in entries:
             entries.append(entry)
     if not entries:
@@ -232,11 +291,11 @@ def _reboot_required() -> bool:
     return _REBOOT_MARKER.exists()
 
 
-async def _run(cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
-    """Run a subprocess and return (returncode, combined output)."""
+async def _run(cmd: list[str], *, timeout: int = 300, env: dict[str, str] | None = None) -> tuple[int, str]:
+    """Run a subprocess and return (returncode, combined output); *env* is added to the agent's environment."""
     log.debug("Running: %s", " ".join(cmd))
     # LC_ALL=C: the parsers read English. sudo keeps LC_* when it is this plain.
-    env = {**os.environ, "DCONF_PROFILE": "memory", "LC_ALL": "C"}
+    env = {**os.environ, "DCONF_PROFILE": "memory", "LC_ALL": "C", **(env or {})}
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -269,7 +328,24 @@ def _tail(output: str, lines: int = 3) -> str:
 
 
 def _missing(cmd: Sequence[str]) -> str:
-    return next((w for w in cmd if w in _TOOLS and system_tool(w) is None), cmd[0])
+    """Why *cmd* cannot run here, for the console."""
+    for word in cmd:
+        if word in APT_ACTIONS and system_tool("apt-get") is not None:
+            return (
+                f"{WRAPPER_DIR}/{word} is missing, or not the program this agent runs. Run `sudo faden-agent "
+                "init` on this machine: it writes the programs and the sudo rule that system updates use."
+            )
+        tool = "apt-get" if word in APT_ACTIONS else word
+        if tool in _TOOLS and system_tool(tool) is None:
+            return f"{tool} is not installed in {SYSTEM_PATH}, or not owned by root."
+    return f"{cmd[0]} is not installed in {SYSTEM_PATH}, or not owned by root."
+
+
+def _as_root_directly(cmd: tuple[str, ...]) -> tuple[list[str] | None, dict[str, str] | None]:
+    """*cmd* for an agent that runs as root: an apt action as the apt-get line its program runs."""
+    if cmd[0] in APT_ACTIONS:
+        return command_line(("apt-get", *APT_ACTIONS[cmd[0]])), APT_ENV
+    return command_line(cmd), None
 
 
 async def _earlier_rule_line(cmd: tuple[str, ...]) -> list[str] | None:
@@ -291,18 +367,19 @@ async def _as_root(
     When sudo refuses *cmd* and allows its line of EARLIER_RULE_LINES, that line runs, and
     *emit_progress* (when given) tells the console to run init.
     """
-    line = command_line(cmd)
     sudo = _needs_sudo()
+    line, env = (command_line(cmd), None) if sudo else _as_root_directly(cmd)
     code, output, refused = 0, "", False
     if line is not None:
-        code, output = await _run(["sudo", "-n", *line] if sudo else line, timeout=timeout)
+        if sudo:
+            code, output = await _run(["sudo", "-n", *line], timeout=timeout)
+        else:
+            code, output = await _run(line, timeout=timeout, env=env)
         refused = sudo and code == 1 and bool(_SUDO_REFUSED.search(output))
     if line is None or refused:
         earlier = await _earlier_rule_line(cmd) if sudo else None
         if earlier is None and line is None:
-            raise _StepFailed(
-                f"{what} failed: {_missing(cmd)} is not installed in {SYSTEM_PATH}, or not owned by root.",
-            )
+            raise _StepFailed(f"{what} failed: {_missing(cmd)}")
         if earlier is None:
             raise _StepFailed(
                 f"{what} failed: sudo does not let the agent's user run `{' '.join(line or ())}` without a "

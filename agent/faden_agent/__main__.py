@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 import psutil
@@ -1076,27 +1076,35 @@ def _is_wide_rule(text: str, svc_user: str) -> bool:
     return all(Path(p).name in ("apt", "fwupdmgr") for p in match.group(2).split(", "))
 
 
-def _read_as_root(sudo: list[str], path: Path) -> str | None:
+def _exists_as_root(sudo: list[str], path: PurePath) -> bool:
+    """Whether *path* exists, asked with root's rights."""
+    return subprocess.run([*sudo, "test", "-e", str(path)], capture_output=True, check=False).returncode == 0
+
+
+def _read_as_root(sudo: list[str], path: PurePath) -> str | None:
     """The text of *path* read with root's rights: None if it does not exist, "" if unreadable."""
-    probe = subprocess.run([*sudo, "test", "-e", str(path)], capture_output=True, check=False)
-    if probe.returncode != 0:
+    if not _exists_as_root(sudo, path):
         return None
     out = subprocess.run([*sudo, "cat", "--", str(path)], capture_output=True, text=True, check=False)
     return out.stdout if out.returncode == 0 else ""
 
 
-def _write_sudoers(sudo: list[str], visudo: str, rule: str) -> bool:
-    """Put *rule* in place once root's own copy reads back unchanged and passes visudo."""
-    staged = str(_SUDOERS_STAGED)
-    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sudoers") as sf:
-        sf.write(rule)
+def _put_as_root(sudo: list[str], path: PurePath, text: str, mode: str, check: list[str] | None = None) -> bool:
+    """Put *text* at *path*, root's with *mode*, once root's own copy reads back unchanged and passes *check*.
+
+    The copy waits beside *path* under a name with ".new" appended (sudo skips it in sudoers.d).
+    """
+    staged_path = path.with_name(path.name + ".new")
+    staged = str(staged_path)
+    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".faden") as sf:
+        sf.write(text)
         tmp = sf.name
     try:
         done = (
-            _run_cmd([*sudo, "install", "-m", "0440", tmp, staged]) == 0
-            and _read_as_root(sudo, _SUDOERS_STAGED) == rule
-            and _run_cmd([*sudo, visudo, "-c", "-f", staged], quiet=True) == 0
-            and _run_cmd([*sudo, "mv", "-f", staged, str(_SUDOERS_FILE)]) == 0
+            _run_cmd([*sudo, "install", "-m", mode, tmp, staged]) == 0
+            and _read_as_root(sudo, staged_path) == text
+            and (check is None or _run_cmd([*sudo, *check, staged], quiet=True) == 0)
+            and _run_cmd([*sudo, "mv", "-f", staged, str(path)]) == 0
         )
     finally:
         os.unlink(tmp)
@@ -1105,10 +1113,54 @@ def _write_sudoers(sudo: list[str], visudo: str, rule: str) -> bool:
     return done
 
 
+def _write_sudoers(sudo: list[str], visudo: str, rule: str) -> bool:
+    """Put *rule* in place once root's own copy reads back unchanged and passes visudo."""
+    return _put_as_root(sudo, _SUDOERS_FILE, rule, "0440", check=[visudo, "-c", "-f"])
+
+
+def _install_update_programs(sudo: list[str]) -> bool:
+    """Write the programs system updates run apt-get through, in system_updater.WRAPPER_DIR.
+
+    Root's files with mode 0755, in folders only root may change: the sudo rule lets the agent's
+    user run each as root, without arguments (ASVS 5.0 V13.2.2). Each is put in place once root's
+    own copy reads back as written. Nothing to do on a host without apt-get.
+    """
+    texts = {name: system_updater.wrapper_text(name) for name in system_updater.APT_ACTIONS}
+    if None in texts.values():
+        return True
+    folder = PurePosixPath(system_updater.WRAPPER_DIR)
+    missing: list[PurePosixPath] = []
+    level = folder
+    while level != level.parent and not _exists_as_root(sudo, level):
+        missing.append(level)
+        level = level.parent
+    if not system_updater.root_only(str(level)):
+        print(
+            f"  ERROR: {level}, or a folder above it, may be changed by others than root, so system "
+            f"updates cannot keep their programs in {folder}.",
+            file=sys.stderr,
+        )
+        return False
+    for part in reversed(missing):
+        if _run_cmd([*sudo, "install", "-d", "-m", "0755", str(part)]) != 0:
+            print(f"  ERROR: Failed to create {part}", file=sys.stderr)
+            return False
+    for name, text in texts.items():
+        path = folder / name
+        if _read_as_root(sudo, path) == text and system_updater.wrapper(name) is not None:
+            continue
+        if not (_put_as_root(sudo, path, str(text), "0755") and system_updater.wrapper(name) is not None):
+            print(f"  ERROR: Failed to write {path}", file=sys.stderr)
+            return False
+        print(f"  Wrote {path}")
+    return True
+
+
 def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
     """Let *svc_user* run the updater's command lines as root, and nothing else.
 
-    An existing file is replaced only when it holds exactly the wider rule an
+    The programs that run apt-get, which the rule names, are written first
+    (``_install_update_programs``). An existing file is replaced only when it holds exactly the wider rule an
     earlier `init` wrote for the same user. Anything else in it was written by
     somebody else, so it stays as it is, and the answer is False: the file may
     still allow more than system updates need.
@@ -1116,13 +1168,16 @@ def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
     if svc_user == "root":
         print("  The agent runs as root, so it needs no sudoers rule.")
         return True
-    rule = system_updater.sudo_rule(svc_user)
     visudo = system_updater.system_tool("visudo")
-    if rule is None:
-        print("  No package or firmware tool found on this system — skipping sudoers.")
-        return True
     if visudo is None:
         print("  sudo is not installed here, so there is no sudoers rule to write.")
+        return True
+    # The rule names these programs, so they are in place first.
+    if not _install_update_programs(sudo):
+        return False
+    rule = system_updater.sudo_rule(svc_user)
+    if rule is None:
+        print("  No package or firmware tool found on this system — skipping sudoers.")
         return True
 
     current = _read_as_root(sudo, _SUDOERS_FILE)

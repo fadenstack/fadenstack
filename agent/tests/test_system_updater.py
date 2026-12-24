@@ -22,8 +22,8 @@ from faden_agent.event_buffer import EventBuffer
 from faden_agent.policy_guard import PolicyGuard
 from faden_agent.state_store import StateStore
 
+LIBEXEC = "/opt/faden-agent/libexec"
 TOOLS = {
-    "env": "/usr/bin/env",
     "apt-get": "/usr/bin/apt-get",
     "dnf": "/usr/bin/dnf",
     "yum": "/usr/bin/yum",
@@ -47,8 +47,14 @@ class Host:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, manager: str = "apt", root: bool = False) -> None:
         self.answers: dict[str, tuple[int, str]] = {}
         self.ran: list[list[str]] = []
+        self.envs: list[dict[str, str] | None] = []
         self.reboot_required = False
         monkeypatch.setattr(system_updater, "system_tool", TOOLS.get)
+        # The programs init writes, in place where apt-get is.
+        monkeypatch.setattr(
+            system_updater, "wrapper",
+            lambda name: f"{LIBEXEC}/{name}" if system_updater.system_tool("apt-get") else None,
+        )
         monkeypatch.setattr(system_updater, "_run", self.run)
         monkeypatch.setattr(system_updater, "_on_linux", lambda: True)
         monkeypatch.setattr(system_updater, "_needs_sudo", lambda: not root)
@@ -56,8 +62,9 @@ class Host:
         monkeypatch.setattr(system_updater, "_detect_package_manager", lambda: manager)
         monkeypatch.setattr(system_updater, "_reboot_required", lambda: self.reboot_required)
 
-    async def run(self, cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
+    async def run(self, cmd: list[str], *, timeout: int = 300, env: dict[str, str] | None = None) -> tuple[int, str]:
         self.ran.append(cmd)
+        self.envs.append(env)
         for key, answer in self.answers.items():
             if key in " ".join(cmd):
                 return answer
@@ -84,7 +91,7 @@ def _apply(scope: str = "all", **cfg: Any) -> dict[str, Any]:
 
 def test_a_check_lists_the_updates_it_found(monkeypatch: pytest.MonkeyPatch) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (0, LEGACY_KEY)
+    host.answers["apt-update"] = (0, LEGACY_KEY)
     host.answers["apt list"] = (0, "WARNING: apt does not have a stable CLI interface.\n" + UPGRADABLE)
     result = _check(firmware_enabled=False)
     assert "error" not in result
@@ -98,7 +105,7 @@ def test_a_source_apt_could_not_read_fails_the_check_though_apt_get_exits_0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (0, FETCH_FAILED)
+    host.answers["apt-update"] = (0, FETCH_FAILED)
     result = _check(firmware_enabled=False)
     assert result["error"].startswith("Refreshing the package lists failed: Err:2 http://mirror.example")
     assert "Failed to fetch" in result["error"]
@@ -108,13 +115,13 @@ def test_a_source_apt_could_not_read_fails_the_check_though_apt_get_exits_0(
 
 def test_a_warning_about_a_key_is_not_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (0, LEGACY_KEY)
+    host.answers["apt-update"] = (0, LEGACY_KEY)
     assert "error" not in _check(firmware_enabled=False)
 
 
 def test_a_refresh_that_exits_nonzero_fails_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (100, "E: Could not get lock /var/lib/apt/lists/lock\n")
+    host.answers["apt-update"] = (100, "E: Could not get lock /var/lib/apt/lists/lock\n")
     result = _check(firmware_enabled=False)
     assert result["error"] == (
         "Refreshing the package lists failed (exit 100): E: Could not get lock /var/lib/apt/lists/lock"
@@ -126,7 +133,7 @@ def test_a_refresh_that_exits_nonzero_fails_the_check(monkeypatch: pytest.Monkey
     [
         "sudo: a password is required\n",
         "sudo: a terminal is required to read the password; either use the -S option or configure an askpass helper\n",
-        "Sorry, user svc is not allowed to execute '/usr/bin/env LC_ALL=C' as root on host.\n",
+        "Sorry, user svc is not allowed to execute '/opt/faden-agent/libexec/apt-update' as root on host.\n",
         "sudo-rs: interactive authentication is required\n",
     ],
 )
@@ -134,10 +141,11 @@ def test_a_line_sudo_does_not_allow_fails_at_once_and_says_how_to_allow_it(
     monkeypatch: pytest.MonkeyPatch, refusal: str,
 ) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (1, refusal)
+    host.answers["apt-update"] = (1, refusal)
     result = _check(firmware_enabled=False)
     assert result["error"].startswith(
-        "Refreshing the package lists failed: sudo does not let the agent's user run `/usr/bin/env LC_ALL=C"
+        "Refreshing the package lists failed: sudo does not let the agent's user run "
+        "`/opt/faden-agent/libexec/apt-update` without a password."
     )
     assert "Run `sudo faden-agent init` on this machine" in result["error"]
     assert len(host.ran) == 1
@@ -160,6 +168,19 @@ def test_a_program_that_is_missing_fails_the_step(monkeypatch: pytest.MonkeyPatc
     assert result["error"] == (
         "Refreshing the package lists failed: apt-get is not installed in /usr/sbin:/usr/bin:/sbin:/bin, "
         "or not owned by root."
+    )
+    assert host.ran == []
+
+
+def test_an_apt_program_init_has_not_written_says_to_run_init(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An agent updated without init running again: the program is missing or an older one.
+    host = Host(monkeypatch)
+    monkeypatch.setattr(system_updater, "wrapper", lambda name: None)
+    result = _check(firmware_enabled=False)
+    assert result["error"] == (
+        "Refreshing the package lists failed: /opt/faden-agent/libexec/apt-update is missing, or not the "
+        "program this agent runs. Run `sudo faden-agent init` on this machine: it writes the programs and "
+        "the sudo rule that system updates use."
     )
     assert host.ran == []
 
@@ -219,8 +240,10 @@ def test_macos_and_windows_are_refused(monkeypatch: pytest.MonkeyPatch, name: st
 
 def test_an_agent_that_runs_as_root_runs_the_lines_without_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
     host = Host(monkeypatch, root=True)
+    monkeypatch.setattr(system_updater, "wrapper", lambda name: None)  # needs no init
     assert "error" not in _check(firmware_enabled=False)
-    assert host.ran[0] == system_updater.command_line(system_updater.APT_REFRESH)
+    assert host.ran[0] == ["/usr/bin/apt-get", "-q", "update"]
+    assert host.envs[0] == {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
     assert not host.ran_any("sudo")
 
 
@@ -230,7 +253,7 @@ def test_an_agent_that_runs_as_root_runs_the_lines_without_sudo(monkeypatch: pyt
 def test_apply_does_not_upgrade_from_package_lists_it_could_not_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
     host = Host(monkeypatch)
     host.reboot_required = True
-    host.answers["apt-get -q update"] = (0, FETCH_FAILED)
+    host.answers["apt-update"] = (0, FETCH_FAILED)
     result = _apply("system", reboot_policy="if_required")
     assert result["error"].startswith("Refreshing the package lists failed")
     assert not host.ran_any("upgrade")
@@ -250,11 +273,17 @@ def test_an_upgrade_that_fails_is_reported_and_does_not_reboot(monkeypatch: pyte
     assert not host.ran_any("reboot")
 
 
-def test_the_upgrade_never_asks(monkeypatch: pytest.MonkeyPatch) -> None:
-    host = Host(monkeypatch)
+@pytest.mark.parametrize("root", [False, True])
+def test_the_upgrade_never_asks(monkeypatch: pytest.MonkeyPatch, root: bool) -> None:
+    host = Host(monkeypatch, root=root)
     assert "error" not in _apply("system", upgrade_command="upgrade")
+    if not root:
+        # The program init writes, without arguments; it sets what apt-get needs (test_sudo_rule.py).
+        assert ["sudo", "-n", f"{LIBEXEC}/apt-upgrade"] in host.ran
+        return
     upgrade = next(cmd for cmd in host.ran if cmd[-1] == "upgrade")
-    assert upgrade[2:6] == ["/usr/bin/env", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt-get"]
+    env = host.envs[host.ran.index(upgrade)]
+    assert upgrade[0] == "/usr/bin/apt-get" and env is not None and env["DEBIAN_FRONTEND"] == "noninteractive"
     assert "-y" in upgrade and "Dpkg::Options::=--force-confold" in upgrade
 
 
@@ -313,7 +342,7 @@ def test_a_program_that_cannot_start_answers_127() -> None:
 
 def test_a_check_that_failed_fails_its_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     host = Host(monkeypatch)
-    host.answers["apt-get -q update"] = (0, FETCH_FAILED)
+    host.answers["apt-update"] = (0, FETCH_FAILED)
     dispatcher = CommandDispatcher(
         state_store=StateStore(tmp_path / "state.json"),
         runtime_manager=MagicMock(),

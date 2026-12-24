@@ -20,8 +20,8 @@ from faden_agent import system_updater
 
 APT = "/usr/bin/apt"
 FWUPDMGR = "/usr/bin/fwupdmgr"
+LIBEXEC = "/opt/faden-agent/libexec"
 TOOLS = {
-    "env": "/usr/bin/env",
     "apt-get": "/usr/bin/apt-get",
     "apt": APT,
     "dnf": "/usr/bin/dnf",
@@ -37,7 +37,8 @@ UPGRADABLE = "Listing...\ncurl/jammy-updates 7.81.0-1ubuntu1.20 amd64 [upgradabl
 
 class Sudo:
     """``sudo -n`` reading one sudoers rule: a program alone allows any arguments, a program with
-    arguments allows exactly those. A line it does not allow is refused without running."""
+    arguments allows exactly those, a program with "" none. A line it does not allow is refused
+    without running."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, rule: str | None, *, manager: str = "apt") -> None:
         self.entries: list[tuple[str, ...]] = []
@@ -50,6 +51,8 @@ class Sudo:
         self.progress: list[str] = []
         self.reboot_required = False
         monkeypatch.setattr(system_updater, "system_tool", TOOLS.get)
+        # The programs the current init writes are in place; under the earlier rule sudo refuses them.
+        monkeypatch.setattr(system_updater, "wrapper", lambda name: f"{LIBEXEC}/{name}")
         monkeypatch.setattr(system_updater, "_run", self.run)
         monkeypatch.setattr(system_updater, "_on_linux", lambda: True)
         monkeypatch.setattr(system_updater, "_needs_sudo", lambda: True)
@@ -59,10 +62,11 @@ class Sudo:
 
     def allows(self, line: tuple[str, ...]) -> bool:
         return any(
-            entry[0] == line[0] and (len(entry) == 1 or entry == line) for entry in self.entries
+            entry[0] == line[0] and (len(entry) == 1 or entry == line or entry[1:] == ('""',) and len(line) == 1)
+            for entry in self.entries
         )
 
-    async def run(self, cmd: list[str], *, timeout: int = 300) -> tuple[int, str]:
+    async def run(self, cmd: list[str], *, timeout: int = 300, env: dict[str, str] | None = None) -> tuple[int, str]:
         if cmd[0] != "sudo":
             return 0, UPGRADABLE if cmd[:2] == ["apt", "list"] else ""
         assert cmd[1] == "-n", "never waits for a password"
@@ -146,19 +150,22 @@ def test_under_the_earlier_rule_dnf_says_to_run_init(monkeypatch: pytest.MonkeyP
     assert sudo.as_root == []
 
 
-def test_under_the_earlier_rule_apt_works_where_env_cannot_be_named(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_under_the_earlier_rule_apt_works_before_init_wrote_the_programs(monkeypatch: pytest.MonkeyPatch) -> None:
     sudo = Sudo(monkeypatch, EARLIER_RULE)
-    monkeypatch.setattr(system_updater, "system_tool", {**TOOLS, "env": None}.get)
+    monkeypatch.setattr(system_updater, "wrapper", lambda name: None)
     result = sudo.apply("system")
     assert "error" not in result, result
     assert sudo.as_root[0] == (APT, "-q", "update")
+    assert system_updater.EARLIER_RULE_NOTICE in sudo.progress
 
 
 def test_under_the_rule_init_writes_now_the_exact_lines_run(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system_updater, "system_tool", TOOLS.get)
+    monkeypatch.setattr(system_updater, "wrapper", lambda name: f"{LIBEXEC}/{name}")
     rule = system_updater.sudo_rule("svc")
     assert rule is not None
     assert APT + " " not in rule and not rule.rstrip().endswith(APT), "the earlier lines are never in the rule"
+    assert f'{LIBEXEC}/apt-update ""' in rule
     sudo = Sudo(monkeypatch, rule)
     sudo.reboot_required = True
     result = sudo.apply("all", upgrade_command="dist-upgrade", reboot_policy="if_required")
