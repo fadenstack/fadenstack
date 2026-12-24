@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -32,7 +33,9 @@ AUDIT_LINE = (
     '"actor_email":"someone@example.test","client_ip":"192.0.2.5"}'
 )
 PLAIN_LINE = "2026-12-22 10:00:00.001 | INFO | faden_backend.web:x:1 - a plain line"
-FILTER = ' != "AUDIT {"'
+#: How each stream selector ends for someone without audit:read: the audit stream left out by its label
+#: (Alloy's log_stream="audit"), then the line filter for lines stored without the label.
+CLOSE = ', log_stream!="audit"} != "AUDIT {"'
 
 
 # ── The query ────────────────────────────────────────────────────────────────────
@@ -41,21 +44,24 @@ FILTER = ' != "AUDIT {"'
 @pytest.mark.parametrize(
     ("formatted", "sent"),
     [
-        ('{container="faden-backend"}', '{container="faden-backend"}' + FILTER),
+        ('{container="faden-backend"}', '{container="faden-backend"' + CLOSE),
         (
             '{container="faden-backend"} |= "x" | json | line_format "{{.a}} }"',
-            '{container="faden-backend"}' + FILTER + ' |= "x" | json | line_format "{{.a}} }"',
+            '{container="faden-backend"' + CLOSE + ' |= "x" | json | line_format "{{.a}} }"',
         ),
         (
             'sum by (level)(count_over_time({app="a"} | json[5m])) / sum(count_over_time({app="b"}[5m]))',
-            'sum by (level)(count_over_time({app="a"}'
-            + FILTER
-            + ' | json[5m])) / sum(count_over_time({app="b"}'
-            + FILTER
+            'sum by (level)(count_over_time({app="a"'
+            + CLOSE
+            + ' | json[5m])) / sum(count_over_time({app="b"'
+            + CLOSE
             + "[5m]))",
         ),
-        ('{app="}{"} |= `{`', '{app="}{"}' + FILTER + " |= `{`"),
-        ('{app="a\\"}"}', '{app="a\\"}"}' + FILTER),
+        ('{app="}{"} |= `{`', '{app="}{"' + CLOSE + " |= `{`"),
+        ('{app="a\\"}"}', '{app="a\\"}"' + CLOSE),
+        # Asking for the audit stream by name selects nothing.
+        ('{log_stream="audit"}', '{log_stream="audit"' + CLOSE),
+        ("{ }", '{ log_stream!="audit"} != "AUDIT {"'),
     ],
 )
 def test_each_stream_selector_gets_the_line_filter_first(formatted: str, sent: str) -> None:
@@ -90,7 +96,7 @@ async def test_loki_formats_the_query_before_the_filter_goes_in(monkeypatch: pyt
 
     monkeypatch.setattr(views, "_request_loki_json", fake)
     query = '/* " */ {container="faden-backend"} /* " */'
-    assert await views._without_audit_lines(query) == '{container="faden-backend"}' + FILTER
+    assert await views._without_audit_lines(query) == '{container="faden-backend"' + CLOSE
     assert asked == [("/loki/api/v1/format_query", {"query": query})]
 
 
@@ -178,7 +184,7 @@ async def test_without_audit_read_the_audit_lines_stay_out(
     resp = await client.get(clean_overrides.url_path_for("logs_query_range"), params={"query": '{job="api"}'})
     assert resp.status_code == status.HTTP_200_OK
     assert [path for path, _ in loki] == ["/loki/api/v1/format_query", "/loki/api/v1/query_range"]
-    assert loki[1][1]["query"] == '{job="api"}' + FILTER
+    assert loki[1][1]["query"] == '{job="api"' + CLOSE
     # And the answer is checked again: a stream of audit lines only goes as a whole.
     assert _lines(resp.json()) == [PLAIN_LINE]
     assert [s["labels"] for s in resp.json()["streams"]] == [{"container": "faden-backend"}]
@@ -248,6 +254,53 @@ def test_a_tail_frame_loses_its_audit_lines() -> None:
     out = views._frame_without_audit_lines(json.dumps(frame))
     assert out is not None
     assert json.loads(out)["streams"] == [{"stream": {"c": "b"}, "values": [["2", PLAIN_LINE]]}]
+
+
+#: A line of the audit stream without the mark: the label alone keeps it out.
+UNMARKED_PART = '"metadata_json":{"note":"x"}}'
+AUDIT_STREAM = {"container": "faden-backend", "log_stream": "audit"}
+
+
+def test_the_audit_stream_goes_whole_from_a_tail_frame() -> None:
+    frame = {
+        "streams": [
+            {"stream": AUDIT_STREAM, "values": [["1", UNMARKED_PART]]},
+            {"stream": {"container": "faden-backend"}, "values": [["2", PLAIN_LINE]]},
+        ],
+    }
+    out = views._frame_without_audit_lines(json.dumps(frame))
+    assert out is not None
+    assert json.loads(out)["streams"] == [{"stream": {"container": "faden-backend"}, "values": [["2", PLAIN_LINE]]}]
+    assert views._frame_without_audit_lines(json.dumps({"streams": frame["streams"][:1]})) is None
+
+
+def test_the_audit_stream_goes_whole_from_an_answer() -> None:
+    payload = {
+        "data": {
+            "resultType": "streams",
+            "result": [
+                {"stream": AUDIT_STREAM, "values": [["1", UNMARKED_PART]]},
+                {"stream": {"container": "faden-backend"}, "values": [["2", PLAIN_LINE]]},
+            ],
+        }
+    }
+    hidden = views._normalize_query_range(payload, hide_audit=True)
+    assert [s["labels"] for s in hidden["streams"]] == [{"container": "faden-backend"}]
+    shown = views._normalize_query_range(payload, hide_audit=False)
+    assert [s["labels"] for s in shown["streams"]] == [AUDIT_STREAM, {"container": "faden-backend"}]
+
+
+def test_alloy_labels_the_backends_audit_lines_as_the_viewer_expects() -> None:
+    # The label the viewer leaves out must be the one Alloy gives, for both containers that write audit lines.
+    config = (Path(__file__).resolve().parents[2] / "shared" / "alloy" / "config.alloy").read_text(encoding="utf-8")
+    source = config.split('loki.source.docker "dockerlogs" {', 1)[1].split("}", 1)[0]
+    assert "forward_to = [loki.process.audit_stream.receiver]" in source
+    stage = config.split('loki.process "audit_stream" {', 1)[1]
+    assert "forward_to = [loki.write.default.receiver]" in stage
+    assert 'selector = "{container=~\\"faden-backend|faden-backend-worker\\"} |= \\"AUDIT {\\""' in stage
+    assert views.AUDIT_LINE_MARK == "AUDIT {"
+    name, value = views.AUDIT_STREAM_LABEL
+    assert f'{name} = "{value}",' in stage.split("stage.static_labels", 1)[1]
 
 
 @pytest.mark.parametrize(
