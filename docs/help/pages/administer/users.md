@@ -101,6 +101,23 @@ To see what a role allows, unfold its row on **Roles** with the arrow at its sta
 
 Deleting a role takes it from everyone who has it; the dialog says how many people that is.
 
+### Logs, Grafana and the API docs
+
+What a role lets someone read:
+
+| To read | The role needs |
+|---|---|
+| Log lines on the **Logs** page and through the logs API | `logs:read`. Audit lines among them also need `audit:read`. |
+| Grafana's dashboards, at `/grafana/` | All three: `observability:read`, `logs:read` and `audit:read` |
+| The API docs: `/api/docs`, `/api/redoc`, `/api/openapi.json` and `/gateway-docs/` | `observability:read` |
+
+Grafana needs all three because it reads the stored data directly. It shows every log line and metric, including the
+audit lines with people's e-mail and IP addresses. The **Logs** page limits what can be queried, and Grafana does not.
+The API docs list the routes, not the data behind them.
+
+Grafana and the API docs open only for someone signed in to the console. Superusers need no role for any of them. Of
+the built-in roles, only `admin` opens Grafana and the API docs.
+
 ## Groups
 
 ![Create Group: a name, a description, and the roles the group gives its members](../images/administer/groups.png)
@@ -329,3 +346,4 @@ restores.
 | Someone cannot chat after you gave them a role | The roles you ticked replaced `default_user`. Edit their roles and tick `default_user` as well. |
 | Someone forgot their password | Without reset e-mails, give them a password reset link: see [A forgotten password](#a-forgotten-password). |
 | **"Start Root Mode first: a password reset link is recorded with its reason."** | Start **Root Mode**, then create the link again. |
+| Grafana, or the dashboard's **Grafana** widget, shows an error page | Grafana opens only for a superuser or a role with `observability:read`, `logs:read` and `audit:read`. See [Logs, Grafana and the API docs](#logs-grafana-and-the-api-docs). |
