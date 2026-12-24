@@ -19,6 +19,7 @@ if not (WORKFLOWS / "docker-publish.yml").exists():  # the CLI's own sdist has n
     pytest.skip("not a checkout of the whole repository", allow_module_level=True)
 
 GOOD_DIGEST = "sha256:" + "0" * 64
+IDENTITY_PREFIX = r"^https://github\.com/fadenstack/fadenstack/\.github/workflows/docker-publish\.yml@"
 
 
 def _load(name: str) -> dict:
@@ -45,6 +46,21 @@ def test_only_the_sign_job_holds_the_signing_grants() -> None:
         holders = [name for name, job in jobs.items() if (job.get("permissions") or {}).get(grant) == "write"]
         assert holders == ["sign-base"], grant
     assert _sign_job()["permissions"] == {"id-token": "write", "attestations": "write", "packages": "write"}
+    assert _load("docker-publish.yml")["permissions"] == {"contents": "read"}
+
+
+def test_only_a_push_or_a_manual_run_starts_the_workflow() -> None:
+    """No trigger that runs with main's ref for someone else's change (pull_request_target, workflow_run)."""
+    triggers = _load("docker-publish.yml")[True]
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["push"] == {"branches": ["main"], "tags": ["v*", "core-v*"]}
+
+
+def test_no_run_block_reads_a_dispatch_input_directly() -> None:
+    """A manual run's inputs reach scripts through env only, so they cannot become code in a run on main."""
+    for name, job in _load("docker-publish.yml")["jobs"].items():
+        for step in job.get("steps", []):
+            assert "github.event.inputs" not in step.get("run", ""), (name, step.get("name"))
 
 
 def test_the_sign_job_checks_out_nothing() -> None:
@@ -93,23 +109,45 @@ def test_the_signing_tools_are_pinned_as_in_the_release_supply_chain() -> None:
 
 
 def test_the_job_runs_for_the_release_packages_from_main_or_a_release_tag_only() -> None:
-    condition = _sign_job()["if"]
-    assert "(github.event.inputs.registry || 'ghcr.io/fadenstack') == 'ghcr.io/fadenstack'" in condition
-    assert "github.ref == 'refs/heads/main'" in condition
-    assert "startsWith(github.ref, 'refs/tags/v')" in condition
-    assert "startsWith(github.ref, 'refs/tags/core-v')" in condition
+    assert _sign_job()["if"] == (
+        "(github.event.inputs.registry || 'ghcr.io/fadenstack') == 'ghcr.io/fadenstack' && "
+        "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || "
+        "startsWith(github.ref, 'refs/tags/core-v'))"
+    )
 
 
-def test_the_check_verifies_this_workflows_identity_at_this_ref() -> None:
+def test_the_check_asks_what_a_verifier_downstream_asks() -> None:
+    """This workflow at main or a release tag (the policy, not this run's own ref), from this commit."""
     run = _step(_sign_job(), "Check the signature and the attestation")["run"]
-    assert 'workflow="$GITHUB_REPOSITORY/.github/workflows/docker-publish.yml"' in run
+    assert f'identity="{IDENTITY_PREFIX}${{REF_PATTERN#^}}"' in run
     assert "--certificate-oidc-issuer https://token.actions.githubusercontent.com" in run
-    assert '--certificate-identity "https://github.com/$workflow@$GITHUB_REF"' in run
-    assert '--signer-workflow "$workflow"' in run and '--source-ref "$GITHUB_REF"' in run
+    assert '--certificate-identity-regexp "$identity"' in run
+    assert "--certificate-github-workflow-repository fadenstack/fadenstack" in run
+    assert '--certificate-github-workflow-sha "$GITHUB_SHA"' in run
+    assert '--repo fadenstack/fadenstack --cert-identity-regex "$identity"' in run
+    assert '--source-digest "$GITHUB_SHA"' in run and "--deny-self-hosted-runners" in run
+    assert "GITHUB_REF\"" not in run  # never this run's own ref
+
+
+@pytest.mark.parametrize(
+    ("ref", "signed"),
+    [
+        ("refs/heads/main", True), ("refs/tags/v0.7.5", True), ("refs/tags/v0.7.4.1", True),
+        ("refs/tags/core-v0.7.5", True), ("refs/tags/v0.8.0rc1", True), ("refs/tags/v9.9.9-x", False),
+        ("refs/tags/v0.7.5.1.2", False), ("refs/heads/main-old", False), ("refs/pull/1/merge", False),
+    ],
+)
+def test_the_identity_a_verifier_checks(ref: str, signed: bool) -> None:
+    identity = IDENTITY_PREFIX + _sign_job()["env"]["REF_PATTERN"].removeprefix("^")
+    san = "https://github.com/fadenstack/fadenstack/.github/workflows/docker-publish.yml@" + ref
+    assert (re.search(identity, san) is not None) == signed
+    other = "https://github.com/fadenstack/fadenstack/.github/workflows/ci.yml@" + ref
+    assert re.search(identity, other) is None
 
 
 GUARD_CASES = [
     ("ghcr.io/fadenstack", "refs/heads/main", GOOD_DIGEST, 0),
+    ("ghcr.io/fadenstack", "refs/tags/v9.9.9-x", GOOD_DIGEST, 1),
     ("ghcr.io/fadenstack", "refs/tags/v0.7.5", GOOD_DIGEST, 0),
     ("ghcr.io/fadenstack", "refs/tags/v0.7.4.1", GOOD_DIGEST, 0),
     ("ghcr.io/fadenstack", "refs/tags/core-v0.7.5", GOOD_DIGEST, 0),
@@ -131,7 +169,8 @@ def test_the_guard_comes_first() -> None:
 def test_the_guards_ref_pattern(registry: str, ref: str, digest: str, code: int) -> None:
     """The same pattern, read by Python: bash's =~ and Python agree on this one."""
     run = _sign_job()["steps"][0]["run"]
-    (pattern,) = re.findall(r'\[\[ "\$GITHUB_REF" =~ (\S+) \]\]', run)
+    assert '[[ "$GITHUB_REF" =~ $REF_PATTERN ]]' in run
+    pattern = _sign_job()["env"]["REF_PATTERN"]
     (digest_pattern,) = re.findall(r'\[\[ "\$DIGEST" =~ (\S+) \]\]', run)
     allowed = (
         registry == "ghcr.io/fadenstack" and re.search(pattern, ref) is not None
@@ -156,8 +195,14 @@ def test_the_guard_refuses_test_paths_other_refs_and_a_missing_digest(
     if bash is None:
         pytest.skip("no bash here")
     run = _sign_job()["steps"][0]["run"]
-    env = {**os.environ, "REGISTRY": registry, "GITHUB_REF": ref, "DIGEST": digest}
-    result = subprocess.run(
-        [bash, "-c", run], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
-    )
-    assert result.returncode == code, result.stdout + result.stderr
+    pattern = _sign_job()["env"]["REF_PATTERN"]
+    for event in ("push", "workflow_dispatch", "pull_request_target", "workflow_run"):
+        env = {
+            **os.environ, "REGISTRY": registry, "GITHUB_REF": ref, "DIGEST": digest,
+            "GITHUB_EVENT_NAME": event, "REF_PATTERN": pattern,
+        }
+        result = subprocess.run(
+            [bash, "-c", run], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+        )
+        expected = code if event in ("push", "workflow_dispatch") else 1
+        assert result.returncode == expected, (event, result.stdout + result.stderr)

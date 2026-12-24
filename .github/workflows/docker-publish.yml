@@ -89,8 +89,9 @@ jobs:
           done
       - name: Check if building all
         id: manual
+        env:
+          SERVICES: ${{ github.event.inputs.services }}
         run: |
-          SERVICES="${{ github.event.inputs.services }}"
           # Build all on release tags or a manual run with all services selected.
           if [[ "$GITHUB_REF" == refs/tags/core-v* || "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "build_all=true" >> "$GITHUB_OUTPUT"
@@ -151,6 +152,9 @@ jobs:
       COSIGN_VERSION: v3.1.4  # as in release-supply-chain.yml
       IMAGE: ghcr.io/fadenstack/base
       DIGEST: ${{ needs.base.outputs.digest }}
+      # main, or a release tag such as v0.7.5, v0.7.4.1 or v0.8.0rc1. The check below turns it into the identity
+      # a verifier downstream asks for: this workflow at such a ref.
+      REF_PATTERN: '^refs/(heads/main|tags/(core-)?v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(rc[0-9]+)?)$'
     steps:
       - name: Only the release packages, from main or a release tag
         shell: bash
@@ -159,7 +163,11 @@ jobs:
         run: |
           set -euo pipefail
           [ "$REGISTRY" = ghcr.io/fadenstack ] || { echo "::error::Not signed: $REGISTRY is a test path."; exit 1; }
-          [[ "$GITHUB_REF" =~ ^refs/(heads/main|tags/(core-)?v[0-9]+\.[0-9]+\.[0-9]+.*)$ ]] \
+          case "$GITHUB_EVENT_NAME" in
+            push|workflow_dispatch) ;;
+            *) echo "::error::Not signed: started by $GITHUB_EVENT_NAME."; exit 1 ;;
+          esac
+          [[ "$GITHUB_REF" =~ $REF_PATTERN ]] \
             || { echo "::error::Not signed: $GITHUB_REF is neither main nor a release tag."; exit 1; }
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::The base job gave no digest."; exit 1; }
 
@@ -189,18 +197,21 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # As a release that pins this base checks it: this workflow's identity at this ref, for both.
+      # As a release that pins this base checks it: this workflow at main or a release tag, built from this
+      # commit, on a runner GitHub hosts. Not this run's own ref: the check would then pass whatever the guard let
+      # through.
       - name: Check the signature and the attestation
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          workflow="$GITHUB_REPOSITORY/.github/workflows/docker-publish.yml"
+          identity="^https://github\.com/fadenstack/fadenstack/\.github/workflows/docker-publish\.yml@${REF_PATTERN#^}"
           cosign verify "$IMAGE@$DIGEST" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity "https://github.com/$workflow@$GITHUB_REF" > /dev/null
-          gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$GITHUB_REPOSITORY" --signer-workflow "$workflow" \
-            --source-ref "$GITHUB_REF" > /dev/null
+            --certificate-identity-regexp "$identity" --certificate-github-workflow-repository fadenstack/fadenstack \
+            --certificate-github-workflow-sha "$GITHUB_SHA" > /dev/null
+          gh attestation verify "oci://$IMAGE@$DIGEST" --repo fadenstack/fadenstack --cert-identity-regex "$identity" \
+            --source-digest "$GITHUB_SHA" --deny-self-hosted-runners > /dev/null
           echo "Signed and attested: $IMAGE@$DIGEST"
 
   # ── Build each service ──────────────────────────────────────────────
