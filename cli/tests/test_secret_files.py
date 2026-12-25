@@ -15,7 +15,7 @@ import yaml
 
 from faden_cli.core import compose, secret_files
 from faden_cli.core.compose import ComposeContext
-from faden_cli.core.env_gen import write_env_file
+from faden_cli.core.env_gen import read_env_file, write_env_file
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
 KEYS = {
@@ -168,6 +168,122 @@ def test_a_required_key_whose_line_is_lost_keeps_its_file(tmp_path: Path) -> Non
     folder = tmp_path / "secrets"
     assert (folder / "FADEN_GATEWAY_ENCRYPTION_KEY").read_text(encoding="utf-8") == "chat-key"
     assert (folder / "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS").read_bytes() == b"", "a finished rotation's old key goes"
+
+
+def test_the_token_users_are_the_services_that_mount_the_token() -> None:
+    doc = _compose()
+    for key, users in secret_files.TOKEN_USERS.items():
+        source = next(name for name, spec in doc["secrets"].items() if spec["file"] == f"./secrets/{key}")
+        mounting = {
+            name for name, service in doc["services"].items()
+            if source in [entry["source"] for entry in service.get("secrets", [])]
+        }
+        assert set(users) == mounting, key
+
+
+def test_each_gate_listed_runs_in_its_service_s_network() -> None:
+    services = _compose()["services"]
+    joined = {
+        service["network_mode"].removeprefix("service:"): name
+        for name, service in services.items() if str(service.get("network_mode", "")).startswith("service:")
+    }
+    assert joined == compose.GATES
+
+
+def test_a_new_token_notes_its_users_until_they_are_recreated(tmp_path: Path) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    assert secret_files.pending_recreate(tmp_path) == [], "the first files: nothing runs with an older one"
+
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    ctx.base_cmd(starts=False)  # `faden logs` writes the files too; the next `faden up` still recreates
+    ctx.base_cmd()
+    assert secret_files.pending_recreate(tmp_path) == list(secret_files.TOKEN_USERS["FADEN_LOKI_TOKEN"])
+    note = tmp_path / "secrets" / secret_files.RECREATE
+    assert os.name == "nt" or stat.S_IMODE(note.stat().st_mode) == 0o600  # noqa: PLR2004 - owner only
+
+    secret_files.mark_recreated(tmp_path, ["grafana", "alloy"])
+    assert secret_files.pending_recreate(tmp_path) == ["loki-gate", "faden-backend", "faden-backend-worker"]
+    secret_files.mark_recreated(tmp_path, list(secret_files.TOKEN_USERS["FADEN_LOKI_TOKEN"]))
+    assert not (tmp_path / "secrets" / secret_files.RECREATE).exists()
+
+
+def test_a_lost_token_line_notes_nothing(tmp_path: Path) -> None:
+    """The file keeps the token the services started with (a required key): nothing changed for them."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {k: v for k, v in KEYS.items() if k != "FADEN_PROMETHEUS_TOKEN"})
+    ctx.write_secret_files()
+    assert secret_files.pending_recreate(tmp_path) == []
+
+
+def _up_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: list[str]) -> list[list[str]]:
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str], **_k: object) -> object:
+        ran.append(cmd)
+        return type("Done", (), {"returncode": 0, "stdout": ""})()
+
+    monkeypatch.setattr(compose, "_run", run)
+    monkeypatch.setattr(compose, "service_names", lambda _ctx: active)
+    return ran
+
+
+def test_up_recreates_what_a_new_token_has_not_reached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Compose hashes a secret's path, not its content: a plain up would leave the gate with the old token."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    active = ["loki", "loki-gate", "grafana", "grafana-gate", "faden-backend", "faden-backend-worker"]
+    ran = _up_with(tmp_path, monkeypatch, active)
+
+    assert compose.up(ctx) == 0
+
+    first, second = ran
+    assert first[-2:] == ["up", "-d"]
+    assert second[-9:] == [
+        "up", "-d", "--no-deps", "--force-recreate",
+        "loki-gate", "grafana", "faden-backend", "faden-backend-worker", "grafana-gate",
+    ], "alloy is off; grafana's gate goes with it"
+    assert secret_files.pending_recreate(tmp_path) == [], "alloy starts with the new file whenever it starts"
+
+
+def test_up_of_some_services_recreates_only_those(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": "a-new-prometheus-token"})
+    active = ["prometheus", "prometheus-gate", "grafana", "grafana-gate", "faden-backend"]
+    ran = _up_with(tmp_path, monkeypatch, active)
+
+    assert compose.up(ctx, services=["faden-backend"]) == 0
+
+    assert ran[1][-5:] == ["up", "-d", "--no-deps", "--force-recreate", "faden-backend"]
+    assert secret_files.pending_recreate(tmp_path) == ["prometheus-gate", "grafana"]
+
+
+def test_up_with_force_recreate_needs_no_second_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    ran = _up_with(tmp_path, monkeypatch, ["loki-gate"])
+
+    assert compose.up(ctx, force_recreate=True) == 0
+
+    assert len(ran) == 1 and "--force-recreate" in ran[0]
+    assert secret_files.pending_recreate(tmp_path) == []
+
+
+def test_a_failed_up_keeps_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: type("Done", (), {"returncode": 1})())
+
+    assert compose.up(ctx) == 1
+    assert "loki-gate" in secret_files.pending_recreate(tmp_path)
+    assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
 
 
 def test_up_refuses_without_a_required_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

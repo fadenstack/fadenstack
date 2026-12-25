@@ -332,7 +332,46 @@ def up(
     if services:
         cmd.extend(services)
     result = _run(cmd, stream=True)
-    return result.returncode
+    return result.returncode or _recreate_for_new_tokens(ctx, services=services, recreated=force_recreate)
+
+
+#: A gate runs in its service's network (network_mode: service:<name>). Recreated alone, the service leaves
+#: its gate in the removed container's network, where Docker cannot start it again: the gate goes along.
+GATES: dict[str, str] = {"loki": "loki-gate", "prometheus": "prometheus-gate", "grafana": "grafana-gate"}
+
+
+def _recreate_for_new_tokens(ctx: ComposeContext, *, services: list[str] | None, recreated: bool) -> int:
+    """Recreate the services a changed token has not reached yet (core/secret_files.py, TOKEN_USERS).
+
+    Compose recreates a service whose configuration changed. A new token is the same file with another
+    content, so ``up`` alone left the gates checking the old token and the services sending it.
+    """
+    from faden_cli.core import secret_files  # noqa: PLC0415
+
+    if ctx.project_dir is None:
+        return 0
+    project = Path(str(ctx.project_dir))
+    pending = secret_files.pending_recreate(project)
+    pending = [name for name in pending if services is None or name in services]
+    if not pending:
+        return 0
+    if recreated:  # --force-recreate: up just did it
+        secret_files.mark_recreated(project, pending)
+        return 0
+    active = set(service_names(ctx))
+    if not active:
+        warning(f"Could not list the services. Still to recreate for a new token: {', '.join(pending)}.")
+        return 0
+    targets = [name for name in pending if name in active]
+    targets += [GATES[name] for name in targets if GATES.get(name) in active and GATES[name] not in targets]
+    if targets:
+        info(f"A token changed: recreating {', '.join(targets)}, so they use the new one.")
+        result = _run([*ctx.base_cmd(), "up", "-d", "--no-deps", "--force-recreate", *targets], stream=True)
+        if result.returncode != 0:
+            return result.returncode
+    # A service of a module that is off starts with the files as they are, whenever it starts.
+    secret_files.mark_recreated(project, pending)
+    return 0
 
 
 def service_names(ctx: ComposeContext) -> list[str]:

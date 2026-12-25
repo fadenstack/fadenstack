@@ -28,10 +28,13 @@ _MODULE_SECRET_KEYS: tuple[str, ...] = tuple(key for group in _MODULE_SECRET_GRO
 
 #: What Loki's gate asks every request for (shared/gate/bearer.conf): the backend, Grafana and Alloy send it.
 #: Loki has no sign-in of its own (ASVS 5.0 V13.2.1).
-#: Not a key that seals data: a new value only needs the services restarted, which every compose up does.
+#: Not a key that seals data. Compose mounts it as a file (core/secret_files.py). A new value reaches the gate
+#: and the services that send it when faden up recreates them (secret_files.TOKEN_USERS): compose does not.
 LOKI_TOKEN_KEY = "FADEN_LOKI_TOKEN"  # noqa: S105 - the variable's name
 #: The same for Prometheus (its gate, shared/gate/bearer.conf): the backend and Grafana send it.
 PROMETHEUS_TOKEN_KEY = "FADEN_PROMETHEUS_TOKEN"  # noqa: S105 - the variable's name
+#: The shortest token a gate starts with (gate/run.sh): secrets.token_urlsafe(32). Deploy writes 64.
+GATE_TOKEN_MIN = 43
 
 # Keys that contain cryptographic secrets. These must never be replaced
 # when regenerating an .env file because changing them would make
@@ -246,8 +249,9 @@ def dev_env_vars(
         "CLICKHOUSE_MIGRATION_URL": "clickhouse://clickhouse:9000",
         "CLICKHOUSE_URL": "http://clickhouse:8123",
         "REDIS_AUTH": pw,
-        LOKI_TOKEN_KEY: "dev-loki-token",
-        PROMETHEUS_TOKEN_KEY: "dev-prometheus-token",
+        # Random here too: a gate starts with no token shorter than 43 characters (gate/run.sh).
+        LOKI_TOKEN_KEY: _random_secret(),
+        PROMETHEUS_TOKEN_KEY: _random_secret(),
         "MINIO_ROOT_USER": "minio",
         "MINIO_ROOT_PASSWORD": pw,
         "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT": "http://minio:9000",
@@ -679,12 +683,16 @@ def set_env_values(env_path: Path, values: dict[str, str]) -> None:
 def fill_dev_env(env_path: Path) -> list[str]:
     """Give a development ``.env`` the keys the compose file requires that it lacks, with development values.
 
-    A development stack's own ``.env`` predates them: the compose file supplied fixed values. Returns the
-    keys it added, never their values.
+    A development stack's own ``.env`` predates them: the compose file supplied fixed values. A gate token
+    shorter than a gate starts with (the fixed ones development had) gets a new one. Returns the keys it added
+    or replaced, never their values.
     """
     current = read_env_file(env_path)
     dev = dev_env_vars()
     added = {key: dev[key] for key in REQUIRED_KEYS if not current.get(key)}
+    for key in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY):
+        if len(current.get(key, "")) < GATE_TOKEN_MIN:
+            added[key] = dev[key]
     if CREDENTIAL_PEPPER in added and current.get(SETTINGS_MASTER_KEY):
         added[CREDENTIAL_PEPPER] = current[SETTINGS_MASTER_KEY]  # what keyed the hashes before the setting
     if added:

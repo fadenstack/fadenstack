@@ -58,6 +58,15 @@ REQUIRED: frozenset[str] = frozenset({
     "FADEN_LOKI_TOKEN",
     "FADEN_PROMETHEUS_TOKEN",
 })
+#: Who sends or checks each token (the compose file's ``secrets:``). Each reads it when it starts. Compose
+#: recreates nothing for a changed file: it hashes the file's path, not its content. So a changed token is
+#: noted in :data:`RECREATE` until ``faden up`` recreated these (compose.up). Till then, the old one holds.
+TOKEN_USERS: dict[str, tuple[str, ...]] = {
+    "FADEN_LOKI_TOKEN": ("loki-gate", "grafana", "alloy", "faden-backend", "faden-backend-worker"),
+    "FADEN_PROMETHEUS_TOKEN": ("prometheus-gate", "grafana", "faden-backend"),
+}
+#: The services a changed token has not reached yet, one name a line (in the folder, beside the files).
+RECREATE = ".recreate"
 _READABLE = 0o644
 
 
@@ -180,12 +189,35 @@ def put_back(project_dir: Path, files: Mapping[str, bytes | None]) -> None:
     sync_dir(folder)
 
 
+def pending_recreate(project_dir: Path) -> list[str]:
+    """The services a changed token has not reached yet (:data:`TOKEN_USERS`), in the order noted."""
+    data = _held(project_dir / FOLDER / RECREATE) or b""
+    names = [line.strip() for line in data.decode("utf-8", errors="replace").splitlines()]
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def _note_recreate(folder: Path, services: list[str]) -> None:
+    names = list(dict.fromkeys([*pending_recreate(folder.parent), *services]))
+    write_private(folder / RECREATE, "".join(f"{name}\n" for name in names).encode("utf-8"), mode=0o600)
+
+
+def mark_recreated(project_dir: Path, services: list[str]) -> None:
+    """Strike *services* from :func:`pending_recreate`: they started with the token files as they are now."""
+    left = [name for name in pending_recreate(project_dir) if name not in services]
+    path = project_dir / FOLDER / RECREATE
+    if not left:
+        path.unlink(missing_ok=True)
+    else:
+        write_private(path, "".join(f"{name}\n" for name in left).encode("utf-8"), mode=0o600)
+
+
 def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None = None) -> list[str]:
     """Write every key's file from *env_file* into ``<project_dir>/secrets/``; the required keys .env lacks.
 
     Those keep the file they have: it can be the last copy of a key whose line was lost, and an empty one would
     stop the service that reads it. A sealing key's file that holds another value, kept nowhere, stops the
-    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back).
+    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back). A token that
+    replaces another notes its users for ``faden up`` to recreate (:func:`pending_recreate`).
     """
     from faden_cli.core.registry import SECRET_FILE_KEYS  # noqa: PLC0415 -- an add-on's keys, added at start
 
@@ -194,6 +226,7 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     folder = private_dir(project_dir / FOLDER)
     changed = False
+    recreate: list[str] = []
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):
         path = folder / name
         if path.is_dir():
@@ -207,6 +240,10 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
             # service starts with it: the file can be a key's last copy.
             write_private(path, data, mode=_READABLE, durable=True)
             changed = True
+            if name in TOKEN_USERS and current and current.strip():
+                recreate.extend(TOKEN_USERS[name])
+    if recreate:
+        _note_recreate(folder, recreate)
     if changed:
         sync_dir(folder)
     return sorted(name for name in REQUIRED if not values.get(name, "").strip())
