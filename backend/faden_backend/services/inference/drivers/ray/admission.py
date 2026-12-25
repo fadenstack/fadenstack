@@ -128,8 +128,13 @@ class RayDeploymentManager(BaseRayDeploymentManager):
         Refused: copies pinned to the head while it runs no models
         (``head_runs_models`` off), where Ray would never place them, and
         copies that take a capped machine past its cap (``machine_caps``).
+
+        A deployment that asks for no share of its whole accelerators' memory
+        first gets the room its capped machine has left, written into *spec*
+        (``machine_caps.fill_default_share``).
         """
         await self._refuse_head_pin(session, environment, spec)
+        await machine_caps.fill_default_share(session, environment, spec)
         await machine_caps.check(session, environment, spec)
 
     async def admit_change(

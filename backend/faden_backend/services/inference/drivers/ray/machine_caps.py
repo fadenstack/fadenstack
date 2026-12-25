@@ -19,6 +19,11 @@ cluster's models may take together. A machine gets one in two ways:
   new ``.env``; no share is copied into the cluster. An operator's cap for the
   machine wins.
 
+A new deployment whose copies take whole accelerators and that asks for no
+share of their memory gets the room its capped machine has left, at most the
+compiler's default (``fill_default_share``). Without that, the default of 0.80
+does not fit beside the server on the server's own host.
+
 A machine without a cap is not checked. The check runs when a deployment is
 created, when its spec changes and when it is started again, and refuses only a
 change that adds load to a capped machine: lowering a share or the copies on a
@@ -47,6 +52,10 @@ from faden_backend.services.inference.drivers.ray.compiler import DEFAULT_GPU_ME
 from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig
 from faden_backend.settings import settings
 
+#: The least share a filled-in default may be. With less room left, nothing is
+#: filled in and the check refuses the deployment with its own sentence.
+MIN_DEFAULT_SHARE = 0.10
+
 #: Rounding slack: shares are typed with two decimals.
 _EPSILON = 1e-6
 
@@ -74,6 +83,15 @@ def copy_load(spec: dict[str, Any]) -> float:
         topology = spec.get("topology") or {}
         gpus = float((topology.get("tensor_parallel_size") or 1) * (topology.get("pipeline_parallel_size") or 1))
     return gpus * (asked if asked is not None else DEFAULT_GPU_MEMORY_UTILIZATION)
+
+
+def _accelerators_per_copy(spec: dict[str, Any]) -> float:
+    """How many accelerators one copy takes, as ``copy_load`` counts them."""
+    gpus = _number(((spec.get("resources") or {}).get("replica") or {}).get("gpus"))
+    if gpus is not None:
+        return gpus
+    topology = spec.get("topology") or {}
+    return float((topology.get("tensor_parallel_size") or 1) * (topology.get("pipeline_parallel_size") or 1))
 
 
 def copy_count(spec: dict[str, Any], desired_state: str | None) -> int:
@@ -127,6 +145,104 @@ class _Load:
     load: float
 
 
+def _load_of(
+    this: dict[str, Any],
+    state: str | None,
+    *,
+    machines: list[InfraNode],
+    config: RayEnvironmentConfig,
+    head_id: Any,
+) -> _Load | None:
+    node = landing_machine(this, machines, config, head_id)
+    if node is None:
+        return None
+    return _Load(node, copy_count(this, state) * copy_load(this))
+
+
+async def _used_by_others(
+    session: AsyncSession,
+    environment: InferenceEnvironment,
+    machine: InfraNode,
+    *,
+    machines: list[InfraNode],
+    config: RayEnvironmentConfig,
+    deployment_id: uuid.UUID | None,
+) -> float:
+    """What the cluster's other deployments take on *machine*, in accelerators' worth of memory."""
+    used = 0.0
+    for other in await DeploymentDAO(session).list_all(environment_id=environment.id):
+        if deployment_id is not None and other.id == deployment_id:
+            continue
+        theirs = _load_of(
+            dict(other.spec_json or {}), other.desired_state,
+            machines=machines, config=config, head_id=environment.head_node_id,
+        )
+        if theirs is not None and str(theirs.machine.id) == str(machine.id):
+            used += theirs.load
+    return used
+
+
+def _asks_for_no_share(spec: dict[str, Any]) -> bool:
+    """Whether *spec*'s copies take whole accelerators and name no share of their memory."""
+    engine = spec.get("engine")
+    engine_config = engine.get("config") if isinstance(engine, dict) else None
+    if isinstance(engine_config, dict) and "gpu_memory_utilization" in engine_config:
+        return False
+    return _accelerators_per_copy(spec) >= 1
+
+
+def _write_share(spec: dict[str, Any], share: float) -> None:
+    if not isinstance(spec.get("engine"), dict):
+        spec["engine"] = {}
+    if not isinstance(spec["engine"].get("config"), dict):
+        spec["engine"]["config"] = {}
+    spec["engine"]["config"]["gpu_memory_utilization"] = share
+
+
+async def fill_default_share(
+    session: AsyncSession, environment: InferenceEnvironment, spec: dict[str, Any],
+) -> float | None:
+    """Give a new deployment the room its capped machine has left, when it asks for no share.
+
+    For copies with whole accelerators and no ``gpu_memory_utilization`` the
+    compiler uses ``DEFAULT_GPU_MEMORY_UTILIZATION``, which takes more than the
+    cap on the server's own host (``faden tune`` keeps 0.70 there by default).
+    Such a deployment gets the lower of that default and what the machine's cap
+    leaves after the other models there, shared among its copies and rounded
+    down to whole percent. The value is written into ``engine.config`` of
+    *spec*, so the saved deployment shows what it runs with.
+
+    Left alone: an explicit value, copies that share an accelerator (they carry
+    their share), copies Ray places among several machines, a machine without a
+    cap, and a machine with less than ``MIN_DEFAULT_SHARE`` left, where
+    ``check`` refuses with its sentence.
+
+    Returns the share written, or None.
+    """
+    config = RayEnvironmentConfig.model_validate(environment.config_json or {})
+    if not config.machine_caps and not config.server_host_machine:
+        return None
+    copies = copy_count(spec, DeploymentDesiredState.ACTIVE.value)
+    if copies <= 0 or not _asks_for_no_share(spec):
+        return None
+    machines = await EnvironmentNodeDAO(session).machines(environment.id)
+    node = landing_machine(spec, machines, config, environment.head_node_id) if machines else None
+    capped = cap_of(node, config) if node is not None else None
+    if node is None or capped is None:
+        return None
+    accelerators = max(1, int((node.capabilities_json or {}).get("gpu_count") or 0))
+    used = await _used_by_others(
+        session, environment, node, machines=machines, config=config, deployment_id=None,
+    )
+    room = capped[0] * accelerators - used
+    room_per_copy = room / (copies * _accelerators_per_copy(spec))
+    share = min(DEFAULT_GPU_MEMORY_UTILIZATION, int(room_per_copy * 100 + _EPSILON) / 100)
+    if share < MIN_DEFAULT_SHARE:
+        return None
+    _write_share(spec, share)
+    return share
+
+
 async def check(
     session: AsyncSession,
     environment: InferenceEnvironment,
@@ -156,10 +272,7 @@ async def check(
     head_id = environment.head_node_id
 
     def load_of(this: dict[str, Any], state: str | None) -> _Load | None:
-        node = landing_machine(this, machines, config, head_id)
-        if node is None:
-            return None
-        return _Load(node, copy_count(this, state) * copy_load(this))
+        return _load_of(this, state, machines=machines, config=config, head_id=head_id)
 
     wanted = load_of(spec, desired_state)
     if wanted is None or wanted.load <= 0:
@@ -171,13 +284,9 @@ async def check(
     if before is not None and str(before.machine.id) == str(wanted.machine.id) and wanted.load <= before.load + _EPSILON:
         return  # no more than it had there: never refuse a step down
 
-    used = 0.0
-    for other in await DeploymentDAO(session).list_all(environment_id=environment.id):
-        if deployment_id is not None and other.id == deployment_id:
-            continue
-        theirs = load_of(dict(other.spec_json or {}), other.desired_state)
-        if theirs is not None and str(theirs.machine.id) == str(wanted.machine.id):
-            used += theirs.load
+    used = await _used_by_others(
+        session, environment, wanted.machine, machines=machines, config=config, deployment_id=deployment_id,
+    )
 
     cap, source = capped
     accelerators = max(1, int((wanted.machine.capabilities_json or {}).get("gpu_count") or 0))

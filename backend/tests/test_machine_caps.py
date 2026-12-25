@@ -274,3 +274,101 @@ async def test_a_cap_and_the_server_host_can_be_set_on_the_clusters_machines(
     config = {"machine_caps": {str(nodes[1].id): 0.6}, "server_host_machine": str(nodes[0].id)}
 
     assert await _ray_driver().environment_manager.prepare_config(dbsession, env, config) == config
+
+
+# ---------------------------------------------------------------------------
+# A new deployment that asks for no share gets the room that is left
+# ---------------------------------------------------------------------------
+
+
+def _whole(copies: int = 1, **engine: Any) -> dict[str, Any]:
+    spec = _deployment_spec(replicas=copies)  # one whole accelerator per copy, no share asked for
+    spec["engine"]["config"].update(engine)
+    return spec
+
+
+def _asked(spec: dict[str, Any]) -> Any:
+    return spec["engine"]["config"].get("gpu_memory_utilization")
+
+
+async def test_the_server_host_gives_a_new_model_the_room_it_has_left(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole()
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)  # 0.80 would be refused
+
+    assert _asked(spec) == 0.25  # 0.70 less the 0.45 the other model takes
+
+
+async def test_the_default_is_never_more_than_the_compilers(deployment_env, dbsession: AsyncSession) -> None:
+    host = str(node_id(deployment_env))
+    env, dep, _node = await _one_box(dbsession, deployment_env, machine_caps={host: 1.0})
+    dep.desired_state = "stopped"
+    spec = _whole()
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+
+    assert _asked(spec) == 0.80
+
+
+async def test_copies_share_the_room_rounded_down(deployment_env, dbsession: AsyncSession, reserve) -> None:
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole(copies=2)
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+
+    assert _asked(spec) == 0.12  # 0.25 for two copies
+
+
+async def test_an_explicit_share_is_kept_and_checked(deployment_env, dbsession: AsyncSession, reserve) -> None:
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole(gpu_memory_utilization=0.5)
+
+    with pytest.raises(AdmissionRefused, match="would take 50 %"):
+        await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+    assert _asked(spec) == 0.5
+
+
+async def test_with_too_little_room_nothing_is_filled_in_and_the_check_refuses(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.5)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole()
+
+    with pytest.raises(AdmissionRefused, match="would take 80 %"):
+        await _ray_driver().deployment_manager.admit(dbsession, env, spec)  # 0.05 left: under 0.10
+    assert _asked(spec) is None
+
+
+async def test_without_a_cap_or_with_a_shared_accelerator_nothing_is_filled_in(
+    deployment_env, dbsession: AsyncSession,
+) -> None:
+    host = str(node_id(deployment_env))
+    env, _dep, _node = await _one_box(dbsession, deployment_env)
+    spec = _whole()
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+    assert _asked(spec) is None
+
+    env.config_json = {**(env.config_json or {}), "machine_caps": {host: 0.9}}
+    shared = _spec(0.2)
+    await _ray_driver().deployment_manager.admit(dbsession, env, shared)
+    assert "gpu_memory_utilization" not in shared["engine"]["config"]
+
+
+async def test_the_saved_deployment_carries_the_filled_in_share(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+
+    created = await DeploymentService(dbsession).create(
+        environment_id=env.id, model_id=dep.model_id, name=f"dep-{uuid.uuid4().hex[:12]}", spec=_whole(),
+    )
+
+    assert created.spec_json["engine"]["config"]["gpu_memory_utilization"] == 0.25
