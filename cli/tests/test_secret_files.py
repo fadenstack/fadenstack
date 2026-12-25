@@ -222,12 +222,16 @@ def test_a_lost_token_line_notes_nothing(tmp_path: Path) -> None:
     assert secret_files.pending_recreate(tmp_path) == []
 
 
-def _up_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: list[str]) -> list[list[str]]:
+def _up_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: list[str], codes: tuple[int, ...] = (),
+) -> list[list[str]]:
+    """Each compose command recorded; the first ones answer *codes*, the rest 0."""
     ran: list[list[str]] = []
 
     def run(cmd: list[str], **_k: object) -> object:
+        code = codes[len(ran)] if len(ran) < len(codes) else 0
         ran.append(cmd)
-        return type("Done", (), {"returncode": 0, "stdout": ""})()
+        return type("Done", (), {"returncode": code, "stdout": ""})()
 
     monkeypatch.setattr(compose, "_run", run)
     monkeypatch.setattr(compose, "service_names", lambda _ctx: active)
@@ -292,27 +296,44 @@ def test_a_failed_up_keeps_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
 
 
-def test_a_failed_up_recreates_nothing_and_names_what_is_left(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The backend still running can be the release before, kept because its migrator failed.
+def test_a_failed_up_recreates_all_but_the_backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A replaced token, perhaps one that leaked, stops opening Loki: the gates get the new one anyway.
 
-    Recreated with --no-deps it would start the new code on the old schema.
+    The backend still running can be the release before, kept because its migrator failed. Recreated with
+    --no-deps it would start the new code on the old schema: it and its worker wait for the next up.
     """
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
     write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
-    ran = _up_with(tmp_path, monkeypatch, ["loki-gate", "faden-backend", "faden-backend-migrator"])
-    failed = type("Done", (), {"returncode": 1})()
-    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: (ran.append(cmd), failed)[1])
+    active = ["loki", "loki-gate", "grafana", "grafana-gate", "alloy",
+              "faden-backend", "faden-backend-worker", "faden-backend-migrator"]
+    ran = _up_with(tmp_path, monkeypatch, active, codes=(1,))
     said: list[str] = []
     monkeypatch.setattr(compose, "warning", said.append)
 
     assert compose.up(ctx, wait=True, force_recreate=True) == 1, "the up's own failure stays the answer"
 
-    assert len(ran) == 1, "no second up"
-    assert secret_files.pending_recreate(tmp_path) == list(secret_files.TOKEN_USERS["FADEN_LOKI_TOKEN"])
-    assert said and "loki-gate" in said[0] and "faden-backend" in said[0]
+    assert ran[1][ran[1].index("--force-recreate") + 1:] == ["loki-gate", "grafana", "alloy", "grafana-gate"]
+    assert secret_files.pending_recreate(tmp_path) == ["faden-backend", "faden-backend-worker"]
+    assert len(said) == 1 and "faden-backend, faden-backend-worker keep the old token" in said[0]
+
+
+def test_a_recreate_that_fails_says_the_old_token_is_still_accepted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": "a-new-prometheus-token"})
+    recreate_failed = 3
+    active = ["prometheus", "prometheus-gate", "grafana", "faden-backend"]
+    _up_with(tmp_path, monkeypatch, active, codes=(0, recreate_failed))
+    said: list[str] = []
+    monkeypatch.setattr(compose, "warning", said.append)
+
+    assert compose.up(ctx) == recreate_failed
+
+    assert len(said) == 1 and "the gates still accept the old token" in said[0]
+    assert secret_files.pending_recreate(tmp_path) == ["prometheus-gate", "grafana", "faden-backend"]
 
 
 def test_the_note_is_written_before_the_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

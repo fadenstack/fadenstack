@@ -343,6 +343,11 @@ def up(
 GATES: dict[str, str] = {"loki": "loki-gate", "prometheus": "prometheus-gate", "grafana": "grafana-gate"}
 
 
+#: Run the release's code against its database. After a failed up the one running can be the release before,
+#: kept because its migrator failed: recreated with --no-deps it would start the new code on the old schema.
+HELD_AFTER_FAILED_UP: frozenset[str] = frozenset({"faden-backend", "faden-backend-worker"})
+
+
 def _recreate_for_new_tokens(
     ctx: ComposeContext, *, services: list[str] | None, recreated: bool, failed: bool = False,
 ) -> int:
@@ -352,9 +357,9 @@ def _recreate_for_new_tokens(
     content, so ``up`` alone left the gates checking the old token and the services sending it. What could not
     be recreated stays noted, and is named.
 
-    Not after an up that *failed*: a running container can be one the up did not replace, such as the backend
-    of the release before, kept because its migrator failed. Recreated with --no-deps it would start the new
-    code on the old schema. The next up that finishes recreates them.
+    After an up that *failed* too, so that a replaced token, perhaps one that leaked, stops opening Loki and
+    Prometheus; except the backend and its worker (:data:`HELD_AFTER_FAILED_UP`). The next up that finishes
+    recreates them.
     """
     from faden_cli.core import secret_files  # noqa: PLC0415
 
@@ -363,27 +368,39 @@ def _recreate_for_new_tokens(
     project = Path(str(ctx.project_dir))
     pending = secret_files.pending_recreate(project)
     pending = [name for name in pending if services is None or name in services]
-    if not pending:
-        return 0
-    left = (f"Still to recreate for a new token, until then on the old one: {', '.join(pending)}. "
-            "The next faden up that finishes recreates them.")
     if recreated and not failed:  # --force-recreate: up just did it
         secret_files.mark_recreated(project, pending)
         return 0
-    active = set() if failed else set(service_names(ctx))
-    if not active:
-        warning(left if failed else f"Could not list the services. {left}")
+    held = [name for name in pending if failed and name in HELD_AFTER_FAILED_UP]
+    code = _recreate(ctx, project, [name for name in pending if name not in held])
+    if held:
+        warning(f"{', '.join(held)} keep the old token: faden up did not finish. Once the gates have the new "
+                "one, they refuse it, until the next faden up that finishes recreates them.")
+    return code
+
+
+def _recreate(ctx: ComposeContext, project: Path, due: list[str]) -> int:
+    """Recreate *due* (and the gate of each), then strike them from the note; name them when that fails."""
+    from faden_cli.core import secret_files  # noqa: PLC0415
+
+    if not due:
         return 0
-    targets = [name for name in pending if name in active]
+    still = (f"Not recreated for the new token: {', '.join(due)}. Until they are, the gates still accept the "
+             "old token. The next faden up that finishes recreates them.")
+    active = set(service_names(ctx))
+    if not active:
+        warning(f"Could not list the services. {still}")
+        return 0
+    targets = [name for name in due if name in active]
     targets += [GATES[name] for name in targets if GATES.get(name) in active and GATES[name] not in targets]
     if targets:
         info(f"A token changed: recreating {', '.join(targets)}, so they use the new one.")
         result = _run([*ctx.base_cmd(), "up", "-d", "--no-deps", "--force-recreate", *targets], stream=True)
         if result.returncode != 0:
-            warning(left)
+            warning(still)
             return result.returncode
     # A service of a module that is off starts with the files as they are, whenever it starts.
-    secret_files.mark_recreated(project, pending)
+    secret_files.mark_recreated(project, due)
     return 0
 
 
