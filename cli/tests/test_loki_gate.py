@@ -109,6 +109,14 @@ def test_deploy_writes_a_random_token_and_upgrade_adds_one_it_then_keeps(tmp_pat
     assert read_env_file(env)[LOKI_TOKEN_KEY] == added, "an upgrade keeps it"
 
 
+def test_alloy_answers_its_own_loopback_only() -> None:
+    """Nothing connects to Alloy; its page showed its configuration and the containers it reads."""
+    alloy = SERVICES["alloy"]
+    assert "--server.http.listen-addr=127.0.0.1:12345" in alloy["command"].split()
+    assert "ports" not in alloy
+    assert "loki.source.api" not in (SHARED / "alloy" / "config.alloy").read_text(encoding="utf-8"), "no receiver"
+
+
 def test_a_development_stack_starts_the_gate_with_loki() -> None:
     assert INFRA_SERVICES.index("loki-gate") == INFRA_SERVICES.index("loki") + 1
 
