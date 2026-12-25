@@ -171,3 +171,20 @@ async def test_behind_the_gate_a_machine_gets_no_straight_address(
     assert asked.json() == {"loki_url": "/api/node-files/logs", "via": "backend"}
     assert older.json() == {"loki_url": None}
     assert own.json() == {"loki_url": "https://logs.example.org"}, "an address the operator set is theirs"
+
+
+def test_the_live_tail_handshake_never_reaches_the_log_at_debug() -> None:
+    """At DEBUG, websockets logs a handshake's headers, the gate's "Authorization: Bearer" among them."""
+    import logging
+
+    from faden_backend.log import quiet_handshake_loggers
+
+    logger = logging.getLogger("websockets.client")
+    before = logging.getLogger("websockets").level
+    try:
+        logging.getLogger("websockets").setLevel(logging.DEBUG)
+        quiet_handshake_loggers()
+        assert not logger.isEnabledFor(logging.DEBUG)
+        assert logger.isEnabledFor(logging.INFO)
+    finally:
+        logging.getLogger("websockets").setLevel(before)
