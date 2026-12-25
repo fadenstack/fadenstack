@@ -315,10 +315,44 @@ def test_a_token_the_gates_refuse_stops_the_write(tmp_path: Path, token: str) ->
     before = {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()}
     write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": token})
 
-    with pytest.raises(secret_files.UnusableToken, match="FADEN_LOKI_TOKEN"):
+    with pytest.raises(secret_files.UnusableToken, match="FADEN_LOKI_TOKEN") as refused:
         secret_files.write(tmp_path, tmp_path / ".env")
 
+    assert token not in str(refused.value)
+    assert "the running gates and services keep the token they started with" in str(refused.value)
     assert {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()} == before
+
+
+def test_without_a_container_list_each_gate_goes_with_its_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recreated alone, grafana would leave its gate behind for good (it joins the container that went)."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": NEW_PROMETHEUS_TOKEN})
+    active = ["prometheus", "prometheus-gate", "grafana", "grafana-gate", "faden-backend"]
+    ran = _up_with(tmp_path, monkeypatch, active, rows=[])
+
+    assert compose.up(ctx) == 0
+
+    targets = ran[1][ran[1].index("--force-recreate") + 1:]
+    assert targets == ["prometheus-gate", "grafana", "faden-backend", "grafana-gate"]
+
+
+@pytest.mark.parametrize("found", [
+    '{"Service": "loki", "State": "running"}\n{"Service": "loki-gate", "State": "restarting"}\n',
+    '[{"Service": "loki", "State": "running"}, {"Service": "loki-gate", "State": "restarting"}]\n',
+])
+def test_ps_reads_both_ways_compose_writes_its_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: str,
+) -> None:
+    """One object a line, or one array (an older Compose)."""
+    ctx = _install(tmp_path, KEYS)
+    done = type("Done", (), {"returncode": 0, "stdout": found})()
+    monkeypatch.setattr(compose, "_run", lambda _cmd, **_k: done)
+
+    rows = [(row.service, row.state) for row in compose.ps(ctx)]
+    assert rows == [("loki", "running"), ("loki-gate", "restarting")]
 
 
 def test_up_with_force_recreate_needs_no_second_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -227,29 +227,62 @@ def test_a_deploy_on_an_existing_env_stops_too(deployable: Path) -> None:  # noq
     assert env.read_bytes() == before
 
 
-def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The backup's own ``.env``: it would go in after the databases were swapped."""
+#: The exit a restore test's stand-in gives where the restore would start changing things.
+_REACHED = 7
+
+
+def _backup_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, values: dict[str, str],
+) -> tuple[Path, list[str]]:
+    """A backup whose ``.env.bak`` holds *values*; past the checks, the restore exits :data:`_REACHED`."""
     folder = tmp_path / "backup"
     folder.mkdir()
-    values = {key: value for key, value in default_env_vars().items() if key != CHAT_KEY}
     write_env_file(folder / ".env.bak", values)
-    monkeypatch.setattr(restore, "read_manifest", lambda _source: {"databases": {}, "env_snapshot": ".env.bak"})
+    manifest = {"databases": {}, "env_snapshot": ".env.bak"}
+    monkeypatch.setattr(restore, "read_manifest", lambda _source: manifest)
     monkeypatch.setattr(restore, "verify_backup", lambda *_a: [])
-    monkeypatch.setattr(restore, "load_config", lambda: SimpleNamespace(profiles=[], install_dir=str(tmp_path)))
+    config = SimpleNamespace(profiles=[], install_dir=str(tmp_path))
+    monkeypatch.setattr(restore, "load_config", lambda: config)
     reached: list[str] = []
 
     def build(_cfg: object) -> None:
         reached.append("restore")
-        raise SystemExit(7)
+        raise SystemExit(_REACHED)
 
     monkeypatch.setattr(restore, "build_context_from_config", build)
+    return folder, reached
+
+
+def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backup's own ``.env``: it would go in after the databases were swapped."""
+    values = {key: value for key, value in default_env_vars().items() if key != CHAT_KEY}
+    folder, reached = _backup_with(tmp_path, monkeypatch, values)
 
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
     assert result.exit_code == 1 and reached == [], result.output
     assert CHAT_KEY in result.output and "--skip-env" in result.output
 
     for flag in ("--skip-env", "--db-only"):
-        assert CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag]).exit_code == 7, f"{flag} keeps .env"
+        kept = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag])
+        assert kept.exit_code == _REACHED, f"{flag} keeps .env"
+
+
+def test_a_restore_stops_before_anything_on_a_token_the_gates_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After the swap, the first compose command stops on it, where the restore can no longer go back."""
+    token = "set-by-hand"
+    folder, reached = _backup_with(tmp_path, monkeypatch, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+    assert result.exit_code == 1 and reached == [], result.output
+    said = " ".join(result.output.split())
+    assert "FADEN_LOKI_TOKEN" in said and "Nothing was changed." in said and "--skip-env" in said
+    assert token not in result.output
+
+    for flag in ("--skip-env", "--db-only"):
+        kept = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag])
+        assert kept.exit_code == _REACHED, f"{flag} keeps .env"
 
 
 def test_a_token_group_holds_one_value(tmp_path: Path) -> None:

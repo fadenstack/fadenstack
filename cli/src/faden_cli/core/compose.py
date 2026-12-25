@@ -632,12 +632,19 @@ def ps(ctx: ComposeContext) -> list[ComposeService]:
         return []
 
     services: list[ComposeService] = []
-    for line in result.stdout.strip().splitlines():
-        line = line.strip()
-        if not line:
+    found = result.stdout.strip()
+    # One object a line; an older Compose writes one array of them.
+    rows: list[object] = []
+    for line in [found] if found.startswith("[") else found.splitlines():
+        try:
+            parsed = _json.loads(line) if line.strip() else []
+        except ValueError:
+            continue
+        rows.extend(parsed if isinstance(parsed, list) else [parsed])
+    for obj in rows:
+        if not isinstance(obj, dict):
             continue
         try:
-            obj = _json.loads(line)
             svc = ComposeService(
                 name=obj.get("Name", ""),
                 service=obj.get("Service", ""),

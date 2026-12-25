@@ -103,8 +103,16 @@ class UnusableToken(SecretFileError):  # noqa: N818 -- named like KeyFileDiffers
         super().__init__(
             f"{', '.join(names)} in {env_file}: a gate starts only with a token of {GATE_TOKEN_MIN} "
             "characters or more, letters, digits, - and _ only, as faden deploy writes them. "
-            "Nothing was written."
+            "Nothing was written: the running gates and services keep the token they started with."
         )
+
+
+def unusable_tokens(values: Mapping[str, str]) -> list[str]:
+    """The tokens in *values* a gate would not start with (gate/run.sh). An empty one is missing, not this."""
+    return [
+        name for name in TOKEN_USERS
+        if values.get(name, "").strip() and not _GATE_TOKEN.fullmatch(values[name])
+    ]
 
 
 def uses_secret_files(compose_files: list[Path]) -> bool:
@@ -242,11 +250,7 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
     if found := replaced(project_dir, values, kept=kept):
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     # Checked here, not by a gate that stops at once and starts again and again: compose waits for it in vain.
-    unusable = [
-        name for name in TOKEN_USERS
-        if values.get(name, "").strip() and not _GATE_TOKEN.fullmatch(values[name])
-    ]
-    if unusable:
+    if unusable := unusable_tokens(values):
         raise UnusableToken(env_file, unusable)
     folder = private_dir(project_dir / FOLDER)
     changed = False
