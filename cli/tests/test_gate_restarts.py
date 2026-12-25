@@ -101,8 +101,19 @@ def test_the_name_without_braces_counts_too(tmp_path: Path) -> None:
 
 def test_no_size_check_before_the_count() -> None:
     """The gate checks Content-Length as it finds the location, before any count, and logs each refusal."""
-    for name in ("bearer.conf", "console.conf"):
-        conf = (SHARED / "gate" / name).read_text(encoding="utf-8")
-        assert re.findall(r"^\s*client_max_body_size (\S+);", conf, re.MULTILINE) == ["0"], name
+    sizes = r"^\s*client_max_body_size (\S+);"
+    bearer = (SHARED / "gate" / "bearer.conf").read_text(encoding="utf-8")
+    assert re.findall(sizes, bearer, re.MULTILINE) == ["0"]
     console = (SHARED / "gate" / "console.conf").read_text(encoding="utf-8")
-    assert "proxy_request_buffering off;" in console, "no body piles up in the gate"
+    assert re.findall(sizes, console, re.MULTILINE) == ["0", "100m"], "the server, then Grafana's own"
+    catch_all = console.split("location / {", 1)[1].split("\n    }", 1)[0]
+    assert "client_max_body_size 100m;" in catch_all and "proxy_request_buffering off;" in catch_all
+    assert "error_log /dev/stderr crit;" in catch_all, "a refused size logs nothing (no count before it)"
+    access = console.split("location = /_faden_gate_access {", 1)[1].split("\n    }", 1)[0]
+    assert "error_log" not in access, "the backend's answer keeps the server's level"
+
+
+def test_the_token_check_follows_linked_template_folders() -> None:
+    """The entrypoint renders with find -follow; busybox grep -r skips a linked folder, -R does not."""
+    script = (SHARED / "gate" / "run.sh").read_text(encoding="utf-8")
+    assert "grep -Rqs 'GATE_TOKEN' \"$templates\"" in script

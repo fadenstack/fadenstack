@@ -35,7 +35,7 @@ faden_gate_watch() {
 # (secrets.token_urlsafe(32)); deploy writes 64.
 unset GATE_TOKEN
 templates=${NGINX_ENVSUBST_TEMPLATE_DIR:-/etc/nginx/templates}
-if [ -n "${GATE_TOKEN_FILE:-}" ] || grep -rqs 'GATE_TOKEN' "$templates"; then
+if [ -n "${GATE_TOKEN_FILE:-}" ] || grep -Rqs 'GATE_TOKEN' "$templates"; then
     GATE_TOKEN=$(cat "${GATE_TOKEN_FILE:-/nonexistent}" 2>/dev/null || true)
     case "$GATE_TOKEN" in
         "" | *[!A-Za-z0-9_-]*) usable=no ;;
