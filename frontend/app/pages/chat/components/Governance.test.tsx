@@ -34,6 +34,17 @@ describe("the chat's errors, by kind", () => {
     });
   });
 
+  it("reads an engine's refusal of a picture from the stream's error event", async () => {
+    const said = "upstream 400: m is not a multimodal model, Internal exception: " +
+      "ray.llm._internal.serve.core.configs.openai_api_models.OpenAIHTTPException (Request ID: 0b6f1c2e)";
+    const body = `data: ${JSON.stringify({ error: { message: said, type: "server_error", code: "server_error" } })}\n\n` +
+      "data: [DONE]\n\n";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200 })));
+    const { reader } = streamChat({ model: "m", messages: [] });
+    const failed = await reader.next().catch((e: unknown) => e);
+    expect(errorDetail(failed, "What is in it?")).toMatchObject({ kind: "no_pictures", text: "What is in it?" });
+  });
+
   it("says when to retry a rate limit", async () => {
     vi.stubGlobal(
       "fetch",

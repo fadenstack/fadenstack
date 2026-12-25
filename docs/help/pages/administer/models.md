@@ -149,6 +149,35 @@ of a chat request may hold outside the text of the chat. If a field goes over a 
 400 (`field_not_accepted`), names the field and says what to shorten. The requests of our apps and SDKs stay below
 these limits in our tests.
 
+## Who shares a model's cache {#who-shares-a-models-cache}
+
+A model on your own machines keeps the start of recent requests in a cache. A later request that starts the same way
+is answered sooner. The server keeps a separate cache for each person: a request reuses only what the same person sent
+before.
+
+This applies to chat, embedding and reranking models that run on vLLM, on a cluster of your machines or in Local
+Docker. On a Mac the cache is off. Other engines (Ollama, llama.cpp, TGI) and remote providers get no separate cache
+from the server.
+
+Older vLLM versions cannot keep the caches apart. For chat models, that holds for versions before 0.9. It also holds
+for 0.9 and 0.10 when they run their older engine, as they do on a GPU below compute capability 8.0. Embedding and
+reranking models need vLLM 0.16 or newer. If an older engine has its cache switched on, everyone shares it. On GPUs
+below compute capability 8.0, Local Docker runs vLLM 0.6.6. Its cache stays off unless you add
+`--enable-prefix-caching` to its engine settings.
+
+The knowledge base (RAG Lite) sends its own requests straight to the models, for searches and when it reads in
+documents. These requests share one cache. Each person's own cache stays apart from it.
+
+To let the people of one usage group share a cache, set this in `.env`, then run `faden up`:
+
+```bash
+FADEN_GATEWAY_PROMPT_CACHE_SCOPE=team
+```
+
+A team then shares a long start, such as an agent's instructions, and gets its answers sooner. Its people could tell
+from the answer time whether a colleague sent the same start before. A person without a usage group keeps a cache of
+their own. So does a person whose usage group the server cannot read at that moment. The default is `person`.
+
 ## Gated models and the Hugging Face token
 
 Public models need no token. Gated models (Llama, Gemma and some Mistral models among them) need a token from

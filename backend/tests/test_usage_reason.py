@@ -24,11 +24,11 @@ from starlette import status
 
 from faden_backend.db.models.containers import AuditEvent, AuditResult
 from faden_backend.db.models.groups import Group
-from tests.usage_fixtures import gateway, hourly, person, set_usage, sign_in, usage
+from tests.usage_fixtures import gateway, hourly, person, set_usage, settled, sign_in, usage
 
-__all__ = ["gateway"]
+__all__ = ["gateway", "settled"]
 
-pytestmark = pytest.mark.anyio()
+pytestmark = [pytest.mark.anyio(), pytest.mark.usefixtures("settled")]
 
 REASON = "Prüfung der Kosten mit dem Betriebsrat"
 HEADERS = {"X-Faden-Reason": quote(REASON, safe="")}

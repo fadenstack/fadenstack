@@ -12,24 +12,36 @@ restored beside the live one (``<db>__restore``); a pg_restore error stops the r
 databases untouched (core/restore_swap.py). Then, behind the maintenance page, the services stop, one
 transaction swaps the names (live → ``<db>__old``, restored → live), the backup's ``.env``, volumes and
 certificate material go in -- what they replace kept first -- and everything starts again. Healthy: the old
-databases are dropped, "Restore complete". Not healthy: everything goes back as it was, and the restore exits 1.
+databases are dropped, "Restore complete". Not healthy, or any step after the swap fails or is stopped
+(Ctrl+C or another signal a process can catch, ``_Stops``): everything goes back as it was, and the restore
+exits 1.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
+import signal
 import sys
+import threading
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
+from typing import IO, Any
 
 import click
+from rich.markup import escape
 
-from faden_cli.core import backup_crypto, backup_key, maintenance, restore_swap
+from faden_cli.core import backup_crypto, key_check, maintenance, restore_swap, secret_files
+from faden_cli.core.key_record import KeyRecordError
 from faden_cli.core.backup import (
     FilesNotKept,
     Kept,
     Prepared,
     RestoreResult,
+    ENV_SNAPSHOT,
     describe_release,
     keep_before_restore,
     prepare_restore,
@@ -44,6 +56,7 @@ from faden_cli.core.backup import (
 )
 from faden_cli.core.backup import data_dir_of
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build_context_from_config,
     ps as compose_ps,
@@ -96,45 +109,101 @@ def restore_cmd(
     if not backup_crypto.is_encrypted(backup_path):
         _restore_cmd(backup_path, backup_path, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
         return
-    opened = _open(backup_path, key_file)
-    try:
-        _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
-    finally:
-        backup_crypto.close_backup(backup_path)
-
-
-#: Recovery keys typed wrong before the restore stops.
-_KEY_ATTEMPTS = 3
-
-
-def _open(backup_path: Path, key_file: Path | None) -> Path:
-    """Decrypt the encrypted backup with the recovery key: from --key-file, still on the server, or asked."""
-    from faden_cli.commands.backup import key_text  # noqa: PLC0415
-
-    index = backup_crypto.read_index(backup_path) or {}
-    info(f"This backup is encrypted to the backup key {index.get('key_id') or 'unknown'}.")
+    # An encrypted backup names its release in the clear (its index): a newer one is refused before the key is
+    # asked for.
+    _refuse_newer(backup_crypto.read_index(backup_path) or {})
     cfg = load_config()
-    left = backup_key.pending(cfg.install_path) if cfg.install_dir else None
-    given = key_file or left
-    if left is not None and key_file is None:
-        info(f"Using the recovery key still on this server ({left}).")
-    for attempt in range(1, _KEY_ATTEMPTS + 1):
-        text = key_text(given.read_text(encoding="utf-8")) if given else click.prompt("Recovery key", hide_input=True)
+    if not cfg.install_dir:
+        error(
+            "Opening an encrypted backup takes the install folder that faden.yaml names (install_dir), and "
+            "none is set: `faden deploy` sets it. Nothing was changed."
+        )
+        sys.exit(1)
+    folder = _claim_room(backup_path, cfg.install_path)
+    # A closed terminal or a kill removes the decrypted copy before the process ends (a Ctrl+C reaches finally).
+    with backup_crypto.closed_on_signals(folder):
         try:
-            key = backup_crypto.RecoveryKey.from_text(text)
-            info("Opening the backup…")
-            return backup_crypto.open_backup(backup_path, key)
-        except (backup_crypto.KeyTextError, backup_crypto.OpenError) as exc:
-            error(f"The backup does not open with that key: {exc}")
-            if given or attempt == _KEY_ATTEMPTS:
-                sys.exit(1)
+            opened = _open(backup_path, key_file, folder)
+            _restore_cmd(
+                backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes,
+                opened_in=folder,
+            )
+        finally:
+            if not backup_crypto.close_opened(folder):
+                warning(f"The decrypted backup could not be removed: {folder}. Remove it.")
+
+
+def _claim_room(backup_path: Path, install: Path) -> Path:
+    """The owner-only folder in *install* the encrypted backup is opened in, on the server's own disk.
+
+    Before the recovery key is asked for, and before anything is written: the restore stops when the disk has
+    less room than the backup takes, or when another restore holds the folder. It never opens the backup on
+    its own medium.
+    """
+    need, free = backup_crypto.open_need(backup_path), shutil.disk_usage(install).free
+    if free < need:
+        error(
+            f"Opening the encrypted backup takes {restore_swap.human(need)} in {install}; "
+            f"{restore_swap.human(free)} is free there. Make room, then run the restore again. "
+            "Nothing was changed."
+        )
+        sys.exit(1)
+    try:
+        return backup_crypto.claim_opened(install)
+    except (backup_crypto.OpenError, OSError) as exc:
+        error(f"{exc} Nothing was changed.")
+        sys.exit(1)
+
+
+def _open(backup_path: Path, key_file: Path | None, folder: Path) -> Path:
+    """Decrypt the backup into *folder*, with the recovery key from --key-file, the server, or asked for."""
+    from faden_cli.commands.backup import with_recovery_key  # noqa: PLC0415
+
+    def open_it(key: backup_crypto.RecoveryKey) -> Path:
+        info("Opening the backup…")
+        opened = backup_crypto.open_backup(backup_path, key, folder)
+        left = backup_path / backup_crypto.OPENED  # an older release's copy, which open_backup removes
+        if left.exists() or left.is_symlink():
+            warning(f"A decrypted copy an older release left in the backup could not be removed: {left}. "
+                    "Remove it.")
+        return opened
+
+    cfg = load_config()
+    return with_recovery_key(backup_path, key_file, cfg.install_path if cfg.install_dir else None, open_it)
+
+
+def _refuse_newer(manifest: dict) -> None:
+    """Refuse a backup of a release newer than this CLI, before anything is checked or changed.
+
+    Its ``.env`` names the newer release's images and holds what the newer release wrote; this CLI's restore,
+    its compose calls and its ``.env`` writers do not know them. The manifest's ``release`` is the install's
+    ``VERSION`` when the backup was taken (``faden_version``, the CLI that took it, is not: an upgrade's
+    backup is taken by the newer CLI and holds the release before). A manifest without ``release`` (a
+    backup from before 0.7.0, or of a source checkout) passes.
+    """
+    from faden_cli import __version__  # noqa: PLC0415
+    from faden_cli.core.release_feed import cli_install_command, is_newer  # noqa: PLC0415
+    from faden_cli.core.update_check import installer  # noqa: PLC0415
+
+    release = str(manifest.get("release") or "").strip()
+    # A release that is not a version (a hand-set VERSION) is not refused on a guess: is_newer says False.
+    if not release or not is_newer(release, __version__):
+        return
+    error(
+        f"This backup is of release {release}, newer than this faden ({__version__}): nothing was changed.\n"
+        "  Restore it with the faden of that release (or newer):\n"
+        f"    {cli_install_command(installer(), release, latest=False)}\n"
+        "  Going back to an older release is restoring a backup taken BEFORE the upgrade, with the older faden\n"
+        "  (Help: Upgrading, Going back)."
+    )
     sys.exit(1)
 
 
 def _restore_cmd(
     backup_path: Path, source: Path, *, db_only: bool, skip_env: bool, verify_only: bool, yes: bool,
+    opened_in: Path | None = None,
 ) -> None:
-    """Check the backup in *source* (the backup itself, or its decrypted copy) and restore it."""
+    """Check the backup in *source* (the backup, or its decrypted copy in *opened_in*) and restore it."""
     manifest = read_manifest(source)
     if manifest is None:
         error(f"No manifest.json found in {source}")
@@ -143,6 +212,7 @@ def _restore_cmd(
     # ── Show backup info ──────────────────────────────────────
     console.print(f"  Backup date:    {manifest.get('created_at', 'unknown')}")
     console.print(f"  Release:        {describe_release(manifest)}")
+    _refuse_newer(manifest)
     db_names = list(manifest.get("databases", {}).keys())
     console.print(f"  Databases:      {', '.join(db_names)}")
     if manifest.get("env_snapshot"):
@@ -165,7 +235,7 @@ def _restore_cmd(
 
     cfg = load_config()
     if not db_only and not skip_env and manifest.get("env_snapshot"):
-        _refuse_lost_keys(source / ".env.bak", cfg)
+        _refuse_lost_keys(source / ENV_SNAPSHOT, cfg)
 
     # ── Confirm ───────────────────────────────────────────────
     if not yes:
@@ -202,7 +272,7 @@ def _restore_cmd(
     # until the end. Lifted however this ends. nginx holds none of the volumes a restore writes.
     with maintenance.during(install, reason="restore"):
         outcome = _swap_in(ctx, cfg, source, manifest, prepared, install / f".restore-{stamp}",
-                           db_only=db_only, skip_env=skip_env)
+                           db_only=db_only, skip_env=skip_env, opened_in=opened_in)
 
     console.print()
     if not outcome.ok:
@@ -233,7 +303,13 @@ def _restore_cmd(
     success("Restore complete.")
     console.print(f"  Databases: {', '.join(result.databases_restored)} (exactly the backup's; the ones before dropped)")
     if result.env_restored:
-        console.print("  .env: restored" + (f" (release {marked})" if marked else ""))
+        console.print(
+            "  .env: restored"
+            + (", with its key record" if manifest.get("key_record") else "")
+            + (f" (release {marked})" if marked else "")
+        )
+    for line in outcome.unchecked:
+        warning(f"  {line}")
     if result.volumes_restored:
         console.print(f"  Volumes: {', '.join(result.volumes_restored)}")
     if result.tls_restored:
@@ -263,7 +339,7 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
 _FRONT = "nginx"
 _POSTGRES = "postgres"
 #: How long the services may take to become healthy after the swap, as for an upgrade.
-_HEALTHY_WITHIN = 180
+_HEALTHY_WITHIN = HEALTHY_WITHIN
 
 
 @dataclass
@@ -275,6 +351,8 @@ class Outcome:
     result: RestoreResult = field(default_factory=RestoreResult)
     left: list[str] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
+    #: What the key check could not cover (an older image without it), said after "Restore complete".
+    unchecked: list[str] = field(default_factory=list)
 
 
 def _stop_services(ctx: ComposeContext, names: list[str]) -> int:
@@ -317,8 +395,12 @@ def _swap_in(
     *,
     db_only: bool,
     skip_env: bool,
+    opened_in: Path | None = None,
 ) -> Outcome:
-    """Phase 2: stop, swap, put the backup's files in, start; healthy → drop the old databases, else go back."""
+    """Phase 2: stop, swap, put the backup's files in, start; healthy: drop the old databases; else go back.
+
+    *opened_in* holds *source* when it is an encrypted backup's decrypted copy (backup_crypto.claim_opened).
+    """
     console.print("\n[bold cyan]Stopping application services…[/bold cyan]")
     names = service_names(ctx)
     copies = [name + restore_swap.RESTORE_SUFFIX for name in prepared.names]
@@ -333,30 +415,273 @@ def _swap_in(
     compose_up(ctx, services=[_POSTGRES], detach=True, wait=True, timeout=60)
 
     console.print("\n[bold cyan]Swapping the restored databases in…[/bold cyan]")
-    try:
-        swapped = restore_swap.swap_in(prepared.names, prepared.live)
-    except restore_swap.SwapFailed as exc:
-        left = restore_swap.drop(copies)
-        started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
-        return Outcome(False, messages=[
-            f"The databases could not be swapped ({exc}); nothing was renamed, the live databases are as they were.",
-            *([f"  These copies could not be dropped: {'; '.join(left)}"] if left else []),
-            "  The services were started again" + ("." if started == 0 else f", not all of them (exit {started})."),
-        ])
-    success(f"Swapped in: {', '.join(prepared.names)} (the ones before kept as <name>{restore_swap.OLD_SUFFIX}).")
     result = RestoreResult(databases_restored=list(prepared.names))
+    held = _Held()
+    # From the swap to the drop of the old databases, every way out goes back: a step's error, a step that
+    # ends the process (sys.exit), Ctrl+C and the other stops (_Stops). A key file that cannot be written, on
+    # a full disk for one, raises here instead of ending the process (ComposeContext.raise_key_file_errors).
+    with _Stops() as stops:
+        try:
+            swapped = restore_swap.swap_in(prepared.names, prepared.live)
+        except restore_swap.SwapFailed as exc:
+            stops.release()
+            left = restore_swap.drop(copies)
+            started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
+            return Outcome(False, messages=[
+                (f"The databases could not be swapped ({exc}); nothing was renamed, the live databases are "
+                 "as they were."),
+                *([f"  These copies could not be dropped: {'; '.join(left)}"] if left else []),
+                "  The services were started again"
+                + ("." if started == 0 else f", not all of them (exit {started})."),
+            ])
+        ctx.raise_key_file_errors = True
+        try:
+            stops.arm()
+            success(f"Swapped in: {', '.join(prepared.names)} "
+                    f"(the ones before kept as <name>{restore_swap.OLD_SUFFIX}).")
+            unchecked = _put_in(ctx, cfg, source, manifest, prepared, work_dir=work_dir, names=names,
+                                result=result, held=held, db_only=db_only, skip_env=skip_env)
+            _close_opened(opened_in)  # the backup's files are in: its decrypted copy goes
+            stops.hold()  # through the drop of the old databases
+        except BaseException as exc:  # going back is the one way out until drop_old (see above)
+            stops.hold()
+            _close_opened(opened_in)
+            return _go_back(ctx, cfg, names, swapped=swapped, kept=held.kept, result=result,
+                            why=_why_back(exc))
+        finally:
+            ctx.raise_key_file_errors = False
+        left = restore_swap.drop_old(swapped)
+    if held.kept is not None:
+        held.kept.discard()
+    ctx.kept_key_files = {}
+    return Outcome(True, result=result, left=left, unchecked=unchecked)
 
+
+class _GoBack(Exception):  # noqa: N818 -- says what follows it, like FilesNotKept
+    """A step after the swap failed in a way it can name: the restore goes back, saying *why*."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why)
+        self.why = why
+
+
+#: What stops a restore from outside besides Ctrl+C: a plain kill and a closed terminal (backup_crypto), and
+#: Ctrl+\ (SIGQUIT) or Ctrl+Break (SIGBREAK, Windows). A closed console window and Stop-Process on Windows,
+#: ``kill -9`` and a power cut cannot be caught.
+_STOPS: tuple[int, ...] = backup_crypto.STOPPING_SIGNALS
+_STOPPED_BY = {
+    "SIGHUP": "a closed terminal", "SIGTERM": "a kill", "SIGQUIT": "Ctrl+\\", "SIGBREAK": "Ctrl+Break",
+}
+
+
+class _Ended(BaseException):
+    """A stop other than Ctrl+C (:data:`_STOPS`) between the swap and the drop of the old databases."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signal.Signals(signum).name)
+        self.signum = signum
+
+
+class _QuietOnFailure:
+    """The console's file while going back: a write that fails is dropped, its descriptor points at nothing.
+
+    A closed terminal or pipe (``faden restore | tee log``, then Ctrl+C) then stops neither this process (rich
+    ends a write to a closed pipe with SystemExit) nor the compose commands it starts, which write to the same
+    descriptor. A file that takes the writes (``> log``, ``nohup``) keeps them.
+    """
+
+    def __init__(self, file: IO[str]) -> None:
+        self._file = file
+
+    def write(self, text: str) -> int:
+        try:
+            return self._file.write(text)
+        except (OSError, ValueError):
+            self._silence()
+            return len(text)
+
+    def flush(self) -> None:
+        try:
+            self._file.flush()
+        except (OSError, ValueError):
+            self._silence()
+
+    def _silence(self) -> None:
+        with suppress(OSError, ValueError):
+            fd = self._file.fileno()
+            # `2>&1 | tee`: the compose commands' errors go to the same closed pipe.
+            targets = [fd, 2] if fd == 1 and os.path.sameopenfile(1, 2) else [fd]
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            try:
+                for target in targets:
+                    os.dup2(devnull, target)
+            finally:
+                os.close(devnull)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._file, name)
+
+
+class _Stops:
+    """Ctrl+C and the other stops (:data:`_STOPS`) from the swap until the restore ends or goes back.
+
+    Their default ended the process at once, with the backup's databases and ``.env`` in place and the
+    services stopped. During the swap a stop waits, as the swap's transaction may still go through. After it
+    (:meth:`arm`) a stop goes back as an error does, and one that came during the swap does so then. Going
+    back and the drop of the old databases are not cut short (:meth:`hold`); the restore ends right after. A
+    signal ignored before (``nohup``) stays ignored. Outside the main thread no handler can be set; stops are
+    as they were there.
+    """
+
+    def __init__(self) -> None:
+        self.mode = "wait"
+        self.got: int | None = None
+        self.previous: dict[int, Any] = {}
+        self.file: tuple[Any] | None = None
+
+    def __enter__(self) -> _Stops:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, *_STOPS):
+                before = signal.getsignal(sig)
+                if before is not signal.SIG_IGN:
+                    self.previous[sig] = signal.SIG_DFL if before is None else before
+                    signal.signal(sig, self._stop)
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release()
+
+    def _stop(self, signum: int, _frame: object) -> None:
+        if self.mode == "wait":
+            self.got = self.got or signum
+        elif self.mode == "armed":
+            if signum == signal.SIGINT:
+                raise KeyboardInterrupt
+            raise _Ended(signum)
+
+    def arm(self) -> None:
+        """After the swap: a stop goes back, and one that came during the swap does so now."""
+        self.mode = "armed"
+        got, self.got = self.got, None
+        if got == signal.SIGINT:
+            raise KeyboardInterrupt
+        if got is not None:
+            raise _Ended(got)
+
+    def hold(self) -> None:
+        """Going back, or the drop of the old databases: no stop and no output that fails cuts it short.
+
+        The signals are ignored, also by the compose commands started from here that do not catch them, and
+        the console writes through :class:`_QuietOnFailure`.
+        """
+        self.mode = "held"
+        for sig in self.previous:
+            signal.signal(sig, signal.SIG_IGN)
+        if self.file is None:
+            self.file = (getattr(console, "_file", None),)  # None: rich's own choice of file
+            console.file = _QuietOnFailure(console.file)
+
+    def release(self) -> None:
+        """The signals and the console's file as they were (also on leaving the ``with``)."""
+        for sig, handler in self.previous.items():
+            signal.signal(sig, handler)
+        self.previous = {}
+        if self.file is not None:
+            console.file = self.file[0]
+            self.file = None
+
+
+def _close_opened(opened_in: Path | None) -> None:
+    """An encrypted backup's decrypted copy goes once nothing reads it: its files are in, or it goes back.
+
+    Going back can take minutes, and a ``kill -9`` cannot be caught: the copy goes first, not at the end of
+    the restore (``backup_crypto.close_opened``). The restore keeps the lock until it ends. A backup restored
+    as it is (*opened_in* is None) stays.
+    """
+    if opened_in is not None:
+        with suppress(Exception):
+            backup_crypto.close_opened(opened_in, unlock=False)
+
+
+@dataclass
+class _Held:
+    """What :func:`_put_in` kept before it replaced anything, for going back however it ends."""
+
+    kept: Kept | None = None
+
+
+def _put_in(
+    ctx: ComposeContext,
+    cfg: FadenConfig,
+    source: Path,
+    manifest: dict,
+    prepared: Prepared,
+    *,
+    work_dir: Path,
+    names: list[str],
+    result: RestoreResult,
+    held: _Held,
+    db_only: bool,
+    skip_env: bool,
+) -> list[str]:
+    """After the swap: keep, put the backup's files in, start, check the keys; returns what the check left.
+
+    Every failure raises, :class:`_GoBack` when it can say why; :func:`_swap_in` goes back.
+    """
     try:
-        kept = keep_before_restore(ctx, manifest, work_dir, db_only=db_only, skip_env=skip_env,
-                                   volumes=prepared.volumes)
-    except (FilesNotKept, OSError) as exc:
+        held.kept = keep_before_restore(ctx, manifest, work_dir, db_only=db_only, skip_env=skip_env,
+                                        volumes=prepared.volumes)
+    except BaseException as exc:
         shutil.rmtree(work_dir, ignore_errors=True)  # partial copies; nothing of the install was replaced yet
-        return _go_back(ctx, cfg, names, swapped, None, result, f"What the restore replaces could not be kept: {exc}")
+        if isinstance(exc, (FilesNotKept, OSError)):
+            raise _GoBack(f"What the restore replaces could not be kept: {exc}") from exc
+        raise
+    kept = held.kept
+    # Kept, the key files may take the backup's keys from here on; going back puts them back (core/secret_files.py).
+    ctx.kept_key_files = {
+        name: data.decode("utf-8", errors="replace") for name, data in kept.key_files.items() if data is not None
+    }
+    _put_files(ctx, source, manifest, kept, result, db_only=db_only)
+    _after_files(ctx, cfg, source, kept, result)
 
-    # The backup's files: .env, the volumes, the certificate material.
+    console.print("\n[bold cyan]Starting all services…[/bold cyan]")
+    started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
+    if started != 0:
+        sick = _not_healthy(ctx)
+        why = f"The restored install did not become healthy (docker compose up exited with {started})"
+        raise _GoBack(why + (f": {', '.join(sick)}" if sick else ""))
+    # nginx read the certificate and picked plain HTTP or HTTPS when it started; a restored one is only served
+    # after it starts again.
+    if result.tls_restored and _FRONT in names:
+        compose_restart(ctx, services=[_FRONT])
+    # The keys the services now hold must open the data restored with them, before the databases this restore
+    # replaced are dropped: after that there is no going back. Passed, the key record is written from the
+    # restored .env (core/key_check.py, key_record.py).
+    console.print("\n[bold cyan]Checking the keys against the restored data…[/bold cyan]")
+    checked = (
+        key_check.check_and_record(Path(str(ctx.env_file)), list(cfg.profiles)) if ctx.env_file else None
+    )
+    if checked is not None and not checked.ok:
+        raise _GoBack(
+            "The keys in the restored .env do not open the restored data: " + "; ".join(checked.lines())
+        )
+    if checked is not None and checked.complete:
+        success("The keys open the restored data; the key record is written from the restored .env.")
+    _sync_env(ctx)
+    return checked.lines() if checked is not None else []
+
+
+def _put_files(
+    ctx: ComposeContext, source: Path, manifest: dict, kept: Kept, result: RestoreResult, *, db_only: bool,
+) -> None:
+    """The backup's files: .env (with its key record), the volumes, the certificate material.
+
+    :class:`_GoBack` names the ones that did not go in.
+    """
     if kept.env_path is not None:
         console.print("\n[bold cyan]Restoring .env…[/bold cyan]")
-        result.env_restored = restore_env(source, kept.env_path)
+        record = str(manifest.get("key_record") or "")
+        result.env_restored = restore_env(source, kept.env_path, key_record_file=record)
     failed: list[str] = []
     if not db_only and manifest.get("volumes"):
         console.print("\n[bold cyan]Restoring Docker volumes…[/bold cyan]")
@@ -368,87 +693,220 @@ def _swap_in(
     if kept.env_path is not None and not result.env_restored:
         failed.append(".env")
     if failed:
-        return _go_back(ctx, cfg, names, swapped, kept, result, f"Not restored: {', '.join(failed)}")
+        raise _GoBack(f"Not restored: {', '.join(failed)}")
 
-    if result.env_restored:
-        env_path = kept.env_path or Path(str(ctx.env_file))
-        # A .env backed up before a release required it may lack a key the compose file now requires. One that
-        # seals stored data is there: _refuse_lost_keys looked before anything stopped.
-        from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 
-        for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
-            warning(note)
-        _after_env(ctx, cfg, env_path)
-        success("RabbitMQ users written from the restored .env.")
-    # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
-    if (result.env_restored or result.tls_restored) and ctx.env_file and ctx.project_dir:
-        from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
+def _after_files(
+    ctx: ComposeContext, cfg: FadenConfig, source: Path, kept: Kept, result: RestoreResult,
+) -> None:
+    """What the restored files need before the services start.
 
-        provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
+    The keys a release now requires, Postgres' password and RabbitMQ's users, the provenance signer. A key
+    the key record lists that a writer here would create or replace is refused (core/key_record.py), and
+    raises :class:`_GoBack`, as any failure after the swap goes back.
+    """
+    try:
+        if result.env_restored:
+            env_path = kept.env_path or Path(str(ctx.env_file))
+            # A .env backed up before a release required it may lack a key the compose file now requires. One
+            # that seals stored data is there: _refuse_lost_keys looked before anything stopped.
+            from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 
-    console.print("\n[bold cyan]Starting all services…[/bold cyan]")
-    started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
-    if started != 0:
-        sick = _not_healthy(ctx)
-        why = f"The restored install did not become healthy (docker compose up exited with {started})"
-        return _go_back(ctx, cfg, names, swapped, kept, result, why + (f": {', '.join(sick)}" if sick else ""))
-    # nginx read the certificate and picked plain HTTP or HTTPS when it started; a restored one is only served
-    # after it starts again.
-    if result.tls_restored and _FRONT in names:
-        compose_restart(ctx, services=[_FRONT])
-    left = restore_swap.drop_old(swapped)
-    kept.discard()
-    return Outcome(True, result=result, left=left)
+            for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
+                warning(note)
+            # Before _after_env: its first compose command writes the keys' files, and a restore keeps their old
+            # values to put back, so a value made up just now would replace a file's without a word.
+            if ctx.project_dir:
+                _refuse_made_up_keys(Path(str(ctx.project_dir)), env_path, source)
+            _after_env(ctx, cfg, env_path)
+            success("RabbitMQ users written from the restored .env.")
+        # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
+        if (result.env_restored or result.tls_restored) and ctx.env_file and ctx.project_dir:
+            from faden_cli.core.provenance_keys import ensure_step as provenance_keys_step  # noqa: PLC0415
+
+            provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
+        if result.env_restored and ctx.project_dir:  # again: the provenance step can write keys too
+            _refuse_made_up_keys(Path(str(ctx.project_dir)), kept.env_path or Path(str(ctx.env_file)), source)
+    except KeyRecordError as exc:
+        raise _GoBack(f"A write of the restored .env was refused: {exc.message}") from exc
+    except secret_files.KeyFileDiffers as exc:
+        raise _GoBack(
+            f"The backup's .env has no value for {', '.join(exc.names)}, and a new one would replace the key in "
+            f"{Path(str(ctx.project_dir)) / secret_files.FOLDER} that this server's data is sealed with. "
+            "Restore with --skip-env, which keeps this server's .env"
+        ) from exc
+
+
+def _why_back(exc: BaseException) -> str:
+    """What stopped the restore after the swap, said before it goes back."""
+    if isinstance(exc, _GoBack):
+        return exc.why
+    if isinstance(exc, KeyboardInterrupt):
+        return "The restore was interrupted after the databases were swapped"
+    if isinstance(exc, _Ended):
+        what = _STOPPED_BY.get(str(exc), "a signal")
+        return f"The restore was stopped by {exc} ({what}) after the databases were swapped"
+    return f"A step after the databases were swapped failed: {_reason(exc)}"
+
+
+def _reason(exc: BaseException) -> str:
+    """One line for *exc*: its first line; for a step that ended the process, that it said why above."""
+    if isinstance(exc, SystemExit):
+        return "it stopped with the error above"
+    lines = str(exc).strip().splitlines()
+    return lines[0] if lines else type(exc).__name__
+
+
+def _attempt[T](problems: list[str], what: str, run: Callable[[], T]) -> T | None:
+    """One step of going back: its error is noted under *what* (None returned); the next step still runs."""
+    try:
+        return run()
+    except (Exception, SystemExit) as exc:
+        problems.append(f"{what}: {_reason(exc)}")
+        return None
+
+
+def _refuse_made_up_keys(install: Path, env_path: Path, source: Path) -> None:
+    """Raise :class:`secret_files.KeyFileDiffers` if the restored ``.env`` has a sealing key the backup's had not.
+
+    Such a value was made up after the restore (``fill_required_env``: MCP's key while MCP is off, a published
+    key with ``FADEN_ALLOW_PUBLISHED_KEYS``), while this server's key file can hold the key its data is sealed
+    with. The backup's own values may replace the files: the restore puts their data in.
+    """
+    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+
+    backup_env = source / ENV_SNAPSHOT
+    taking = read_env_file(backup_env) if backup_env.is_file() else {}
+    secret_files.check(install, env_path, taking=taking)
+
+
+def _sync_env(ctx: ComposeContext) -> None:
+    """The restored ``.env`` and key record on disk (fsync), before the databases they open replace the old ones.
+
+    Every writer already writes them durably (``private_files.write_durable``); this makes sure of it in one
+    place, right before ``drop_old``, after which a restore cannot go back.
+    """
+    from faden_cli.core import key_record, private_files  # noqa: PLC0415
+
+    if ctx.env_file is None:
+        return
+    env_path = Path(str(ctx.env_file))
+    for path in (env_path, key_record.path_for(env_path)):
+        if path.is_file():
+            private_files.sync_file(path)
+    private_files.sync_dir(env_path.parent)
 
 
 def _go_back(
     ctx: ComposeContext,
     cfg: FadenConfig,
     names: list[str],
+    *,
     swapped: list[restore_swap.Swapped],
     kept: Kept | None,
     result: RestoreResult,
     why: str,
 ) -> Outcome:
-    """Put everything back as before the restore and start it; says exactly what did not go back."""
-    console.print(f"\n[bold red]{why}.[/bold red] [bold cyan]Putting everything back as it was…[/bold cyan]")
-    problems: list[str] = []
-    if _stop_services(ctx, names) != 0:
-        problems.append("the services could not all be stopped first")
-    compose_up(ctx, services=[_POSTGRES], detach=True, wait=True, timeout=60)
-    try:
-        left = restore_swap.swap_back(swapped)
-        problems.extend(f"the restored copy {line} could not be dropped" for line in left)
-    except restore_swap.SwapFailed as exc:
-        problems.append(
-            f"the databases: still the backup's ({exc}); the ones before are "
-            + ", ".join(s.name + restore_swap.OLD_SUFFIX for s in swapped if s.had_live)
-        )
-    if kept is not None:
-        problems.extend(put_back(kept, ctx))
-        if kept.env_path is not None and kept.env is not None:
-            _after_env(ctx, cfg, kept.env_path)
-    started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
-    if result.tls_restored and _FRONT in names:
-        compose_restart(ctx, services=[_FRONT])
-    messages = [f"{why}."]
+    """Put everything back as before the restore and start it; says exactly what did not go back.
+
+    Each step runs whatever the one before did (:func:`_attempt`): what failed is named, and the rest still
+    goes back. No stop and no output that fails cuts it short (:meth:`_Stops.hold`). What an error says is
+    printed as it is, never read as markup (rich.markup.escape): a bracket in it would otherwise stop the
+    going back.
+    """
+    console.print(
+        f"\n[bold red]{escape(why)}.[/bold red] [bold cyan]Putting everything back as it was…[/bold cyan]"
+    )
+    problems, started = _put_everything_back(ctx, cfg, names, swapped=swapped, kept=kept, result=result)
+    messages = [f"{escape(why)}."]
     if problems:
         messages.append("Not everything went back as it was before the restore:")
-        messages.extend(f"  - {line}" for line in problems)
+        messages.extend(f"  - {escape(line)}" for line in problems)
         if kept is not None:
-            messages.append(f"  What the restore replaced is kept in {kept.work_dir}.")
+            messages.append(f"  What the restore replaced is kept in {escape(str(kept.work_dir))}.")
     else:
         what = "the databases" + (", .env, the volumes and the certificate material" if kept is not None else "")
         messages.append(f"Everything the restore changed went back: {what} are as they were before the restore.")
         if kept is not None:
             kept.discard()
+    if started is None:
+        messages.append(
+            "The install as it was before the restore was not started: with the databases or files named "
+            "above not back, its keys and its data would not match. Put them back, then start it with "
+            "`faden up`."
+        )
+        return Outcome(False, result=result, messages=messages)
+    how = f"docker compose up exited with {started}" if isinstance(started, int) else escape(started)
     messages.append(
         "The install as it was before the restore is running again."
         if started == 0
-        else f"The install as it was before the restore did not start either (docker compose up exited with "
-             f"{started}): see `faden status`, and why with `faden logs <service>`."
+        else f"The install as it was before the restore did not start either ({how}): see `faden status`, "
+             "and why with `faden logs <service>`."
     )
     return Outcome(False, result=result, messages=messages)
+
+
+def _put_everything_back(
+    ctx: ComposeContext,
+    cfg: FadenConfig,
+    names: list[str],
+    *,
+    swapped: list[restore_swap.Swapped],
+    kept: Kept | None,
+    result: RestoreResult,
+) -> tuple[list[str], int | str | None]:
+    """The steps of :func:`_go_back`: what did not go back, and docker compose up's exit code or failure.
+
+    The files go back before the next compose command that starts something: every one writes the keys' files
+    from ``.env`` first, and with the ``.env`` before the restore back they already hold its keys. The install
+    starts only once its databases and files are back (None: not started): otherwise its services would hold
+    keys other than the ones its data is sealed with. After the files, a key file takes no value from ``.env``
+    that is kept nowhere: the ``.env`` can still be the backup's (core/secret_files.py, replaced). Postgres'
+    password and RabbitMQ's users are written from the ``.env`` once it is back, whatever else did not go
+    back: ``faden up`` does not write them.
+    """
+    problems: list[str] = []
+    if _attempt(problems, "stopping the services", partial(_stop_services, ctx, names)):
+        problems.append("the services could not all be stopped first")
+    files_back = True
+    if kept is not None:
+        lines = _attempt(problems, "what the restore replaced", partial(put_back, kept, ctx))
+        problems.extend(lines or [])
+        files_back = lines == []
+    ctx.kept_key_files = {}
+    _attempt(problems, "starting the database server",
+             partial(compose_up, ctx, services=[_POSTGRES], detach=True, wait=True, timeout=60))
+    databases_back = False
+    try:
+        left = restore_swap.swap_back(swapped)
+        databases_back = True
+        problems.extend(f"the restored copy {line} could not be dropped" for line in left)
+    except (Exception, SystemExit) as exc:
+        problems.append(
+            f"the databases: still the backup's ({_reason(exc)}); the ones before are "
+            + ", ".join(s.name + restore_swap.OLD_SUFFIX for s in swapped if s.had_live)
+        )
+    if kept is not None and kept.env_path is not None and kept.env is not None and _env_back(kept):
+        _attempt(problems, "Postgres' password and RabbitMQ's users from the .env before the restore",
+                 partial(_after_env, ctx, cfg, kept.env_path))
+    if not (files_back and databases_back):
+        return problems, None
+    started: int | str
+    try:
+        started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
+    except (Exception, SystemExit) as exc:
+        started = _reason(exc)
+    if result.tls_restored and _FRONT in names:
+        _attempt(problems, "restarting nginx", partial(compose_restart, ctx, services=[_FRONT]))
+    return problems, started
+
+
+def _env_back(kept: Kept) -> bool:
+    """Whether the ``.env`` on disk is the one the restore kept."""
+    try:
+        return kept.env_path is not None and kept.env_path.read_bytes() == kept.env
+    except OSError:
+        return False
 
 
 def _mark_release(install: Path, env_file: object, manifest: dict, *, env_restored: bool) -> str | None:

@@ -4,11 +4,13 @@ The notices come from core's own sources (restrictions on the tenant nothing enf
 ``services/tenant_restrictions.py``; the first purge of old request records still ahead,
 ``services/usage/notices.py``; requests to cloud models unmasked since PII was switched off,
 ``services/pii_off_notice.py``; deployments with settings no administrator approved,
-``services/deployment_settings_notice.py``; a provider Fadenstack runs recorded as marking its own text,
-which counts for nothing, ``services/text_marking_notice.py``; accounts with the ``admin`` role but not
-the administrator right, ``services/admin_role_notice.py``) and the sources registered in ``services/extensions.py``
-(``admin_notices``). Each is a code, a severity and its values: the console words it in the reader's
-language. A source that fails is logged and left out, so one broken source never hides the others.
+``services/deployment_settings_notice.py``; a provider Fadenstack runs recorded as marking its own text, which
+counts for nothing, ``services/text_marking_notice.py``; accounts with the ``admin`` role but not the
+administrator right, ``services/admin_role_notice.py``; a nightly backup that failed, is not encrypted or has
+not run, as the ``faden`` command recorded it, ``services/backup_notice.py``) and the sources registered in
+``services/extensions.py`` (``admin_notices``). Each is a code, a severity and its values: the console words
+it in the reader's language. A source that fails is logged and left out, so one broken source never hides the
+others.
 
 ``DELETE /api/admin/notices/restrictions/{name}`` lifts a restriction nothing enforces, the action of its
 notice.
@@ -35,6 +37,7 @@ from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User
 from faden_backend.services import (
     admin_role_notice,
+    backup_notice,
     deployment_settings_notice,
     pii_off_notice,
     runtime_exposure_notice,
@@ -77,6 +80,7 @@ async def admin_notices(
         pii_off,
         text_marking_notice.notices,
         admin_role_notice.notices,
+        backup_notice.notices,
         deployment_settings_notice.notices,
         runtime_settings_notice.notices,
         exposed,

@@ -47,6 +47,26 @@ def run_backend_tool(args: list[str], *, stdin: str | None = None, timeout: int 
     return {"ok": False, "error": detail[-1] if detail else f"exit code {proc.returncode}"}
 
 
+def log_to_service(line: str, container: str = BACKEND_CONTAINER) -> bool:
+    """Write *line* into a running service's own output, its container log, which Loki keeps; whether it went.
+
+    An event recorded through :func:`run_backend_tool` reaches the audit trail (the database and its file
+    copy), but a ``docker exec``'s output is not the container's log. Best effort: the event is in the audit
+    trail either way.
+    """
+    docker = shutil.which("docker")
+    if not docker:
+        return False
+    try:
+        proc = subprocess.run(  # noqa: S603
+            [docker, "exec", "-i", container, "sh", "-c", "cat > /proc/1/fd/1"],
+            input=line.rstrip("\n") + "\n", capture_output=True, text=True, check=False, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
 def record_event(
     action: str, target_type: str, target_id: str, *, metadata: dict[str, Any] | None = None,
     result: str = "allow", severity: str = "high",

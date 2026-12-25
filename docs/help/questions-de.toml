@@ -282,6 +282,7 @@
 "Wie prüfe ich auf Updates ohne Internetzugang?" = "a-server-without-internet-access"
 "Wie aktualisiere ich die Agenten auf den GPU-Maschinen?" = "update-the-machines-agents"
 "Wie gehe ich zur vorherigen Version zurück?" = "going-back"
+"Was tue ich, wenn Langfuse mit P3009 immer wieder neu startet?" = "langfuse-stops-with-p3009"
 
 ["operate/apps.md"]
 "Wie erfahre ich von neuen Versionen der Fadenstack-Apps?" = "notices"

@@ -61,7 +61,7 @@ andere Modelle Platz machen.
 |---|---|
 | **Zustand** | Den Zustand der Bereitstellung (siehe [Zustände](#states)) und **Kopien (bereit / gewünscht)**. |
 | **Cluster**, **Modell** | Den Cluster, auf dem sie läuft, und das Modell. |
-| **Zuletzt geprüft**, **Letzte Meldung** | Was die Bereitstellung zuletzt gemeldet hat, in Worten. **Jetzt prüfen** sieht sofort nach, statt bis zur nächsten regulären Prüfung zu warten. |
+| **Zuletzt geprüft**, **Letzte Meldung** | Was die Bereitstellung zuletzt gemeldet hat, in Worten. **Jetzt prüfen** sieht sofort nach, statt bis zur nächsten regulären Prüfung zu warten. Steht die Bereitstellung auf **Fehlgeschlagen**, fragt es zuerst den Cluster, ob Ray das Modell mit genau diesen Einstellungen ausführt oder gerade startet. Wenn ja, übernimmt es das Modell, ohne es neu zu starten. Sonst, und bei einem Bildmodell, beginnt der Start von vorn. |
 | **Im Chat** | Den Namen, unter dem sie angeboten wird, oder „nicht angeboten: nur Endpunkt“. |
 | **Eine Antwort muss beginnen innerhalb von** | Die Wartezeit auf die Antwort (siehe [Wartezeit auf die Antwort](#reply-wait)). |
 | **Engine-Einstellungen** | Was gegenüber den Standardwerten der Engine geändert wurde. |
@@ -170,7 +170,7 @@ Grund für den Vorschlag.
 | **Durchsatz** | **Gleichzeitige Anfragen**, **Gemeinsame Prompt-Anfänge wiederverwenden**, **Lange Prompts aufteilen**. |
 | **Was es kann** | **Tool-Aufrufe** und das zugehörige **Format**, **Denken getrennt anzeigen**, **Embeddings bereitstellen**. Ohne Tool-Aufrufe antwortet das Modell nur mit Text, und die im Chat angebotenen Tools (MCP-Tools, die Wissensdatenbank) werden nicht genutzt. |
 | **Kompatibilität** | **Graph-Erfassung überspringen**, **Eigenen Code des Modells ausführen**. Schalten Sie Letzteres nur für Herausgeber ein, denen Sie vertrauen: Es führt Python-Code aus dem Repository des Modells auf Ihren Maschinen aus. Auf einem Mac ist dieser Schalter aus und gesperrt: Dort führt keine Einstellung den eigenen Code eines Repositorys aus. Ein Modell, dessen Dateien Code mitbringen, wird dort beim Start abgelehnt. Der Status der Bereitstellung nennt den Grund, meist mit der Datei. Als Code gilt jede `.py`- oder `.pyc`-Datei, auch in Unterordnern, sowie ein Schlüssel `auto_map` in einer `*config.json`-Datei. Auch ein Schlüssel `model_file` in der `config.json` auf oberster Ebene zählt dazu. |
-| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. `--prefix-caching-hash-algo` bietet nur SHA-256-Hashes an. Die Ladeformate `ipc_cache` und `modelexpress` werden abgelehnt. |
+| **Alle vLLM-Einstellungen** | Jede Einstellung der Engine-Version, die der Cluster verwendet, durchsuchbar, und **Weitere Flags als Text** für alles andere. Alles, was aus dem Befehl ausbrechen könnte, wird abgelehnt. `--prefix-caching-hash-algo` bietet nur SHA-256-Hashes an. Die Ladeformate `ipc_cache` und `modelexpress` werden abgelehnt. Das gilt auch für `shm` (Shared Memory) bei `--mm-processor-cache-type`. |
 | Eine Vorschau | Die Einstellungen, als vLLM-Flags dargestellt. |
 
 Wer eine Bereitstellung bearbeiten darf, kann die Einstellungen setzen, die die Engine abstimmen, etwa Speicher,
@@ -203,9 +203,14 @@ speichert erst nach **Freigeben und speichern**.
     ist, aber nie darüber anheben; ein höherer Wert wird begrenzt, und der Dialog sagt das.
 
 !!! warning
-    **Speichern und neu starten** startet jede Kopie mit den neuen Einstellungen neu. Das Modell ist nicht
-    verfügbar, bis sie wieder laufen. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die
-    Einstellungen zurücksetzen.
+    **Speichern und neu starten** startet jede Kopie mit den neuen Einstellungen neu. Frühere Kopien
+    beantworten Anfragen, bis sie ersetzt sind. In dieser Zeit steht unter **Letzte Meldung** zum Beispiel
+    „Serving on 1 copy while the copies restart with the new settings.“ Antwortet keine Kopie mehr, steht die
+    Bereitstellung auf **Wird gestartet** und zeigt 0 Kopien. Das Gateway schickt ihr dann keine Anfragen, bis
+    wieder eine Kopie läuft. Eine Bereitstellung, die über die API so eingerichtet ist, dass sie sich bis auf
+    0 Kopien selbst skaliert, behält ihre Kopienzahl und bekommt weiter Anfragen. Eine Anfrage startet dann
+    eine Kopie. Startet eine Kopie nicht, nennt die Seite den Grund, und Sie können die Einstellungen
+    zurücksetzen.
 
 ## Stoppen, starten und löschen {#stop-start-and-delete}
 
@@ -240,8 +245,11 @@ speichert erst nach **Freigeben und speichern**.
 
 | Sie sehen | Was Sie tun |
 |---|---|
-| **„Start failed: … Not tried again: this error comes back on every attempt.“** | Die Engine hat mit einem Fehler angehalten, der bei jedem Versuch wiederkäme, etwa Gewichte, die sie nicht laden kann, oder eine Einstellung, die sie ablehnt. Wählen Sie **Fehler anzeigen**, um die Zeilen im Protokoll zu sehen. Meist passt das Modell nicht in den Speicher des Beschleunigers, oder es braucht ein Zahlenformat, das die Karte nicht unterstützt. Beheben Sie die Ursache (bei Speicher: eine kürzere **Längste Unterhaltung** oder den **8-Bit-Kontextcache**), und speichern Sie dann die Änderung oder wählen Sie **Jetzt prüfen**: Der Start beginnt von vorn. |
-| **„A start failed: … Ray is trying again.“** | Ein Fehler, der vorübergehen kann, etwa Speicher, der noch nicht frei ist, oder eine Zeitüberschreitung. Der Cluster versucht es von selbst weiter. |
+| **„Start failed: … Not tried again: this error comes back on every attempt.“** | Der Start der Engine ist an einem Fehler gescheitert, der bei jedem Versuch wiederkäme. Das sind etwa Gewichte, die sie nicht laden kann, oder eine Einstellung, die sie ablehnt. Die Meldung erscheint nur, bis eine Kopie dieser Version Anfragen bedient hat. Wählen Sie **Fehler anzeigen**, um die Zeilen im Protokoll zu sehen. Meist passt das Modell nicht in den Speicher des Beschleunigers, oder es braucht ein Zahlenformat, das die Karte nicht unterstützt. Beheben Sie die Ursache (bei Speicher: eine kürzere **Längste Unterhaltung** oder den **8-Bit-Kontextcache**), und speichern Sie dann die Änderung oder wählen Sie **Jetzt prüfen**: Der Start beginnt von vorn. |
+| **„A start failed: … Ray is trying again.“** | Ein Fehler, der vorübergehen kann, etwa Speicher, der noch nicht frei ist, oder eine Zeitüberschreitung. Hat eine Kopie dieser Version Anfragen bedient, kann es auch ein Fehler sein, der bei jedem Versuch wiederkäme. Der Cluster versucht es weiter; **Fehler anzeigen** zeigt die Zeilen im Protokoll. |
+| **„A start failed. Ray is trying again.“** (ohne Grund) | Der gefundene Fehler stammt nicht vom Start der Engine, etwa der Fehler einer Chat-Anfrage. Der Cluster versucht es weiter. Lesen Sie ihn unter **Fehler anzeigen**. |
+| **„The model was sent to the cluster and its answer did not come back. Checking whether it runs before sending it again.“** (**Wird gestartet**) | Warten Sie bis zu 20 Minuten. Bei jeder regulären Prüfung fragt der Server den Cluster, ob Ray dieses Modell mit genau diesen Einstellungen ausführt. Wenn ja, übernimmt der Server es, ohne es neu zu starten. Fehlt das Modell oder läuft es mit anderen Einstellungen, sendet er es erneut. Bleibt 20 Minuten lang eine Antwort aus, steht die Bereitstellung auf **Fehlgeschlagen**. |
+| **„serve.run(faden-…) failed: its answer did not come back, and the cluster could not say within 20 minutes whether the model runs.“** | Das Modell läuft womöglich trotzdem, darum sendet der Server es nicht von selbst erneut. Wählen Sie **Jetzt prüfen**. Es fragt zuerst den Cluster. Führt Ray das Modell mit diesen Einstellungen aus oder startet es gerade, wird es übernommen, ohne neu zu starten. Sonst beginnt der Start von vorn. |
 | **„1 of 2 copies serve; the others failed to start: …“** (**Eingeschränkt**) | Das Modell läuft auf weniger Kopien als verlangt. Lesen Sie den Grund, und skalieren Sie dann herunter, geben Sie Speicher frei oder korrigieren Sie die genannte Einstellung. |
 | **„… Ray has not found room for it yet -- another deployment may be using the accelerators it needs.“** | Stoppen Sie eine andere Bereitstellung auf dem Cluster oder skalieren Sie sie herunter, oder fügen Sie eine Maschine hinzu. |
 | Die Bereitstellung wartet, während der Server das Modell herunterlädt, und zeigt dann einen Download-Fehler | Zum Beispiel bei einem zugangsbeschränkten Modell ohne Hugging-Face-Token oder einem falsch geschriebenen Repository. Beheben Sie das (siehe [Modelle](models.md#gated-models-and-the-hugging-face-token)) und wählen Sie **Erneut versuchen** unter **Modell-Marktplatz → Auf diesem Server**. Die Bereitstellung übernimmt das Modell, sobald es da ist. |

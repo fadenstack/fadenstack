@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from faden_agent.identity import configured_or_default
+
 log = logging.getLogger(__name__)
 
 
@@ -200,10 +202,11 @@ class AgentConfig:
     @classmethod
     def from_env(cls) -> AgentConfig:
         """Load config using FADEN_NODE_AGENT_* environment vars."""
-        hostname = socket.gethostname()
+        # Neither defaults to the host name, which often carries a person's name (identity.py).
+        agent_id = configured_or_default(os.getenv("FADEN_NODE_AGENT_AGENT_ID"))
         backend_url = os.getenv("FADEN_NODE_AGENT_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
         routable_ip = _detect_routable_ip(backend_url)
-        host = os.getenv("FADEN_NODE_AGENT_HOST", routable_ip or hostname)
+        host = os.getenv("FADEN_NODE_AGENT_HOST", routable_ip or agent_id)
         # advertise_host is the address the backend uses to reach workload
         # containers on this node.  It MUST be a routable IP, not an alias
         # like "workstation".  Default to the auto-detected IP even when
@@ -216,7 +219,7 @@ class AgentConfig:
             advertise_scheme = "http"
         instance = cls(
             backend_url=os.getenv("FADEN_NODE_AGENT_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/"),
-            agent_id=os.getenv("FADEN_NODE_AGENT_AGENT_ID", hostname),
+            agent_id=agent_id,
             host=host,
             advertise_host=advertise_host,
             advertise_scheme=advertise_scheme,

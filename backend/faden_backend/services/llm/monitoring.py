@@ -221,7 +221,10 @@ def endpoint_host_for_target(endpoint_url: str) -> tuple[str, int | None] | None
     prometheus container (``extra_hosts: host-gateway``) can reach a port
     published on the host's other addresses. A runtime on this server's
     Docker is published on the loopback address only (``port_bind.py``),
-    which that address does not reach: its metrics are not collected.
+    which that address does not reach. In a Compose install it is also on
+    the runtimes network, which Prometheus is not on (``runtime_network.py``):
+    a runtime would reach its unauthenticated API there. Either way, its
+    metrics are not collected.
     Returns ``None`` for unparseable URLs.
     """
     parsed = urllib.parse.urlparse(endpoint_url or "")

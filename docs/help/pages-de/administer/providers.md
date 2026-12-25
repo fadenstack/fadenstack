@@ -91,14 +91,22 @@ werden auf der Seite ihrer Bereitstellung verwaltet, nicht hier (siehe [Deployme
 Fadenstack kann ein Modell auch in einem Container ausführen, mit dem Ziel **Lokaler Docker** oder auf einer
 angebundenen Maschine.
 
-Eine Runtime mit dem Ziel **Lokaler Docker** beantwortet Chats nur, wenn das Gateway direkt auf dem Server läuft, wie
-mit `faden dev`. In einer Standardinstallation lässt Docker Compose das Gateway in einem eigenen Container laufen.
-Dieser Container erreicht den Port der Runtime nicht, denn der Port ist nur auf der Loopback-Adresse des Servers
-(127.0.0.1) offen. Führen Sie das Modell in einer Standardinstallation darum auf einer angebundenen Maschine aus.
+Eine Runtime mit dem Ziel **Lokaler Docker** öffnet den Port der Engine nur auf der Loopback-Adresse des Servers
+(127.0.0.1). In einer Standardinstallation laufen das Gateway, das Backend und sein Worker in eigenen Containern und
+erreichen diese Adresse nicht. Ab 0.7.5 hängt Fadenstack den Container der Runtime zusätzlich an ein eigenes
+Docker-Netzwerk, `faden-runtimes`. Ältere Runtimes kommen beim Start des Backends dazu. Beantwortet eine Runtime
+trotzdem keine Chats, speichern Sie sie einmal. Dann legt Fadenstack ihren Container neu an, in diesem Netzwerk.
+
+Eine Runtime führt die Engine (vLLM) mit dem Modell aus. Ist die Option `trust-remote-code` der Runtime eingeschaltet,
+führt die Engine auch Code aus, der mit dem Modell kommt. In `faden-runtimes` kann eine Runtime das Gateway, das
+Backend und seinen Worker erreichen, die einzigen anderen Dienste dort. Über dieses Netzwerk beantwortet das Backend
+nur die Suchen des Gateways in Wissensdatenbanken, und jede braucht das Token einer Person. Runtimes dort erreichen
+außerdem gegenseitig ihre Engines. Bei ausgeschalteter Docker-Einstellung `icc` ist das neu in 0.7.5, denn sie gilt
+nur für das Standardnetzwerk von Docker. Das Netzwerk hat keine Route aus dem Server hinaus.
 
 ### Wer die Einstellungen einer Runtime speichern darf {#who-may-save-a-runtimes-settings}
 
-Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
+Nur ein Administrator (Superuser) darf diese Einstellungen speichern:
 
 - ein Image außerhalb der Image-Liste der Konsole (**Benutzerdefiniertes Image…**);
 - ein eigener Befehl, auf einer Maschine;
@@ -107,19 +115,20 @@ Ab 0.7.4 speichert nur ein Administrator (Superuser) diese Einstellungen:
   [Bereitstellungen](deployments.md#engine-settings).
 
 Flags in **Weitere Flags als Text** zählen so, wie vLLM sie liest. Gekürzte Flags und unklare Wörter gelten als
-Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash oder
-die Ladeformate `ipc_cache` und `modelexpress` setzen.
+Einstellung nur für Administratoren. Niemand darf `--config`, einen nicht kryptografischen Prefix-Cache-Hash, die
+Ladeformate `ipc_cache` und `modelexpress` oder `--mm-processor-cache-type shm` setzen.
 
 Hat ein Administrator gespeichert, können andere den Rest ändern und die Runtime starten, neu starten oder
 aktualisieren, soweit ihre Rechte reichen. Über die API erhalten sie Fehler 403, wenn sie eine Einstellung nur für
 Administratoren hinzufügen oder ändern.
 
-Nach dem Upgrade auf 0.7.4 läuft eine zuvor gespeicherte Runtime mit solchen Einstellungen weiter. Bis ein
-Administrator sie erneut speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Eine
-Runtime mit einer Einstellung, die niemand setzen darf, startet erst wieder, wenn sie ohne diese gespeichert ist.
+Eine vor 0.7.4 gespeicherte Runtime mit solchen Einstellungen läuft weiter. Bis ein Administrator sie erneut
+speichert, wird sie weder gestartet noch neu gestartet noch aktualisiert (Fehler 409). Ein früher gespeicherter Wert,
+den niemand setzen darf, entfällt beim Start, und vLLM nutzt seinen Standardwert. Wer ihn speichert, erhält Fehler
+409.
 
-Oben auf jeder Seite der Konsole nennt ein Hinweis für Administratoren diese Runtimes. Eine Runtime verschwindet
-daraus, sobald sie wieder starten kann.
+Auf jeder Seite der Konsole nennt ein Hinweis für Administratoren diese Runtimes. Eine Runtime verschwindet daraus,
+sobald sie wieder starten kann.
 
 ## Was die Organisation verlässt {#what-leaves-the-organisation}
 

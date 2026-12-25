@@ -321,12 +321,82 @@ describe("CreateClusterWizard", () => {
     );
   });
 
-  it("does not offer a Mac with a native runtime", async () => {
-    const mac = { ...managedNodes[1], agent_id: "mac-01", capabilities: { native_runtime: 1 } };
-    renderWizard([mac, managedNodes[0]]);
-    await userEvent.type(screen.getByLabelText("Cluster name"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(await screen.findByLabelText("Use gpu-02")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Use mac-01")).not.toBeInTheDocument();
+  describe("a Mac", () => {
+    const MAC_ENV_ID = "mac-env";
+    const mac = { ...managedNodes[1], id: "node-mac", agent_id: "mac-01", capabilities: { native_runtime: 1 } };
+
+    function renderWithMac(nodes = [mac, managedNodes[0]], busy?: Set<string>) {
+      const onCreated = vi.fn();
+      render(
+        <CreateClusterWizard open nodes={nodes} busyNodeIds={busy} onClose={() => {}} onCreated={onCreated} />,
+      );
+      return { onCreated };
+    }
+
+    async function pickTheMac(name = "studio") {
+      await userEvent.type(screen.getByLabelText("Cluster name"), name);
+      await userEvent.click(screen.getByRole("button", { name: "Next" }));
+      await userEvent.click(await screen.findByLabelText("Use mac-01"));
+    }
+
+    beforeEach(() => {
+      vi.spyOn(inferenceApi, "createStandaloneEnvironment").mockResolvedValue({ ...environment, id: MAC_ENV_ID });
+    });
+
+    it("is offered when it is the only machine, instead of saying none is enrolled", async () => {
+      renderWithMac([mac]);
+      await userEvent.type(screen.getByLabelText("Cluster name"), "studio");
+      await userEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(await screen.findByLabelText("Use mac-01")).toBeInTheDocument();
+      expect(screen.queryByText(/No machines are enrolled yet/)).not.toBeInTheDocument();
+      expect(screen.getByText(/serves on its own/)).toBeInTheDocument();
+    });
+
+    it("gets its own environment under the name given, with no network step and no cluster calls", async () => {
+      const { onCreated } = renderWithMac();
+      await pickTheMac("studio");
+      expect(screen.getByText(/one model at a time, with no cluster and no network step/)).toBeInTheDocument();
+      expect(screen.queryByText("Confirm the network")).not.toBeInTheDocument();
+      expect(screen.queryByText("leads the cluster")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Serve models" }));
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledWith(MAC_ENV_ID));
+      expect(inferenceApi.createStandaloneEnvironment).toHaveBeenCalledWith("node-mac", "studio");
+      // A Mac runs no cluster image and joins no Ray plane.
+      expect(inferenceApi.listRuntimeBundles).not.toHaveBeenCalled();
+      expect(inferenceApi.listControlPlanes).not.toHaveBeenCalled();
+      expect(inferenceApi.createEnvironment).not.toHaveBeenCalled();
+      expect(inferenceApi.planEnvironment).not.toHaveBeenCalled();
+    });
+
+    it("is picked alone: not with another machine, and no other machine with it", async () => {
+      renderWithMac();
+      await pickTheMac();
+      expect(screen.getByLabelText("Use gpu-02")).toBeDisabled();
+
+      await userEvent.click(screen.getByLabelText("Use mac-01"));
+      await userEvent.click(screen.getByLabelText("Use gpu-02"));
+      expect(screen.getByLabelText("Use mac-01")).toBeDisabled();
+    });
+
+    it("says that a Mac already serving opens its own environment", async () => {
+      renderWithMac([mac], new Set(["node-mac"]));
+      await pickTheMac();
+      expect(screen.getByText(/already serves on its own/)).toBeInTheDocument();
+    });
+
+    it("says why the Mac could not be set up", async () => {
+      vi.spyOn(inferenceApi, "createStandaloneEnvironment").mockRejectedValue(
+        new Error("The agent on this Mac is too old to serve models."),
+      );
+      const { onCreated } = renderWithMac();
+      await pickTheMac();
+      await userEvent.click(screen.getByRole("button", { name: "Serve models" }));
+      expect(
+        await screen.findByText("Could not set up the Mac: The agent on this Mac is too old to serve models."),
+      ).toBeInTheDocument();
+      expect(onCreated).not.toHaveBeenCalled();
+    });
   });
 });

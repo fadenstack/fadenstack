@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from faden_backend.services.inference.planner import InferenceEnvironmentPlan
 
@@ -335,6 +335,10 @@ class DeploymentUpdate(BaseModel):
     )
 
 
+#: What the reconciler compares a compiled deployment with: digests of its settings, watermark key included.
+_APPLIED_DIGESTS = frozenset({"applied_config_hash", "applied_shape_hash"})
+
+
 class DeploymentDTO(BaseModel):
     """Deployment representation returned by the API."""
 
@@ -358,6 +362,18 @@ class DeploymentDTO(BaseModel):
     total_replicas: int
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("observed_status", mode="before")
+    @classmethod
+    def _without_applied_digests(cls, value: Any) -> Any:
+        """No digest of what was applied: it covers the text watermark key (ASVS 5.0 V14.2.6).
+
+        The reconciler compares them with what it compiles (``drivers/ray/deployment.py``); people
+        need neither.
+        """
+        if isinstance(value, dict):
+            return {name: item for name, item in value.items() if name not in _APPLIED_DIGESTS}
+        return value
 
 
 # ---------------------------------------------------------------------------

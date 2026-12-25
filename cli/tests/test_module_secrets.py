@@ -107,7 +107,8 @@ def test_the_token_groups_are_the_old_ones_and_provenance_s() -> None:
 
 def test_a_new_install_gets_the_keys_it_got_and_provenance_s() -> None:
     values = env_gen.default_env_vars()
-    assert set(values) == OLD_DEFAULT_KEYS | {*PROVENANCE_TOKENS, "FADEN_PROVENANCE_ENVIRONMENT"}
+    new = {*PROVENANCE_TOKENS, "FADEN_PROVENANCE_ENVIRONMENT", "FADEN_LOG_RETENTION_DAYS"}
+    assert set(values) == OLD_DEFAULT_KEYS | new
     assert values["FADEN_PROVENANCE_ENVIRONMENT"] == "production"
 
 

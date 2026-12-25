@@ -18,6 +18,7 @@ import {
 } from "~/api/chatClient";
 import {
   CONTEXT_LENGTH_EXCEEDED,
+  isPictureRefusal,
   RETRYABLE_TURNS,
   type ChatMessage,
   type ChatSession,
@@ -68,8 +69,9 @@ function useStreamThrottle(setter: (v: string) => void) {
 export interface ChatErrorDetail {
   /** ``blocked``: a governance check refused the prompt (not an error: info,
    * with "edit and resend"); ``rate_limit``: try again later; ``budget``: a
-   * budget that applies is used up until its period ends; ``error``: retry. */
-  kind: "blocked" | "rate_limit" | "budget" | "pictures_refused" | "error";
+   * budget that applies is used up until its period ends; ``no_pictures``: the model takes no pictures (a
+   * plain line, not the engine's words); ``error``: retry. */
+  kind: "blocked" | "rate_limit" | "budget" | "pictures_refused" | "no_pictures" | "error";
   message: string;
   /** The text that was refused, for "edit and resend". */
   text?: string;
@@ -97,6 +99,8 @@ export function errorDetail(err: unknown, text?: string): ChatErrorDetail {
       return { kind: "rate_limit", message, retryAfter: err.retryAfter };
     }
   }
+  // Worded in the reader's language where it shows (ChatWindow).
+  if (isPictureRefusal(message)) return { kind: "no_pictures", message, text };
   return { kind: "error", message };
 }
 
@@ -591,8 +595,9 @@ export function useChatStream({
         settle();
         setPendingApproval(null);
         if ((err as Error).name === "AbortError") {
-          // Stopped: what was written stays, as the gateway keeps it.
-          if (accumulated.trim()) setMessages((prev) => [...prev, reply("stopped")]);
+          // Stopped: the reply stays with what it had, as the gateway keeps it. That holds also when it was still
+          // thinking or had written nothing yet: the gateway named its turn, so a reload would show it.
+          if (accumulated.trim() || thought.trim() || turnId) setMessages((prev) => [...prev, reply("stopped")]);
           return;
         }
         const detail = errorDetail(err, text);

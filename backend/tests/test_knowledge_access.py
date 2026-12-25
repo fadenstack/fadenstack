@@ -432,6 +432,39 @@ async def test_ingest_jobs_load_with_their_events_and_keep_to_the_reader(
     assert str(jobs["handbook.txt"].id) in seen and str(jobs["hr.txt"].id) not in seen
 
 
+async def test_the_scheduler_names_only_the_documents_its_reader_may_read(
+    world: World, fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    """The scheduler labels an ingest job with its file name: it keeps to the reader as the knowledge base does."""
+    jobs: set[str] = set()
+    for doc in (world.handbook_doc, world.hr_doc, world.pay_doc, world.unfiled_doc):
+        job = RagLiteIngestJob(id=uuid.uuid4(), document_id=doc.id, status=RagLiteJobStatus.COMPLETED)
+        dbsession.add(job)
+        jobs.add(str(job.id))
+    await dbsession.flush()
+    rbac = RbacDAO(dbsession)
+
+    async def labels(user: User) -> set[str]:
+        _as(fastapi_app, user)
+        listed = await client.get("/api/admin/scheduler/jobs", params={"job_type": "rag_ingest"})
+        assert listed.status_code == 200, listed.text
+        return {j["label"] for j in listed.json() if j["id"] in jobs}
+
+    seen_by_all = {"handbook.txt", "unfiled.txt"}
+    assert await labels(await _user(dbsession, rbac, "viewer")) == seen_by_all
+    assert await labels(await _user(dbsession, rbac, "operator")) == seen_by_all
+    admin = await _user(dbsession, rbac, "viewer")
+    admin.is_superuser = True
+    assert await labels(admin) == {"handbook.txt", "hr.txt", "pay.txt", "unfiled.txt"}
+
+    known = {(p.resource, p.action): p.id for p in await rbac.list_permissions()}
+    role = await rbac.create_role(f"jobs-{uuid.uuid4().hex[:6]}", None, [known[("llm.jobs", "read")]])
+    jobs_only = await _user(dbsession, rbac, "viewer")
+    await rbac.remove_role(jobs_only.id, (await rbac.get_role_by_name("viewer")).id)
+    await rbac.assign_role(jobs_only.id, role.id)
+    assert await labels(jobs_only) == set(), "no rag.search:read: no ingest job at all"
+
+
 # ---------------------------------------------------------------------------
 # Nothing to search: the endpoints alone, without a database
 # ---------------------------------------------------------------------------

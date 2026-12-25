@@ -33,6 +33,16 @@ describe("console pages", () => {
     expect(consolePages(false, ["audit:read"])).toEqual(["/admin/logs", "/admin/audit", "/admin/profile"]);
   });
 
+  it("opens LLM Calls to the platform auditor (llm.graph:read), not the Endpoint page", () => {
+    const pages = consolePages(false, ["usage:read", "audit:read", "llm.graph:read"]);
+    expect(pages).toEqual(["/admin/usage", "/admin/logs", "/admin/audit", "/admin/llm/agent-trace", "/admin/profile"]);
+    expect(mayOpen(pages, "/admin/llm/agent-trace")).toBe(true);
+    expect(mayOpen(pages, "/admin/llm/endpoint")).toBe(false);
+
+    const entries = NAV.flatMap((e) => (e.kind === "leaf" ? [e] : e.children));
+    expect(entries.find((e) => e.to === "/admin/llm/agent-trace")?.permission).toBe("llm.graph:read");
+  });
+
   it("keeps the console shut to anyone else", () => {
     expect(consolePages(false, ["chat:read", "provenance:check"])).toEqual([]);
   });

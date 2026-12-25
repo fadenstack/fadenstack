@@ -267,6 +267,7 @@ class RayEnvironmentManager:
             return
 
         # desired_state == running
+        workers, nodes = self._without_drained(head, workers, nodes)
         resolved_fabric = self._get_resolved_fabric(environment)
         if resolved_fabric is None and str(environment.status) == EnvironmentStatus.PENDING.value:
             # Never started, and nobody has confirmed its network yet. The
@@ -1165,6 +1166,27 @@ class RayEnvironmentManager:
             recent = node.last_seen is not None and node.last_seen >= cutoff
             (reconnecting if recent else gone)[node.id] = name
         return gone, reconnecting
+
+    @staticmethod
+    def _without_drained(
+        head: InferenceEnvironmentNode,
+        workers: list[InferenceEnvironmentNode],
+        nodes: list[InferenceEnvironmentNode],
+    ) -> tuple[list[InferenceEnvironmentNode], list[InferenceEnvironmentNode]]:
+        """*workers* and *nodes* without the members Ray has drained.
+
+        A machine Ray has drained can leave Ray by itself once it runs
+        nothing: that is the drain at work, not a machine that dropped out.
+        Until its drain ends (it leaves the cluster, or rejoins), it is no
+        part of the checks or of the start sequence (``membership.py``).
+        """
+        from faden_backend.services.inference import membership  # noqa: PLC0415
+
+        drained = {n.node_id for n in nodes if n.node_id != head.node_id and membership.drained_in_ray(n)}
+        return (
+            [n for n in workers if n.node_id not in drained],
+            [n for n in nodes if n.node_id not in drained],
+        )
 
     @staticmethod
     def _restore_bindings(environment, nodes) -> None:

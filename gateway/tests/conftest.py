@@ -17,7 +17,7 @@ from faden_gateway.db.dependencies import get_db_session
 from faden_gateway.db.meta import meta
 from faden_gateway.db.models import load_all_models
 from faden_gateway.services.cache.redis import RedisCache
-from faden_gateway.services.gateway import provider_address
+from faden_gateway.services.gateway import provider_address, settings_loader
 from faden_gateway.services.gateway.observability import GatewayObservability
 from faden_gateway.services.rabbit.dependencies import get_rmq_channel_pool
 from faden_gateway.services.rabbit.lifespan import init_rabbit, shutdown_rabbit
@@ -48,6 +48,17 @@ def _no_provider_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(provider_address, "resolve", resolve)
     provider_address.forget()
+
+
+@pytest.fixture(autouse=True)
+def _pii_settings_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests run as a gateway whose start read the stored settings, the default PII policy among them.
+
+    Until a worker has read them, it holds cloud requests with no PII policy of their own
+    (``settings_loader.pii_settings_pending``). test_pii_policy_at_start.py starts from the unknown state.
+    """
+    monkeypatch.setattr(settings_loader, "_stored", "read")
+    monkeypatch.setattr(settings_loader, "_default_policy_read", True)
 
 
 @pytest.fixture

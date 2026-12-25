@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     # beyond four workers each opens 3 on demand (``_default_overflow``).
     db_pool_size: int = 5
     db_max_overflow: int = _default_overflow(_default_workers())
+    # How long a request waits for a connection while all of its worker's are in use. Then it is refused
+    # with 503 ``gateway_overloaded`` (application.py). Without it SQLAlchemy waits 30 s (ASVS 5.0 V15.2.2).
+    db_pool_timeout: float = Field(default=10.0, gt=0)
     db_url_override: str | None = None
     # PostgreSQL TLS — disable | prefer | require | verify-ca | verify-full
     db_ssl_mode: str = "disable"
@@ -144,8 +147,10 @@ class Settings(BaseSettings):
     # Grpc endpoint for opentelemetry.
     # E.G. http://localhost:4317
     opentelemetry_endpoint: Optional[str] = None
-    # When True, OTLP exporter uses insecure=True (no TLS).
-    opentelemetry_insecure: bool = True
+    #: True: the export may go unencrypted to an address on another machine.
+    #: False: only to this machine (loopback); elsewhere it is encrypted. An
+    #: https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     # JWT settings (compatible with backend-issued tokens)
     jwt_secret: str = ""
@@ -179,9 +184,12 @@ class Settings(BaseSettings):
     # How often each worker renews the slots of its requests in flight (at most a third of lease_ttl_sec),
     # so a request that runs longer than the lease keeps counting against its model's max_concurrency.
     lease_renew_sec: float = 15.0
-    # How long a request waits for a free slot on its model before it is
-    # refused with 503. 0 refuses at once, as it used to.
-    capacity_wait_sec: float = 30.0
+    # How long a request waits in turn for a free slot on its model before it is refused with 503
+    # ``no_capacity`` and Retry-After. 0 refuses at once (ASVS 5.0 V15.2.2).
+    capacity_wait_sec: float = 15.0
+    # How many of one person's requests may wait for a model slot at the same time, on all models and
+    # gateway workers together. Another is refused at once with 429 ``too_many_waiting`` (ASVS 5.0 V2.4.1).
+    capacity_wait_per_user: int = Field(default=4, ge=1)
     retry_pre_first_token: int = 1
     request_max_body_bytes: int = 2 * 1024 * 1024
     #: The largest guided-output schema the gateway builds a grammar for (``request_schemas``). Past this
@@ -213,6 +221,9 @@ class Settings(BaseSettings):
     # through, instead of through LiteLLM (see LLMAdapter._stream_direct).
     # False sends it through LiteLLM as before.
     vllm_direct_stream: bool = True
+    # Whose requests share a prompt cache on the gateway's own engines (cache_salt.py): each person's
+    # own ("person"), or a usage group's ("team"). A person without a team keeps their own.
+    prompt_cache_scope: Literal["person", "team"] = "person"
 
     # Langfuse observability
     langfuse_enabled: bool = False

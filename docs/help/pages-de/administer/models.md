@@ -157,6 +157,37 @@ Server, was die Felder einer Chat-Anfrage außerhalb des Chattextes enthalten d�
 Grenze, antwortet der Server mit dem Fehler 400 (`field_not_accepted`), nennt das Feld und sagt, was zu kürzen ist.
 Die Anfragen unserer Apps und SDKs bleiben in unseren Tests unter diesen Grenzen.
 
+## Wer den Cache eines Modells teilt {#who-shares-a-models-cache}
+
+Ein Modell auf Ihren eigenen Maschinen behält den Anfang neuer Anfragen in einem Cache. Eine spätere Anfrage, die
+genauso beginnt, wird schneller beantwortet. Der Server hält diesen Cache für jede Person getrennt: Eine Anfrage nutzt
+nur, was dieselbe Person vorher gesendet hat.
+
+Das gilt für Chat-, Embedding- und Reranking-Modelle auf vLLM, in einem Cluster Ihrer Maschinen oder in Local Docker.
+Auf einem Mac ist der Cache aus. Andere Engines (Ollama, llama.cpp, TGI) und externe Provider bekommen vom Server
+keinen getrennten Cache.
+
+Ältere vLLM-Versionen können die Caches nicht trennen. Für Chat-Modelle gilt das für Versionen vor 0.9. Es gilt auch
+für 0.9 und 0.10, wenn sie ihre ältere Engine nutzen, wie auf einer GPU unter Compute Capability 8.0. Embedding- und
+Reranking-Modelle brauchen vLLM 0.16 oder neuer. Ist bei einer älteren Engine der Cache eingeschaltet, teilen ihn
+alle. Auf GPUs unter Compute Capability 8.0 nutzt Local Docker vLLM 0.6.6. Dessen Cache bleibt aus, solange Sie
+`--enable-prefix-caching` nicht in seine Engine-Einstellungen eintragen.
+
+Die Wissensdatenbank (RAG Lite) sendet ihre eigenen Anfragen direkt an die Modelle, für Suchen und beim Einlesen von
+Dokumenten. Diese Anfragen teilen sich einen Cache. Die Caches der einzelnen Personen bleiben davon getrennt.
+
+Damit die Personen einer Nutzungsgruppe einen Cache teilen, setzen Sie in `.env` diesen Wert und führen Sie dann
+`faden up` aus:
+
+```bash
+FADEN_GATEWAY_PROMPT_CACHE_SCOPE=team
+```
+
+Ein Team teilt dann einen langen Anfang, etwa die Anweisungen eines Agenten, und bekommt seine Antworten schneller.
+Seine Personen könnten an der Antwortzeit erkennen, ob jemand aus dem Team denselben Anfang schon gesendet hat. Eine
+Person ohne Nutzungsgruppe behält einen eigenen Cache. Das gilt auch, wenn der Server ihre Nutzungsgruppe gerade nicht
+lesen kann. Der Standard ist `person`.
+
 ## Zugangsbeschränkte Modelle und das Hugging-Face-Token {#gated-models-and-the-hugging-face-token}
 
 Öffentliche Modelle brauchen kein Token. Zugangsbeschränkte Modelle (darunter Llama, Gemma und einige

@@ -22,6 +22,8 @@ from faden_cli import __version__
 
 #: Written into an install made from the bundle: which release it runs.
 MARKER = ".faden-release"
+#: The marker's mode: no secret, readable like the deployment files.
+MARKER_MODE = 0o644
 
 #: Where ``faden deploy`` puts an install when it is given no directory.
 DEFAULT_INSTALL_DIR = Path.home() / "fadenstack"
@@ -112,12 +114,38 @@ def unpack(install_dir: Path) -> list[str]:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
             written.append(rel)
-    (install_dir / MARKER).write_text(
-        json.dumps({"version": __version__, "unpacked_at": datetime.now(tz=UTC).isoformat(timespec="seconds")})
-        + "\n",
-        encoding="utf-8",
-    )
+    # The files on disk first, then the marker: it says this release's files are in place. A power loss before
+    # it leaves the marker naming the release before, and the next `faden upgrade` unpacks again. The files are
+    # written in place, as before: compose mounts some of them one by one, and a rename would leave a running
+    # container on the old file.
+    _sync(install_dir, written)
+    _write_marker(install_dir, {"version": __version__, "unpacked_at": _now()})
     return written
+
+
+def _now() -> str:
+    return datetime.now(tz=UTC).isoformat(timespec="seconds")
+
+
+def _sync(install_dir: Path, written: list[str]) -> None:
+    """fsync each file *written* and each folder holding one (``private_files``)."""
+    from faden_cli.core.private_files import sync_dir, sync_file  # noqa: PLC0415
+
+    for rel in written:
+        sync_file(install_dir / rel)
+    for folder in sorted({(install_dir / rel).parent for rel in written}, key=lambda p: len(p.parts), reverse=True):
+        sync_dir(folder)
+
+
+def _write_marker(install_dir: Path, doc: dict[str, str]) -> None:
+    """Write the marker durably (``private_files.write_durable``), readable like the deployment files.
+
+    An empty marker after a power loss reads as an unknown release, and a later faden picks the releases it
+    must install first from the marker.
+    """
+    from faden_cli.core.private_files import write_durable  # noqa: PLC0415
+
+    write_durable(install_dir / MARKER, (json.dumps(doc) + "\n").encode("utf-8"), mode=MARKER_MODE)
 
 
 def mark_release(install_dir: Path, release: str) -> None:
@@ -127,8 +155,4 @@ def mark_release(install_dir: Path, release: str) -> None:
     files as they are. The marker then names the release the install runs, so that this release's ``faden``
     deploys and upgrades it instead of refusing it as newer than itself. Written whole or not at all.
     """
-    marker = install_dir / MARKER
-    part = marker.with_name(MARKER + ".part")
-    restored_at = datetime.now(tz=UTC).isoformat(timespec="seconds")
-    part.write_text(json.dumps({"version": release, "restored_at": restored_at}) + "\n", encoding="utf-8")
-    part.replace(marker)
+    _write_marker(install_dir, {"version": release, "restored_at": _now()})

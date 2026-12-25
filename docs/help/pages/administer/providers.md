@@ -85,14 +85,22 @@ managed on their deployment's page, not here (see [Deployments](deployments.md))
 
 Fadenstack can also run a model in a container, on **Local Docker** or on a joined machine.
 
-A runtime on **Local Docker** answers chats only where the gateway runs directly on the server, as with `faden dev`.
-In a standard install, Docker Compose runs the gateway in a container of its own. That container cannot reach the
-runtime's port, which is open only on the server's loopback address (127.0.0.1). So in a standard install, run the
-model on a joined machine instead.
+A runtime on **Local Docker** opens the engine's port only on the server's loopback address (127.0.0.1). In a standard
+install, the gateway, the backend and its worker run in containers of their own and cannot reach that address. From
+0.7.5, Fadenstack also puts the runtime's container on a Docker network of its own, `faden-runtimes`. Runtimes made
+before 0.7.5 join it when the backend starts. If a runtime still does not answer chats, save it once. Fadenstack then
+makes its container again, on that network.
+
+A runtime runs the engine (vLLM) with the model. With the runtime's option `trust-remote-code` on, the engine also
+runs code that comes with the model. On `faden-runtimes`, a runtime can reach the gateway, the backend and its worker,
+the only other services there. Over that network, the backend answers only the gateway's searches in knowledge bases,
+and each needs a person's token. Runtimes there can also reach each other's engines. Where Docker's `icc` setting is
+off, this is new in 0.7.5, since `icc` covers only Docker's default network. The network has no route out of the
+server.
 
 ### Who may save a runtime's settings {#who-may-save-a-runtimes-settings}
 
-From 0.7.4, only an administrator (superuser) may save these settings:
+Only an administrator (superuser) may save these settings:
 
 - an image outside the console's image list (**Custom image…**);
 - a command of its own, on a machine;
@@ -101,18 +109,18 @@ From 0.7.4, only an administrator (superuser) may save these settings:
   [deployments](deployments.md#engine-settings).
 
 Flags in **Other flags, as text** count as vLLM reads them. A shortened flag or an unclear word counts as
-administrator-only. Nobody may set `--config`, a non-cryptographic prefix-cache hash, or the load formats `ipc_cache`
-and `modelexpress`.
+administrator-only. Nobody may set `--config`, a non-cryptographic prefix-cache hash, the load formats `ipc_cache` and
+`modelexpress`, or `--mm-processor-cache-type shm`.
 
 After an administrator's save, others can change the rest, and start, restart or update the runtime, as their
 permissions allow. Through the API, they get error 403 if they add or change an administrator-only setting.
 
-After the upgrade to 0.7.4, a runtime saved earlier with such settings keeps running. It does not start, restart or
-update (error 409) until an administrator saves it again. A runtime with a setting nobody may set starts or
-restarts only once it is saved without that setting.
+A runtime saved before 0.7.4 with such settings keeps running. It does not start, restart or update (error 409)
+until an administrator saves it again. A value nobody may set is left out at start, and vLLM uses its default.
+Saving that value is refused (error 409).
 
-At the top of every console page, a banner for administrators names these runtimes. A runtime drops off the list once
-it can start again.
+On every console page, a banner for administrators names these runtimes. A runtime drops off the list once it can
+start again.
 
 ## What leaves the organisation
 

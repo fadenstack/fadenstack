@@ -134,10 +134,12 @@ def test_the_steps_happen_in_the_order_that_keeps_the_install_openable(tmp_path:
         "job:gateway database (chats)",
         "restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", "healthy",
         "maintenance off",
+        "backup",
     ]
     # The backup is taken before .env changes; the services restart with both keys; the jobs run while
-    # the previous key is still there; it goes only after the last job.
+    # the previous key is still there; it goes only after the last job; a backup then holds the new keys.
     assert install.state("backup")["previous"] is False
+    assert install.state("backup", 1)["previous"] is False
     assert install.state("restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", 0)["previous"] is True
     assert install.state("job:gateway database (chats)")["previous"] is True
     assert install.state("restart:faden-backend,faden-backend-worker,faden-gateway,faden-mcp", 1)["previous"] is False
@@ -220,6 +222,29 @@ def test_a_failed_restart_keeps_the_previous_keys(tmp_path: Path) -> None:
     assert read_env_file(env)["FADEN_BACKEND_SETTINGS_MASTER_KEY_PREVIOUS"] == OWN_MASTER
 
 
+@pytest.mark.parametrize("late", ["restart", "healthy"])
+def test_a_failure_after_the_previous_keys_are_gone_says_to_take_a_backup(tmp_path: Path, late: str) -> None:
+    """By then every older backup holds the old keys only, and the backup at the end is not reached."""
+    env = _install(tmp_path)
+
+    class FailsAtTheEnd(FakeInstall):
+        def restart(self, services: list[str]) -> bool:
+            ok = super().restart(services)
+            return ok and not (late == "restart" and self.names().count("restart:" + ",".join(services)) == 2)
+
+        def wait_until_healthy(self) -> bool:
+            super().wait_until_healthy()
+            return not (late == "healthy" and self.names().count("healthy") == 2)
+
+    install = FailsAtTheEnd(env)
+    with pytest.raises(rot.RotationError) as caught:
+        _run(install)
+
+    text = str(caught.value)
+    assert "previous keys are gone from .env" in text and "run faden backup" in text
+    assert install.names().count("backup") == 1, "only the one before the rotation"
+
+
 def test_a_resume_asked_for_one_key_finishes_the_unfinished_one_first(tmp_path: Path) -> None:
     env = _install(tmp_path, FADEN_MCP_ENCRYPTION_KEY_PREVIOUS="old-mcp-iiiiiiiiiiiii")
     plan = rot.make_plan(read_env_file(env), ["mcp"], ["settings"])
@@ -239,6 +264,28 @@ def test_unhealthy_services_stop_the_rotation_before_the_backup(tmp_path: Path) 
         _run(install)
     assert install.names() == ["health"]
     assert env.read_text(encoding="utf-8") == before
+
+
+def test_it_ends_with_a_backup_and_says_so_when_that_fails(tmp_path: Path) -> None:
+    """Until a backup holds the new keys, a line put back from one brings an old key back."""
+    env = _install(tmp_path)
+
+    class LastBackupFails(FakeInstall):
+        def backup(self) -> str:
+            if "backup" in self.names():
+                self._note("backup")
+                raise rot.RotationError("The backup failed: no space left.")
+            return super().backup()
+
+    install = LastBackupFails(env)
+    with pytest.raises(rot.RotationError) as caught:
+        _run(install, keys=["new-master-ffffffffffff", "new-mcp-gggggggggggggg", "new-chat-hhhhhhhhhhhhh"])
+
+    text = str(caught.value)
+    assert "re-sealed with the new keys" in text and "no space left" in text and "run faden backup now" in text
+    assert "Nothing was changed" not in text
+    assert install.names()[-2:] == ["maintenance off", "backup"]
+    assert read_env_file(env)[MASTER] == "new-master-ffffffffffff", "the rotation itself stands"
 
 
 def test_no_backup_no_rotation(tmp_path: Path) -> None:
@@ -431,6 +478,35 @@ def test_the_command_runs_the_rotation_and_reports_counts(tmp_path: Path, monkey
     assert result.exit_code == 0, result.output
     assert "re-sealed" in result.output
     assert read_env_file(env)[MASTER] != OWN_MASTER
+    assert OWN_MASTER not in result.output
+
+
+def test_the_command_refuses_before_anything_while_env_lacks_a_recorded_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """15 V0b: a sealing key gone from .env stops the rotation first: no backup, no new key, nothing written.
+
+    It used to back up, write new settings and provenance keys to .env and the record, and only then fail to
+    restart the services for want of the key gone (DinD, 2 Dec).
+    """
+    from faden_cli.core import key_record  # noqa: PLC0415
+
+    env = _install(tmp_path)
+    key_record.save_from_env(env)
+    env.write_text("".join(line for line in env.read_text(encoding="utf-8").splitlines(keepends=True)
+                           if not line.startswith(f"{CHAT}=")), encoding="utf-8")
+    before, record = env.read_bytes(), key_record.path_for(env).read_bytes()
+    fake = FakeInstall(env)
+    monkeypatch.setattr("faden_cli.commands.secrets.load_config", lambda: _cfg(tmp_path, ["mcp"]))
+    monkeypatch.setattr(rot, "ComposeOperations", lambda cfg: fake)
+
+    result = CliRunner().invoke(secrets_group, ["rotate", "-y"])
+
+    flat = " ".join(result.output.split())
+    assert result.exit_code == 1, result.output
+    assert f"go on without {CHAT}, which the key record lists but .env lacks" in flat and "Nothing was changed" in flat
+    assert fake.names() == [], "no backup, no maintenance, no restart"
+    assert env.read_bytes() == before and key_record.path_for(env).read_bytes() == record
     assert OWN_MASTER not in result.output
 
 

@@ -596,9 +596,13 @@ class LLMCallDTO(BaseModel):
     currency: str | None = None
     stream: bool | None = None
     #: No device, session, conversation or project id: each stands for one person (calls_service.py).
+    #: The agent and the usage team only when at least k people hold them (calls_people.py); else the id
+    #: is left out and the flag beside it is true.
     agent_id: str | None = None
+    agent_hidden: bool = False
     turn_id: str | None = None
     group_id: str | None = None
+    group_hidden: bool = False
     finish_reason: str | None = None
     retry_count: int | None = None
     skills_used: Any = None
@@ -702,7 +706,9 @@ class LLMTurnDTO(BaseModel):
     key: str
     turn_id: str | None = None
     #: No conversation, session or device id: each stands for one person (calls_service.py).
+    #: The agent only when at least k people hold it (calls_people.py); else ``agent_hidden``.
     agent_id: str | None = None
+    agent_hidden: bool = False
     tenant_id: str
     user_id: str | None = None  # nobody is named (services/llm/calls_service.py)
     started_at: datetime

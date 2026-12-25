@@ -517,6 +517,13 @@ class NodeControlDAO:
         return list(result.scalars().all())
 
     async def list_pending_commands(self, *, node_id: uuid.UUID, limit: int = 50) -> list[InfraNodeCommand]:
+        """Queued and dispatched commands of *node_id*, oldest first, locked until the transaction ends.
+
+        Callers change their status (dispatch, a cancelled profile sync or update) and commit before
+        any network I/O. The lock makes one of two writers at the same moment wait, and PostgreSQL
+        then reads the status again, so a command cancelled meanwhile is not sent, and one marked
+        dispatched meanwhile is not cancelled.
+        """
         result = await self.session.execute(
             select(InfraNodeCommand)
             .where(
@@ -524,7 +531,8 @@ class NodeControlDAO:
                 InfraNodeCommand.status.in_([NodeCommandStatus.QUEUED.value, NodeCommandStatus.DISPATCHED.value]),
             )
             .order_by(InfraNodeCommand.issued_at.asc())
-            .limit(limit),
+            .limit(limit)
+            .with_for_update(),
         )
         return list(result.scalars().all())
 
@@ -836,6 +844,7 @@ class NodeControlDAO:
         )
         self.session.add(profile)
         await self.session.flush()
+        await self.session.refresh(profile)  # created_at and updated_at come from the database
         return profile
 
     async def get_profile(self, profile_id: uuid.UUID) -> InfraNodeProfile | None:
@@ -873,17 +882,21 @@ class NodeControlDAO:
         for key, value in updates.items():
             if key in allowed:
                 setattr(profile, key, value)
+        await self.session.flush()
+        await self.session.refresh(profile)  # updated_at comes from the database
         return profile
+
+    async def list_nodes_with_profile(self, profile_id: uuid.UUID) -> list[InfraNode]:
+        """The machines *profile_id* is assigned to."""
+        result = await self.session.execute(select(InfraNode).where(InfraNode.profile_id == profile_id))
+        return list(result.scalars().all())
 
     async def delete_profile(self, profile_id: uuid.UUID) -> bool:
         profile = await self.get_profile(profile_id)
         if profile is None:
             return False
         # Unassign any nodes pointing to this profile
-        nodes = await self.session.execute(
-            select(InfraNode).where(InfraNode.profile_id == profile_id),
-        )
-        for node in nodes.scalars().all():
+        for node in await self.list_nodes_with_profile(profile_id):
             node.profile_id = None
         await self.session.delete(profile)
         await self.session.flush()

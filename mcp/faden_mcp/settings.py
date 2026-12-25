@@ -74,13 +74,9 @@ class Settings(BaseSettings):
     pii_service_token: str = ""
 
     # ── Internal service-to-service auth token ──
+    #: The only way in, on the admin and the internal routes (web/api/auth.py).
+    #: Empty: every call is refused.
     service_token: str = ""
-
-    # ── JWT (for admin API auth — validates backend-issued tokens) ──
-    jwt_secret: str = ""
-    jwt_algorithm: str = "HS256"
-    jwt_audience: str = ""
-    jwt_issuer: str = ""
 
     # ── MCP defaults ──
     # PII mode of a new server that names none. Empty: "redact" when the PII
@@ -99,6 +95,10 @@ class Settings(BaseSettings):
     sentry_dsn: Optional[str] = None
     sentry_sample_rate: float = 1.0
     opentelemetry_endpoint: Optional[str] = None
+    #: True: the export may go unencrypted to an address on another machine.
+    #: False: only to this machine (loopback); elsewhere it is encrypted. An
+    #: https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     @property
     def db_url(self) -> URL:

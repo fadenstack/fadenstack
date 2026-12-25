@@ -43,6 +43,8 @@ Run `faden doctor` after installing the tool to check the host first.
     (`LANGFUSE_INIT_USER_EMAIL` in `.env`: Langfuse takes no address without a domain such as example.com, so an
     address such as `admin@localhost` gets `.local` added, also on `faden upgrade`); an install made before this
     release has the console password it was deployed with in those three places, and `.env` holds what each runs on.
+    `faden upgrade` gives each of them a password of its own (see
+    [Passwords of their own](upgrading.md#passwords-of-their-own)).
 
 ### What it asks
 
@@ -119,6 +121,7 @@ Next: [add the GPU machines](machines.md).
 |---|---|
 | `~/fadenstack/` | The deployment: compose file, `.env`, service configuration |
 | `~/fadenstack/.env` | Every password, key and setting, readable by you only. Keep it private, and keep a copy with your backups |
+| `~/fadenstack/.faden-keys.json` | The key record: the names and fingerprints of the keys that seal stored data, never the keys. Readable by you only. See [The key record](backups.md#the-key-record) |
 | `~/fadenstack/tls/`, `~/fadenstack/tls-ca/` | The served certificate, and the server's own certificate authority with its key |
 | `~/fadenstack/backups/` | Backups |
 | `~/fadenstack/backup-key.pub` | The public half of the backup key: backups are encrypted to it. It opens nothing |
@@ -182,9 +185,25 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. The logs you read in Grafana
-are kept in Loki and are not rotated away: Alloy reads each container's log through Docker, which carries on across
-a rotation. Keep the limits generous, as Docker keeps only what fits in them and Alloy has to be running to collect a line.
+Then run `faden upgrade` or `faden rebuild` so the containers are recreated with it. Docker's rotation does not lose
+the logs you read in Grafana: Alloy reads each container's log through Docker, which carries on across a rotation.
+Keep the limits generous, as Docker keeps only what fits in them and Alloy has to be running to collect a line.
+
+### Log retention
+
+The logs you read in Grafana are kept in Loki. Loki keeps them for 7 days, then deletes them. A deleted log line is
+gone for good. A default backup holds no logs; only a backup with `--include-volumes` does (see
+[Backups](backups.md)). To keep them longer, set the number of days in `.env`, or use
+`faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=30
+```
+
+Then run `faden up`, so that Loki starts again with it. The value is a whole number of days from 1 to 3650. With any
+other value, such as 0 or `30d`, `faden up` and `faden upgrade` stop before they change anything. To see how
+long the logs are kept, run `faden doctor`, which also flags such a value. Your value stays through `faden upgrade`,
+as the rest of `.env` does. More days take more disk space. Before release 0.7.5, Loki deleted nothing, and its volume grew without end.
 
 ### Redis memory
 
@@ -225,6 +244,7 @@ Started by hand with `docker compose` instead, set them yourself, each to a long
 | `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `CLICKHOUSE_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | The stores and Grafana. Grafana reads its password when it first starts, so changing it later in `.env` does not change it in Grafana |
 | `LANGFUSE_INIT_USER_PASSWORD` | The password of Langfuse's first user (`LANGFUSE_INIT_USER_EMAIL`, normally the administrator's e-mail). Langfuse reads it once, when it creates the user: change it in Langfuse after that, and note the new one in `.env` |
 | `RABBITMQ_ADMIN_PASS`, `RABBITMQ_BACKEND_PASS`, `RABBITMQ_API_PASS`, `RABBITMQ_PII_PASS` | The message broker. Its users come from `rabbitmq/definitions.json`, which `faden deploy` writes from these |
+| `.faden-keys.json` (a file beside `.env`, not a variable) | Which of these keys seal stored data. From then on `faden` refuses to create, replace or remove one of them by itself, so a wrong `.env` cannot quietly lock you out of your own data. See [The key record](backups.md#the-key-record) |
 
 Outside development, the backend, the gateway and the MCP and skills services do not start on the development
 values that are published with the source code, and say what to set.
@@ -269,6 +289,31 @@ stored under the old key again with a new one, so nothing has to be entered agai
 Three modules can be added to the core services: `pii` (finds and masks personal data), `mcp` (tool servers for
 chats and agents) and `skills` (saved instructions). They need more memory (see
 [System requirements](requirements.md)).
+
+??? info "Was PII on from the first start (0.4.2 to 0.7.4)?"
+    This concerns a new installation of 0.4.2 to 0.7.4 with the `pii` module on from the first start, for example
+    with `faden deploy --modules pii`. There, requests to cloud models could go out unmasked, without the PII check.
+    The console's PII settings still showed the default policy as stored. This lasted until the gateway first
+    restarted, for example after an update or a saved gateway setting.
+
+    A tenant with its own saved PII policy was not affected.
+
+    0.7.4.1 fixes this.
+
+    **To check whether it happened** for requests made with 0.7.4:
+
+    1. Open **Observability → Cost Dashboard**, tab **Requests**, and open a request to a cloud model.
+    2. On its **Pipeline** tab, switch on **Show skipped steps**.
+    3. If your default PII policy scans cloud models, a **PII check** shown as **Skipped**, "not required by the
+       policy", means this request went out unmasked.
+
+    Versions before 0.7.4 did not record this step. Requests older than the request log's retention period are no
+    longer listed. Where you cannot check, every request to a cloud model between the first start and the first
+    gateway restart may have gone out unmasked.
+
+    **If it happened**, the cloud provider received the affected requests in full, unmasked. Where its terms allow it,
+    ask it to delete them. Whether your organisation must report this under data protection law is its own decision,
+    for example with its data protection officer.
 
 ```bash
 faden module list

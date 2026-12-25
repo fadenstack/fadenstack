@@ -26,6 +26,7 @@ from faden_gateway.services.gateway import lease
 from faden_gateway.services.gateway.lease import LeaseManager, renew_loop
 from faden_gateway.services.gateway.llm_adapter import LLMAdapter
 from faden_gateway.services.gateway.routing import RouterService, RoutingDecision
+from faden_gateway.services.gateway.service import GatewayService
 from faden_gateway.settings import settings
 from tests.test_gateway_knowledge_tools import _call, _Knowledge, _Model, _say
 from tests.test_gateway_pipeline_combined import ALIAS
@@ -237,7 +238,7 @@ async def test_the_router_holds_each_slot_by_its_decision(manager: LeaseManager)
         weight = 1.0
 
     router = RouterService(dao=None, cache=manager.cache, lease_manager=manager, capacity_wait_sec=0)  # type: ignore[arg-type]
-    decision = await router._try_candidates([_Candidate()], "routed")  # type: ignore[list-item]  # noqa: SLF001
+    decision = await router.pick_and_lease(candidates=[_Candidate()], request_id="routed")  # type: ignore[list-item]
     assert isinstance(decision, RoutingDecision)
     # Under its own id, not the request's: requests may share one (test_gateway_mixed_models).
     assert decision.lease_id != "routed"
@@ -339,3 +340,130 @@ async def test_a_full_model_after_the_answer_is_waited_for(
     assert r.status_code == 200, r.text
     assert on_the_model == [1, 4], "the round ran in the slot that came free"
     assert await _slots_taken(fake_redis_pool) == 3, "the others' slots, still running"
+
+
+# ── Taking the slot back after an approval: in turn, as a new request waits ──
+
+
+class _OneSlot:
+    instance_id = MODEL
+    max_concurrency = 1
+    weight = 1.0
+
+
+def _router(manager: LeaseManager, *, wait: float, per_person: int = 4) -> RouterService:
+    return RouterService(
+        dao=None, cache=manager.cache, lease_manager=manager,  # type: ignore[arg-type]
+        capacity_wait_sec=wait, waiting_per_person=per_person,
+    )
+
+
+async def _members(pool: ConnectionPool, pattern: str) -> set[str]:
+    async with Redis(connection_pool=pool) as redis:
+        return {m.decode() async for key in redis.scan_iter(pattern) for m in await redis.zrange(key, 0, -1)}
+
+
+async def _set_aside(router: RouterService) -> RoutingDecision:
+    """A request's slot, given back while a person decides on an approval (service._set_slot_aside)."""
+    decision = await router.pick_and_lease(candidates=[_OneSlot()], request_id="agent", person="p-agent")  # type: ignore[list-item]
+    await router.release(decision)
+    return decision
+
+
+@pytest.mark.anyio
+async def test_a_slot_taken_back_goes_behind_a_request_that_waits(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool,
+) -> None:
+    """Someone waits for the model when the person has answered: they go first (ASVS 5.0 V2.4.1)."""
+    router = _router(manager, wait=0.5)
+    decision = await _set_aside(router)
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+    assert await manager.take_turn(candidates=[(MODEL, 1)], request_id="waiting", round_=0) is None
+    await manager.release(instance_id=MODEL, request_id="busy")
+
+    assert not await router.lease_again(decision, person="p-agent"), "the waiting request's slot"
+    assert await _members(fake_redis_pool, "llm:inflight:*") == set()
+    assert await _members(fake_redis_pool, "llm:slotq:*") == {"waiting"}, "only the other one still waits"
+    assert await _members(fake_redis_pool, "llm:slotwait:*") == set()
+    assert HELD == {}
+
+
+@pytest.mark.anyio
+async def test_a_slot_taken_back_waits_even_when_the_person_has_many_waiting(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool,
+) -> None:
+    """A request taking its own slot back is not refused for the person's other waiting requests."""
+    router = _router(manager, wait=2, per_person=1)
+    decision = await _set_aside(router)
+    assert await router.waiting.join("p-agent", "another-of-theirs") == 0  # the person's one waiting request
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+
+    async def free_soon() -> None:
+        await asyncio.sleep(0.3)
+        await manager.release(instance_id=MODEL, request_id="busy")
+
+    taken, _ = await asyncio.gather(router.lease_again(decision, person="p-agent"), free_soon())
+    assert taken
+    assert await _members(fake_redis_pool, "llm:inflight:*") == {decision.lease_id}, "the same slot member"
+    assert HELD[(LeaseManager.active_key(MODEL), decision.lease_id)]() is decision, "renewed from here"
+    assert await _members(fake_redis_pool, "llm:slotwait:*") == {"another-of-theirs"}
+    await router.release(decision)
+
+
+class _Prep:
+    """The parts of a request _take_slot_back uses."""
+
+    def __init__(self, decision: RoutingDecision) -> None:
+        self.decision = decision
+        self.released = True
+
+
+class _Gateway:
+    def __init__(self, router: RouterService) -> None:
+        self.router = router
+
+
+@pytest.mark.anyio
+async def test_a_client_that_leaves_while_its_slot_is_taken_back_leaves_nothing_behind(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep-alives go out while it waits; when the client leaves, its place in the queues goes too."""
+    monkeypatch.setattr(settings, "governance_approval_keepalive_s", 0.05)
+    router = _router(manager, wait=5)
+    req = _Prep(await _set_aside(router))
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+
+    waiting = GatewayService._take_slot_back(_Gateway(router), req, "p-agent")  # type: ignore[arg-type]  # noqa: SLF001
+    assert await waiting.__anext__() == gov.KEEPALIVE
+    assert req.decision.lease_id in await _members(fake_redis_pool, "llm:slotq:*")
+    await waiting.aclose()
+    await asyncio.sleep(0.2)  # the wait's clean-up runs in its own task, shielded
+
+    assert await _members(fake_redis_pool, "llm:slotq:*") == set()
+    assert await _members(fake_redis_pool, "llm:slotwait:*") == set()
+    assert await _members(fake_redis_pool, "llm:inflight:*") == {"busy"}
+    assert req.released, "it holds no slot, so the request's end gives none back"
+
+
+@pytest.mark.anyio
+async def test_a_slot_taken_back_is_given_back_at_the_end(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once the slot is back, the request holds it again, and its end releases it (service._release)."""
+    monkeypatch.setattr(settings, "governance_approval_keepalive_s", 0.05)
+    router = _router(manager, wait=5)
+    req = _Prep(await _set_aside(router))
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+
+    async def free_soon() -> None:
+        await asyncio.sleep(0.2)
+        await manager.release(instance_id=MODEL, request_id="busy")
+
+    async def drain() -> list[bytes]:
+        return [chunk async for chunk in GatewayService._take_slot_back(_Gateway(router), req, "p-agent")]  # type: ignore[arg-type]  # noqa: SLF001
+
+    sent, _ = await asyncio.gather(drain(), free_soon())
+    assert sent and set(sent) == {gov.KEEPALIVE}
+    assert not req.released
+    assert await _members(fake_redis_pool, "llm:inflight:*") == {req.decision.lease_id}
+    await router.release(req.decision)

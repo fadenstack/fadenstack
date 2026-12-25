@@ -34,7 +34,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 
 import { auth, type AuthUser } from "~/api/auth";
-import { pairingAgents, pairingApi, PairingRefused, type PairingLookup } from "~/api/pairing";
+import { pairingAgents, pairingApi, pairingNetwork, PairingRefused, type PairingLookup } from "~/api/pairing";
 import AppBrand from "~/components/AppBrand";
 import BrandMark from "~/components/BrandMark";
 import {
@@ -56,7 +56,9 @@ type Step =
   | { kind: "denied" };
 
 type Problem =
-  | { kind: "incomplete" | "unknown_code" | "decided" | "not_available" | "failed" | "type_code" }
+  | {
+      kind: "incomplete" | "unknown_code" | "decided" | "not_available" | "failed" | "type_code" | "type_code_unknown";
+    }
   | { kind: "too_many"; seconds: number | null };
 
 /** Where the sign-in page brings the person back to: this page, never with the code in the address. */
@@ -89,6 +91,8 @@ function problemText(t: TFunction, problem: Problem, language: string): string {
       return t("pair.not_available");
     case "type_code":
       return t("pair.type_code_other_network");
+    case "type_code_unknown":
+      return t("pair.type_code_unknown_network");
     default:
       return t("pair.failed");
   }
@@ -214,10 +218,12 @@ export default function PairPage() {
     setProblem(null);
     try {
       const found = await pairingApi.lookup(entered);
-      if (!found.same_network && !typed) {
-        // From another network, a code that came with a link is not enough: the person types the one their app shows.
+      const network = pairingNetwork(found);
+      if (network !== "same" && !typed) {
+        // From another network, or when the server cannot tell, a code that came with a link is not enough: the
+        // person types the one their app shows.
         setCode("");
-        setProblem({ kind: "type_code" });
+        setProblem({ kind: network === "unknown" ? "type_code_unknown" : "type_code" });
         return;
       }
       setStep({ kind: "review", found, code: entered });
@@ -483,9 +489,14 @@ function Review({
         ))}
       </Box>
 
-      {!found.same_network && (
+      {pairingNetwork(found) === "other" && (
         <Alert severity="warning" variant="outlined" role="note" data-testid="pair-other-network">
           {t("pair.other_network")}
+        </Alert>
+      )}
+      {pairingNetwork(found) === "unknown" && (
+        <Alert severity="warning" variant="outlined" role="note" data-testid="pair-unknown-network">
+          {t("pair.unknown_network")}
         </Alert>
       )}
 

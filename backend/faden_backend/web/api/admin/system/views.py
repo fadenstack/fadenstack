@@ -25,7 +25,9 @@ from faden_backend.db.models.users import User
 from faden_backend.services.docker.client import DockerService
 from faden_backend.services.module_registry import module_registry
 from faden_backend.services.nodes import NodeControlService
+from faden_backend.services.nodes.service import DispatchClaim
 from faden_backend.services.nodes import signing as command_signing
+from faden_backend.services.nodes.service import ProfileNameTaken
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.system_settings import SettingsCrypto, SystemSettingsService
 from faden_backend.services.system_settings.executors import AgentApplyExecutor, LocalApplyExecutor
@@ -989,21 +991,52 @@ async def system_node_command_issue(
     body: NodeCommandIssueRequest,
     user: Annotated[User, Depends(require_permission("system.node_commands", "manage"))],
     service: NodeControlService = Depends(get_node_control_service),
+    session: AsyncSession = Depends(get_db_session),
 ) -> NodeCommandDTO:
-    """Issue one of the console's hand commands (``_HAND_NODE_COMMANDS``) to one node."""
+    """Issue one of the console's hand commands (``_HAND_NODE_COMMANDS``) to one node.
+
+    System updates (Install, Reboot Now) are refused with 409 while the machine serves model copies
+    (``update_guard``). Where the stored state proves its drain is done, the payload says so to the
+    machine (``drain_checked``), which checks again either way; the console cannot send that key
+    (``_check_hand_command``). Idempotency keys starting with ``sync-profile-`` are the profile
+    sync's own (``NodeControlService._queue_profile_sync``): a hand command may not take one.
+    An update gets at least ``_SYSTEM_UPDATE_TIMEOUT_SEC``: timed out, it would no longer hold back
+    stopping the drain (``membership.stop_drain``) while the machine still installs.
+    """
+    from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
+    from faden_backend.services.nodes import update_guard  # noqa: PLC0415
+
     try:
         parsed = uuid.UUID(node_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid node id.") from exc
     _check_hand_command(body.command_type, body.payload)
+    if (body.idempotency_key or "").startswith("sync-profile-"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Idempotency keys starting with sync-profile- are reserved for profile syncs.",
+        )
+    payload = body.payload
+    if body.command_type == "apply_system_updates":
+        node = await session.get(InfraNode, parsed)
+        if node is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found.")
+        check = await update_guard.system_update_check(session, node)
+        if check.refusal:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=check.refusal)
+        if check.drain_checked:
+            payload = {**payload, "drain_checked": True}
+    timeout_sec = body.timeout_sec
+    if body.command_type == "apply_system_updates":
+        timeout_sec = max(timeout_sec or 0, _SYSTEM_UPDATE_TIMEOUT_SEC)
     try:
         command = await service.issue_command(
             node_id=parsed,
             command_type=body.command_type,
-            payload=body.payload,
+            payload=payload,
             issued_by=user.id,
             correlation_id=body.correlation_id,
-            timeout_sec=body.timeout_sec,
+            timeout_sec=timeout_sec,
             idempotency_key=body.idempotency_key,
         )
     except ValueError as exc:
@@ -1165,19 +1198,46 @@ async def _drain_commands(
     session: AsyncSession,
     signing_key: bytes | None = None,
 ) -> None:
-    """Send whatever is queued for *node*, and commit the dispatch.
+    """Send whatever is queued for *node*, its dispatch committed first.
 
     Called from every path out of the stream loop's wait -- an agent frame, a
     wake-up, or a replayed frame -- because a command that is ready and not
     sent is indistinguishable, from the operator's side, from a command that
-    was never accepted.
+    was never accepted. The commands are marked dispatched and committed
+    before the send, so no row lock is held over network I/O; a send that
+    fails queues them again (``_send_claimed``).
     """
-    dispatch_items = await service.list_commands_for_dispatch(node_id=node.id)
-    if dispatch_items:
-        items = command_signing.sign_all(dispatch_items, signing_key)
-        await websocket.send_json({"type": "commands", "items": items})
+    claimed: list[DispatchClaim] = []
+    dispatch_items = await service.list_commands_for_dispatch(node_id=node.id, claimed=claimed)
+    # Signed before the commit: a failure here rolls the dispatch back with the rest.
+    items = command_signing.sign_all(dispatch_items, signing_key)
     await session.commit()
+    if items:
+        await _send_claimed(websocket, {"type": "commands", "items": items}, service, session, claimed)
 
+
+async def _send_claimed(
+    websocket: WebSocket,
+    frame: dict[str, Any],
+    service: NodeControlService,
+    session: AsyncSession,
+    claimed: list[DispatchClaim],
+) -> None:
+    """Send *frame*; when that fails, queue the *claimed* commands again, so they can still be cancelled."""
+    try:
+        await websocket.send_json(frame)
+    except Exception:
+        with contextlib.suppress(Exception):
+            await service.release_unsent(claimed)
+            await session.commit()
+        raise
+
+
+#: The least time an apply_system_updates command is given before it counts as timed out. The
+#: agent's own step limits add up to about 3720 s (agent system_updater.py: package lists 300,
+#: upgrade 1800, firmware 300 + 900, reboot 60, and the earlier sudo rule's second try and checks);
+#: the rest is for commands the machine runs before it.
+_SYSTEM_UPDATE_TIMEOUT_SEC = 4200
 
 #: Close code for a stream whose session the stale-session reaper ended
 #: (beside 4401 unauthorised and 4408 idle timeout).
@@ -1250,29 +1310,32 @@ async def system_node_stream(websocket: WebSocket) -> None:
         if report is not None:
             running, finished = report
             replay = await service.settle_commands_on_connect(node_id=_node_id, running=running, finished=finished)
+        # The profile the machine holds is confirmed by a command's answer; hello_ack's copy is not.
+        await service.resync_profile_on_connect(node_id=_node_id)
         # Reconnect is the safe moment to re-send in-flight commands that
         # went past their timeout without a result (agent WS died mid-deploy,
         # result frame lost).  Done at hello_ack only — NOT on the per-message
         # path — so a long-running transfer is never re-sent every heartbeat
         # while the agent is still legitimately executing it.
-        commands = await service.list_dispatchable_commands(node_id=_node_id)
+        claimed: list[DispatchClaim] = []
+        commands = await service.list_dispatchable_commands(node_id=_node_id, claimed=claimed)
         # Finished while the agent was away: sent again for the stored result.
         queued = {item["id"] for item in commands}
         for command in replay:
             if str(command.id) not in queued:
                 commands.append(service.serialize_command(command, for_machine=True) | {"redispatch": True})
         profile_payload = await service.get_node_profile(node_id=_node_id)
-        await websocket.send_json(
-            {
-                "type": "hello_ack",
-                "session_id": str(stream_session.id),
-                "node_id": str(node.id),
-                "commands": command_signing.sign_all(commands, signing_key),
-                "profile": profile_payload,
-                "signs_commands": signing_key is not None,
-            },
-        )
+        hello_ack = {
+            "type": "hello_ack",
+            "session_id": str(stream_session.id),
+            "node_id": str(node.id),
+            "commands": command_signing.sign_all(commands, signing_key),
+            "profile": profile_payload,
+            "signs_commands": signing_key is not None,
+        }
+        # Committed before the send, like every dispatch (_drain_commands).
         await session.commit()
+        await _send_claimed(websocket, hello_ack, service, session, claimed)
 
         idle_timeout_sec = max(settings.node_stream_idle_timeout_sec, 5)
         notifier = get_command_notifier()
@@ -1467,18 +1530,12 @@ async def system_node_profile_create(
     service: NodeControlService = Depends(get_node_control_service),
 ) -> NodeProfileDTO:
     """Create a node profile."""
-    payload = await service.create_profile(
-        name=body.name,
-        description=body.description,
-        is_default=body.is_default,
-        runtime_config=body.runtime_config,
-        gpu_config=body.gpu_config,
-        storage_config=body.storage_config,
-        network_config=body.network_config,
-        logging_config=body.logging_config,
-        security_config=body.security_config,
-        update_config=body.update_config,
-    )
+    try:
+        payload = await service.create_profile(data=body.model_dump())
+    except ProfileNameTaken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="A profile with this name exists.",
+        ) from exc
     return NodeProfileDTO(**payload)
 
 
@@ -1522,9 +1579,13 @@ async def system_node_profile_update(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid profile id.") from exc
     updates = body.model_dump(exclude_unset=True)
     try:
-        payload = await service.update_profile(profile_id=parsed, **updates)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+        payload = await service.update_profile(profile_id=parsed, data=updates)
+    except ProfileNameTaken as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="A profile with this name exists.",
+        ) from exc
+    if payload is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
     return NodeProfileDTO(**payload)
 
 
@@ -1539,10 +1600,8 @@ async def system_node_profile_delete(
         parsed = uuid.UUID(profile_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid profile id.") from exc
-    try:
-        await service.delete_profile(profile_id=parsed)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if not await service.delete_profile(profile_id=parsed):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found.")
 
 
 @router.put("/nodes/{node_id}/profile", response_model=NodeDTO, name="system_node_profile_assign")

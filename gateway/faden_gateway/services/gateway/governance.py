@@ -318,7 +318,8 @@ def text_of(messages: Sequence[Mapping[str, Any]]) -> str:
             parts.append(content)
         elif isinstance(content, list):
             parts.extend(
-                p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text"
+                p["text"] for p in content
+                if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
             )
     return "\n".join(parts)
 

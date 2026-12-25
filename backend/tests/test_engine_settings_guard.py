@@ -232,6 +232,20 @@ def test_a_weight_loader_outside_the_model_store_is_refused(value: str, reason: 
     assert "load_format" not in engine_guard.without_refused({"load_format": value})
 
 
+@pytest.mark.parametrize("value", ["shm", " SHM "])
+def test_the_shared_memory_multimodal_cache_is_refused(value: str) -> None:
+    from faden_backend.services.llm.service import _refuse_engine_values  # noqa: PLC0415
+
+    for flag in ("--mm-processor-cache-type", "mm_processor_cache_type", "--mm-processor-cache-t"):
+        why = engine_guard.refused_value(flag, value)
+        assert why and why.startswith("mm_processor_cache_type") and "pickled Python objects" in why
+    assert engine_guard.refused_settings({"mm_processor_cache_type": value, "max_model_len": 1024}) == [why]
+    assert "mm_processor_cache_type" not in engine_guard.without_refused({"mm_processor_cache_type": value})
+    with pytest.raises(ValueError, match="mm_processor_cache_type"):
+        _refuse_engine_values({"extra_args": ["--mm-processor-cache-type", value.strip()]})
+    assert engine_guard.refused_value("mm_processor_cache_type", "lru") is None
+
+
 @pytest.mark.parametrize("value", ["auto", "safetensors", "pt", "npcache", "tensorizer", "runai_streamer", None])
 def test_the_other_weight_loaders_pass(value: str | None) -> None:
     assert engine_guard.refused_value("load_format", value) is None

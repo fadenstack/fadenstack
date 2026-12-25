@@ -246,12 +246,11 @@ def test_urls_follow_the_ports_and_the_scheme(install: Path) -> None:
     assert ports({}) == (80, 443)
 
 
-def test_only_this_machine_goes_unverified() -> None:
-    assert verify_for("https://localhost:8443") is False
-    assert verify_for("https://127.0.0.1") is False
-    assert verify_for("https://[::1]") is False
-    assert verify_for("https://console.example.org") is True
-    assert verify_for("https://192.0.2.61") is True
+def test_no_console_goes_unverified() -> None:
+    """test_console_certificate.py checks what it trusts."""
+    for url in ("https://localhost:8443", "https://127.0.0.1", "https://[::1]", "https://console.example.org",
+                "https://192.0.2.61"):
+        assert verify_for(url) is not False
     assert verify_for("http://localhost") is True
 
 

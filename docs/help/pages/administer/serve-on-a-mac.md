@@ -19,7 +19,9 @@ a Mac does not do.
 
 1. Open the Mac under **AI Infrastructure → Machines**.
 2. Select **Serve models**. This creates an environment for this Mac alone and opens it. Doing it again
-   opens the same environment.
+   opens the same environment. You can also pick the Mac in **AI Infrastructure → Clusters → Create a cluster**:
+   the wizard creates the same environment under the name you give it (see
+   [Clusters](../operate/clusters.md#pick-a-mac)).
 3. Deploy a model as usual (see [Deployments](deployments.md)). The first deployment fetches the runtime to the Mac,
    which takes a few minutes.
 
@@ -99,6 +101,16 @@ Check these in System Settings before the Mac goes without a display:
 
 Models are stored on the Mac's internal SSD, in `/var/db/fadenstack/agent/models`. Check the free space first: a
 base Mac mini has a 256 GB SSD, and a large model can take tens of GB.
+
+A model stays in the store when its deployment stops or is deleted. To free the space, open the Mac in **AI
+Infrastructure → Machines**. **Models on this Mac** lists the models in its store, with their sizes. Select the bin
+icon next to a model, then **Delete**. The Mac deletes the model's files, and each shared file that no other model on
+it uses. If a deployment needs the model later, it is copied or downloaded again.
+
+A model whose files a deployment on the Mac uses cannot be deleted: stop the deployment first. If the Mac refuses,
+the reason shows under the model. Deleting needs the `system.node_commands` permission with `manage`, which the
+built-in `admin` role has. A Mac whose agent comes from before Fadenstack 0.7.5 shows no bin icon: update its agent
+first.
 
 The agent uses another folder, set with `FADEN_NODE_AGENT_MODEL_STORE` in `/Library/Fadenstack/agent.env`, only
 if it is an absolute path to an existing folder that is owned by `_fadenagent` and has mode 0700. Folders in a home

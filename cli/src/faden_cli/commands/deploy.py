@@ -24,6 +24,7 @@ import click
 from faden_cli import __version__
 from faden_cli.core.bundle import DEFAULT_INSTALL_DIR, bundled_files, installed_release, unpack
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build as compose_build,
     build_base_image,
@@ -52,10 +53,40 @@ from faden_cli.core.settings import FadenConfig, load_config, save_config
 from faden_cli.core.tune import tune_env
 
 
+#: How long Loki keeps the logs Grafana shows (FADEN_LOG_RETENTION_DAYS). At least a day: Loki's index has one
+#: table per day, and 0 would make it keep every log for ever.
+MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS = 1, 3650
+
+
+def log_retention_problem(env: dict[str, str]) -> str | None:
+    """What is wrong with ``FADEN_LOG_RETENTION_DAYS`` in *env* (a ``.env`` read), or None.
+
+    Loki reads it through the compose file (shared/loki/local-config.yaml); empty or absent is the default. A value
+    typed into ``.env`` by hand that is not a whole number of days stops Loki from starting, and 0 makes it keep
+    every log for ever, where the Help says they are deleted after that many days.
+    """
+    from faden_cli.core.env_gen import DEPLOY_SETTINGS  # noqa: PLC0415
+
+    raw = (env.get("FADEN_LOG_RETENTION_DAYS") or "").strip()
+    days = raw or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
+    # ASCII digits only: str.isdigit() takes "³" too, which int() then refuses.
+    if re.fullmatch(r"[0-9]+", days) and MIN_LOG_RETENTION_DAYS <= int(days) <= MAX_LOG_RETENTION_DAYS:
+        return None
+    return (
+        f"FADEN_LOG_RETENTION_DAYS={raw!r} in .env is not a whole number of days from {MIN_LOG_RETENTION_DAYS}"
+        f" to {MAX_LOG_RETENTION_DAYS}. Loki does not start with it, or keeps every log for ever (0)."
+    )
+
+
 def set_deploy_options(
-    env_path: Path, *, data_dir: str | None, log_max_size: str | None, log_max_file: int | None
+    env_path: Path,
+    *,
+    data_dir: str | None,
+    log_max_size: str | None,
+    log_max_file: int | None,
+    log_retention_days: int | None = None,
 ) -> None:
-    """Write the data location and the log rotation the operator chose into ``.env``; what is not given stays."""
+    """Write the data location, the log rotation and how long logs are kept into ``.env``; what is not given stays."""
     values: dict[str, str] = {}
     if data_dir is not None:
         # The path goes into a compose volume line, where ':' separates fields: POSIX style (/srv/x, /c/Users/x).
@@ -70,6 +101,13 @@ def set_deploy_options(
         values["FADEN_LOG_MAX_SIZE"] = log_max_size.lower()
     if log_max_file is not None:
         values["FADEN_LOG_MAX_FILE"] = str(log_max_file)
+    if log_retention_days is not None:
+        if not MIN_LOG_RETENTION_DAYS <= log_retention_days <= MAX_LOG_RETENTION_DAYS:
+            raise click.BadParameter(
+                f"a whole number of days from {MIN_LOG_RETENTION_DAYS} to {MAX_LOG_RETENTION_DAYS}",
+                param_hint="--log-retention-days",
+            )
+        values["FADEN_LOG_RETENTION_DAYS"] = str(log_retention_days)
     if values:
         set_env_values(env_path, values)
         info("Set in .env: " + ", ".join(values))
@@ -353,12 +391,51 @@ def _find_shared_dir(workspace: Path) -> Path | None:
     return None
 
 
-def _login_for_api_token(backend_url: str, email: str) -> str | None:
-    """Prompt for password, login via the auth endpoint, and return an access token."""
+def _proxy_change(shared_dir: Path) -> bool | None:
+    """What a running proxy needs to serve the install's HTTPS files: None, reload (True), restart (False).
+
+    docker compose up leaves a running proxy as it is when only the files it mounts changed. Those are the
+    files step 3d wrote, replaced or removed, those of an earlier deploy that stopped before this point, or
+    those of faden tls with --no-restart.
+    """
+    from faden_cli.core import tls  # noqa: PLC0415
+    from faden_cli.core.edge import first_certificate, served_certificate, url_for  # noqa: PLC0415
+
+    env_path = shared_dir / ".env"
+    env = read_env_file(env_path) if env_path.exists() else {}
+    cert_file = shared_dir / tls.TLS_DIR / tls.CERT_FILE
+    on_disk = first_certificate(cert_file) if tls.material_present(shared_dir) else None
+    served = served_certificate(url_for("localhost", https=True, env=env))
+    if served == on_disk:
+        return None
+    # HTTPS staying on reloads it, so open connections stay up. Switching it on or off restarts it, since the
+    # proxy picks its configuration when it starts (select-config.sh).
+    return served is not None and on_disk is not None
+
+
+def _plain_http_notice(backend_url: str, what: str) -> None:
+    """Say that *what* goes to the console over plain HTTP, with HTTPS off (ASVS 5.0 V12.3.1).
+
+    console_url falls back to http://localhost without the install's certificate: the operator switched HTTPS
+    off (faden tls off, deploy --tls off). The traffic stays on this machine, so it is named, not refused.
+    """
+    if backend_url.startswith("http://"):
+        warning(
+            f"HTTPS is off: this deploy exchanges {what} with {backend_url} unencrypted,"
+            " on this machine only. faden tls generate switches HTTPS on."
+        )
+
+
+def _login_for_api_token(backend_url: str, email: str, install_dir: Path | None = None) -> str | None:
+    """Prompt for password, login via the auth endpoint, and return an access token.
+
+    *install_dir* is the install the console's certificate is checked against (verify_for).
+    """
     import click  # noqa: PLC0415
 
     import httpx  # noqa: PLC0415
 
+    from faden_cli.core.bootstrap import refusal  # noqa: PLC0415
     from faden_cli.core.console import error, success  # noqa: PLC0415
     from faden_cli.core.edge import verify_for  # noqa: PLC0415
 
@@ -368,14 +445,14 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
             f"{backend_url.rstrip('/')}/api/auth/jwt/login",
             data={"username": email, "password": password},
             timeout=15,
-            verify=verify_for(backend_url),
+            verify=verify_for(backend_url, install_dir),
         )
         if resp.status_code == 200:  # noqa: PLR2004
             token = resp.json().get("access_token", "")
             if token:
                 success("Logged in — creating enrollment token…")
                 return token
-        error(f"Login failed (HTTP {resp.status_code})")
+        error(f"Login failed ({refusal(resp)})")
         return None
     except httpx.HTTPError as exc:
         error(f"Could not reach backend for login: {exc}")
@@ -430,6 +507,12 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     type=click.IntRange(1, 1000),
     default=None,
     help="Rotated log files kept per container (default 5; FADEN_LOG_MAX_FILE).",
+)
+@click.option(
+    "--log-retention-days",
+    type=click.IntRange(MIN_LOG_RETENTION_DAYS, MAX_LOG_RETENTION_DAYS),
+    default=None,
+    help="Days the logs Grafana shows are kept, then deleted for good (default 7; FADEN_LOG_RETENTION_DAYS).",
 )
 @click.option(
     "--tls",
@@ -499,6 +582,14 @@ def _login_for_api_token(backend_url: str, email: str) -> str | None:
     help="Backend URL written to node-agent environment. Default: same as deploy target.",
 )
 @click.option(
+    "--local-node-allow-http",
+    is_flag=True,
+    default=False,
+    help="Development only: take the node agent's install line over plain HTTP from this machine. The line "
+    "runs with root rights, and any account here that answers on the console's port while it is down could "
+    "hand over its own; without this flag it comes over HTTPS only.",
+)
+@click.option(
     "--local-node-advertise-host",
     default="",
     help="Host/IP that node agent advertises for runtime endpoints.",
@@ -557,6 +648,7 @@ def deploy_cmd(
     data_dir: str | None,
     log_max_size: str | None,
     log_max_file: int | None,
+    log_retention_days: int | None,
     tls_mode: str | None,
     tls_cert: Path | None,
     tls_key: Path | None,
@@ -568,6 +660,7 @@ def deploy_cmd(
     local_node_workdir: str,
     local_node_branch: str,
     local_node_backend_url: str,
+    local_node_allow_http: bool,
     local_node_advertise_host: str,
     local_node_enrollment_token: str,
     local_node_sudo: bool,
@@ -663,6 +756,14 @@ def deploy_cmd(
         sys.exit(1)
 
     info(f"Install directory: {shared_dir}")
+    if force_env:
+        # New keys over an install whose stored data is sealed with the recorded ones: refused, before anything.
+        from faden_cli.core import key_record  # noqa: PLC0415
+
+        key_record.refuse_regeneration(
+            shared_dir / ".env", "--force-env",
+            instead="Run `faden deploy` without --force-env: it keeps .env and adds only what is missing.",
+        )
 
     # ── 1. Pre-flight checks ─────────────────────────────────────
     if not skip_doctor:
@@ -737,7 +838,10 @@ def deploy_cmd(
         env_vars = default_env_vars(profiles=sorted(profiles))
         write_env_file(env_path, env_vars, preserve_secrets=not force_env)
         success(f"Environment file written to {env_path}")
-    set_deploy_options(env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file)
+    set_deploy_options(
+        env_path, data_dir=data_dir, log_max_size=log_max_size, log_max_file=log_max_file,
+        log_retention_days=log_retention_days,
+    )
     # The backend creates the first administrator only for whoever sends this; an .env from before it
     # existed gets one, so a deploy that stopped before the administrator was made can finish.
     if ensure_bootstrap_token(env_path):
@@ -773,9 +877,8 @@ def deploy_cmd(
             # C:/Users/… → /c/Users/…
             if len(hf_str) >= 2 and hf_str[1] == ":":
                 hf_str = "/" + hf_str[0].lower() + hf_str[2:]
-        with env_path.open("a", encoding="utf-8") as f:
-            f.write("\n# HuggingFace cache — mount into backend\n")
-            f.write(f"HF_CACHE_DIR={hf_str}\n")
+        # Through the one atomic writer, like every other line of .env (env_gen.write_env_bytes).
+        set_env_values(env_path, {"HF_CACHE_DIR": hf_str})
         info(f"HF cache directory: {hf_default}")
     # Ensure empty fallback directory exists for compose
     fallback_dir = shared_dir / ".empty-hf-cache"
@@ -947,7 +1050,7 @@ def deploy_cmd(
         sys.exit(rc)
     success("Infrastructure services healthy.")
 
-    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=180)
+    rc = compose_up(ctx, detach=True, build=False, pull="missing", wait=True, timeout=HEALTHY_WITHIN)
     if rc != 0:
         error(f"docker compose up failed (exit code {rc}).")
         sys.exit(rc)
@@ -955,18 +1058,40 @@ def deploy_cmd(
     from faden_cli.core.compose import report_inactive_modules  # noqa: PLC0415
 
     report_inactive_modules(ctx)
+    from faden_cli.commands.tls import apply_to_proxy, proxy_running  # noqa: PLC0415
+
+    if proxy_running():
+        change = _proxy_change(shared_dir)
+        if change is not None:
+            info("The proxy takes the install's HTTPS files…")
+            apply_to_proxy(shared_dir, reload=change)
 
     # ── 6. Initial admin setup ────────────────────────────────────
     console.print("\n[bold cyan]Step 6: Initial admin setup…[/bold cyan]")
 
-    from faden_cli.core.bootstrap import bootstrap_interactive, wait_for_backend  # noqa: PLC0415
+    from faden_cli.core.bootstrap import (  # noqa: PLC0415
+        bootstrap_interactive,
+        sign_in_with_saved_credentials,
+        wait_for_backend,
+    )
     from faden_cli.core.edge import console_url  # noqa: PLC0415
 
     # HTTPS as soon as the install holds a certificate: plain HTTP only redirects then.
     backend_url = console_url(shared_dir, read_env_file(env_path) if env_path.exists() else {})
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
     creds = None
-    if wait_for_backend(backend_url):
+    if wait_for_backend(backend_url, install_dir=shared_dir):
+        # The keys in .env against the data stored with them (an existing install's, or the session secret a new
+        # one just sealed); passed, the key record is written (core/key_check.py, key_record.py).
+        from faden_cli.core import key_check  # noqa: PLC0415
+
+        if not key_check.step(env_path, sorted(profiles)):
+            sys.exit(1)
+        if backend_url.startswith("http://"):
+            from faden_cli.core.bootstrap import check_needs_bootstrap  # noqa: PLC0415
+
+            if check_needs_bootstrap(backend_url, shared_dir) is True:
+                _plain_http_notice(backend_url, "the first administrator's password")
         creds = bootstrap_interactive(
             backend_url,
             shared_dir,
@@ -994,7 +1119,7 @@ def deploy_cmd(
                 detach=True,
                 force_recreate=True,
                 wait=True,
-                timeout=60,
+                timeout=180,  # its migrations are done by now: only its own start
             )
             report_first_user(env_path, then=", fix what it shows, then run `faden deploy` again")
     else:
@@ -1013,6 +1138,7 @@ def deploy_cmd(
     run_step(cfg, value=runtime_images)
 
     # ── 8. Optional local-node provisioning ───────────────────────
+    node_failed = False
     if local_node:
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
@@ -1023,15 +1149,24 @@ def deploy_cmd(
         # Auto-create enrollment token if none was provided and
         # bootstrap gave us an API token.
         enrollment_token = local_node_enrollment_token
+        if not enrollment_token.strip():
+            _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
         if not enrollment_token.strip() and creds and creds.get("api_token"):
             info("No enrollment token provided — creating one automatically…")
-            enrollment_token = create_enrollment_token(backend_url, creds["api_token"]) or ""
+            enrollment_token = (
+                create_enrollment_token(backend_url, creds["api_token"], install_dir=shared_dir) or ""
+            )
         if not enrollment_token.strip():
-            # Bootstrap already happened — try logging in to get a token.
-            info("No API token from bootstrap — attempting login…")
-            api_token = _login_for_api_token(backend_url, cfg.admin_email)
+            # No setup ran in this deploy, or its token made none: sign in as the administrator, with the
+            # password saved by the setup before asking for it.
+            info("Signing in as the administrator for an enrollment token…")
+            api_token = sign_in_with_saved_credentials(backend_url, shared_dir) or _login_for_api_token(
+                backend_url, cfg.admin_email, shared_dir
+            )
             if api_token:
-                enrollment_token = create_enrollment_token(backend_url, api_token) or ""
+                enrollment_token = (
+                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir) or ""
+                )
         if not enrollment_token.strip():
             warning(
                 "No enrollment token available. Provide one with"
@@ -1064,10 +1199,10 @@ def deploy_cmd(
             github_token=github_token,
             workdir_override=local_node_workdir.strip() or None,
             ca_file=node_ca,
+            allow_http=local_node_allow_http,
         )
-        if not ok:
-            error("Local-node provisioning failed.")
-            sys.exit(1)
+        # The server runs either way: its backups and the rest below are set up before this ends as failed.
+        node_failed = not ok
 
     # ── 7b. Nightly backups ───────────────────────────────────────
     from faden_cli.core import schedule  # noqa: PLC0415
@@ -1087,6 +1222,9 @@ def deploy_cmd(
                 )
                 for note in notes:
                     warning(note)
+                from faden_cli.commands.backup import record_schedule  # noqa: PLC0415
+
+                record_schedule(on=True, at="03:00", retain=7)
 
     # The console's setting, now that the backend runs (an administrator changes it there later).
     apply_retention(retention_days)
@@ -1097,7 +1235,13 @@ def deploy_cmd(
     backup_key.key_step(env_path.parent, yes=yes, deploy=True)
 
     # ── 8. Endpoint summary ───────────────────────────────────────
-    console.print("\n[bold green]✨ Deployment complete![/bold green]\n")
+    if node_failed:
+        console.print(
+            "\n[bold yellow]The server is deployed; installing the agent on the machine failed."
+            "[/bold yellow]\n"
+        )
+    else:
+        console.print("\n[bold green]✨ Deployment complete![/bold green]\n")
 
     from rich.table import Table
 
@@ -1136,3 +1280,6 @@ def deploy_cmd(
         "  faden ports         — the HTTP and HTTPS ports\n"
         "  faden deploy --help — deployment options[/dim]"
     )
+    if node_failed:
+        error("Local-node provisioning failed: see step 8 above.")
+        sys.exit(1)

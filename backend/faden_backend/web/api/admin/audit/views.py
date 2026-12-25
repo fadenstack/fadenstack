@@ -20,6 +20,7 @@ from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User
 from faden_backend.services.audit import chain
+from faden_backend.services.observability.service import _csv_cell
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.audit.schema import AuditChainDTO, AuditEventDTO
 from faden_backend.web.api.rbac import require_permission
@@ -97,11 +98,13 @@ async def export_audit_events(
         "source", "client_ip", "request_id", "user_agent", "metadata_json", "hash",
     ])
     for e in events:
-        writer.writerow([
-            e.time.isoformat(), e.actor_email or "", e.actor_id or "", e.action, e.target_type, e.target_id,
+        # Some cells hold text from outside: the address typed at a failed sign-in, a browser's user agent.
+        # A cell that starts like a formula gets a "'" in front, so a spreadsheet shows it as text.
+        writer.writerow([_csv_cell(cell) for cell in (
+            e.time.isoformat(), e.actor_email, e.actor_id, e.action, e.target_type, e.target_id,
             e.result.value if isinstance(e.result, AuditResult) else e.result, e.severity, e.source,
-            e.client_ip or "", e.request_id or "", e.user_agent or "", e.metadata_json or "", e.hash or "",
-        ])
+            e.client_ip, e.request_id, e.user_agent, e.metadata_json, e.hash,
+        )])
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv; charset=utf-8",

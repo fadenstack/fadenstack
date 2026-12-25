@@ -254,7 +254,8 @@ def _estimate_tokens(content: str | list[Any]) -> int:
     for part in content:
         if isinstance(part, dict):
             if part.get("type") == "text":
-                total += max(1, len(part.get("text", "")) // 4)
+                text = part.get("text")
+                total += max(1, len(text if isinstance(text, str) else "") // 4)
             elif part.get("type") == "image_url":
                 total += _IMAGE_TOKEN_ESTIMATE
             else:

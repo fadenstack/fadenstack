@@ -62,6 +62,25 @@ class Measures:
         for currency, amount in other.cost.items():
             self.cost[currency] = self.cost.get(currency, Decimal(0)) + amount
 
+    def minus(self, other: Measures) -> Measures:
+        """These figures less *other*'s: what a whole holds beyond its parts (no cost left: none)."""
+        left = Measures(counts={name: self.counts[name] - other.counts[name] for name in COUNTS})
+        for currency in sorted(set(self.cost) | set(other.cost)):
+            amount = self.cost.get(currency, Decimal(0)) - other.cost.get(currency, Decimal(0))
+            if amount:
+                left.cost[currency] = amount
+        return left
+
+    def stored(self) -> dict[str, Any]:
+        """The figures as a closed day keeps them (``db/models/usage_closed.py``): cost as decimal strings."""
+        return {**self.counts, "cost": {currency: str(amount) for currency, amount in self.cost.items()}}
+
+    @classmethod
+    def from_stored(cls, row: Mapping[Any, Any]) -> Measures:
+        """The figures of a closed day's row (:meth:`stored`)."""
+        cost = {str(currency): Decimal(str(amount)) for currency, amount in (row.get("cost") or {}).items()}
+        return cls(counts={name: int(row.get(name) or 0) for name in COUNTS}, cost=cost)
+
     def as_json(self) -> dict[str, Any]:
         """The figures as the API shows them (``Measures`` in the API contract)."""
         cost = {currency: float(amount) for currency, amount in sorted(self.cost.items())}

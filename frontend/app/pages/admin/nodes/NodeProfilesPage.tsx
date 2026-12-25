@@ -10,6 +10,7 @@ import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { useAsyncData } from "~/lib/useAsyncData";
 import NodeProfileFormDialog from "./NodeProfileFormDialog";
+import { readUpdateSettings, rebootPolicyLabel } from "./nodeProfileUpdates";
 
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -112,38 +113,17 @@ export default function NodeProfilesPage() {
       ),
     },
     {
-      key: "runtime",
-      label: t("node_profiles.runtime"),
-      searchValue: (row) => {
-        const rt = row.runtime_config as Record<string, unknown>;
-        return String(rt?.runtime_type ?? "");
-      },
-      render: (row) => {
-        const rt = row.runtime_config as Record<string, unknown>;
-        const val = String(rt?.runtime_type ?? "auto");
-        return (
-          <Typography variant="body2" fontFamily="monospace">
-            {val}
-          </Typography>
-        );
-      },
-    },
-    {
-      key: "gpu",
-      label: t("node_profiles.gpu_vendor"),
-      searchValue: (row) => {
-        const gc = row.gpu_config as Record<string, unknown>;
-        return String(gc?.vendor ?? "");
-      },
-      render: (row) => {
-        const gc = row.gpu_config as Record<string, unknown>;
-        const val = String(gc?.vendor ?? "auto");
-        return (
-          <Typography variant="body2" fontFamily="monospace">
-            {val}
-          </Typography>
-        );
-      },
+      // The update settings are what a profile does on its machines; its other sections have no
+      // effect (nodeProfileUpdates.ts), so they are not shown.
+      key: "reboot",
+      label: t("node_profiles.reboot_policy"),
+      searchValue: (row) =>
+        t(rebootPolicyLabel(readUpdateSettings(row.update_config).reboot_policy)),
+      render: (row) => (
+        <Typography variant="body2">
+          {t(rebootPolicyLabel(readUpdateSettings(row.update_config).reboot_policy))}
+        </Typography>
+      ),
     },
     {
       key: "created",

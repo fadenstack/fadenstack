@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     # Grpc endpoint for opentelemetry.
     # E.G. http://localhost:4317
     opentelemetry_endpoint: Optional[str] = None
+    #: True: the export may go unencrypted to an address on another machine.
+    #: False: only to this machine (loopback); elsewhere it is encrypted. An
+    #: https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     # PII detection settings
     pii_default_language: str = Field(

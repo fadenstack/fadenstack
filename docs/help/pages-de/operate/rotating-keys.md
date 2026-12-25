@@ -37,7 +37,7 @@ Nicht erneuert werden:
 | Nicht erneuert | Warum |
 |---|---|
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | Er hält die Zugangsdaten der Maschinen gültig. Ein Zugangsdatum liegt als Hash vor, und ein Hash lässt sich ohne das Geheimnis der Maschine nicht neu bilden; eine Änderung würde jede Maschine trennen. `faden upgrade` trägt ihn in die `.env` ein, mit dem Wert, den der Hauptschlüssel bis dahin hatte |
-| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse verschlüsselt damit seine eigenen Daten und kann sie nicht neu verschlüsseln. `faden secrets status` meldet trotzdem, wenn es veröffentlichte Werte sind |
+| `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` | Langfuse versiegelt damit seine eigenen Daten. `faden upgrade` ersetzt sie, wo sie noch die veröffentlichten Werte enthalten (siehe [Schlüssel von Langfuse](#langfuse-keys)) |
 | Passwörter und Tokens, die nichts verschlüsseln (`POSTGRES_PASSWORD`, die Dienst-Tokens) | Nichts Gespeichertes hängt von ihnen ab. Ändern Sie sie in der `.env` und starten Sie neu; `faden deploy` zeigt, welche zusammengehören |
 
 ## Unverschlüsselt gespeicherte Chats {#chats-stored-in-plain-text}
@@ -84,8 +84,8 @@ Was geschieht, in dieser Reihenfolge:
 5. **Erst dann verschwinden die alten Schlüssel aus der `.env`**, und mit ihnen `FADEN_ALLOW_PUBLISHED_KEYS`, wenn
    kein veröffentlichter Schlüssel mehr übrig ist. Die Dienste starten noch einmal neu, und die Wartungsseite
    verschwindet.
-
-**Ist der Befehl fertig, führen Sie `faden backup` aus.** Die Erneuerung hat ihre Sicherung in Schritt 1 angelegt, vor den neuen Schlüsseln. Diese und alle älteren Sicherungen enthalten die alten Schlüssel, bis dahin also keine die neuen. Nach `--resume` enthält die Sicherung der Fortsetzung die neuen Schlüssel neben den alten. Führen Sie auch dann `faden backup` aus.
+6. **Eine Sicherung mit den neuen Schlüsseln.** Die Sicherung aus Schritt 1 und alle älteren enthalten die alten
+   Schlüssel. Auch `--resume` endet mit dieser Sicherung.
 
 Rechnen Sie für die Neustarts mit einigen Minuten. Die Chats sind der große Teil: Je mehr Chats, desto länger
 dauert Schritt 4.
@@ -111,11 +111,12 @@ sind. `faden secrets status` zeigt `rotation unfinished`, bis es so weit ist.
 | Sie sehen | Was zu tun ist |
 |---|---|
 | `These services are not healthy` | Nichts wurde geändert. Beheben Sie das (`faden status`, `faden logs`) und führen Sie den Befehl erneut aus |
-| `The backup failed` | Nichts wurde geändert. Schaffen Sie Speicherplatz oder beheben Sie den genannten Fehler, dann den Befehl erneut ausführen |
+| `the backup after the rotation failed` | Die Schlüssel sind erneuert, und jeder Wert ist mit dem neuen Schlüssel verschlüsselt. Noch enthält keine Sicherung die neuen Schlüssel. Beheben Sie den genannten Fehler und führen Sie dann `faden backup` aus |
+| `The backup failed` und `Nothing was changed` | Nichts wurde geändert. Schaffen Sie Speicherplatz oder beheben Sie den genannten Fehler, dann den Befehl erneut ausführen |
 | `open with neither the new nor the previous key` | Ein gespeicherter Wert war schon vor der Erneuerung unlesbar, etwa weil er unter einem verlorenen Schlüssel gespeichert wurde. Der Befehl hält an, damit Sie es bemerken. Löschen oder geben Sie den Wert neu ein, oder lassen Sie ihn mit `faden secrets rotate --resume --skip-unreadable` unverändert |
 | `The services did not restart` oder `The backend did not become healthy` | Sehen Sie in `faden logs backend` nach, beheben Sie die Ursache, führen Sie `faden secrets rotate --resume` aus |
 
-Um zum Stand vor der Erneuerung zurückzukehren, stellen Sie die Sicherung wieder her, die sie angelegt hat
+Um zum Stand vor der Erneuerung zurückzukehren, stellen Sie die Sicherung aus Schritt 1 wieder her
 ([Sicherungen](backups.md)): Ihre `.env` enthält die alten Schlüssel.
 
 ## Nach einem Abfluss {#after-a-leak}
@@ -175,21 +176,34 @@ Ersetzen Sie auch diese:
 | Das Zertifikat des Servers, auf dem Server erstellt, in anderen Fällen | `faden tls renew --force` erstellt ein neues mit einem neuen Schlüssel |
 | Ihr eigenes Zertifikat | Holen Sie ein neues mit einem neuen Schlüssel von seinem Aussteller und lassen Sie das alte widerrufen. Führen Sie dann `faden tls use` aus (siehe [Ihr eigenes Zertifikat](https.md#your-own-certificate)) |
 | Die Verschlüsselung zwischen dem Gateway und den Maschinen | `faden tls machine-ca --replace` (siehe [Modellverkehr](https.md#model-traffic-the-gateway-and-the-machines)) |
-| Das Token und die Zertifizierungsstelle eines Clusters | Kein Befehl ersetzt sie. [Löschen Sie den Cluster](clusters.md#stop-start-and-delete) und erstellen Sie ihn neu |
+| Die Zertifizierungsstelle eines Clusters | [Löschen Sie den Cluster](clusters.md#stop-start-and-delete), erstellen Sie ihn neu und stellen Sie dann seine Modelle neu bereit |
+| Das Token, das die Cluster nutzen | Alle Cluster einer Steuerungsebene teilen ein Token, und kein Befehl ersetzt es. [Löschen Sie jeden Cluster](clusters.md#stop-start-and-delete). Wählen Sie dann unter **KI-Infrastruktur → Cluster** die Schaltfläche **Erweitert: Scheduler** und löschen Sie jede Steuerungsebene mit dem Treiber `ray` (Papierkorb-Symbol, **Löschen**). Lassen Sie die anderen stehen. Erstellen Sie die Cluster neu. Das legt eine neue Steuerungsebene mit neuem Token an. Stellen Sie danach die Modelle neu bereit |
 
 ## Schlüssel von Langfuse {#langfuse-keys}
 
-Diese Schritte gelten nur, wenn `faden secrets status` unter seiner Tabelle vor `LANGFUSE_SALT` und `LANGFUSE_ENCRYPTION_KEY` warnt. `faden secrets rotate` ändert diese Schlüssel nicht. Holen Sie ihre alten Werte aus einer Sicherung zurück:
+Ab 0.7.5 ersetzt `faden upgrade` `LANGFUSE_SALT` und `LANGFUSE_ENCRYPTION_KEY`, wo sie noch die veröffentlichten
+Werte enthalten.
 
-1. Suchen Sie eine ältere Sicherung, deren `.env.bak` in diesen Zeilen andere Werte hat als jetzt Ihre `.env`. Ist sie verschlüsselt, siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup).
-2. Ersetzen Sie in Ihrer `.env` beide Zeilen durch die aus der Sicherung.
-3. Führen Sie `faden up` aus. Langfuse startet neu, und `faden secrets status` nennt die Schlüssel nicht mehr.
-4. Geben Sie in Langfuse die Provider-Verbindungen und anderen Integrationen neu ein, die Sie gespeichert haben, solange die ersetzten Werte galten.
+Was Langfuse unter dem veröffentlichten Schlüssel versiegelt hat, versiegelt das Upgrade unter dem neuen:
+Provider-Verbindungen, Integrationen und Single-Sign-on-Einstellungen. Nichts davon geben Sie neu ein.
+API-Schlüssel und Traces bleiben nutzbar.
 
-**Fehlt eine solche Sicherung oder ihr Wiederherstellungsschlüssel,** erzeugen Sie zwei neue Werte. Führen Sie `openssl rand -hex 32` einmal je Zeile aus, tragen Sie die Ergebnisse in `.env` ein, und führen Sie `faden up` aus. Geben Sie danach alle Provider-Verbindungen und anderen Integrationen in Langfuse neu ein, auch ältere.
+Werte unter einem früheren eigenen Schlüssel bleiben unlesbar; das Upgrade nennt ihre Anzahl. Geben Sie diese
+Verbindungen in Langfuse neu ein. Tragen Sie die früheren Schlüssel nicht wieder ein: Langfuse öffnet Werte nur mit
+einem Schlüssel.
 
-Führen Sie auf beiden Wegen nach `faden up` auch `faden backup` aus: Bis dahin kann die neueste Sicherung noch die ersetzten Werte enthalten.
+Das Upgrade lässt die Schlüssel stehen:
 
-In beiden Fällen bleiben die Traces lesbar. Hilft beides nicht, wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
+- in einer Entwicklungsumgebung (`faden dev`), absichtlich;
+- mit `--no-backup`. Führen Sie `faden upgrade` dann ohne sie aus;
+- solange die Langfuse-Tabellen noch in der Server-Datenbank `postgres` liegen. Sobald ein `faden upgrade` sie
+  verschiebt, ersetzt es die Schlüssel.
 
-Konnte jemand anderes die Datenbank oder eine Sicherung aus der Zeit der ersetzten Werte lesen, [ersetzen Sie auch die dort gespeicherten Geheimnisse](#after-a-leak).
+Führen Sie nach dem Upgrade `faden backup` aus: Bis dahin enthält nur die `.env` die neuen Schlüssel.
+
+Um eigene Schlüssel zu ersetzen, etwa nach einem Abfluss, tragen Sie für jede Zeile einen Wert von
+`openssl rand -hex 32` in die `.env` ein. Führen Sie `faden up` aus und geben Sie jede Verbindung in Langfuse
+neu ein.
+
+Konnten andere die Datenbank oder eine Sicherung lesen, solange die veröffentlichten Werte galten,
+[ersetzen Sie auch die Geheimnisse darin](#after-a-leak).

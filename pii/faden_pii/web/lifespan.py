@@ -21,6 +21,7 @@ from prometheus_fastapi_instrumentator.instrumentation import (
 
 from faden_pii.services.pii.service import PIIService
 from faden_pii.settings import settings
+from faden_pii.web import otlp
 
 log = logging.getLogger(__name__)
 
@@ -56,9 +57,14 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
 
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=True,
+            otlp.WithoutQueries(
+                OTLPSpanExporter(
+                    endpoint=settings.opentelemetry_endpoint,
+                    insecure=otlp.plain(
+                        settings.opentelemetry_endpoint,
+                        insecure=settings.opentelemetry_insecure,
+                    ),
+                ),
             ),
         ),
     )

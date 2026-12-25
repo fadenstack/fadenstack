@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,6 +69,18 @@ async def download_under_way(session: AsyncSession, model: LLMModel) -> str | No
     return None
 
 
+def _left_behind(partial: Path, blobs: Path) -> bool:
+    """Whether *partial* is left over from a stopped attempt, its blob complete beside it.
+
+    huggingface_hub names each attempt's partial file anew (``<hash>.<random>.incomplete``).
+    The download that resumes finishes the blob under its own name and leaves the old
+    part where it was. Counting that part started a new download on every pass, about
+    every 20 s, and the deployment never moved on.
+    """
+    blob = blobs / partial.name.split(".", 1)[0]
+    return blob.is_file()
+
+
 async def incomplete_server_copy(session: AsyncSession, model: LLMModel) -> str | None:
     """Why this server's copy of *model* must not be sent to the machines yet, else None.
 
@@ -92,7 +105,10 @@ async def incomplete_server_copy(session: AsyncSession, model: LLMModel) -> str 
         )
     folder = model_cache_dir(model.hf_repo_id)
     blobs = folder / "blobs" if folder is not None else None
-    partial = sorted(blobs.glob("*.incomplete")) if blobs is not None and blobs.is_dir() else []
+    partial = (
+        sorted(p for p in blobs.glob("*.incomplete") if not _left_behind(p, blobs))
+        if blobs is not None and blobs.is_dir() else []
+    )
     if partial:
         return (
             f"The server's copy of {model.hf_repo_id} is incomplete: {len(partial)} file(s) "

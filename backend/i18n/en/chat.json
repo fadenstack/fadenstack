@@ -105,6 +105,7 @@
   "pictures_refused_picture": "Remove the picture and send again.",
   "pictures_refused_file": "Remove {{file}} from the project's Files to use this project's chats.",
   "picture_not_seen": "This model can't see pictures",
+  "picture_refused_by_model": "The model does not take pictures. Choose a model that does, or send the message again without the picture.",
   "thinking_pill": "Thinking: {{level}}",
   "thinking_aria": "Thinking level: {{level}}",
   "thinking_tooltip": "How much the model thinks before it answers. Kept for each model.",

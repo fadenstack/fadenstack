@@ -266,7 +266,7 @@ class TestInstallLineVerification:
     GOOD = b"#!/bin/sh\nexit 0\n"
 
     def _run(
-        self, tmp_path: Path, plan_sha: str | None, served: bytes
+        self, tmp_path: Path, plan_sha: str | None, served: bytes, args: tuple[str, ...] = ()
     ) -> subprocess.CompletedProcess[str]:
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
@@ -292,10 +292,10 @@ class TestInstallLineVerification:
         script.write_text(_script(), encoding="utf-8", newline="\n")
         target = tmp_path / "out" / "faden-agent"
         return subprocess.run(
-            ["sh", str(script), "--user", "--install-path", str(target), "--backend", ORIGIN],
+            ["sh", str(script), "--user", "--install-path", str(target), "--backend", ORIGIN, *args],
             capture_output=True, text=True, timeout=60,
             env={**os.environ, "PATH": f"{bin_dir.as_posix()}{os.pathsep}{os.environ['PATH']}",
-                 "HOME": str(tmp_path)},
+                 "HOME": str(tmp_path), "AGENT_ARGS": str(tmp_path / "agent-args")},
         )
 
     def test_a_download_that_does_not_match_is_refused(self, tmp_path: Path) -> None:
@@ -316,6 +316,15 @@ class TestInstallLineVerification:
         result = self._run(tmp_path, hashlib.sha256(self.GOOD).hexdigest(), self.GOOD)
         assert "Verified." in result.stdout, result.stdout + result.stderr
         assert (tmp_path / "out" / "faden-agent").read_bytes() == self.GOOD
+
+    def test_a_token_from_a_file_enrols_on_linux(self, tmp_path: Path) -> None:
+        """The token reaches the agent from the file, as one from --token would."""
+        token = tmp_path / "token"
+        token.write_text("tok-from-file\n")
+        agent = b'#!/bin/sh\necho "$1 $FADEN_NODE_AGENT_ENROLLMENT_TOKEN" > "$AGENT_ARGS"\n'
+        result = self._run(tmp_path, hashlib.sha256(agent).hexdigest(), agent, ("--token-file", str(token)))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (tmp_path / "agent-args").read_text().split() == ["start", "tok-from-file"]
 
 
 def _stub(bin_dir: Path, name: str, body: str) -> None:
@@ -494,6 +503,26 @@ class TestInstallerOnAMac:
         result = self._run(tmp_path, args=("--backend", ORIGIN, "--token", "tok"))
         assert result.returncode == 0, result.stderr
         assert (tmp_path / "agent-args").read_text().split() == ["start"]
+
+    def test_a_token_from_a_file_enrols_as_one_from_the_command(self, tmp_path: Path) -> None:
+        token = tmp_path / "token"
+        token.write_text("tok-from-file\n")
+        # The agent notes the token it was started with.
+        agent = b'#!/bin/sh\necho "$1 $FADEN_NODE_AGENT_ENROLLMENT_TOKEN" > "$AGENT_ARGS"\n'
+        result = self._run(tmp_path, args=("--backend", ORIGIN, "--token-file", str(token)), served=agent,
+                           plan_sha=hashlib.sha256(agent).hexdigest())
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "agent-args").read_text().split() == ["start", "tok-from-file"]
+
+    @pytest.mark.parametrize("content", [None, ""])
+    def test_a_token_file_without_a_token_stops_before_any_download(self, tmp_path: Path, content: str | None) -> None:
+        token = tmp_path / "token"
+        if content is not None:
+            token.write_text(content)
+        result = self._run(tmp_path, args=("--backend", ORIGIN, "--token-file", str(token)))
+        assert result.returncode == 1
+        assert "holds no token" in result.stderr
+        assert not (tmp_path / "requests").exists()
 
     def test_a_download_that_does_not_match_is_never_run(self, tmp_path: Path) -> None:
         result = self._run(tmp_path, served=b"#!/bin/sh\ntouch \"$AGENT_ARGS\"\n")
@@ -675,9 +704,10 @@ def _outside_darwin(script: str) -> str:
 
 
 #: The Linux part of the script as rendered for https://x.example by the core the
-#: Mac work started from (054b177b). The Mac changes must leave it byte for byte;
+#: Mac work started from (054b177b), plus the --token-file option, which changes nothing
+#: when it is not given. The Mac changes must leave the rest byte for byte;
 #: a deliberate change to the Linux installer updates this digest with it.
-LINUX_SCRIPT_SHA256 = "761bda579cd66a137e1878ce09ebad5c064186c5054c0e3da7d8b928664ad1f3"
+LINUX_SCRIPT_SHA256 = "876082d9a264c906f830b06237c22627b0051156a81eb4a8c17d633f92e93638"
 
 
 def test_the_linux_script_is_unchanged_by_the_mac_work() -> None:

@@ -102,6 +102,10 @@ class AdmissionContext:
     #: The gateway's own id for this request, unique, never the client's: what a check keys a reservation on.
     #: The request's ``UsageRecord`` carries the same one.
     reservation_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: The person's team could not be looked up, and none was known from before: ``group_id`` is ``None``
+    #: for that reason, not because the person has no team. A check that needs the team can refuse rather
+    #: than skip it (ASVS 5.0 V16.5.3).
+    team_unknown: bool = False
 
 
 @dataclass(frozen=True)

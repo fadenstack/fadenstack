@@ -37,6 +37,11 @@ ist dasselbe.
 Die Maschine wird als **healthy** aufgeführt, und ihre Seite zeigt ihre GPUs. Als Nächstes: Nehmen Sie sie in einen
 [Cluster](clusters.md) auf.
 
+Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und zwölf
+Zeichen unter Linux, `mac-` und zwölf Zeichen auf einem Mac, etwa `mac-3f9a2c1b7d04`. Der Name enthält nichts vom
+Hostnamen der Maschine, der oft den Namen einer Person trägt. Ist in der Konfiguration des Agents eine Agent-ID
+gesetzt, gilt diese. Eine Maschine, die vor 0.7.5 beigetreten ist, behält den Namen, unter dem sie beigetreten ist.
+
 ??? info "Mehr zu den Adressen des Servers"
     Jede Adresse ist mit ihrer Netzwerkschnittstelle aufgeführt; der Befehl ändert sich mit Ihrer Auswahl.
 
@@ -52,6 +57,10 @@ lesen können. Es lädt den Agent herunter, installiert ihn und stellt eine Beit
 eigene Kopie der Agent-Builds bereithält, wird der Download gegen sie geprüft (siehe
 [Maschinen ohne Internetzugang](#machines-without-internet-access)).
 
+Mit `sudo` läuft der Systemdienst des Agents unter dem Konto, das die Zeile ausgeführt hat, oder als root, wenn die
+Zeile in einer Root-Shell läuft. Der Agent nimmt dieses Konto in die Gruppe `docker` auf. Die Mitgliedschaft in
+dieser Gruppe kommt Root-Rechten auf der Maschine gleich. Schützen Sie dieses Konto wie root.
+
 Tritt eine Maschine erneut bei, enden die Zugangsdaten, die sie vorher hatte.
 
 Solange der Server ein selbst erstelltes Zertifikat verwendet, ist die Zeile in der Konsole länger: Sie ruft zuerst
@@ -63,7 +72,8 @@ nichts als vertrauenswürdig gilt, was nicht von Ihrem Server stammt (siehe
 
 Lassen Sie `sudo` in der Zeile weg. Unter Ihrem eigenen Benutzer ausgeführt, legt das Installationsprogramm den
 Agent in `~/.local/bin` ab und betreibt ihn als systemd-Benutzerdienst. Nichts fragt nach einem Passwort. Ihr
-Benutzer muss aber Docker (oder Podman) verwenden dürfen.
+Benutzer muss aber Docker (oder Podman) verwenden dürfen. Ist er dafür in der Gruppe `docker`, schützen Sie sein
+Konto wie root.
 
 Ein Benutzerdienst endet, wenn Sie sich abmelden, es sei denn, *linger* ist für Ihren Benutzer eingeschaltet. Das
 Installationsprogramm schaltet es ein; wo die Maschine das nicht zulässt, meldet es das und nennt den Befehl, den ein
@@ -86,18 +96,12 @@ Benutzer aus, der `sudo` verwenden darf (ein Administrator). `sudo` fragt nach d
 ältere macOS-Versionen werden abgelehnt, bevor etwas heruntergeladen wird. Ohne `sudo` bricht die Zeile ab und
 verlangt es: Auf einem Mac läuft der Agent immer als Systemdienst.
 
-Die Maschine und ihr Cluster erhalten den Hostnamen des Macs als Namen. Voreingestellt ist das der lokale Hostname,
-und macOS nimmt dafür meist den Vornamen des Benutzers. Die Konsole, die Protokolle und die Einträge im Audit-Log
-zeigen diesen Namen. Um ihn zu sehen, führen Sie im Terminal `hostname` aus: Genau diesen Namen übernimmt der Agent.
-Enthält er den Namen einer Person, ändern Sie ihn, bevor Sie den Agent installieren. Ein späteres Umbenennen ändert
-weder den Namen der Maschine noch Einträge, die schon geschrieben sind.
-
-Zum Ändern öffnen Sie in den **Systemeinstellungen** **Allgemein** > **Teilen**, wählen bei **Lokaler Hostname**
-**Bearbeiten …** und bestätigen mit **OK**. Oder führen Sie `sudo scutil --set LocalHostName <name>` aus. Führen
-Sie danach noch einmal `hostname` aus. Zeigt der Befehl noch den alten Namen, prüfen Sie zwei Einstellungen im selben
-Fenster. Ein Name unter **Hostname** hat Vorrang vor dem lokalen Hostnamen: Ändern Sie ihn ebenfalls, oder führen Sie
-`sudo scutil --set HostName <name>` aus. Ist **Dynamischen, globalen Hostnamen verwenden** an, nimmt der Mac seinen
-Namen vielleicht aus dem Netzwerk.
+Ein Mac tritt unter einem Namen bei, der aus seiner Maschinen-ID gebildet wird, nicht unter seinem Hostnamen, den
+macOS meist aus dem Vornamen des Benutzers bildet. Ein Mac, der vor 0.7.5 beigetreten ist, behält den Namen, unter
+dem er beigetreten ist, und die Konsole, die Protokolle und die Einträge im Audit-Log zeigen ihn. Seine Umgebung zum
+Bereitstellen von Modellen heißt stattdessen nach der ID des Macs in Fadenstack, außer Sie geben ihr im Assistenten
+unter „Cluster“ einen Namen (siehe [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md)). Eine
+Umgebung, die vor 0.7.5 angelegt wurde, behält ihren Namen und ihre Beschreibung, die den Hostnamen enthalten können.
 
 Das Installationsprogramm legt für den Agent ein verborgenes Konto an, `_fadenagent`, das sich nicht anmelden kann
 und kein Administrator ist. Nachdem Sie die Maschine genehmigt haben, läuft der Agent unter diesem Konto als
@@ -192,8 +196,9 @@ Eine Maschine, die ihn ausführt, tritt von selbst bei; es gibt nichts zu genehm
 
 Das Installationsprogramm versucht zuerst das veröffentlichte Release des Projekts und greift andernfalls auf die
 eigene Kopie des Agents auf dem Server zurück. Der Server hat eine solche Kopie, wenn Sie die Builds in
-`~/fadenstack/agent-binaries/` ablegen: `faden-agent-linux-x86_64` und `faden-agent-linux-aarch64` mit ihren
-`.sha256`-Dateien, von der Release-Seite des Projekts. Ersetzen Sie sie nach jedem Upgrade des Servers.
+`~/fadenstack/agent-binaries/` ablegen: `faden-agent-linux-x86_64` und `faden-agent-linux-aarch64`, für einen Mac
+`faden-agent-macos-arm64`, mit ihren `.sha256`-Dateien, von der Release-Seite des Projekts. Ersetzen Sie sie nach
+jedem Upgrade des Servers.
 
 ??? info "Wie das Installationsprogramm den Download gegen die Kopie des Servers prüft"
     Mit dieser Kopie wird jeder Download, aus welcher Quelle auch immer, gegen sie geprüft. Eine Kopie, die nicht
@@ -227,11 +232,42 @@ Und ihre Aktionen:
 | **Leeren** / **Leeren beenden** | Zieht ihre Modellkopien auf die anderen Maschinen des Clusters um (siehe [Cluster](clusters.md#drain-a-machine)) |
 | **Inventar aktualisieren** | Der Agent liest die Hardware erneut ein |
 | **Diagnose** | Sammelt die Diagnoselogs des Agents und den Systemzustand |
-| **Systemaktualisierungen** | Sucht nach Paketen des Betriebssystems und Firmware-Updates der Maschine, installiert sie und kann die Maschine neu starten |
+| **Systemaktualisierungen** | Auf Linux-Maschinen: Sucht nach Paketen des Betriebssystems und Firmware-Updates, installiert sie und kann die Maschine neu starten |
 | Enrollment token | Ein einmal verwendbares Token für diese Maschine |
 
-**Systemaktualisierungen** führt den Paketmanager mit `sudo` aus und funktioniert daher nur, wo der Benutzer des
-Agents das ohne Passwort darf.
+### Systemaktualisierungen {#system-updates}
+
+Führen Sie dies einmal auf jeder Linux-Maschine aus, deren Agent nicht als root läuft:
+
+```bash
+sudo faden-agent init
+```
+
+Damit bekommt das Konto des Agents `sudo`-Rechte für die Befehle, die Systemaktualisierungen verwendet, und für keine
+anderen. Lief init mit einem früheren Agent, führen Sie es erneut aus. Wo
+`sudo` ein Passwort verlangen würde, schlägt der Schritt fehl und nennt init.
+
+apt stellt keine Rückfragen und behält geänderte Konfigurationsdateien. Ein apt-Upgrade dauert bis zu 30 Minuten.
+
+Solange die Maschine Modelle bedient, werden das Installieren und **Jetzt neu starten** mit Begründung abgelehnt. **Nach Updates suchen** bleibt möglich.
+
+| Wenn die Maschine | Was Sie tun |
+|---|---|
+| eine Modell-Runtime hat, die startet, läuft oder stoppt | Stoppen Sie die Runtime. Leeren zieht sie nicht um. |
+| in einem Cluster ist, der nicht gestoppt ist | [Leeren Sie sie](clusters.md#drain-a-machine), bis keine Kopien übrig sind. |
+| der Head eines Clusters ist | Stoppen Sie den Cluster. Der Head kann nicht geleert werden. |
+| einen vLLM-Container hat, den Fadenstack routet | Beenden Sie das Routing. |
+
+Die Maschine startet nur von selbst neu, wenn ihr Profil das erlaubt und sie meldet, dass ein Neustart nötig ist.
+Das melden nur Debian und Ubuntu. Sonst meldet Systemaktualisierungen den nötigen Neustart und bietet **Jetzt neu starten** an.
+
+### Maschinenprofile {#machine-profiles}
+
+Ein Profil unter **Maschinenprofile** enthält nur Einstellungen für Systemaktualisierungen. Es bestimmt die
+Paketverwaltung, ob ein Upgrade mit apt Pakete hinzufügen oder entfernen darf, Neustarts und Firmware-Updates. Jede
+Änderung am Profil einer Maschine geht sofort an die Maschine. Die Seite der Maschine zeigt **Ausstehend**, bis die
+Maschine sie bestätigt, dann **Übernommen**. Hat eine Maschine sie nicht bestätigt, bekommt sie sie erneut, wenn sie
+sich verbindet.
 
 ## Wartung und Leeren {#maintenance-and-draining}
 
@@ -310,5 +346,9 @@ erneut auf ihr aus; sie stellt dann wie beim ersten Mal eine Beitrittsanfrage.
 | **`… _fadenagent … Refusing to continue`** auf einem Mac | Es gibt ein Konto dieses Namens, das Fadenstack nicht angelegt hat oder das sich seitdem verändert hat. Es wurde nichts geändert; fragen Sie, wer den Mac verwaltet. |
 | Die Maschine erscheint nie zur Genehmigung | Eine Anfrage läuft ab, wenn sie niemand rechtzeitig genehmigt; führen Sie die Zeile erneut aus, um einen neuen Code zu erhalten. Kann die Maschine den Server überhaupt nicht erreichen, meldet das Installationsprogramm `could not reach` mit der Adresse: Wählen Sie in **Maschine hinzufügen** eine andere Adresse. |
 | Die Maschine ist beigetreten, zeigt aber keine GPU | Der Treiber funktioniert in Ihrer Shell, aber nicht für den Dienst. Prüfen Sie, ob `nvidia-smi` in einem Standardpfad liegt und ob der Dienst den Agent ausführt, den Sie installiert haben: `sudo systemctl show faden-agent -p ExecStart` (oder `systemctl --user show faden-agent -p ExecStart`). |
+| Systemaktualisierungen schlägt fehl und nennt `sudo faden-agent init` | Führen Sie es einmal auf dieser Maschine aus und versuchen Sie es erneut. Ein Update des Agents führt es nicht aus. |
+| `sudo faden-agent init` lehnt wegen `/opt` ab | Ein anderer Benutzer als root darf `/opt` oder einen Ordner darüber ändern. Sorgen Sie dafür, dass nur root sie ändern darf, und führen Sie init erneut aus. |
+| Die Maschine selbst lehnt das Update ab | Von ihr gestartete Modell-Container laufen noch, ihre Ray-Runtime läuft ohne bestätigtes Leeren, oder Docker antwortet nicht. Stoppen Sie die Container, leeren Sie die Maschine oder prüfen Sie Docker. |
+| **Alles aktualisieren** hat keine Firmware installiert | Firmware ist nur dabei, wenn im Profil **Firmware-Updates (fwupd)** eingeschaltet und `fwupdmgr` installiert ist. **Firmware** beachtet diese Einstellung nicht. |
 
 Mehr: [Fehlerbehebung](troubleshooting.md).

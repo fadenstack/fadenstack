@@ -3,6 +3,8 @@ services:
     environment:
       # Adds opentelemetry endpoint.
       FADEN_GATEWAY_OPENTELEMETRY_ENDPOINT: "http://otel-collector:4317"
+      # The collector beside it on this compose network takes plain gRPC.
+      FADEN_GATEWAY_OPENTELEMETRY_INSECURE: "true"
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.53.0

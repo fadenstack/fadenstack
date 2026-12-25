@@ -700,8 +700,8 @@ def test_release_workflow_pins_scanners_stamps_and_gates_before_a_separate_push_
     assert jobs["push"]["needs"] == "build"
     assert jobs["push"]["if"] == "${{ inputs.push }}"
     push, = [step for step in jobs["push"]["steps"] if step.get("name") == "Push to GHCR"]
-    assert 'go run "$CRANE" push' in push["run"]
-    assert 'go run "$CRANE" push' not in scripts
+    assert '"$crane" push "$RUNNER_TEMP/oci" "$IMAGE:$TAG"' in push["run"]
+    assert 'push "$RUNNER_TEMP/oci"' not in scripts
     pushed_image, = [
         step["with"]["path"] for step in build_steps if step.get("name") == "Upload the image for the push"
     ]

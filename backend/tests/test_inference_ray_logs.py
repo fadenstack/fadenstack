@@ -192,6 +192,45 @@ async def test_the_cause_is_the_exception_after_the_failed_start_not_one_lived_t
 
 
 @pytest.mark.anyio()
+async def test_a_request_s_error_is_never_the_cause_of_a_failed_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lab cluster, 23 Dec 2026: a copy stopped while it started; a chat's error on another machine read as why.
+
+    vLLM prints a request's error like any exception. Only the traceback that
+    follows "EngineCore failed to start", on the same machine, names the cause.
+    """
+    async def query(selector: str, **_: Any) -> dict[str, Any]:
+        return _loki(
+            ({"host": "192.0.2.49", "source": "engine"}, [
+                (NOW_NS - 9_000, ("(ServeReplica pid=7) vllm.exceptions.VLLMValidationError: System message "
+                                  "must be at the beginning.")),
+            ]),
+            ({"host": "192.0.2.71", "source": "engine"}, [
+                (NOW_NS - 2_000, "(EngineCore pid=1) EngineCore failed to start."),
+                (NOW_NS - 1_000, ("RuntimeError: Engine core initialization failed. See root cause above. "
+                                  "Failed core proc(s): {'EngineCore_DP0': -9}")),
+            ]),
+        )
+
+    monkeypatch.setattr(logs, "_query", query)
+    failure = await engine_root_cause(APP)
+    assert failure is not None and failure.start_failed
+    assert not failure.own_cause and not failure.recurs, "a hint, never a reason to stop the model"
+
+
+@pytest.mark.anyio()
+async def test_a_traceback_long_after_the_failed_start_is_not_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def query(selector: str, **_: Any) -> dict[str, Any]:
+        return _failed_start(
+            (NOW_NS - 120_000_000_000, "(EngineCore pid=1) EngineCore failed to start."),
+            (NOW_NS - 1_000, "(EngineCore pid=2) ValueError: printed two minutes later"),
+        )
+
+    monkeypatch.setattr(logs, "_query", query)
+    failure = await engine_root_cause(APP)
+    assert failure is not None and not failure.own_cause and not failure.recurs
+
+
+@pytest.mark.anyio()
 async def test_an_earlier_run_s_failure_is_not_this_one_s(monkeypatch: pytest.MonkeyPatch) -> None:
     async def query(selector: str, **_: Any) -> dict[str, Any]:
         return _failed_start(

@@ -26,8 +26,9 @@ import subprocess
 
 import pytest
 
+from faden_cli.commands import tls as tls_cmd
 from faden_cli.commands.dev import dev_up
-from faden_cli.core import backend_tool, backup, runtime_images, sealing
+from faden_cli.core import backend_tool, backup, key_check, runtime_images, sealing
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +37,19 @@ def never_touch_real_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(backend_tool, "run_backend_tool", lambda *_a, **_k: {"ok": True})
     # Sealing chats goes through `docker exec faden-gateway`: answered here too.
     monkeypatch.setattr(sealing, "run_seal", lambda *_a, **_k: {"ok": True, "columns": {}})
+    # The key check runs `docker exec` in each service: answered "every key opens its data" (the backend and
+    # the gateway). Its own tests import `run` at collection, before this, and give it a fake runner.
+    monkeypatch.setattr(
+        key_check, "run", lambda *_a, **_k: key_check.Result(passed=["faden-backend", "faden-gateway"]),
+    )
+    # The key check before an upgrade pulls images and runs throwaway containers: answered the same way. Its
+    # own tests import `precheck` at collection and give it a fake runner.
+    monkeypatch.setattr(
+        key_check, "precheck",
+        lambda *_a, **_k: (key_check.Result(passed=["faden-backend", "faden-gateway"]), {}),
+    )
+    # An event's line into the backend's own log goes through `docker exec`: answered, never sent.
+    monkeypatch.setattr(backend_tool, "log_to_service", lambda *_a, **_k: True)
     # The chat retention is stored in the console through the backend tool (answered above).
     # The upgrade, deploy and rebuild steps that carry chat files out of the gateway container: none here.
     monkeypatch.setattr(backup, "keep_chat_files", lambda *_a, **_k: None)
@@ -46,6 +60,10 @@ def never_touch_real_processes(monkeypatch: pytest.MonkeyPatch) -> None:
         runtime_images, "_run",
         lambda cmd, **_k: subprocess.CompletedProcess(cmd, 1, "", "no Docker in the tests"),
     )
+
+    # The proxy: deploy reloads or restarts a running one that serves other HTTPS files than the install's,
+    # and a restart through docker compose passes the guard below. None runs here.
+    monkeypatch.setattr(tls_cmd, "_proxy_running", lambda: False)
 
     # Nothing to find...
     monkeypatch.setattr(dev_up.psutil, "process_iter", lambda *_a, **_k: [])

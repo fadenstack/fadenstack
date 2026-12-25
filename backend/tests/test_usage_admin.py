@@ -19,11 +19,11 @@ from starlette import status
 
 from faden_backend.db.models.groups import Group
 from faden_backend.services.extensions import registry
-from tests.usage_fixtures import gateway, hourly, person, set_usage, sign_in, usage
+from tests.usage_fixtures import gateway, hourly, person, set_usage, settled, sign_in, usage
 
-__all__ = ["gateway"]
+__all__ = ["gateway", "settled"]
 
-pytestmark = pytest.mark.anyio()
+pytestmark = [pytest.mark.anyio(), pytest.mark.usefixtures("settled")]
 
 D1, D2, D3 = date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 3)
 RANGE = {"from": "2026-10-01", "to": "2026-10-03"}
@@ -90,8 +90,8 @@ async def test_a_small_rest_takes_the_smallest_shown_team_along(
     """Two people alone in "other" would be the total minus the teams shown (complementary suppression)."""
     sales, ops, tiny = [await _team(gateway, n) for n in ("Sales", "Ops", "Tiny")]
     await usage(gateway, D1, _people("s", 7), group=sales)
-    await usage(gateway, D2, _people("o", 6), group=ops)
-    await usage(gateway, D3, ["t1", "t2"], group=tiny)
+    await usage(gateway, D1, _people("o", 6), group=ops)
+    await usage(gateway, D1, ["t1", "t2"], group=tiny)
 
     body = await _get(client, group_by="team")
 
@@ -124,9 +124,9 @@ async def test_fewer_than_k_people_in_all_hide_every_group_and_flag_a_small_inst
 
     assert body["small_instance"] is True
     assert body["totals"]["people"] is None and body["totals"]["requests"] is None, "M04: totals too"
-    [other] = body["groups"]
-    assert other["other"] is True and other["requests"] is None and other["cost"] is None
+    assert body["groups"] == [], "no day of k people: nothing to show"
     assert all(row["suppressed"] for row in body["series"] if row["period"] in ("2026-10-01", "2026-10-02"))
+    assert body["days_left_out"] == {"under_k": 2, "not_counted": 0, "open": 0, "gone": 0}
 
 
 async def test_beyond_the_per_person_retention_the_count_errs_towards_hiding(
@@ -143,9 +143,10 @@ async def test_beyond_the_per_person_retention_the_count_errs_towards_hiding(
     assert body["groups"][0]["other"] is True
 
 
-async def test_days_under_k_are_hidden_with_their_complement(
+async def test_a_day_under_k_counts_nowhere(
     client: AsyncClient, gateway: AsyncSession, admin: Any,
 ) -> None:
+    """Each day shows alone or not at all, so no day's figures follow from the others."""
     await usage(gateway, D1, _people("a", 9))
     await usage(gateway, D2, _people("b", 6))
     await usage(gateway, D3, ["c1", "c2"])
@@ -155,8 +156,10 @@ async def test_days_under_k_are_hidden_with_their_complement(
     series = {row["period"]: row for row in body["series"]}
     assert list(series) == ["2026-10-01", "2026-10-02", "2026-10-03"]
     assert series["2026-10-01"]["suppressed"] is False and series["2026-10-01"]["requests"] == 9
-    assert series["2026-10-02"] == {"period": "2026-10-02", "suppressed": True, **_hidden()}
-    assert series["2026-10-03"]["suppressed"] is True
+    assert series["2026-10-02"]["suppressed"] is False and series["2026-10-02"]["requests"] == 6
+    assert series["2026-10-03"] == {"period": "2026-10-03", "suppressed": True, "state": "under_k", **_hidden()}
+    assert body["totals"]["requests"] == 9 + 6, "the totals are a lower bound: the third day counts nowhere"
+    assert body["days_left_out"] == {"under_k": 1, "not_counted": 0, "open": 0, "gone": 0}
 
 
 async def test_months_are_named_by_their_first_day(client: AsyncClient, gateway: AsyncSession, admin: Any) -> None:
@@ -174,6 +177,9 @@ async def test_months_are_named_by_their_first_day(client: AsyncClient, gateway:
 async def test_hours_carry_figures_only_with_k_people(
     client: AsyncClient, gateway: AsyncSession, admin: Any,
 ) -> None:
+    # the day: ten people, as its hours add up
+    await usage(gateway, D1, _people("d", 5), requests=4, input_tokens=40, output_tokens=0)
+    await usage(gateway, D1, _people("e", 5), requests=3, input_tokens=30, output_tokens=0, model="m2")
     await hourly(gateway, datetime(2026, 10, 1, 8, tzinfo=UTC), people=8, requests=20)
     await hourly(gateway, datetime(2026, 10, 1, 9, tzinfo=UTC), people=6, requests=12)
     await hourly(gateway, datetime(2026, 10, 1, 10, tzinfo=UTC), people=2, requests=3)
@@ -185,7 +191,9 @@ async def test_hours_carry_figures_only_with_k_people(
     assert series["2026-10-01T08:00:00Z"]["requests"] == 20
     assert series["2026-10-01T09:00:00Z"]["suppressed"] is True  # the complement of 10:00
     assert series["2026-10-01T10:00:00Z"]["suppressed"] is True
-    assert series["2026-10-01T11:00:00Z"] == {"period": "2026-10-01T11:00:00Z", "suppressed": False, **_zero()}
+    assert series["2026-10-01T11:00:00Z"] == {
+        "period": "2026-10-01T11:00:00Z", "suppressed": False, "state": "shown", **_zero(),
+    }
 
 
 async def test_hours_follow_the_usage_time_zone(client: AsyncClient, gateway: AsyncSession, admin: Any) -> None:

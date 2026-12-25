@@ -80,6 +80,33 @@ export function DrainPlanDialog({ open, mode, machine, loadPlan, onConfirm, onCl
 
   const running = plan?.cluster_running && plan.ray_node_id;
 
+  /** What the plan says first: where the machine stands, as the cluster really is. */
+  function lead(p: DrainPlan): string {
+    const remove = mode === "remove";
+    if (!p.in_cluster) return t("clusters.drain.not_in_cluster", { name: p.machine });
+    if (!p.cluster_running) {
+      // "stopped", or no state from an older server.
+      if (p.cluster_state === "pending") {
+        return remove
+          ? t("clusters.drain.remove_not_started", { name: p.machine, cluster: p.environment_name })
+          : t("clusters.drain.cluster_not_started", { name: p.machine });
+      }
+      return remove
+        ? t("clusters.drain.remove_stopped", { name: p.machine, cluster: p.environment_name })
+        : t("clusters.drain.cluster_stopped", { name: p.machine });
+    }
+    if (!p.ray_node_id) {
+      // The cluster runs; this machine is not in Ray (it dropped out, or a drain let it go).
+      return remove
+        ? t("clusters.drain.remove_not_in_ray", { name: p.machine })
+        : t("clusters.drain.not_in_ray", { name: p.machine });
+    }
+    if (p.copies.length === 0) {
+      return remove ? t("clusters.drain.remove_empty", { name: p.machine }) : t("clusters.drain.empty", { name: p.machine });
+    }
+    return remove ? t("clusters.drain.remove_intro", { name: p.machine }) : t("clusters.drain.intro", { name: p.machine });
+  }
+
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
@@ -101,20 +128,8 @@ export function DrainPlanDialog({ open, mode, machine, loadPlan, onConfirm, onCl
           {plan && !plan.can_drain && <Alert severity="warning">{plan.reason}</Alert>}
           {plan && plan.can_drain && (
             <>
-              <Typography variant="body2">
-                {!plan.in_cluster
-                  ? t("clusters.drain.not_in_cluster", { name: plan.machine })
-                  : !running
-                    ? mode === "remove"
-                      ? t("clusters.drain.remove_stopped", { name: plan.machine, cluster: plan.environment_name })
-                      : t("clusters.drain.cluster_stopped", { name: plan.machine })
-                    : plan.copies.length === 0
-                      ? mode === "remove"
-                        ? t("clusters.drain.remove_empty", { name: plan.machine })
-                        : t("clusters.drain.empty", { name: plan.machine })
-                      : mode === "remove"
-                        ? t("clusters.drain.remove_intro", { name: plan.machine })
-                        : t("clusters.drain.intro", { name: plan.machine })}
+              <Typography variant="body2" data-drain-lead="">
+                {lead(plan)}
               </Typography>
               {plan.copies.length > 0 && (
                 <Stack spacing={1} data-drain-copies="">

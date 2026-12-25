@@ -7,7 +7,9 @@ leaves the cluster. The work is split between Ray and Fadenstack:
 - Ray: a machine drained in GCS gets no new work, and Serve (with the patch
   the agent installs, ``faden_agent/ray/serve_drain_patch.py``) moves each
   copy by starting its replacement elsewhere, waiting until it serves, and
-  only then stopping the old one. Nothing is stopped early.
+  only then stopping the old one. Nothing is stopped early. Serve's
+  controller loads the patch when it starts; a drain never restarts it for
+  that, and a drain that would need the patch is refused (:func:`drain_plan`).
 - Fadenstack: say beforehand which copies can move and which cannot
   (:func:`plan_drain`: a copy needs room for all of its GPU bundles on the
   other machines, and a copy spread over two machines needs room for both
@@ -46,6 +48,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
 from faden_backend.db.models.inference import (
+    DeploymentDesiredState,
+    DeploymentPhase,
     InferenceDeployment,
     InferenceEnvironment,
     InferenceEnvironmentNode,
@@ -455,6 +459,26 @@ async def _placement(gateway: Any, environment: InferenceEnvironment, *, budget_
 # ---------------------------------------------------------------------------
 
 
+def _refusal(
+    node: InfraNode, environment: InferenceEnvironment, member: InferenceEnvironmentNode, *, running: bool,
+) -> str | None:
+    """Why *node* cannot be drained at all, whatever runs on it (``None``: it can)."""
+    if (_drain_of(member) or {}).get("state") == "resuming":
+        # A new drain would replace the record that gives the models their
+        # counts back (``lowered``, :func:`_restore_counts`).
+        return (
+            f"{_name(node)} is still rejoining {environment.name} after its last drain. "
+            "That starts by itself at the cluster's next health check. "
+            "Try again once it is back."
+        )
+    if environment.head_node_id == node.id and running:
+        return (
+            f"{_name(node)} is the head of {environment.name}: the cluster cannot run without it. "
+            "Stop the cluster instead, or drain the other machines."
+        )
+    return None
+
+
 async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) -> dict[str, Any]:
     """What draining *node_id* would do: which copies move where, which would stop, and why."""
     node = await session.get(InfraNode, node_id)
@@ -481,15 +505,22 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
         base["drain"] = _drain_of(member)
     running = environment.desired_state == "running" and str(environment.status) in _UP
     base["cluster_running"] = running
-    if environment.head_node_id == node.id and running:
-        base.update(can_drain=False, reason=(
-            f"{_name(node)} is the head of {environment.name}: the cluster cannot run without it. "
-            "Stop the cluster instead, or drain the other machines."
-        ))
+    base["cluster_state"] = state = cluster_state(environment)
+    refusal = _refusal(node, environment, member, running=running)
+    if refusal:
+        base.update(can_drain=False, reason=refusal)
         return base
     if not running:
-        # Nothing runs on it through this cluster: draining only keeps new
-        # work off it.
+        # Stopped, or never started: nothing runs on it through this cluster,
+        # and draining only keeps new work off it. Meant to run and not ready
+        # (starting, failed): Ray may still run copies on it, and nothing here
+        # can say where they would go; off the record alone, they would run
+        # on unseen.
+        if state not in ("stopped", "pending"):
+            base.update(can_drain=False, reason=(
+                f"{environment.name} is {_STATE_WORDS.get(state, state)} right now. Drain or remove "
+                f"{_name(node)} once the cluster is ready again, or stop the cluster first."
+            ))
         return base
     head = await session.get(InfraNode, environment.head_node_id)
     old = [_name(n) for n in (node, head) if n is not None and not supported(n.capabilities_json)]
@@ -514,14 +545,52 @@ async def drain_plan(session: AsyncSession, gateway: Any, node_id: uuid.UUID) ->
     memory = await _gpu_memory(session, ray_of)
     base.update(plan_drain(placement, target, deployments=deployments, names=names, memory=memory))
     base["ray_node_id"] = target
-    if not placement.get("drain_patch_active") and placement.get("serve_running"):
-        base["note"] = "Serve on this cluster restarts its controller once to follow drains; the models keep serving."
+    if placement.get("serve_running") and not placement.get("drain_patch_active") and base["copies"]:
+        # Serve's controller started without the patch cannot see a drain, so
+        # nothing would move. Restarting it to load the patch can lose copies on
+        # the machines that stay: on a lab cluster on 23 Dec 2026 both copies
+        # of the 27B were gone before the drain reached Ray.
+        base.update(can_drain=False, reason=(
+            f"Ray Serve on {environment.name} started before it could follow drains, so the copies on "
+            f"{_name(node)} cannot move. Stop and start {environment.name} at a quiet time; its models "
+            f"load again. Then drain {_name(node)}."
+        ))
     return base
+
+
+#: How a cluster that is meant to run but not ready reads in a plan's reason.
+_STATE_WORDS = {"preparing": "starting", "failed": "failed", "running": "starting"}
+
+
+def cluster_state(environment: InferenceEnvironment) -> str:
+    """The cluster's state as a drain or removal plan names it.
+
+    ``running`` (ready, or degraded and serving), ``stopped`` (meant to be
+    stopped, or stopped), ``pending`` (meant to run, never started), else its
+    status (``preparing``, ``failed``). A plan used to call every cluster that
+    was not ready "stopped" -- also one running and checking a machine.
+    """
+    status = str(environment.status)
+    if environment.desired_state != "running" or status == "stopped":
+        return "stopped"
+    if status in _UP:
+        return "running"
+    return status
 
 
 def _drain_of(member: InferenceEnvironmentNode | None) -> dict[str, Any] | None:
     """The drain recorded on a membership row, if any."""
     return (member.observed_json or {}).get("drain") if member is not None else None
+
+
+def drained_in_ray(member: InferenceEnvironmentNode | None) -> bool:
+    """Whether Ray has drained *member* and its drain has not ended.
+
+    Such a machine can leave Ray by itself once it runs nothing. That is the
+    drain at work: the cluster's health check must not read it as a machine
+    that dropped out, and must not join it again (``RayEnvironmentManager``).
+    """
+    return bool((_drain_of(member) or {}).get("ray_drained"))
 
 
 def _set_drain(member: InferenceEnvironmentNode, entry: dict[str, Any] | None) -> None:
@@ -534,14 +603,30 @@ def _set_drain(member: InferenceEnvironmentNode, entry: dict[str, Any] | None) -
 
 
 async def _write_back(session: AsyncSession, member: InferenceEnvironmentNode, began_as: Any, entry: dict[str, Any] | None) -> None:
-    """Store *entry* on *member*, unless the drain changed meanwhile (stopped from the console)."""
+    """Store *entry* on *member*, unless the drain changed meanwhile (stopped from the console).
+
+    Then what this pass did is kept, so that the stop undoes it: the counts
+    it lowered (``lowered``), and Ray's drain of a machine the stop still
+    saw as never drained (it then joins again: ``resuming``).
+    """
     try:
         await session.refresh(member, ["observed_json"])
     except Exception:  # noqa: BLE001 - the row is gone: the machine left the cluster
         return
-    if (_drain_of(member) or {}).get("state") != began_as:
+    current = _drain_of(member)
+    if (current or {}).get("state") == began_as:
+        _set_drain(member, entry)
         return
-    _set_drain(member, entry)
+    done = {k: v for k, v in (entry or {}).items() if k in ("lowered", "ray_drained") and v}
+    if not done:
+        return
+    if current is None:
+        if began_as in ("starting", "moving"):
+            _set_drain(member, {**(entry or {}), "state": "resuming", "remove": False,
+                                "message": "Rejoining the cluster."})
+        return
+    _set_drain(member, {**current, **done,
+                        "lowered": {**(current.get("lowered") or {}), **(done.get("lowered") or {})}})
 
 
 def _queue(session: AsyncSession, environment: InferenceEnvironment) -> None:
@@ -600,6 +685,49 @@ async def start_drain(
     return await drain_plan(session, gateway, node_id) if not remove else plan
 
 
+async def _no_system_update_under(session: AsyncSession, node: InfraNode) -> None:
+    """A drain is not stopped under a system update: it was allowed because the machine was drained.
+
+    One still queued for the machine is cancelled; one the machine has is waited for (409). Other
+    starts wait on the machine anyway: it runs its changes one at a time (agent command_order).
+    The queued rows are locked in the order dispatch locks them (``list_pending_commands``), so a
+    dispatch at the same moment either sends the update first, and this sees it in flight, or
+    waits and then finds it cancelled.
+    """
+    from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
+    from faden_backend.db.models.node_control import (  # noqa: PLC0415
+        InfraNodeCommand,
+        NodeCommandStatus,
+        NodeCommandType,
+    )
+
+    def updates(*states: NodeCommandStatus) -> Any:
+        return select(InfraNodeCommand).where(
+            InfraNodeCommand.node_id == node.id,
+            InfraNodeCommand.command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value,
+            InfraNodeCommand.status.in_([s.value for s in states]),
+        ).order_by(InfraNodeCommand.issued_at.asc())
+
+    queued = list((await session.execute(
+        updates(NodeCommandStatus.QUEUED).with_for_update(),
+    )).scalars().all())
+    in_flight = (await session.execute(
+        updates(NodeCommandStatus.DISPATCHED, NodeCommandStatus.ACKED, NodeCommandStatus.RUNNING).limit(1),
+    )).scalars().first()
+    if in_flight is not None:
+        raise MembershipError(
+            f"System updates are being installed on {_name(node)}, or it is rebooting after them. "
+            "Stop the drain once they have finished.",
+        )
+    dao = NodeControlDAO(session)
+    for command in queued:
+        reason = "Cancelled: the machine's drain was stopped."
+        await dao.set_command_status(command, status=NodeCommandStatus.CANCELED, error_message=reason)
+        await dao.append_command_event(
+            command_id=command.id, phase="canceled", message=reason, payload_json=None,
+        )
+
+
 async def stop_drain(session: AsyncSession, node_id: uuid.UUID) -> dict[str, Any]:
     """Stop draining *node_id*. In a running cluster it leaves Ray and joins again (Ray has no undo)."""
     node = await session.get(InfraNode, node_id)
@@ -607,6 +735,7 @@ async def stop_drain(session: AsyncSession, node_id: uuid.UUID) -> dict[str, Any
         raise MembershipError("There is no such machine.", status_code=404)
     from faden_backend.db.dao.node_control_dao import NodeControlDAO  # noqa: PLC0415
 
+    await _no_system_update_under(session, node)
     await NodeControlDAO(session).set_node_draining(node=node, enabled=False)
     found = await _cluster_of(session, node_id)
     resuming = False
@@ -648,9 +777,8 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
         tag = str(entry.get("started_at") or "")
         try:
             if state == "starting":
-                await client.enable_serve_drain(
-                    head_node_id=environment.head_node_id, key=f"membership:{environment.id}:{node_key}:{tag}:enable",
-                )
+                # Never ENABLE_SERVE_DRAIN here: it restarts Serve's controller
+                # when it runs without the patch (see drain_plan).
                 await client.drain_node(node_id=node_id, key=f"membership:{environment.id}:{node_key}:{tag}:drain")
                 # From here Ray has drained it: only leaving and joining again undoes that.
                 entry.update(state="moving", ray_drained=True, moving_since=_now().isoformat(),
@@ -663,8 +791,11 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                     continue
                 left = copies_on(placement, str(entry.get("ray_node_id")))
                 stuck_names = {c["actor_name"] for c in entry.get("copies") or [] if not c.get("moves")}
-                to_stop = [r["actor_name"] for r in left if r.get("actor_name") in stuck_names]
+                stuck = [r for r in left if r.get("actor_name") in stuck_names]
+                to_stop = [r["actor_name"] for r in stuck]
                 if to_stop and entry.get("stop_unmovable"):
+                    await _lower_counts(session, client, environment, entry, stuck,
+                                        key=f"membership:{environment.id}:{node_key}:{tag}", node_id=node_id)
                     await client.stop_replicas(
                         head_node_id=environment.head_node_id, actor_names=to_stop,
                         key=f"membership:{environment.id}:{node_key}:{tag}:stop:{len(to_stop)}",
@@ -696,6 +827,7 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                 entry = None
             elif state == "resuming":
                 await manager.rejoin_member(session, environment, member, gateway=gateway, tag=tag, **ctx)
+                await _restore_counts(session, environment.id, node_id, entry)
                 entry = None
         except RayCommandError as exc:
             entry.update(state="failed" if state == "starting" else state, message=exc.detail)
@@ -705,6 +837,224 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
         if state == "leaving" and entry is None:
             continue  # the membership row is gone with the machine
         await _write_back(session, member, began_as, entry)
+
+
+async def _lower_counts(
+    session: AsyncSession,
+    client: Any,
+    environment: InferenceEnvironment,
+    entry: dict[str, Any],
+    stuck: list[dict[str, Any]],
+    *,
+    key: str,
+    node_id: uuid.UUID,
+) -> None:
+    """Take the copies that cannot move off their models' counts, so Serve starts no replacement.
+
+    Serve starts a replacement elsewhere for every copy on a draining
+    machine -- also one the plan says stops -- and places it by the GPU
+    share alone, not by memory (Ray Serve 2.58
+    ``migrate_replicas_on_draining_nodes``). On a GB10's unified memory
+    such a start can push out the copies serving on the machine it lands
+    on. With its count lower by its copies stuck here, a model asks for no
+    replacement: Serve stops the copy here itself, and any replacement it
+    began. A model with every copy here stops (scaled to none, then desired
+    stopped).
+
+    Once per model and drain (``entry["lowered"]``, which stopping the
+    drain reads to put the counts back: :func:`_restore_counts`); after a
+    removal they stay lower. A model that cannot change its count in place
+    -- autoscaled, deployed without Ray's external scaler, an agent without
+    the command -- keeps it, and only its copies are stopped by name.
+    """
+    from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
+
+    lowered = dict(entry.get("lowered") or {})
+    by_app = _stuck_by_app(stuck, lowered)
+    if not by_app:
+        return
+    runtime = await _runtime_bundle(session, environment)
+    for app, count in sorted(by_app.items()):
+        deployment = await _scalable(session, environment, app)
+        if deployment is None:
+            continue
+        spec = dict(deployment.spec_json or {})
+        scale = dict(spec.get("scale") or {})
+        before = int(scale.get("replicas") or 1)
+        after = max(before - count, 0)
+        await session.flush()
+        generation = deployment.generation
+        try:
+            # SCALE_SERVE_APP runs in the cluster's runtime container, named
+            # by the bundle; without it the agent answers ``no_container``.
+            result = await client.scale_serve_app(
+                head_node_id=environment.head_node_id, app_name=app, replicas=after,
+                idem_prefix=f"{key}:scale:{app}:{after}", runtime_bundle=runtime,
+            )
+        except Exception as exc:  # the copies are still stopped by name
+            log.info("Drain: could not lower %s to %d copies (%s)", app, after, exc)
+            continue
+        if not result.get("scaled"):
+            log.info("Drain: could not lower %s to %d copies (%s)", app, after, result.get("reason"))
+            continue
+        await session.refresh(deployment)
+        if deployment.generation != generation:
+            # Changed from the console while Serve scaled: that change wins
+            # (the deployment reconciler applies it), and none is recorded.
+            continue
+        if after >= 1:
+            spec["scale"] = {**scale, "replicas": after}
+            deployment.spec_json = spec
+        else:
+            deployment.desired_state = DeploymentDesiredState.STOPPED.value
+            deployment.phase = DeploymentPhase.STOPPING.value
+            deployment.phase_message = "Stopped by a drain: its copies could not move."
+        deployment.generation += 1
+        record: dict[str, Any] = {"deployment_id": str(deployment.id), "replicas": before, "to": after}
+        if after >= 1:
+            await _shift_others(session, environment.id, node_id, app=app, old=before, new=after,
+                                generation=deployment.generation)
+        else:
+            # Started again only while nobody changed it since (:func:`_restore_counts`).
+            record["generation"] = deployment.generation
+        lowered[app] = record
+        wake_reconciler_after_commit(session)
+    if lowered:
+        entry["lowered"] = lowered
+
+
+def _stuck_by_app(stuck: list[dict[str, Any]], lowered: dict[str, Any]) -> dict[str, int]:
+    """How many of *stuck* each model has, for the models this drain has not lowered yet."""
+    by_app: dict[str, int] = {}
+    for replica in stuck:
+        app = str(replica.get("app") or "")
+        if app.startswith(APP_PREFIX) and app not in lowered:
+            by_app[app] = by_app.get(app, 0) + 1
+    return by_app
+
+
+async def _scalable(
+    session: AsyncSession, environment: InferenceEnvironment, app: str,
+) -> InferenceDeployment | None:
+    """The deployment behind *app* on *environment*, if Serve can change its count in place.
+
+    And if the deployment reconciler will follow the new count in place: it
+    deploys again, every copy restarted, a deployment that failed or one
+    without the shape of what it last applied (``applied_shape_hash``).
+    """
+    try:
+        deployment = await session.get(InferenceDeployment, uuid.UUID(app.removeprefix(APP_PREFIX)))
+    except ValueError:
+        return None
+    if deployment is None or deployment.environment_id != environment.id:
+        return None
+    if deployment.desired_state != DeploymentDesiredState.ACTIVE.value:
+        return None  # stopped or deleted meanwhile: its copies are going anyway
+    if ((deployment.spec_json or {}).get("scale") or {}).get("autoscale"):
+        return None
+    # The same apply writes both: the agent's report (``last_run``) and the
+    # shape a new count is compared with (``RayDeploymentManager._apply``).
+    observed = deployment.observed_status_json or {}
+    if deployment.phase == DeploymentPhase.FAILED.value or not observed.get("applied_shape_hash"):
+        return None
+    run = observed.get("last_run")
+    return deployment if isinstance(run, dict) and run.get("external_scaler") else None
+
+
+async def _restore_counts(
+    session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID, entry: dict[str, Any],
+) -> None:
+    """Give the models a drain lowered their counts back (see :func:`_lower_counts`).
+
+    Not a count changed since: the operator's own change stays. A model the
+    drain stopped starts again only while it is as the drain left it (its
+    generation): one the operator changed or stopped since stays as it is.
+    """
+    from faden_backend.services.inference.wakeup import wake_reconciler_after_commit  # noqa: PLC0415
+
+    for app, change in (entry.get("lowered") or {}).items():
+        try:
+            deployment = await session.get(InferenceDeployment, uuid.UUID(str(change.get("deployment_id"))))
+        except ValueError:
+            continue
+        if deployment is None or deployment.desired_state == DeploymentDesiredState.DELETED.value:
+            continue
+        spec = dict(deployment.spec_json or {})
+        scale = dict(spec.get("scale") or {})
+        after = int(change.get("to") or 0)
+        if after >= 1:
+            if scale.get("autoscale") or int(scale.get("replicas") or 1) != after:
+                continue
+            back = int(change.get("replicas") or after)
+            spec["scale"] = {**scale, "replicas": back}
+            deployment.spec_json = spec
+            deployment.generation += 1
+            await _shift_others(session, environment_id, node_id, app=app, old=after, new=back,
+                                generation=deployment.generation)
+        elif (
+            deployment.desired_state == DeploymentDesiredState.STOPPED.value
+            and change.get("generation") == deployment.generation
+        ):
+            deployment.desired_state = DeploymentDesiredState.ACTIVE.value
+            deployment.generation += 1
+        else:
+            continue
+        wake_reconciler_after_commit(session)
+
+
+async def _shift_others(
+    session: AsyncSession,
+    environment_id: uuid.UUID,
+    node_id: uuid.UUID,
+    *,
+    app: str,
+    old: int,
+    new: int,
+    generation: int,
+) -> None:
+    """Keep the other drains' records of *app* in step with a count a drain changed from *old* to *new*.
+
+    Each record then gives back only its own copies: machines X and Y each
+    took one copy off a model of three; stopping X brings it to two, then
+    stopping Y to three, in either order. A record of a model a drain
+    stopped follows the change to *generation* (one step). A record that no
+    longer matches (changed from the console) is left as it is: it gives
+    nothing back.
+    """
+    shifted_any = False
+    for other in await EnvironmentNodeDAO(session).list_for_environment(environment_id):
+        drain = _drain_of(other)
+        record = ((drain or {}).get("lowered") or {}).get(app)
+        if other.node_id == node_id or not drain or not record:
+            continue
+        to = int(record.get("to") or 0)
+        if to >= 1 and to == old:
+            shifted = {**record, "to": new, "replicas": int(record.get("replicas") or 0) + new - old}
+        elif to == 0 and record.get("generation") == generation - 1:
+            shifted = {**record, "generation": generation}
+        else:
+            continue
+        _set_drain(other, {**drain, "lowered": {**drain["lowered"], app: shifted}})
+        shifted_any = True
+    if shifted_any:
+        await session.flush()  # a later refresh of those rows (``_write_back``) reads them back
+
+
+async def _runtime_bundle(session: AsyncSession, environment: InferenceEnvironment) -> dict[str, Any] | None:
+    """The head's runtime container, which SCALE_SERVE_APP names (``None``: Ray on the host, or not known).
+
+    Without it the agent answers ``no_container``, and the copies are only
+    stopped by name: a failed lookup must not keep them from that.
+    """
+    from faden_backend.services.inference.bundles import runtime_bundle_payload_for  # noqa: PLC0415
+
+    try:
+        return await runtime_bundle_payload_for(
+            session, environment.head_node_id, environment=environment, driver="ray",
+        )
+    except Exception as exc:  # logged; the copies are still stopped by name
+        log.info("Drain: no runtime container for %s (%s)", environment.id, exc)
+        return None
 
 
 async def _forget_member(session: AsyncSession, environment_id: uuid.UUID, node_id: uuid.UUID) -> None:
@@ -908,12 +1258,11 @@ async def removal_plan(session: AsyncSession, gateway: Any, environment_id: uuid
         raise MembershipError("That machine is in another cluster that is meant to run.", status_code=409)
     environment = await session.get(InferenceEnvironment, environment_id)
     if environment.head_node_id == node_id:
-        plan.update(can_drain=False, reason=(
+        idle = plan.get("cluster_state") in ("stopped", "pending")
+        plan.update(can_drain=idle, reason=None if idle else (
             f"{plan['machine']} is the cluster's head. Stop the cluster first to remove it."
             if plan.get("cluster_running") else plan.get("reason")
         ))
-        if not plan.get("cluster_running"):
-            plan["can_drain"] = True
     return plan
 
 

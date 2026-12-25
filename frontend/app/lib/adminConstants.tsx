@@ -182,7 +182,8 @@ export function clearCachedAccess() {
 //
 // The console is the superusers'. Someone else enters it only for the pages a permission of theirs opens
 // (anyone with `usage:read` -- the platform auditor, a usage auditor -- the Usage page; anyone with
-// `audit:read` -- the platform auditor -- the audit log), plus their own profile; the navigation shows
+// `audit:read` -- the platform auditor -- the audit log; anyone with `llm.graph:read` -- the platform
+// auditor -- LLM Calls), plus their own profile; the navigation shows
 // those pages only, and any other console address leads back to them. The server checks every call
 // anyway; this only keeps the console from showing pages that would answer 403.
 
@@ -191,6 +192,7 @@ export const CONSOLE_PAGES_BY_PERMISSION: Readonly<Record<string, readonly strin
   "usage:read": ["/admin/usage"],
   // The Logs page shows only the audit tab without `logs:read`; /admin/audit leads to that tab.
   "audit:read": ["/admin/logs", "/admin/audit"],
+  "llm.graph:read": ["/admin/llm/agent-trace"],
 };
 
 /** Pages everyone let into the console has. */

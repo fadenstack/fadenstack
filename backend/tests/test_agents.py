@@ -541,11 +541,17 @@ async def test_the_plain_http_migration_upgrades_and_downgrades(dbsession: Async
 
 
 def test_the_plain_http_migration_follows_the_local_skills_migration() -> None:
-    """It follows the local skills migration (``l0c4lsk``); one credential per machine (``cr3d0n3``) is the one head."""
+    """It follows the local skills migration (``l0c4lsk``); profile revisions (``pr0f1lv``) are the one head."""
     from alembic.script import ScriptDirectory
 
     scripts = ScriptDirectory(str(MIGRATIONS.parent))
-    assert scripts.get_heads() == ["cr3d0n3"]
+    assert scripts.get_heads() == ["pr0f1lv"]
+    assert scripts.get_revision("pr0f1lv").down_revision == "4ctk3vt"
+    assert scripts.get_revision("4ctk3vt").down_revision == "fr0z3nd"
+    assert scripts.get_revision("fr0z3nd").down_revision == "c4llr0l"
+    assert scripts.get_revision("c4llr0l").down_revision == "p41rv14"
+    assert scripts.get_revision("p41rv14").down_revision == "k3ys0ut"
+    assert scripts.get_revision("k3ys0ut").down_revision == "cr3d0n3"
     assert scripts.get_revision("cr3d0n3").down_revision == "gr4nt3d"
     assert scripts.get_revision("gr4nt3d").down_revision == "0ffsw1t"
     assert scripts.get_revision("0ffsw1t").down_revision == "pl41nht"
@@ -758,6 +764,24 @@ async def test_agents_read_sees_an_agents_details_but_changes_nothing(
         fastapi_app.dependency_overrides.pop(RbacDAO)
 
 
+async def test_without_agents_read_an_agents_events_and_sign_ins_are_refused(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    # Who may use an agent sees it, not what its devices report or who signed in to it.
+    signed_in.user = await _user(dbsession, admin=True)
+    await _agent(client, slug="used-not-inspected")
+    user, stranger = await _user(dbsession), await _user(dbsession)
+    await _grant(client, "used-not-inspected", ("user", user.id))
+
+    signed_in.user = user
+    assert (await client.get("/api/agents/used-not-inspected")).status_code == status.HTTP_200_OK
+    for who in (user, stranger):
+        signed_in.user = who
+        for path in ("events", "sign-ins"):
+            refused = await client.get(f"/api/agents/used-not-inspected/{path}")
+            assert refused.status_code == status.HTTP_403_FORBIDDEN, (path, refused.text)
+
+
 async def test_me_access_says_whether_the_user_maintains_an_agent(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
 ) -> None:
@@ -866,6 +890,26 @@ async def test_grants_and_members_are_labelled_and_principals_found_by_agent_man
     signed_in.user = await _user(dbsession)
     r = await client.get("/api/agents/principals", params={"q": "exam"})
     assert r.status_code == status.HTTP_403_FORBIDDEN
+
+
+async def test_who_sees_agents_but_grants_nothing_finds_a_person_by_the_whole_address_only(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession,
+) -> None:
+    """``agents:read`` (operators) grants nothing: no list of everyone (GDPR Art. 5(1)(c), 25(2))."""
+    person = await _user(dbsession)
+    team = await _team(dbsession, person)
+    signed_in.user = operator = await _user(dbsession)
+    await _give_role(dbsession, operator, "operator")
+    part = await client.get("/api/agents/principals", params={"q": person.email[:6]})
+    assert part.status_code == status.HTTP_200_OK and part.json() == [], "a part of an address finds nobody"
+    assert (await client.get("/api/agents/principals", params={"q": team.name[:4]})).json() == []
+    whole = (await client.get("/api/agents/principals", params={"q": person.email.upper()})).json()
+    assert [p["label"] for p in whole] == [person.email]
+
+    signed_in.user = creator = await _user(dbsession)
+    await _give_role(dbsession, creator, "creator", ("agents", "create"))
+    found = (await client.get("/api/agents/principals", params={"q": person.email[:6]})).json()
+    assert {"type": "user", "id": str(person.id), "label": person.email} in found, "who grants searches"
 
 
 # -- tokens --------------------------------------------------------------------------------
@@ -1221,6 +1265,58 @@ async def test_an_idle_or_expired_sign_in_ends(
         assert r.json()["detail"]["code"] == "refresh_token_expired"
 
 
+async def test_an_access_token_never_outlives_its_sign_in(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """An access token made shortly before the sign-in ends lives only until then (ASVS 5.0 V7.4.1)."""
+    signed_in.user = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="ending-soon")
+    await _grant(client, "ending-soon", ("user", user.id))
+    signed_in.user = user
+    tokens = (await _sign_in(client, "ending-soon")).json()
+    row = (await dbsession.execute(
+        select(AgentRefreshToken).where(AgentRefreshToken.family_id == uuid.UUID(tokens["device_id"])),
+    )).scalar_one()
+    row.expires_at = datetime.now(UTC) + timedelta(seconds=90)
+    await dbsession.flush()
+
+    r = await client.post("/api/agent-tokens/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert r.status_code == status.HTTP_200_OK, r.text
+    body = r.json()
+    assert 0 < body["expires_in"] <= 90 < settings.agent_access_token_ttl_s
+    claims = jwt.decode(body["access_token"], options={"verify_signature": False})
+    assert claims["exp"] - claims["iat"] == body["expires_in"]
+
+
+async def test_a_token_renewed_while_its_device_was_signed_out_ends_with_it(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """A sign-out that ran beside a refresh did not see the refresh's new row: that row ends at its next use."""
+    signed_in.user = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="raced")
+    await _grant(client, "raced", ("user", user.id))
+    signed_in.user = user
+    first = (await _sign_in(client, "raced")).json()
+    second = (await client.post("/api/agent-tokens/refresh", json={"refresh_token": first["refresh_token"]})).json()
+    # What the sign-out wrote: every row it saw, which is the family's first one, not the refresh's new one.
+    first_row = await dbsession.get(AgentRefreshToken, uuid.UUID(first["device_id"]))
+    assert first_row is not None
+    first_row.revoked_at = datetime.now(UTC)
+    await dbsession.flush()
+
+    r = await client.post("/api/agent-tokens/refresh", json={"refresh_token": second["refresh_token"]})
+    assert r.status_code == status.HTTP_401_UNAUTHORIZED
+    assert r.json()["detail"]["code"] == "invalid_refresh_token"
+    live = (await dbsession.execute(
+        select(AgentRefreshToken).where(
+            AgentRefreshToken.family_id == uuid.UUID(first["device_id"]), AgentRefreshToken.revoked_at.is_(None),
+        ),
+    )).scalars().all()
+    assert live == [], "the whole sign-in is ended now"
+
+
 async def test_a_lowered_lifetime_takes_effect_at_the_next_refresh(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1264,6 +1360,45 @@ async def test_sign_ins_are_listed_and_revoked_by_their_user_or_a_maintainer(
     assert r.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+async def test_an_agents_sign_ins_name_only_the_callers_own(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """Another person's device is listed, without whose it is.
+
+    Neither the person nor the device's name, which an SDK may take from the computer (GDPR Art. 5(1)(c), 25(2)).
+    """
+    signed_in.user = admin = await _user(dbsession, admin=True)
+    user = await _user(dbsession)
+    await _agent(client, slug="named-devices")
+    await _grant(client, "named-devices", ("user", user.id), ("user", admin.id))
+    signed_in.user = user
+    theirs = (await _sign_in(client, "named-devices", "PERSONS-LAPTOP")).json()
+    signed_in.user = admin
+    mine = (await _sign_in(client, "named-devices", "Front desk")).json()
+
+    r = await client.get("/api/agents/named-devices/sign-ins")
+    assert r.status_code == status.HTTP_200_OK
+    listed = {s["device_id"]: s for s in r.json()}
+    assert (listed[mine["device_id"]]["user_id"], listed[mine["device_id"]]["device_label"]) == (
+        str(admin.id), "Front desk",
+    )
+    assert (listed[theirs["device_id"]]["user_id"], listed[theirs["device_id"]]["device_label"]) == (None, None)
+    assert "PERSONS-LAPTOP" not in r.text
+    assert str(user.id) not in r.text
+    # Another person's sign-in has no time and no day at all; the caller's own keep theirs.
+    times = ("created_at", "last_used_at", "expires_at", "idle_expires_at")
+    assert [listed[theirs["device_id"]][name] for name in times] == [None] * 4
+    assert all(listed[mine["device_id"]][name] is not None for name in times)
+    assert not {"last_used_on", "ends_on"} & set(listed[theirs["device_id"]])
+    assert r.json()[0]["device_id"] == mine["device_id"]
+
+    # Still signed out by a maintainer; and the person's own list names it.
+    signed_in.user = user
+    assert [s["device_label"] for s in (await client.get("/api/agent-tokens/mine")).json()] == ["PERSONS-LAPTOP"]
+    signed_in.user = admin
+    assert (await client.delete(f"/api/agent-tokens/{theirs['device_id']}")).status_code == status.HTTP_204_NO_CONTENT
+
+
 async def test_token_lifetimes_come_from_the_registered_policy(
     signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str, clean_registry: None,
 ) -> None:
@@ -1281,7 +1416,8 @@ async def test_token_lifetimes_come_from_the_registered_policy(
     await _grant(client, "per-agent", ("user", user.id))
     signed_in.user = user
     body = (await _sign_in(client, "per-agent")).json()
-    assert (body["expires_in"], body["refresh_expires_in"]) == (120, 100)
+    # The agent's 120 s, cut to the sign-in's 100 s: an access token never outlives its sign-in.
+    assert (body["expires_in"], body["refresh_expires_in"]) == (100, 100)
 
 
 # -- developer mode -----------------------------------------------------------------------

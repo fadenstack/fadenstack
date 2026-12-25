@@ -36,7 +36,7 @@ const ANNA: AuthUser = {
 const FOUND: PairingLookup = {
   agent: { slug: "desk", name: "Desk" },
   available: true,
-  device_label: "Desktop agent on SACHI-PC",
+  device_label: "Desktop agent on WORKSTATION-01",
   client: { name: "Fadenstack Desktop", version: "0.1.0", os: "Windows 11" },
   requester_ip: "203.0.113.9",
   same_network: true,
@@ -238,13 +238,13 @@ describe("looking up, approving and denying", () => {
 
     const review = await screen.findByTestId("pair-review");
     const question = within(review).getByRole("heading", { level: 2 });
-    expect(question).toHaveTextContent("Sign in Desk on “Desktop agent on SACHI-PC”?");
+    expect(question).toHaveTextContent("Sign in Desk on “Desktop agent on WORKSTATION-01”?");
     expect(question).toHaveFocus();
     expect(within(review).getByTestId("pair-compare")).toHaveTextContent(
       `Check that the app on your computer shows ${CODE}.`,
     );
     expect(review).toHaveTextContent("Fadenstack Desktop 0.1.0, as the app says");
-    expect(review).toHaveTextContent("Desktop agent on SACHI-PC (Windows 11)");
+    expect(review).toHaveTextContent("Desktop agent on WORKSTATION-01 (Windows 11)");
     expect(review).toHaveTextContent(/From 203\.0\.113\.9 at \d{1,2}:\d{2}/);
     expect(review).toHaveTextContent("Up to 30 days; it ends sooner when the app goes unused for 7 days");
     expect(review).toHaveTextContent("Only approve if you started this yourself, just now.");
@@ -321,6 +321,37 @@ describe("looking up, approving and denying", () => {
     expect(await screen.findByTestId("pair-review")).toBeInTheDocument();
     expect(screen.queryByTestId("pair-problem")).not.toBeInTheDocument();
   });
+
+  it("when the server cannot tell the network, the person types the code and sees a text that says so", async () => {
+    // A proxy, or Docker's own one, in front: "cannot tell" protects as "another network" does.
+    const unknown = { ...FOUND, same_network: false, network: "unknown" as const };
+    answer("lookup", { status: 200, body: unknown }, { status: 200, body: unknown });
+    open("/pair#code=BDWP-HTQX");
+    await waitFor(() => expect(field()).toHaveValue(CODE));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByTestId("pair-problem")).toHaveTextContent(
+      "Fadenstack cannot tell which network this request came from. Type the code your app shows on your own device, then select Continue.",
+    );
+    expect(screen.queryByTestId("pair-review")).not.toBeInTheDocument();
+    expect(field()).toHaveValue("");
+
+    await lookUp(CODE);
+    const review = await screen.findByTestId("pair-review");
+    expect(within(review).getByTestId("pair-unknown-network")).toHaveTextContent(
+      "Fadenstack cannot tell which network this request came from.",
+    );
+    expect(within(review).queryByTestId("pair-other-network")).not.toBeInTheDocument();
+  });
+
+  it("names another network only when the server says so, and nothing when it is the same", async () => {
+    answer("lookup", { status: 200, body: { ...FOUND, same_network: false, network: "other" } });
+    open();
+    await lookUp();
+    const review = await screen.findByTestId("pair-review");
+    expect(within(review).getByTestId("pair-other-network")).toBeInTheDocument();
+    expect(within(review).queryByTestId("pair-unknown-network")).not.toBeInTheDocument();
+  });
 });
 
 describe("one code for several agents", () => {
@@ -344,7 +375,7 @@ describe("one code for several agents", () => {
 
     const review = await screen.findByTestId("pair-review");
     expect(within(review).getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Sign in these assistants on “Desktop agent on SACHI-PC”?",
+      "Sign in these assistants on “Desktop agent on WORKSTATION-01”?",
     );
     const items = within(screen.getByTestId("pair-agents")).getAllByRole("listitem");
     expect(items.map((li) => li.getAttribute("data-available"))).toEqual(["true", "false", "true"]);

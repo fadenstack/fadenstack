@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_mcp.db.session import get_db_session
 from faden_mcp.services.arguments import coerce_to_schema
-from faden_mcp.services.connection_manager import MCPConnectionManager
+from faden_mcp.services.connection_manager import MCPConnectionManager, why_unreadable
 from faden_mcp.services.dao import MCPDao
 from faden_mcp.services.privacy_proxy import (
     CHECK_UNAVAILABLE,
@@ -22,6 +22,11 @@ from faden_mcp.web.api.auth import verify_service_token
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(verify_service_token)])
+
+#: What a call to a server with a stored value no key opens answers. The gateway
+#: hands it to the chat, so it names no key, command or path; the admin list and
+#: the log say what to do (ASVS 5.0 V16.5.1).
+UNUSABLE = "This tool's server can't be used right now. Ask an administrator."
 
 
 # ── Schemas ───────────────────────────────────────────────────────────
@@ -224,10 +229,11 @@ async def call_tool(
     manager = _connection_manager(request)
     adapter = manager.get(str(server.id))
     if adapter is None:
-        raise HTTPException(
-            status_code=502,
-            detail="Server not connected.",
-        )
+        why = why_unreadable(server)  # a stored value that cannot be read
+        if why:
+            logger.warning("MCP server %s: %s", server.id, why)
+            raise HTTPException(status_code=502, detail=UNUSABLE)
+        raise HTTPException(status_code=502, detail="Server not connected.")
 
     # A number or boolean the model quoted, in its declared type
     arguments = coerce_to_schema(body.arguments, tool.raw_schema_json)

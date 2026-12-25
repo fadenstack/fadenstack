@@ -227,7 +227,9 @@ listed as **No effect**: change them to **Deny** or **Ask first**, or delete the
 **Agents → Governance → Tool classes** says what tools do, by pattern: **read**, **write**, **destructive**,
 or **As its MCP server says** (trust what the tool's MCP server declares about itself). **Reaches outside**
 marks a tool that reaches outside the organisation: below **Auto** a call to it asks, a read tool's too, and the person
-can allow it for that chat only, not always, since what it is given leaves the organisation. **Auto** runs it as its
+can allow it for that chat only, not always, since what it is given leaves the organisation.
+This question is skipped for a read or write tool set to **Never ask** in the agent's **Host tools**. To make
+such a tool ask, add an **Ask first** [tool rule](#tool-rules) for it. **Auto** runs it as its
 class says. A tool nobody classifies is unclassified. An agent's own
 tools take their class from its **Host tools**; an agent whose version lists none has every tool unclassified.
 A change to a class can take up to 30 seconds to apply.

@@ -81,7 +81,7 @@ class _Socket:
 
 
 class _Service:
-    async def list_commands_for_dispatch(self, *, node_id: Any) -> list[dict[str, Any]]:
+    async def list_commands_for_dispatch(self, *, node_id: Any, claimed: list[Any] | None = None) -> list[dict[str, Any]]:
         return [dict(COMMAND)]
 
 

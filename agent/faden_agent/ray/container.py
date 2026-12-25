@@ -34,7 +34,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from faden_agent.ray.env_policy import runtime_env
-from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, detect_runtime
+from faden_agent.runtimes import (
+    ContainerRuntime,
+    ContainerRuntimeError,
+    detect_runtime,
+    listed_names,
+)
 
 log = logging.getLogger(__name__)
 
@@ -919,6 +924,22 @@ class RayContainerRuntime:
             return bool(state.get("Running"))
         except Exception:  # noqa: BLE001 - a probe failure is "not running"
             return False
+
+    async def running_or_raise(self, container_name: str = DEFAULT_CONTAINER_NAME) -> bool:
+        """Is the runtime container up right now? Raises when the container runtime cannot answer.
+
+        For a check where not knowing must count as a no (system updates), unlike
+        :meth:`is_running`, which reads a failed probe as "not running". One ``ps`` of
+        the running containers: it fails when the daemon is down, errs or hangs, where
+        ``inspect`` reads all of those as "no such container". A machine without the
+        runtime's program cannot run the container at all: False.
+        """
+        handler = self._handler(self._spec_for(container_name))
+        try:
+            lines = await handler.ps(all_=False)
+        except FileNotFoundError:
+            return False
+        return any(container_name in listed_names(line) for line in lines)
 
     async def run_python(
         self,

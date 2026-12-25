@@ -110,6 +110,11 @@ class UsageGroupResolver(Generic[V]):
     right for attributing usage (unattributed rather than a failed request). :meth:`resolve_for_policy`
     raises :class:`GroupsUnavailableError` instead: a rule that follows a group must not read a failure as
     "in no group", or a failed read would lift the rule (ASVS 5.0 V16.5.3: no fail-open).
+
+    With *keep_last_known* (the usage team), a failed lookup answers with the person's last answer
+    instead, if this worker has one: the team's budgets keep applying while the backend database is away.
+    :meth:`resolve_known` also says when there is none. Never for group memberships: a person taken out
+    of a group would keep what was shared with it.
     """
 
     def __init__(
@@ -121,8 +126,12 @@ class UsageGroupResolver(Generic[V]):
         max_entries: int = 10_000,
         clock: Callable[[], float] = time.monotonic,
         close: Close | None = None,
+        keep_last_known: bool = False,
     ) -> None:
         self._fetch = fetch
+        self._keep_last = keep_last_known
+        #: ``user_id -> value`` of the last lookup that worked, oldest first, at most ``max_entries``.
+        self._last: dict[str, V | None] = {}
         self._ttl = ttl_sec
         self._error_ttl = error_ttl_sec
         self._max = max_entries
@@ -138,8 +147,22 @@ class UsageGroupResolver(Generic[V]):
         A team joined or left is seen at the next request: an answer read before the count of changes to
         access last moved is read again (``access_epoch``).
         """
-        value, _ = await self._lookup(user_id)
+        value, _ = await self.resolve_known(user_id)
         return value
+
+    async def resolve_known(self, user_id: str) -> tuple[V | None, bool]:
+        """As :meth:`resolve`, and whether the value is unknown: the lookup failed and none was kept.
+
+        With *keep_last_known*, a failed lookup answers with the last answer that worked, which is then
+        known. The last answer is kept across ``access_epoch``: a team changed while the lookup fails is seen
+        once it works again.
+        """
+        value, failed = await self._lookup(user_id)
+        if not failed:
+            return value, False
+        if self._keep_last and user_id in self._last:
+            return self._last[user_id], False
+        return None, True
 
     async def resolve_for_policy(self, user_id: str) -> V | None:
         """As :meth:`resolve`, but a failed lookup raises :class:`GroupsUnavailableError`.
@@ -162,7 +185,8 @@ class UsageGroupResolver(Generic[V]):
         epoch = access_epoch.current()
         pending = self._inflight.get((user_id, epoch))
         if pending is not None:
-            return await pending
+            # Shielded: a request cancelled while it waits must not cancel the lookup the others wait on.
+            return await asyncio.shield(pending)
 
         fut: asyncio.Future[tuple[V | None, bool]] = asyncio.get_running_loop().create_future()
         self._inflight[(user_id, epoch)] = fut
@@ -178,13 +202,19 @@ class UsageGroupResolver(Generic[V]):
             return value, failed
         finally:
             self._inflight.pop((user_id, epoch), None)
+            if not fut.done():
+                # The request that asked was cancelled during the query: the others waiting on it hear a
+                # failure (nothing is remembered), not nothing at all.
+                fut.set_result((None, True))
 
     def invalidate(self, user_id: str | None = None) -> None:
-        """Forget one user, or everyone."""
+        """Forget one user, or everyone, the last known answer included."""
         if user_id is None:
             self._cache.clear()
+            self._last.clear()
         else:
             self._cache.pop(user_id, None)
+            self._last.pop(user_id, None)
 
     async def close(self) -> None:
         if self._close is not None:
@@ -204,6 +234,11 @@ class UsageGroupResolver(Generic[V]):
                 # Still full: drop the entry that expires soonest.
                 del self._cache[min(self._cache, key=lambda k: self._cache[k][1])]
         self._cache[user_id] = (value, expires_at, epoch, failed)
+        if self._keep_last and not failed:
+            self._last.pop(user_id, None)
+            self._last[user_id] = value
+            if len(self._last) > self._max:
+                del self._last[next(iter(self._last))]
 
 
 class BackendUserGroups:
@@ -290,7 +325,8 @@ def build_user_resolvers(
         f"@{settings.db_host}:{settings.db_port}/{backend_db}"  # type: ignore[attr-defined]
     )
     fetch = BackendUserGroups(dsn)
-    usage: UsageGroupResolver[UsageTeam] = UsageGroupResolver(fetch, close=fetch.close)
+    # A team's budgets keep applying while the backend database is away (the person's last known team).
+    usage: UsageGroupResolver[UsageTeam] = UsageGroupResolver(fetch, close=fetch.close, keep_last_known=True)
     # A minute, not five: being taken out of a group takes away the skills
     # shared with it, and that should not wait long.
     groups: UsageGroupResolver[tuple[str, ...]] = UsageGroupResolver(

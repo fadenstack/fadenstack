@@ -35,6 +35,7 @@ from faden_backend.db.models.rag_lite import (
     RagLiteCollection,
     RagLiteCollectionAccess,
     RagLiteCollectionGrant,
+    RagLiteDocument,
 )
 from faden_backend.db.models.users import User, api_users
 from faden_backend.settings import settings
@@ -118,6 +119,23 @@ async def search_scope(session: AsyncSession, reader: KnowledgeReader) -> Collec
     if unfiled and len(visible) == total:
         return None
     return CollectionScope(frozenset(visible), unfiled=unfiled)
+
+
+async def readable_documents(
+    session: AsyncSession, reader: KnowledgeReader, document_ids: set[uuid.UUID],
+) -> set[uuid.UUID]:
+    """Those of *document_ids* that *reader* may read; all of them when nothing is hidden from *reader*.
+
+    For lists that name documents, such as the ingest jobs with their file names: a document in a collection
+    closed to *reader* is left out, and so is one that no longer exists.
+    """
+    scope = await search_scope(session, reader)
+    if scope is None or not document_ids:
+        return set(document_ids)
+    rows = await session.execute(
+        select(RagLiteDocument.id).where(RagLiteDocument.id.in_(document_ids), scope.documents()),
+    )
+    return set(rows.scalars())
 
 
 async def may_read(session: AsyncSession, reader: KnowledgeReader, collection_id: uuid.UUID | None) -> bool:

@@ -399,8 +399,8 @@
     },
     "node_profiles": {
       "title": "Perfiles de máquina",
-      "description": "Ajustes reutilizables para máquinas: runtime, GPU, almacenamiento, red, logs, seguridad y actualizaciones.",
-      "action_create": "Crear un perfil a partir de ajustes JSON",
+      "description": "Ajustes reutilizables para máquinas: lo que hacen en ellas las actualizaciones del sistema.",
+      "action_create": "Crear un perfil con sus ajustes de actualización",
       "action_assign": "Asignar un perfil a una máquina en la página de esa máquina"
     },
     "node_detail": {

@@ -206,6 +206,7 @@ class DockerService:
         healthcheck: dict[str, Any] | None = None,
         labels: dict[str, str] | None = None,
         ipc_mode: str | None = None,
+        cap_drop: list[str] | None = None,
     ) -> dict[str, Any]:
         """
         Create (and optionally start) a container.
@@ -239,6 +240,7 @@ class DockerService:
                 {"Test": ["CMD-SHELL", "curl -f http://localhost:8000/health"],
                  "Interval": 30_000_000_000, "Timeout": 5_000_000_000, "Retries": 3}
         :param labels: Optional container labels, e.g. ``{"app": "vllm"}``.
+        :param cap_drop: Linux capabilities to drop, e.g. ``["NET_RAW"]``.
         :return: Container inspect dict.
         """
         from faden_backend.services.gpu.passthrough import build_gpu_host_config  # noqa: PLC0415
@@ -289,6 +291,8 @@ class DockerService:
             host_config["GroupAdd"] = group_add
         if ipc_mode:
             host_config["IpcMode"] = ipc_mode
+        if cap_drop:
+            host_config["CapDrop"] = cap_drop
 
         config["HostConfig"] = host_config
 

@@ -19,11 +19,16 @@ A backup made before a key existed stays as it is, and is restored as before.
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import io
 import json
 import os
 import shutil
+import signal
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,8 +49,16 @@ SUFFIX = ".fenc"
 #: What an encrypted backup says of itself, in the clear: what it is, when, and which key opens it.
 INDEX = "backup.json"
 FORMAT = "fadenstack-backup-encrypted-1"
-#: Where a restore opens an encrypted backup, inside it (owner-only), removed when the restore ends.
+#: Where a restore of an older release opened an encrypted backup: inside it. ``faden backup`` and
+#: ``faden secrets status`` name such a copy (:func:`leftover_copies`); a restore of that backup removes it.
 OPENED = ".opened"
+#: Where a restore opens an encrypted backup: an owner-only folder in the install folder, on the server's own
+#: disk beside the ``.env`` that holds the same keys, never on the backup's medium (:func:`claim_opened`).
+RESTORE_OPENED = ".restore-opened"
+#: The decrypted backup's folder in it.
+_COPY = "backup"
+#: Beside it, owner-only and kept: the file a running restore holds locked (:func:`claim_opened`).
+_LOCK = ".faden-restore.lock"
 _CHUNK = 64 * 1024
 _TAG = 16
 _INFO = b"fadenstack-backup-v1"
@@ -271,11 +284,15 @@ def read_index(backup_dir: Path) -> dict | None:
     return index if isinstance(index, dict) else None
 
 
-def encrypt_backup(backup_dir: Path, recipient: X25519PublicKey, *, kind: str) -> list[str]:
+def encrypt_backup(
+    backup_dir: Path, recipient: X25519PublicKey, *, kind: str, release: str = "",
+    key_fingerprints: dict | None = None,
+) -> list[str]:
     """Encrypt every file of the finished backup *backup_dir* in place; the files encrypted, by path.
 
     One file at a time, the plain file removed once its encrypted copy is written: the backup never needs
-    twice its size.
+    twice its size. *key_fingerprints* (``key_record.fingerprints``) go into the index in the clear: which
+    keys its ``.env.bak`` holds, told without the recovery key (fingerprints, never a key).
     """
     done: list[str] = []
     for path in sorted(p for p in backup_dir.rglob("*") if p.is_file() and not p.name.endswith(SUFFIX)):
@@ -287,19 +304,34 @@ def encrypt_backup(backup_dir: Path, recipient: X25519PublicKey, *, kind: str) -
     index = {
         "format": FORMAT,
         "kind": kind,
+        # The release it holds, in the clear like the kind: a faden older than that release refuses to restore it
+        # before the recovery key is asked for (one from before this field ignores it).
+        "release": release,
         "created_at": datetime.now(tz=UTC).isoformat(timespec="seconds"),
         "key_id": key_id(recipient),
         "files": len(done),
+        **({"key_fingerprints": key_fingerprints} if key_fingerprints else {}),
     }
     write_private(backup_dir / INDEX, (json.dumps(index, indent=2) + "\n").encode("utf-8"))
     return done
 
 
-def open_backup(backup_dir: Path, key: RecoveryKey) -> Path:
-    """Decrypt the encrypted backup *backup_dir* into an owner-only folder inside it, and return that folder.
+def _sealed(backup_dir: Path) -> list[Path]:
+    """The encrypted files of *backup_dir*, without a copy an older release opened in it (:data:`OPENED`)."""
+    return sorted(p for p in backup_dir.rglob("*" + SUFFIX) if OPENED not in p.relative_to(backup_dir).parts)
 
-    The caller removes it with :func:`close_backup` when the restore ends. One left by a restore that did
-    not end is removed first.
+
+def open_need(backup_dir: Path) -> int:
+    """The bytes :func:`open_backup` writes at most: the encrypted files' sizes, each above its content's."""
+    return sum(path.stat().st_size for path in _sealed(backup_dir))
+
+
+def open_backup(backup_dir: Path, key: RecoveryKey, folder: Path) -> Path:
+    """Decrypt the encrypted backup *backup_dir* into *folder* (:func:`claim_opened`); the decrypted backup.
+
+    The backup's medium gets no decrypted file: a copy an older release opened in *backup_dir* is removed, and
+    nothing is written there. The decrypted backup is removed again when a file does not open; the caller
+    removes *folder* with :func:`close_opened` when the restore ends.
     """
     index = read_index(backup_dir) or {}
     wanted = str(index.get("key_id") or "")
@@ -307,12 +339,10 @@ def open_backup(backup_dir: Path, key: RecoveryKey) -> Path:
         raise OpenError(
             f"This backup was encrypted to the key {wanted}; the key given is {key_id(key.private.public_key())}."
         )
-    opened = backup_dir / OPENED
     close_backup(backup_dir)
-    private_dir(opened)
+    opened = private_dir(folder / _COPY)
     try:
-        sealed_files = (p for p in backup_dir.rglob("*" + SUFFIX) if OPENED not in p.relative_to(backup_dir).parts)
-        for sealed in sorted(sealed_files):
+        for sealed in _sealed(backup_dir):
             rel = sealed.relative_to(backup_dir)
             plain = opened / rel.with_name(rel.name[: -len(SUFFIX)])
             private_dir(plain.parent)
@@ -322,13 +352,217 @@ def open_backup(backup_dir: Path, key: RecoveryKey) -> Path:
                 except OpenError as exc:
                     raise OpenError(f"{rel.as_posix()}: {exc}") from None
     except BaseException:
-        close_backup(backup_dir)
+        shutil.rmtree(opened, ignore_errors=True)
         raise
     return opened
 
 
 def close_backup(backup_dir: Path) -> None:
-    """Remove the decrypted copy a restore made in *backup_dir*."""
-    opened = backup_dir / OPENED
-    if opened.exists():
-        shutil.rmtree(opened, ignore_errors=os.name == "nt")
+    """Remove the decrypted copy a restore of an older release left in *backup_dir* (:data:`OPENED`)."""
+    _remove(backup_dir / OPENED)
+
+
+def opened_folder(install: Path) -> Path:
+    """The folder a restore of *install* opens an encrypted backup in (:data:`RESTORE_OPENED`)."""
+    return Path(install) / RESTORE_OPENED
+
+
+#: The lock files this process holds locked, by folder. The system unlocks them when the process ends, however
+#: it ends.
+_HELD: dict[Path, int] = {}
+
+
+#: The errors that say another process holds the lock (errno). Any other, such as no locks on a network share,
+#: is raised.
+_BUSY = frozenset(
+    {errno.EAGAIN, errno.EWOULDBLOCK, *((errno.EACCES, errno.EDEADLK) if os.name == "nt" else ())},
+)
+
+
+def _lock(fd: int) -> bool:
+    """Lock the open file *fd* for this process alone, without waiting; whether it was free."""
+    try:
+        if os.name == "nt":
+            import msvcrt  # noqa: PLC0415
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in _BUSY:
+            return False
+        raise
+    return True
+
+
+def _unlock(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt  # noqa: PLC0415
+
+        with suppress(OSError):
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    os.close(fd)
+
+
+def _take_lock(install: Path) -> int | None:
+    """*install*'s lock file, locked for this process; None while a running restore holds it."""
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(Path(install) / _LOCK, flags, 0o600)
+    try:
+        if _lock(fd):
+            return fd
+    except OSError:
+        os.close(fd)
+        raise
+    os.close(fd)
+    return None
+
+
+def _remove(folder: Path) -> None:
+    """Remove *folder*, never through a link; the caller checks whether it is gone."""
+    if folder.is_symlink():
+        with suppress(OSError):
+            folder.unlink()
+    elif folder.exists():
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def claim_opened(install: Path) -> Path:
+    """Make *install*'s :data:`RESTORE_OPENED` folder anew, owner-only, for this restore, and return it.
+
+    The restore holds its lock file locked until :func:`close_opened`. The system unlocks it when the process
+    ends, also by ``kill -9`` or a crash. While a running restore holds it: :class:`OpenError`. A copy that a
+    restore which has ended left is removed first.
+    """
+    folder = opened_folder(install)
+    fd = _take_lock(install)
+    if fd is None:
+        raise OpenError(f"A restore is running: it holds {folder}. Run this one once it has ended.")
+    try:
+        _remove(folder)
+        if folder.exists():
+            raise OpenError(f"{folder} could not be removed. Remove it, then run the restore again.")
+        # Owner-only: 0700 on POSIX; on Windows, Python 3.12.4 and later give it an access list for its owner.
+        folder.mkdir(mode=0o700)
+        private_dir(folder)
+    except BaseException:
+        _unlock(fd)
+        raise
+    _HELD[folder] = fd
+    return folder
+
+
+def close_opened(folder: Path, *, unlock: bool = True) -> bool:
+    """Remove the folder :func:`claim_opened` returned to this process, the decrypted backup with it.
+
+    Only while this process holds its lock: a folder another restore holds stays. With *unlock* the lock goes
+    too; without, the restore keeps it until it ends. Whether this process's copy is gone: a file another
+    program holds open on Windows, such as a virus scanner, can keep it.
+    """
+    fd = _HELD.get(folder)
+    if fd is None:
+        return True
+    _remove(folder)
+    gone = not folder.exists()
+    if unlock:
+        del _HELD[folder]
+        _unlock(fd)
+    return gone
+
+
+def remove_left_copy(install: Path) -> Path | None:
+    """Remove the decrypted copy a restore that has ended left in *install*; the folder, or None for none.
+
+    A ``kill -9``, a crash or a power cut end a restore before it removes its copy, and the system unlocks its
+    lock file. Only :data:`RESTORE_OPENED` is removed, never while a restore holds its lock file locked, and
+    never through a link. The folder is still there when it could not be removed.
+    """
+    folder = opened_folder(install)
+    if not folder.is_dir() or folder.is_symlink():
+        return None
+    fd = _take_lock(install)
+    if fd is None:
+        return None
+    try:
+        _remove(folder)
+    finally:
+        _unlock(fd)
+    return folder
+
+
+#: What a closed terminal (1, SIGHUP) and a plain ``kill`` (15, SIGTERM) send; Windows has the second only.
+CLOSING_SIGNALS: tuple[int, ...] = tuple(
+    getattr(signal, name) for name in ("SIGHUP", "SIGTERM") if hasattr(signal, name)
+)
+#: Those, Ctrl+\ (SIGQUIT) and Ctrl+Break (SIGBREAK, Windows): what stops a restore besides Ctrl+C.
+STOPPING_SIGNALS: tuple[int, ...] = (
+    *CLOSING_SIGNALS,
+    *(getattr(signal, name) for name in ("SIGQUIT", "SIGBREAK") if hasattr(signal, name)),
+)
+
+
+@contextmanager
+def closed_on_signals(folder: Path) -> Iterator[None]:
+    """While a restore uses the decrypted copy in *folder*, a signal that stops it removes the copy first.
+
+    A closed terminal, a kill, SIGQUIT or Ctrl+Break (:data:`STOPPING_SIGNALS`).
+
+    The process then ends as the signal ends it, also when the removal fails; a further signal meanwhile is
+    ignored. A signal the process ignores already (``nohup``), or one handled outside Python, is left as it
+    is: the restore goes on, and removes the copy when it ends. ASVS 5.0 V14.2.7.
+    """
+    if threading.current_thread() is not threading.main_thread():  # signal handlers live in the main thread
+        yield
+        return
+
+    caught = [sig for sig in STOPPING_SIGNALS if signal.getsignal(sig) not in (signal.SIG_IGN, None)]
+
+    def remove_and_end(signum: int, _frame: object) -> None:
+        for sig in (*caught, signal.SIGINT):  # one removal, then the end
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            close_opened(folder)
+        finally:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+            os._exit(128 + signum)
+
+    previous = {sig: signal.signal(sig, remove_and_end) for sig in caught}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def leftover_copies(backups_root: Path) -> list[Path]:
+    """The decrypted copies (``.opened``) a restore of an older release left in the backups in *backups_root*.
+
+    A restore of this release opens a backup in the install folder (:func:`claim_opened`).
+    """
+    try:
+        folders = sorted(d for d in Path(backups_root).iterdir() if d.is_dir())
+    except OSError:
+        return []
+    return [folder / OPENED for folder in folders if (folder / OPENED).is_dir()]
+
+
+def read_file(backup_dir: Path, name: str, key: RecoveryKey) -> bytes:
+    """Decrypt the one file *name* of the encrypted backup *backup_dir* into memory: nothing goes to disk."""
+    index = read_index(backup_dir) or {}
+    wanted = str(index.get("key_id") or "")
+    if wanted and wanted != key_id(key.private.public_key()):
+        raise OpenError(
+            f"This backup was encrypted to the key {wanted}; the key given is {key_id(key.private.public_key())}."
+        )
+    sealed = backup_dir / (name + SUFFIX)
+    if not sealed.is_file():
+        raise FileNotFoundError(f"This backup holds no {name}.")
+    target = io.BytesIO()
+    with sealed.open("rb") as source:
+        decrypt_stream(source, target, key)
+    return target.getvalue()

@@ -13,6 +13,7 @@ import type { ChatMessage } from "~/api/chatTypes";
 const hook = vi.hoisted(() => ({
   messages: [] as ChatMessage[], retry: vi.fn(), loadHistory: vi.fn(), isStreaming: false,
   streamingContent: "", streamingNotes: [] as string[], replyNotes: {} as Record<string, string[]>,
+  error: null as string | null, errorInfo: null as { kind: string; message: string } | null,
 }));
 
 vi.mock("../hooks/useChatStream", () => ({
@@ -22,8 +23,8 @@ vi.mock("../hooks/useChatStream", () => ({
     streamingUsage: null,
     isStreaming: hook.isStreaming,
     isLoading: false,
-    error: null,
-    errorInfo: null,
+    error: hook.error,
+    errorInfo: hook.errorInfo,
     pendingApproval: null,
     answerApproval: vi.fn(),
     toolNotices: [],
@@ -74,6 +75,8 @@ describe("ChatWindow's stored replies", () => {
     hook.loadHistory.mockReset();
     hook.isStreaming = false;
     hook.replyNotes = {};
+    hook.error = null;
+    hook.errorInfo = null;
     vi.spyOn(chatApi, "listModels").mockResolvedValue([]);
   });
 
@@ -92,6 +95,28 @@ describe("ChatWindow's stored replies", () => {
     expect(last).toHaveTextContent("System message must be at the beginning.");
     await userEvent.click(within(last).getByRole("button", { name: "Retry" }));
     expect(hook.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says in a plain line that the model takes no pictures, not in the engine's words", () => {
+    const said =
+      'upstream 400: {"object":"error","message":"Message: m is not a multimodal model, Internal exception: ' +
+      "ray.llm._internal.serve.core.configs.openai_api_models.OpenAIHTTPException (Request ID: 0b6f1c2e)\"}";
+    hook.messages = [message("u1", "user", "What is in it?"), message("t1", "assistant", "", { status: "failed", error: said })];
+    renderChat();
+    const failed = screen.getByTestId("failed-reply");
+    expect(failed).toHaveTextContent("The model does not take pictures. Choose a model that does, or send the message again without the picture.");
+    expect(failed).not.toHaveTextContent("OpenAIHTTPException");
+    expect(failed).not.toHaveTextContent("upstream 400");
+  });
+
+  it("says the same where only this page saw the refusal", () => {
+    hook.messages = [message("u1", "user", "What is in it?")];
+    hook.error = "upstream 400: m is not a multimodal model (Request ID: 0b6f1c2e)";
+    hook.errorInfo = { kind: "no_pictures", message: hook.error };
+    renderChat();
+    const failed = screen.getByTestId("failed-reply");
+    expect(failed).toHaveTextContent("The model does not take pictures. Choose a model that does, or send the message again without the picture.");
+    expect(failed).not.toHaveTextContent("Request ID");
   });
 
   it("says a reply was stopped, and keeps what it wrote", () => {

@@ -57,7 +57,7 @@ The agent's page opens. Its list status is **Draft**, **Published** or **Retired
 | **Versions** | Every version. **Publish** one, **Roll back** to an earlier one, see the **Changes**. |
 | **Access** | **Who may use it**, the **Excluded people** <span class="fs-enterprise" title="Needs Fadenstack Enterprise">Enterprise</span> and its **Maintainers** (with Enterprise: **Maintainers and auditors** <span class="fs-enterprise" title="Needs Fadenstack Enterprise">Enterprise</span>). **Check someone's access** says whether a person may use the agent, and why. |
 | **Skills** | The organisation's skills that come into the agent's conversations without anyone picking them: those assigned to everyone, and those assigned to this agent. For those who manage the agent. |
-| **Activity** | Usage over a time range, by day (requests, errors, tokens, users, conversations: counts only, never content), however few people used the agent. What the applications reported (tools that ran, approvals, plain http switched on or off for a server), and the **Signed-in devices**, each with what its application last reported about it (see [What a device reports](#what-a-device-reports)). It names nobody but you. |
+| **Activity** | The agent's usage over 7, 30 or 90 days, by day: requests, errors, tokens, users and conversations, counts only, never content. A day shows figures only where **Usage** shows the agent: a finished day on which at least five people used it (the [minimum group size](usage.md#the-minimum-group-size)). Other days are gaps, and the tab says how many. The totals add up the days shown and include your own use. Users and conversations are the most on one day, a lower bound. **What the applications reported, by kind** counts everyone's events, yours included: tools that ran, approvals, local MCP servers attached, plain http switched on or off, session statistics. A kind counts on a finished day only where at least five people sent it. **What your applications reported** lists your own events, one by one. The **Signed-in devices**, each with what its application last reported (see [What a device reports](#what-a-device-reports)). It names nobody but you. Another person's device shows without the person, the device's name or any time. Its report still lists the local MCP servers it loads: their names, their programs' file names and SHA-256. A maintainer can still sign out another person's device. Your own entries show in full. |
 | **Apps** | What the applications bring, compared with the agent's version (see [When an application brings new tools](#when-an-application-brings-new-tools)). |
 
 ??? info "More about server tools"
@@ -82,8 +82,9 @@ The agent's page opens. Its list status is **Draft**, **Published** or **Retired
     and confirms a warning. Anyone on the network can read and change what goes to and from such a server: the
     tool calls, their arguments and their results, which may hold document content. Never use it with secrets:
     over plain http, the application refuses a server that needs a key or a sign-in. **Developer mode** does not
-    override this setting. When a person switches plain http on or off for a server, the application reports it,
-    with the server's address, on the **Activity** tab.
+    override this setting. When a person switches plain http on or off for a server, the audit log under
+    **Logs → Audit** records it within minutes. The entry (`agent.local_mcp.plain_http`) names who, the server's
+    scheme, host and port, and on or off. The **Activity** tab shows only counts of these switches.
 
 ??? info "More about local skills"
     **Local skills**: **Not allowed** (the default) keeps the agent to your organisation's skills. The skills a
@@ -144,14 +145,13 @@ that nobody excluded gets it back; the **Access** tab says so. **Open to everyon
 everyone the agent is granted to can use it again. Once the licence is valid again, the excluded people still
 listed are kept out again.
 
-![The Activity tab: requests, errors, tokens, users and conversations of the last 30 days with a chart, and below it what the applications reported, such as tools that ran and approvals](../images/administer/agent-activity.png)
-
 ### What a device reports
 
 Each application reports, when it starts, the device it runs on: the operating system, the application's
 version, and the plugins and local MCP server programs it loads, each with the SHA-256 of its file. The
-**Activity** tab shows this under each signed-in device; each person sees their own devices under
-**My profile**. To find a changed program, compare its SHA-256 with the one your IT approved.
+**Activity** tab shows this under each signed-in device, for another person's device without any time or day.
+Each person sees their own devices, with their times, under **My profile**. To find a changed program, compare
+its SHA-256 with the one your IT approved.
 
 A program is kept by its file name, without its folder, so no user name comes in with a path. A device's report
 goes when the person's account is deleted, and 90 days after the device last reported.
@@ -334,10 +334,12 @@ agent off when it should come back soon.
 | End one device's sign-in | **Sign out** on the **Activity** tab: that person must sign in again. |
 
 ??? info "How long agent sign-ins last"
-    An agent sign-in on a device lasts 30 days, and ends after 7 days without use. Removing someone's access,
-    deactivating them or turning the agent off takes effect at their next request. Signing out one device takes
-    effect within five minutes: an application's access token lasts at most 300 seconds, and the application
-    renews it with its sign-in. These are **Agent sign-in lifetime (s)**, **Agent sign-in idle timeout (s)** and
+    An agent sign-in on a device lasts 30 days, and ends after 7 days without use.
+    Removing someone's access, deactivating them, turning the agent off or signing out one device takes effect at the
+    next request. A signed-out device gets no more tool calls over its open connection for local tools. That
+    connection closes within a minute. The access token's lifetime sets how often an application renews it with
+    its sign-in.
+    These are **Agent sign-in lifetime (s)**, **Agent sign-in idle timeout (s)** and
     **Agent access token lifetime (s)** (60 to 300, 300 by default) under **Settings → General**.
 
     <span class="fs-enterprise" title="Needs Fadenstack Enterprise">Enterprise</span> With Enterprise, an agent can have shorter ones: **Sign-in lifetimes** on its **Definition** tab, in

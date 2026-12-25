@@ -21,6 +21,7 @@ Examples:
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import click
@@ -29,6 +30,7 @@ from faden_cli import __version__
 from faden_cli.core.backup import create_backup
 from faden_cli.core.bundle import installed_release, unpack
 from faden_cli.core.compose import (
+    HEALTHY_WITHIN,
     ComposeContext,
     build as compose_build,
     build_base_image,
@@ -187,6 +189,12 @@ def upgrade_cmd(
         if lost:
             error(str(DataKeysLost(env_path, lost)))
             sys.exit(1)
+        # Loki would not start after the upgrade, or would keep every log for ever: said before anything changes.
+        from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
+
+        if problem := log_retention_problem(read_env_file(env_path)):
+            error(f"{problem} Set it in .env, then run `faden upgrade` again.")
+            sys.exit(1)
 
     # ── Dry-run summary ───────────────────────────────────────
     if dry_run:
@@ -229,6 +237,9 @@ def upgrade_cmd(
                     raise click.ClickException(str(exc)) from exc
                 console.print(f"  PII detector: {selected}; revision: {entry['revision']}; locale: {pii_locale or current.get('FADEN_PII_LOCALE_PACK') or catalog()['default_locale']}.")
             console.print("  PII: compatibility/mode selection runs before image changes; -y keeps a compatible mode. No model download or prompt in dry-run.")
+        # The one thing a dry run does: the key check of the step below, which pulls images and only reads.
+        if not key_precheck(ctx, release, start_postgres=False).ok:
+            sys.exit(1)
         return
 
     # ── Confirm ───────────────────────────────────────────────
@@ -255,6 +266,15 @@ def upgrade_cmd(
         )
     else:
         console.print("\n[dim]Skipping pre-flight checks (--skip-doctor).[/dim]")
+
+    # The keys against the stored data, with this release's images, before anything changes (not skipped by
+    # --skip-doctor): data no kept key opens would otherwise fail the upgrade at its end, where going back
+    # brings back the same keys.
+    step += 1
+    console.print(f"\n[bold cyan]Step {step}: Key check…[/bold cyan]")
+    precheck = key_precheck(ctx, release, start_postgres=True)
+    if not precheck.ok:
+        sys.exit(1)
 
     # The compose file has no fallback for its passwords, keys and tokens any
     # more, and every compose command stops on one missing -- the checks and
@@ -283,7 +303,14 @@ def upgrade_cmd(
         )
         sys.exit(1)
 
+    # The backup key, before the backup: the upgrade's backup is what going back restores, and it is encrypted.
+    # Unattended, its recovery key stays on the server with a warning (core/backup_key.upgrade_step).
+    from faden_cli.core import backup_key  # noqa: PLC0415
+
+    backup_key.upgrade_step(env_path.parent, yes=yes)
+
     # ── 2. Pre-upgrade backup ─────────────────────────────────
+    pre_upgrade_backup: Path | None = None
     if not no_backup:
         step += 1
         console.print(f"\n[bold cyan]Step {step}: Pre-upgrade backup…[/bold cyan]")
@@ -298,9 +325,11 @@ def upgrade_cmd(
                 error(msg)
             error("Backup failed — aborting upgrade. Fix the issue or use --no-backup.")
             sys.exit(1)
+        pre_upgrade_backup = result.backup_dir
         success(f"Backup created: {result.backup_dir}")
     else:
         console.print("\n[dim]Skipping backup (--no-backup).[/dim]")
+    going_back = going_back_steps(release, pre_upgrade_backup, shared_dir)
 
     # ── 3. Refresh .env (preserve secrets) ────────────────────
     step += 1
@@ -320,6 +349,7 @@ def upgrade_cmd(
         for name in switching_on:
             info(f"Switched on {name}: on by default (faden module disable {name} switches it off).")
 
+    logins = None  # Grafana, RabbitMQ and Langfuse sharing one password (core/own_logins.py)
     if env_path.exists():
         # What the install has wins; a new release only adds what it
         # introduced. Rewritten from the defaults with just the secrets kept,
@@ -362,7 +392,11 @@ def upgrade_cmd(
         # the file kept an older install's passwords, and after an upgrade
         # the gateway and backend were refused ("invalid credentials").
         from faden_cli.commands.deploy import _regenerate_rmq_definitions  # noqa: PLC0415
+        from faden_cli.core import own_logins  # noqa: PLC0415
 
+        # Where Grafana, RabbitMQ's management and Langfuse share one password (an install set up with 0.4.2 or
+        # 0.4.3 gave them the console's), RabbitMQ's own goes into .env before definitions.json is written.
+        logins = own_logins.before_restart(env_path)
         _regenerate_rmq_definitions(shared_dir, read_env_file(env_path), cfg.profiles)
         success("RabbitMQ users written from .env.")
     else:
@@ -441,7 +475,14 @@ def upgrade_cmd(
     from faden_cli.core import maintenance  # noqa: PLC0415
 
     with maintenance.during(shared_dir, reason="upgrade"):
-        step = _restart_and_check(ctx, shared_dir, env_path, step)
+        step = _restart_and_check(
+            ctx, shared_dir, env_path, step, going_back=going_back, prechecked=precheck.checked,
+            backed_up=pre_upgrade_backup is not None,
+        )
+
+    # Grafana's and Langfuse's own passwords, now that both run on the new images.
+    if logins is not None:
+        own_logins.after_restart(env_path, logins)
 
     # ── 7. Runtime images ─────────────────────────────────────
     # After the restart, not before it: the service images are what the
@@ -462,10 +503,9 @@ def upgrade_cmd(
         from faden_cli.core.chat_retention import apply_retention, ask_retention  # noqa: PLC0415
 
         apply_retention(ask_retention(env_path, days=chat_retention_days, yes=True, heading=""))
-        # The backup key: asked once of someone at the terminal; -y leaves backups as they were.
-        from faden_cli.core import backup_key  # noqa: PLC0415
-
-        backup_key.key_step(env_path.parent, yes=yes, deploy=False)
+    # The backup key was made before the backup; a recovery key still on the server is said again at the end.
+    if note := backup_key.reminder(env_path.parent):
+        warning(note)
 
     # ── Done ──────────────────────────────────────────────────
     from faden_cli.core.backend_tool import record_event  # noqa: PLC0415
@@ -475,8 +515,141 @@ def upgrade_cmd(
     success("Upgrade complete.")
 
 
-def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int) -> int:
-    """Steps 5 and 6: restart on the new images, then wait for the backend; returns the last step's number."""
+def going_back_steps(release: str | None, backup: Path | None, install: Path) -> str:
+    """What to run to go back to the release before this upgrade: its backup restored, then the older faden.
+
+    A restore never unpacks files: it puts back the backup's ``.env``, which pins the older release's images,
+    and starts them with the deployment files this upgrade wrote. This faden's restore does it, and also
+    names the backup's release in the install's marker (``.faden-release``); a restore by a faden from before
+    0.7.3 left the marker naming this release, and that faden's ``upgrade`` and ``deploy`` then refused the
+    install as newer than themselves. So this faden restores first, then the older faden is installed, and its
+    ``faden deploy`` brings back that release's deployment files. The upgrade's backup is encrypted: the
+    restore uses the recovery key still on this server, or asks for it.
+    """
+    from faden_cli.core.release_feed import cli_install_command  # noqa: PLC0415
+    from faden_cli.core.update_check import installer  # noqa: PLC0415
+
+    if backup is not None:
+        restore = f"faden restore {backup}"
+    else:
+        restore = (
+            f"faden restore {install / 'backups'}/<the newest backup before this upgrade>"
+            "   (--no-backup: none was taken)"
+        )
+    if release:
+        then = cli_install_command(installer(), release, latest=False)
+        return (
+            f"  To go back to {release}, restore the upgrade's backup with this faden, then install {release}'s\n"
+            f"  and run its faden deploy:\n    {restore}\n    {then}\n    faden deploy\n  (Help: Upgrading, Going back)"
+        )
+    return (
+        f"  To go back: check out the code you upgraded from, then\n    {restore}\n"
+        "  (Help: Upgrading, Going back)"
+    )
+
+
+@dataclass(frozen=True)
+class Precheck:
+    """How the key check before the upgrade ended: *ok* the upgrade may go on; *checked* every service passed."""
+
+    ok: bool
+    checked: bool
+
+
+def key_precheck(ctx: ComposeContext, release: str | None, *, start_postgres: bool) -> Precheck:
+    """The key check before the upgrade changes anything: this release's images against the database as it is.
+
+    Each service that holds keys (backend, gateway, MCP when on) runs its ``tools.check_keys`` once in a
+    throwaway container of the image this upgrade installs (pulled when it is not here; a failed pull stops
+    the upgrade, as the pull of step 4 would), with the install's ``.env``, secret files and network, its
+    entrypoint replaced: no migration runs, nothing is written (``core.one_off``). A table or column the
+    database does not have yet, a key the older ``.env`` has empty (the upgrade fills it) and an image without
+    the check (a source checkout builds its images later, and the ones built last are used) are "not checked"
+    and let the upgrade go on. Everything else fails closed, before the backup key, the backup and any file
+    change: a key that does not open what it sealed (that was so before the upgrade, and going back would bring
+    back the same keys), and a check that could not run at all: PostgreSQL not started, ``docker compose
+    config`` failing, a tool that crashed, timed out or could not reach the database. There is no way to skip
+    it. *start_postgres*: PostgreSQL is started first (not by ``--dry-run``).
+    """
+    from faden_cli.core import key_check, one_off  # noqa: PLC0415
+
+    version, pull = (__version__, True) if release is not None else (None, False)
+    what = f"release {__version__}'s images (pulled when not on this server)" if pull else "the images built last"
+    console.print(f"  [dim]Opening the stored data with the keys in .env, in {what}; read only…[/dim]")
+    if start_postgres and compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60) != 0:
+        error(f"PostgreSQL did not start, so the keys could not be checked. Nothing was changed.\n  {_CHECK_AGAIN}")
+        return Precheck(ok=False, checked=False)
+    try:
+        result, specs = key_check.precheck(ctx, ctx.profiles, version=version, pull=pull)
+    except key_check.PullError as exc:
+        error(f"{exc}. Nothing was changed: the images are needed for the key check and the upgrade.")
+        return Precheck(ok=False, checked=False)
+    except one_off.OneOffError as exc:
+        error(f"The keys could not be checked: {key_check.redact(str(exc))}. Nothing was changed.\n  {_CHECK_AGAIN}")
+        return Precheck(ok=False, checked=False)
+    for line in result.unchecked:
+        info(line)
+    if result.failed:
+        _report_unreadable(result, specs)
+        return Precheck(ok=False, checked=False)
+    if result.errors:
+        error(
+            "The keys could not be checked, so the upgrade does not start. Nothing was changed:\n"
+            + "\n".join(f"    {line}" for line in result.errors) + f"\n  {_CHECK_AGAIN}"
+        )
+        return Precheck(ok=False, checked=False)
+    checked = bool(result.passed) and len(result.passed) == len(key_check.services_for(ctx.profiles))
+    if checked:
+        success("The keys in .env open the stored data.")
+    return Precheck(ok=True, checked=checked)
+
+
+#: What to do when the key check before the upgrade could not run.
+_CHECK_AGAIN = (
+    "Fix what it names: is PostgreSQL running and healthy (`faden status`, `faden logs postgres`)? Then check "
+    "again with `faden upgrade --dry-run`, and upgrade."
+)
+
+
+def _report_unreadable(result: object, specs: dict[str, object]) -> None:
+    """Why the key check before the upgrade stops it: per service, key and column, with counts (never a value)."""
+    from faden_cli.core import key_check  # noqa: PLC0415
+
+    lines = list(result.failed)  # type: ignore[attr-defined]
+    failing = [s for s in key_check.SERVICES if s.container in result.failing]  # type: ignore[attr-defined]
+    try:
+        counted = [line for found in key_check.list_unreadable(specs, failing) for line in found.lines()]  # type: ignore[arg-type]
+    except key_check.ClearError as exc:
+        warning(f"The values could not be counted: {exc}")
+    else:
+        lines = counted or lines
+    error(
+        "The keys in .env do not open data this install has stored. That was so already before this upgrade, "
+        "which has changed nothing:\n" + "\n".join(f"    {line}" for line in lines)
+        + f"\n  {key_check.REMEDY}\n  Then run `faden upgrade` again."
+    )
+
+
+def _fail(why: str, going_back: str) -> None:
+    """The upgrade's health gate failed: say why and how to go back, exit 1."""
+    error(
+        f"{why}\n  The upgrade did not finish. Fix what the logs show and run `faden upgrade` again, or go "
+        f"back:\n{going_back}"
+    )
+    sys.exit(1)
+
+
+def _restart_and_check(
+    ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str = "", prechecked: bool = False,
+    backed_up: bool = False,
+) -> int:
+    """Steps 5 and 6: restart on the new images, then the health gate; returns the last step's number.
+
+    The health gate fails the upgrade (exit 1, with *going_back*): the backend not healthy, or the key check
+    (core/key_check.py) finding a key that does not open the data it sealed. It used to warn and say "Upgrade
+    complete" over an install that did not work, or worked with keys that no longer opened its data. Passed,
+    the key check writes the key record (core/key_record.py).
+    """
     step += 1
     console.print(f"\n[bold cyan]Step {step}: Rolling restart…[/bold cyan]")
 
@@ -505,6 +678,11 @@ def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, st
     from faden_cli.core.langfuse_login import correct_step, report_first_user  # noqa: PLC0415
 
     corrected = correct_step(env_path)
+    # Langfuse's published salt and encryption key replaced, and what the key sealed sealed again, while Langfuse
+    # is stopped and before it starts on the new .env; only when *backed_up* (the upgrade's backup holds them).
+    from faden_cli.core.langfuse_keys import replace_step as replace_langfuse_keys  # noqa: PLC0415
+
+    replace_langfuse_keys(ctx, env_path, backed_up=backed_up)
 
     # The front door first, on its own: recreated with this release's config
     # it serves the maintenance page while the rest restarts -- even on the
@@ -524,11 +702,17 @@ def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, st
     # Bring everything up (force-recreate to pick up new images)
     rc = compose_up(
         ctx, services=rest, detach=True, build=False, pull="missing",
-        force_recreate=True, wait=True, timeout=180,
+        force_recreate=True, wait=True, timeout=HEALTHY_WITHIN,
     )
     if rc != 0:
-        error(f"docker compose up failed (exit code {rc}).")
-        sys.exit(rc)
+        from faden_cli.commands.up import _not_healthy  # noqa: PLC0415
+
+        sick = _not_healthy(ctx)
+        _fail(
+            f"docker compose up failed (exit code {rc})" + (f": {', '.join(sick)}." if sick else ".")
+            + " See why with: faden logs <service>",
+            going_back,
+        )
     success("All services restarted.")
     from faden_cli.core.compose import report_inactive_modules  # noqa: PLC0415
 
@@ -547,8 +731,17 @@ def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, st
         if dropped:
             success(f"Dropped ClickHouse's old diagnostic logs: {', '.join(dropped)}.")
 
-    # ── 6. Health gate ────────────────────────────────────────
-    step += 1
+    return _health_gate(ctx, shared_dir, env_path, step + 1, going_back=going_back, prechecked=prechecked)
+
+
+def _health_gate(
+    ctx: ComposeContext, shared_dir: Path, env_path: Path, step: int, *, going_back: str, prechecked: bool = False,
+) -> int:
+    """Step 6: the backend healthy and the keys opening the stored data, or the upgrade fails (exit 1).
+
+    *prechecked*: the key check before the upgrade passed for every service, so these keys opened this data then,
+    and going back restores what they open. Without it, that cannot be said.
+    """
     console.print(f"\n[bold cyan]Step {step}: Health check…[/bold cyan]")
 
     from faden_cli.core.bootstrap import wait_for_backend  # noqa: PLC0415
@@ -557,13 +750,29 @@ def _restart_and_check(ctx: ComposeContext, shared_dir: Path, env_path: Path, st
     backend_url = console_url(shared_dir, read_env_file(env_path) if env_path.exists() else {})
 
     console.print("  [dim]Waiting for backend to become healthy…[/dim]")
-    if wait_for_backend(backend_url, timeout=120):
-        success("Backend is healthy.")
-    else:
-        warning(
-            "Backend did not become healthy within 120 s.\n"
-            "  Check logs: faden logs backend"
+    if not wait_for_backend(backend_url, timeout=120, install_dir=shared_dir):
+        _fail("The backend did not become healthy within 120 s. Check: faden logs backend", going_back)
+    success("Backend is healthy.")
+    console.print("  [dim]Checking the keys against the stored data…[/dim]")
+    from faden_cli.core import key_check  # noqa: PLC0415
+
+    checked = key_check.check_and_record(env_path, list(ctx.profiles))
+    if not checked.ok:
+        _fail(
+            "The keys in .env do not open the data they sealed:\n"
+            + "\n".join(f"    {line}" for line in checked.lines())
+            + (
+                "\n  The same keys opened this data before the upgrade (its first check): going back restores it."
+                if prechecked
+                else "\n  These keys could not be checked before the upgrade. If they did not open this data before "
+                "it either, going back does not help: " + key_check.REMEDY
+            ),
+            going_back,
         )
+    for line in checked.lines():
+        warning(line)
+    if checked.complete:
+        success("The keys open the stored data; the key record is up to date (.faden-keys.json).")
     return step
 
 

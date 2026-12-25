@@ -110,6 +110,23 @@ Was eine Rolle erlaubt, sehen Sie auf der Seite **Rollen**: Klappen Sie ihre Zei
 
 Wenn Sie eine Rolle löschen, verlieren alle sie, die sie haben; der Dialog nennt, wie viele Personen das sind.
 
+### Logs, Grafana und die API-Dokumentation {#logs-grafana-and-the-api-docs}
+
+Was eine Rolle zu lesen erlaubt:
+
+| Was | Die Rolle braucht |
+|---|---|
+| Logzeilen auf der Seite **Logs** und über die Logs-API | `logs:read`. Audit-Zeilen darunter brauchen zusätzlich `audit:read`. |
+| Die Dashboards von Grafana unter `/grafana/` | Alle drei: `observability:read`, `logs:read` und `audit:read` |
+| Die API-Dokumentation: `/api/docs`, `/api/redoc`, `/api/openapi.json` und `/gateway-docs/` | `observability:read` |
+
+Grafana braucht alle drei, weil es die gespeicherten Daten direkt liest. Es zeigt jede Logzeile und jede Metrik, auch
+die Audit-Zeilen mit E-Mail- und IP-Adressen von Personen. Die Seite **Logs** begrenzt, was sich abfragen lässt,
+Grafana nicht. Die API-Dokumentation nennt die Routen, nicht die Daten dahinter.
+
+Grafana und die API-Dokumentation öffnen sich nur für Personen, die an der Konsole angemeldet sind. Superuser brauchen
+für nichts davon eine Rolle. Von den integrierten Rollen öffnet nur `admin` Grafana und die API-Dokumentation.
+
 ## Gruppen {#groups}
 
 ![Gruppe erstellen: Name, Beschreibung und die Rollen, die die Gruppe ihren Mitgliedern gibt](../images/administer/groups.png)
@@ -290,9 +307,9 @@ Zwei Rechte betreffen Vertrauen statt Arbeit; jedes lässt sich vergeben, entzie
 - Ein **Administrator** (Superuser) darf in der Konsole alles, auch ohne Rolle. Zwei Rollen geben, was er nicht
   hat: `usage_auditor` ([die Nutzungszahlen einer Person](usage-privacy.md#looking-at-one-persons-figures)) und
   `approvals_auditor` ([Agentenaktionen](policies.md#agent-actions)).
-- Ein **Prüfer** (die eingebaute Rolle `auditor`) liest das Audit-Protokoll und die Nutzungszahlen für Gruppen
-  (**Observability → Nutzung**) und ändert nichts. Administratoren lesen sie auch; Betrachter und Operatoren
-  nicht, weil das Audit-Protokoll E-Mail- und IP-Adressen enthält.
+- Ein **Prüfer** (die eingebaute Rolle `auditor`) liest das Audit-Protokoll und die Nutzungszahlen für Gruppen und
+  ändert nichts. Betrachter und Operatoren lesen beides nicht, auch nicht auf der Seite **Logs**: Das Audit-Protokoll
+  enthält E-Mail- und IP-Adressen.
 
 Starten Sie dafür zuerst den **Root-Modus**, öffnen Sie **Zugriffskontrolle → Benutzer** und wählen Sie in der
 Zeile der Person **Rechte** (das Schild-Symbol):
@@ -358,3 +375,4 @@ nie; es übersteht Upgrades, Sicherungen und Wiederherstellungen.
 | Jemand kann nicht chatten, nachdem Sie ihm eine Rolle gegeben haben | Die angekreuzten Rollen haben `default_user` ersetzt. Bearbeiten Sie die Rollen der Person und kreuzen Sie zusätzlich `default_user` an. |
 | Jemand hat sein Passwort vergessen | Ohne E-Mails zum Zurücksetzen geben Sie der Person einen Link zum Zurücksetzen des Passworts: siehe [Ein vergessenes Passwort](#a-forgotten-password). |
 | **„Start Root Mode first: a password reset link is recorded with its reason.“** | Starten Sie den **Root-Modus** und erstellen Sie den Link erneut. |
+| Grafana oder das Widget **Grafana** im **Dashboard** zeigt eine Fehlerseite | Grafana öffnet sich nur für Superuser oder eine Rolle mit `observability:read`, `logs:read` und `audit:read`. Siehe [Logs, Grafana und die API-Dokumentation](#logs-grafana-and-the-api-docs). |

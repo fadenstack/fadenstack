@@ -134,7 +134,10 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
     faden upgrade --dry-run
     ```
 
-    Es nennt das Release, auf das es wechselt (`Release: <current> -> <new> (pull published images)`).
+    Es nennt das Release, auf das es wechselt (`Release: <current> -> <new> (pull published images)`), und führt die
+    Schlüsselprüfung aus, mit der das Upgrade beginnt (unten): Dafür holt es die Images von Backend, Gateway und MCP
+    des neuen Release und ändert sonst nichts. Öffnet ein Schlüssel nicht, was er versiegelt hat, endet es mit
+    Exit-Code 1.
 
 3. Führen Sie es aus:
 
@@ -147,24 +150,38 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
 ??? info "Was das Upgrade tut, der Reihe nach"
     1. prüft Docker und stellt sicher, dass kein Container, den es gleich ersetzt, von etwas anderem angelegt
        wurde;
-    2. sichert jede Datenbank, die `.env` und das Zertifikatsmaterial nach `~/fadenstack/backups/<time>/` und
-       bricht ab, wenn sich nichts sichern ließ;
-    3. ersetzt die Dateien der Installation durch die des neuen Release und ergänzt in der `.env` nur die
-       Einstellungen, die das Release neu einführt: Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
-       Bemessung der Dienste, die wie bei `faden tune` neu für den Host berechnet wird. Fehlt ein Schlüssel, der
+    2. prüft die Schlüssel, bevor sich etwas ändert (`--skip-doctor` überspringt das nicht): Die Images von Backend,
+       Gateway und MCP des neuen Release (heruntergeladen, wenn sie nicht auf dem Server liegen; ein
+       fehlgeschlagener Download hält das Upgrade an) öffnen die gespeicherten Daten mit den Schlüsseln der `.env`,
+       jedes in einem eigenen Container, der nur liest: Keine Migration läuft, kein Dienst startet. Eine Tabelle,
+       die die Datenbank noch nicht hat, gilt als nicht geprüft. Öffnet ein Schlüssel nicht, was er versiegelt hat,
+       hält das Upgrade hier an, mit Dienst, Schlüssel, Spalte und Anzahl der Werte, und nichts hat sich geändert
+       (siehe die Tabelle am Ende). Eine Prüfung, die nicht laufen kann, hält es ebenso an: PostgreSQL startet
+       nicht, ein Dienst gibt keine Antwort oder braucht zu lange, oder seine Einstellungen lassen sich nicht
+       lesen. Einen Schalter, der das überspringt, gibt es nicht. Eine Installation aus einem Quellcode-Checkout nimmt die zuletzt gebauten
+       Images, die die Prüfung vielleicht noch nicht haben;
+    3. legt den Sicherungsschlüssel an, wenn die Installation keinen hat, damit die Sicherung verschlüsselt ist
+       (siehe [Verschlüsselte Sicherungen](backups.md#encrypted-backups));
+    4. sichert jede Datenbank, die `.env` und das Zertifikatsmaterial nach `~/fadenstack/backups/<time>/` und
+       bricht ab, bevor es etwas ändert, wenn sich nichts sichern ließ oder eine Datenbank sich nicht dumpen ließ;
+    5. ersetzt die Dateien der Installation durch die des neuen Release. In der `.env` ergänzt es nur die
+       Einstellungen, die das Release neu einführt. Jeder Wert, den Sie gesetzt haben, bleibt erhalten, außer der
+       Bemessung der Dienste: Sie wird wie bei `faden tune` neu für den Host berechnet. Fehlt ein Schlüssel, der
        gespeicherte Daten versiegelt, hält das Upgrade vor Schritt 1 an und ändert nichts (siehe
-       [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen. Mit
+       [Wenn es nicht funktioniert](#when-it-does-not-work)). Es gibt zwei Ausnahmen, beide nur, solange das
+       [Schlüsselverzeichnis](backups.md#the-key-record) den Schlüssel nicht führt. Mit
        `FADEN_ALLOW_PUBLISHED_KEYS=true` trägt es den veröffentlichten Wert ein, außer beim Chat-Schlüssel. Ist MCP
        ausgeschaltet, erhält ein fehlender `FADEN_MCP_ENCRYPTION_KEY` einen neuen Zufallswert. Haben Sie MCP früher
-       genutzt, tragen Sie vorher den alten Wert wieder ein;
-    4. lädt die Images des neuen Release herunter;
-    5. kopiert hinter der Wartungsseite zuerst die Chat-Anhänge, die eine Installation aus der Zeit vor Release
+       genutzt, tragen Sie vorher den alten Wert wieder ein. Führt das Schlüsselverzeichnis den Schlüssel, hält das
+       Upgrade stattdessen nach Schritt 2 an, und nichts hat sich geändert;
+    6. lädt die Images des neuen Release herunter;
+    7. kopiert hinter der Wartungsseite zuerst die Chat-Anhänge, die eine Installation aus der Zeit vor Release
        0.4.4 im Gateway-Container hält, in ihr Volume und vergleicht jede Datei anhand ihres SHA-256-Hashs. Lässt
        sich eine Datei nicht kopieren oder stimmt sie nicht überein, hält das Upgrade hier an, bevor etwas ersetzt
        wird: Die alten Dienste laufen weiter, und die Dateien bleiben unberührt (siehe die Tabelle am Ende). Ist
        `FADEN_DATA_DIR` gesetzt, kopiert es ebenso die Dateien der Chat- und Wissens-Volumes in die Datenordner und
        prüft sie (siehe [Wo die Firmendaten liegen](installing.md#where-the-company-data-is-kept));
-    6. startet die Dienste neu; hier laufen die Datenbankmigrationen, und die beiden
+    8. startet die Dienste neu; hier laufen die Datenbankmigrationen, und die beiden
        Postgres-Anmeldungen mit festen Passwörtern, die frühere Releases angelegt haben (`llm_user`,
        `faden_backend`, von nichts genutzt), werden abgeschaltet. Vor Release 0.7.1 hat Langfuse seine Benutzer,
        Projekte, API-Schlüssel und Prompts in der eigenen Datenbank des Servers, `postgres`, abgelegt, die eine
@@ -172,16 +189,22 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
        Langfuse angehalten ist, und vergleicht die Zeilen jeder Tabelle, sodass Sicherungen sie von da an
        enthalten. Ihre alte Kopie bleibt für den Weg zurück in `postgres`. Lässt sich die Verschiebung nicht
        ausführen, bleibt Langfuse, wo es war, und das Upgrade meldet das;
-    7. wartet, bis die Konsolen-API antwortet, und hebt dann die Wartungsseite auf;
-    8. holt die Runtime-Images, die das neue Release nennt. Nur was sich geändert hat, wird heruntergeladen. Ein
+    9. wartet, bis die Konsolen-API antwortet (bis zu 120 s), und führt die Schlüsselprüfung erneut aus: Backend, Gateway
+       und MCP-Dienst (wenn eingeschaltet) lesen je einen gespeicherten Wert jeder Spalte, die mit ihren Schlüsseln
+       versiegelt ist, und zeigen keinen. Dann schreibt es das Schlüsselverzeichnis (siehe
+       [Das Schlüsselverzeichnis](backups.md#the-key-record)) und hebt die Wartungsseite auf. Startet ein Dienst
+       nicht, ist das Backend nicht innerhalb von 120 s gesund oder öffnet ein Schlüssel nicht, was er versiegelt hat,
+       schlägt das Upgrade mit Exit-Code 1 fehl und nennt die Schritte zurück (siehe [Zurückgehen](#going-back)). Die
+       Wartungsseite wird trotzdem aufgehoben;
+    10. holt die Runtime-Images, die das neue Release nennt. Nur was sich geändert hat, wird heruntergeladen. Ein
        fehlgeschlagener Download hält nichts auf: Wiederholen Sie ihn mit `faden runtime-images`.
 
 | Option | Was sie tut |
 |---|---|
-| `--dry-run` | Zeigen, was passieren würde, nichts ändern |
+| `--dry-run` | Zeigen, was passieren würde, und die Schlüsselprüfung ausführen, die die Images des neuen Release herunterlädt; sonst nichts ändern |
 | `-y` | Vor dem Start nicht nachfragen |
 | `--backup-dir PATH` | Die Sicherung vor dem Upgrade woanders ablegen |
-| `--no-backup` | Die Sicherung überspringen. Nur, wenn Sie eine aktuelle haben |
+| `--no-backup` | Die Sicherung überspringen. Nur, wenn Sie eine aktuelle haben. Der Sicherungsschlüssel wird trotzdem angelegt |
 | `--runtime-images ARCHS` | Welche Runtime-Images geholt werden: `all`, `none`, `x86_64`, `aarch64`. Bleibt gespeichert |
 
 Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z. B. mit
@@ -192,6 +215,14 @@ Ergänzen Sie für ein Mac-Cluster `darwin-arm64` in der Auswahl des Servers, z.
     Berechtigungen `chat.*`. Nach dem Upgrade chattet ein Konto, dem Sie nur andere Rollen gegeben haben, etwa
     `operator` oder `viewer`, nicht mehr: Kreuzen Sie dafür zusätzlich `default_user` an (siehe
     [Benutzer](../administer/users.md)).
+
+!!! note "Logs werden ab 0.7.5 7 Tage aufbewahrt"
+    Loki, das die Logs aufbewahrt, die Sie in Grafana lesen, löscht Logzeilen, die älter als 7 Tage sind. Vor 0.7.5
+    hat es nichts gelöscht. Nach dem Upgrade auf 0.7.5 entfernt es die älteren Logs innerhalb weniger Stunden. Sie
+    sind dann endgültig weg, denn weder eine normale Sicherung noch die Sicherung des Upgrades enthält Logs. Um sie
+    länger aufzubewahren, tragen Sie vor dem Upgrade `FADEN_LOG_RETENTION_DAYS=90` (oder die Tage, die Sie brauchen)
+    in die `.env` ein; `faden upgrade` behält den Wert. Exportieren Sie vorher, was Sie brauchen. Siehe
+    [Aufbewahrung der Logs](installing.md#log-retention).
 
 !!! warning
     Ein Upgrade geht nur vorwärts: Die Datenbanken werden auf das neue Release migriert. Das Werkzeug weigert
@@ -262,6 +293,30 @@ wartet, solange ihre Indizes neu aufgebaut werden. Auf jedem anderen Server scha
 
 Führen Sie nach dem Upgrade nicht `ALTER EXTENSION vector UPDATE` aus. Er scheitert mit
 `no update path from version 1.0.0 to 0.8.7`. Daten und Vektorsuche funktionieren ohne ihn.
+
+### Eigene Passwörter {#passwords-of-their-own}
+
+Installationen, die zuerst mit Release 0.4.2 oder 0.4.3 eingerichtet wurden, haben drei weiteren Zugängen das
+Passwort des Konsolen-Administrators gegeben: Grafana, der RabbitMQ-Verwaltung und dem ersten Benutzer von
+Langfuse (`LANGFUSE_INIT_USER_EMAIL`). Teilen sich zwei oder mehr davon ein Passwort, gibt `faden upgrade` diesen je
+ein neues, zufälliges. Das tut es nur, wo die `.env` `FADEN_BACKEND_ENVIRONMENT=production` setzt.
+
+Die neuen Passwörter stehen nur in der `.env`, unter `GRAFANA_ADMIN_PASSWORD`, `RABBITMQ_ADMIN_PASS` und
+`LANGFUSE_INIT_USER_PASSWORD`.
+
+Das neue Passwort von Grafana ersetzt auch eines, das jemand in Grafana selbst geändert hat. Der erste Langfuse-Benutzer
+bekommt das neue nur, wenn das gemeinsame Passwort ihn noch geöffnet hat. Wenn nicht, oder wenn es
+diesen Benutzer noch nicht gibt, meldet das Upgrade das. Der neue Wert gilt dann nur für einen Benutzer, den
+Langfuse anlegt.
+
+Schlägt eine dieser Änderungen fehl, warnt das Upgrade, nennt den Dienst und läuft trotzdem zu Ende. Dieser Dienst
+behält das gemeinsame Passwort, auch in der `.env`, und `FADEN_LOGINS_TO_SEPARATE` führt ihn auf. Führen Sie
+`faden upgrade` für einen neuen Versuch aus.
+
+Ist das gemeinsame Passwort noch das des Konsolen-Administrators, ändern Sie auch dieses (siehe
+[Ihr Passwort ändern](../use/account.md#change-your-password)). Ältere unverschlüsselte Sicherungen enthalten es noch,
+vielleicht auch `.bootstrap-credentials` im Installationsordner. Löschen Sie diese Datei (siehe
+[Ohne Rückfragen](installing.md#without-questions)).
 
 ## Das PII-Modul aktualisieren {#upgrade-the-pii-module}
 
@@ -370,11 +425,17 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.2) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+diesem (0.7.4) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
 Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
 Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
 
-!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.3 nicht"
+Die Sicherung des Upgrades ist verschlüsselt: Das Upgrade legt zuerst den Sicherungsschlüssel an, wenn die
+Installation keinen hat. `faden restore` öffnet sie mit dem Wiederherstellungsschlüssel, wenn er noch auf dem
+Server liegt (in `~/fadenstack/backup-recovery-key.txt`), und fragt sonst danach. `--key-file PATH` liest ihn
+aus einer Datei (siehe [Verschlüsselte Sicherungen](backups.md#encrypted-backups)). Ein fehlgeschlagenes
+Upgrade nennt die Schritte zurück.
+
+!!! warning "Frühere Releases haben die Sicherheitskorrekturen von 0.7.5 nicht"
     Führen Sie das Upgrade so bald wie möglich erneut aus. Schlüssel und Passwörter, die Sie nach der Sicherung
     ersetzt haben, sind wieder die alten. Ersetzen Sie sie noch einmal (siehe
     [Schlüssel erneuern](rotating-keys.md)).
@@ -397,16 +458,21 @@ Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seit
     Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
     müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
     dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
-    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.2)**) und was noch zu
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.4)**) und was noch zu
     tun ist.
+    Die Dienste des früheren Releases können ihre Schlüssel noch nicht prüfen, und die Wiederherstellung sagt das.
+
+    Ein `faden` weist die Sicherung eines Releases ab, das neuer ist als es selbst (siehe
+    [Wiederherstellen](backups.md#restore)). Zurückgehen heißt: Sie stellen die Sicherung wieder her, die das
+    Upgrade angelegt hat. Sie enthält das frühere Release.
 
 2. **Installieren Sie das `faden` des früheren Releases**, so wie `faden` auf dem Server installiert ist
    (`FADEN_CLI_INSTALLER` in der `.env` sagt, wie). Nennt die Zusammenfassung ein anderes Release, verwenden Sie
    dieses im Befehl:
 
     ```bash
-    pipx install --force fadenstack==0.7.2      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.2   # mit uv installiert
+    pipx install --force fadenstack==0.7.4      # mit pipx installiert
+    uv tool install --force fadenstack==0.7.4   # mit uv installiert
     faden --version
     ```
 
@@ -449,8 +515,67 @@ bereitstellen.
 | **`<version> cannot upgrade straight to <version>: <version> has to come first.`** | Ein Release dazwischen lässt sich nicht überspringen. Installieren Sie das Werkzeug des genannten Releases, führen Sie `faden upgrade` aus, installieren Sie dann das neuere Werkzeug und führen Sie `faden upgrade` erneut aus. Die Meldung nennt die Befehle. |
 | **Updates** meldet, dass die Liste der Releases nicht gelesen werden konnte | Der Server hat kein Internet oder braucht einen Proxy. Siehe [Ein Server ohne Internetzugang](#a-server-without-internet-access). |
 | **`Backup failed — aborting upgrade.`** | Die Zeilen darüber nennen jede Datenbank, die sich nicht sichern ließ, mit dem Grund. Meist ist es eine volle Festplatte oder ein Postgres, das nicht läuft. Schaffen Sie Platz, prüfen Sie `faden status` und führen Sie das Upgrade erneut aus. Verwenden Sie `--no-backup` nur, wenn Sie eine aktuelle Sicherung haben. |
-| **`... has no value for FADEN_...`** oder **`... for LANGFUSE_...`** | Der `.env` fehlt ein Schlüssel, der gespeicherte Daten versiegelt, oder seine Zeile beginnt mit `export`. Es wurde nichts geändert. Mit einem neuen Schlüssel ließen sich die gespeicherten Daten nicht öffnen. Beginnt die Zeile mit `export`, entfernen Sie dieses Wort. Sonst tragen Sie die Zeile mit dem richtigen Wert wieder ein. Sehen Sie zuerst in `secrets/<KEY>` im Installationsordner nach: Dort steht der Wert, mit dem die Dienste zuletzt gestartet sind. Ist die Datei leer oder fehlt sie, nehmen Sie die Zeile aus der `.env.bak` der neuesten Sicherung. Eine Sicherung von vor der letzten Erneuerung enthält einen älteren Schlüssel. Der nächste Befehl würde ihn nach `secrets/` kopieren, und der aktuelle Schlüssel wäre verloren. Bei einer verschlüsselten Sicherung siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup). Die beiden Schlüssel `LANGFUSE_` haben keine Datei in `secrets/`; nehmen Sie sie aus einer Sicherung. Führen Sie den Befehl danach erneut aus. Für eine Installation, die vor Release 0.4.2 von Hand gestartet wurde, siehe [Geheimnisse in der .env](installing.md#an-install-started-by-hand-before-release-042). |
+| **`... has no value for FADEN_...`** oder **`... for LANGFUSE_...`** | Der `.env` fehlt ein Schlüssel, der gespeicherte Daten versiegelt, oder seine Zeile beginnt mit `export`. Es wurde nichts geändert. Mit einem neuen Schlüssel ließen sich die gespeicherten Daten nicht öffnen. Beginnt die Zeile mit `export`, entfernen Sie dieses Wort. Sonst tragen Sie die Zeile mit dem richtigen Wert wieder ein. Sehen Sie zuerst in `secrets/<KEY>` im Installationsordner nach: Dort steht der Wert, mit dem die Dienste zuletzt gestartet sind. Ist die Datei leer oder fehlt sie, nehmen Sie die Zeile aus der `.env.bak` der neuesten Sicherung. Eine Sicherung von vor der letzten Erneuerung enthält einen älteren Schlüssel: Der nächste Befehl hält dann an und nennt die Datei in `secrets/`, die den aktuellen Schlüssel behält. Bei einer verschlüsselten Sicherung siehe [Die .env aus einer verschlüsselten Sicherung lesen](backups.md#env-from-an-encrypted-backup). Die beiden Schlüssel `LANGFUSE_` haben keine Datei in `secrets/`; nehmen Sie sie aus einer Sicherung. Führen Sie den Befehl danach erneut aus. Für eine Installation, die vor Release 0.4.2 von Hand gestartet wurde, siehe [Geheimnisse in der .env](installing.md#an-install-started-by-hand-before-release-042). |
 | **`Chat attachments could not be copied ...`** oder **`... exist in the data volume with other content ...`** | Eine Installation aus der Zeit vor Release 0.4.4 hält Chat-Anhänge im Gateway-Container, und das Upgrade muss sie in das Volume kopieren, bevor es den Container ersetzt. Das ging nicht, oder das Volume enthält schon eine Datei gleichen Namens mit anderem Inhalt. Es wurde nichts ersetzt und keine Datei überschrieben; die alten Dienste laufen weiter. Schaffen Sie Platz oder beheben Sie die Ursache, die die Meldung nennt (bei einer abweichenden Datei: verschieben Sie die unerwünschte aus dem Volume), und führen Sie `faden upgrade` erneut aus. |
-| **`Backend did not become healthy within 120 s.`** | Die Dienste wurden neu gestartet, aber die Konsolen-API antwortet noch nicht. Lesen Sie `faden logs faden-backend`. Die Wartungsseite wird trotzdem aufgehoben, damit erreichbar ist, was läuft. |
+| **`The backend did not become healthy within 120 s.`** | Das Upgrade ist nicht fertig geworden: Die Dienste wurden neu gestartet, aber die Konsolen-API antwortet nicht. Prüfen Sie `faden logs backend`. Das Upgrade endet mit Exit-Code 1 und nennt die Schritte zurück (`faden restore ~/fadenstack/backups/<time>`, dann `pipx install --force fadenstack==<release>`). Beheben Sie die Ursache und führen Sie `faden upgrade` erneut aus, oder gehen Sie zurück (siehe [Zurückgehen](#going-back)). Die Wartungsseite wird trotzdem aufgehoben, damit erreichbar ist, was läuft. |
+| **`The keys in .env do not open data this install has stored. That was so already before this upgrade, which has changed nothing`** | Die Schlüsselprüfung vor dem Upgrade hat gespeicherte Werte gefunden, die kein Schlüssel der `.env` öffnet, und nennt Dienst, Schlüssel, Spalte und Anzahl. Nichts wurde geändert. Suchen Sie die `.env`, mit der sie versiegelt wurden, in der `.env.bak` einer älteren Sicherung, setzen Sie sie wieder ein und führen Sie `faden upgrade` erneut aus. Hat keine Sicherung sie, kann diese Werte niemand mehr öffnen: `faden secrets clear-unreadable` löscht sie endgültig, nach einer Sicherung (siehe [Wenn keine Sicherung die richtige .env hat](backups.md#when-no-backup-holds-the-right-env)), und dann geht das Upgrade weiter. |
+| **`The keys could not be checked, so the upgrade does not start. Nothing was changed`** oder **`PostgreSQL did not start, so the keys could not be checked.`** | Die Prüfung stieß auf etwas anderes als einen Schlüssel: PostgreSQL läuft nicht oder ist nicht gesund, die Prüfung eines Dienstes gab keine Antwort oder brauchte zu lange, oder eine Einstellung in der `.env` erstreckt sich über mehr als eine Zeile (die Meldung nennt sie). Nichts wurde geändert. Prüfen Sie `faden status` und `faden logs postgres`, beheben Sie, was die Meldung nennt, führen Sie `faden upgrade --dry-run` erneut aus und dann das Upgrade. |
+| **`<image> could not be pulled: ...`**, dann **`Nothing was changed: the images are needed for the key check and the upgrade.`** | Die Schlüsselprüfung braucht die Images des neuen Release und konnte sie nicht holen: kein Internet, ein Proxy oder eine fehlende Anmeldung an der Registry. Beheben Sie das und führen Sie es erneut aus. Auf einem Server ohne Internet laden Sie die Images vorher (`docker load`); Images, die schon auf dem Server liegen, werden nicht erneut geholt. |
+| **`The keys in .env do not open the data they sealed ...`**, am Ende des Upgrades | Das Upgrade ist nicht fertig geworden. Sagt die Meldung **The same keys opened this data before the upgrade**, hat seine erste Prüfung bestanden: Zurückgehen bringt die Daten zurück, wie sie waren (siehe [Zurückgehen](#going-back)), oder setzen Sie die `.env` wieder ein, mit der die Daten versiegelt wurden, und führen Sie `faden upgrade` erneut aus. Sagt sie, die Schlüssel konnten vor dem Upgrade nicht geprüft werden (ein Quellcode-Checkout oder ein Image ohne die Prüfung), hilft Zurückgehen nur, wenn sie die Daten vorher öffneten: siehe [Das Schlüsselverzeichnis](backups.md#the-key-record). |
+| **`Stopped before writing .env: it would create <KEY> ...`** (oder **`replace`**, **`remove`**) | Das Schlüsselverzeichnis nennt einen Schlüssel, der in der `.env` fehlt oder geändert ist, und `faden` überschreibt ihn nicht. Nichts wurde geändert. Die Meldung nennt die neueste Sicherung: Tragen Sie den Wert aus ihrer `.env.bak` wieder in die `.env` ein und führen Sie `faden upgrade` erneut aus. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record). |
 | **`... this release names a build that is on no registry.`** | Ein Runtime-Image für eine Maschinenart ist nicht veröffentlicht. Das Upgrade ist davon nicht betroffen, und laufende Cluster behalten ihre Images. Eine Maschine dieser Art kann das Image weiterhin von einer anderen Maschine ihres Clusters bekommen, die es hat. |
 | Die Festplatte ist voll: Postgres, der Log-Speicher und die anderen Speicher starten immer wieder neu | Nichts funktioniert, bis wieder Platz da ist: Entfernen Sie Images, die kein Container verwendet (`docker image prune`), verschieben Sie alte Sicherungen vom Server und führen Sie das Upgrade dann erneut aus. Das Dashboard warnt früher: **Wenig Speicherplatz**. |
+| **Langfuse startet immer wieder neu, und `faden logs langfuse-web` zeigt `Error: P3009`** | Ein früherer Start von Langfuse brach während einer Datenbankmigration ab. Langfuse führt keine weitere Migration aus, bis diese markiert ist. Siehe [Langfuse stoppt mit P3009](#langfuse-stops-with-p3009). |
+
+### Langfuse stoppt mit P3009 {#langfuse-stops-with-p3009}
+
+Der Langfuse-Webdienst startet immer wieder neu. `faden logs langfuse-web` zeigt Zeilen wie diese:
+
+```text
+Error: P3009
+
+migrate found failed migrations in the target database, new migrations will not be applied. [...]
+The `20260707170000_add_project_home_dashboard` migration started at 2026-12-22 23:41:27.066499 UTC failed
+```
+
+Ein früherer Langfuse-Start brach während einer Datenbankmigration ab. Gesehen wurde das bei einer
+Erstinstallation: Worker und Webdienst von Langfuse blockierten sich gegenseitig (Deadlock). Ein Deadlock macht die
+ganze Migration rückgängig, daher kann sie erneut laufen.
+
+1. Prüfen Sie, warum die Migration fehlschlug. Dieser Befehl liest nur:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "SELECT migration_name, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   Er zeigt eine Zeile: den Namen der Migration und ihr Log. Machen Sie nur weiter, wenn im Log `deadlock detected`
+   steht. Bei jedem anderen Grund wenden Sie sich an den [Support](https://fadenstack.com/de/support/).
+
+2. Erstellen Sie eine Sicherung: `faden backup`.
+3. Stoppen Sie beide Langfuse-Container, damit sie nicht mehr neu starten:
+
+   ```bash
+   docker stop faden-web faden-worker
+   ```
+
+4. Markieren Sie die fehlgeschlagene Migration als rückgängig gemacht:
+
+   ```bash
+   docker exec -i faden-postgres psql -U postgres -d langfuse -c "UPDATE _prisma_migrations SET rolled_back_at = now() WHERE finished_at IS NULL AND rolled_back_at IS NULL;"
+   ```
+
+   Die Ausgabe lautet `UPDATE 1`.
+
+5. Starten Sie nur den Webdienst, damit er die Migration vor dem Worker ausführt:
+
+   ```bash
+   docker start faden-web
+   ```
+
+6. Warten Sie, bis `faden logs langfuse-web` unter den P3009-Zeilen `All migrations have been successfully applied`
+   zeigt.
+7. Führen Sie `faden up` aus. Es startet den Worker und alles Übrige.
+
+Die Befehle setzen die Datenbank `langfuse` und den Benutzer `postgres` voraus, wie `faden deploy` sie einrichtet.
+Endet `LANGFUSE_DATABASE_URL` in `.env` auf einen anderen Datenbanknamen oder nennt `POSTGRES_USER` einen anderen
+Benutzer, wenden Sie sich an den Support.

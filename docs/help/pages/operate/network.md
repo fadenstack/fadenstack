@@ -74,7 +74,45 @@ Only two features need a connection from outside:
     Chrome and on the desktop, and the GPU machines. Let them connect through the private network or a VPN.
 
     Fadenstack then sees the proxy's address for everyone who comes through it. The limits for sign-in attempts count
-    these people together, and the audit log shows the proxy's address.
+    these people together, and the audit log shows the proxy's address. To change that, name the proxy
+    (see [A proxy or tunnel in front of the server](#a-proxy-or-tunnel-in-front-of-the-server)).
+
+### A proxy or tunnel in front of the server
+
+A proxy, load balancer or tunnel in front of the server hands Fadenstack its own address for everyone who comes
+through it. Fadenstack then cannot tell these people apart by their address:
+
+- the limits for sign-in attempts count them together;
+- the audit log shows the proxy's address;
+- when someone signs in an app, the page cannot tell which network the app asked from, so it asks them to type the
+  code the app shows.
+
+If the proxy passes on the visitor's address in `X-Forwarded-For`, name it. Set its address, or its network, in
+`~/fadenstack/.env` and apply it with `faden up nginx`:
+
+```bash
+FADEN_TRUSTED_PROXIES=192.0.2.10
+```
+
+Separate several entries with commas. Fadenstack takes a visitor's address only from a named proxy, and only from
+`X-Forwarded-For`. It ignores the same header from any other address. Name only proxies you run, and only their own
+addresses: a named proxy can pass on any address it likes. Any host in a named network can do the same. Fadenstack
+leaves out an entry that names too many addresses: an IPv4 network larger than /8, or an IPv6 network larger than
+/16. It also leaves out an entry that holds the gateway of its own container network. Docker hands on connections
+from anywhere through that address. At start, `faden logs nginx` lists the named proxies, or says why an entry was
+left out.
+
+The sign-in page still cannot tell the network in these cases:
+
+- a request carries proxy headers (`X-Forwarded-For`, `Forwarded`, `Via` or `X-Real-IP`) but did not come from a
+  named proxy;
+- a named proxy passes on no address, more than one, or a value that is not an address;
+- the proxy runs on the server itself: it reaches Fadenstack through the container network's gateway, so it cannot be
+  named;
+- the request reached the server through Docker's own proxy, for example over IPv6 when the server's container
+  network has IPv4 only.
+
+A proxy that adds no header at all goes unnoticed.
 
 ## Users and the server
 

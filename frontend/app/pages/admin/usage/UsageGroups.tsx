@@ -98,7 +98,7 @@ function FlatGroups({ data }: { data: AdminUsage }) {
     <MeasuresTable
       ariaLabel={t(`usage.admin.group_title.${data.group_by}`)}
       labelHeader={t(`usage.admin.group_by.${data.group_by}`)}
-      leadHeaders={[t("usage.measures.people")]}
+      leadHeaders={[t("usage.admin.people_header")]}
       rows={rows}
     />
   );
@@ -247,7 +247,7 @@ function TeamTree({ data }: { data: AdminUsage }) {
       <MeasuresTable
         ariaLabel={t("usage.admin.group_title.team")}
         labelHeader={t("usage.admin.group_by.team")}
-        leadHeaders={[t("usage.measures.people")]}
+        leadHeaders={[t("usage.admin.people_header")]}
         rows={rows}
       />
     </Stack>

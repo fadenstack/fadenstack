@@ -117,6 +117,7 @@ def get_gateway_service(
         cache=cache,
         lease_manager=lease_manager,
         capacity_wait_sec=settings.capacity_wait_sec,
+        waiting_per_person=settings.capacity_wait_per_user,
     )
     proxy = UpstreamProxy(client=request.app.state.http_client)
     limiter = RateLimiter(cache)

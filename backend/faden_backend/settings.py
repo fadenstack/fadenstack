@@ -168,9 +168,10 @@ class Settings(BaseSettings):
     # Grpc endpoint for opentelemetry.
     # E.G. http://localhost:4317
     opentelemetry_endpoint: str | None = None
-    # When True, the OTLP exporter is created with insecure=True
-    # (no TLS). Set to False for TLS-protected collectors.
-    opentelemetry_insecure: bool = True
+    # True: the export may go unencrypted to an address on another machine.
+    # False (the default): only to this machine (loopback); elsewhere it is
+    # encrypted. An https:// address is always encrypted (web/otlp.py).
+    opentelemetry_insecure: bool = False
 
     # ── Edge TLS material ──────────────────────────────────────────────
     # Where the admin "TLS activate" endpoint writes the decrypted edge
@@ -199,6 +200,12 @@ class Settings(BaseSettings):
     # own the store; containerized deployments override it via
     # ``FADEN_BACKEND_MODEL_STORE_ROOT``.
     model_store_root: str = _default_model_store_root()
+
+    # The Docker network a runtime on this server's Docker joins, so the
+    # gateway, the backend and its worker reach its engine by name
+    # (services/llm/runtime_network.py). Compose sets "faden-runtimes";
+    # empty (faden dev, where they run on the host) keeps 127.0.0.1.
+    runtime_network: str = ""
 
     # Where this deployment keeps its own copies of the node agent, served by
     # /api/install/binary/<platform>. A node with no internet downloads the

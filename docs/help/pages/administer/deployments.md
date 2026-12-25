@@ -56,7 +56,7 @@ Open **AI Infrastructure → Deployments** and select a deployment. The page sho
 |---|---|
 | **Health** | The deployment's state (see [States](#states)), and **Copies (ready / wanted)**. |
 | **Cluster**, **Model** | The cluster it runs on, and the model. |
-| **Last checked**, **Last message** | What the deployment last reported, in words. **Check now** looks at it at once instead of at the next regular check. |
+| **Last checked**, **Last message** | What the deployment last reported, in words. **Check now** looks at it at once instead of at the next regular check. On a **Failed** deployment, it first asks the cluster whether Ray runs or is starting the model with exactly these settings. If so, it takes the model over without starting it again. Otherwise, and for a picture model, it starts over. |
 | **In chat** | The name it is offered under, or "not offered: endpoint only". |
 | **A reply must start within** | The reply wait (see [Reply wait](#reply-wait)). |
 | **Engine settings** | What was changed from the engine's defaults. |
@@ -157,7 +157,7 @@ is one, otherwise from rules for the model's family. Each says why it was sugges
 | **Throughput** | **Requests at once**, **Reuse shared prompt starts**, **Split long prompts**. |
 | **What it can do** | **Tool calling** and its **Format**, **Show its thinking separately**, **Serve embeddings**. Without tool calling the model answers in text only, and the tools offered in the chat (MCP tools, the knowledge base) are not used. |
 | **Compatibility** | **Skip graph capture**, **Run the model's own code**. Turn the latter on only for publishers you trust: it runs Python from the model's repository on your machines. On a Mac, this switch is off and locked: no setting runs a repository's own code there. A model whose files bring code is refused at start. The deployment's status says why, usually with the file. Code means any `.py` or `.pyc` file, also in subfolders, or an `auto_map` key in any `*config.json` file. A `model_file` key in the top-level `config.json` counts too. |
-| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. `--prefix-caching-hash-algo` offers only SHA-256 hashes. The load formats `ipc_cache` and `modelexpress` are refused. |
+| **All vLLM settings** | Every setting of the engine version the cluster runs, searchable, and **Other flags, as text** for anything else. Anything that could escape the command is refused. `--prefix-caching-hash-algo` offers only SHA-256 hashes. The load formats `ipc_cache` and `modelexpress` are refused. So is `shm` (shared memory) for `--mm-processor-cache-type`. |
 | A preview | The settings, shown as vLLM flags. |
 
 Anyone who may edit a deployment can set the settings that tune the engine, such as memory, batching, parallel sizes
@@ -187,8 +187,12 @@ Before a save in the console records new approvals, the console names the settin
     above it; a higher value is capped, and the dialog says so.
 
 !!! warning
-    **Save and restart** restarts every copy with the new settings. The model is unavailable until they are
-    back up. If a copy does not start, the page says why, and you can change the settings back.
+    **Save and restart** restarts every copy with the new settings. Earlier copies answer requests until they
+    are replaced. Meanwhile **Last message** reads, for example, "Serving on 1 copy while the copies restart
+    with the new settings." Once no copy answers, the deployment reads **Starting** and shows 0 copies. The
+    gateway then sends it no requests until a copy is back up. A deployment set up through the API to scale
+    itself down to 0 copies keeps showing its number of copies and still gets requests. A request then starts a
+    copy. If a copy does not start, the page says why, and you can change the settings back.
 
 ## Stop, start and delete
 
@@ -220,8 +224,11 @@ Before a save in the console records new approvals, the console names the settin
 
 | You see | What to do |
 |---|---|
-| **"Start failed: … Not tried again: this error comes back on every attempt."** | The engine stopped with an error that would return on every try, such as weights it cannot load or a setting it rejects. Select **Show the errors** to see the lines in the log. Most often the model does not fit in the accelerator's memory, or it needs a number format the card does not support. Fix the cause (for memory: a shorter **Longest conversation**, or the **8-bit context cache**), then save the change or select **Check now**: it starts over. |
-| **"A start failed: … Ray is trying again."** | An error that can pass, such as memory that is not free yet, or a timeout. The cluster keeps trying by itself. |
+| **"Start failed: … Not tried again: this error comes back on every attempt."** | The engine's own start stopped with an error that would return on every try, such as weights it cannot load or a setting it rejects. It appears only until a copy of this version has served. Select **Show the errors** to see the lines in the log. Most often the model does not fit in the accelerator's memory, or it needs a number format the card does not support. Fix the cause (for memory: a shorter **Longest conversation**, or the **8-bit context cache**), then save the change or select **Check now**: it starts over. |
+| **"A start failed: … Ray is trying again."** | An error that can pass, such as memory that is not free yet, or a timeout. Once a copy of this version has served, it can also be an error that would return on every try. The cluster keeps trying by itself; **Show the errors** shows the lines in the log. |
+| **"A start failed. Ray is trying again."** (no reason) | The error found is not from the engine's start, for example a chat request's error. The cluster keeps trying. Select **Show the errors** to read it. |
+| **"The model was sent to the cluster and its answer did not come back. Checking whether it runs before sending it again."** (**Starting**) | Wait up to 20 minutes. At each regular check, the server asks the cluster whether Ray runs this model with exactly these settings. If it does, the server takes it over without starting it again. If the model is missing or runs with other settings, it sends the model again. Without an answer for 20 minutes, it reads **Failed**. |
+| **"serve.run(faden-…) failed: its answer did not come back, and the cluster could not say within 20 minutes whether the model runs."** | The model may serve all the same, so the server does not send it again by itself. Select **Check now**. It asks the cluster first. If Ray runs or is starting the model with these settings, it is taken over without starting it again. Otherwise it starts over. |
 | **"1 of 2 copies serve; the others failed to start: …"** (**Degraded**) | The model serves on fewer copies than asked for. Read the reason, then scale down, free memory, or fix the setting it names. |
 | **"… Ray has not found room for it yet -- another deployment may be using the accelerators it needs."** | Stop or scale down another deployment on the cluster, or add a machine. |
 | The deployment waits while the server downloads the model, then shows a download error | For example a gated model without a Hugging Face token, or a misspelt repository. Fix it (see [Models](models.md#gated-models-and-the-hugging-face-token)) and select **Try again** under **Model marketplace → On this server**. The deployment picks the model up once it is there. |

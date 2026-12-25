@@ -91,15 +91,34 @@ def _parse_range(
 
 @router.get("/grafana-access", status_code=204, include_in_schema=False, name="observability_grafana_access")
 async def grafana_access(
-    _user: Annotated[User, Depends(require_permission("observability", "read"))],
+    _observability: Annotated[User, Depends(require_permission("observability", "read"))],
+    _logs: Annotated[User, Depends(require_permission("logs", "read"))],
+    _audit: Annotated[User, Depends(require_permission("audit", "read"))],
 ) -> Response:
-    """204 for a console session allowed to read observability data.
+    """204 for a session that may read observability data, the logs and the audit log; else 401 or 403.
 
     nginx asks before every ``/grafana/`` request (``auth_request``).
     Grafana's anonymous viewer may query any data source through
-    ``/grafana/api/ds/query``; with nothing in front of it, whoever reached
-    the console's port read every log in Loki and every metric in
-    Prometheus, past the console's permissions.
+    ``/grafana/api/ds/query``: every metric in Prometheus, and every line in
+    Loki as it is stored, the backend's audit lines included (e-mail and IP
+    address). The console's log viewer limits labels and rate and leaves the
+    audit lines out for those without ``audit:read``; Grafana does none of
+    that. So Grafana is for whoever may read all three, or a superuser
+    (ASVS 5.0 V8.2.2: deny by default). The built-in administrator role has
+    all three.
+    """
+    return Response(status_code=204)
+
+
+@router.get("/docs-access", status_code=204, include_in_schema=False, name="observability_docs_access")
+async def docs_access(
+    _user: Annotated[User, Depends(require_permission("observability", "read"))],
+) -> Response:
+    """204 for a console session that may read observability data; else 401 or 403.
+
+    nginx asks before the backend's and the gateway's API docs (``/api/docs``,
+    ``/api/redoc``, ``/api/openapi.json``, ``/gateway-docs/``). They list the
+    routes, not the data behind them, so they need less than Grafana.
     """
     return Response(status_code=204)
 

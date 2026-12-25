@@ -1323,11 +1323,11 @@ def dev_up(
             )
 
             dev_backend_url = local_node_backend_url.strip() or "http://localhost:8000"
+            shared_dir = workspace / "shared"
+            if not shared_dir.is_dir():
+                shared_dir = workspace / "fadenstack" / "shared"
             console.print("  [dim]Waiting for backend to become healthy…[/dim]")
-            if wait_for_backend(dev_backend_url, timeout=60):
-                shared_dir = workspace / "shared"
-                if not shared_dir.is_dir():
-                    shared_dir = workspace / "fadenstack" / "shared"
+            if wait_for_backend(dev_backend_url, timeout=60, install_dir=shared_dir):
                 creds = bootstrap_interactive(
                     dev_backend_url,
                     shared_dir,
@@ -1335,14 +1335,19 @@ def dev_up(
                 )
                 if creds and creds.get("api_token"):
                     info("No enrollment token provided — creating one automatically…")
-                    enrollment_token = create_enrollment_token(dev_backend_url, creds["api_token"]) or ""
+                    api_token = creds["api_token"]
+                    enrollment_token = (
+                        create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                    )
                 elif not creds:
                     # Already bootstrapped: sign in as the administrator saved then (the setup token
                     # it saved too lasted an hour).
                     api_token = sign_in_with_saved_credentials(dev_backend_url, shared_dir)
                     if api_token:
                         info("Signed in with the saved credentials — creating an enrollment token…")
-                        enrollment_token = create_enrollment_token(dev_backend_url, api_token) or ""
+                        enrollment_token = (
+                            create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                        )
             else:
                 warning("Backend not healthy — cannot auto-create enrollment token.")
 

@@ -45,6 +45,10 @@ _PREFIXES = re.compile(r"^(?:\([A-Za-z_][\w:.-]* pid=\d+(?:, ip=[\d.]+)?\)\s*)+"
 _EXCEPTION = re.compile(r"^(?P<cause>[A-Za-z_][\w.]*(?:Error|Exception)\b(?::\s.*)?)$")
 #: vLLM saying the engine did not come up (``core.py``), or Serve summing it up.
 START_FAILED = re.compile(r"EngineCore failed to start|Engine core initialization failed")
+#: vLLM's own line, which its traceback follows (``core.py``: ``logger.exception``).
+_CORE_START_FAILED = re.compile(r"EngineCore failed to start")
+#: How long after that line its traceback still counts as that start's.
+_TRACEBACK_SEC = 30.0
 #: Failures that can pass on another attempt: memory a stopping copy still
 #: holds, a busy device or fabric, time running out. Anything else -- an
 #: unsupported model, weights the engine cannot load, a bad setting -- comes
@@ -149,11 +153,17 @@ class EngineFailure:
     cause: str
     #: The engine said it did not start (not an exception it lived through).
     start_failed: bool
+    #: *cause* is the failed start's own: the exception in the traceback vLLM
+    #: printed with "EngineCore failed to start", on the same machine. Otherwise
+    #: it is only the engine's last exception, which may be a request's: vLLM
+    #: prints those the same way (a lab cluster, 23 Dec 2026: a chat's "System
+    #: message must be at the beginning" read as the reason a copy did not start).
+    own_cause: bool = True
 
     @property
     def recurs(self) -> bool:
-        """Would another attempt fail the same way? Only a start failure that is not transient."""
-        return self.start_failed and not _TRANSIENT.search(self.cause)
+        """Would another attempt fail the same way? Only a start's own failure that is not transient."""
+        return self.start_failed and self.own_cause and not _TRANSIENT.search(self.cause)
 
 
 async def engine_root_cause(app_name: str, *, after: datetime | None = None) -> EngineFailure | None:
@@ -188,13 +198,23 @@ async def engine_root_cause(app_name: str, *, after: datetime | None = None) -> 
         return f"{match.group('cause')} (on {line.host})" if line.host else match.group("cause")
 
     # vLLM logs "EngineCore failed to start." and then its traceback: that
-    # start's cause is the first exception after the last such line, not one
-    # the engine printed earlier and lived through.
-    marks = [i for i, line in enumerate(lines) if "EngineCore failed to start" in line.message]
-    candidates = [*lines[marks[-1]:], *reversed(lines[:marks[-1]])] if marks else list(reversed(lines))
-    for line in candidates:
+    # start's cause is the first exception after the last such line, on the
+    # same machine and within moments -- not one the engine printed earlier
+    # and lived through, nor a request's error on another copy.
+    marks = [i for i, line in enumerate(lines) if _CORE_START_FAILED.search(line.message)]
+    if marks:
+        mark = lines[marks[-1]]
+        for line in lines[marks[-1] + 1:]:
+            late = line.ts is not None and mark.ts is not None and (line.ts - mark.ts).total_seconds()
+            if late and late > _TRACEBACK_SEC:
+                break
+            if line.host == mark.host and (cause := cause_of(line)):
+                return EngineFailure(cause=cause, start_failed=True)
+    # No traceback of a failed start: the last exception is a hint for the
+    # operator, never the reason a start failed (``EngineFailure.own_cause``).
+    for line in reversed(lines):
         if cause := cause_of(line):
-            return EngineFailure(cause=cause, start_failed=start_failed)
+            return EngineFailure(cause=cause, start_failed=start_failed, own_cause=False)
     return None
 
 

@@ -105,6 +105,13 @@ _API_TOKEN_SQL = (
 #: A console sign-in a logout ended (the backend's ``revoked_sign_ins``).
 _SIGN_IN_REVOKED_SQL = "SELECT 1 FROM revoked_sign_ins WHERE jti = $1"
 
+#: An app's sign-in on one device, by its id (``did`` in its access tokens): the first row of its family,
+#: whose ``revoked_at`` every ending of the sign-in sets (the backend's ``AgentsDAO.revoke_family``).
+_DEVICE_SIGN_IN_SQL = (
+    "SELECT user_id::text AS user_id, agent_id::text AS agent_id, revoked_at IS NOT NULL AS revoked "
+    "FROM agent_refresh_tokens WHERE id = $1::uuid"
+)
+
 #: Keeps one use of an API token: ``(token_id, user_id, address, client, route)``.
 RecordTokenUse = Callable[[str, str, str | None, str | None, str | None], Awaitable[None]]
 
@@ -285,6 +292,16 @@ class ApiTokenRecord:
     tenant_id: str = "default"
 
 
+@dataclass(frozen=True)
+class DeviceSignIn:
+    """An app's sign-in on one device as the backend keeps it: whose, to which agent, whether it ended."""
+
+    user_id: str
+    agent_id: str
+    #: Signed out (in the console or by the app), or ended for a refresh token used twice or access lost.
+    revoked: bool
+
+
 class AgentLookupError(Exception):
     """The backend database could not be read."""
 
@@ -446,6 +463,19 @@ class BackendAgents:
             raise AgentLookupError(str(exc)) from exc
         return row is not None
 
+    async def device_sign_in(self, device_id: str) -> DeviceSignIn | None:
+        """The app's sign-in on the device *device_id*; ``None`` when there is none."""
+        try:
+            pool = await self._get_pool()
+            row = await pool.fetchrow(_DEVICE_SIGN_IN_SQL, device_id, timeout=self._timeout)
+        except (ValueError, asyncpg.DataError):
+            return None  # not a device id
+        except Exception as exc:
+            raise AgentLookupError(str(exc)) from exc
+        if row is None:
+            return None
+        return DeviceSignIn(str(row["user_id"]), str(row["agent_id"]), bool(row["revoked"]))
+
     async def api_token(self, token_id: str) -> ApiTokenRecord | None:
         try:
             pool = await self._get_pool()
@@ -490,6 +520,7 @@ class AgentDirectory:
         fetch_user: Callable[[str], Awaitable[UserFlags | None]],
         fetch_api_token: Callable[[str], Awaitable[ApiTokenRecord | None]] | None = None,
         fetch_sign_in_revoked: Callable[[str], Awaitable[bool]] | None = None,
+        fetch_device_sign_in: Callable[[str], Awaitable[DeviceSignIn | None]] | None = None,
         save_language: Callable[[str, str | None], Awaitable[None]] | None = None,
         fetch_language: Callable[[str], Awaitable[str | None]] | None = None,
         fetch_epoch: Callable[[], Awaitable[int]] | None = None,
@@ -508,6 +539,8 @@ class AgentDirectory:
         self._sign_ins: TtlCache[str, bool] | None = (
             TtlCache(fetch_sign_in_revoked, ttl_sec=api_token_ttl_sec) if fetch_sign_in_revoked is not None else None
         )
+        # Not cached: a sign-out moves no count of changes (``access_epoch``), so only a read sees it.
+        self._fetch_device_sign_in = fetch_device_sign_in
         self._fetch_epoch = fetch_epoch
         self._record_token_use = record_token_use
         self._close = close
@@ -547,6 +580,23 @@ class AgentDirectory:
         if self._sign_ins is None:
             return False
         return await self._sign_ins.get(jti)
+
+    async def device_signed_out(self, device_id: str, *, user_id: str, agent_id: str) -> bool:
+        """Whether an agent token's sign-in on its device has ended (``False`` when it cannot be asked).
+
+        Ended: signed out in the console (*My sign-ins*, an agent's sign-ins) or by the app, or ended for a
+        refresh token used twice, lost access or the person's sign-ins ended. A device id that is no sign-in
+        of *user_id* to *agent_id* counts as ended. An access token cannot be taken back and lives up to five
+        minutes (the backend's ``ACCESS_TOKEN_MAX_S``): this ends it at once (ASVS 5.0 V7.4.1), as the
+        backend's step-up checks it. Read on every call, past every cache; raises ``AgentLookupError`` when it
+        cannot be read.
+        """
+        if self._fetch_device_sign_in is None:
+            return False
+        sign_in = await self._fetch_device_sign_in(device_id) if device_id else None
+        if sign_in is None or sign_in.revoked:
+            return True
+        return sign_in.user_id != user_id or sign_in.agent_id != agent_id
 
     @property
     def checks_api_tokens(self) -> bool:
@@ -596,6 +646,7 @@ def build_agent_directory(settings: object) -> AgentDirectory | None:
         fetch_user=backend.user,
         fetch_api_token=backend.api_token,
         fetch_sign_in_revoked=backend.sign_in_revoked,
+        fetch_device_sign_in=backend.device_sign_in,
         save_language=backend.save_language,
         fetch_language=backend.user_language,
         fetch_epoch=backend.epoch,

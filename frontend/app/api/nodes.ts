@@ -47,12 +47,16 @@ export interface ManagedNode {
   created_at: string;
   updated_at: string;
   profile_id?: string | null;
+  /** The profile revision the machine last confirmed holding: compare with a profile's sync_revision. */
+  profile_applied?: string | null;
   latest_inventory?: Record<string, unknown> | null;
   latest_utilization?: Record<string, unknown> | null;
 }
 
 export interface NodeProfile {
   id: string;
+  /** What a machine confirms once it holds this version of the profile. */
+  sync_revision?: string;
   name: string;
   description?: string | null;
   is_default: boolean;
@@ -93,6 +97,26 @@ export interface NodeProfileUpdatePayload {
   update_config?: Record<string, unknown>;
 }
 
+/** One model in a machine's own store (``GET /nodes/{id}/models``). */
+export interface MachineModel {
+  model_id: string;
+  name: string;
+  hf_repo_id: string | null;
+  status: string;
+  size_bytes: number;
+  /** Why the last delete failed, or what the last copy said. */
+  status_message: string | null;
+  updated_at: string;
+  /** A deployment on this machine serves it: the server refuses to delete it. */
+  in_use: boolean;
+}
+
+export interface MachineModels {
+  /** The machine's agent deletes models (a Mac with the native runtime). */
+  removable: boolean;
+  models: MachineModel[];
+}
+
 export interface NodeCommand {
   id: string;
   node_id: string;
@@ -131,6 +155,20 @@ interface IssueNodeCommandPayload {
   timeout_sec?: number;
 }
 
+/**
+ * The text of a failed response: FastAPI's ``detail`` when it is a sentence (a refusal such as
+ * "Drain it first" reads as that, not as JSON), else the body as it came.
+ */
+export function responseErrorText(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed.detail === "string") return parsed.detail;
+  } catch {
+    // not JSON: the body is the text
+  }
+  return body;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   // A leading "/api/" means the caller named a full path: the install
   // endpoints sit outside the admin/system tree.
@@ -145,7 +183,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${text}`);
+    throw new Error(`API ${res.status}: ${responseErrorText(text)}`);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -238,6 +276,19 @@ export const nodesApi = {
   /** What draining this machine would do. Asks the cluster's head (seconds). */
   drainPlan(nodeId: string) {
     return request<DrainPlan>(`/nodes/${encodeURIComponent(nodeId)}/drain-plan`);
+  },
+
+  /** The models the server knows to be in this machine's store. */
+  models(nodeId: string) {
+    return request<MachineModels>(`/nodes/${encodeURIComponent(nodeId)}/models`);
+  },
+
+  /** Tell the machine to delete one model from its store; it reports back as a command. */
+  removeModel(nodeId: string, modelId: string) {
+    return request<NodeCommand>(
+      `/nodes/${encodeURIComponent(nodeId)}/models/${encodeURIComponent(modelId)}`,
+      { method: "DELETE" },
+    );
   },
 
   issueCommand(nodeId: string, payload: IssueNodeCommandPayload) {

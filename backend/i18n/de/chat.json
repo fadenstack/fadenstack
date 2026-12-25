@@ -105,6 +105,7 @@
   "pictures_refused_picture": "Entfernen Sie das Bild und senden Sie erneut.",
   "pictures_refused_file": "Entfernen Sie {{file}} aus den Dateien des Projekts, um die Chats dieses Projekts zu nutzen.",
   "picture_not_seen": "Dieses Modell kann keine Bilder lesen",
+  "picture_refused_by_model": "Das Modell kann keine Bilder lesen. Wählen Sie ein Modell, das Bilder lesen kann, oder senden Sie die Nachricht ohne das Bild erneut.",
   "thinking_pill": "Denken: {{level}}",
   "thinking_aria": "Denkstufe: {{level}}",
   "thinking_tooltip": "Wie lange das Modell nachdenkt, bevor es antwortet. Wird für jedes Modell gemerkt.",

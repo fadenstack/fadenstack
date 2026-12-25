@@ -19,7 +19,9 @@ nutzen darf und was ein Mac nicht kann.
 
 1. Öffnen Sie den Mac unter **KI-Infrastruktur → Maschinen**.
 2. Wählen Sie **Modelle bereitstellen**. Dadurch entsteht eine Umgebung nur für diesen Mac, die sich
-   öffnet. Wiederholen Sie den Schritt, öffnet sich dieselbe Umgebung.
+   öffnet. Wiederholen Sie den Schritt, öffnet sich dieselbe Umgebung. Sie können den Mac auch unter
+   **KI-Infrastruktur → Cluster → Cluster erstellen** wählen: Der Assistent legt dieselbe Umgebung unter dem Namen
+   an, den Sie ihr geben (siehe [Cluster](../operate/clusters.md#pick-a-mac)).
 3. Stellen Sie ein Modell wie üblich bereit (siehe [Bereitstellungen](deployments.md)). Die erste Bereitstellung lädt
    die Laufzeit auf den Mac, was einige Minuten dauert.
 
@@ -100,6 +102,17 @@ Prüfen Sie diese Einstellungen in den Systemeinstellungen, bevor der Mac ohne B
 
 Modelle liegen auf der internen SSD des Macs, in `/var/db/fadenstack/agent/models`. Prüfen Sie zuerst den freien
 Platz: Ein Basis-Mac mini hat eine SSD mit 256 GB, und ein großes Modell kann mehrere zehn GB belegen.
+
+Ein Modell bleibt im Speicher, wenn seine Bereitstellung stoppt oder gelöscht wird. Um den Platz freizugeben, öffnen
+Sie den Mac unter **KI-Infrastruktur → Maschinen**. **Modelle auf diesem Mac** listet die Modelle in seinem Speicher
+mit ihrer Größe auf. Wählen Sie das Papierkorbsymbol neben einem Modell und dann **Löschen**. Der Mac löscht die
+Dateien des Modells und jede gemeinsame Datei, die kein anderes Modell auf ihm nutzt. Braucht eine Bereitstellung das
+Modell später, wird es erneut kopiert oder heruntergeladen.
+
+Ein Modell, dessen Dateien eine Bereitstellung auf dem Mac nutzt, lässt sich nicht löschen: Stoppen Sie zuerst die
+Bereitstellung. Lehnt der Mac ab, steht der Grund unter dem Modell. Zum Löschen brauchen Sie die Berechtigung
+`system.node_commands` mit `manage`; die eingebaute Rolle `admin` hat sie. Ein Mac, dessen Agent älter als Fadenstack
+0.7.5 ist, zeigt kein Papierkorbsymbol: Aktualisieren Sie zuerst seinen Agent.
 
 Der Agent nutzt einen anderen Ordner, gesetzt mit `FADEN_NODE_AGENT_MODEL_STORE` in `/Library/Fadenstack/agent.env`,
 nur, wenn es ein absoluter Pfad zu einem vorhandenen Ordner ist, der `_fadenagent` gehört und den Modus 0700 hat.

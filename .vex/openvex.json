@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 11,
-  "last_updated": "2026-12-22T09:59:00Z",
+  "version": 15,
+  "last_updated": "2026-12-24T23:07:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -12567,6 +12567,7 @@
       "vulnerability": {
         "name": "CVE-2026-125203"
       },
+      "timestamp": "2026-12-23T19:49:00Z",
       "products": [
         {
           "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
@@ -12577,8 +12578,9 @@
           ]
         }
       ],
-      "status": "fixed",
-      "status_notes": "Fixed in FFmpeg 9.0.2. The fix commit e0487ec4d7038deaf2d8ba1a3267ac0f5d6ad0b7 (a cherry-pick of 3e09f5e24eb277a6d011745ff03e602f61c5c171) is an ancestor of the tag n9.0.2 (commit 946fcce07b6dcd0331c8cc609192aeff5e1924f8), and av_version_info of the shipped libavutil returns 9.0.2. The files are the FFmpeg libraries in cv2/.dylibs (Homebrew ffmpeg-lgpl 9.0.2_1)."
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The image ships FFmpeg 9.0.2: the libraries in cv2/.dylibs come from Homebrew ffmpeg-lgpl 9.0.2_1, and av_version_info of the shipped libavutil returns 9.0.2. The fix for this flaw in the cook decoder, commit e0487ec4d7038deaf2d8ba1a3267ac0f5d6ad0b7 (a cherry-pick of 3e09f5e24eb277a6d011745ff03e602f61c5c171), is an ancestor of the tag n9.0.2 (commit 946fcce07b6dcd0331c8cc609192aeff5e1924f8). So the shipped libavcodec does not contain the vulnerable code."
     },
     {
       "vulnerability": {
@@ -17483,7 +17485,7 @@
           "CVE-2026-127109"
         ]
       },
-      "timestamp": "2026-12-22T09:31:00Z",
+      "timestamp": "2026-12-24T08:04:00Z",
       "products": [
         {
           "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
@@ -17495,8 +17497,8 @@
         }
       ],
       "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool. Only `npm init` and `npm create` load it. The image starts the MCP service (`python -m faden_mcp`). It starts the configured MCP servers with npx, node, python or uv, and npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "promzard 3.0.1 is in the MCP image only inside the npm command line tool, which loads it for `npm init` and `npm create`. The MCP service (`python -m faden_mcp`) does not run these commands. It starts only the stdio MCP servers that an administrator configures, with the command and arguments the administrator sets; npx runs `npm exec`, which does not load promzard. Tool calls from a person or a model reach a running server, not a command line. No promzard release fixes the flaw yet; 4.0.0 is the latest."
     },
     {
       "vulnerability": {
@@ -17589,6 +17591,145 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The defect is in the AsyncIO server of gRPC Python (grpc.aio). Nothing in this image starts a gRPC server. grpcio 1.86.0 is installed for the OpenTelemetry OTLP gRPC exporter, which is a client. vllm 0.35.0 creates its only grpc.aio server when it is started with --grpc, which also needs packages this image does not contain (smg-grpc-servicer, grpcio-reflection, grpcio-health-checking). The agent starts the engine with a fixed command line (agent/faden_agent/native/worker.py:398-413 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). It refuses every extra argument that is not on its list, and the list has no gRPC option (agent/faden_agent/native/worker.py:29-40 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5, agent/faden_agent/native/worker.py:137 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5). Its list of environment keys has none either (agent/faden_agent/native/worker.py:42-51 at core ffef8f12809a84038a4eddb73a797e0f8cf0dde5)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2025-3000",
+        "aliases": [
+          "GHSA-rrmf-rvhw-rf47",
+          "PYSEC-2025-194"
+        ]
+      },
+      "timestamp": "2026-12-23T19:01:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/torch@2.10.0%2Bcpu"
+            },
+            {
+              "@id": "pkg:pypi/torch@2.10.0%2Bcu128"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "The defect is in torch.jit.script. In this image it compiles only functions that ship in the image. When the service starts, gliner imports the DeBERTa-v2 module of transformers, whose helper functions carry @torch.jit.script (transformers/models/deberta_v2/modeling_deberta_v2.py). Nothing a request or a setting supplies is scripted. The service's endpoints take text and a few options (pii/faden_pii/web/api/pii/views.py:183-346 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). A profile must equal the loaded one (pii/faden_pii/services/pii/service.py:191 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). The model is read from a folder the operator mounts read-only (shared/docker-compose.yaml:894 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b), and its files must match a list of SHA-256 digests (pii/faden_pii/services/pii/profiles.py:75-113 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). The service has no endpoint that changes the model."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-4538",
+        "aliases": [
+          "PYSEC-2026-139"
+        ]
+      },
+      "timestamp": "2026-12-24T08:04:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/torch@2.10.0%2Bcpu"
+            },
+            {
+              "@id": "pkg:pypi/torch@2.10.0%2Bcu128"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in loading pt2 archives (torch.export.load and the torch._inductor package loaders). Neither the PII service nor the libraries it uses call these loaders. The CPU image runs the model on ONNX Runtime (pii/faden_pii/services/pii/detectors.py:273-277 at core f25a5fd06ddc680b677c6d5b7fe9e8088d0a812b). The GPU image loads weights from safetensors files, or with torch.load(weights_only=True) for a pytorch_model.bin file (gliner2/models/loading.py)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-120506",
+        "aliases": [
+          "GHSA-x24x-6cph-g679"
+        ]
+      },
+      "timestamp": "2026-12-24T23:07:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "orjson 3.13.0 is in the Mac runtime's requirements lock as a dependency of vLLM 0.35.0, but the image does not contain it. The image's build removes the orjson package and its metadata (runtime-image/mac/native_swaps.py), because the vLLM files that imported it use the standard json module instead (patch set vllm_text_and_images_only). The build's smoke check fails if orjson can still be imported (runtime-image/mac/smoke_inputs.py, REMOVED_PACKAGES)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111182",
+        "aliases": [
+          "GHSA-8w9h-qcf8-jg86"
+        ]
+      },
+      "timestamp": "2026-12-24T23:07:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "orjson 3.13.0 is in the Mac runtime's requirements lock as a dependency of vLLM 0.35.0, but the image does not contain it. The image's build removes the orjson package and its metadata (runtime-image/mac/native_swaps.py), because the vLLM files that imported it use the standard json module instead (patch set vllm_text_and_images_only). The build's smoke check fails if orjson can still be imported (runtime-image/mac/smoke_inputs.py, REMOVED_PACKAGES)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111186",
+        "aliases": [
+          "GHSA-gxwc-9pfr-x84p"
+        ]
+      },
+      "timestamp": "2026-12-24T23:07:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "orjson 3.13.0 is in the Mac runtime's requirements lock as a dependency of vLLM 0.35.0, but the image does not contain it. The image's build removes the orjson package and its metadata (runtime-image/mac/native_swaps.py), because the vLLM files that imported it use the standard json module instead (patch set vllm_text_and_images_only). The build's smoke check fails if orjson can still be imported (runtime-image/mac/smoke_inputs.py, REMOVED_PACKAGES)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111189",
+        "aliases": [
+          "GHSA-xx49-6mph-j9xm"
+        ]
+      },
+      "timestamp": "2026-12-24T23:07:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mac-runtime-arm64?repository_url=ghcr.io/fadenstack/mac-runtime-arm64",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "component_not_present",
+      "impact_statement": "orjson 3.13.0 is in the Mac runtime's requirements lock as a dependency of vLLM 0.35.0, but the image does not contain it. The image's build removes the orjson package and its metadata (runtime-image/mac/native_swaps.py), because the vLLM files that imported it use the standard json module instead (patch set vllm_text_and_images_only). The build's smoke check fails if orjson can still be imported (runtime-image/mac/smoke_inputs.py, REMOVED_PACKAGES)."
     }
   ]
 }

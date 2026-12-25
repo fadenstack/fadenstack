@@ -88,7 +88,7 @@ The model list does not always show where a model runs. If it matters for what y
 
 - **You** see your own figures.
 - **Administrators** see totals for groups of at least five people on the **Usage** page, never your figures alone there. When they look into a failed request, its record does not show who sent it.
-- **An agent's Activity tab** shows its daily counts, without names, to everyone who may see the agent's details. If you were its only user in a period, those counts are yours.
+- **An agent's Activity tab** shows its daily counts, without names, to everyone who may see the agent's details. It shows only days on which at least five people used the agent.
 - **If your organisation has switched on person-level reporting**, **My usage** says so. A few named people may then look at your figures, by day or by month, each time giving a reason. **My usage** shows how often that happened; your download shows the date and the reason of each look, not who looked.
 
 Your figures are kept for the time **My usage** names (90 days unless your organisation chose otherwise), and are erased when your account is deleted. Your organisation uses them for costs and capacity, not to judge your work; where it has a privacy notice for employees, **My usage** links to it. See [Usage and privacy](../administer/usage-privacy.md).

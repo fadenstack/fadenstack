@@ -6,6 +6,7 @@
  * say "seen, I am on it".
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import i18n from "i18next";
 import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,16 @@ describe("AttentionWidget muting", () => {
     expect(dashboardFleet.unacknowledge).toHaveBeenCalledWith(offline.id);
     // The item comes back with the refetch, which may land a render after the muted count goes.
     expect(await screen.findByRole("button", { name: "Mute" })).toBeTruthy();
+  });
+
+  it("asks for the list in the reader's language, so an app's name matches the text around it", async () => {
+    await i18n.changeLanguage("de");
+    try {
+      view();
+      await waitFor(() => expect(dashboardFleet.attention).toHaveBeenCalledWith("de"));
+    } finally {
+      await i18n.changeLanguage("en");
+    }
   });
 
   it("keeps the item's link apart from the mute button", async () => {

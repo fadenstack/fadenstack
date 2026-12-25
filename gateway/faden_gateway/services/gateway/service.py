@@ -35,7 +35,7 @@ from faden_gateway.services.gateway.context_assembler import (
     in_context,
 )
 from faden_gateway.services.gateway.usage_group import GroupsUnavailableError, UsageGroupResolver, usage_team
-from faden_gateway.services.gateway import approval_settings, usage_hooks, usage_settings
+from faden_gateway.services.gateway import approval_settings, cache_salt, usage_hooks, usage_settings
 from faden_gateway.services.extensions import AdmissionContext
 from faden_gateway.services.gateway.auth import AuthContext
 from faden_gateway.services.gateway import (
@@ -49,6 +49,7 @@ from faden_gateway.services.gateway import (
     picture_check,
     picture_marking,
     provider_address,
+    settings_loader,
     skill_files,
     system_tools,
     text_marking,
@@ -61,7 +62,7 @@ from faden_gateway.services.gateway import grants
 from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.agents import AgentRequest
-from faden_gateway.services.gateway.lease import ClientWait
+from faden_gateway.services.gateway.lease import ClientWait, person_of
 from faden_gateway.services.gateway.llm_adapter import CONTEXT_OVERFLOW, LLMAdapter, reasoning_of
 from faden_gateway.services.gateway.observability import (
     GatewayObservability,
@@ -392,6 +393,25 @@ _PII_MODULE_OFF_MESSAGE = (
     "An administrator can start the PII module, or switch the policy off if it is not needed."
 )
 
+#: What a refused request says while the gateway does not know its PII settings yet.
+_PII_SETTINGS_PENDING_MESSAGE = (
+    "The gateway has not loaded its PII settings yet, so nothing was sent to the cloud model. Try again "
+    "shortly. If this goes on, tell an administrator."
+)
+#: When a client may try again after that refusal: the gateway reads its PII settings again within seconds.
+_PII_SETTINGS_RETRY_AFTER_S = 10
+
+
+def _pii_settings_unavailable() -> GatewayError:
+    """The refusal of a request that may only go to a cloud model while the PII settings are not known."""
+    return GatewayError(
+        status_code=503,
+        message=_PII_SETTINGS_PENDING_MESSAGE,
+        error_type="server_error",
+        code="pii_settings_unavailable",
+        headers={"Retry-After": str(_PII_SETTINGS_RETRY_AFTER_S)},
+    )
+
 
 _PII_POLICY_MISMATCH_MESSAGE = (
     "The PII policy does not fit the installed PII detector ({code}), so nothing was sent. An "
@@ -421,6 +441,10 @@ _PROJECT_PICTURE_REFUSED_MESSAGE = (
     "Pictures are not checked for personal data, and your organisation does not send them unchecked. "
     "Remove {file} from the project's Files to use this project's chats."
 )
+#: What a client that reads events is told about a call whose arguments the gateway cannot read.
+_UNREAD_ARGUMENTS_MESSAGE = "The gateway could not read this call's arguments, so it needs your approval."
+#: What a client that reads events is told about a call by a name it did not offer.
+_UNOFFERED_TOOL_MESSAGE = "This client did not offer a tool by this name, so the call may not run."
 
 
 def _picture_count(payload: dict[str, Any]) -> int:
@@ -646,6 +670,18 @@ def _scan_units(content: str) -> tuple[list[str], Callable[[list[str]], str]]:
     return [node[key] for node, key in places], rebuild
 
 
+def _parts_text(content: list[Any]) -> str:
+    """The text of a message's text parts, joined by spaces.
+
+    A part whose text is not a string (``null``, say) has none. The model server decides about such a part;
+    the gateway's own steps (the question to look up, the session's copy) go on without it.
+    """
+    return " ".join(
+        p["text"] for p in content
+        if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+    )
+
+
 def _last_user_text(payload: dict[str, Any]) -> str:
     """The text of the last user message: what RAG and skills look up."""
     for msg in reversed(payload.get("messages") or []):
@@ -654,10 +690,7 @@ def _last_user_text(payload: dict[str, Any]) -> str:
             if isinstance(content, str):
                 return content
             if isinstance(content, list):
-                return " ".join(
-                    p.get("text", "") for p in content
-                    if isinstance(p, dict) and p.get("type") == "text"
-                )
+                return _parts_text(content)
             return ""
     return ""
 
@@ -775,13 +808,116 @@ def _ends_round(raw: str, calls: ToolCalls) -> bool:
     return ended
 
 
+def _parse_sse(raw: bytes) -> dict[str, Any] | str | None:
+    """One SSE event of a model's stream: its JSON body, ``DONE``, or ``None``.
+
+    As the SSE format reads an event: its ``data`` lines joined, each without the one space that may follow
+    the colon, so ``data:{...}`` counts as much as ``data: {...}``.
+    """
+    lines = re.split(r"\r\n|\r|\n", raw.decode("utf-8", errors="replace"))
+    data = "\n".join(line[5:].removeprefix(" ") for line in lines if line.startswith("data:"))
+    if data.strip() == DONE:
+        return DONE
+    try:
+        body = json.loads(data) if data else None
+    except json.JSONDecodeError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _unreadable(raw: bytes, request_id: str) -> list[bytes]:
+    """An event of a model's stream the gateway cannot read: passed on, unless it may carry a tool call."""
+    if b"tool_calls" not in raw:
+        return [raw + b"\n\n"]
+    logger.warning("Request %s: an unreadable event with tool calls was held back", request_id)
+    return []
+
+
+def _only_call_pieces(body: dict[str, Any]) -> bool:
+    """Whether a chunk, its call pieces taken out, has nothing left for the client."""
+    return "usage" not in body and all(
+        not c.get("delta") and not c.get("finish_reason") for c in body.get("choices") or []
+    )
+
+
+class _HeldCalls:
+    """The client's call pieces of a streamed round, taken out of the chunks and kept to the round's end."""
+
+    def __init__(self) -> None:
+        self.calls = ToolCalls()
+        self.head: dict[str, Any] = {}
+        self.dropped: set[Any] = set()  # the other answers (``n``) whose calls were taken out
+
+    def __bool__(self) -> bool:
+        return bool(self.calls)
+
+    def add(self, body: dict[str, Any]) -> tuple[bool, bool]:
+        """Take *body*'s call pieces out of it: whether it changed, and whether it ends the first answer.
+
+        Only the first answer's calls are kept; another answer's are dropped, and it ends as ``stop``.
+        """
+        self.head.update({k: body[k] for k in ("id", "object", "created", "model") if k in body})
+        took = ended = False
+        for choice in body.get("choices") or []:
+            first = choice.get("index", 0) == 0
+            delta = choice.get("delta")
+            if isinstance(delta, dict) and "tool_calls" in delta:
+                if first and delta["tool_calls"]:
+                    self.calls.add(delta["tool_calls"])
+                elif delta["tool_calls"]:
+                    self.dropped.add(choice.get("index"))
+                choice["delta"] = {k: v for k, v in delta.items() if k != "tool_calls"}
+                took = True
+            dropped = not first and choice.get("index") in self.dropped
+            if dropped and choice.get("finish_reason") == "tool_calls":
+                choice["finish_reason"] = "stop"
+                took = True
+            ended = ended or (first and bool(choice.get("finish_reason")))
+        return took, ended
+
+    def take(self) -> list[dict[str, Any]]:
+        """The whole calls kept so far, and none kept after."""
+        calls, self.calls = self.calls.calls(), ToolCalls()
+        return calls
+
+    def handed(self, kept: list[dict[str, Any]], body: dict[str, Any] | None) -> list[bytes]:
+        """The chunk that hands *kept* over; with none, *body*'s round ends as ``stop``."""
+        if not kept:
+            for choice in (body or {}).get("choices") or []:
+                if choice.get("index", 0) == 0 and choice.get("finish_reason") == "tool_calls":
+                    choice["finish_reason"] = "stop"
+            return []
+        deltas = [{"index": i, "id": c.get("id"), "type": "function", "function": c.get("function")}
+                  for i, c in enumerate(kept)]
+        choice = {"index": 0, "delta": {"tool_calls": deltas}, "finish_reason": None}
+        return [sse({**self.head, "choices": [choice]})]
+
+
 def _tool_arguments(call: dict[str, Any]) -> dict[str, Any]:
+    """A call's arguments as the gateway reads them: ``{}`` for none, and for any that are not an object."""
     raw = (call.get("function") or {}).get("arguments") or "{}"
     try:
         parsed = json.loads(raw) if isinstance(raw, str) else raw
-    except (json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError, RecursionError):  # ValueError: also a number of over 4300 digits
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _arguments_unread(call: Mapping[str, Any]) -> bool:
+    """Whether *call* has arguments the gateway cannot read as a JSON object (ASVS 5.0 V8.3.1).
+
+    Its checks then saw ``{}`` (:func:`_tool_arguments`), where a client's lenient parser may still find
+    arguments. None at all (``""`` or missing) is ``{}`` and is read.
+    """
+    raw = (call.get("function") or {}).get("arguments")
+    if raw is None or raw == "" or isinstance(raw, Mapping):
+        return False
+    if not isinstance(raw, str):
+        return True
+    try:
+        return not isinstance(json.loads(raw), dict)
+    except (ValueError, RecursionError):  # ValueError: also a number of over 4300 digits
+        return True
 
 
 def _message_text(content: Any) -> str:
@@ -1491,6 +1627,8 @@ class _Prepared:
     group_path: tuple[str, ...] = ()
     #: The usage group was looked up (it may be none): its row counts for the person's team.
     team_booked: bool = False
+    #: The prompt cache the request's model calls may share (``cache_salt.py``); set with the egress payload.
+    cache_salt: str | None = None
     project_id: str | None = None  # the session's chat project, for attribution
     #: What admission reserved against the tenant's token caps (``usage.reserved_tokens``).
     estimated_tokens: int = 0
@@ -1799,6 +1937,7 @@ class GatewayService:
                         adapter_result = await self.adapter.embedding(
                             **_candidate_adapter_kwargs(decision.candidate),
                             payload=req.egress_payload,
+                            cache_salt=req.cache_salt,
                         )
                     elif images is not None:
                         adapter_result = await self.adapter.image_generation(
@@ -1818,6 +1957,7 @@ class GatewayService:
                             query=query,
                             documents=documents,
                             top_n=rerank.get("top_n"),
+                            cache_salt=req.cache_salt,
                         )
                     else:
                         adapter_result = await self._whole_chat(req)
@@ -1873,14 +2013,10 @@ class GatewayService:
                 req.tool_rounds = True
                 result = await self._tool_loop(req, result, auth=auth, request_id=request_id)
                 _close_tools(req)
-            if endpoint == "/v1/chat/completions" and req.faden_events and req.client_offered:
-                # Calls of the client's own tools: what it must hear about them, beside the answer.
-                choices = (result.payload or {}).get("choices") or [{}]
-                handed = (choices[0].get("message") or {}).get("tool_calls") or []
-                req.assigned_call_ids |= assign_ids(handed)  # in place: the client gets the same ids
-                req.faden_whole.extend(
-                    await self._client_call_events(req, handed, auth=auth, request_id=request_id),
-                )
+            if endpoint == "/v1/chat/completions" and (req.agent is not None or req.faden_events):
+                # Calls of the client's own tools: what it must hear about them, or only the ones it may run
+                # unasked. Also where it offered none: a model may still make a call.
+                result = await self._hand_whole(req, result, auth=auth, request_id=request_id)
 
             # The model is done with this request: its slot is free for the
             # next one while the answer is saved and logged.
@@ -2300,6 +2436,7 @@ class GatewayService:
                     payload=req.tool_names.out(egress_payload),
                     stream=True,
                     first_token_timeout_sec=_first_token_wait(decision.candidate),
+                    cache_salt=req.cache_salt,
                 )
                 # raw_stream is a coroutine returning AsyncIterator[bytes]
                 raw_stream = await raw_stream  # type: ignore[misc]
@@ -2313,8 +2450,8 @@ class GatewayService:
                 restored = restore_sse(raw_stream, req.token_mapping, req.client_tools)
                 if req.answer_varied:
                     restored = answer_variety.strip_sse(restored)
-                if req.faden_events and req.client_offered:
-                    restored = self._screen_client_stream(req, restored, auth=auth, request_id=request_id)
+                if req.agent is not None or req.faden_events:  # also where the client offered no tools
+                    restored = self._client_stream(req, restored, auth=auth, request_id=request_id)
                 wrapped_stream, stats = await wrap_sse_stream(
                     _leading(_pii_events(req), self._govern_output(
                         req, restored, auth=auth, request_id=request_id, model_alias=model_alias,
@@ -2594,9 +2731,15 @@ class GatewayService:
         self, req: _Prepared, auth: AuthContext, *, model_alias: str, endpoint: str, request_id: str,
         session_id: str | None,
     ) -> AdmissionContext:
-        """The request as an admission check sees it: the person's team and its path, the chat's project."""
+        """The request as an admission check sees it: the person's team and its path, the chat's project.
+
+        A failed team lookup gives the person's last known team (``usage_group.py``); with none known, the
+        check is told (``team_unknown``) instead of seeing a person without a team.
+        """
+        team_unknown = False
         if self.usage_groups is not None:
-            self._book_on(req, await self.usage_groups.resolve(auth.user_id))
+            team, team_unknown = await self.usage_groups.resolve_known(auth.user_id)
+            self._book_on(req, team)
         return AdmissionContext(
             tenant_id=auth.tenant_id,
             user_id=auth.user_id,
@@ -2609,6 +2752,7 @@ class GatewayService:
             estimated_tokens=req.estimated_tokens,
             group_path=req.group_path,
             reservation_id=req.reservation_id,
+            team_unknown=team_unknown,
         )
 
     async def _project_of(self, auth: AuthContext, session_id: str | None) -> str | None:
@@ -2764,10 +2908,37 @@ class GatewayService:
         decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
         return decision is tool_classes.Decision.HIDDEN
 
+    def _asked_unheard(self, req: _Prepared, name: str) -> bool:
+        """Whether *name* is a tool of an agent's client that would ask first, and the client reads no events.
+
+        The client runs its own tools, and only a client that reads the gateway's events is told to ask about
+        a call (:meth:`_client_call_events`). One that cannot be told is not offered a tool that the chat's
+        tool mode or the agent's author asks about (``tool_classes.decide``: the class, ``approval``, a tool
+        that reaches outside), as for a rule (:meth:`_screen_client_tools`): the gateway decides, not a client
+        that may not ask (ASVS 5.0 V8.3.1). Without a tool mode it is offered none. ``/v1/chat/completions``
+        without an agent offers a caller's functions as it sends them.
+        """
+        if req.faden_events or req.agent is None or name not in req.client_tools:
+            return False
+        if req.tool_mode is None or req.classifier is None:
+            return True
+        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        return decision is not tool_classes.Decision.RUN
+
     def _offer_by_mode(self, req: _Prepared, egress: dict[str, Any]) -> dict[str, Any]:
-        """The tools the mode lets the model see; the others are not offered at all."""
+        """The tools the mode lets the model see; the others are not offered at all.
+
+        A client that reads no events is offered only those of its own tools that run without asking
+        (:meth:`_asked_unheard`). An agent's client offers its tools as ``tools``: the older ``functions``
+        and ``function_call`` would reach the model past the tool mode, so they are not sent on.
+        """
+        if req.agent is not None and {"functions", "function_call"} & egress.keys():
+            egress = {k: v for k, v in egress.items() if k not in {"functions", "function_call"}}
         tools = egress.get("tools") or []
-        kept = [t for t in tools if not self._hidden(req, _tool_definition_name(t))]
+        kept = [
+            t for t in tools
+            if not self._hidden(req, name := _tool_definition_name(t)) and not self._asked_unheard(req, name)
+        ]
         hidden = [_tool_definition_name(t) for t in tools if t not in kept]
         if req.faden_events and req.tool_mode is not None:
             req.faden_leading.append({"type": "CUSTOM", "name": "faden.tool_mode", "value": {
@@ -2783,6 +2954,8 @@ class GatewayService:
         choice = out.get("tool_choice")
         if not kept or (isinstance(choice, dict) and (choice.get("function") or {}).get("name") in hidden):
             out.pop("tool_choice", None)
+        if not kept:
+            out.pop("parallel_tool_calls", None)  # a model server may refuse it without tools
         return out
 
     async def _governance_checks(self, auth: AuthContext) -> list[Any]:
@@ -3162,8 +3335,15 @@ class GatewayService:
         A call a grant covers is ``faden.grant_used``: counted here, the client runs it without asking. That
         event names the call by its id alone, so a call only its place tells is asked about instead: the
         client would take the one grant for every call with that id.
+
+        A call whose arguments the gateway cannot read as a JSON object (:func:`_arguments_unread`) is asked
+        about with ``rule: true`` where it is not refused, and no grant covers it: the checks saw none.
+        A call by any name but that of a tool the client offered is ``faden.tool_denied`` (ASVS 5.0 V8.3.1):
+        a model may name a tool it was not offered, a variant of a name, or a tool of the gateway's.
         """
-        if not req.faden_events or not req.checks:
+        if not req.faden_events or not (req.checks or any(
+            _arguments_unread(c) or _tool_name(c) not in req.client_offered for c in calls
+        )):
             return []
         req.grant_covered = {}
         req.grant_results = {}  # the device's results come in its next request (:meth:`_note_client_results`)
@@ -3171,21 +3351,31 @@ class GatewayService:
         for call in calls:
             name = _tool_name(call)
             if name not in req.client_offered:
-                continue  # not the client's: a name the model made up, which the client cannot run
+                events.append(gov.tool_denied_event(
+                    call, name, _UNOFFERED_TOOL_MESSAGE, None, index=_call_index(req, calls, call),
+                ))
+                continue
+            unread = _arguments_unread(call)
             ctx = self._context(
                 req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name,
                 arguments=_tool_arguments(call),
             )
             verdict = await gov.decide(req.checks, ctx)
+            if verdict is None and unread:
+                events.append(gov.client_approval_event(
+                    call, name, _UNREAD_ARGUMENTS_MESSAGE, None, tool_class=self._class_of(req, name),
+                    rule=True, open_world=self._open_world_of(req, name), index=_call_index(req, calls, call),
+                ))
+                continue
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
                 continue
-            if not _told_by_place(calls, call):
+            if not unread and not _told_by_place(calls, call):
                 grant_id = await self._covered(req, auth, call, name, verdict, side="client")
                 if grant_id is not None:
                     events.append(grants.used_event(call, name, grant_id))
                     continue
-            rule = _floor(req, name, verdict)
+            rule = unread or _floor(req, name, verdict)
             decision_id = None
             if verdict.blocked or verdict.check != ToolModeCheck.name:
                 decision_id, _ = await gov.record_on_own_session(
@@ -3234,6 +3424,145 @@ class GatewayService:
                 yield event
         if buffer:
             yield buffer
+
+    async def _withheld_calls(
+        self, req: _Prepared, calls: list[dict[str, Any]], *, auth: AuthContext, request_id: str,
+    ) -> set[int]:
+        """The places of the calls an agent's client that reads no events is not handed (ASVS 5.0 V8.3.1).
+
+        Such a client cannot be told to ask first, so a call of one of its own tools reaches it only where
+        the policy as it is now runs the call unasked. A call :meth:`_client_call_events` would mark or refuse
+        (a rule, a policy, the tool mode, the author's ``approval``, a tool that reaches outside) is held
+        back. So is a call by any name but that of a tool the client was offered (:meth:`_asked_unheard`):
+        a model may still name a tool it was not offered, a variant of a name, or a tool of the gateway's.
+        So is a call whose arguments the gateway cannot read as a JSON object (:func:`_arguments_unread`):
+        its checks saw none. A refusal and a rule's or policy's verdict are recorded.
+        ``/v1/chat/completions`` without an agent hands a caller's calls over as the model makes them.
+        """
+        if req.faden_events or req.agent is None:
+            return set()
+        withheld: set[int] = set()
+        for place, call in enumerate(calls):
+            name = _tool_name(call)
+            if name not in req.client_tools or self._asked_unheard(req, name):
+                withheld.add(place)
+                continue
+            ctx = self._context(
+                req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name,
+                arguments=_tool_arguments(call),
+            )
+            verdict = await gov.decide(req.checks, ctx) if req.checks else None
+            if verdict is None:
+                if _arguments_unread(call):
+                    withheld.add(place)
+                continue
+            withheld.add(place)
+            if verdict.blocked or verdict.check != ToolModeCheck.name:
+                await gov.record_on_own_session(self.dao.session.bind, ctx, verdict, text=None)
+        return withheld
+
+    async def _kept_calls(
+        self, req: _Prepared, calls: list[dict[str, Any]], *, auth: AuthContext, request_id: str,
+    ) -> list[dict[str, Any]]:
+        """*calls* without the ones :meth:`_withheld_calls` holds back."""
+        withheld = await self._withheld_calls(req, calls, auth=auth, request_id=request_id)
+        if withheld:
+            logger.info(
+                "Request %s: %d tool call(s) held back from a client that reads no events",
+                request_id, len(withheld),
+            )
+        return [call for place, call in enumerate(calls) if place not in withheld]
+
+    async def _hand_whole(
+        self, req: _Prepared, result: UpstreamResult, *, auth: AuthContext, request_id: str,
+    ) -> UpstreamResult:
+        """A whole answer's calls of the client's own tools, as the client may have them.
+
+        A client that reads events hears what it must about them beside the answer. Any other agent's
+        client gets only the calls it may run unasked (:meth:`_withheld_calls`); an answer left with no
+        call ends as ``stop``.
+        """
+        choices = (result.payload or {}).get("choices") or [{}]
+        if req.faden_events:
+            handed = (choices[0].get("message") or {}).get("tool_calls") or []
+            req.assigned_call_ids |= assign_ids(handed)  # in place: the client gets the same ids
+            req.faden_whole.extend(
+                await self._client_call_events(req, handed, auth=auth, request_id=request_id),
+            )
+            return result
+        out = []
+        for choice in choices:
+            message = choice.get("message") or {}
+            handed = message.get("tool_calls") or []
+            kept = await self._kept_calls(req, handed, auth=auth, request_id=request_id)
+            if len(kept) == len(handed):
+                out.append(choice)
+                continue
+            message = {k: v for k, v in message.items() if k != "tool_calls"}
+            message |= {"tool_calls": kept} if kept else {}
+            stop = not kept and choice.get("finish_reason") == "tool_calls"
+            out.append({**choice, "message": message} | ({"finish_reason": "stop"} if stop else {}))
+        if out == choices:
+            return result
+        return UpstreamResult(
+            status_code=result.status_code, payload={**result.payload, "choices": out},
+            headers=dict(result.headers),
+        )
+
+    def _client_stream(
+        self, req: _Prepared, stream: AsyncIterator[bytes], *, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """The model's stream as the client may have it.
+
+        A client that reads events is told about its calls; any other agent's client gets only the ones it may
+        run unasked.
+        """
+        if req.faden_events:
+            return self._screen_client_stream(req, stream, auth=auth, request_id=request_id)
+        if req.agent is not None:
+            return self._hold_client_calls(req, stream, auth=auth, request_id=request_id)
+        return stream
+
+    async def _hold_client_calls(
+        self, req: _Prepared, stream: AsyncIterator[bytes], *, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """The model's stream for an agent's client that reads no events: its calls held to the round's end.
+
+        The text goes on as it comes. The client's tool calls come in pieces, and whether one is handed over
+        can turn on its arguments, so they are put together and handed over whole before the chunk that ends
+        the first answer, without the ones :meth:`_withheld_calls` holds back; a round left with no call ends
+        as ``stop``. Calls in a second answer (``n``) are never handed over. An event the gateway cannot read
+        is passed on unless it names tool calls.
+        """
+        held = _HeldCalls()
+
+        async def release(body: dict[str, Any] | None) -> list[bytes]:
+            kept = await self._kept_calls(req, held.take(), auth=auth, request_id=request_id)
+            req.assigned_call_ids |= assign_ids(kept)  # a call the model sent without an id gets one
+            return held.handed(kept, body)
+
+        async def event(raw: bytes) -> list[bytes]:
+            body = _parse_sse(raw)
+            if body == DONE:
+                return [*(await release(None) if held else []), raw + b"\n\n"]
+            if not isinstance(body, dict):
+                return _unreadable(raw, request_id)
+            took, ended = held.add(body)
+            released = ended and bool(held)
+            out = await release(body) if released else []  # *body* may now end as "stop"
+            if not took and not released:
+                return [raw + b"\n\n"]
+            return [*out, *([] if took and _only_call_pieces(body) else [sse(body)])]
+
+        buffer = b""  # bytes: a chunk may end inside a character
+        async for chunk in stream:
+            buffer += chunk
+            while b"\n\n" in buffer:
+                raw, buffer = buffer.split(b"\n\n", 1)
+                for out in await event(raw):
+                    yield out
+        for out in [*(await event(buffer) if buffer else []), *(await release(None) if held else [])]:
+            yield out
 
     async def _refused(
         self, req: _Prepared, call: dict[str, Any], name: str, verdict: gov.Verdict, answer: bool | None,
@@ -3382,7 +3711,9 @@ class GatewayService:
         if chat and not image_generation.ENABLED and image_generation.asks_for_pictures(payload):
             # A chat that asks for pictures in its answer is refused before any model is asked.
             raise image_generation.refusal()
-        # A provider at a link-local or cloud metadata address gets no prompt (provider_address.py).
+        # A provider at a link-local or cloud metadata address gets no prompt (provider_address.py). Each name
+        # not looked up yet can take 2 s: the request holds no pooled database connection meanwhile.
+        await self._release_request_connection()
         candidates = await provider_address.usable(candidates)
         # With the provenance module on, a chat answer that would carry no mark is refused, unless an
         # administrator allowed it for the route or the request declared exempt work (text_marking.py).
@@ -3412,6 +3743,8 @@ class GatewayService:
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
             if req.checks:
+                # A check a module installed may ask another service: no pooled connection meanwhile.
+                await self._release_request_connection()
                 guard = req.steps.start("guard.input", attrs={"checks": len(req.checks)})
                 await self._check_input(req, auth=auth, session_id=session_id, request_id=request_id)
                 await self._screen_client_tools(req, auth=auth, request_id=request_id)
@@ -3439,6 +3772,10 @@ class GatewayService:
             if session_id:
                 # A step of its own only for a chat that has a session to read.
                 session_lookup = req.steps.timed("session.context", session_lookup)
+        # The skills, knowledge, MCP and usage-team lookups beside it ask other services and can take
+        # seconds. Only the session step uses the connection, and it gives it back when it is done, also
+        # when it stored nothing (a chat that is not the user's, a retry).
+        session_lookup = self._then_released(session_lookup)
         (
             (payload, req.session_id, req.project_id),
             req.skills,
@@ -3510,6 +3847,10 @@ class GatewayService:
             ),
         )
         req.pii_policy_saved = tenant_set_policy(policy)
+        # The request session's last read before the model call is done. The PII scan can take seconds, the
+        # slot wait up to ``capacity_wait_sec``: the request holds no pooled database connection meanwhile
+        # (ASVS 5.0 V15.2.2).
+        await self._release_request_connection()
         scanned, candidates = await self._scan_egress(req, candidates=candidates, request_id=request_id)
         telemetry_payload = None
         if req.pii_policy and not self.pii_client and req.pii_policy_saved and req.pii_policy.telemetry.enabled:
@@ -3530,7 +3871,7 @@ class GatewayService:
 
         # Everything that waits on another service is done: now the slot.
         slot = req.steps.start("route.provider")
-        req.decision = await self._lease(req, candidates=candidates, request_id=request_id)
+        req.decision = await self._lease(req, auth, candidates=candidates, request_id=request_id)
         req.steps.end(slot, attrs={"provider": _short_instance(req.decision.candidate.instance_id)})
         if chat and self.provenance_client is not None and req.purpose is None:
             unmarked = text_marking.notice(req.decision.candidate)
@@ -3616,6 +3957,11 @@ class GatewayService:
             egress = answer_variety.vary(egress, req.decision.candidate)
             # vary gives the payload itself back where it adds nothing; a split request varies each answer.
             req.answer_varied = req.split_choices is not None or egress is not req.unvaried_payload
+        # Every model call of the request -- each tool round, retry and split answer -- keys the engine's
+        # prompt cache on the person, or their team (cache_salt.py); the team is known by now.
+        req.cache_salt = cache_salt.salt(
+            tenant_id=auth.tenant_id, user_id=auth.user_id, group_id=req.group_id,
+        )
         req.egress_payload = egress
         # The model call is next, and it lasts seconds.
         await self._release_request_connection()
@@ -3633,6 +3979,12 @@ class GatewayService:
         session = self.dao.session
         if session.in_transaction():
             await session.commit()
+
+    async def _then_released(self, step: Awaitable[Any]) -> Any:
+        """*step*'s result, once the request session has given its connection back."""
+        result = await step
+        await self._release_request_connection()
+        return result
 
     async def _search_chat(self, req: _Prepared, arguments: dict[str, Any]) -> tuple[str, bool]:
         """``search_chat`` over this chat's messages older than the first one still in its context.
@@ -3666,31 +4018,43 @@ class GatewayService:
         await self._release(req)
         return held
 
-    async def _take_slot_back(self, req: _Prepared) -> AsyncIterator[bytes]:
-        """Take the slot set aside back on the same instance, waiting for it as a new request would.
+    async def _take_slot_back(self, req: _Prepared, person: str | None) -> AsyncIterator[bytes]:
+        """Take the slot set aside back on the same instance, waiting in turn as a new request would.
 
-        Keep-alives go out while it waits. Should no slot come free within ``capacity_wait_sec``, the
-        answer goes on without one rather than failing after the person's answer; the log says so.
+        ``RouterService.lease_again`` waits with the request's own lease id and *person*'s turn, so it does
+        not go before requests that wait for the model. Keep-alives go out while it waits. Should no slot come
+        free within ``capacity_wait_sec``, the answer goes on without one rather than failing after the
+        person's answer; the log says so.
         """
         decision = req.decision
         if decision is None:
             return
-        started = quiet = time.monotonic()
-        delay = 0.05
-        while not await self.router.lease_again(decision):
-            now = time.monotonic()
-            if now - started >= max(settings.capacity_wait_sec, 0.0):
-                logger.warning(
-                    "No slot came free on %s within %s s after an approval; the answer goes on uncounted",
-                    decision.candidate.instance_id, settings.capacity_wait_sec,
-                )
-                return
-            if now - quiet >= settings.governance_approval_keepalive_s:
-                quiet = now
-                yield gov.KEEPALIVE
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 0.5)
-        req.released = False
+
+        async def take_back() -> bool:
+            if not await self.router.lease_again(decision, person=person):
+                return False
+            # No await in between: a request that ends from here on gives the slot back (``_release``).
+            req.released = False
+            return True
+
+        retake = asyncio.ensure_future(take_back())
+        every = max(settings.governance_approval_keepalive_s, 0.1)
+        try:
+            while not retake.done():
+                done, _ = await asyncio.wait({retake}, timeout=every)
+                if not done:
+                    yield gov.KEEPALIVE
+        finally:
+            if not retake.done():
+                # The client left meanwhile. The wait's own clean-up, shielded, leaves the queues and the
+                # person's set and gives back a slot taken as it was cancelled (``RouterService``).
+                retake.cancel()
+                retake.add_done_callback(lambda t: t.cancelled() or t.exception())
+        if not retake.result():
+            logger.warning(
+                "No slot came free on %s within %s s after an approval; the answer goes on uncounted",
+                decision.candidate.instance_id, settings.capacity_wait_sec,
+            )
 
     async def _session_pii_override(self, session_id: str | None, auth: AuthContext) -> Any | None:
         """The PII settings a user chose for this chat session, if any."""
@@ -3701,6 +4065,28 @@ class GatewayService:
         except (ValueError, TypeError):
             return None
         return await self.dao.get_session_pii_override(sid, auth.tenant_id, auth.user_id)
+
+    @staticmethod
+    def _before_pii_settings(req: _Prepared, candidates: list[Any]) -> list[Any]:
+        """The routes a request may take while the gateway does not know its PII settings yet.
+
+        ``settings_loader.pii_settings_pending``: the start could not read the
+        stored settings, or the PII module is on and no stored default PII
+        policy was read (the backend stores it when it starts, which can end
+        after the gateway's start; the loader reads it again). What they ask
+        for is not known, so a request with no PII policy of its own goes to
+        local routes only, as with no policy, and is refused when it has none
+        (ASVS 5.0 V16.5.3, fail securely).
+        """
+        if req.pii_policy is not None or not any(_is_cloud(c) for c in candidates):
+            return candidates
+        if not settings_loader.pii_settings_pending():
+            return candidates
+        local = [c for c in candidates if not _is_cloud(c)]
+        if local:
+            return local
+        req.steps.note("pii.scan", "error", reason="refused")
+        raise _pii_settings_unavailable()
 
     async def _scan_egress(
         self,
@@ -3715,8 +4101,10 @@ class GatewayService:
         none, and the candidates left: only the local ones when a failed scan
         falls back to them. The route is chosen after this -- by the slot -- so
         the scan is made if any candidate needs it, and a route that does not
-        gets the payload as it was.
+        gets the payload as it was. While the PII settings are not known, only
+        local routes are left (``_before_pii_settings``).
         """
+        candidates = self._before_pii_settings(req, candidates)
         pii_policy = req.pii_policy
         if pii_policy is None or not any(_needs_scan(pii_policy, c) for c in candidates):
             req.steps.skip("pii.scan", "not_needed")
@@ -3798,13 +4186,15 @@ class GatewayService:
         return result.sanitized_payload, result.token_mapping
 
     async def _lease(
-        self, req: _Prepared, *, candidates: list[Any], request_id: str,
+        self, req: _Prepared, auth: AuthContext, *, candidates: list[Any], request_id: str,
     ) -> RoutingDecision:
-        """Take a model slot among *candidates*."""
+        """Take a model slot among *candidates*, in the caller's turn."""
+        person = person_of(auth.tenant_id, auth.user_id)
+        take = self.router.pick_and_lease(candidates=candidates, request_id=request_id, person=person)
         if req.fallback_outcome != "fallback_to_local_attempted":
-            return await self.router.pick_and_lease(candidates=candidates, request_id=request_id)
+            return await take
         try:
-            decision = await self.router.pick_and_lease(candidates=candidates, request_id=request_id)
+            decision = await take
         except GatewayError as exc:
             req.fallback_outcome = "fallback_to_local_failed"
             if exc.code == "no_capacity":
@@ -3813,6 +4203,7 @@ class GatewayService:
                     message="PII fallback requested but no local provider has free capacity.",
                     error_type="server_error",
                     code="pii_fallback_no_local_capacity",
+                    headers=exc.headers,
                 ) from exc
             raise
         req.fallback_outcome = "fallback_to_local_succeeded"
@@ -4041,10 +4432,7 @@ class GatewayService:
             first_cur = current_messages[0]
             cur_content = first_cur.get("content", "")
             if isinstance(cur_content, list):
-                cur_content = " ".join(
-                    p.get("text", "") for p in cur_content
-                    if isinstance(p, dict) and p.get("type") == "text"
-                ) or ""
+                cur_content = _parts_text(cur_content)
 
             def same(message: Any) -> bool:
                 return message.role == first_cur.get("role") and message.content == cur_content
@@ -4112,10 +4500,7 @@ class GatewayService:
                 content_parts_json = None
                 if isinstance(content, list):
                     content_parts_json = content
-                    content = " ".join(
-                        p.get("text", "") for p in content
-                        if isinstance(p, dict) and p.get("type") == "text"
-                    ) or ""
+                    content = _parts_text(content)
                 stored = await self.session_dao.append_message(
                     session_id=sid,
                     role=msg["role"],
@@ -4599,6 +4984,7 @@ class GatewayService:
             raw = await self.adapter.completion(
                 **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
                 stream=True, first_token_timeout_sec=_first_token_wait(req.decision.candidate),
+                cache_salt=req.cache_salt,
             )
             raw = self._pictures_marked(
                 req, raw, model_alias=str(payload.get("model") or ""), request_id=request_id,
@@ -4686,7 +5072,8 @@ class GatewayService:
                             aside = await self._set_slot_aside(req)
                         yield asking
                     if aside:
-                        async for waiting in self._take_slot_back(req):
+                        person = person_of(auth.tenant_id, auth.user_id)
+                        async for waiting in self._take_slot_back(req, person):
                             yield waiting
                     if answered:
                         changed = await self._recheck_after_wait(
@@ -4711,19 +5098,10 @@ class GatewayService:
             if calls:
                 # Tools the client defined: its to run, as in any streamed answer -- after what it must hear
                 # about them (a refusal, or the user's approval first), on the policy as it is now.
-                handed = calls.calls()
-                if iteration:
-                    await self._read_tool_policy(req, auth)
-                told = await self._client_call_events(req, handed, auth=auth, request_id=request_id)
-                for notice in told:
-                    yield faden_events.sse_event(notice)
-                yield sse({**head, "choices": [{
-                    "index": 0,
-                    "delta": {"tool_calls": restore_tool_calls(
-                        calls.as_deltas(), req.token_mapping, req.client_tools,
-                    )},
-                    "finish_reason": None,
-                }]})
+                async for out in self._hand_round(
+                    req, calls.calls(), head, ended, iteration=iteration, auth=auth, request_id=request_id,
+                ):
+                    yield out
             req.finish_reason = ended["finish"] or ("tool_calls" if calls else "stop")
             last: dict[str, Any] = {
                 **head, "choices": [{"index": 0, "delta": {}, "finish_reason": req.finish_reason}],
@@ -4733,6 +5111,34 @@ class GatewayService:
             yield sse(last)
             yield sse(DONE)
             return
+
+    async def _hand_round(
+        self, req: _Prepared, handed: list[dict[str, Any]], head: dict[str, Any], ended: dict[str, Any], *,
+        iteration: int, auth: AuthContext, request_id: str,
+    ) -> AsyncIterator[bytes]:
+        """A streamed round's calls of the client's own tools, after what the client must hear about them.
+
+        A client that reads no events gets only the calls it may run unasked (:meth:`_withheld_calls`); a
+        round left with no call ends as ``stop``.
+        """
+        if iteration:
+            await self._read_tool_policy(req, auth)
+        for notice in await self._client_call_events(req, handed, auth=auth, request_id=request_id):
+            yield faden_events.sse_event(notice)
+        kept = await self._kept_calls(req, handed, auth=auth, request_id=request_id)
+        if not kept:
+            if ended["finish"] in {None, "tool_calls"}:
+                ended["finish"] = "stop"  # "length" stays
+            return
+        deltas = [
+            {"index": i, "id": c["id"], "type": "function", "function": c["function"]}
+            for i, c in enumerate(kept)
+        ]
+        yield sse({**head, "choices": [{
+            "index": 0,
+            "delta": {"tool_calls": restore_tool_calls(deltas, req.token_mapping, req.client_tools)},
+            "finish_reason": None,
+        }]})
 
     def _take_faden_events(
         self, req: _Prepared, round_messages: list[dict[str, Any]],
@@ -4756,7 +5162,7 @@ class GatewayService:
         if req.split_choices is None or req.unvaried_payload is None:
             return await self.adapter.completion(
                 **_candidate_adapter_kwargs(candidate), payload=req.tool_names.out(req.egress_payload),
-                stream=False,
+                stream=False, cache_salt=req.cache_salt,
             )
         from faden_gateway.services.gateway.llm_adapter import CompletionResult  # noqa: PLC0415
 
@@ -4767,6 +5173,7 @@ class GatewayService:
             return await self.adapter.completion(
                 **_candidate_adapter_kwargs(candidate),
                 payload=req.tool_names.out(answer_variety.one_of(unvaried, candidate, index)), stream=False,
+                cache_salt=req.cache_salt,
             )
 
         def failed(result: Any) -> bool:
@@ -4797,7 +5204,7 @@ class GatewayService:
         req.later_rounds.append((payload, None))
         adapter_result = await self.adapter.completion(
             **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
-            stream=False,
+            stream=False, cache_salt=req.cache_salt,
         )
         assert isinstance(adapter_result, CompletionResult)  # noqa: S101
         req.later_rounds[-1] = (payload, adapter_result.payload)
@@ -5100,10 +5507,7 @@ class GatewayService:
         content_parts_json = None
         if isinstance(content, list):
             content_parts_json = content
-            content = " ".join(
-                p.get("text", "") for p in content
-                if isinstance(p, dict) and p.get("type") == "text"
-            ) or ""
+            content = _parts_text(content)
 
         usage = response_payload.get("usage", {})
         tokens = usage.get("completion_tokens")

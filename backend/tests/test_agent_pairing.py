@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import importlib.util
+import ipaddress
 import json
 import logging
 import uuid
@@ -38,6 +39,7 @@ from faden_backend.db.models.agents import (
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.agents import pairing
+from faden_backend.services.llm import runtime_network
 from faden_backend.settings import settings
 
 BASE = "/api/agent-tokens"
@@ -46,6 +48,7 @@ MIGRATION = (
     / "faden_backend" / "db" / "migrations" / "versions" / "2026-11-12-09-00_p41r1ng.py"
 )
 MIGRATION_AGENTS = MIGRATION.with_name("2026-11-12-15-00_p41r4gs.py")
+MIGRATION_VIA_PROXY = MIGRATION.with_name("2026-12-22-18-00_p41rv14.py")
 
 
 class _As:
@@ -87,11 +90,29 @@ def secret() -> str:
     return settings.users_secret
 
 
+#: The real reader; the fixture below stands in for it everywhere else.
+_CONTAINER_GATEWAYS = pairing.container_gateways
+
+
+@pytest.fixture(autouse=True)
+def _no_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The container network's gateway is none of the test addresses, whatever machine the tests run on."""
+    monkeypatch.setattr(pairing, "container_gateways", frozenset)
+
+
+@pytest.fixture
+def client(client: AsyncClient) -> AsyncClient:
+    """The conftest client (127.0.0.1), with the header nginx sets on every ``/api/`` request it can tell."""
+    client.headers[pairing.VIA_PROXY_HEADER] = "0"
+    return client
+
+
 @pytest.fixture
 async def far_client(fastapi_app: FastAPI) -> AsyncIterator[AsyncClient]:
-    """A client on another network (203.0.113.9) than :func:`client` (127.0.0.1)."""
+    """A client on another network (203.0.113.9) than :func:`client` (127.0.0.1), also behind nginx."""
     async with AsyncClient(
         transport=ASGITransport(fastapi_app, client=("203.0.113.9", 40000)), base_url="http://test", timeout=2.0,
+        headers={pairing.VIA_PROXY_HEADER: "0"},
     ) as ac:
         yield ac
 
@@ -113,7 +134,7 @@ async def _grant(client: AsyncClient, slug: str, *users: User) -> None:
     assert r.status_code == status.HTTP_200_OK, r.text
 
 
-async def _start(client: AsyncClient, agent: str = "desk", device: str = "Desktop agent on SACHI-PC") -> Any:
+async def _start(client: AsyncClient, agent: str = "desk", device: str = "Desktop agent on WORKSTATION-01") -> Any:
     r = await client.post(
         f"{BASE}/pairings",
         json={
@@ -176,6 +197,84 @@ def test_addresses_count_by_their_network() -> None:
     assert not pairing.same_network(None, "198.51.100.7")
 
 
+# -- same network, another one, or cannot tell -------------------------------------------------------------
+
+ROUTE_V4 = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+    "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+)
+ROUTE_V6 = (
+    # A link route, the kernel's unreachable default on lo (next hop ::), and the default route via 2001:db8:5::1.
+    "fe800000000000000000000000000000 40 00000000000000000000000000000000 00 "
+    "00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\n"
+    "00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+    "00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo\n"
+    "00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+    "20010db8000500000000000000000001 00000400 00000001 00000000 00000003     eth0\n"
+)
+
+
+def test_the_gateways_come_from_the_default_routes(tmp_path: Path) -> None:
+    v4, v6 = tmp_path / "route", tmp_path / "ipv6_route"
+    v4.write_text(ROUTE_V4, encoding="ascii")
+    v6.write_text(ROUTE_V6, encoding="ascii")
+    # 010012AC: the bytes of 172.18.0.1 in host order (little-endian).
+    assert _CONTAINER_GATEWAYS(v4, v6) == {"172.18.0.1", "2001:db8:5::1"}
+    # A network without IPv6 has no such file, or no default route in it.
+    assert _CONTAINER_GATEWAYS(v4, tmp_path / "missing") == {"172.18.0.1"}
+    v6.write_text(ROUTE_V6.splitlines(keepends=True)[0], encoding="ascii")
+    assert _CONTAINER_GATEWAYS(v4, v6) == {"172.18.0.1"}
+    # No default route at all: read, and no gateway.
+    v4.write_text(ROUTE_V4.splitlines(keepends=True)[0], encoding="ascii")
+    assert _CONTAINER_GATEWAYS(v4, v6) == frozenset()
+
+
+def test_unreadable_routes_leave_the_gateway_out_with_one_line_that_names_no_address(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture,
+) -> None:
+    broken = tmp_path / "route"
+    broken.write_text("Iface\tDestination\tGateway\neth0\t00000000\tnot-hex\t0003\t0\t0\t0\t00000000\n", encoding="ascii")
+    caplog.set_level(logging.WARNING, logger=pairing.__name__)
+    pairing._say_routes_unreadable.cache_clear()  # noqa: SLF001 - another test may have said it already
+    assert _CONTAINER_GATEWAYS(broken, tmp_path / "missing") is None
+    assert _CONTAINER_GATEWAYS(tmp_path / "none", tmp_path / "missing") is None
+    lines = [r.getMessage() for r in caplog.records if r.name == pairing.__name__]
+    # Said once per process, not at every lookup.
+    assert len(lines) == 1 and "gateway could not be read" in lines[0]
+    assert not any(ch.isdigit() for line in lines for ch in line), "no address in the line"
+    # Then the result is as before the check.
+    assert pairing.compare_networks("198.51.100.7", False, "198.51.100.7", False, None) == "same"
+    assert pairing.compare_networks("198.51.100.7", False, "198.51.100.8", False, None) == "other"
+
+
+def test_only_nginx_s_zero_means_it_could_tell() -> None:
+    assert pairing.via_proxy("0") is False
+    assert pairing.via_proxy(" 0 ") is False
+    for other in (None, "", "1", "false", "0, 0", "00", "no"):
+        assert pairing.via_proxy(other) is True, other
+
+
+def test_networks_are_the_same_another_or_cannot_tell() -> None:
+    gateway = frozenset({"172.18.0.1", "2001:db8:5::1"})
+    compare = pairing.compare_networks
+    assert compare("198.51.100.7", False, "198.51.100.7", False, gateway) == "same"
+    assert compare("2001:db8:1:2::5", False, "2001:db8:1:2:aaaa::9", False, gateway) == "same"
+    assert compare("198.51.100.7", False, "198.51.100.8", False, gateway) == "other"
+    # The gateway on both sides, or on one: Docker's own proxy stood in front.
+    assert compare("172.18.0.1", False, "172.18.0.1", False, gateway) == "unknown"
+    assert compare("::ffff:172.18.0.1", False, "172.18.0.1", False, gateway) == "unknown"
+    assert compare("172.18.0.1", False, "198.51.100.7", False, gateway) == "unknown"
+    assert compare("198.51.100.7", False, "2001:db8:5::1", False, gateway) == "unknown"
+    # A proxy nobody named, on either side, or not noted (a pairing from before the note).
+    assert compare("198.51.100.7", True, "198.51.100.7", False, gateway) == "unknown"
+    assert compare("198.51.100.7", False, "198.51.100.7", True, gateway) == "unknown"
+    assert compare("198.51.100.7", None, "198.51.100.7", False, gateway) == "unknown"
+    # No address.
+    assert compare(None, False, "198.51.100.7", False, gateway) == "unknown"
+    assert compare("198.51.100.7", False, "not an address", False, gateway) == "unknown"
+
+
 # -- the flow ---------------------------------------------------------------------------------
 
 
@@ -215,7 +314,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
 
     started = _as_rfc_8628_says(await client.post(
         f"{BASE}/pairings",
-        json={"agent": "desk", "device_label": "Desktop agent on SACHI-PC",
+        json={"agent": "desk", "device_label": "Desktop agent on WORKSTATION-01",
               "client": {"name": "Fadenstack Desktop", "version": "0.1.0", "os": "Windows 11"}},
     ))
     code = started["user_code"]
@@ -232,7 +331,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
     assert r.headers["cache-control"] == "no-store"
     seen = r.json()
     assert seen["agent"] == {"slug": "desk", "name": "Desk"} and seen["available"] is True
-    assert seen["device_label"] == "Desktop agent on SACHI-PC"
+    assert seen["device_label"] == "Desktop agent on WORKSTATION-01"
     assert seen["client"] == {"name": "Fadenstack Desktop", "version": "0.1.0", "os": "Windows 11"}
     assert seen["requester_ip"] == "127.0.0.1" and seen["same_network"] is True
     assert seen["sign_in_lasts"] == {
@@ -256,7 +355,7 @@ async def test_an_app_is_signed_in_once_the_person_approves(
     assert claims["sub"] == str(anna.id) and claims["did"] == tokens["device_id"]
     # A sign-in like any other: in My sign-ins, with the pairing's device label; it refreshes.
     mine = (await client.get(f"{BASE}/mine")).json()
-    assert [(s["device_id"], s["device_label"]) for s in mine] == [(tokens["device_id"], "Desktop agent on SACHI-PC")]
+    assert [(s["device_id"], s["device_label"]) for s in mine] == [(tokens["device_id"], "Desktop agent on WORKSTATION-01")]
     r = await client.post(f"{BASE}/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert r.status_code == status.HTTP_200_OK and r.json()["user"]["id"] == str(anna.id)
 
@@ -508,6 +607,93 @@ async def test_a_request_from_another_network_is_flagged(
     signed_in.user = await _user(dbsession)
     seen = (await _console(client, "lookup", started["user_code"])).json()
     assert seen["requester_ip"] == "203.0.113.9" and seen["same_network"] is False
+    assert seen["network"] == "other"
+
+
+async def test_the_container_network_s_gateway_on_both_sides_cannot_be_told(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker's own proxy hands on the app's request and the browser's from 127.0.0.1 here: the same address."""
+    started = await _start(client)
+    signed_in.user = await _user(dbsession)
+    seen = (await _console(client, "lookup", started["user_code"])).json()
+    assert seen["network"] == "same" and seen["same_network"] is True
+    monkeypatch.setattr(pairing, "container_gateways", lambda: frozenset({"127.0.0.1"}))
+    seen = (await _console(client, "lookup", started["user_code"])).json()
+    assert seen["network"] == "unknown" and seen["same_network"] is False
+
+
+async def test_a_request_through_a_proxy_nobody_named_cannot_be_told(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    """The header says 1 (or nothing reached the backend through it): the app's side and the browser's side alike."""
+    proxied = await _start(client)
+    row = await _pairing_row(dbsession, proxied)
+    assert row.requester_via_proxy is False
+    signed_in.user = await _user(dbsession)
+
+    # The browser's request came through such a proxy.
+    for header in ("1", None, "0, 0"):
+        headers = {pairing.VIA_PROXY_HEADER: header} if header is not None else {}
+        if header is None:
+            del client.headers[pairing.VIA_PROXY_HEADER]
+        r = await client.post(f"{BASE}/pairings/lookup", json={"code": proxied["user_code"]}, headers=headers)
+        assert r.json()["network"] == "unknown", header
+        client.headers[pairing.VIA_PROXY_HEADER] = "0"
+
+    # The app's request did.
+    r = await client.post(
+        f"{BASE}/pairings",
+        json={"agent": "desk", "device_label": "Desktop agent", "client": {"name": "App"}},
+        headers={pairing.VIA_PROXY_HEADER: "1"},
+    )
+    assert r.status_code == status.HTTP_201_CREATED, r.text
+    started = r.json()
+    assert (await _pairing_row(dbsession, started)).requester_via_proxy is True
+    seen = (await _console(client, "lookup", started["user_code"])).json()
+    assert seen["network"] == "unknown" and seen["same_network"] is False
+    # The trail says which of the two it was (ASVS 5.0 V16.2.1).
+    flags = [json.loads(e.metadata_json or "{}")["via_proxy"] for e in await _events(dbsession, "agent_pairing.start")]
+    assert sorted(flags) == [False, True]
+
+
+async def test_a_request_over_the_runtimes_network_cannot_be_told(
+    fastapi_app: FastAPI, dbsession: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model runtime's container reaches the backend without nginx: no pairing, and its header counts for nothing.
+
+    The backend tells by its own address for the request (``scope["server"]``), which no header changes.
+    """
+    monkeypatch.setattr(settings, "runtime_network", "faden-runtimes")
+    monkeypatch.setattr(runtime_network, "_subnets", (ipaddress.ip_network("172.30.0.0/16"),))
+
+    def asking(backend_address: str) -> AsyncClient:
+        return AsyncClient(
+            transport=ASGITransport(fastapi_app, client=("127.0.0.1", 40000)),
+            base_url=f"http://{backend_address}", timeout=2.0, headers={pairing.VIA_PROXY_HEADER: "0"},
+        )
+
+    async with asking("172.30.0.5") as ac:
+        r = await ac.post(f"{BASE}/pairings", json={"agent": "desk", "device_label": "App", "client": {"name": "App"}})
+    assert r.status_code == status.HTTP_404_NOT_FOUND, "over the runtimes network only the gateway's calls"
+    # Were the route answered there all the same, the header would count for nothing.
+    monkeypatch.setattr(runtime_network, "reachable_over_network", lambda method, path: True)
+    for backend_address, expected in (("172.30.0.5", True), ("172.18.0.3", False)):
+        async with asking(backend_address) as ac:
+            started = await _start(ac)
+        assert (await _pairing_row(dbsession, started)).requester_via_proxy is expected, backend_address
+
+
+async def test_a_pairing_started_before_the_server_noted_the_proxy_cannot_be_told(
+    signed_in: _As, client: AsyncClient, dbsession: AsyncSession, secret: str,
+) -> None:
+    started = await _start(client)
+    row = await _pairing_row(dbsession, started)
+    row.requester_via_proxy = None
+    await dbsession.flush()
+    signed_in.user = await _user(dbsession)
+    seen = (await _console(client, "lookup", started["user_code"])).json()
+    assert seen["network"] == "unknown" and seen["same_network"] is False
 
 
 async def test_old_pairings_are_deleted_when_a_new_one_starts(
@@ -634,13 +820,18 @@ async def test_the_migrations_upgrade_and_downgrade(dbsession: AsyncSession) -> 
     from faden_backend.db.meta import meta
 
     migration, several = _load(MIGRATION, "p41r1ng"), _load(MIGRATION_AGENTS, "p41r4gs")
+    via_proxy = _load(MIGRATION_VIA_PROXY, "p41rv14")
     assert (migration.revision, migration.down_revision) == ("p41r1ng", "st3pup0")
     assert (several.revision, several.down_revision) == ("p41r4gs", "p41r1ng")
+    assert (via_proxy.revision, via_proxy.down_revision) == ("p41rv14", "k3ys0ut")
     ours = {"agent_pairings", "agent_pairing_failures", "agent_pairing_agent"}
 
     def run(sync_conn: Any) -> None:
         context = MigrationContext.configure(sync_conn)
         with Operations.context(context):
+            via_proxy.downgrade()
+            columns = {c["name"] for c in sa.inspect(sync_conn).get_columns("agent_pairings")}
+            assert "requester_via_proxy" not in columns
             several.downgrade()
             assert "agent_pairing_agent" not in sa.inspect(sync_conn).get_table_names()
             migration.downgrade()
@@ -650,6 +841,7 @@ async def test_the_migrations_upgrade_and_downgrade(dbsession: AsyncSession) -> 
 
             migration.upgrade()
             several.upgrade()
+            via_proxy.upgrade()
             inspector = sa.inspect(sync_conn)
             assert ours <= set(inspector.get_table_names())
             indexes = {i["name"]: i for i in inspector.get_indexes("agent_pairings")}
@@ -659,10 +851,12 @@ async def test_the_migrations_upgrade_and_downgrade(dbsession: AsyncSession) -> 
             diffs = [d for d in compare_metadata(context, meta) if any(t in repr(d) for t in ours)]
             assert diffs == []
 
+            via_proxy.downgrade()
             several.downgrade()
             migration.downgrade()
             migration.upgrade()
             several.upgrade()
+            via_proxy.upgrade()
 
     connection = await dbsession.connection()
     await connection.run_sync(run)
@@ -687,7 +881,7 @@ def test_the_pairing_migrations_follow_the_second_sign_in_in_one_head() -> None:
 
 async def _start_many(client: AsyncClient, agents: list[str], **more: Any) -> Any:
     r = await client.post(
-        f"{BASE}/pairings", json={"agent": agents[0], "agents": agents, "device_label": "Word on SACHI-PC", **more},
+        f"{BASE}/pairings", json={"agent": agents[0], "agents": agents, "device_label": "Word on WORKSTATION-01", **more},
     )
     assert r.status_code == status.HTTP_201_CREATED, r.text
     return r.json()
@@ -847,7 +1041,7 @@ async def test_each_approved_agent_gives_its_tokens_once_to_the_request_naming_i
     claims = jwt.decode(outlook["access_token"], secret, algorithms=["HS256"], audience=f"agent:{outlook['agent_id']}")
     assert claims["sub"] == str(anna.id)
     mine = (await client.get(f"{BASE}/mine")).json()
-    assert sorted(s["device_label"] for s in mine) == ["Word on SACHI-PC", "Word on SACHI-PC"]
+    assert sorted(s["device_label"] for s in mine) == ["Word on WORKSTATION-01", "Word on WORKSTATION-01"]
 
     # All approved agents collected: consumed.
     assert (await _pairing_row(dbsession, started)).status == AgentPairingStatus.CONSUMED

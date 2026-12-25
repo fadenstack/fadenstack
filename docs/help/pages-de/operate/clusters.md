@@ -28,7 +28,8 @@ einem Cluster bereit (siehe [Bereitstellungen](../administer/deployments.md)).
     ![„Cluster erstellen“, Schritt „Maschinen wählen“: jede Maschine mit Adresse, Beschleunigern und Zustand, hier beide als bereits in einem anderen Cluster gekennzeichnet](../images/operate/cluster-create-machines.png)
 
 3. **Maschinen wählen**: Markieren Sie die Maschinen, die Modelle bereitstellen sollen. Bei mehr als einer Maschine
-   wählen Sie **Welche Maschine den Cluster leitet** (den Head). Wählen Sie **Weiter**.
+   wählen Sie **Welche Maschine den Cluster leitet** (den Head). Wählen Sie **Weiter**. Einen Mac wählen Sie allein
+   (siehe [Einen Mac wählen](#pick-a-mac)).
 4. **Netzwerk bestätigen**: Prüfen Sie das Netzwerk, das die Konsole vorschlägt: Eine VPN-Schnittstelle kann wie
    eine dedizierte Verbindung aussehen. Wählen Sie ein anderes Netzwerk, wenn der Vorschlag nicht das Netzwerk ist,
    auf dem der Cluster laufen soll.
@@ -59,6 +60,16 @@ nicht beigetreten: Öffnen Sie sie und lesen Sie ihren Status.
 | Eine Maschine in der Liste ist als bereits in einem anderen Cluster gekennzeichnet | Nehmen Sie sie aus diesem Cluster heraus, bevor Sie sie wählen. |
 | „Auf … läuft kein zertifiziertes Runtime-Image“ | Für diese Art von Maschine gibt es keine Runtime; nehmen Sie sie aus der Auswahl. |
 | **„Diese Maschinen können noch keinen Cluster bilden.“** | Der Netzwerkschritt hat kein Netzwerk gefunden, das alle gemeinsam haben. Prüfen Sie Verkabelung und Adressen und versuchen Sie es dann erneut. |
+
+## Einen Mac wählen {#pick-a-mac}
+
+Ein Mac mit Apple Silicon stellt Modelle allein bereit: ein Modell zur Zeit, ohne Cluster. Der Assistent kennzeichnet
+ihn mit *ein Mac: stellt allein bereit*. Einen Mac wählen Sie allein. Solange er markiert ist, lässt sich keine
+andere Maschine markieren, und solange eine andere Maschine markiert ist, kein Mac. Wählen Sie **Modelle
+bereitstellen**. Der Assistent legt die eigene Umgebung des Macs unter dem Namen an, den Sie angegeben haben,
+überspringt den Netzwerkschritt und öffnet die Umgebung. Es ist dieselbe Umgebung, die **Modelle bereitstellen** auf
+der Seite des Macs anlegt. Hat der Mac schon eine, öffnet der Assistent sie unter ihrem bisherigen Namen. Siehe
+[Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md).
 
 ## Die Seite des Clusters {#the-clusters-page}
 
@@ -163,25 +174,41 @@ Eine Kopie, die nicht umziehen kann, nennt den Grund:
 | It needs … GPU; the most another machine has free is … GPU. | Anderswo sind nicht genug Beschleuniger frei |
 | It needs about … of GPU memory; the most another machine has free is … | Anderswo ist nicht genug GPU-Speicher frei |
 
-??? info "Wann eine Kopie umzieht, und wann gestoppte Kopien zurückkommen"
+**Eine Kopie, die nicht umziehen kann, wird nicht anderswo neu gestartet.** Wenn Sie bestätigen, senkt das Leeren
+die Kopienzahl des Modells um seine Kopien auf dieser Maschine, und die Seite der Bereitstellung zeigt die niedrigere
+Zahl. Das Modell läuft mit weniger Kopien, bis Sie das Leeren beenden. Ein Modell, dessen Kopien alle auf dieser
+Maschine liegen, stoppt und zeigt **Gestoppt**. Es behält seine Zahl für den nächsten Start.
+
+Modelle mit automatischer Skalierung behalten ihre Zahl. Das gilt auch für ein Modell mit fester Zahl, das zuletzt
+angewendet wurde, bevor der Agent des Clusters 0.2.10 hatte. Ihre Kopien auf dieser Maschine stoppen, und Ray startet
+sie womöglich auf einer anderen Maschine mit freiem GPU-Anteil neu. Um das für ein Modell mit fester Zahl zu ändern,
+braucht der Cluster zuerst den Agent 0.2.10 oder neuer. Wenden Sie das Modell dann erneut an: Speichern Sie eine
+Änderung, die es neu bereitstellt, oder stoppen und starten Sie den Cluster. Seine Kopien starten dabei einmal neu.
+
+??? info "Wann zieht eine Kopie um?"
     Eine Kopie zieht nur um, wenn eine andere Maschine des Clusters die Dateien des Modells hat und sowohl den
     Anteil an Beschleunigern als auch den GPU-Speicher frei hat, den die Kopie braucht. Jede umziehende Kopie
     bedient weiter Anfragen, bis ihr Ersatz auf der anderen Maschine läuft; nichts wird vorzeitig gestoppt.
 
-    Kopien, deren Stopp Sie zugestimmt haben, starten von selbst wieder, sobald eine Maschine Platz hat, z. B.
-    nachdem das Leeren beendet wurde.
-
 Während das Leeren läuft, zeigt die Seite des Clusters es mit seinem Zustand: **Leeren beginnt**,
 **Kopien ziehen um**, **Geleert**. Eine geleerte Maschine führt nichts aus und übernimmt nichts Neues; erledigen Sie
-Ihre Arbeit an ihr.
+Ihre Arbeit an ihr. Ray lässt sie womöglich von selbst austreten, sobald nichts mehr auf ihr läuft. Der Cluster zeigt
+sie dann weiter als geleert, nicht als **Ausgefallen**, und nimmt sie erst wieder auf, wenn Sie das Leeren beenden.
 
 **Leeren beenden** (auf der Seite des Clusters oder auf der Seite der Maschine) beendet es: Die Maschine verlässt Ray
 und tritt wieder bei, und Kopien, die noch auf ihr sind, starten neu. Ray bietet keinen anderen Weg, ein Leeren
-rückgängig zu machen.
+rückgängig zu machen. Sobald die Maschine wieder im Cluster ist, bekommt jedes Modell, dessen Zahl das Leeren gesenkt
+hat, seine Zahl zurück, und ein gestopptes Modell startet wieder. Hat jemand die Zahl inzwischen geändert, bleibt sie,
+wie sie gesetzt wurde.
 
 Der Head kann nicht geleert werden, solange der Cluster läuft: Der Cluster kann ohne ihn nicht laufen. Stoppen Sie
 stattdessen den Cluster oder leeren Sie die anderen Maschinen. Leeren braucht einen aktuellen Agent auf der Maschine
 und auf dem Head; der Plan nennt die Maschinen, die aktualisiert werden müssen.
+
+Ist Ray Serve auf dem Cluster gestartet, bevor es ein Leeren befolgen konnte, lehnt der Plan ab, eine Maschine mit
+Modellkopien zu leeren. Das betrifft zum Beispiel einen Cluster, den ein älterer Agent gestartet hat und der seitdem
+läuft. Stoppen und starten Sie den Cluster dann zuerst zu einer ruhigen Zeit; seine Modelle laden dabei neu. Danach
+ziehen Kopien beim Leeren um. Eine Maschine ohne Kopien lässt sich trotzdem leeren.
 
 **Eine Kopie ist nach 30 Minuten nicht umgezogen.** Das Leeren meldet das („… have not moved after 30 minutes: the
 replacement did not start“). Lesen Sie die Fehler der Bereitstellung oder beenden Sie das Leeren.
@@ -194,7 +221,11 @@ replacement did not start“). Lesen Sie die Fehler der Bereitstellung oder been
 
 Die Maschine wird zuerst geleert, dann verlässt sie Ray und den Cluster (**Verlässt den Cluster**). Sie bleibt
 registriert und kann einem anderen Cluster beitreten. **Entfernen abbrechen** bricht den Vorgang ab, solange die
-Maschine noch geleert wird.
+Maschine noch geleert wird, und gibt den Modellen ihre Zahl zurück wie **Leeren beenden**.
+
+Nach dem Entfernen behält jedes Modell, dessen Zahl das Leeren gesenkt hat, die niedrigere Zahl, und ein gestopptes
+Modell bleibt gestoppt. Um eine Zahl zu erhöhen, wählen Sie auf der Seite der Bereitstellung **Skalieren**, setzen
+**Kopien** und wählen **Anwenden**. Um ein gestopptes Modell zu starten, wählen Sie auf seiner Seite **Start**.
 
 Auf einem gestoppten Cluster läuft nichts, daher wird die Maschine nur aus dem Eintrag entfernt. Um den Head
 herauszunehmen, stoppen Sie zuerst den Cluster.

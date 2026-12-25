@@ -80,7 +80,7 @@ def test_the_cli_sends_the_installs_token(
     tmp_path: Path, posted: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (tmp_path / ".env").write_text(f"{BOOTSTRAP_TOKEN_KEY}=the-token\n", encoding="utf-8")
-    monkeypatch.setattr(bootstrap, "check_needs_bootstrap", lambda _url: True)
+    monkeypatch.setattr(bootstrap, "check_needs_bootstrap", lambda _url, _install=None: True)
 
     creds = bootstrap.bootstrap_interactive("https://console.example", tmp_path, auto_confirm=True)
 

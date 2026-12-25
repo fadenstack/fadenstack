@@ -123,6 +123,9 @@ describe("diagnose", () => {
   it("explains the gateway's own error codes", () => {
     expect(ids(call({ status_code: 502, error_code: "upstream_refused" }))).toEqual(["upstream_refused"]);
     expect(ids(call({ status_code: 503, error_code: "no_capacity" }))).toEqual(["no_capacity"]);
+    // Too many of one person's requests waiting for a slot: not a limit under Governance.
+    expect(ids(call({ status_code: 429, error_code: "too_many_waiting" }))).toEqual(["too_many_waiting"]);
+    expect(ids(call({ status_code: 429, error_code: "rate_limit_rpm" }))).toEqual(["rate_limited"]);
     expect(ids(call({ status_code: 401, error_code: "api_token_expired" }))).toEqual(["auth"]);
     expect(ids(call({ status_code: 404, error_code: "model_not_found" }))).toEqual(["unknown_model"]);
     // A model the tenant may use whose servers are all down: unreachable, not unknown.

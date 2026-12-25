@@ -51,9 +51,13 @@ feste Revision und prüft sie gegen ihre Prüfsumme. Beide Modelle stehen unter 
 auf DeBERTa-V3-Modellen von Microsoft auf, die unter der MIT-Lizenz stehen.
 
 Das Werkzeug `faden` enthält die Dateien der Installation; seine Python-Abhängigkeiten installiert pip, und sie
-behalten ihre eigenen Lizenzen. Die eigenständigen Programme `faden` und `faden-agent` bündeln ihre
-Python-Abhängigkeiten, Python selbst und die nativen Bibliotheken, die es nutzt (OpenSSL, zlib, libffi, xz und
-andere): Jedes Release legt deren Lizenztexte neben das Programm. Die Images, die die Dateien der
+behalten ihre eigenen Lizenzen.
+Die eigenständigen Programme `faden` und `faden-agent` bündeln ihre Python-Abhängigkeiten, Python selbst und die
+nativen Bibliotheken, die es nutzt (OpenSSL, zlib, libffi, xz und andere). Ab `faden-agent` 0.2.9 und `faden` 0.4.4
+legt jedes Release deren Hinweise neben das Programm. Ab `faden` 0.7.4 und `faden-agent` 0.3.0 enthalten
+sie den vollständigen Text jeder Lizenz, auf die sie verweisen. Für frühere Releases
+siehe [Teile unter GNU GPL und LGPL in den Programmen](#gpl-and-lgpl-binaries).
+Die Images, die die Dateien der
 Installation nennen, werden separat heruntergeladen und behalten ihre eigenen Bedingungen.
 
 ## Auf den GPU-Maschinen {#on-the-gpu-machines}
@@ -136,6 +140,33 @@ Das Paket pyzmq bringt libzmq mit, das unter der MPL-2.0 steht. Die Datei nennt 
 
 Den Quellcode aller Teile unserer Images unter der GNU GPL oder LGPL stellen wir auch auf Anfrage bereit. Das Angebot gilt
 drei Jahre lang nach jedem Release: [emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
+
+## Teile unter GNU GPL und LGPL in den Programmen faden und faden-agent {#gpl-and-lgpl-binaries}
+
+Die Linux-Programme `faden` und `faden-agent` bündeln Bibliotheken aus dem System, auf dem sie gebaut wurden.
+Frühere Releases können diese enthalten:
+
+| Bibliothek | Programme und Releases | Lizenz |
+|---|---|---|
+| libuuid (`libuuid.so.1`, aus util-linux), für das Python-Modul `_uuid` | `faden-agent` 0.2.7 bis 0.2.12, `faden` 0.4.2 bis 0.7.3 | Zum Teil die GNU LGPL ohne Versionsnummer, also ist jede Version wählbar: LGPL-2.1 und LGPL-3.0 |
+| GNU readline | `faden-agent` 0.2.7 und 0.2.8, `faden` 0.4.2 und 0.4.3 | GPL-3.0 |
+| libgcc_s | `faden-agent` 0.2.7 bis 0.2.12, `faden` 0.4.2 bis 0.7.3 | GPL-3.0 mit der GCC Runtime Library Exception 3.1 |
+
+Ab `faden-agent` 0.2.9 und `faden` 0.4.4 enthalten die Hinweise neben diesen Programmen die Copyright-Dateien der
+Pakete. Einige verweisen auf `/usr/share/common-licenses`, statt den Lizenztext zu enthalten. Hier sind diese Texte:
+[common-licenses bei v0.7.4](https://github.com/fadenstack/fadenstack/tree/af855de89aeed8bb40fa7102a3fbd54e719dec96/release/licenses/common-licenses).
+
+Neben `faden-agent` 0.2.7 und 0.2.8 sowie `faden` 0.4.2 und 0.4.3 lagen keine Hinweise zu Drittkomponenten. Ihre
+Hinweise, mit jedem Lizenztext vollständig, finden Sie hier: [THIRD-PARTY-NOTICES.txt](https://github.com/fadenstack/fadenstack/blob/af855de89aeed8bb40fa7102a3fbd54e719dec96/release/licenses/earlier-binaries/THIRD-PARTY-NOTICES.txt).
+
+Jeder, der eine dieser Binärdateien hat, erhält von uns kostenlos den vollständigen korrespondierenden Quelltext von
+libuuid und, wo enthalten, von readline. Das gilt mindestens drei Jahre nach jeder hier genannten Version. Für libuuid ist
+das der Quelltext von util-linux, wie er gebaut wurde. Wo readline enthalten ist, gehören auch der Quelltext unseres
+Programms zum Tag der Version, das Build-Skript sowie die Quelltexte von Python und readline dazu. Anfragen über
+[emagin8.de/contact](https://emagin8.de/contact?subject=Fadenstack%20source%20request).
+
+Ab `faden` 0.7.4 und `faden-agent` 0.3.0 lassen die Programme libuuid weg. Sie behalten
+libgcc_s, und jedes Release legt den vollständigen Text jeder Lizenz bei, auf die seine Hinweise verweisen.
 
 ## Quellen {#sources}
 

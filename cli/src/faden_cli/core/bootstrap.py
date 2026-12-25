@@ -12,15 +12,22 @@ is sent in the ``X-Faden-Bootstrap-Token`` header.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
 import httpx
 
 from faden_cli.core.console import console, error, success, warning
-from faden_cli.core.edge import verify_for
+from faden_cli.core.edge import (
+    PROXY_CONTAINER,
+    first_certificate,
+    is_this_machine_url,
+    served_certificate,
+    verify_for,
+)
 from faden_cli.core.env_gen import BOOTSTRAP_TOKEN_KEY, read_env_file
-from faden_cli.core.private_files import write_private
+from faden_cli.core.private_files import write_durable
 
 #: The header the backend reads the install's bootstrap token from.
 BOOTSTRAP_TOKEN_HEADER = "X-Faden-Bootstrap-Token"  # noqa: S105 - a header name
@@ -29,25 +36,57 @@ BOOTSTRAP_TOKEN_HEADER = "X-Faden-Bootstrap-Token"  # noqa: S105 - a header name
 MIN_PASSWORD_LENGTH = 8
 
 
-def wait_for_backend(base_url: str, *, timeout: int = 120) -> bool:
-    """Poll the backend health endpoint until it responds 200."""
+def wait_for_backend(base_url: str, *, timeout: int = 120, install_dir: Path | None = None) -> bool:
+    """Poll the backend health endpoint until it responds 200.
+
+    *install_dir* is the install the console belongs to: its certificate is checked against it (verify_for).
+    A certificate that does not pass the check (expired, or not the install's) is named when time runs out.
+    """
     deadline = time.monotonic() + timeout
     health_url = f"{base_url}/api/health"
+    refused = ""
     while time.monotonic() < deadline:
         try:
-            resp = httpx.get(health_url, timeout=5, verify=verify_for(base_url))
+            resp = httpx.get(health_url, timeout=5, verify=verify_for(base_url, install_dir))
             if resp.status_code == 200:  # noqa: PLR2004
                 return True
-        except httpx.HTTPError:
-            pass
+        except httpx.HTTPError as exc:
+            refused = str(exc) if "CERTIFICATE_VERIFY_FAILED" in str(exc) else ""
         time.sleep(2)
+    if refused:
+        warning(
+            f"The console at {base_url} answers, but its certificate did not pass the check: {refused}. "
+            + _reload_hint(base_url, install_dir)
+            + "faden tls status shows the certificate the install serves."
+        )
     return False
 
 
-def check_needs_bootstrap(base_url: str) -> bool | None:
+def _reload_hint(base_url: str, install_dir: Path | None) -> str:
+    """How to have the proxy load tls/edge.crt when it presents another certificate; empty otherwise.
+
+    A renewal or faden tls with --no-restart writes the file; the proxy goes on presenting what it loaded.
+    """
+    from faden_cli.core import tls  # noqa: PLC0415
+
+    if install_dir is None or not is_this_machine_url(base_url):
+        return ""
+    on_disk = first_certificate(Path(install_dir) / tls.TLS_DIR / tls.CERT_FILE)
+    served = served_certificate(base_url)
+    if on_disk is None or served is None or served == on_disk:
+        return ""
+    return (
+        "The proxy presents another certificate than tls/edge.crt. If that file is new (a renewal, or"
+        f" faden tls with --no-restart), reload the proxy: docker exec {PROXY_CONTAINER} nginx -s reload. "
+    )
+
+
+def check_needs_bootstrap(base_url: str, install_dir: Path | None = None) -> bool | None:
     """Return True if the system needs bootstrap, False if already done, None on error."""
     try:
-        resp = httpx.get(f"{base_url}/api/bootstrap/status", timeout=10, verify=verify_for(base_url))
+        resp = httpx.get(
+            f"{base_url}/api/bootstrap/status", timeout=10, verify=verify_for(base_url, install_dir),
+        )
         if resp.status_code == 200:  # noqa: PLR2004
             return resp.json().get("needs_bootstrap", False)
     except httpx.HTTPError:
@@ -68,10 +107,12 @@ def run_bootstrap(
     generate_api_token: bool = True,
     tenant_id: str = "default",
     token: str | None = None,
+    install_dir: Path | None = None,
 ) -> dict | None:
     """Call the bootstrap endpoint and return the credentials dict, or None on failure.
 
-    *token* is the install's bootstrap token; the backend refuses without it.
+    *token* is the install's bootstrap token; the backend refuses without it. *install_dir* is the install
+    the console's certificate is checked against (verify_for).
     """
     payload: dict = {
         "email": email,
@@ -87,7 +128,7 @@ def run_bootstrap(
             json=payload,
             headers={BOOTSTRAP_TOKEN_HEADER: token} if token else None,
             timeout=30,
-            verify=verify_for(base_url),
+            verify=verify_for(base_url, install_dir),
         )
     except httpx.HTTPError as exc:
         error(f"Could not reach backend: {exc}")
@@ -175,6 +216,24 @@ def display_credentials(creds: dict) -> None:
     )
 
 
+#: An error code the backend answers with (fastapi-users: ``LOGIN_BAD_CREDENTIALS``).
+_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{2,63}")
+
+
+def refusal(resp: httpx.Response) -> str:
+    """``HTTP <status>``, with the backend's error code if it sends one: ``HTTP 400: LOGIN_BAD_CREDENTIALS``.
+
+    Only a code is shown: a detail of another shape, such as a validation error, can quote what was sent, the
+    e-mail and the password too.
+    """
+    try:
+        detail = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    code = detail if isinstance(detail, str) and _ERROR_CODE.fullmatch(detail) else ""
+    return f"HTTP {resp.status_code}: {code}" if code else f"HTTP {resp.status_code}"
+
+
 def sign_in_with_saved_credentials(backend_url: str, directory: Path) -> str | None:
     """A sign-in for the administrator saved in *directory*'s ``.bootstrap-credentials``, or ``None``."""
     creds_path = directory / ".bootstrap-credentials"
@@ -193,13 +252,13 @@ def sign_in_with_saved_credentials(backend_url: str, directory: Path) -> str | N
             f"{backend_url.rstrip('/')}/api/auth/jwt/login",
             data={"username": email, "password": password},
             timeout=15,
-            verify=verify_for(backend_url),
+            verify=verify_for(backend_url, directory),
         )
     except httpx.HTTPError as exc:
         warning(f"Could not sign in with the saved credentials: {exc}")
         return None
     if resp.status_code != 200:  # noqa: PLR2004
-        warning(f"Signing in with the saved credentials failed (HTTP {resp.status_code}).")
+        warning(f"Signing in with the saved credentials failed ({refusal(resp)}).")
         return None
     return resp.json().get("access_token") or None
 
@@ -218,8 +277,9 @@ def save_credentials_file(creds: dict, directory: Path) -> Path | None:
     )
 
     try:
-        # Readable by its owner only from the start: it was written with the default mode, then narrowed.
-        write_private(creds_path, ("\n".join(content_lines) + "\n").encode("utf-8"))
+        # Readable by its owner only from the start: it was written with the default mode, then narrowed. Durable:
+        # it holds the first administrator's password.
+        write_durable(creds_path, ("\n".join(content_lines) + "\n").encode("utf-8"))
         return creds_path
     except OSError as exc:
         error(f"Could not save credentials file: {exc}")
@@ -242,7 +302,7 @@ def bootstrap_interactive(
     import click  # noqa: PLC0415
 
     # ── Check if bootstrap is needed ──────────────────────────
-    needs = check_needs_bootstrap(base_url)
+    needs = check_needs_bootstrap(base_url, install_dir)
     if needs is None:
         warning("Could not determine bootstrap status — skipping admin setup.")
         return None
@@ -265,6 +325,7 @@ def bootstrap_interactive(
         password=password,
         generate_api_token=True,
         token=read_bootstrap_token(install_dir),
+        install_dir=install_dir,
     )
     if not creds:
         return None

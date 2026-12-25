@@ -30,9 +30,10 @@ from faden_gateway.services.gateway.pricing import PricingService
 from faden_gateway.services.gateway.provenance_client import ProvenanceClient
 from faden_gateway.services.gateway.proxy import create_shared_http_client
 from faden_gateway.services.gateway.jwt_secret import load_jwt_secret_from_backend_db
-from faden_gateway.services.gateway.settings_loader import load_system_settings_from_backend_db
+from faden_gateway.services.gateway import settings_loader
 from faden_gateway.services.extensions import load_plugin
 from faden_gateway.services.extensions import registry as extension_registry
+from faden_gateway.web import otlp
 from faden_gateway.services.gateway import tenant_restrictions
 from faden_gateway.services.gateway.agents import build_agent_directory
 from faden_gateway.services.gateway.usage_group import build_user_resolvers
@@ -74,9 +75,14 @@ def setup_opentelemetry(app: FastAPI) -> None:  # pragma: no cover
 
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(
-                endpoint=settings.opentelemetry_endpoint,
-                insecure=settings.opentelemetry_insecure,
+            otlp.WithoutQueries(
+                OTLPSpanExporter(
+                    endpoint=settings.opentelemetry_endpoint,
+                    insecure=otlp.plain(
+                        settings.opentelemetry_endpoint,
+                        insecure=settings.opentelemetry_insecure,
+                    ),
+                ),
             ),
         ),
     )
@@ -176,6 +182,7 @@ def _setup_db(app: FastAPI) -> None:  # pragma: no cover
         pool_size=settings.db_pool_size,
         connect_args={"ssl": build_asyncpg_ssl(settings.db_ssl_mode, settings.db_ssl_ca_bundle)},
         max_overflow=settings.db_max_overflow,
+        pool_timeout=settings.db_pool_timeout,
     )
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     app.state.db_engine = engine
@@ -246,6 +253,14 @@ def _setup_service_registry(app: FastAPI) -> None:
     app.state.service_registry = service_registry
 
 
+#: The start-up warning while the provenance module is off (EU AI Act Art. 50(2) asks for the marks).
+PROVENANCE_OFF = (
+    "Content provenance is off: Fadenstack does not mark generated content as AI-generated "
+    "(EU AI Act Art. 50(2)). Switch it on under Modules in the console. faden module enable provenance "
+    "and faden up switch it on only where the console has not switched it off."
+)
+
+
 def _setup_provenance(app: FastAPI) -> None:
     """The provenance service's client on ``app.state.provenance_client``; ``None`` with the module off.
 
@@ -253,7 +268,15 @@ def _setup_provenance(app: FastAPI) -> None:
     whose answer carries pictures has them marked with it (``GatewayService``,
     ``picture_marking``), and the services manifest checks the module with the
     client's probe, which reads the engine's contract and capabilities.
+
+    With the module off, each worker says so once, as a warning (:data:`PROVENANCE_OFF`): the
+    gateway then marks no picture, signs no receipt and lets unmarked text through
+    (``text_marking``). The backend follows the same switch and gives no runtime a watermark key. Both
+    read the console's stored setting (``faden_gateway.provenance_enabled``) over their environment at
+    start (``settings_loader``), so ``faden module enable`` alone does not undo the console's Stop.
     """
+    if not settings.provenance_enabled:
+        log.warning(PROVENANCE_OFF)
     client: ProvenanceClient | None = None
     url = service_registry.get_url("provenance")
     if url:
@@ -419,7 +442,8 @@ async def lifespan_setup(
         _litellm.ssl_verify = settings.tls_outbound_default_ca_bundle
 
     await _load_jwt_secret_from_backend_db()
-    await load_system_settings_from_backend_db()
+    # A read that fails is tried again for a while (the backend's database may still be being made).
+    await settings_loader.load_system_settings_at_start()
     # The usage time zone (the tokens-per-day cap's calendar day) and retention; read again at each
     # run of the usage rollup job.
     from faden_gateway.services.gateway import usage_settings  # noqa: PLC0415
@@ -500,6 +524,9 @@ async def lifespan_setup(
                 log.debug("Price cache refresh failed", exc_info=True)
 
     pricing_task = asyncio.create_task(_pricing_refresh_loop())
+    # The backend stores the default PII policy when it starts, which can end after this. While this worker
+    # does not know its PII settings, it reads them again; cloud routes wait for them (settings_loader).
+    pii_settings_task = settings_loader.start_following()
     turn_sweep_task = asyncio.create_task(_turn_sweep_loop(app), name="turn_sweep")
     # The model slots of this worker's requests in flight, renewed while they run (services/gateway/lease.py).
     from faden_gateway.services.gateway.lease import renew_loop  # noqa: PLC0415
@@ -547,6 +574,7 @@ async def lifespan_setup(
     await trace_live.stop()
     await device_hub.stop()
     pricing_task.cancel()
+    pii_settings_task.cancel()
     turn_sweep_task.cancel()
     lease_renew_task.cancel()
     purge_task.cancel()

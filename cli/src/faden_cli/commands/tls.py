@@ -20,14 +20,13 @@ import click
 
 from faden_cli.core import tls
 from faden_cli.core.console import console, error, info, success, warning
-from faden_cli.core.edge import console_url, url_for
+from faden_cli.core.edge import PROXY_CONTAINER, console_url, url_for
 from faden_cli.core.env_gen import read_env_file
 from faden_cli.core.settings import load_config
 
 PROXY_SERVICE = "nginx"
 #: A connected agent asks for the authority every minute (agent's TRUST_REFRESH_SEC).
 MACHINE_TRUST_WAIT_SEC = 70
-PROXY_CONTAINER = "faden-nginx"
 RELOAD_COMMAND = "sh /etc/nginx/faden/select-config.sh && nginx -s reload"
 
 
@@ -50,6 +49,11 @@ def _proxy_running() -> bool:
         check=False,
     )
     return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def proxy_running() -> bool:
+    """Whether the proxy container runs; one that ran before a certificate was written serves the old one."""
+    return _proxy_running()
 
 
 def _reload_proxy() -> bool:
@@ -98,7 +102,7 @@ def apply_to_proxy(install_dir: Path, *, recreate: bool = False, reload: bool = 
         error(f"Restarting the proxy failed (exit code {rc}); see: faden logs {PROXY_SERVICE}")
         return False
     url = console_url(install_dir, read_env_file(install_dir / ".env"))
-    if wait_for_backend(url, timeout=90):
+    if wait_for_backend(url, timeout=90, install_dir=install_dir):
         success(f"The console answers at {url}")
         return True
     error(f"The console does not answer at {url}; see: faden logs {PROXY_SERVICE}")

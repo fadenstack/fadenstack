@@ -113,9 +113,29 @@ export interface MyUsage {
   privacy: MyPrivacy;
 }
 
-/** A period of the admin series; `suppressed`: fewer than k people, no measures to show. */
+/**
+ * What a period of the admin series is: `shown`; `under_k` (fewer than k people that day, or an hour hidden
+ * with them); `not_counted` (a change of the time zone may have cut the day, or an hour of a day its hours do
+ * not add up to); `open` (not finished yet: a day counts about two days after it ends); `gone` (a day older
+ * than the daily figures are kept, an hour older than the hourly ones). A month is shown when any of its days
+ * is, else the first of open, not counted, under k, gone.
+ */
+export type UsagePeriodState = "shown" | "under_k" | "not_counted" | "open" | "gone";
+
+/** A period of the admin series; `suppressed`: no measures to show (`state` says why). */
 export interface AdminUsagePeriod extends UsagePeriod {
   suppressed: boolean;
+  state: UsagePeriodState;
+  /** Months: how many of its days count in no figure. */
+  days_left_out?: number;
+}
+
+/** The days of the range that count in no figure, by reason. */
+export interface UsageDaysLeftOut {
+  under_k: number;
+  not_counted: number;
+  open: number;
+  gone: number;
 }
 
 /**
@@ -150,10 +170,16 @@ export interface AdminUsage {
   min_group_size: number;
   /** Fewer than k active people on the instance (S12). */
   small_instance: boolean;
-  /** `people` null below k. */
+  /**
+   * The finished days shown, added up: a lower bound. `people` is the most on one day, null below k.
+   */
   totals: Measures & { people: number | null };
   series: AdminUsagePeriod[];
   groups: AdminUsageGroup[];
+  /** The days of the range left out of every figure. */
+  days_left_out: UsageDaysLeftOut;
+  /** The newest finished day (`YYYY-MM-DD`); null: none yet. */
+  closed_through: string | null;
   person_reporting: boolean;
   /** Person-level reporting is on and the caller holds `usage.people:audit`. */
   can_view_people: boolean;

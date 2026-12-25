@@ -6,59 +6,22 @@ import type {
   NodeProfileUpdatePayload,
 } from "~/api/nodes";
 import { FormDialog } from "~/components/FormDialog";
+import {
+  PACKAGE_MANAGERS,
+  REBOOT_POLICIES,
+  UPGRADE_COMMANDS,
+  type UpdateSettings,
+  readUpdateSettings,
+  rebootPolicyLabel,
+  writeUpdateSettings,
+} from "~/pages/admin/nodes/nodeProfileUpdates";
 
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
-import Tab from "@mui/material/Tab";
-import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-
-/* ── JSON editor for a config section ────────────────────────────────── */
-
-function JsonConfigField({
-  label,
-  value,
-  onChange,
-  error,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  error?: string;
-}) {
-  return (
-    <TextField
-      label={label}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      multiline
-      minRows={4}
-      maxRows={12}
-      fullWidth
-      error={!!error}
-      helperText={error}
-      slotProps={{
-        input: { sx: { fontFamily: "monospace", fontSize: "0.85rem" } },
-      }}
-    />
-  );
-}
-
-/* ── config section tabs ─────────────────────────────────────────────── */
-
-const CONFIG_SECTIONS = [
-  { key: "runtime_config", label: "Runtime" },
-  { key: "gpu_config", label: "GPU" },
-  { key: "storage_config", label: "Storage" },
-  { key: "network_config", label: "Network" },
-  { key: "logging_config", label: "Logging" },
-  { key: "security_config", label: "Security" },
-  { key: "update_config", label: "Updates" },
-] as const;
-
-type ConfigKey = (typeof CONFIG_SECTIONS)[number]["key"];
 
 /* ── main dialog component ───────────────────────────────────────────── */
 
@@ -71,6 +34,10 @@ interface Props {
   profile?: NodeProfile | null;
 }
 
+/**
+ * A profile's name and its update settings. Only those reach a machine; the profile's other
+ * sections are neither shown nor sent, so a saved profile keeps them as they are.
+ */
 export default function NodeProfileFormDialog({
   open,
   onClose,
@@ -83,75 +50,35 @@ export default function NodeProfileFormDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isDefault, setIsDefault] = useState(false);
-  const [configTexts, setConfigTexts] = useState<Record<ConfigKey, string>>(
-    {} as Record<ConfigKey, string>,
-  );
-  const [configErrors, setConfigErrors] = useState<
-    Partial<Record<ConfigKey, string>>
-  >({});
+  const [updates, setUpdates] = useState<UpdateSettings>(readUpdateSettings({}));
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState(0);
 
   useEffect(() => {
     if (!open) return;
-    if (profile) {
-      setName(profile.name);
-      setDescription(profile.description ?? "");
-      setIsDefault(profile.is_default);
-      const texts = {} as Record<ConfigKey, string>;
-      for (const sec of CONFIG_SECTIONS) {
-        const raw = profile[sec.key] as Record<string, unknown>;
-        texts[sec.key] =
-          raw && Object.keys(raw).length > 0
-            ? JSON.stringify(raw, null, 2)
-            : "{}";
-      }
-      setConfigTexts(texts);
-    } else {
-      setName("");
-      setDescription("");
-      setIsDefault(false);
-      const texts = {} as Record<ConfigKey, string>;
-      for (const sec of CONFIG_SECTIONS) texts[sec.key] = "{}";
-      setConfigTexts(texts);
-    }
-    setConfigErrors({});
-    setActiveTab(0);
+    setName(profile?.name ?? "");
+    setDescription(profile?.description ?? "");
+    setIsDefault(profile?.is_default ?? false);
+    setUpdates(readUpdateSettings(profile?.update_config));
   }, [open, profile]);
 
-  function validate(): boolean {
-    const errors: Partial<Record<ConfigKey, string>> = {};
-    for (const sec of CONFIG_SECTIONS) {
-      try {
-        JSON.parse(configTexts[sec.key] || "{}");
-      } catch {
-        errors[sec.key] = "Invalid JSON";
-      }
-    }
-    setConfigErrors(errors);
-    return Object.keys(errors).length === 0 && name.trim().length > 0;
+  function set<K extends keyof UpdateSettings>(key: K, value: UpdateSettings[K]) {
+    setUpdates((prev) => ({ ...prev, [key]: value }));
   }
 
   async function handleSubmit() {
-    if (!validate()) return;
+    if (!name.trim()) return;
     setSaving(true);
     try {
-      const configs: Partial<Record<ConfigKey, Record<string, unknown>>> = {};
-      for (const sec of CONFIG_SECTIONS) {
-        configs[sec.key] = JSON.parse(configTexts[sec.key] || "{}");
-      }
       await onSave({
         name: name.trim(),
         description: description.trim() || null,
         is_default: isDefault,
-        ...configs,
+        update_config: writeUpdateSettings(profile?.update_config, updates),
       });
     } finally {
       setSaving(false);
     }
   }
-
-  const currentSection = CONFIG_SECTIONS[activeTab];
 
   return (
     <FormDialog
@@ -164,7 +91,7 @@ export default function NodeProfileFormDialog({
       submitDisabled={!name.trim()}
       onSubmit={() => void handleSubmit()}
       onClose={onClose}
-      maxWidth="md"
+      maxWidth="sm"
     >
       <Stack spacing={2} sx={{ mt: 1 }}>
         <TextField
@@ -193,35 +120,73 @@ export default function NodeProfileFormDialog({
           label={t("node_profiles.is_default")}
         />
 
-        <Typography variant="subtitle2" sx={{ mt: 1 }}>
-          {t("node_profiles.configuration")}
-        </Typography>
-        <Tabs
-          value={activeTab}
-          onChange={(_, v) => setActiveTab(v as number)}
-          variant="scrollable"
-          scrollButtons="auto"
+        <Stack spacing={0.5} sx={{ pt: 1 }}>
+          <Typography variant="subtitle2">
+            {t("node_profiles.updates_title")}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {t("node_profiles.updates_help")}
+          </Typography>
+        </Stack>
+        <TextField
+          select
+          label={t("node_profiles.package_manager")}
+          value={updates.package_manager}
+          onChange={(e) =>
+            set("package_manager", e.target.value as UpdateSettings["package_manager"])
+          }
+          fullWidth
         >
-          {CONFIG_SECTIONS.map((sec) => (
-            <Tab
-              key={sec.key}
-              label={t(`node_profiles.section_${sec.key}`, sec.label)}
-              sx={{
-                color: configErrors[sec.key] ? "error.main" : undefined,
-              }}
-            />
+          {PACKAGE_MANAGERS.map((mgr) => (
+            <MenuItem key={mgr} value={mgr}>
+              {mgr === "auto" ? t("node_profiles.package_manager_auto") : mgr}
+            </MenuItem>
           ))}
-        </Tabs>
-        {currentSection && (
-          <JsonConfigField
-            label={currentSection.label}
-            value={configTexts[currentSection.key] ?? "{}"}
-            onChange={(v) =>
-              setConfigTexts((prev) => ({ ...prev, [currentSection.key]: v }))
-            }
-            error={configErrors[currentSection.key]}
-          />
-        )}
+        </TextField>
+        <TextField
+          select
+          label={t("node_profiles.upgrade_command")}
+          value={updates.upgrade_command}
+          onChange={(e) =>
+            set("upgrade_command", e.target.value as UpdateSettings["upgrade_command"])
+          }
+          fullWidth
+        >
+          {UPGRADE_COMMANDS.map((cmd) => (
+            <MenuItem key={cmd} value={cmd}>
+              {t(
+                cmd === "dist-upgrade"
+                  ? "node_profiles.upgrade_dist"
+                  : "node_profiles.upgrade_upgrade",
+              )}
+            </MenuItem>
+          ))}
+        </TextField>
+        <TextField
+          select
+          label={t("node_profiles.reboot_policy")}
+          value={updates.reboot_policy}
+          onChange={(e) =>
+            set("reboot_policy", e.target.value as UpdateSettings["reboot_policy"])
+          }
+          helperText={t("node_profiles.reboot_help")}
+          fullWidth
+        >
+          {REBOOT_POLICIES.map((policy) => (
+            <MenuItem key={policy} value={policy}>
+              {t(rebootPolicyLabel(policy))}
+            </MenuItem>
+          ))}
+        </TextField>
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={updates.firmware_enabled}
+              onChange={(e) => set("firmware_enabled", e.target.checked)}
+            />
+          }
+          label={t("node_profiles.firmware_enabled")}
+        />
       </Stack>
     </FormDialog>
   );

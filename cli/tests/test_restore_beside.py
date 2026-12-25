@@ -13,6 +13,7 @@ talk to it as the restore does, through ``docker exec``; nothing else is reached
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import secrets
@@ -336,17 +337,23 @@ def test_names_and_files_out_of_the_backup_are_refused(db: SimpleNamespace, tmp_
 def test_the_restore_refuses_without_room(db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _backend_060(db)
     manifest = _backup(db, tmp_path / "b", ["faden_backend"])
-    filesystem, _ = restore_swap.data_free()
-    # Exactly too little: what the copy and the reserve need, less one byte.
-    need = backup.disk_need(backup.dump_files(tmp_path / "b", manifest), restore_swap.databases(), [],
-                            SimpleNamespace(env_file=None), tmp_path)  # type: ignore[arg-type]
-    monkeypatch.setattr(restore_swap, "data_free", lambda: (filesystem, need.databases + need.reserve - 1))
+    # The free room is set from the need prepare_restore computes itself. The live databases' size can move by a
+    # few bytes between two readings (Postgres writes as it runs), so a need the test read beforehand can differ.
+    real_disk_need = backup.disk_need
+    room = SimpleNamespace(short=1)
 
+    def disk_need(*args: Any, **kwargs: Any) -> restore_swap.DiskNeed:
+        need = real_disk_need(*args, **kwargs)
+        return dataclasses.replace(need, data_free=need.databases + need.reserve - room.short)
+
+    monkeypatch.setattr(backup, "disk_need", disk_need)
+
+    # Exactly too little: what the copy and the reserve need, less one byte.
     with pytest.raises(restore_swap.RestoreRefused, match=r"Not enough room.*Nothing was changed"):
         _prepare(tmp_path, tmp_path / "b", manifest)
     assert _databases(db) == ["faden_backend"], "no copy was started"
 
-    monkeypatch.setattr(restore_swap, "data_free", lambda: (filesystem, need.databases + need.reserve))
+    room.short = 0  # exactly enough
     prepared, _ = _prepare(tmp_path, tmp_path / "b", manifest)
     assert prepared.names == ["faden_backend"]
 
@@ -685,3 +692,72 @@ def test_a_release_that_is_no_version_leaves_the_marker(
     assert result.exit_code == 0, result.output
     assert (install.root / bundle.MARKER).read_bytes() == before
     assert "Still to do" not in _text(result)
+
+
+# ── OpenBao plan 16, R0: the key check before the drop, the key record, the release marker ──
+
+
+def test_keys_that_do_not_open_the_restored_data_go_back_before_the_drop(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After drop_old a restore cannot go back: the key check comes first, and a failure goes back."""
+    from faden_cli.core import key_check, key_record  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    before = {n: _content(db, n) for n in ("faden_backend", "faden_gateway")}
+    env_path = install.root / ".env"
+    key_record.save_from_env(env_path)
+    env_before, record_before = env_path.read_bytes(), key_record.path_for(env_path).read_bytes()
+    monkeypatch.setattr(key_check, "run", lambda *a, **k: key_check.Result(
+        passed=["faden-backend"],
+        failed=["faden-gateway: FADEN_GATEWAY_ENCRYPTION_KEY does not open what it sealed (chat_message.content)"],
+    ))
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 1, result.output
+    assert "do not open the restored data" in _text(result) and "chat_message.content" in _text(result)
+    assert "Everything the restore changed went back" in _text(result)
+    assert {n: _content(db, n) for n in before} == before, "the databases before the restore are live again"
+    assert _databases(db) == ["faden_backend", "faden_gateway"]
+    assert env_path.read_bytes() == env_before
+    assert key_record.path_for(env_path).read_bytes() == record_before, "the record went back with .env"
+
+
+def test_a_healthy_restore_writes_the_record_and_names_the_backups_release(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path
+) -> None:
+    """After going back by a restore the marker names the backup's release (core's _mark_release), and the record."""
+    from faden_cli.core import bundle, key_record  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    (install.root / bundle.MARKER).write_text('{"version": "0.7.0rc1"}\n', encoding="utf-8")
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert bundle.installed_release(install.root) == "0.6.0"
+    assert "(release 0.6.0)" in _text(result)
+    assert key_record.state(install.root / ".env") == "fresh", "written from the restored .env after the check"
+
+
+def test_the_restored_env_and_its_record_are_on_disk_before_the_old_databases_go(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After drop_old there is no going back: what opens the restored data must survive a power loss first."""
+    from faden_cli.core import key_record, private_files  # noqa: PLC0415
+
+    folder = _full_backup(db, tmp_path)
+    _upgrade_to_070(db)
+    order: list[str] = []
+    monkeypatch.setattr(private_files, "sync_file", lambda path: order.append(Path(path).name))
+    real_drop = restore_swap.drop_old
+    monkeypatch.setattr(restore_swap, "drop_old", lambda swapped: order.append("drop_old") or real_drop(swapped))
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert order.index(".env") < order.index("drop_old")
+    assert order.index(key_record.FILE) < order.index("drop_old"), "the record written after the key check"

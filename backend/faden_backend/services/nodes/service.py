@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from faden_backend.services.docker.image_ref import check_runtime_images
 
@@ -47,6 +48,17 @@ _OVER = frozenset({
     NodeCommandStatus.TIMED_OUT.value,
     NodeCommandStatus.CANCELED.value,
 })
+
+
+class ProfileNameTaken(ValueError):
+    """Another node profile already has this name."""
+
+
+class DispatchClaim(NamedTuple):
+    """A command one send marked dispatched, and the time it set (``release_unsent``)."""
+
+    command_id: uuid.UUID
+    dispatched_at: datetime | None
 
 
 class NodeControlService:
@@ -868,8 +880,15 @@ class NodeControlService:
 
     async def list_commands_for_dispatch(
         self, *, node_id: uuid.UUID, limit: int = 50, unacked: bool = False,
+        claimed: list[DispatchClaim] | None = None,
     ) -> list[dict[str, Any]]:
         """The queued commands for *node_id*, marked dispatched.
+
+        The caller commits before it sends them: the rows are locked until then
+        (``list_pending_commands``), and a lock held over network I/O would tie
+        up a pooled connection. The commands marked here are added to *claimed*,
+        for ``release_unsent`` when the send fails. ``dispatched_at`` is when a
+        command was last sent: a command sent again with *unacked* gets a new one.
 
         With *unacked*, also those sent before and never acknowledged: only
         for a new connection, as the old one may have lost them. Re-sent on
@@ -890,12 +909,51 @@ class NodeControlService:
                     message="Command dispatched to stream session.",
                     payload_json=None,
                 )
+                if claimed is not None:
+                    claimed.append(DispatchClaim(command.id, command.dispatched_at))
             elif not unacked:
                 continue
+            else:
+                # Sent again on a new connection: a failed send of the old one no longer queues it again.
+                command.dispatched_at = datetime.now(tz=UTC)
             items.append(self.serialize_command(command, for_machine=True))
         return items
 
-    async def list_dispatchable_commands(self, *, node_id: uuid.UUID, limit: int = 50) -> list[dict[str, Any]]:
+    async def release_unsent(self, claims: list[DispatchClaim]) -> None:
+        """Queue again the commands a failed send did not deliver.
+
+        Only what ``list_commands_for_dispatch`` marked for that send, and only while nothing has
+        happened to it since: still dispatched, never acknowledged, and not sent again (its
+        ``dispatched_at`` unchanged). A command sent on an earlier connection, or again on a newer
+        one, stays dispatched, as the machine may have it. A queued command can be cancelled again,
+        so stopping a drain is not held back by an update the machine never got. The row is checked
+        again after any lock wait, so a newer connection's send at the same moment wins.
+        """
+        for claim in claims:
+            command_id = claim.command_id
+            reset = await self._dao.session.execute(
+                update(InfraNodeCommand)
+                .where(
+                    InfraNodeCommand.id == command_id,
+                    InfraNodeCommand.status == NodeCommandStatus.DISPATCHED.value,
+                    InfraNodeCommand.acked_at.is_(None),
+                    InfraNodeCommand.dispatched_at == claim.dispatched_at,
+                )
+                .values(status=NodeCommandStatus.QUEUED.value, dispatched_at=None)
+                .returning(InfraNodeCommand.id),
+            )
+            if reset.scalar_one_or_none() is None:
+                continue
+            await self._dao.append_command_event(
+                command_id=command_id,
+                phase="requeued",
+                message="The connection failed before the command reached the machine; it is queued again.",
+                payload_json=None,
+            )
+
+    async def list_dispatchable_commands(
+        self, *, node_id: uuid.UUID, limit: int = 50, claimed: list[DispatchClaim] | None = None,
+    ) -> list[dict[str, Any]]:
         """Pending commands plus overdue in-flight commands, for re-dispatch.
 
         In-flight = dispatched-but-unacked, or acked/running.  These are only
@@ -904,7 +962,9 @@ class NodeControlService:
         re-send because the agent deduplicates: an already-executed command
         is replayed from its persisted result store.
         """
-        items = await self.list_commands_for_dispatch(node_id=node_id, limit=limit, unacked=True)
+        items = await self.list_commands_for_dispatch(
+            node_id=node_id, limit=limit, unacked=True, claimed=claimed,
+        )
         try:
             inflight = await self._dao.list_inflight_commands(node_id=node_id, limit=limit)
         except Exception:  # pragma: no cover - defensive; DAO unavailable in some tests
@@ -1211,11 +1271,12 @@ class NodeControlService:
         if command is None or command.node_id != node_id:
             return
         await self._dao.set_command_status(command, status=NodeCommandStatus.ACKED)
+        shown = payload_secrets.without_keys(payload)
         await self._dao.append_command_event(
             command_id=command.id,
             phase="acked",
-            message=str(payload.get("message") or "Command acknowledged by agent."),
-            payload_json=payload,
+            message=str(shown.get("message") or "Command acknowledged by agent."),
+            payload_json=shown,
         )
 
     async def record_command_progress(
@@ -1236,16 +1297,18 @@ class NodeControlService:
             await self._dao.append_command_event(
                 command_id=command.id,
                 phase="late-progress",
-                message=str(payload.get("message") or "Progress after the command was over."),
+                message=str(payload_secrets.without_keys(payload.get("message"))
+                            or "Progress after the command was over."),
                 payload_json=None,
             )
             return
         await self._dao.set_command_status(command, status=NodeCommandStatus.RUNNING)
+        shown = payload_secrets.without_keys(payload)
         await self._dao.append_command_event(
             command_id=command.id,
             phase="progress",
-            message=str(payload.get("message") or "Progress event received."),
-            payload_json=payload,
+            message=str(shown.get("message") or "Progress event received."),
+            payload_json=shown,
         )
         if command.command_type == NodeCommandType.SYNC_MODEL.value:
             await self._apply_model_sync_progress(command=command, payload=payload)
@@ -1304,6 +1367,14 @@ class NodeControlService:
             result_json = dict(result_json)
             result_json["cluster_token_sealed"] = seal_token(str(result_json.pop("cluster_token")))
             payload = {**payload, "result": result_json}
+        # A cluster's description lists each app's engine settings as Serve
+        # runs them, text watermark key included, and an error can quote the
+        # machine's output. The key is taken out before the result, its error
+        # or its event is written (ASVS 5.0 V8.2.2, V14.2.6); the machine
+        # compared the full settings before it answered.
+        digits = payload_secrets.secret_digits()
+        result_json = payload_secrets.without_keys(result_json, digits)
+        payload = payload_secrets.without_keys(payload, digits)
         await self._dao.set_command_status(
             command,
             status=status,
@@ -1319,8 +1390,18 @@ class NodeControlService:
         )
         await self._apply_runtime_side_effect(command=command, success=success, payload=payload)
         await self._apply_model_sync_side_effect(command=command, success=success, payload=payload)
+        if success and command.command_type == NodeCommandType.SYNC_NODE_PROFILE.value:
+            await self._record_profile_applied(command=command, result=result_json)
+        if command.command_type == NodeCommandType.REMOVE_MODEL.value:
+            from faden_backend.services.nodes import machine_models  # noqa: PLC0415
+
+            await machine_models.record_result(
+                self._dao.session, command=command, success=success, payload=payload,
+            )
 
     async def record_node_events(self, *, node_id: uuid.UUID, events: list[dict[str, Any]]) -> None:
+        digits = payload_secrets.secret_digits()
+        events = [payload_secrets.without_keys(event, digits) for event in events]
         await self._dao.add_node_events(node_id=node_id, events=events)
         # React to workload health events emitted by the node agent's
         # HealthSupervisor so the backend reconciles runtime status and
@@ -1549,14 +1630,16 @@ class NodeControlService:
         if command is None:
             return None
         events = await self._dao.list_command_events(command_id=command_id)
+        digits = payload_secrets.secret_digits()
         return {
             "command": self.serialize_command(command),
             "events": [
                 {
                     "seq": item.seq,
                     "phase": item.phase,
-                    "message": item.message,
-                    "payload": item.payload_json,
+                    "message": payload_secrets.without_keys(item.message, digits),
+                    # Written before keys were taken out of answers, or sealed (the command's own).
+                    "payload": payload_secrets.without_keys(item.payload_json, digits),
                     "ts": item.created_at.isoformat(),
                 }
                 for item in events
@@ -1992,6 +2075,7 @@ class NodeControlService:
             "draining": node.draining,
             "scheduler_eligible": node.scheduler_eligible,
             "profile_id": str(node.profile_id) if node.profile_id else None,
+            "profile_applied": node.profile_applied,
             "last_seen": node.last_seen.isoformat() if node.last_seen else None,
             "created_at": node.created_at.isoformat(),
             "updated_at": node.updated_at.isoformat(),
@@ -2002,6 +2086,7 @@ class NodeControlService:
         """The command as the API shows it; *for_machine*, as it is sent to the machine (secrets opened)."""
         shown = payload_secrets.for_machine if for_machine else payload_secrets.for_people
         payload = shown(command.payload_json)
+        digits = payload_secrets.secret_digits()
         return {
             "id": str(command.id),
             "node_id": str(command.node_id),
@@ -2010,10 +2095,11 @@ class NodeControlService:
             "correlation_id": command.correlation_id,
             "idempotency_key": command.idempotency_key,
             "payload": payload,
-            "result": command.result_json,
+            # No watermark key, also in a result stored before keys were taken out.
+            "result": payload_secrets.without_keys(command.result_json, digits),
             "timeout_sec": command.timeout_sec,
             "error_code": command.error_code,
-            "error_message": command.error_message,
+            "error_message": payload_secrets.without_keys(command.error_message, digits),
             "issued_at": command.issued_at.isoformat(),
             "dispatched_at": command.dispatched_at.isoformat() if command.dispatched_at else None,
             "acked_at": command.acked_at.isoformat() if command.acked_at else None,
@@ -2025,6 +2111,8 @@ class NodeControlService:
     def serialize_profile(profile: InfraNodeProfile) -> dict[str, Any]:
         return {
             "id": str(profile.id),
+            # What a machine confirms once it holds this profile (``profile_applied``).
+            "sync_revision": NodeControlService.profile_revision(profile),
             "name": profile.name,
             "description": profile.description,
             "is_default": profile.is_default,
@@ -2042,8 +2130,12 @@ class NodeControlService:
     # ── profile CRUD ──────────────────────────────────────────
 
     async def create_profile(self, *, data: dict[str, Any]) -> dict[str, Any]:
+        """Store a new profile; :class:`ProfileNameTaken` if another one has its name."""
+        name = str(data.get("name", "")).strip()
+        if await self._dao.get_profile_by_name(name) is not None:
+            raise ProfileNameTaken(name)
         profile = await self._dao.create_profile(
-            name=str(data.get("name", "")).strip(),
+            name=name,
             description=data.get("description"),
             is_default=bool(data.get("is_default", False)),
             runtime_config=data.get("runtime_config"),
@@ -2067,14 +2159,33 @@ class NodeControlService:
         return [self.serialize_profile(p) for p in rows]
 
     async def update_profile(self, *, profile_id: uuid.UUID, data: dict[str, Any]) -> dict[str, Any] | None:
+        """Change the fields in *data*: None without such a profile, :class:`ProfileNameTaken` for a used name."""
         profile = await self._dao.get_profile(profile_id)
         if profile is None:
             return None
+        if "name" in data:
+            data = {**data, "name": str(data["name"] or "").strip()}
+            other = await self._dao.get_profile_by_name(data["name"])
+            if other is not None and other.id != profile.id:
+                raise ProfileNameTaken(data["name"])
+        before = self._profile_content(profile)
         updated = await self._dao.update_profile(profile, updates=data)
+        if self._profile_content(updated) != before:
+            updated.revision += 1
+            await self._dao.session.flush()
+            await self._dao.session.refresh(updated)  # updated_at as the database set it
+            for node in await self._dao.list_nodes_with_profile(updated.id):
+                await self._queue_profile_sync(node_id=node.id, profile=updated)
         return self.serialize_profile(updated)
 
     async def delete_profile(self, *, profile_id: uuid.UUID) -> bool:
-        return await self._dao.delete_profile(profile_id)
+        """Delete the profile; the machines it was assigned to are told they have none."""
+        node_ids = [node.id for node in await self._dao.list_nodes_with_profile(profile_id)]
+        deleted = await self._dao.delete_profile(profile_id)
+        if deleted:
+            for node_id in node_ids:
+                await self._queue_profile_sync(node_id=node_id, profile=None)
+        return deleted
 
     async def assign_profile_to_node(
         self,
@@ -2083,25 +2194,123 @@ class NodeControlService:
         profile_id: uuid.UUID,
         issued_by: uuid.UUID | None = None,
     ) -> dict[str, Any]:
-        """Assign profile to node and issue sync command."""
+        """Assign the profile to the machine and send it there."""
         node = await self._dao.assign_profile(node_id=node_id, profile_id=profile_id)
         profile = await self._dao.get_profile(profile_id)
-        if profile is not None:
-            await self.issue_command(
-                node_id=node_id,
-                command_type=NodeCommandType.SYNC_NODE_PROFILE.value,
-                payload=self.serialize_profile(profile),
-                issued_by=issued_by,
-                correlation_id=None,
-                timeout_sec=30,
-                idempotency_key=f"sync-profile-{node_id}-{profile_id}",
-            )
+        await self._queue_profile_sync(node_id=node_id, profile=profile, issued_by=issued_by)
         return self.serialize_node(node)
 
-    async def unassign_profile_from_node(self, *, node_id: uuid.UUID) -> dict[str, Any]:
-        """Remove profile from node."""
+    async def unassign_profile_from_node(
+        self, *, node_id: uuid.UUID, issued_by: uuid.UUID | None = None,
+    ) -> dict[str, Any]:
+        """Take the profile off the machine, and tell the machine."""
         node = await self._dao.unassign_profile(node_id=node_id)
+        await self._queue_profile_sync(node_id=node_id, profile=None, issued_by=issued_by)
         return self.serialize_node(node)
+
+    # ── profile sync ──────────────────────────────────────────
+
+    #: What a machine without a profile confirms.
+    NO_PROFILE_REVISION = "none"
+
+    @staticmethod
+    def profile_revision(profile: InfraNodeProfile | None) -> str:
+        """What a machine confirms once it holds *profile*: its id and revision, or ``none``.
+
+        The id is part of it, so a machine moved to another profile of the same revision does not
+        read as applied.
+        """
+        if profile is None:
+            return NodeControlService.NO_PROFILE_REVISION
+        return f"{profile.id}:{profile.revision}"
+
+    @staticmethod
+    def _profile_content(profile: InfraNodeProfile) -> dict[str, Any]:
+        """What a change of raises the revision: what the machine stores, less ``is_default``.
+
+        ``is_default`` means nothing on a machine, and setting it on one profile clears it on
+        another, which would raise that profile's revision for nothing.
+        """
+        return copy.deepcopy({
+            "name": profile.name,
+            "description": profile.description,
+            "runtime_config": profile.runtime_config,
+            "gpu_config": profile.gpu_config,
+            "storage_config": profile.storage_config,
+            "network_config": profile.network_config,
+            "logging_config": profile.logging_config,
+            "security_config": profile.security_config,
+            "update_config": profile.update_config,
+        })
+
+    async def _queue_profile_sync(
+        self,
+        *,
+        node_id: uuid.UUID,
+        profile: InfraNodeProfile | None,
+        issued_by: uuid.UUID | None = None,
+    ) -> None:
+        """Send *profile* (None: no profile) to the machine as ``{"profile": ..., "revision": ...}``.
+
+        The agent stores ``profile``; 0.7.4 reads the same key and confirms no revision, a newer one
+        answers with the revision. A sync still queued for the machine is cancelled first: it holds
+        an older state, and a machine away for over five minutes would refuse it as expired.
+        """
+        revision = self.profile_revision(profile)
+        for queued in await self._dao.list_pending_commands(node_id=node_id):
+            if (
+                queued.command_type == NodeCommandType.SYNC_NODE_PROFILE.value
+                and queued.status == NodeCommandStatus.QUEUED.value
+            ):
+                await self._dao.set_command_status(
+                    queued, status=NodeCommandStatus.CANCELED, error_message="Replaced by a newer profile sync.",
+                )
+                await self._dao.append_command_event(
+                    command_id=queued.id,
+                    phase="canceled",
+                    message="Replaced by a newer profile sync.",
+                    payload_json=None,
+                )
+        await self.issue_command(
+            node_id=node_id,
+            command_type=NodeCommandType.SYNC_NODE_PROFILE.value,
+            payload={"profile": self.serialize_profile(profile) if profile else None, "revision": revision},
+            issued_by=issued_by,
+            correlation_id=None,
+            timeout_sec=30,
+            idempotency_key=f"sync-profile-{node_id}-{revision}",
+        )
+
+    async def resync_profile_on_connect(self, *, node_id: uuid.UUID) -> None:
+        """Queue a profile sync for a machine that has not confirmed what it should hold.
+
+        hello_ack carries the profile and every agent stores it, but only a command's answer
+        confirms it. A machine with no profile and nothing else confirmed needs no command:
+        hello_ack's ``None`` is all there is to hold.
+        """
+        node = await self._dao.get_node_by_id(node_id)
+        if node is None:
+            return
+        profile = await self._dao.get_profile(node.profile_id) if node.profile_id else None
+        revision = self.profile_revision(profile)
+        if node.profile_applied == revision or (profile is None and node.profile_applied is None):
+            return
+        await self._queue_profile_sync(node_id=node_id, profile=profile)
+
+    async def _record_profile_applied(self, *, command: InfraNodeCommand, result: dict[str, Any]) -> None:
+        """Keep the revision the machine confirmed holding.
+
+        The agent answers with the revision it was sent. 0.7.4 answers without one; it stored the
+        payload's ``profile``, so the revision the command carried is what it holds.
+        """
+        confirmed = result.get("revision")
+        if not isinstance(confirmed, str) or not confirmed:
+            confirmed = (command.payload_json or {}).get("revision")
+        if not isinstance(confirmed, str) or not confirmed:
+            return
+        node = await self._dao.get_node_by_id(command.node_id)
+        if node is not None:
+            node.profile_applied = confirmed[:80]
 
     async def get_node_profile(self, *, node_id: uuid.UUID) -> dict[str, Any] | None:
         """Return the profile assigned to a node, if any."""

@@ -13,7 +13,9 @@ administrator leaving). Rotating replaces it without losing a single value:
    each opens with the new key alone before it commits (``faden_backend.tools.rotate_keys`` and the
    gateway's and MCP's equivalents, run as one-off containers);
 5. only when every job has succeeded does ``.env`` lose the previous key (and ``FADEN_ALLOW_PUBLISHED_KEYS``,
-   when no published key is left), and the services restart once more.
+   when no published key is left), and the services restart once more;
+6. a backup that holds the new keys. Until there is one, every backup holds the old keys only: a lost line put
+   back from one brings an old key back.
 
 ``.env`` is the record of how far it got: a previous key still in it means the rotation is unfinished, and
 running the command again picks up from there. A failure at any step leaves every service running with both
@@ -171,6 +173,15 @@ class KeyState:
     published: bool
     unfinished: bool
     applicable: bool
+    #: ``.env`` holds a placeholder for it (``openbao:...``, written by a later release): present, kept in
+    #: OpenBao, and not this release's to rotate.
+    in_openbao: bool = False
+
+
+def _in_openbao(scope: Scope, env: dict[str, str]) -> bool:
+    """Whether any ``.env`` value of *scope* is a placeholder for a key kept in OpenBao."""
+    names = (scope.key, scope.previous) if scope.renew is None else provenance_keys.KEYS
+    return any(provenance_keys.is_placeholder(env.get(name, "")) for name in names if name)
 
 
 def key_states(env: dict[str, str], profiles: list[str] | tuple[str, ...]) -> list[KeyState]:
@@ -185,9 +196,21 @@ def key_states(env: dict[str, str], profiles: list[str] | tuple[str, ...]) -> li
                 published=value in scope.published,
                 unfinished=bool(scope.previous and env.get(scope.previous)),
                 applicable=applicable,
+                in_openbao=_in_openbao(scope, env),
             )
         )
     return states
+
+
+def refuse_placeholders(plan_scopes: list[Scope], env: dict[str, str]) -> None:
+    """Refuse a rotation of a key ``.env`` holds as a placeholder: this release keeps keys in ``.env`` only."""
+    held = [scope.key for scope in plan_scopes if _in_openbao(scope, env)]
+    if held:
+        raise RotationError(
+            f"{', '.join(held)} {'is' if len(held) == 1 else 'are'} kept in OpenBao (.env holds a placeholder, "
+            "openbao:...): this faden rotates keys in .env only, so nothing was changed. Move the keys back first "
+            "with `faden secrets move-back` (the faden that moved them), or rotate with that faden."
+        )
 
 
 def published_remaining(env: dict[str, str]) -> bool:
@@ -270,6 +293,7 @@ def make_plan(
     unfinished = [s.scope for s in states if s.unfinished]
     wanted = [s for s in states if only is None or s.scope.name in only]
     if unfinished:
+        refuse_placeholders(unfinished, env)
         return Plan("resume", unfinished, deferred=[s.scope for s in wanted if s.scope not in unfinished and s.applicable])
     if resume:
         raise RotationError("No rotation is unfinished: .env holds no previous key. Run faden secrets rotate without --resume.")
@@ -283,6 +307,7 @@ def make_plan(
     scopes = [s.scope for s in wanted if s.applicable]
     if not scopes:
         raise RotationError("There is no key to rotate.")
+    refuse_placeholders(scopes, env)
     return Plan("fresh", scopes)
 
 
@@ -309,8 +334,8 @@ def rotate(
     say("Taking a backup first (it holds the current .env)...")
     try:
         where = ops.backup()
-    except RotationError:
-        raise
+    except RotationError as exc:
+        raise RotationError(f"{exc} Nothing was changed.") from exc
     except Exception as exc:  # noqa: BLE001
         raise RotationError(f"The backup failed ({exc}); nothing was changed.") from exc
     say(f"Backup: {where}")
@@ -330,7 +355,7 @@ def rotate(
         # The pepper must hold what keyed the hashes so far, before the master key changes.
         if SETTINGS_MASTER_KEY in values and not env.get(CREDENTIAL_PEPPER):
             values[CREDENTIAL_PEPPER] = env[SETTINGS_MASTER_KEY]
-        rewrite_env(env_path, set_values=values)
+        rewrite_env(env_path, set_values=values, keys_changed=True)
         keeping = any(scope.previous for scope in plan.scopes)
         say(
             "Wrote the new keys to .env"
@@ -340,7 +365,7 @@ def rotate(
         # A resume keeps the new keys. A pepper that is missing is what the master key was before: the previous key.
         settings_scope = next((s for s in plan.scopes if s.name == "settings"), None)
         if settings_scope and not env.get(CREDENTIAL_PEPPER) and env.get(settings_scope.previous):
-            rewrite_env(env_path, set_values={CREDENTIAL_PEPPER: env[settings_scope.previous]})
+            rewrite_env(env_path, set_values={CREDENTIAL_PEPPER: env[settings_scope.previous]}, keys_changed=True)
         say("Resuming an unfinished rotation: the keys in .env stay as they are.")
 
     results: dict[str, dict[str, dict[str, int]]] = {}
@@ -367,7 +392,7 @@ def rotate(
         remove = list(drop)
         if after.get(ALLOW_PUBLISHED_KEYS) and not published_remaining(after_keys):
             remove.append(ALLOW_PUBLISHED_KEYS)
-        rewrite_env(env_path, set_values={}, remove=tuple(remove))
+        rewrite_env(env_path, set_values={}, remove=tuple(remove), keys_changed=True)
         switch = ALLOW_PUBLISHED_KEYS in remove
         if drop:
             tail = " and the published-keys switch." if switch else "."
@@ -377,13 +402,24 @@ def rotate(
         if not ops.restart(services):
             raise RotationError(
                 "Every value is re-sealed and the previous keys are gone from .env, but the services did not restart "
-                "with that. Start them with: faden up"
+                "with that. Start them with: faden up. No backup holds the new keys yet: then run faden backup."
             )
         if not ops.wait_until_healthy():
             raise RotationError(
                 "Every value is re-sealed and the previous keys are gone from .env, but the backend is not healthy "
-                "yet. Check: faden logs backend"
+                "yet. Check: faden logs backend. No backup holds the new keys yet: once it is healthy, run "
+                "faden backup."
             )
+
+    say("Taking a backup with the new keys...")
+    try:
+        where = ops.backup()
+    except Exception as exc:  # noqa: BLE001
+        raise RotationError(
+            f"Every value is re-sealed with the new keys, but the backup after the rotation failed ({exc}). "
+            "No backup holds the new keys yet: run faden backup now."
+        ) from exc
+    say(f"Backup with the new keys: {where}")
     return results
 
 
@@ -452,7 +488,7 @@ class ComposeOperations:
         # A backup kind "rotate" is not in this release: the normal backup (databases, .env, certificates).
         result = create_backup(self.ctx, output_dir=self.install_dir / "backups")
         if not result.ok:
-            raise RotationError("The backup failed, so nothing was changed: " + "; ".join(result.errors))
+            raise RotationError("The backup failed: " + "; ".join(result.errors) + ".")
         return str(result.backup_dir)
 
     def maintenance(self) -> AbstractContextManager[Any]:
@@ -473,7 +509,8 @@ class ComposeOperations:
         from faden_cli.core.bootstrap import wait_for_backend  # noqa: PLC0415
         from faden_cli.core.edge import console_url  # noqa: PLC0415
 
-        return wait_for_backend(console_url(self.install_dir, read_env_file(self.env_path)), timeout=120)
+        url = console_url(self.install_dir, read_env_file(self.env_path))
+        return wait_for_backend(url, timeout=120, install_dir=self.install_dir)
 
     def run_job(self, job: Job, *, skip_unreadable: bool) -> JobResult:
         from faden_cli.core.compose import run_cmd  # noqa: PLC0415

@@ -1,11 +1,12 @@
 # Nutzung und Datenschutz {#usage-and-privacy}
 
 Nutzungszahlen sagen, wer welches Modell wie viel und wann genutzt hat. Im Betrieb sind das Daten über
-Beschäftigte. Von Haus aus sieht jede Person ihre eigenen Nutzungszahlen, und die Seite **Nutzung** zeigt
-Administratoren Zahlen für Gruppen von mindestens fünf Personen. Die Ausnahme ist der Reiter **Aktivität** eines
-Agenten: Er zeigt die Zahlen dieses Agenten ohne Namen, auch wenn nur wenige Personen ihn genutzt haben. Diese Seite beschreibt, was
-gespeichert wird, wer es sieht, wie lange es aufbewahrt wird und was jede Einstellung ändert, damit Sie mit Ihrem
-Datenschutzbeauftragten und, wo es einen gibt, Ihrem Betriebsrat entscheiden können.
+Beschäftigte. Von Haus aus sieht jede Person ihre eigenen Nutzungszahlen. Die Seite **Nutzung** zeigt
+Administratoren Zahlen für Gruppen von mindestens fünf Personen, und der Reiter **Aktivität** eines Agenten folgt
+derselben Regel. Beide zählen nur abgeschlossene Tage. Ihre Summen sind daher eine Untergrenze, und beide sagen,
+wie viele Tage sie ausgelassen haben. Diese Seite beschreibt, was gespeichert wird, wer es sieht, wie lange es
+aufbewahrt wird und was jede Einstellung ändert, damit Sie mit Ihrem Datenschutzbeauftragten und, wo es einen
+gibt, Ihrem Betriebsrat entscheiden können.
 
 !!! note "Keine Rechtsberatung"
     Diese Seiten beschreiben, was Fadenstack tut, und bieten Vorlagen an; sie sind keine Rechtsberatung. Ihre
@@ -18,16 +19,17 @@ Datenschutzbeauftragten und, wo es einen gibt, Ihrem Betriebsrat entscheiden kö
 
 Nach der Installation, und solange Sie keine Einstellung ändern:
 
-- **Die Seite Nutzung nennt niemanden.** Die personenbezogene Auswertung ist aus. Die Seite
-  **Nutzung** zeigt Teams, Agenten, Modelle und Provider nur dort, wo mindestens fünf Personen hinter einer Zahl
-  stehen, und ihre Summen nur, wenn mindestens fünf Personen die Instanz genutzt haben (siehe
-  [Die Mindestgruppengröße](usage.md#the-minimum-group-size)).
+- **Die Seite Nutzung nennt niemanden.** Die personenbezogene Auswertung ist aus, und hinter jeder Zahl auf
+  **Nutzung** stehen mindestens fünf Personen (siehe [Die Mindestgruppengröße](usage.md#the-minimum-group-size)).
+- **Nutzung zählt nur abgeschlossene Tage.** Ihre Summen sind eine Untergrenze, und sie sagt, wie viele Tage sie
+  ausgelassen hat (siehe [Welche Tage zählen](usage.md#which-days-count)).
 - **Keine Seite listet Anfragen nach Person.** **Kosten-Observability** und **LLM-Aufrufe** zeigen nie, wer eine
   Anfrage gesendet hat, und finden Anfragen nicht nach Person. **LLM-Aufrufe** zeigt auch keine Sitzung,
   Unterhaltung, kein Gerät und kein Projekt einer Anfrage und findet keine danach: Jedes davon würde zu einer
   Person führen.
-- **Die Zahlen eines Agenten erscheinen auch bei wenigen Personen.** Sein Reiter **Aktivität** zeigt sie nach Tag,
-  ohne Namen. Haben nur eine oder zwei Personen den Agenten genutzt, betreffen die Zahlen diese Personen.
+- **Die Zahlen eines Agenten folgen derselben Regel.** Sein Reiter **Aktivität** zeigt Tageszahlen nur an Tagen, an
+  denen **Nutzung** den Agenten zeigt, und Ereignisse anderer nur als Zahlen. Die Zahlen enthalten die eigenen des
+  Betrachters.
 - **Diese Zahlen sieht jeder, der die Details des Agenten sehen darf** (siehe [Agenten und Add-ins](agents.md)).
 - **Jede Person sieht ihre eigenen**, unter **Meine Nutzung**, und kann sie herunterladen.
 - **Nichts stellt Personen in eine Rangfolge oder vergleicht sie**: keine Top-Benutzer, keine Bestenlisten,
@@ -200,9 +202,12 @@ Aufbewahrt 90 Tage (**Anfrageprotokoll**, `usage.request_log_retention_days`); g
 
 | Tabelle | Eine Zeile pro | Enthält außerdem | Aufbewahrt (Einstellung) | Wer sie sieht |
 |---|---|---|---|---|
-| `usage_hourly` | Stunde (UTC), Team, Agent, Modell, Provider und Währung | `people`: wie viele Personen hinter der Zeile stehen. `group_path`: die Stellung des Nutzungsteams im Teambaum zum Zeitpunkt der Nutzung. Keine Person, kein Projekt, kein Gerät | 90 Tage (`usage.hourly_retention_days`) | Administratoren und Prüfer (`usage:read`) unter **Nutzung**, nur Stunden mit mindestens fünf Personen |
-| `usage_daily` | Tag (Zeitzone der Nutzungsmessung), Team, Agent, Modell, Provider und Währung | `people`, `group_path`. Keine Person, kein Projekt, kein Gerät | 25 Monate (`usage.daily_retention_months`) | Administratoren und Prüfer unter **Nutzung**, nach der Mindestgruppengröße |
+| `usage_hourly` | Stunde (UTC), Team, Agent, Modell, Provider und Währung | `people`: wie viele Personen hinter der Zeile stehen. `group_path`: die Stellung des Nutzungsteams im Teambaum zum Zeitpunkt der Nutzung. Keine Person, kein Projekt, kein Gerät | 90 Tage (`usage.hourly_retention_days`) | Niemand direkt: Sie wird gelesen, wenn ein Tag abgeschlossen wird |
+| `usage_daily` | Tag (Zeitzone der Nutzungsmessung), Team, Agent, Modell, Provider und Währung | `people`, `group_path`. Keine Person, kein Projekt, kein Gerät | 25 Monate (`usage.daily_retention_months`) | Niemand direkt. Sie wird gelesen, wenn ein Tag abgeschlossen wird, und für **Trotzdem zeigen** eines Nutzungsprüfers |
 | `usage_daily_person` | Tag, Person, Team, Projekt, Agent, Modell und Währung | `group_path`. Kein Gerät, keine Uhrzeit | 90 Tage (`usage.person_retention_days`); gelöscht mit dem Konto | Die Person, unter **Meine Nutzung** und im Download. Nutzungsprüfer, solange die personenbezogene Auswertung eingeschaltet ist, nach Tag oder Monat (`usage.person_granularity`), und in einem Download, den sie für eine Person erstellen |
+| `usage_closed_day` | Abgeschlossener Tag (Zeitzone der Nutzungsmessung) | Die Messwerte und die Personenzahl des Tages, seine Zeitzone und ob er zählt. Von kleineren Gruppen und Stunden nur, dass es sie gab, und ihre Personen nur, wenn es zusammen fünf oder mehr sind. Ein Tag mit weniger als fünf Personen behält nur, dass er genutzt wurde. Keine Person | So lange wie die Tageswerte (`usage.daily_retention_months`) | Administratoren und Prüfer unter **Nutzung**, nach der Mindestgruppengröße |
+| `usage_closed_unit` | Abgeschlossener Tag und Team, Agent, Modell, Provider oder Stunde mit mindestens fünf Personen | Ihre Messwerte und Personenzahl (mindestens und höchstens), ihre Stelle in der Reihenfolge des Ausblendens; bei einem Agenten die Unterhaltungen des Tages. Keine Person | So lange wie ihr Tag; Stunden nur so lange wie die Stundenwerte (`usage.hourly_retention_days`) | Wie oben; die Zeilen eines Agenten auch auf seinem Reiter **Aktivität** |
+| `agent_closed_event` | Abgeschlossener Tag, Agent und Art eines Ereignisses, die mindestens fünf Personen gesendet haben | Die Zahl der Ereignisse und der Personen. Keine Person, keine Uhrzeit, keine Daten des Ereignisses | So lange wie ihr Tag (`usage.daily_retention_months`) | Auf dem Reiter **Aktivität** des Agenten, wo mindestens die Mindestgruppengröße diese Art gesendet hat |
 | `usage_rollup_state` | Eine Zeile insgesamt | Wie weit die Zahlen zusammengefasst sind und wann zuletzt zusammengefasst und gelöscht wurde. Keine personenbezogenen Daten | Aufbewahrt | Niemand |
 
 **Die Limits**: die eingestellten Werte (`rpm_limit`, `tpm_limit`, `tokens_per_day` der Richtlinie der Instanz)
@@ -296,4 +301,4 @@ Nutzungszahlen handeln von Ihren Kolleginnen und Kollegen. Bevor Sie damit arbei
 | **Geben Sie eine Begründung mit 10 bis 500 Zeichen an.** | Geben Sie an, warum Sie hineinsehen. Der Grund wird festgehalten, und die Person sieht ihn. |
 | **Schalten Sie den Root-Modus ein, um diesen Schalter zu ändern.** oder **Das Ein- oder Ausschalten der personenbezogenen Auswertung erfordert den Root-Modus.** | Starten Sie den **Root-Modus** in der oberen Leiste und speichern Sie erneut. |
 | **Eine ganze Zahl von … bis ….** unter einer Einstellung | Die Bereiche stehen unter [Die Einstellungen](#the-settings): Die Mindestgruppengröße kann nicht unter 5 gehen, eine Aufbewahrungsdauer nicht unter ihren kleinsten Wert. |
-| **Nutzung** zeigt fast nichts | Im Zeitraum haben wenige Personen die Instanz genutzt, oder die Mindestgruppengröße ist hoch: siehe [Die Mindestgruppengröße](usage.md#the-minimum-group-size). |
+| **Nutzung** zeigt fast nichts | Wenige Personen haben die Instanz genutzt, die Mindestgruppengröße ist hoch, oder die Tage sind noch nicht abgeschlossen. Siehe [Die Mindestgruppengröße](usage.md#the-minimum-group-size) und [Welche Tage zählen](usage.md#which-days-count). |

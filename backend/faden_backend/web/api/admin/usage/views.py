@@ -1,13 +1,16 @@
 """Usage for administrators: aggregates, the usage auditor's view, the settings, the limits, the statement.
 
 - ``GET /api/admin/usage`` (``usage:read``): totals, a series by hour, day or month, and groups by team (a
-  tree, ``services/usage/tree.py``), agent, model or provider, with no person in them. Every figure about
-  fewer than k people is hidden, with complementary suppression (M04, M05; ``services/usage/suppression.py``);
-  hours only where at least k people are (M10). The series' months, days and hours nest and are protected
-  together, as are the tree's two structures, so that no answer can be subtracted from another. Below k for
-  the whole range the totals and the series are hidden too, and ``small_instance`` is set (S12); a usage
-  auditor who gives a reason sees them while person-level reporting is on, recorded like a view of named
-  people (M07) -- only then, by day or month as fine as the per-person figures, never by hour (M10).
+  tree, ``services/usage/tree.py``), agent, model or provider, with no person in them, from closed days alone
+  (``services/usage/closed.py``, ``closed_figures.py``): a day counts once its rollups are final, and only if
+  at least k people used the instance that day; then its figures never change. Within each day every figure
+  about fewer than k people is hidden, with complementary suppression (M04, M05;
+  ``services/usage/suppression.py``); hours only where at least k people are (M10). Each figure of a range
+  adds up whole days that were shown, so no answer can be subtracted from another; the totals are a lower
+  bound, and the answer says how many days it left out (``days_left_out``). Below k for the whole range the
+  totals and the series are hidden too, and ``small_instance`` is set (S12); a usage auditor who gives a
+  reason sees them while person-level reporting is on, recorded like a view of named people (M07) -- only
+  then, by day or month as fine as the per-person figures, never by hour (M10).
 - ``GET /api/admin/usage/people``: named people's figures, per day or month, sorted by name, never by usage
   (M11). Only with the switch on, the explicit grant, and a reason, and recorded (M02, M06, M07).
 - ``GET /api/admin/usage/people/choices``: the people and teams a usage auditor can pick from (switch on and
@@ -28,7 +31,7 @@ from collections.abc import Callable, Hashable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,11 +47,11 @@ from faden_backend.db.models.groups import Group
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import teams
 from faden_backend.services.extensions import usage_sections
+from faden_backend.services.usage import closed, closed_figures, labels, people, rollups, statement, tree
 from faden_backend.services.usage import config as usage_config
-from faden_backend.services.usage import labels, people, rollups, statement, tree
 from faden_backend.services.usage.measures import Measures, hidden
 from faden_backend.services.usage.people import PeopleRefusal
-from faden_backend.services.usage.suppression import Cell, hide, hide_nested
+from faden_backend.services.usage.suppression import Cell, hide_nested
 from faden_backend.web.api.rbac import require_permission
 from faden_backend.web.api.usage import views as usage_views
 from faden_backend.web.api.usage.common import (
@@ -82,75 +85,6 @@ async def root_mode_on(
 # ── Aggregates ──────────────────────────────────────────────────────
 
 
-async def _groups(
-    session: AsyncSession, gw: AsyncSession, days: rollups.DayRange, group_by: rollups.GroupBy, k: int,
-) -> list[dict[str, Any]]:
-    """The groups at least k people strong, and one ``other`` row for the rest (hidden if it is under k)."""
-    cells = await rollups.group_cells(gw, days, group_by)
-    person_key = rollups.PERSON_KEYS.get(group_by)  # no provider in the per-person rollup
-    if person_key is not None:
-        exact = await rollups.people_per_key(gw, days, person_key)
-        for key, cell in cells.items():
-            cell.floor = max(cell.floor, exact.get(key, 0))
-
-    async def together(group: list[Cell]) -> int:
-        floor = max(cell.floor for cell in group)
-        if person_key is not None:
-            floor = max(floor, await rollups.people_in(gw, days, person_key, [cell.key for cell in group]))
-        return floor
-
-    hidden_keys, hidden_people = await hide(list(cells.values()), k, together)
-    shown = [cell for key, cell in cells.items() if key not in hidden_keys]
-    names = await labels.label(session, gw, group_by, [cell.key for cell in shown])
-    rows = [
-        {
-            "key": cell.key,
-            "label": names.get(cell.key),
-            "other": False,
-            "people": cell.floor,
-            "suppressed": False,
-            **cell.measures.as_json(),
-        }
-        for cell in sorted(shown, key=lambda cell: (cell.key is None, str(names.get(cell.key) or cell.key)))
-    ]
-    if hidden_keys:
-        other = Measures()
-        for key in hidden_keys:
-            other.merge(cells[key].measures)
-        figures = other.as_json() if hidden_people >= k else hidden()
-        rows.append(
-            {"key": None, "label": None, "other": True, "people": None, "suppressed": True, **figures},
-        )
-    return rows
-
-
-async def _team_tree(
-    session: AsyncSession, gw: AsyncSession, days: rollups.DayRange, structure: tree.Structure, k: int,
-) -> list[dict[str, Any]]:
-    """The teams as a tree, each with its sub-teams, k people per row at least (services/usage/tree.py).
-
-    Both structures are built from the same rows, so that neither shows what the other hides.
-    """
-    now_tree = await teams.load(session)
-    structures: tuple[tree.Structure, ...] = ("recorded", "current")
-    built = {each: tree.Built() for each in structures}
-    moves = tree.Moves()
-    for row in await rollups.team_cells(gw, days):
-        group_id, group_path = row["group_id"], row["group_path"]
-        paths = {each: tree.path_of(group_id, group_path, each, now_tree) for each in structures}
-        for each in structures:
-            built[each].add_cells(paths[each], row)
-        moves.add_cells(paths["recorded"], paths["current"], row)
-    for group_id, group_path, user_id in await rollups.team_people(gw, days):
-        paths = {each: tree.path_of(group_id, group_path, each, now_tree) for each in structures}
-        for each in structures:
-            built[each].add_person(paths[each], user_id)
-        moves.add_person(paths["recorded"], paths["current"], user_id)
-    keys = {key for path in built[structure].subtree for key in path}
-    names = await labels.label(session, gw, "team", keys)
-    return tree.rows(built, structure, k, names.get, moves.small(k))
-
-
 async def _period_level(
     gw: AsyncSession, days: rollups.DayRange, bucket: Literal["day", "month"],
 ) -> dict[Hashable, Cell]:
@@ -162,7 +96,7 @@ async def _period_level(
     return cells
 
 
-async def _series(
+async def _live_series(
     gw: AsyncSession,
     days: rollups.DayRange,
     bucket: rollups.Bucket,
@@ -171,13 +105,14 @@ async def _series(
     *,
     unhidden: bool = False,
 ) -> list[dict[str, Any]]:
-    """Every period of the range; one about fewer than k people (with its complement) carries no figures.
+    """Every period of the range from the live rollups.
+
+    For a usage auditor's look with a reason at a small instance (person-level reporting on; *unhidden*:
+    nothing is hidden).
 
     The months of the range (the first and the last cut to the range), the days of each month and the hours
     of each day nest: the hidden ones are worked out from the top down (``suppression.hide_nested``), so that
     no month minus its shown days, and no day minus its shown hours, gives a hidden day or hour away (M05).
-    *unhidden*: a usage auditor's look with a reason at a small instance (person-level reporting on): nothing
-    is hidden.
     """
     k = 0 if unhidden else config.k
     zone = config.zone
@@ -203,11 +138,13 @@ async def _series(
     series: list[dict[str, Any]] = []
     for period in periods(days, bucket, zone):
         if period in hidden_keys:
-            series.append({"period": period_text(period), "suppressed": True, **hidden()})
+            series.append({"period": period_text(period), "suppressed": True, "state": "under_k", **hidden()})
         else:
             found = cells.get(period)
             figures = found.measures if found is not None else Measures()
-            series.append({"period": period_text(period), "suppressed": False, **figures.as_json()})
+            series.append({
+                "period": period_text(period), "suppressed": False, "state": "shown", **figures.as_json(),
+            })
     return series
 
 
@@ -225,26 +162,61 @@ async def admin_usage(
 ) -> dict[str, Any]:
     """Usage of teams, agents, models or providers over the range (default the last 30 days); no person.
 
-    With a *reason* (``X-Faden-Reason``), a usage auditor (person-level reporting on) sees the totals and the
-    series of a small instance unhidden, by day or month no finer than the per-person figures: refused like
-    ``/people`` otherwise, and recorded either way. Where nothing would be unhidden -- an instance of k people
-    or more, hours, days while per-person figures are by month -- the reason is not used and nothing recorded.
+    From closed days alone (``services/usage/closed_figures.py``): ``days_left_out`` counts the range's days
+    under k, not counted (a time-zone change) and not closed yet (``open``), and ``closed_through`` is the
+    newest day closed. With a *reason* (``X-Faden-Reason``), a usage auditor (person-level reporting on) sees
+    the totals and the series of a small instance unhidden, from the live rollups, by day or month no finer
+    than the per-person figures: refused like ``/people`` otherwise, and recorded either way. Where nothing
+    would be unhidden -- an instance of k people or more, hours, days while per-person figures are by month
+    -- the reason is not used and nothing recorded.
     """
     config = await usage_config.read(session)
     k = config.k
-    days = day_range(first, last, config.zone, max_days=MAX_HOUR_DAYS if bucket == "hour" else MAX_DAYS)
-    total = await rollups.total_cell(gw, days)
-    total_people = max(total.floor, await rollups.people_in(gw, days, None, []))
-    small = total.measures.requests > 0 and total_people < k
+    zone = config.zone
+    days = day_range(first, last, zone, max_days=MAX_HOUR_DAYS if bucket == "hour" else MAX_DAYS)
+    kinds: list[str] = ["home", "team"] if group_by == "team" else [group_by]
+    if bucket == "hour":
+        kinds.append("hour")
+    found, newest = await closed.load(session, days, kinds)
+    oldest = closed.months_before(datetime.now(UTC).astimezone(zone).date(), config.daily_retention_months)
+    shut = closed_figures.closed_range(days, found, newest, k, oldest)
+    used = [
+        day for day in found.values() if day.counted and (day.measures.requests or day.small.get("under"))
+    ]
+    range_people = await closed_figures.people_on(
+        gw, (day.day for day in used), max((day.people for day in used), default=0),
+    )
+    small = bool(used) and range_people < k
     unhidden = (
         reason is not None and small and _may_unhide(bucket, config)
         and await _auditor_look(session, gw, user, config, days, bucket, reason)
     )
-    shown_totals = not small or unhidden
     if group_by == "team":
-        groups = await _team_tree(session, gw, days, structure, k)
+        groups = await closed_figures.team_tree(
+            shut, structure, await teams.load(session),
+            lambda keys: labels.label(session, gw, "team", keys),
+        )
     else:
-        groups = await _groups(session, gw, days, group_by, k)
+        groups = await closed_figures.groups(
+            shut, group_by, lambda keys: labels.label(session, gw, group_by, keys),
+        )
+    if unhidden:
+        total = await rollups.total_cell(gw, days)
+        total_people = max(total.floor, await rollups.people_in(gw, days, None, []))
+        totals = {**total.measures.as_json(), "people": total_people}
+        series = await _live_series(gw, days, bucket, config, total_people, unhidden=True)
+    else:
+        shown_people = max((day.people for day in shut.shown), default=0)
+        totals = {
+            **(closed_figures.totals(shut).as_json() if not small else hidden()),
+            "people": shown_people if shown_people >= k and not small else None,
+        }
+        if bucket == "hour":
+            series = await closed_figures.hour_series(
+                shut, periods(days, "hour", zone), lambda hour: day_of_hour(hour, zone), period_text,
+            )
+        else:
+            series = closed_figures.series(shut, periods(days, bucket, zone), bucket, period_text)
     return {
         "time_zone": config.time_zone,
         "from": days.first.isoformat(),
@@ -254,11 +226,10 @@ async def admin_usage(
         "structure": structure,
         "min_group_size": k,
         "small_instance": small,
-        "totals": {
-            **(total.measures.as_json() if shown_totals else hidden()),
-            "people": total_people if total_people >= k or unhidden else None,
-        },
-        "series": await _series(gw, days, bucket, config, total_people, unhidden=unhidden),
+        "totals": totals,
+        "series": series,
+        "days_left_out": shut.left_out(),
+        "closed_through": newest.isoformat() if newest is not None else None,
         "groups": groups,
         "person_reporting": config.person_reporting,
         "can_view_people": config.person_reporting and await people.holds_audit_grant(session, user),
@@ -476,6 +447,7 @@ async def admin_usage_settings(
 
 @router.put("/settings", name="admin_usage_settings_update")
 async def admin_usage_settings_update(
+    request: Request,
     user: Annotated[User, Depends(require_permission("system.settings", "update"))],
     body: Annotated[dict[str, Any], Body()],
     root_mode: bool = Depends(root_mode_on),
@@ -494,6 +466,14 @@ async def admin_usage_settings_update(
     if "person_reporting" in changed and not root_mode:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"code": "root_mode"})
     dao, audit = SystemSettingsDAO(session), AuditDAO(session)
+    if "time_zone" in changed:  # the days it may cut in two zones count nowhere (services/usage/closed.py)
+        factory = getattr(request.app.state, "llm_graph_trace_session_factory", None)
+        new_zone, now = str(changed["time_zone"]), datetime.now(UTC)
+        if factory is None:
+            await closed.mark_time_zone_change(session, None, current, new_zone, now)
+        else:
+            async with factory() as gw:
+                await closed.mark_time_zone_change(session, gw, current, new_zone, now)
     for name, value in changed.items():
         key = usage_config.PREFIX + name
         await dao.upsert_value(key, {"value": value}, user.id)

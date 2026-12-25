@@ -267,6 +267,8 @@ class NodeDTO(BaseModel):
     created_at: str
     updated_at: str
     profile_id: str | None = None
+    #: The profile revision the machine last confirmed holding (``sync_revision`` of a profile).
+    profile_applied: str | None = None
     latest_inventory: dict[str, Any] | None = None
     latest_utilization: dict[str, Any] | None = None
 
@@ -403,6 +405,8 @@ class NodeProfileDTO(BaseModel):
     """Node profile DTO."""
 
     id: str
+    #: What a machine confirms once it holds this version of the profile.
+    sync_revision: str | None = None
     name: str
     description: str | None = None
     is_default: bool = False

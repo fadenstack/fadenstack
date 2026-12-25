@@ -104,13 +104,40 @@ def test_every_compose_command_writes_the_files_from_env_first(tmp_path: Path) -
         assert stat.S_IMODE((folder / "FADEN_GATEWAY_ENCRYPTION_KEY").stat().st_mode) == 0o644
 
 
+def test_the_files_are_on_disk_before_a_service_starts_with_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file can hold a key's last copy: each one written is fsynced, and so is a restore's putting back."""
+    from faden_cli.core import private_files  # noqa: PLC0415
+
+    synced: list[int] = []
+    real = private_files.os.fsync
+    monkeypatch.setattr(private_files.os, "fsync", lambda fd: synced.append(fd) or real(fd))
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    written = len(synced)
+    assert written >= len(secret_files.SECRET_FILES) - 1, "every file it wrote (one per key with a value)"
+
+    ctx.base_cmd()
+    assert len(synced) == written, "nothing changed: nothing written, nothing synced"
+
+    kept = secret_files.kept_values(tmp_path)
+    (tmp_path / "secrets" / "FADEN_GATEWAY_ENCRYPTION_KEY").write_text("other", encoding="utf-8")
+    secret_files.put_back(tmp_path, kept)
+    assert len(synced) > written
+    assert (tmp_path / "secrets" / "FADEN_GATEWAY_ENCRYPTION_KEY").read_text(encoding="utf-8") == "chat-key"
+
+
 def test_a_key_changed_in_env_is_rewritten_in_place(tmp_path: Path) -> None:
     """A running container's mount follows the file it was made from: same file, new content."""
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
     path = tmp_path / "secrets" / "FADEN_GATEWAY_ENCRYPTION_KEY"
     inode = path.stat().st_ino
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY": "rotated"})
+    # As a rotation writes it: the new key, and the old one kept as the previous key (test_key_files_kept.py).
+    write_env_file(tmp_path / ".env", {
+        **KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY": "rotated", "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS": "chat-key",
+    })
     ctx.base_cmd()
     assert path.read_text(encoding="utf-8") == "rotated"
     if os.name != "nt":

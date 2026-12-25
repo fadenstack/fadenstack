@@ -1,4 +1,5 @@
 {
   "load_format": ["ipc_cache", "modelexpress"],
+  "mm_processor_cache_type": ["shm"],
   "prefix_caching_hash_algo": ["xxhash", "xxhash_cbor"]
 }

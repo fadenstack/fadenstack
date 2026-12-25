@@ -140,6 +140,19 @@ def add_native_proxy_capabilities(static_capabilities: dict[str, Any], failure: 
         log.error("The native model-TLS proxy failed its self-test; model_tls is not advertised: %s", failure)
 
 
+def _note_container_runtime(capabilities: dict[str, Any]) -> None:
+    """Say at start when there is no container runtime.
+
+    A warning on Linux, where model runtimes run in containers. A Mac serves
+    models natively and has no container runtime by design: an info line.
+    """
+    if bool(capabilities.get("docker_available")):
+        return
+    if sys.platform == "darwin":
+        log.info("No container runtime on this Mac: it serves models natively.")
+        return
+    log.warning("Container runtime is not available; runtime commands will fail until daemon is reachable.")
+
 class NodeAgentService:
     """Bootstraps onboarding and runs persistent stream loop."""
 
@@ -199,8 +212,7 @@ class NodeAgentService:
             self._log_tasks.append(asyncio.create_task(refresh_mac_status(static_capabilities)))
         await self._start_power_guard()
         log.info("Static capabilities: %s", static_capabilities)
-        if not bool(static_capabilities.get("docker_available")):
-            log.warning("Container runtime is not available; runtime commands will fail until daemon is reachable.")
+        _note_container_runtime(static_capabilities)
 
         # Prime cpu_percent so first utilization report is non-zero
         psutil.cpu_percent()
@@ -579,7 +591,8 @@ class NodeAgentService:
             log.info("Native workers after restart: %s", result)
         static_capabilities.update(manager.capabilities())
         # Darwin only (a native manager exists only there): the backend sends remove_model only to agents saying so.
-        static_capabilities["model_remove"] = 1
+        # 2: the removal also deletes the shared files no other model links to; the server asks for 2.
+        static_capabilities["model_remove"] = 2
         await manager.refresh_metal()
         self._native = manager
         return manager

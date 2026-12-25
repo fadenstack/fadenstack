@@ -12,11 +12,14 @@ still ties a call to its turn and its policy decisions.
 Nor by what stands for a person (M02, M04): no answer carries a call's device, session, conversation or
 project id, and calls cannot be narrowed to an agent, a session or a conversation -- each would single out
 one person's calls. The ids still tie a call to its conversation's other calls and its app's events inside.
+An agent or a usage team is named only when at least k people hold it (``calls_people.py``); else its id is
+left out and ``agent_hidden`` or ``group_hidden`` says so.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import uuid
 from collections.abc import Callable
@@ -26,6 +29,9 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_backend.services.llm.calls_people import NOTHING, Shown, ShownFor
+from faden_backend.settings import settings
 
 if TYPE_CHECKING:
     # Typing only: graph_service imports the API package, whose views import this module.
@@ -145,9 +151,19 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+#: What the turn keys' own key is derived for: one purpose, never the backend's secret itself.
+_TURN_KEY_LABEL = b"faden.llm-calls.turn-key"
+
+
 def _turn_key(user_id: object, turn: object) -> str:
-    """A turn's key in the answers: stable, and without the person's id in it."""
-    return hashlib.sha256(f"{user_id}:{turn}".encode()).hexdigest()[:32]
+    """A turn's key in the answers: stable, and not to be traced back to the person.
+
+    The answer carries the turn, and user ids can be listed elsewhere. A plain hash of the two could be
+    recomputed for each person until one matches. An HMAC under a key from the backend's secret cannot
+    (GDPR Art. 4(5), 25(2); ASVS 5.0 V11.4.1).
+    """
+    key = hmac.new(settings.users_secret.encode(), _TURN_KEY_LABEL, hashlib.sha256).digest()
+    return hmac.new(key, f"{user_id}:{turn}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def _num(value: object) -> float | None:
@@ -167,10 +183,33 @@ class LLMCallsService:
         *,
         owners: ProviderOwners | None = None,
         provider_names: dict[str, str] | None = None,
+        shown: ShownFor | None = None,
     ) -> None:
         self._factory = session_factory
         self._owners = owners
         self._names = provider_names or {}
+        self._shown = shown
+
+    async def _name_only_held(self, *pages: list[dict[str, Any]]) -> None:
+        """Leave out the agent and team ids fewer than k people hold (module docstring); no lookup: all."""
+        items = [item for page in pages for item in page]
+        agents = {str(i["agent_id"]) for i in items if i.get("agent_id")}
+        groups = {str(i["group_id"]) for i in items if i.get("group_id")}
+        shown: Shown = NOTHING
+        if self._shown is not None and (agents or groups):
+            shown = await self._shown(agents, groups)
+        for item in items:
+            for key, flag, allowed in (
+                ("agent_id", "agent_hidden", shown.agents),
+                ("group_id", "group_hidden", shown.groups),
+            ):
+                if key not in item:
+                    continue
+                value = item[key]
+                hidden = bool(value) and str(value) not in allowed
+                item[flag] = item.get(flag, False) or hidden
+                if hidden:
+                    item[key] = None
 
     # ── helpers ───────────────────────────────────────────────────
 
@@ -216,6 +255,7 @@ class LLMCallsService:
                 )
             ).mappings().all()
         items = [self._call(dict(r)) for r in rows]
+        await self._name_only_held(items)
         return {"items": items, "total": int(total), "page": page, "limit": limit}
 
     # ── turns ─────────────────────────────────────────────────────
@@ -308,6 +348,7 @@ class LLMCallsService:
             turn.pop("_person", None)
             for key in _UNSHOWN_IDS:
                 turn.pop(key, None)
+        await self._name_only_held(turns)
         return {"items": turns, "total": int(total), "page": page, "limit": limit}
 
     def _turn(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -514,6 +555,7 @@ class LLMCallsService:
             ).mappings().all()
             related, group_by = await self._related(session, raw)
             turn_calls, client_events = await self._turn_detail(session, raw, person)
+        await self._name_only_held([call], related, turn_calls)
         return {
             "call": call,
             "tool_calls": [dict(t) for t in tools],

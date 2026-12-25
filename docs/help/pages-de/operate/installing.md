@@ -47,6 +47,8 @@ Führen Sie nach der Installation des Werkzeugs `faden doctor` aus, um zuerst de
     Domain wie example.com, daher bekommt eine Adresse wie `admin@localhost` ein `.local` angehängt, auch bei
     `faden upgrade`); eine vor diesem Release angelegte Installation hat an diesen drei Stellen das
     Konsolen-Passwort, mit dem sie eingerichtet wurde, und die `.env` enthält, womit jeder Dienst läuft.
+    `faden upgrade` gibt jedem davon ein eigenes Passwort (siehe
+    [Eigene Passwörter](upgrading.md#passwords-of-their-own)).
 
 ### Was der Befehl fragt {#what-it-asks}
 
@@ -129,6 +131,7 @@ Als Nächstes: [die GPU-Maschinen hinzufügen](machines.md).
 |---|---|
 | `~/fadenstack/` | Die Installation: Compose-Datei, `.env`, Konfiguration der Dienste |
 | `~/fadenstack/.env` | Alle Passwörter, Schlüssel und Einstellungen, nur für Sie lesbar. Halten Sie die Datei vertraulich und bewahren Sie eine Kopie bei Ihren Sicherungen auf |
+| `~/fadenstack/.faden-keys.json` | Das Schlüsselverzeichnis: die Namen und Fingerabdrücke der Schlüssel, die gespeicherte Daten verschlüsseln, nie die Schlüssel selbst. Nur für Sie lesbar. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record) |
 | `~/fadenstack/tls/`, `~/fadenstack/tls-ca/` | Das ausgelieferte Zertifikat und die eigene Zertifizierungsstelle des Servers mit ihrem Schlüssel |
 | `~/fadenstack/backups/` | Sicherungen |
 | `~/fadenstack/backup-key.pub` | Der öffentliche Teil des Sicherungsschlüssels: Sicherungen werden für ihn verschlüsselt. Er öffnet nichts |
@@ -195,10 +198,27 @@ FADEN_LOG_MAX_SIZE=50m
 FADEN_LOG_MAX_FILE=5
 ```
 
-Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die Logs,
-die Sie in Grafana lesen, liegen in Loki und werden nicht wegrotiert: Alloy liest das Log jedes Containers über
+Führen Sie danach `faden upgrade` oder `faden rebuild` aus, damit die Container damit neu erstellt werden. Die
+Rotation von Docker verliert die Logs nicht, die Sie in Grafana lesen: Alloy liest das Log jedes Containers über
 Docker und liest über eine Rotation hinweg weiter. Wählen Sie die Grenzen großzügig, denn Docker behält nur, was
 hineinpasst, und Alloy muss laufen, um eine Zeile zu sammeln.
+
+### Aufbewahrung der Logs {#log-retention}
+
+Die Logs, die Sie in Grafana lesen, liegen in Loki. Loki bewahrt sie 7 Tage auf und löscht sie dann. Eine gelöschte
+Logzeile ist endgültig weg. Eine normale Sicherung enthält keine Logs, nur eine Sicherung mit `--include-volumes`
+(siehe [Sicherungen](backups.md)). Um sie länger aufzubewahren, setzen Sie die Zahl der Tage in der `.env` oder
+nutzen `faden deploy --log-retention-days 30`:
+
+```bash
+FADEN_LOG_RETENTION_DAYS=30
+```
+
+Führen Sie danach `faden up` aus, damit Loki damit neu startet. Der Wert ist eine ganze Zahl von Tagen von 1 bis
+3650. Bei jedem anderen Wert, etwa 0 oder `30d`, halten `faden up` und `faden upgrade` an, bevor sie etwas ändern.
+Wie lange die Logs aufbewahrt werden, zeigt `faden doctor`; es meldet auch einen solchen Wert. Ihr Wert bleibt bei
+`faden upgrade` erhalten, wie der Rest der `.env`. Mehr Tage brauchen mehr Speicherplatz. Vor Release 0.7.5 hat Loki nichts
+gelöscht, und sein Volume wuchs ohne Ende.
 
 ### Redis-Speicher {#redis-memory}
 
@@ -242,6 +262,7 @@ Zufallswert (`openssl rand -base64 48`):
 | `REDIS_AUTH`, `MINIO_ROOT_PASSWORD`, `CLICKHOUSE_PASSWORD`, `GRAFANA_ADMIN_PASSWORD` | Die Speicher und Grafana. Grafana liest sein Passwort beim ersten Start; eine spätere Änderung in der `.env` ändert es in Grafana nicht |
 | `LANGFUSE_INIT_USER_PASSWORD` | Das Passwort des ersten Benutzers von Langfuse (`LANGFUSE_INIT_USER_EMAIL`, meist die E-Mail-Adresse des Administrators). Langfuse liest es nur einmal, wenn es den Benutzer anlegt: Ändern Sie es danach in Langfuse und tragen Sie das neue in die `.env` ein |
 | `RABBITMQ_ADMIN_PASS`, `RABBITMQ_BACKEND_PASS`, `RABBITMQ_API_PASS`, `RABBITMQ_PII_PASS` | Den Message-Broker. Seine Benutzer stammen aus `rabbitmq/definitions.json`, die `faden deploy` daraus schreibt |
+| `.faden-keys.json` (eine Datei neben der `.env`, keine Variable) | Welche dieser Schlüssel gespeicherte Daten verschlüsseln. Von da an weigert sich `faden`, einen davon von sich aus anzulegen, zu ersetzen oder zu entfernen, sodass eine falsche `.env` Sie nicht unbemerkt von den eigenen Daten aussperrt. Siehe [Das Schlüsselverzeichnis](backups.md#the-key-record) |
 
 Außerhalb der Entwicklung starten das Backend, das Gateway sowie der MCP- und der Skills-Dienst nicht mit den
 Entwicklungswerten, die mit dem Quellcode veröffentlicht sind, und sagen, was zu setzen ist.
@@ -288,6 +309,32 @@ werden muss, und die Maschinen bleiben verbunden.
 Drei Module lassen sich zu den Kerndiensten hinzufügen: `pii` (findet und maskiert personenbezogene Daten), `mcp`
 (Tool-Server für Chats und Agenten) und `skills` (gespeicherte Anweisungen). Sie brauchen mehr Arbeitsspeicher
 (siehe [Systemanforderungen](requirements.md)).
+
+??? info "War PII ab dem ersten Start eingeschaltet (0.4.2 bis 0.7.4)?"
+    Das betrifft eine neue Installation von 0.4.2 bis 0.7.4 mit dem Modul `pii` ab dem ersten Start, etwa mit
+    `faden deploy --modules pii`. Dort konnten Anfragen an Cloud-Modelle unmaskiert hinausgehen, ohne PII-Prüfung. Die
+    PII-Einstellungen der Konsole zeigten die Standardrichtlinie trotzdem als gespeichert. Das hielt an, bis das
+    Gateway zum ersten Mal neu startete, etwa nach einem Update oder dem Speichern einer Gateway-Einstellung.
+
+    Ein Mandant mit einer eigenen gespeicherten PII-Richtlinie war nicht betroffen.
+
+    0.7.4.1 behebt das.
+
+    **Ob es passiert ist**, prüfen Sie für Anfragen unter 0.7.4 so:
+
+    1. Öffnen Sie **Observability → Kosten-Dashboard**, Reiter **Anfragen**, und dort eine Anfrage an ein
+       Cloud-Modell.
+    2. Schalten Sie auf ihrem Reiter **Pipeline** **Übersprungene Schritte zeigen** ein.
+    3. Prüft Ihre Standardrichtlinie Cloud-Modelle, heißt eine **PII-Prüfung** mit **Übersprungen**, „von der
+       Richtlinie nicht verlangt“, dass diese Anfrage unmaskiert hinausging.
+
+    Versionen vor 0.7.4 haben diesen Schritt nicht aufgezeichnet. Nach der Aufbewahrungsfrist des
+    Anfrageprotokolls stehen Anfragen nicht mehr in der Liste. Wo Sie es nicht prüfen können, kann jede Anfrage an ein
+    Cloud-Modell zwischen dem ersten Start und dem ersten Neustart des Gateways unmaskiert hinausgegangen sein.
+
+    **Wenn es passiert ist**, hat der Cloud-Anbieter die betroffenen Anfragen vollständig und unmaskiert erhalten. Wo
+    seine Bedingungen es erlauben, bitten Sie ihn, sie zu löschen. Ob Ihre Organisation das nach Datenschutzrecht
+    melden muss, entscheidet sie selbst, etwa mit ihrer oder ihrem Datenschutzbeauftragten.
 
 ```bash
 faden module list
