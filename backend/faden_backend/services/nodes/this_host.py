@@ -14,7 +14,9 @@ without the mark, or under any other address, is left exactly as it is
 
 from __future__ import annotations
 
+import functools
 import ipaddress
+import socket
 from typing import Any
 
 from faden_backend.settings import settings
@@ -26,24 +28,46 @@ MARK = "this_host"
 TOKEN_PREFIX = "here."
 
 
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """*host* as an address in one form (``::ffff:127.0.0.1`` is 127.0.0.1), or ``None`` for a name."""
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return None
+    return getattr(address, "ipv4_mapped", None) or address
+
+
 def is_loopback(host: str | None) -> bool:
     """Whether *host*, a machine's recorded address, means the machine itself."""
-    bare = (host or "").strip().strip("[]").lower()
-    if bare == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(bare).is_loopback
-    except ValueError:
-        return False
+    bare = (host or "").strip().lower()
+    address = _address(bare)
+    return bare == "localhost" or (address is not None and address.is_loopback)
+
+
+@functools.lru_cache(maxsize=4)
+def _addresses_of(name: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """What *name* stands for in this container; a failure raises ``OSError`` and is not remembered."""
+    found = {_address(str(entry[4][0]).partition("%")[0]) for entry in socket.getaddrinfo(name, None)}
+    return frozenset(address for address in found if address is not None)
 
 
 def is_reserved(host: str | None) -> bool:
-    """Whether *host* is a name containers have for this server's own host: no machine may report it as its own.
+    """Whether *host* is what containers have for this server's own host: no machine may report it as its own.
 
-    The API records addresses only (nginx sets the caller's); this holds should another way in ever pass a name.
+    By name or by the address behind the name. Not the host's address in the LAN: a machine that serves models
+    next to the server on Linux joins with that one.
     """
     bare = (host or "").strip().removeprefix("host=").strip().rstrip(".").lower()
-    return bare in {"host.docker.internal", "gateway.docker.internal", settings.this_host_address.lower() or None}
+    own = settings.this_host_address.lower()
+    if bare in {"host.docker.internal", "gateway.docker.internal", own or None}:
+        return True
+    address = _address(bare)
+    if address is None or not own:
+        return False
+    try:
+        return address in _addresses_of(own)
+    except OSError:  # no such name here: nothing to protect
+        return False
 
 
 def marked(labels: dict[str, Any] | None, *, this_host: bool) -> dict[str, Any]:
