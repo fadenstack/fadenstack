@@ -418,9 +418,9 @@ def _provision_mac_release(
     script = _fetch_install_line(backend_url, ca_file)
     if script is None:
         return False
-    # Root runs this file, after a wait for the password: it lies in a new folder of this user's own (0700, in the
-    # home folder, not a shared /tmp), where no other account can put something else in its place. The token is a
-    # file there (0600), not an argument: every account can read a command's arguments.
+    # Root runs this file, after a wait for the password: it lies in a new folder of this user's own (0700, in
+    # the home folder, not a shared /tmp), where no other account can put something else in its place. The
+    # token is a file there (0600), not an argument: every account can read a command's arguments.
     with tempfile.TemporaryDirectory(prefix=".faden-agent-", dir=Path.home()) as folder:
         path = Path(folder) / "faden-agent.sh"
         path.write_text(script, encoding="utf-8", newline="\n")
@@ -437,7 +437,9 @@ def _provision_mac_release(
     return True
 
 
-def _print_mac_install_command(backend_url: str, sudo: list[str], args: list[str], ca_file: Path | None) -> None:
+def _print_mac_install_command(
+    backend_url: str, sudo: list[str], args: list[str], ca_file: Path | None,
+) -> None:
     """What to run in a terminal instead: fetch the install line into a folder of one's own, then run it."""
     trust = ["--cacert", str(ca_file)] if ca_file else []
     url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
