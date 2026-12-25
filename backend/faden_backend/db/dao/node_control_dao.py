@@ -64,25 +64,40 @@ class NodeControlDAO:
         await self.session.flush()
         return token
 
-    async def get_usable_enrollment_token(self, *, token_hash: str) -> InfraNodeEnrollmentToken | None:
+    async def claim_enrollment_token(self, *, token_hash: str) -> uuid.UUID | None:
+        """Use an enrollment token once: mark it used, if unused and unexpired, in one statement.
+
+        A read of ``used_at IS NULL`` followed later by a write let two joins
+        racing with one token both pass the read and both enrol. This update
+        takes the row's lock: a second join waits until the first commits,
+        then finds ``used_at`` set and claims nothing. A join that fails
+        after the claim rolls back, and the token is usable again.
+        ASVS 5.0 V15.4.2.
+
+        Returns the token's id, or ``None`` for a token that is unknown, used or expired.
+        """
         now = datetime.now(tz=UTC)
         result = await self.session.execute(
-            select(InfraNodeEnrollmentToken).where(
+            update(InfraNodeEnrollmentToken)
+            .where(
                 InfraNodeEnrollmentToken.token_hash == token_hash,
                 InfraNodeEnrollmentToken.used_at.is_(None),
                 InfraNodeEnrollmentToken.expires_at > now,
-            ),
+            )
+            .values(used_at=now)
+            .returning(InfraNodeEnrollmentToken.id)
+            .execution_options(synchronize_session="fetch"),
         )
         return result.scalar_one_or_none()
 
-    async def mark_enrollment_token_used(
-        self,
-        token: InfraNodeEnrollmentToken,
-        *,
-        node_id: uuid.UUID,
-    ) -> None:
-        token.used_at = datetime.now(tz=UTC)
-        token.used_by_node_id = node_id
+    async def record_enrollment_token_node(self, token_id: uuid.UUID, *, node_id: uuid.UUID) -> None:
+        """Note which machine a claimed token enrolled."""
+        await self.session.execute(
+            update(InfraNodeEnrollmentToken)
+            .where(InfraNodeEnrollmentToken.id == token_id)
+            .values(used_by_node_id=node_id)
+            .execution_options(synchronize_session="fetch"),
+        )
 
     # ── join requests ─────────────────────────────────────────────
     #
