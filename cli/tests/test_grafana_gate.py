@@ -46,14 +46,28 @@ def test_the_gate_takes_grafana_s_port_and_asks_what_nginx_asks() -> None:
 
 def test_only_the_health_answer_passes_without_the_check() -> None:
     conf = (SHARED / "gate" / "console.conf").read_text(encoding="utf-8")
-    locations = re.findall(r"location ([^{]+)\{", conf)
-    assert [where.strip() for where in locations] == ["= /grafana/api/health", "/", "= /_faden_gate_access"]
+    locations = re.findall(r"^\s*location ([^{]+)\{", conf, re.MULTILINE)
+    assert [where.strip() for where in locations] == [
+        "= /grafana/api/health", "/",
+        # They only answer what the backend refused, after counting it.
+        "@faden_gate_refused_401", "@faden_gate_refused_403", "= /_faden_gate_401", "= /_faden_gate_403",
+        "= /_faden_gate_access",
+    ]
     health = conf.split("location = /grafana/api/health {", 1)[1].split("\n    }", 1)[0]
     assert "limit_except GET" in health, "read only"
     assert "proxy_pass http://127.0.0.1:${GATE_UPSTREAM_PORT}/grafana/api/health;" in health, "this path only"
     assert SERVICES["grafana"]["environment"]["GF_AUTH_ANONYMOUS_HIDE_VERSION"] == "true", "no version there"
     catch_all = conf.split("location / {", 1)[1].split("\n    }", 1)[0]
     assert "auth_request /_faden_gate_access;" in catch_all
+    for status in ("401", "403"):
+        assert f"error_page {status} = @faden_gate_refused_{status};" in catch_all
+        refused = conf.split(f"location @faden_gate_refused_{status} {{", 1)[1].split("\n    }", 1)[0]
+        assert "limit_req zone=faden_gate_refused burst=10 nodelay;" in refused, "what the backend refused"
+        assert f"auth_request /_faden_gate_{status};" in refused, "answered after the count"
+        assert not re.search(r"^\s*return\b", refused, re.MULTILINE), "a return answers before the count"
+        answer = conf.split(f"location = /_faden_gate_{status} {{", 1)[1].split("\n    }", 1)[0]
+        assert "internal;" in answer and f"return {status};" in answer, "the backend's own answer"
+    assert "map $binary_remote_addr $faden_gate_refused_from {" in conf, "the zone's key (gate/nginx.conf)"
     access = conf.split("location = /_faden_gate_access {", 1)[1].split("\n    }", 1)[0]
     assert "internal;" in access and "proxy_pass_request_body off;" in access
     assert re.search(r"proxy_set_header Cookie\s+\$http_cookie;", access)
