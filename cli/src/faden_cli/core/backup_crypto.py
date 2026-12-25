@@ -511,20 +511,26 @@ def closed_on_signals(folder: Path) -> Iterator[None]:
 
     A closed terminal, a kill, SIGQUIT or Ctrl+Break (:data:`STOPPING_SIGNALS`).
 
-    The process then ends as the signal ends it, at once: only the copy is removed on the way out.
-    A signal the process ignores already (``nohup``) stays ignored: the restore goes on, and removes the copy
-    when it ends.
+    The process then ends as the signal ends it, also when the removal fails; a further signal meanwhile is
+    ignored. A signal the process ignores already (``nohup``), or one handled outside Python, is left as it
+    is: the restore goes on, and removes the copy when it ends. ASVS 5.0 V14.2.7.
     """
     if threading.current_thread() is not threading.main_thread():  # signal handlers live in the main thread
         yield
         return
 
-    def remove_and_end(signum: int, _frame: object) -> None:
-        close_opened(folder)
-        signal.signal(signum, signal.SIG_DFL)
-        os.kill(os.getpid(), signum)
+    caught = [sig for sig in STOPPING_SIGNALS if signal.getsignal(sig) not in (signal.SIG_IGN, None)]
 
-    caught = [sig for sig in STOPPING_SIGNALS if signal.getsignal(sig) != signal.SIG_IGN]  # nohup stays
+    def remove_and_end(signum: int, _frame: object) -> None:
+        for sig in (*caught, signal.SIGINT):  # one removal, then the end
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            close_opened(folder)
+        finally:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+            os._exit(128 + signum)
+
     previous = {sig: signal.signal(sig, remove_and_end) for sig in caught}
     try:
         yield

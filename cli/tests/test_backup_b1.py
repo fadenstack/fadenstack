@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
 import signal
 import stat
@@ -17,6 +19,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -240,11 +243,10 @@ def test_a_closing_signal_removes_the_copy_then_ends_as_the_signal_does(
     folder = backup_crypto.claim_opened(tmp_path)
     (folder / "backup").mkdir(parents=True)
     (folder / "backup" / ".env.bak").write_text(ENV, encoding="utf-8")
-    sent: list[int] = []
-    monkeypatch.setattr(backup_crypto.os, "kill", lambda _pid, sig: sent.append(sig))
+    sent, ended = _ending(monkeypatch)
     before = signal.getsignal(signum)
 
-    with backup_crypto.closed_on_signals(folder):
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder):
         handler = signal.getsignal(signum)
         assert callable(handler)
         handler(signum, None)
@@ -252,8 +254,82 @@ def test_a_closing_signal_removes_the_copy_then_ends_as_the_signal_does(
         assert signal.getsignal(signum) == signal.SIG_DFL, "the signal then ends the process as it would have"
 
     assert sent == [signum]
+    assert ended == [128 + signum]
     assert signal.getsignal(signum) == before, "the previous handler is back once the restore ends"
     assert backup_crypto.close_opened(backup_crypto.claim_opened(tmp_path)), "and the lock is free"
+
+
+def _ending(monkeypatch: pytest.MonkeyPatch) -> tuple[list[int], list[int]]:
+    """The signals the handler sends itself and the exit codes it ends with, in place of ending the tests."""
+    sent: list[int] = []
+    ended: list[int] = []
+    monkeypatch.setattr(backup_crypto.os, "kill", lambda _pid, sig: sent.append(sig))
+    monkeypatch.setattr(backup_crypto.os, "_exit", ended.append)
+    return sent, ended
+
+
+@contextlib.contextmanager
+def _interrupt_kept() -> Iterator[None]:
+    """The handler ignores Ctrl+C on its way out; the tests get theirs back."""
+    before = signal.getsignal(signal.SIGINT)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_further_signal_during_the_removal_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    folder = backup_crypto.claim_opened(tmp_path)
+    _ending(monkeypatch)
+    during: list[list[object]] = []
+    real_close = backup_crypto.close_opened
+
+    def close(path: Path, **kwargs: bool) -> bool:
+        during.append([signal.getsignal(sig) for sig in (*backup_crypto.STOPPING_SIGNALS, signal.SIGINT)])
+        return real_close(path, **kwargs)
+
+    monkeypatch.setattr(backup_crypto, "close_opened", close)
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder):
+        signal.getsignal(signum)(signum, None)
+
+    assert during == [[signal.SIG_IGN] * (len(backup_crypto.STOPPING_SIGNALS) + 1)]
+    assert not folder.exists()
+
+
+def test_the_process_ends_by_the_signal_also_when_the_removal_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    folder = backup_crypto.claim_opened(tmp_path)
+    sent, ended = _ending(monkeypatch)
+
+    def fail(*_a: object, **_k: object) -> bool:
+        raise OSError(errno.EBUSY, "busy")
+
+    monkeypatch.setattr(backup_crypto, "close_opened", fail)
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder), pytest.raises(OSError, match="busy"):
+        signal.getsignal(signum)(signum, None)
+
+    assert sent == [signum]
+    assert ended == [128 + signum]
+    monkeypatch.undo()
+    assert backup_crypto.close_opened(folder)
+
+
+def test_a_signal_handled_outside_python_is_left_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``signal.getsignal`` gives None for a handler a host program set: the restore leaves it."""
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    real_get = signal.getsignal
+    monkeypatch.setattr(signal, "getsignal", lambda sig: None if sig == signum else real_get(sig))
+    before = real_get(signum)
+
+    with backup_crypto.closed_on_signals(tmp_path / backup_crypto.RESTORE_OPENED):
+        assert real_get(signum) == before
 
 
 def test_a_signal_ignored_before_the_restore_stays_ignored(tmp_path: Path) -> None:
