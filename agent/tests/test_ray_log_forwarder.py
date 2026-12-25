@@ -685,3 +685,25 @@ async def test_a_folder_swapped_for_a_link_after_the_folder_check_is_not_followe
     with pytest.raises(OSError):
         RayServeLogForwarder._read_from(path, 0, 1024, key, session_dir)
     assert RayServeLogForwarder._read_from(path, 0, 1024, key, elsewhere), "read where it really lies"
+
+
+@pytest.mark.skipif(not hasattr(os, "O_PATH") or not hasattr(os, "mkfifo"), reason="Linux: O_PATH handles")
+def test_a_special_file_is_looked_at_but_never_opened_to_read(
+    serve_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Opening a device can act by itself (a watchdog arms); one swapped in after the lstat is never opened."""
+    special = serve_dir / REPLICA_FILE
+    os.mkfifo(special)
+    opened: list[tuple[str, int]] = []
+    real_open = os.open
+
+    def spy(name: object, flags: int, *args: object, **kwargs: object) -> int:
+        opened.append((os.fspath(name), flags))  # type: ignore[arg-type]
+        return real_open(name, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", spy)
+    with pytest.raises(OSError):
+        ray_log_forwarder._open_regular(special, None, serve_dir.parents[2])
+
+    assert opened, "the file was looked at"
+    assert all(flags & os.O_PATH for _, flags in opened), opened
