@@ -13,7 +13,7 @@ her; die Wiederherstellung wird noch getestet (siehe [Wiederherstellen](#restore
 | `.env` | Ja, außer mit `--db-only` | Sie enthält den Schlüssel, mit dem die Chats verschlüsselt sind, und die Schlüssel, die gespeicherte Geheimnisse verschlüsseln (das Hugging-Face-Token, geheime Einstellungen, die Zugangsdaten der MCP-Server). Eine Datenbank, die ohne ihre `.env` wiederhergestellt wird, enthält Chats und Geheimnisse, die niemand lesen kann |
 | Das Schlüsselverzeichnis (`.faden-keys.json`) | Ja, außer mit `--db-only` | Die Namen und Fingerabdrücke der Schlüssel, die gespeicherte Daten verschlüsseln, nie die Schlüssel selbst. Eine Wiederherstellung legt es mit der `.env` zurück (siehe [Das Schlüsselverzeichnis](#the-key-record)) |
 | Zertifikatsmaterial (`tls/`, `tls-ca/`) | Ja, außer mit `--db-only` | Das ausgelieferte Zertifikat und die eigene Zertifizierungsstelle des Servers mit ihrem privaten Schlüssel. Damit ist ein neu aufgesetzter Server einer, dem die Maschinen weiterhin vertrauen |
-| Das Release, Migrationsversionen und Prüfsummen | Ja | Das Release, das die Installation ausführte, und die `faden`-Version, mit der die Sicherung angelegt wurde; `faden restore` zeigt beide. Es prüft die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien, bevor es etwas ändert |
+| Das Release, Migrationsversionen und Prüfsummen | Ja | Das Release, das die Installation ausführte, und die `faden`-Version, mit der die Sicherung angelegt wurde; `faden restore` zeigt beide. Es prüft die Datenbank-Dumps, die Volume-Archive, die Zertifikatsdateien, `.env.bak` (ab Release 0.5.0) und das Schlüsselverzeichnis (ab 0.7.5), bevor es etwas ändert |
 | Dateien, die in die Wissensdatenbank hochgeladen wurden | Mit `--include-volumes` | Ohne diese Option enthält die Sicherung nur den daraus gelesenen Text, nicht die Dateien selbst. Ist `FADEN_DATA_DIR` gesetzt, liest die Sicherung den Ordner `knowledge` (und eine Wiederherstellung schreibt ihn) |
 | Dateien, die an Chats angehängt wurden | Mit `--include-volumes` | Ohne diese Option liegt nur der daraus gelesene Text in der Datenbank, nicht die Dateien selbst. Ist `FADEN_DATA_DIR` gesetzt, liest die Sicherung den Ordner `chat-files` (und eine Wiederherstellung schreibt ihn) |
 | Modelle | Nein | Sie lassen sich erneut herunterladen. Bewahren Sie eine Kopie der Modelle auf, die Sie importiert statt heruntergeladen haben |
@@ -315,10 +315,20 @@ Der Befehl fragt nach einer Bestätigung (`-y` überspringt sie). Eine verschlü
 dem Wiederherstellungsschlüssel, außer er liegt noch auf dem Server (siehe
 [Verschlüsselte Sicherungen](#encrypted-backups)): Dann verwendet die Wiederherstellung ihn.
 
-Die Wiederherstellung entschlüsselt eine verschlüsselte Sicherung in `.opened`, einen Ordner in der Sicherung, den
-nur Sie lesen können. Sie löscht `.opened`, wenn sie endet, auch wenn das Terminal geschlossen oder der Befehl
-beendet wird (Strg+C, `kill`). Nur ein hartes Ende wie `kill -9` oder ein Stromausfall lässt den Ordner liegen.
-Dann nennen ihn `faden backup` und `faden secrets status`, mit dem Befehl, der ihn löscht.
+Die Wiederherstellung entschlüsselt eine verschlüsselte Sicherung in `.restore-opened`, einen Ordner im
+Installationsordner auf dem eigenen Datenträger des Servers. In den Ordner der Sicherung kommt nichts
+Entschlüsseltes. Eine Sicherung auf einem NAS oder USB-Laufwerk bleibt also verschlüsselt. Unter Linux und macOS kann
+nur der Benutzer, der `faden` ausführt, den Ordner lesen. Unter Windows bekommt er mit Python 3.12.4 oder neuer eine
+Zugriffsliste für seinen Besitzer. Mit einem älteren Python hat er die Rechte des Installationsordners, wie die
+`.env`. Bevor die Wiederherstellung nach dem Wiederherstellungsschlüssel fragt, prüft sie, ob auf diesem Datenträger
+Platz für die verschlüsselten Dateien der Sicherung ist. Wenn nicht, nennt sie beide Größen und ändert nichts.
+
+Die Wiederherstellung löscht die entschlüsselte Kopie, bevor sie endet, auch nach Strg+C. Unter Linux und macOS gilt
+das auch für `kill` und ein geschlossenes Terminal. Ein `kill -9`, ein Absturz oder ein Stromausfall lassen den
+Ordner liegen, unter Windows auch ein geschlossenes Konsolenfenster oder Stop-Process. Der nächste `faden`-Befehl
+löscht ihn dann zuerst und meldet das. Kann er es nicht, nennt er den Ordner, damit Sie ihn entfernen. Für Kopien,
+die ein früheres Release im Ordner `.opened` einer Sicherung hinterlassen hat, nennen `faden backup` und
+`faden secrets status` den Befehl, der sie löscht.
 
 Die Sicherung eines neueren Releases als das des `faden`, das sie wiederherstellt, wird abgelehnt, bevor etwas
 geändert wird. Maßgeblich ist das Release, das die Sicherung enthält (angezeigt als **Backup of release …**), nicht
@@ -335,12 +345,12 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
     1. liest das Release, das die Sicherung enthält, und bricht ab, wenn es neuer ist als dieses `faden`. Bei einer
        verschlüsselten Sicherung liest sie es aus der lesbaren `backup.json`, das geschieht also, bevor nach dem
        Wiederherstellungsschlüssel gefragt wird;
-    2. öffnet eine verschlüsselte Sicherung mit dem Wiederherstellungsschlüssel, in einen Ordner in ihr, den nur Sie
-       lesen können und der am Ende der Wiederherstellung gelöscht wird;
+    2. prüft bei einer verschlüsselten Sicherung den freien Platz im Installationsordner und öffnet die Sicherung dann
+       dort mit dem Wiederherstellungsschlüssel (siehe oben);
     3. zeigt das Datum der Sicherung, das Release, das sie enthält, die `faden`-Version, mit der sie angelegt wurde,
        und was sie enthält;
-    4. prüft die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien gegen die Prüfsummen in der
-       Sicherung und bricht ab, wenn eine nicht passt;
+    4. prüft die Datenbank-Dumps, die Volume-Archive, die Zertifikatsdateien, `.env.bak` (ab Release 0.5.0) und das
+       Schlüsselverzeichnis (ab 0.7.5) gegen die Prüfsummen der Sicherung. Passt eine nicht, bricht sie ab;
     5. fragt nach einer Bestätigung (`-y` überspringt sie);
     6. prüft, ob Platz für eine Kopie der Datenbanken und der Volumes ist, die sie ersetzt (siehe unten), und bricht
        sonst ab;
@@ -358,10 +368,14 @@ Dienste danach nicht gesund, kommt alles so zurück, wie es vor der Wiederherste
         jetzt eines, geschrieben aus der wiederhergestellten `.env`;
     11. erst dann löscht sie die `__old`-Datenbanken und die aufbewahrten Kopien, nimmt die Wartungsseite weg und
         meldet **Restore complete**. Danach kann eine Wiederherstellung nicht mehr zurückgehen;
-    12. werden die Dienste nicht gesund oder öffnen die Schlüssel die Daten nicht, stoppt sie sie, setzt die
-        Datenbanken von vor der Wiederherstellung wieder an ihre Stelle, ebenso die `.env`, die Volumes und die
-        Zertifikatsdateien, startet das und endet mit einem Fehler, der die nicht gesunden Dienste nennt, oder den
-        Schlüssel und die Spalten, die er nicht öffnet, und alles, was nicht zurückgesetzt werden konnte.
+    12. ab dem Tausch in Schritt 8 bis Schritt 11 geht sie nach einem Fehler in jedem Schritt zurück. Unter Linux und
+        macOS tun das auch Strg+C, `kill`, Strg+\ und ein geschlossenes Terminal (nicht unter `nohup`). Unter Windows
+        tun das Strg+C und Strg+Pause. Ein geschlossenes Konsolenfenster oder Stop-Process unter Windows, `kill -9` und
+        ein Stromausfall beenden sie, ohne dass sie zurückgeht. Beim Zurückgehen stoppt sie die Dienste und setzt
+        zurück, was die Wiederherstellung ersetzt hat, die Datenbanken zuletzt. Die Installation startet erst wieder,
+        wenn all das zurück ist. Dann endet die Wiederherstellung mit einem Fehler, der nennt, warum sie zurückging.
+        Konnte ein Teil nicht zurück, nennt der Fehler ihn und den Ordner mit den aufbewahrten Kopien. Die Dienste
+        bleiben dann gestoppt: Setzen Sie zurück, was er nennt, und führen Sie dann `faden up` aus.
 
 | Eine Wiederherstellung ersetzt | Eine Wiederherstellung behält |
 |---|---|
@@ -405,9 +419,9 @@ zurücklegt, außerdem das Release der Sicherung als das Release, das die Instal
 
 ### Eine Sicherung prüfen {#check-a-backup}
 
-Führen Sie ab und zu `faden restore --verify-only` mit einer Kopie einer Sicherung aus. Der Befehl zeigt Ihnen,
-ob die Datenbank-Dumps, die Volume-Archive und die Zertifikatsdateien vollständig und unverändert sind, ohne die Installation
-anzutasten.
+Führen Sie ab und zu `faden restore --verify-only` mit einer Kopie einer Sicherung aus. Der Befehl zeigt Ihnen, ob
+die Datenbank-Dumps, die Volume-Archive, die Zertifikatsdateien, `.env.bak` (ab Release 0.5.0) und das
+Schlüsselverzeichnis (ab 0.7.5) vollständig und unverändert sind. Die Installation tastet er nicht an.
 
 ## Einen verlorenen Server neu aufbauen {#rebuild-a-lost-server}
 
