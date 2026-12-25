@@ -707,7 +707,8 @@ def _outside_darwin(script: str) -> str:
 #: Mac work started from (054b177b), plus the --token-file option, which changes nothing
 #: when it is not given. The Mac changes must leave the rest byte for byte;
 #: a deliberate change to the Linux installer updates this digest with it.
-LINUX_SCRIPT_SHA256 = "876082d9a264c906f830b06237c22627b0051156a81eb4a8c17d633f92e93638"
+#: Since node agent 0.3.2: AGENT_VERSION="0.3.2" is the one line that differs.
+LINUX_SCRIPT_SHA256 = "9287bcf53f7234b23872c7b2050f8829a112618b98e1ea38b605f39bfafad8c3"
 
 
 def test_the_linux_script_is_unchanged_by_the_mac_work() -> None:
