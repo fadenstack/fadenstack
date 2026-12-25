@@ -20,6 +20,7 @@ silently:
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -587,3 +588,122 @@ async def test_two_tracebacks_in_one_second_come_back_in_the_order_they_were_wri
     assert [text for _, text in sent] == [*one, *two, one[0]]
     stamps = [ts for ts, _ in sent]
     assert len(set(stamps)) == len(stamps), "no two lines of a file share a time"
+
+
+# ── only the log files themselves ────────────────────────────────────────
+
+
+def _link(link: Path, target: Path, *, directory: bool = False) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except (OSError, NotImplementedError):  # pragma: no cover - needs privilege
+        pytest.skip("this platform will not create the symlink")
+
+
+async def test_a_link_among_the_logs_is_not_read(serve_dir: Path, tmp_path: Path) -> None:
+    """The container writes into the session folder too; a name there may lead anywhere on the machine."""
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_text(_entry("not a log line") + "\n", encoding="utf-8")
+    loki = _Loki()
+    forwarder = _forwarder(tmp_path, loki)
+    (serve_dir / REPLICA_FILE).write_text(_entry("first") + "\n", encoding="utf-8")
+    await forwarder._collect_all()  # the first pass
+
+    _link(serve_dir / REPLICA_FILE.replace(".log", "x.log"), outside)  # appears while watching
+    with (serve_dir / REPLICA_FILE).open("a", encoding="utf-8") as handle:
+        handle.write(_entry("second") + "\n")
+    await forwarder._collect_all()
+
+    assert any("second" in line for line in loki.lines)
+    assert not any("not a log line" in line for line in loki.lines)
+    outside.unlink()
+
+
+async def test_a_serve_folder_leading_out_of_the_session_folder_is_not_followed(tmp_path: Path) -> None:
+    session_dir = tmp_path / "ray"
+    elsewhere = tmp_path / "elsewhere" / "logs" / "serve"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / REPLICA_FILE).write_text(_entry("a") + "\n", encoding="utf-8")
+    session_dir.mkdir()
+    _link(session_dir / "session_latest", tmp_path / "elsewhere", directory=True)
+
+    forwarder = RayServeLogForwarder(loki=_Loki(), host="192.0.2.71", session_dir=str(session_dir))
+
+    assert forwarder._serve_log_dir() is None
+
+
+async def test_a_file_swapped_after_it_was_looked_at_is_not_read(serve_dir: Path, tmp_path: Path) -> None:
+    log_file = serve_dir / REPLICA_FILE
+    log_file.write_text(_entry("first") + "\n", encoding="utf-8")
+    key = RayServeLogForwarder._identity(log_file)
+    log_file.unlink()
+    log_file.write_text(_entry("another") + "\n", encoding="utf-8")
+    if RayServeLogForwarder._identity(log_file) == key:  # pragma: no cover - the file system reused the inode
+        pytest.skip("the new file got the same inode")
+
+    with pytest.raises(OSError):
+        RayServeLogForwarder._read_from(log_file, 0, 1024, key)
+
+
+async def test_a_hard_link_to_a_file_elsewhere_is_not_read(serve_dir: Path, tmp_path: Path) -> None:
+    """A second name for a file outside the session folder is not a log file of its own."""
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-hard.txt"
+    outside.write_text(_entry("not a log line") + "\n", encoding="utf-8")
+    loki = _Loki()
+    forwarder = _forwarder(tmp_path, loki)
+    (serve_dir / REPLICA_FILE).write_text(_entry("first") + "\n", encoding="utf-8")
+    await forwarder._collect_all()  # the first pass
+
+    try:
+        os.link(outside, serve_dir / REPLICA_FILE.replace(".log", "x.log"))  # appears while watching
+    except (OSError, NotImplementedError):  # pragma: no cover - no hard links here
+        outside.unlink()
+        pytest.skip("this file system will not create the hard link")
+    with (serve_dir / REPLICA_FILE).open("a", encoding="utf-8") as handle:
+        handle.write(_entry("second") + "\n")
+    await forwarder._collect_all()
+
+    assert any("second" in line for line in loki.lines)
+    assert not any("not a log line" in line for line in loki.lines)
+    (serve_dir / REPLICA_FILE.replace(".log", "x.log")).unlink()
+    outside.unlink()
+
+
+async def test_a_folder_swapped_for_a_link_after_the_folder_check_is_not_followed(tmp_path: Path) -> None:
+    """The folder check runs once a pass; the read itself checks where the opened file lies."""
+    session_dir = tmp_path / "ray"
+    (session_dir / "session_1" / "logs").mkdir(parents=True)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / REPLICA_FILE).write_text(_entry("not a log line") + "\n", encoding="utf-8")
+    # ``serve`` replaced by a link after the forwarder found it inside the session folder.
+    _link(session_dir / "session_1" / "logs" / "serve", elsewhere, directory=True)
+    path = session_dir / "session_1" / "logs" / "serve" / REPLICA_FILE
+    key = RayServeLogForwarder._identity(path)
+    assert key is not None  # the file itself is regular: only its folder leads out
+
+    with pytest.raises(OSError):
+        RayServeLogForwarder._read_from(path, 0, 1024, key, session_dir)
+    assert RayServeLogForwarder._read_from(path, 0, 1024, key, elsewhere), "read where it really lies"
+
+
+@pytest.mark.skipif(not hasattr(os, "O_PATH") or not hasattr(os, "mkfifo"), reason="Linux: O_PATH handles")
+def test_a_special_file_is_looked_at_but_never_opened_to_read(
+    serve_dir: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Opening a device can act by itself (a watchdog arms); one swapped in after the lstat is never opened."""
+    special = serve_dir / REPLICA_FILE
+    os.mkfifo(special)
+    opened: list[tuple[str, int]] = []
+    real_open = os.open
+
+    def spy(name: object, flags: int, *args: object, **kwargs: object) -> int:
+        opened.append((os.fspath(name), flags))  # type: ignore[arg-type]
+        return real_open(name, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", spy)
+    with pytest.raises(OSError):
+        ray_log_forwarder._open_regular(special, None, serve_dir.parents[2])
+
+    assert opened, "the file was looked at"
+    assert all(flags & os.O_PATH for _, flags in opened), opened
