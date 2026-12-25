@@ -108,9 +108,16 @@ def test_no_size_check_before_the_count() -> None:
     assert re.findall(sizes, console, re.MULTILINE) == ["0", "100m"], "the server, then Grafana's own"
     catch_all = console.split("location / {", 1)[1].split("\n    }", 1)[0]
     assert "client_max_body_size 100m;" in catch_all and "proxy_request_buffering off;" in catch_all
-    assert "error_log /dev/stderr crit;" in catch_all, "a refused size logs nothing (no count before it)"
-    access = console.split("location = /_faden_gate_access {", 1)[1].split("\n    }", 1)[0]
-    assert "error_log" not in access, "the backend's answer keeps the server's level"
+    assert "error_log" not in console, "a lower level would hide the session check's failures too"
+    # An announced body past 100m gets 413 in the server's rewrite phase, before nginx finds the location.
+    server = console.split("server {", 1)[1].split("\n    location", 1)[0]
+    assert re.search(r"if \(\$faden_gate_too_big\) \{\s+return 413;", server)
+    big = re.search(r"map \$http_content_length \$faden_gate_too_big \{\s+\"([^\"]+)\"\s+1;", console)
+    assert big is not None
+    pattern = re.compile(big.group(1).removeprefix("~"))
+    for length, caught in (("104857601", True), ("100000000", True), ("000123456789", True),
+                           ("99999999", False), ("0", False), ("", False)):
+        assert bool(pattern.search(length)) is caught, length
 
 
 def test_the_token_check_follows_linked_template_folders() -> None:

@@ -54,10 +54,14 @@ def test_only_the_health_answer_passes_without_the_check() -> None:
         "= /_faden_gate_access",
     ]
     health = conf.split("location = /grafana/api/health {", 1)[1].split("\n    }", 1)[0]
-    assert "limit_except GET" in health, "read only"
-    assert re.search(r"if \(\$faden_gate_body\) \{\s+return 400;", health), "a body would go to disk here"
-    assert re.search(r'map "\$http_content_length:\$http_transfer_encoding" \$faden_gate_body \{\s+":"\s+0;'
-                     r'\s+"0:"\s+0;\s+default 1;', conf)
+    assert "limit_except" not in health, "its block skips this location's check: 403, logged twice"
+    assert re.search(r"if \(\$faden_gate_not_health\) \{\s+return 400;", health), "a body would go to disk"
+    allowed = re.search(r'map "\$request_method:\$http_content_length:\$http_transfer_encoding" '
+                        r"\$faden_gate_not_health \{(.*?)\}", conf, re.DOTALL)
+    assert allowed is not None
+    assert re.findall(r'"([^"]*)"\s+0;', allowed.group(1)) == ["GET::", "GET:0:", "HEAD::", "HEAD:0:"]
+    assert re.search(r"default\s+1;", allowed.group(1))
+    assert "proxy_request_buffering off;" in health, "over HTTP/2 a body needs neither header"
     assert "proxy_pass http://127.0.0.1:${GATE_UPSTREAM_PORT}/grafana/api/health;" in health, "this path only"
     assert SERVICES["grafana"]["environment"]["GF_AUTH_ANONYMOUS_HIDE_VERSION"] == "true", "no version there"
     catch_all = conf.split("location / {", 1)[1].split("\n    }", 1)[0]
