@@ -383,7 +383,8 @@ async def renew_loop(cache: CacheBackend, *, ttl_sec: int, every_sec: float) -> 
     while True:
         await asyncio.sleep(every_sec)
         try:
-            await manager.renew(stalled_after_sec=every_sec)
+            # A round that hangs (Redis not answering) does not hold up the rounds after it.
+            await asyncio.wait_for(manager.renew(stalled_after_sec=every_sec), timeout=max(every_sec, 1.0))
         except Exception:
             log.warning("Renewing the model slots in flight failed; the next round tries again",
                         exc_info=True)

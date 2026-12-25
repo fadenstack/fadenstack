@@ -1646,6 +1646,8 @@ class _Prepared:
     rag_context: dict[str, Any] | None = None
     trace_context: Any = None
     released: bool = False
+    #: The slot being taken back after an approval (``_take_slot_back``); ``_release`` stops it.
+    retake: asyncio.Task[bool] | None = None
     #: Whether the knowledge tools were offered to the model.
     knowledge: bool = False
     #: Whether the caller has anything in the knowledge base to search; ``None``: not asked, as the tools
@@ -4007,7 +4009,10 @@ class GatewayService:
         return chat_search.ChatSearch(earlier).run(arguments)
 
     async def _release(self, req: _Prepared) -> None:
-        """Give the request's model slot back, once."""
+        """Give the request's model slot back, once, and stop taking it back if that still waits."""
+        if req.retake is not None and not req.retake.done():
+            # Its own clean-up, shielded, leaves the queues and gives back a slot it took as it was stopped.
+            req.retake.cancel()
         if req.decision is not None and not req.released:
             req.released = True
             await self.router.release(req.decision)
@@ -4015,7 +4020,11 @@ class GatewayService:
     async def _set_slot_aside(self, req: _Prepared) -> bool:
         """Give the request's model slot back while it waits on a person; whether it held one."""
         held = req.decision is not None and not req.released
-        await self._release(req)
+        try:
+            await self._release(req)
+        except Exception:
+            # Redis failing here: the slot is no longer renewed and runs out by itself; the answer goes on.
+            logger.warning("Giving the model slot back during an approval failed", exc_info=True)
         return held
 
     async def _take_slot_back(self, req: _Prepared, person: str | None) -> AsyncIterator[bytes]:
@@ -4043,7 +4052,7 @@ class GatewayService:
             req.released = False
             return True
 
-        retake = asyncio.ensure_future(take_back())
+        retake = req.retake = asyncio.ensure_future(take_back())
         every = max(settings.governance_approval_keepalive_s, 0.1)
         try:
             while not retake.done():
@@ -4056,6 +4065,8 @@ class GatewayService:
                 # person's set and gives back a slot taken as it was cancelled (``RouterService``).
                 retake.cancel()
                 retake.add_done_callback(lambda t: t.cancelled() or t.exception())
+        if retake.cancelled():  # stopped by the request's end (``_release``)
+            return
         if not retake.result():
             logger.warning(
                 "No slot came free on %s within %s s after an approval; the answer goes on uncounted",

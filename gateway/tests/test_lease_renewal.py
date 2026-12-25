@@ -419,9 +419,12 @@ class _Prep:
     def __init__(self, decision: RoutingDecision) -> None:
         self.decision = decision
         self.released = True
+        self.retake: asyncio.Task[bool] | None = None
 
 
 class _Gateway:
+    _release = GatewayService._release  # noqa: SLF001
+
     def __init__(self, router: RouterService) -> None:
         self.router = router
 
@@ -574,3 +577,69 @@ async def test_a_retake_that_fails_lets_the_answer_go_on(
     assert sent == []
     assert req.released
     assert "goes on uncounted" in caplog.text
+
+
+# ── After the second review ─────────────────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_the_requests_end_stops_a_slot_still_being_taken_back(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client left while a keep-alive was on its way: the request's end stops the wait, so no slot is taken."""
+    monkeypatch.setattr(settings, "governance_approval_keepalive_s", 0.05)
+    router = _router(manager, wait=5)
+    gateway = _Gateway(router)
+    req = _Prep(await _set_aside(router))
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+
+    waiting = GatewayService._take_slot_back(gateway, req, "p-agent")  # type: ignore[arg-type]  # noqa: SLF001
+    assert await waiting.__anext__() == gov.KEEPALIVE  # suspended here, not closed
+    await GatewayService._release(gateway, req)  # type: ignore[arg-type]  # noqa: SLF001
+    await manager.release(instance_id=MODEL, request_id="busy")
+    await asyncio.sleep(0.3)
+
+    assert await _members(fake_redis_pool, "llm:inflight:*") == set()
+    assert await _members(fake_redis_pool, "llm:slotq:*") == set()
+    assert await _members(fake_redis_pool, "llm:slotwait:*") == set()
+    assert req.released
+    await waiting.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_failing_release_while_a_person_decides_lets_the_answer_go_on(
+    manager: LeaseManager, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    router = _router(manager, wait=1)
+    req = _Prep(await router.pick_and_lease(candidates=[_OneSlot()], request_id="agent"))  # type: ignore[list-item]
+    req.released = False
+
+    async def broken(decision: RoutingDecision) -> None:
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(router, "release", broken)
+    with caplog.at_level(logging.WARNING):
+        assert await GatewayService._set_slot_aside(_Gateway(router), req)  # type: ignore[arg-type]  # noqa: SLF001
+    assert req.released
+    assert "during an approval failed" in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_renewal_round_that_hangs_does_not_hold_up_the_next(
+    fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rounds: list[float] = []
+
+    async def renew(self: LeaseManager, *, stalled_after_sec: float = 15.0) -> int:
+        rounds.append(time.monotonic())
+        if len(rounds) == 1:
+            await asyncio.sleep(3600)  # Redis not answering
+        return 0
+
+    monkeypatch.setattr(LeaseManager, "renew", renew)
+    loop = asyncio.create_task(renew_loop(RedisCache(fake_redis_pool), ttl_sec=TTL, every_sec=0.1))
+    await asyncio.sleep(1.6)
+    loop.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await loop
+    assert len(rounds) >= 2
