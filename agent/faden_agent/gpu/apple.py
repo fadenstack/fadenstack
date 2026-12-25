@@ -87,6 +87,7 @@ class AppleMetalCollector:
             total_vram_bytes=total_vram,
             used_vram_bytes=used,
             free_vram_bytes=free,
+            unified_memory=True,
         )
 
     @staticmethod

@@ -31,6 +31,7 @@ from faden_agent.ray_log_forwarder import RayServeLogForwarder
 from faden_agent.image_loader import download_image_tar, load_image_from_backend
 from faden_agent.model_puller import pull_model
 from faden_agent.model_tls import ModelTls
+from faden_agent.page_cache import PageCacheRelease
 from faden_agent.policy_guard import PolicyGuard
 from faden_agent.mac_status import collect as collect_mac_status
 from faden_agent.mac_status import refresh_forever as refresh_mac_status
@@ -387,6 +388,11 @@ class NodeAgentService:
             on_refresh_inventory=stream.trigger_inventory,
             ray_manager=ray_manager,
             native_manager=native_manager,
+            page_cache=PageCacheRelease(
+                store_root=self._config.model_store_root,
+                other_roots=(self._hf_cache,),
+                gpu_collector=gpu_collector,
+            ),
         )
         stream._dispatcher = dispatcher
         if self._power is not None:
