@@ -1288,7 +1288,8 @@ services:
       # console reaches them through nginx at /grafana/ -- over HTTPS when that
       # is on -- so the port itself stays on this machine by default; published
       # on the network it bypassed HTTPS and showed every dashboard to anyone.
-      # GRAFANA_BIND=0.0.0.0 publishes it.
+      # GRAFANA_BIND=0.0.0.0 publishes it. The port is grafana-gate's: it asks
+      # the backend about the console session first, as nginx does.
       - "${GRAFANA_BIND:-127.0.0.1}:3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
@@ -1301,6 +1302,12 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_AUTH_BASIC_ENABLED: "false"
       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
+      # This container's own loopback only: the anonymous viewer reads every
+      # data source. grafana-gate shares this container's network and takes
+      # :3000 (gate/console.conf). `faden dev up` starts no gate; its .env
+      # sets 0.0.0.0 and 3000, so Grafana takes the port itself there.
+      GF_SERVER_HTTP_ADDR: ${FADEN_GRAFANA_HTTP_ADDR:-127.0.0.1}
+      GF_SERVER_HTTP_PORT: ${FADEN_GRAFANA_HTTP_PORT:-3002}
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_PLUGINS_PREINSTALL: ""
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
@@ -1320,6 +1327,25 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - loki-gate
+
+  grafana-gate:
+    # Passes a request to Grafana only for a console session the backend lets
+    # read the logs and the audit log (gate/console.conf), whatever reaches the
+    # published port or the container address.
+    image: nginx:1-alpine
+    container_name: faden-grafana-gate
+    logging: *faden-logging
+    restart: unless-stopped
+    network_mode: service:grafana
+    environment:
+      GATE_PORT: "3000"
+      GATE_UPSTREAM_PORT: "3002"
+      GATE_ACCESS_URL: http://faden-backend:8000/api/admin/observability/grafana-access
+    volumes:
+      - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gate/console.conf:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      - grafana
 
   alloy:
     # Pinned, not :latest: an install otherwise ran whatever was published

@@ -1254,7 +1254,7 @@ def deploy_cmd(
         ("Application", base),
         ("API Docs", f"{base}/api/docs"),
         ("OpenAI-compat Gateway", f"{base}/v1/"),
-        ("Grafana", "http://localhost:3001 (local only)"),
+        ("Grafana", f"{base}/grafana/ (console sign-in)"),
         ("Langfuse", "http://localhost:3002 (local only)"),
         ("RabbitMQ Management", "http://localhost:15672 (local only)"),
     ]
