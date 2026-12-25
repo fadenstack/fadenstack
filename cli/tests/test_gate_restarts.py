@@ -88,3 +88,21 @@ def test_a_server_block_that_asks_for_the_token_needs_its_file(tmp_path: Path) -
     )
     proc = _run_gate({"NGINX_ENVSUBST_TEMPLATE_DIR": str(templates), "GATE_TOKEN": "b" * 64})
     assert proc.returncode == 1 and "no usable token" in proc.stderr and "not set" in proc.stderr
+
+
+def test_the_name_without_braces_counts_too(tmp_path: Path) -> None:
+    """The entrypoint's envsubst replaces $GATE_TOKEN too, also in a template one folder down."""
+    below = tmp_path / "templates" / "more"
+    below.mkdir(parents=True)
+    (below / "check.conf.template").write_text('map $http_authorization $ok { "Bearer $GATE_TOKEN" 1; }\n')
+    proc = _run_gate({"NGINX_ENVSUBST_TEMPLATE_DIR": str(tmp_path / "templates")})
+    assert proc.returncode == 1 and "no usable token" in proc.stderr
+
+
+def test_no_size_check_before_the_count() -> None:
+    """The gate checks Content-Length as it finds the location, before any count, and logs each refusal."""
+    for name in ("bearer.conf", "console.conf"):
+        conf = (SHARED / "gate" / name).read_text(encoding="utf-8")
+        assert re.findall(r"^\s*client_max_body_size (\S+);", conf, re.MULTILINE) == ["0"], name
+    console = (SHARED / "gate" / "console.conf").read_text(encoding="utf-8")
+    assert "proxy_request_buffering off;" in console, "no body piles up in the gate"
