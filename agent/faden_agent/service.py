@@ -28,6 +28,7 @@ from faden_agent.log_collector import LogCollector
 from faden_agent.log_cursors import LogCursors
 from faden_agent.loki_client import LokiClient
 from faden_agent.ray_log_forwarder import RayServeLogForwarder
+from faden_agent import model_store
 from faden_agent.image_loader import download_image_tar, load_image_from_backend
 from faden_agent.model_puller import pull_model
 from faden_agent.model_tls import ModelTls
@@ -188,6 +189,8 @@ class NodeAgentService:
         gpu_collector = detect_gpu()
         log.info("Detected GPU collector: %s", gpu_collector.vendor)
 
+        if sys.platform == "linux":  # a Mac's store is made by `start`, for the service's own account
+            model_store.make(self._config.model_store_root)
         # A Hugging Face cache already on the machine is reused, not copied:
         # the backend mounts it into the runtime container, and a model that
         # is complete in it is not downloaded again (model_puller).
@@ -226,17 +229,24 @@ class NodeAgentService:
             emit_progress: Callable[[dict[str, Any]], Any] | None = None,
         ) -> None:
             """Pull model files from the backend using the node credential."""
+            from faden_agent import hf_download  # noqa: PLC0415
+
             credential = self._state_store.state.credential
             if not credential:
                 raise RuntimeError("No credential available for model pull.")
-            await pull_model(
-                client=self._client.http,
-                credential=credential,
-                model_sync=model_sync,
-                model_store_root=self._config.model_store_root,
-                machine_hf_cache=self._hf_cache,
-                emit_progress=emit_progress,
-            )
+            try:
+                await pull_model(
+                    client=self._client.http,
+                    credential=credential,
+                    model_sync=model_sync,
+                    model_store_root=self._config.model_store_root,
+                    machine_hf_cache=self._hf_cache,
+                    emit_progress=emit_progress,
+                )
+            except PermissionError as exc:
+                raise RuntimeError(hf_download.store_problem(
+                    self._config.model_store_root, str(model_sync.get("hf_repo_id") or "") or None
+                ) or str(exc)) from exc
 
         async def _download_model(
             *,

@@ -946,14 +946,11 @@ HOME_DIR="$(eval echo ~"$SVC_USER")"
 STATE_DIR="$HOME_DIR/.local/share/faden-agent"
 [ "$(id -u)" -eq 0 ] && STATE_DIR="/var/lib/faden-agent"
 CONFIG_DIR="$HOME_DIR/.config/faden-agent"
-# Model store: standard HuggingFace cache in the service user's home, so the
-# agent owns it without a root-owned /srv path (see
-# faden_agent.config._default_model_store_root).
-MODEL_STORE="$HOME_DIR/.cache/huggingface"
+# The model store is the agent's to choose and to make (faden_agent.model_store):
+# made here with sudo, the folders above it in the user's home would be root's.
 PROTECT_HOME="yes"
-RW_PATHS="$MODEL_STORE $STATE_DIR"
+RW_PATHS="$STATE_DIR"
 case "$STATE_DIR" in "$HOME_DIR"*) PROTECT_HOME="read-only"; RW_PATHS="$RW_PATHS $CONFIG_DIR" ;; esac
-case "$MODEL_STORE" in "$HOME_DIR"*) PROTECT_HOME="read-only" ;; esac
 USER_ENV_FILE="$CONFIG_DIR/agent.env"
 
 # Find the agent binary for ExecStart
@@ -982,15 +979,12 @@ else
 fi
 rm -f "$TMP_SVC"
 
-# Ensure state and model directories exist with correct ownership
+# Ensure the state directory exists with correct ownership
 if [ -n "$SUDO_BIN" ]; then
   $SUDO_BIN mkdir -p "$STATE_DIR" || true
   $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$STATE_DIR" || true
-  $SUDO_BIN mkdir -p "$MODEL_STORE" || true
-  $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$MODEL_STORE" || true
 else
   mkdir -p "$STATE_DIR" || true
-  mkdir -p "$MODEL_STORE" || true
 fi
 
 # Derive Loki URL from backend (same host, port 3100)

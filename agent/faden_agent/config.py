@@ -30,12 +30,14 @@ def _default_state_path() -> str:
 
 
 def _default_model_store_root() -> str:
-    """Default model store: the standard HuggingFace hub cache location.
+    """The model store of an install whose settings name none.
 
     ``%LOCALAPPDATA%\\huggingface`` on Windows when available,
-    ``~/.cache/huggingface`` elsewhere — the same spot ``huggingface_hub``
-    uses, so a plain user install owns its model store without root.
-    Override with ``FADEN_NODE_AGENT_MODEL_STORE``.
+    ``~/.cache/huggingface`` elsewhere. On Linux only installs from before
+    the agent had a folder of its own rely on it: a new one gets
+    ``FADEN_NODE_AGENT_MODEL_STORE`` written into its settings
+    (``model_store.for_new_install``), so changing this would leave the
+    models of the others behind.
     """
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
