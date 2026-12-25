@@ -269,6 +269,8 @@ def get_migration_heads(ctx: ComposeContext) -> dict[str, str]:
         [docker, "compose", *_compose_flags(ctx), "config", "--services"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     active = set(listed.stdout.split()) if listed.returncode == 0 else set(_MIGRATOR_SERVICES)
@@ -286,6 +288,8 @@ def get_migration_heads(ctx: ComposeContext) -> dict[str, str]:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         head = ""
@@ -808,7 +812,8 @@ def _helper_image(docker: str, ctx: object | None = None) -> str:
             return image
     if ctx is not None:
         proc = subprocess.run(  # noqa: S603
-            [*ctx.base_cmd(starts=False), "config", "--images"], capture_output=True, text=True, check=False  # type: ignore[attr-defined]
+            [*ctx.base_cmd(starts=False), "config", "--images"],  # type: ignore[attr-defined]
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         for line in (proc.stdout or "").splitlines():
             if proc.returncode == 0 and "/backend:" in line.strip():
