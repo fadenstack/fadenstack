@@ -106,16 +106,25 @@ def configure_logging() -> None:  # pragma: no cover
     )
 
 
-#: What websockets logs at DEBUG for each handshake: the request line (its query string included) and every
-#: header, the cookie and the Authorization header among them.
-_HANDSHAKE_LINES = frozenset({"< GET %s HTTP/1.1", "< %s: %s", "> %s: %s"})
+#: How websockets starts each line it logs at DEBUG for a connection: "<" received, ">" sent ("! " a refused
+#: handshake). They carry the request line, every header (the cookie, the Authorization header) and a preview
+#: of each frame.
+_CONNECTION_LINE = ("<", ">", "! ")
 
 
 class _DropHandshakeLines(logging.Filter):
-    """Drops websockets' handshake lines from a logger it was handed (uvicorn's server connections)."""
+    """Drops what websockets logs at DEBUG for a connection, from a logger it was handed (uvicorn's).
+
+    The legacy implementation logs through an adapter that marks each record with ``websocket``; the Sans-I/O
+    one logs to the logger itself, so its lines are known by how they start.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return not (record.levelno <= logging.DEBUG and record.msg in _HANDSHAKE_LINES)
+        if record.levelno > logging.DEBUG:
+            return True
+        if hasattr(record, "websocket"):
+            return False
+        return not (isinstance(record.msg, str) and record.msg.startswith(_CONNECTION_LINE))
 
 
 def quiet_handshake_loggers() -> None:

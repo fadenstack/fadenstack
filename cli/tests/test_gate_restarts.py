@@ -88,3 +88,32 @@ def test_a_server_block_that_asks_for_the_token_needs_its_file(tmp_path: Path) -
     )
     proc = _run_gate({"NGINX_ENVSUBST_TEMPLATE_DIR": str(templates), "GATE_TOKEN": "b" * 64})
     assert proc.returncode == 1 and "no usable token" in proc.stderr and "not set" in proc.stderr
+
+
+def test_the_name_without_braces_counts_too(tmp_path: Path) -> None:
+    """The entrypoint's envsubst replaces $GATE_TOKEN too, also in a template one folder down."""
+    below = tmp_path / "templates" / "more"
+    below.mkdir(parents=True)
+    (below / "check.conf.template").write_text('map $http_authorization $ok { "Bearer $GATE_TOKEN" 1; }\n')
+    proc = _run_gate({"NGINX_ENVSUBST_TEMPLATE_DIR": str(tmp_path / "templates")})
+    assert proc.returncode == 1 and "no usable token" in proc.stderr
+
+
+def test_no_size_check_before_the_count() -> None:
+    """The gate checks Content-Length as it finds the location, before any count, and logs each refusal."""
+    sizes = r"^\s*client_max_body_size (\S+);"
+    bearer = (SHARED / "gate" / "bearer.conf").read_text(encoding="utf-8")
+    assert re.findall(sizes, bearer, re.MULTILINE) == ["0"]
+    console = (SHARED / "gate" / "console.conf").read_text(encoding="utf-8")
+    assert re.findall(sizes, console, re.MULTILINE) == ["0", "100m"], "the server, then Grafana's own"
+    catch_all = console.split("location / {", 1)[1].split("\n    }", 1)[0]
+    assert "client_max_body_size 100m;" in catch_all and "proxy_request_buffering off;" in catch_all
+    assert "error_log /dev/stderr crit;" in catch_all, "a refused size logs nothing (no count before it)"
+    access = console.split("location = /_faden_gate_access {", 1)[1].split("\n    }", 1)[0]
+    assert "error_log" not in access, "the backend's answer keeps the server's level"
+
+
+def test_the_token_check_follows_linked_template_folders() -> None:
+    """The entrypoint renders with find -follow; busybox grep -r skips a linked folder, -R does not."""
+    script = (SHARED / "gate" / "run.sh").read_text(encoding="utf-8")
+    assert "grep -Rqs 'GATE_TOKEN' \"$templates\"" in script

@@ -284,11 +284,61 @@ def test_a_failed_up_keeps_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
     write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
-    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: type("Done", (), {"returncode": 1})())
+    failed = type("Done", (), {"returncode": 1, "stdout": ""})()
+    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: failed)
 
     assert compose.up(ctx) == 1
     assert "loki-gate" in secret_files.pending_recreate(tmp_path)
     assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
+
+
+def test_a_failed_up_recreates_nothing_and_names_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The backend still running can be the release before, kept because its migrator failed.
+
+    Recreated with --no-deps it would start the new code on the old schema.
+    """
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    ran = _up_with(tmp_path, monkeypatch, ["loki-gate", "faden-backend", "faden-backend-migrator"])
+    failed = type("Done", (), {"returncode": 1})()
+    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: (ran.append(cmd), failed)[1])
+    said: list[str] = []
+    monkeypatch.setattr(compose, "warning", said.append)
+
+    assert compose.up(ctx, wait=True, force_recreate=True) == 1, "the up's own failure stays the answer"
+
+    assert len(ran) == 1, "no second up"
+    assert secret_files.pending_recreate(tmp_path) == list(secret_files.TOKEN_USERS["FADEN_LOKI_TOKEN"])
+    assert said and "loki-gate" in said[0] and "faden-backend" in said[0]
+
+
+def test_the_note_is_written_before_the_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A crash between the two writes loses no note: the file changed only once the note was on disk."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    order: list[str] = []
+    real_private, real_durable = secret_files.write_private, secret_files.write_durable
+
+    def write_private(path: Path, data: bytes, **kwargs: object) -> Path:
+        order.append(path.name)
+        if path.name == "FADEN_LOKI_TOKEN":
+            raise OSError("the crash")
+        return real_private(path, data, **kwargs)
+
+    def write_durable(path: Path, data: bytes, **kwargs: object) -> Path:
+        order.append(f"whole {path.name}")  # staged beside it, moved over it, the folder synced
+        return real_durable(path, data, **kwargs)
+
+    monkeypatch.setattr(secret_files, "write_private", write_private)
+    monkeypatch.setattr(secret_files, "write_durable", write_durable)
+    with pytest.raises(OSError, match="the crash"):
+        secret_files.write(tmp_path, tmp_path / ".env")
+    assert order[:2] == [f"whole {secret_files.RECREATE}", "FADEN_LOKI_TOKEN"]
+    assert "loki-gate" in secret_files.pending_recreate(tmp_path)
 
 
 def test_up_refuses_without_a_required_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
