@@ -21,11 +21,10 @@ value. :class:`KeyFileDiffers` names the file, and nothing is written (ASVS 5.0 
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from faden_cli.core.env_gen import GATE_TOKEN_MIN, read_env_file
+from faden_cli.core.env_gen import GATE_TOKEN_MIN, read_env_file, usable_gate_token
 from faden_cli.core.private_files import private_dir, sync_dir, write_durable, write_private
 
 FOLDER = "secrets"
@@ -70,8 +69,6 @@ TOKEN_USERS: dict[str, tuple[str, ...]] = {
     "FADEN_LOKI_TOKEN": ("loki-gate", "grafana", "alloy", "faden-backend", "faden-backend-worker"),
     "FADEN_PROMETHEUS_TOKEN": ("prometheus-gate", "grafana", "faden-backend"),
 }
-#: A token a gate starts with (gate/run.sh): the characters deploy writes, GATE_TOKEN_MIN of them at least.
-_GATE_TOKEN = re.compile(rf"[A-Za-z0-9_-]{{{GATE_TOKEN_MIN},}}")
 #: The services a changed token has not reached yet, one name a line (in the folder, beside the files).
 RECREATE = ".recreate"
 _READABLE = 0o644
@@ -115,7 +112,7 @@ def unusable_tokens(values: Mapping[str, str]) -> list[str]:
     """The tokens in *values* a gate would not start with (gate/run.sh). An empty one is missing, not this."""
     return [
         name for name in TOKEN_USERS
-        if values.get(name, "").strip() and not _GATE_TOKEN.fullmatch(values[name])
+        if values.get(name, "").strip() and not usable_gate_token(values[name])
     ]
 
 

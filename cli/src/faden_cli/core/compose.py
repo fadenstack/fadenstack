@@ -633,11 +633,11 @@ def ps(ctx: ComposeContext) -> list[ComposeService]:
 
     services: list[ComposeService] = []
     found = result.stdout.strip()
-    # One object a line; an older Compose writes one array of them.
+    # One object a line; an older Compose writes one array of them, read up to its end.
     rows: list[object] = []
     for line in [found] if found.startswith("[") else found.splitlines():
         try:
-            parsed = _json.loads(line) if line.strip() else []
+            parsed = _json.JSONDecoder().raw_decode(line.strip())[0] if line.strip() else []
         except ValueError:
             continue
         rows.extend(parsed if isinstance(parsed, list) else [parsed])

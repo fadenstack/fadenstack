@@ -34,6 +34,7 @@ from faden_cli.core.env_gen import (
     fill_required_env,
     lost_data_keys,
     read_env_file,
+    usable_gate_token,
     write_env_file,
 )
 
@@ -267,22 +268,31 @@ def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.Mon
         assert kept.exit_code == _REACHED, f"{flag} keeps .env"
 
 
-def test_a_restore_stops_before_anything_on_a_token_the_gates_refuse(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+#: Tokens set by hand that a gate does not start with (gate/run.sh): too short; base64 as openssl writes it.
+_UNUSABLE_TOKENS = ["set-by-hand", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEfGh=="]
+
+
+@pytest.mark.parametrize("token", _UNUSABLE_TOKENS)
+def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str,
 ) -> None:
-    """After the swap, the first compose command stops on it, where the restore can no longer go back."""
-    token = "set-by-hand"
+    """It seals nothing: restore_env puts a new one in with .env (test_backup_keys_r0.py)."""
     folder, reached = _backup_with(tmp_path, monkeypatch, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
 
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
-    assert result.exit_code == 1 and reached == [], result.output
-    said = " ".join(result.output.split())
-    assert "FADEN_LOKI_TOKEN" in said and "Nothing was changed." in said and "--skip-env" in said
-    assert token not in result.output
 
-    for flag in ("--skip-env", "--db-only"):
-        kept = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag])
-        assert kept.exit_code == _REACHED, f"{flag} keeps .env"
+    assert result.exit_code == _REACHED and reached == ["restore"], result.output
+
+
+@pytest.mark.parametrize("token", _UNUSABLE_TOKENS)
+def test_the_fill_leaves_an_unusable_gate_token_as_it_is(tmp_path: Path, token: str) -> None:
+    """The live .env: the next command that starts services names it (secret_files.UnusableToken)."""
+    env = tmp_path / ".env"
+    write_env_file(env, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
+
+    assert fill_required_env(env) == []
+    assert read_env_file(env)["FADEN_LOKI_TOKEN"] == token
+    assert not usable_gate_token(token)
 
 
 def test_a_token_group_holds_one_value(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ The user can then override individual values via ``faden config set``.
 
 from __future__ import annotations
 
+import re
 import secrets
 import string
 from pathlib import Path
@@ -35,6 +36,31 @@ LOKI_TOKEN_KEY = "FADEN_LOKI_TOKEN"  # noqa: S105 - the variable's name
 PROMETHEUS_TOKEN_KEY = "FADEN_PROMETHEUS_TOKEN"  # noqa: S105 - the variable's name
 #: The shortest token a gate starts with (gate/run.sh): secrets.token_urlsafe(32). Deploy writes 64.
 GATE_TOKEN_MIN = 43
+_GATE_TOKEN = re.compile(rf"[A-Za-z0-9_-]{{{GATE_TOKEN_MIN},}}")
+
+
+def usable_gate_token(value: str) -> bool:
+    """Whether a gate starts with *value* (gate/run.sh): GATE_TOKEN_MIN or more of deploy's characters."""
+    return bool(_GATE_TOKEN.fullmatch(value))
+
+
+def renew_gate_tokens(data: bytes) -> tuple[bytes, list[str]]:
+    """An ``.env``'s *data* with a new random value for each gate token a gate would not start with.
+
+    Read as :func:`read_env_file` reads it; every other byte stays as it is. A gate token seals nothing: the
+    services that use it get the new one when faden up recreates them. Returns the keys renewed, never values.
+    """
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    renewed: list[str] = []
+    for number, line in enumerate(lines):
+        key, found, value = line.strip().partition("=")
+        key, value = key.strip(), value.strip()
+        if found and key in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY) and value and not usable_gate_token(value):
+            ending = line[len(line.rstrip("\r\n")):]
+            lines[number] = f"{key}={_random_secret()}{ending}"
+            renewed.append(key)
+    return "".join(lines).encode("utf-8"), list(dict.fromkeys(renewed))
+
 
 # Keys that contain cryptographic secrets. These must never be replaced
 # when regenerating an .env file because changing them would make

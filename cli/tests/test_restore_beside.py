@@ -30,7 +30,15 @@ import pytest
 from click.testing import CliRunner
 
 from faden_cli.commands import restore
-from faden_cli.core import backend_tool, backup, env_gen, maintenance, provenance_keys, restore_swap
+from faden_cli.core import (
+    backend_tool,
+    backup,
+    env_gen,
+    maintenance,
+    provenance_keys,
+    restore_swap,
+    secret_files,
+)
 
 COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
 #: The database image of an install, as the compose file names it.
@@ -431,7 +439,7 @@ def install(db: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     return state
 
 
-def _full_backup(db: SimpleNamespace, tmp_path: Path) -> Path:
+def _full_backup(db: SimpleNamespace, tmp_path: Path, *, env_extra: str = "") -> Path:
     """faden_backend and faden_gateway as on 0.6.0, with the backup's .env, certificate and audit trail."""
     _backend_060(db)
     _gateway_060(db)
@@ -439,7 +447,8 @@ def _full_backup(db: SimpleNamespace, tmp_path: Path) -> Path:
     _backup(db, folder, ["faden_backend", "faden_gateway"])
     # With the keys that seal stored data, as every release writes them.
     keys = "".join(f"{key}=own-{key.lower()}\n" for key in (env_gen.CHAT_KEY, *env_gen.PUBLISHED_DATA_KEYS))
-    (folder / ".env.bak").write_text(f"VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n{keys}", encoding="utf-8")
+    env = f"VERSION=0.6.0\nPOSTGRES_PASSWORD=backup\n{keys}{env_extra}"
+    (folder / ".env.bak").write_text(env, encoding="utf-8")
     (folder / "tls-material" / "tls").mkdir(parents=True)
     (folder / "tls-material" / "tls" / "edge.crt").write_text("backup certificate", encoding="utf-8")
     (folder / "faden_audit.tar.gz").write_text("backup trail", encoding="utf-8")
@@ -480,6 +489,50 @@ def test_a_healthy_restore_swaps_in_drops_the_old_and_says_complete(
     assert all(not down for _, _, down in calls[:first_stop])
     assert all(down for _, _, down in calls[first_stop:])
     assert ["nginx", "postgres"] == [s for s in ("nginx", "postgres") if s not in calls[first_stop][1]]
+
+
+@pytest.mark.parametrize("volume_fails", [False, True])
+def test_no_compose_command_meets_a_gate_token_the_gates_refuse(
+    db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    volume_fails: bool,
+) -> None:
+    """A backup's token set by hand: each one writes the secret files first and stops on it (UnusableToken).
+
+    Going back after a volume that did not go in starts Postgres before it puts the live .env back.
+    """
+    token = "set-by-hand"
+    folder = _full_backup(db, tmp_path, env_extra=f"FADEN_LOKI_TOKEN={token}\n")
+    _upgrade_to_070(db)
+    env_before = (install.root / ".env").read_bytes()
+    met: list[list[str]] = []
+
+    def checking(stub: Any) -> Any:
+        def checked(ctx: object, *a: object, **k: object) -> int:
+            met.append(secret_files.unusable_tokens(env_gen.read_env_file(install.root / ".env")))
+            return stub(ctx, *a, **k)
+        return checked
+
+    for name in ("compose_stop", "compose_up", "compose_restart"):
+        monkeypatch.setattr(restore, name, checking(getattr(restore, name)))
+    if volume_fails:
+        def not_in(_dir: Path, _manifest: dict[str, Any], *, failed: list[str], **_: object) -> list[str]:
+            failed.append("faden_audit")
+            return []
+        monkeypatch.setattr(restore, "restore_volumes", not_in)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert met and all(found == [] for found in met), met
+    assert "FADEN_LOKI_TOKEN" in _text(result) and token not in result.output
+    if volume_fails:
+        assert result.exit_code == 1, result.output
+        assert "Not restored: faden_audit" in _text(result)
+        assert "Everything the restore changed went back" in _text(result)
+        assert (install.root / ".env").read_bytes() == env_before
+    else:
+        assert result.exit_code == 0 and "Restore complete." in _text(result), result.output
+        renewed = env_gen.read_env_file(install.root / ".env")["FADEN_LOKI_TOKEN"]
+        assert renewed != token and env_gen.usable_gate_token(renewed)
 
 
 def test_an_unhealthy_start_swaps_everything_back(db: SimpleNamespace, install: SimpleNamespace, tmp_path: Path) -> None:

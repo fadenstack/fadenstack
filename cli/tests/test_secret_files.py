@@ -347,17 +347,32 @@ def test_without_a_container_list_each_gate_goes_with_its_service(
 @pytest.mark.parametrize("found", [
     '{"Service": "loki", "State": "running"}\n{"Service": "loki-gate", "State": "restarting"}\n',
     '[{"Service": "loki", "State": "running"}, {"Service": "loki-gate", "State": "restarting"}]\n',
+    '[{"Service": "loki", "State": "running"}, {"Service": "loki-gate", "State": "restarting"}]\nmore text\n',
+    ('{"Service": "loki", "State": "running"}\nnot json\n["a list"]\n'
+     '{"Service": "loki-gate", "State": "restarting"}'),
+    '  {"Service": "loki", "State": "running"}\n\t{"Service": "loki-gate", "State": "restarting"}\n',
 ])
 def test_ps_reads_both_ways_compose_writes_its_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: str,
 ) -> None:
-    """One object a line, or one array (an older Compose)."""
+    """One object a line, or one array (an older Compose), with anything else around them left out."""
     ctx = _install(tmp_path, KEYS)
     done = type("Done", (), {"returncode": 0, "stdout": found})()
     monkeypatch.setattr(compose, "_run", lambda _cmd, **_k: done)
 
     rows = [(row.service, row.state) for row in compose.ps(ctx)]
     assert rows == [("loki", "running"), ("loki-gate", "restarting")]
+
+
+@pytest.mark.parametrize("found", ["", "not json\n", "[not json", '"a string"\n42\n'])
+def test_ps_finds_no_rows_in_other_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: str,
+) -> None:
+    ctx = _install(tmp_path, KEYS)
+    done = type("Done", (), {"returncode": 0, "stdout": found})()
+    monkeypatch.setattr(compose, "_run", lambda _cmd, **_k: done)
+
+    assert compose.ps(ctx) == []
 
 
 def test_up_with_force_recreate_needs_no_second_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

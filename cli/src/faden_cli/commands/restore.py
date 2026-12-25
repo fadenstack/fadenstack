@@ -270,7 +270,7 @@ def _restore_cmd(
 def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
     """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data.
 
-    Or holds a token the gates would not start with (:func:`_refuse_unusable_tokens`).
+    A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``.
     """
     from faden_cli.core.env_gen import lost_data_keys, read_env_file  # noqa: PLC0415
 
@@ -282,26 +282,6 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
             f"The backup's .env has no value for {', '.join(lost)}.\n"
             "  Data in the backup is sealed with it and opens with no other value. Nothing was changed.\n"
             "  If this server's own .env holds the key, restore with --skip-env, which keeps that file."
-        )
-        sys.exit(1)
-    _refuse_unusable_tokens(env_backup)
-
-
-def _refuse_unusable_tokens(env_backup: Path) -> None:
-    """Stop before anything changes when the backup's ``.env`` holds a token the gates would not start with.
-
-    Its keys' files are written at the first compose command after the swap, which stops on such a token
-    (secret_files.UnusableToken) where the restore can no longer go back.
-    """
-    from faden_cli.core.env_gen import GATE_TOKEN_MIN, read_env_file  # noqa: PLC0415
-
-    unusable = secret_files.unusable_tokens(read_env_file(env_backup))
-    if unusable:
-        error(
-            f"The backup's .env holds a value for {', '.join(unusable)} that the gates do not start with: "
-            f"{GATE_TOKEN_MIN} characters or more, letters, digits, - and _ only. Nothing was changed.\n"
-            "  The install it came from could not start them either. If this server's own .env holds the "
-            "backup's keys, restore with --skip-env, which keeps that file."
         )
         sys.exit(1)
 
