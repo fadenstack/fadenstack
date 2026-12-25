@@ -279,11 +279,52 @@ def test_a_failed_up_keeps_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
     write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
-    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: type("Done", (), {"returncode": 1})())
+    failed = type("Done", (), {"returncode": 1, "stdout": ""})()
+    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: failed)
 
     assert compose.up(ctx) == 1
     assert "loki-gate" in secret_files.pending_recreate(tmp_path)
     assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
+
+
+def test_a_failed_up_still_recreates_what_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One service that never got healthy (--wait) failed the up: the gates still get the new token."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    ran: list[list[str]] = []
+
+    def run(cmd: list[str], **_k: object) -> object:
+        ran.append(cmd)
+        return type("Done", (), {"returncode": 1 if len(ran) == 1 else 0, "stdout": ""})()
+
+    monkeypatch.setattr(compose, "_run", run)
+    monkeypatch.setattr(compose, "service_names", lambda _ctx: ["loki-gate", "faden-backend"])
+
+    assert compose.up(ctx, wait=True, force_recreate=True) == 1, "the up's own failure stays the answer"
+    assert ran[1][-4:] == ["--no-deps", "--force-recreate", "loki-gate", "faden-backend"]
+    assert secret_files.pending_recreate(tmp_path) == []
+
+
+def test_the_note_is_written_before_the_token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A crash between the two writes loses no note: the file changed only once the note was on disk."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    order: list[str] = []
+    real = secret_files.write_private
+
+    def write_private(path: Path, data: bytes, **kwargs: object) -> Path:
+        order.append(path.name)
+        if path.name == "FADEN_LOKI_TOKEN":
+            raise OSError("the crash")
+        return real(path, data, **kwargs)
+
+    monkeypatch.setattr(secret_files, "write_private", write_private)
+    with pytest.raises(OSError, match="the crash"):
+        secret_files.write(tmp_path, tmp_path / ".env")
+    assert order[:2] == [secret_files.RECREATE, "FADEN_LOKI_TOKEN"]
+    assert "loki-gate" in secret_files.pending_recreate(tmp_path)
 
 
 def test_up_refuses_without_a_required_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

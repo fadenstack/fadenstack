@@ -197,8 +197,10 @@ def pending_recreate(project_dir: Path) -> list[str]:
 
 
 def _note_recreate(folder: Path, services: list[str]) -> None:
+    """Note *services* durably, before the token file changes: a crash between the two loses no note."""
     names = list(dict.fromkeys([*pending_recreate(folder.parent), *services]))
-    write_private(folder / RECREATE, "".join(f"{name}\n" for name in names).encode("utf-8"), mode=0o600)
+    data = "".join(f"{name}\n" for name in names).encode("utf-8")
+    write_private(folder / RECREATE, data, mode=0o600, durable=True)
 
 
 def mark_recreated(project_dir: Path, services: list[str]) -> None:
@@ -226,7 +228,6 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     folder = private_dir(project_dir / FOLDER)
     changed = False
-    recreate: list[str] = []
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):
         path = folder / name
         if path.is_dir():
@@ -236,14 +237,12 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
         if name in REQUIRED and not data.strip() and current:
             continue
         if current != data:
+            if name in TOKEN_USERS and current and current.strip():
+                _note_recreate(folder, list(TOKEN_USERS[name]))
             # In place (a mounted file keeps showing the file it was mounted from), and on disk before a
             # service starts with it: the file can be a key's last copy.
             write_private(path, data, mode=_READABLE, durable=True)
             changed = True
-            if name in TOKEN_USERS and current and current.strip():
-                recreate.extend(TOKEN_USERS[name])
-    if recreate:
-        _note_recreate(folder, recreate)
     if changed:
         sync_dir(folder)
     return sorted(name for name in REQUIRED if not values.get(name, "").strip())
