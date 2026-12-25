@@ -76,6 +76,8 @@ OS_RESERVE_PCT = 0.05
 FIXED_MB = 2100
 #: One worker process of each service ``faden tune`` sizes.
 PER_WORKER_MB = {"backend": 200, "gateway": 290, "pii": 1024}
+#: PII with a local model (GLiNER, GLiNER2) in place of the built-in English detector, while it loads and works.
+LOCAL_PII_MB = 3072
 #: The optional modules' own processes. Core PII has one HTTP owner and no task worker. Provenance is not
 #: measured yet: taken as skills', a service of the same kind (one web worker, a database, no models).
 MODULE_MB = {"mcp": 110, "skills": 90, "pii": 0, "provenance": 90}
@@ -337,7 +339,7 @@ def calculate_tune_profile(
     """
     sys = system or detect_system()
     tp = TuneProfile(profile=profile, system=sys, resource_pct=resource_pct, modules=frozenset(modules),
-                     pii_memory_mb=1024 if pii_backend == "presidio" else 3072,
+                     pii_memory_mb=PER_WORKER_MB["pii"] if pii_backend == "presidio" else LOCAL_PII_MB,
                      model_reserve_pct=min(MAX_MODEL_RESERVE_PCT, max(0.0, model_reserve_pct)))
 
     # Workers: dev keeps things light (1-2); prod scales within the CPU

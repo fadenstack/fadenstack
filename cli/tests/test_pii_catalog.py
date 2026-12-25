@@ -95,6 +95,8 @@ def test_candidate_warmup_is_cpu_bounded_and_always_cleans_its_container(tmp_pat
     calls = []
 
     def run(command, **kwargs):
+        if command[2] == "ps":  # nothing runs yet
+            return SimpleNamespace(returncode=0, stdout="")
         calls.append(command)
         if command[1] != "rm" and failure == "timeout":
             raise subprocess.TimeoutExpired(command, 180)

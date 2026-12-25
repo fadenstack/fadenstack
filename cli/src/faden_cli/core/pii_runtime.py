@@ -348,12 +348,105 @@ def options(command):
     return command
 
 
+#: The service's name in the compose file.
+_SERVICE = "faden-pii"
+
+
+def _ask_docker(command: list[str], *, timeout: int = 30) -> str | None:
+    """Docker's answer to a question, or None. What it says on an error is not passed on: it can hold settings."""
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return (getattr(result, "stdout", None) or "").strip() if result.returncode == 0 else None
+
+
+def _running_container(ctx) -> str | None:
+    """The id of the PII container that runs now, or None."""
+    found = (_ask_docker(ctx.base_cmd() + ["ps", "-q", "--status", "running", _SERVICE]) or "").split()
+    return found[0] if len(found) == 1 else None
+
+
+def _wanted_image(ctx) -> tuple[str, str | None]:
+    """The image the settings name for the service, and its id when this host has it."""
+    try:
+        spec = json.loads(_ask_docker(ctx.base_cmd() + ["config", "--format", "json"]) or "{}")
+    except ValueError:
+        return "", None
+    image = str(((spec.get("services") or {}).get(_SERVICE) or {}).get("image") or "")
+    if not image:
+        return "", None
+    return image, _ask_docker([ctx.base_cmd()[0], "image", "inspect", image, "--format", "{{.Id}}"]) or None
+
+
+def _runs_as_wanted(ctx, container: str, image_id: str | None) -> bool:
+    """Whether *container* is healthy and has the settings and the image ``docker compose up`` would give it now.
+
+    Compose's own comparison (its hash of the service's settings, kept as a label): such a container is the proof
+    that the model loads. Without a clear answer: False, and the check runs.
+    """
+    state = _ask_docker(
+        [
+            ctx.base_cmd()[0], "inspect", container, "--format",
+            '{{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}} '
+            "{{if .State.Health}}{{.State.Health.Status}}{{end}}",
+        ]
+    )
+    wanted = (_ask_docker(ctx.base_cmd() + ["config", "--hash", _SERVICE]) or "").split()
+    return bool(image_id) and len(wanted) == 2 and (state or "").split() == [image_id, wanted[1], "healthy"]
+
+
+def _free_memory_mb(ctx, container: str) -> int | None:
+    """The memory free for one more container, in MB, or None when it cannot be told.
+
+    Read inside *container*: on Docker Desktop the containers share a virtual machine whose memory the host does not
+    show. ``/proc/meminfo`` is that machine's there, and the host's on Linux.
+    """
+    for line in (_ask_docker([ctx.base_cmd()[0], "exec", container, "cat", "/proc/meminfo"]) or "").splitlines():
+        name, _, value = line.partition(":")
+        if name == "MemAvailable" and value.split()[:1] and value.split()[0].isdigit():
+            return int(value.split()[0]) // 1024
+    return None
+
+
+def _must_make_room(ctx, container: str, image: str, image_id: str | None) -> bool:
+    """Whether the running container has to stop while the new one is checked: the memory does not hold both.
+
+    With both in it the kernel ends one of them, and that was the running one (measured on 25 December 2026, Docker
+    Desktop with 8 GB). A missing image is fetched first, so that the pause is not as long as a download.
+    """
+    from faden_cli.core.sysinfo import LOCAL_PII_MB
+
+    free = _free_memory_mb(ctx, container)
+    if free is None or free >= LOCAL_PII_MB:
+        return False
+    if image and image_id is None:
+        info(f"Fetching {image} before the check…")
+        if _ask_docker(ctx.base_cmd() + ["pull", "--quiet", _SERVICE], timeout=1800) is None:
+            return False  # the check itself then says what is wrong with the image
+    warning(
+        f"Too little free memory to check the new PII model beside the running one ({free} MB free, up to "
+        f"{LOCAL_PII_MB} MB needed). The running PII service stops for the check, at most about three minutes, and "
+        "starts again after it. Until then each PII policy's rule for a check that cannot run applies: by default "
+        "such messages are refused."
+    )
+    return True
+
+
 def warm_candidate(ctx) -> None:
     """Check the candidate artifact/adapter before replacing running services.
 
     CPU staging avoids competing for a running GPU owner's lock or allocator.
     The real container's readiness check still validates its selected device.
     No HTTP server, broker or database connection is started here.
+
+    The candidate is a second copy of the model. A service that already runs with
+    these settings needs none; where the memory does not hold two copies, the
+    running service stops for the check and starts again whatever comes of it.
     """
     import subprocess
     import uuid
@@ -363,6 +456,12 @@ def warm_candidate(ctx) -> None:
     saved = read_env_file(ctx.env_file)
     if saved.get("FADEN_PII_BACKEND", "presidio") == "presidio":
         return
+    running = _running_container(ctx)
+    image, image_id = _wanted_image(ctx) if running else ("", None)
+    if running and _runs_as_wanted(ctx, running, image_id):
+        info("The local PII model already runs with these settings.")
+        return
+    paused = running if running and _must_make_room(ctx, running, image, image_id) else None
     info("Checking the selected local PII model and locale before service replacement…")
     code = (
         "import asyncio,os; from faden_pii.settings import settings; "
@@ -392,11 +491,16 @@ def warm_candidate(ctx) -> None:
         "FADEN_PII_BATCH_SHORT=8",
         "-e",
         "FADEN_PII_BATCH_LONG=2",
-        "faden-pii",
+        _SERVICE,
         "-c",
         code,
     ]
     try:
+        if paused and _ask_docker([command[0], "stop", paused], timeout=60) is None:
+            raise ValueError(
+                "The running PII service could not be stopped to make room for the check; PII startup stopped. "
+                "Check Docker, or free memory, and retry."
+            )
         result = subprocess.run(command, capture_output=True, text=True, timeout=180)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ValueError(
@@ -413,6 +517,8 @@ def warm_candidate(ctx) -> None:
                 warning(f"Check removal of PII validation container {name} before retrying.")
         except (OSError, subprocess.TimeoutExpired):
             warning(f"Could not remove PII validation container {name}; remove it before retrying.")
+        if paused and _ask_docker([command[0], "start", paused], timeout=60) is None:
+            warning("The PII service that ran before did not start again; start it with faden up.")
     if result.returncode:
         raise ValueError(
             "PII model/locale warm-up failed; PII startup stopped. Check the selected image, manifest, calibration and available RAM before retrying."
