@@ -4031,7 +4031,13 @@ class GatewayService:
             return
 
         async def take_back() -> bool:
-            if not await self.router.lease_again(decision, person=person):
+            try:
+                taken = await self.router.lease_again(decision, person=person)
+            except Exception:
+                # Redis failing here: the answer goes on, as when no slot comes free.
+                logger.warning("Taking the model slot back after an approval failed", exc_info=True)
+                return False
+            if not taken:
                 return False
             # No await in between: a request that ends from here on gives the slot back (``_release``).
             req.released = False

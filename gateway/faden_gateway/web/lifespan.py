@@ -534,7 +534,7 @@ async def lifespan_setup(
     lease_renew_task = asyncio.create_task(
         renew_loop(
             app.state.cache_backend, ttl_sec=settings.lease_ttl_sec,
-            every_sec=min(settings.lease_renew_sec, settings.lease_ttl_sec / 3),
+            every_sec=max(min(settings.lease_renew_sec, settings.lease_ttl_sec / 3), 0.5),
         ),
         name="lease_renew",
     )

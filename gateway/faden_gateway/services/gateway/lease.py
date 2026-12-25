@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import itertools
 import logging
 import time
 import uuid
@@ -99,6 +100,20 @@ def _waiting_on_client(holder: object, now: float, longer_than: float) -> bool:
 #: refers to any more can never release its slot -- a stream that never started, say -- so its slot is no
 #: longer renewed and runs out by itself, as every slot did before slots were renewed.
 _HELD: dict[tuple[str, str], weakref.ref[object]] = {}
+#: Each hold's number. A renewal answers for the holds it saw: a slot released and taken again under the same
+#: id while the renewal ran (a slot taken back after an approval) is a new hold, not a lost one.
+_HOLDS: dict[tuple[str, str], int] = {}
+_NEXT_HOLD = itertools.count(1)
+
+
+def _hold(key: str, request_id: str, holder: object) -> None:
+    _HELD[(key, request_id)] = weakref.ref(holder)
+    _HOLDS[(key, request_id)] = next(_NEXT_HOLD)
+
+
+def _forget(key: str, request_id: str) -> None:
+    _HELD.pop((key, request_id), None)
+    _HOLDS.pop((key, request_id), None)
 
 _COUNT_LUA = """
 local ttl_sec = tonumber(ARGV[1])
@@ -246,18 +261,18 @@ class LeaseManager:
         )
         acquired = result == "1"
         if acquired and holder is not None:
-            _HELD[(key, request_id)] = weakref.ref(holder)
+            _hold(key, request_id, holder)
         return acquired
 
     def hold(self, instance_id: uuid.UUID | str, request_id: str, holder: object) -> None:
         """Renew *request_id*'s slot on *instance_id* (:meth:`renew`) until released or *holder* is gone."""
-        _HELD[(self.active_key(instance_id), request_id)] = weakref.ref(holder)
+        _hold(self.active_key(instance_id), request_id, holder)
 
     async def release(self, *, instance_id: uuid.UUID | str, request_id: str) -> None:
         """Release a previously-acquired lease."""
         key = self.active_key(instance_id)
         # Before the script: a renewal running meanwhile must not take the released slot for a lost one.
-        _HELD.pop((key, request_id), None)
+        _forget(key, request_id)
         await self.cache.eval_lua(_RELEASE_LUA, 1, key, request_id)
 
     async def renew(self, *, stalled_after_sec: float = 15.0) -> int:
@@ -269,21 +284,33 @@ class LeaseManager:
         says so.
         """
         ids_of: dict[str, list[str]] = {}
+        seen: dict[tuple[str, str], int | None] = {}
         now = time.monotonic()
         for (key, request_id), ref in list(_HELD.items()):
             holder = ref()
             if holder is None:
-                del _HELD[(key, request_id)]
+                _forget(key, request_id)
                 continue
             if not _waiting_on_client(holder, now, stalled_after_sec):
                 ids_of.setdefault(key, []).append(request_id)
+                seen[(key, request_id)] = _HOLDS.get((key, request_id))
         lost = 0
         for key, request_ids in ids_of.items():
-            answer = await self.cache.eval_lua(_RENEW_LUA, 1, key, str(self.ttl_sec), *request_ids)
-            # Released while the script ran: not lost (release forgets a slot before it frees it).
-            gone = [rid for rid in str(answer or "").split("\n") if rid and (key, rid) in _HELD]
+            try:
+                answer = await self.cache.eval_lua(_RENEW_LUA, 1, key, str(self.ttl_sec), *request_ids)
+            except Exception:
+                # One instance's set failing does not keep the others' slots from being renewed.
+                log.warning("Renewing the model slots on %s failed; the next round tries again", key,
+                            exc_info=True)
+                continue
+            # Released while the script ran (release forgets a slot before it frees it), or released and
+            # taken again under the same id (a new hold): not lost.
+            gone = [
+                rid for rid in str(answer or "").split("\n")
+                if rid and (key, rid) in _HELD and _HOLDS.get((key, rid)) == seen.get((key, rid))
+            ]
             for request_id in gone:
-                del _HELD[(key, request_id)]
+                _forget(key, request_id)
             if gone:
                 lost += len(gone)
                 log.warning(

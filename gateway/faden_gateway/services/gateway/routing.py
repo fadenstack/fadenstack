@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -186,10 +187,26 @@ class RouterService:
                 delay = min(delay * 2, _ASK_EVERY_SEC)
         finally:
             if not taken or asked_to_wait:
-                # Shielded: a second cancel while it runs does not leave a slot or a place behind.
-                await asyncio.shield(self._stop_waiting(
-                    candidates, lease_id, person if asked_to_wait else None, taken=taken,
-                ))
+                await self._after_wait(
+                    candidates, lease_id, person if asked_to_wait else None,
+                    taken=decision if taken else None,
+                )
+
+    async def _after_wait(
+        self, candidates: list[RoutedInstance], lease_id: str, person: str | None, *,
+        taken: RoutingDecision | None,
+    ) -> None:
+        """Leave the queues, the slots not *taken* and the person's set after a wait."""
+        try:
+            # Shielded: a second cancel while it runs does not leave a slot or a place behind.
+            await asyncio.shield(self._stop_waiting(candidates, lease_id, person, taken=taken is not None))
+        except BaseException:
+            if taken is not None:
+                # Stopped, or Redis failed, while leaving the person's set after taking a slot: the caller
+                # never gets the decision, so the slot goes back now, not at the lease's end.
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(self.release(taken))
+            raise
 
     async def lease_again(self, decision: RoutingDecision, *, person: str | None = None) -> bool:
         """Take *decision*'s slot back on its instance after it was set aside, waiting in turn.

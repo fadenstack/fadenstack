@@ -183,7 +183,7 @@ class Settings(BaseSettings):
     lease_ttl_sec: int = 90
     # How often each worker renews the slots of its requests in flight (at most a third of lease_ttl_sec),
     # so a request that runs longer than the lease keeps counting against its model's max_concurrency.
-    lease_renew_sec: float = 15.0
+    lease_renew_sec: float = Field(default=15.0, ge=1.0)
     # How long a request waits in turn for a free slot on its model before it is refused with 503
     # ``no_capacity`` and Retry-After. 0 refuses at once (ASVS 5.0 V15.2.2).
     capacity_wait_sec: float = 15.0

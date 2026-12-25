@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from pydantic import ValidationError
 from redis.asyncio import ConnectionPool, Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +28,7 @@ from faden_gateway.services.gateway.lease import LeaseManager, renew_loop
 from faden_gateway.services.gateway.llm_adapter import LLMAdapter
 from faden_gateway.services.gateway.routing import RouterService, RoutingDecision
 from faden_gateway.services.gateway.service import GatewayService
-from faden_gateway.settings import settings
+from faden_gateway.settings import Settings, settings
 from tests.test_gateway_knowledge_tools import _call, _Knowledge, _Model, _say
 from tests.test_gateway_pipeline_combined import ALIAS
 from tests.test_governance import EVENTS, _faden, _headers, _rule, _setup
@@ -53,8 +54,10 @@ class _Streaming:
 @pytest.fixture(autouse=True)
 def _no_slots_held() -> Any:
     HELD.clear()
+    lease._HOLDS.clear()  # noqa: SLF001
     yield
     HELD.clear()
+    lease._HOLDS.clear()  # noqa: SLF001
 
 
 @pytest.fixture
@@ -467,3 +470,107 @@ async def test_a_slot_taken_back_is_given_back_at_the_end(
     assert not req.released
     assert await _members(fake_redis_pool, "llm:inflight:*") == {req.decision.lease_id}
     await router.release(req.decision)
+
+
+# ── After the blind review of the merge ─────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_a_request_stopped_while_leaving_its_place_gives_its_new_slot_back(
+    manager: LeaseManager, fake_redis_pool: ConnectionPool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancelled after it took a slot, while it leaves the person's set: the slot goes back at once."""
+    router = _router(manager, wait=2)
+    assert await manager.try_acquire(instance_id=MODEL, request_id="busy", max_concurrency=1)
+    leaving, go_on = asyncio.Event(), asyncio.Event()
+    leave = router.waiting.leave
+
+    async def slow_leave(person: str, request_id: str) -> None:
+        leaving.set()
+        await go_on.wait()
+        await leave(person, request_id)
+
+    monkeypatch.setattr(router.waiting, "leave", slow_leave)
+    task = asyncio.create_task(
+        router.pick_and_lease(candidates=[_OneSlot()], request_id="r", person="p"),  # type: ignore[list-item]
+    )
+    await asyncio.sleep(0.2)  # it waits in turn
+    await manager.release(instance_id=MODEL, request_id="busy")
+    await asyncio.wait_for(leaving.wait(), 2)  # it took the slot and now leaves the person's set
+    task.cancel()
+    await asyncio.sleep(0.05)
+    go_on.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.1)
+    assert await _members(fake_redis_pool, "llm:inflight:*") == set()
+    assert await _members(fake_redis_pool, "llm:slotwait:*") == set()
+    assert HELD == {}
+
+
+@pytest.mark.anyio
+async def test_a_slot_released_and_taken_again_during_a_renewal_stays_held(
+    manager: LeaseManager, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A renewal that ran between the release and the retake answers its id as gone: the new hold stays."""
+    holder = _Holder()
+    assert await _take(manager, "again", holder)
+    real = manager.cache.eval_lua
+
+    async def retaken_meanwhile(script: str, *args: Any) -> Any:
+        if script is not RENEW_LUA:
+            return await real(script, *args)
+        await manager.release(instance_id=MODEL, request_id="again")
+        answer = await real(script, *args)
+        assert await _take(manager, "again", holder)  # taken back before the renewal reads its answer
+        return answer
+
+    monkeypatch.setattr(manager.cache, "eval_lua", retaken_meanwhile)
+    assert await manager.renew() == 0
+    assert HELD[(LeaseManager.active_key(MODEL), "again")]() is holder
+
+
+@pytest.mark.anyio
+async def test_one_instance_failing_does_not_stop_the_others_renewal(
+    manager: LeaseManager, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = [_Holder(), _Holder()]
+    assert await manager.try_acquire(instance_id="instance-bad", request_id="x", max_concurrency=1, holder=held[0])
+    assert await manager.try_acquire(instance_id=MODEL, request_id="y", max_concurrency=1, holder=held[1])
+    real = manager.cache.eval_lua
+    renewed: list[str] = []
+
+    async def one_fails(script: str, numkeys: int, key: str, *args: Any) -> Any:
+        if script is RENEW_LUA:
+            if key == LeaseManager.active_key("instance-bad"):
+                raise RuntimeError("WRONGTYPE")
+            renewed.append(key)
+        return await real(script, numkeys, key, *args)
+
+    monkeypatch.setattr(manager.cache, "eval_lua", one_fails)
+    assert await manager.renew() == 0
+    assert renewed == [LeaseManager.active_key(MODEL)]
+
+
+def test_the_renewal_period_is_at_least_a_second() -> None:
+    with pytest.raises(ValidationError):
+        Settings(lease_renew_sec=0)
+
+
+@pytest.mark.anyio
+async def test_a_retake_that_fails_lets_the_answer_go_on(
+    manager: LeaseManager, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Redis failing while the slot is taken back: the answer goes on without a slot, and the log says so."""
+    router = _router(manager, wait=1)
+    req = _Prep(await _set_aside(router))
+
+    async def broken(decision: RoutingDecision, *, person: str | None = None) -> bool:
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(router, "lease_again", broken)
+    with caplog.at_level(logging.WARNING):
+        sent = [c async for c in GatewayService._take_slot_back(_Gateway(router), req, "p-agent")]  # type: ignore[arg-type]  # noqa: SLF001
+    assert sent == []
+    assert req.released
+    assert "goes on uncounted" in caplog.text
