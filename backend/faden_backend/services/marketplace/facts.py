@@ -21,15 +21,22 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 #: Bytes per element for the dtypes the Hub reports in safetensors metadata.
-#: Packed 4-bit formats (AWQ/GPTQ/NVFP4) store their weights as I32/U8
-#: elements, so counting those elements at their storage width gives the real
-#: size on disk, which is what occupies accelerator memory.
+#: What one element takes. A packed checkpoint is the exception (see ``PACKED_DTYPES``).
 DTYPE_BYTES: dict[str, int] = {
     "F64": 8, "I64": 8, "U64": 8,
     "F32": 4, "I32": 4, "U32": 4,
     "BF16": 2, "F16": 2, "I16": 2, "U16": 2,
     "F8_E4M3": 1, "F8_E5M2": 1, "F8_E8M0": 1, "I8": 1, "U8": 1, "BOOL": 1,
 }
+
+#: Packed formats hold several weights in one element: I32 (AWQ, GPTQ), U32 (MLX), U8 (NVFP4,
+#: MXFP4, bitsandbytes). The Hub counts the weights, not the elements, so each takes its bits.
+#: Half a bit more covers the scales, which the Hub does not count: 15 repositories came out
+#: between 3 % below and 7 % above their files (25 Dec 2026).
+PACKED_DTYPES = frozenset({"I32", "U32", "U8"})
+_SCALE_BITS = 0.5
+_FOUR_BIT = frozenset({"awq", "gptq", "int4", "nvfp4", "mxfp4", "bitsandbytes"})
+_BITS_IN_NAME = re.compile(r"(?<![0-9])([2-8])-?bit", re.IGNORECASE)
 
 #: The dtype a model computes in, by safetensors name.
 _DTYPE_NAMES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32", "F8_E4M3": "fp8", "F8_E5M2": "fp8"}
@@ -50,17 +57,33 @@ _PARAMS_IN_NAME = re.compile(r"(?<![0-9.])(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z])")
 _ACTIVE_IN_NAME = re.compile(r"-A(\d+(?:\.\d+)?)B", re.IGNORECASE)
 
 
-def weights_bytes(safetensors_parameters: dict[str, int] | None) -> int | None:
-    """Bytes the weights take, from the Hub's dtype -> element count breakdown."""
+def weight_bits(name: str, config: dict[str, Any] | None, quantization: str | None = None) -> int | None:
+    """Bits one weight of a quantized checkpoint takes: its config, its name, else its format."""
+    bits = ((config or {}).get("quantization_config") or {}).get("bits")
+    if isinstance(bits, int) and 0 < bits <= 8:
+        return bits
+    named = _BITS_IN_NAME.search(name)
+    if named:
+        return int(named.group(1))
+    return 4 if quantization in _FOUR_BIT else None
+
+
+def weights_bytes(
+    safetensors_parameters: dict[str, int] | None, packed_bits: int | None = None,
+) -> int | None:
+    """Bytes the weights take, from the Hub's dtype -> count breakdown (*packed_bits*: ``weight_bits``)."""
     if not safetensors_parameters:
         return None
-    total = 0
+    total = 0.0
     for dtype, count in safetensors_parameters.items():
-        width = DTYPE_BYTES.get(str(dtype).upper())
+        name = str(dtype).upper()
+        width: float | None = DTYPE_BYTES.get(name)
+        if packed_bits and name in PACKED_DTYPES:
+            width = (packed_bits + _SCALE_BITS) / 8
         if width is None:
             return None  # a dtype we cannot size: unknown, not a guess
         total += int(count) * width
-    return total or None
+    return int(total) or None
 
 
 def compute_dtype(safetensors_parameters: dict[str, int] | None) -> str | None:
@@ -379,8 +402,10 @@ def _int(value: Any) -> int | None:
         return None
 
 
-def vllm_runnable(fmt: str, task: str, pipeline: str | None = None) -> tuple[bool, str | None]:
-    """Whether a cluster can serve this checkpoint, and if not, why (a code).
+def vllm_runnable(
+    fmt: str, task: str, pipeline: str | None = None, *, mac: bool = False,
+) -> tuple[bool, str | None]:
+    """Whether a cluster (*mac*: a Mac) can serve this checkpoint, and if not, why (a code).
 
     vLLM serves the text models; a picture model runs in the runtime's image
     app, which loads a whole diffusers pipeline -- a repository without one
@@ -394,7 +419,7 @@ def vllm_runnable(fmt: str, task: str, pipeline: str | None = None) -> tuple[boo
         return True, None
     if fmt == "gguf":
         return False, "gguf"
-    if fmt == "mlx":
+    if fmt == "mlx" and not mac:
         return False, "mlx"
     if fmt == "other":
         return False, "no_weights"
