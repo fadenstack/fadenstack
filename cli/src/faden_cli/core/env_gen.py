@@ -7,6 +7,7 @@ The user can then override individual values via ``faden config set``.
 
 from __future__ import annotations
 
+import re
 import secrets
 import string
 from pathlib import Path
@@ -35,6 +36,13 @@ LOKI_TOKEN_KEY = "FADEN_LOKI_TOKEN"  # noqa: S105 - the variable's name
 PROMETHEUS_TOKEN_KEY = "FADEN_PROMETHEUS_TOKEN"  # noqa: S105 - the variable's name
 #: The shortest token a gate starts with (gate/run.sh): secrets.token_urlsafe(32). Deploy writes 64.
 GATE_TOKEN_MIN = 43
+_GATE_TOKEN = re.compile(rf"[A-Za-z0-9_-]{{{GATE_TOKEN_MIN},}}")
+
+
+def usable_gate_token(value: str) -> bool:
+    """Whether a gate starts with *value* (gate/run.sh): GATE_TOKEN_MIN or more of deploy's characters."""
+    return bool(_GATE_TOKEN.fullmatch(value))
+
 
 # Keys that contain cryptographic secrets. These must never be replaced
 # when regenerating an .env file because changing them would make
@@ -631,7 +639,8 @@ def fill_required_env(env_path: Path, *, profiles: list[str] | tuple[str, ...] =
     ``_sync_postgres_password``). A missing key that seals stored data is never made up:
     :class:`DataKeysLost`, and the file stays as it is. Only an ``.env`` with :data:`ALLOW_PUBLISHED_KEYS`
     gets the published value, with a note to change it. Not for MCP's key when MCP is not switched on here:
-    it stored nothing.
+    it stored nothing. A gate token the gates would not start with gets a new random one, with a note: it
+    seals nothing, and faden up recreates the services that use it (a backup can hold one set by hand).
     """
     current = read_env_file(env_path)
     lost = lost_data_keys(current, profiles=profiles)
@@ -666,12 +675,22 @@ def fill_required_env(env_path: Path, *, profiles: list[str] | tuple[str, ...] =
         user = current.get("POSTGRES_USER") or "postgres"
         db = database_of(current["LANGFUSE_DATABASE_URL"])
         added["LANGFUSE_DATABASE_URL"] = f"postgresql://{user}:{added['POSTGRES_PASSWORD']}@postgres:5432/{db}"
+    renewed = [
+        key for key in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY)
+        if current.get(key, "").strip() and not usable_gate_token(current[key])
+    ]
+    added.update({key: defaults[key] for key in renewed})
     if added:
         _put_env(env_path, added, header="Required by the compose file (faden upgrade)")
     return [
         f"{key} was not in .env. {ALLOW_PUBLISHED_KEYS}=true says this install runs on the published "
         "development value, so that is now written there. Change it with `faden secrets rotate` (Help: Rotating the keys)."
         for key in kept
+    ] + [
+        f"{key} in .env was not a token the gates start with ({GATE_TOKEN_MIN} characters or more, letters, "
+        "digits, - and _ only), so a new one is written there. It seals nothing: faden up recreates the "
+        "services that use it."
+        for key in renewed
     ]
 
 
