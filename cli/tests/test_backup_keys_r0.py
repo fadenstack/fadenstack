@@ -108,7 +108,11 @@ def test_a_backup_without_a_record_leaves_the_install_without_one_after_its_rest
 _UNUSABLE = ["set-by-hand", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEfGh==", '"' + "q" * 50 + '"']
 
 
-@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+#: Every line ending str.splitlines splits on, as read_env_file reads .env: a renewal keeps each (F64).
+_ENDINGS = ["\n", "\r\n", "\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+
+
+@pytest.mark.parametrize("ending", _ENDINGS)
 @pytest.mark.parametrize("token", _UNUSABLE)
 def test_a_gate_token_the_gates_refuse_goes_in_as_a_new_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str, ending: str,
@@ -131,9 +135,67 @@ def test_a_gate_token_the_gates_refuse_goes_in_as_a_new_one(
     renewed = restored[2].removeprefix("FADEN_LOKI_TOKEN=")
     assert renewed != token and env_gen.usable_gate_token(renewed)
     assert [restored[0], restored[1], restored[3], restored[4]] == [*lines[:2], lines[3], ""], "byte for byte"
+    assert env_gen.read_env_file(ctx.env_file).keys() == {line.partition("=")[0] for line in lines}  # type: ignore[arg-type]
     assert key_record.state(ctx.env_file) == "fresh", "the record follows the renewed .env"  # type: ignore[arg-type]
     assert len(said) == 1 and "FADEN_LOKI_TOKEN" in said[0] and "It seals nothing" in said[0]
     assert token not in said[0] and renewed not in said[0]
+
+
+def test_a_stale_record_stays_stale_with_a_new_gate_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the key check that opens the stored data makes a record fresh again (key_record.carry)."""
+    _, ctx = _install(tmp_path, record=True)
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    env = folder / ".env.bak"
+    env.write_bytes(b"VERSION=0.7.5\nFADEN_BACKEND_SETTINGS_MASTER_KEY=master\nFADEN_LOKI_TOKEN=short\n")
+    key_record.save_from_env(env)
+    env.write_bytes(env.read_bytes() + b"# changed after its record was written\n")
+    monkeypatch.setattr(backup, "warning", lambda _text: None)
+
+    assert backup.restore_env(folder, ctx.env_file, key_record_file=key_record.FILE)  # type: ignore[arg-type]
+
+    assert env_gen.usable_gate_token(env_gen.read_env_file(ctx.env_file)["FADEN_LOKI_TOKEN"])  # type: ignore[arg-type]
+    assert key_record.state(ctx.env_file) == "stale"  # type: ignore[arg-type]
+
+
+_GOOD = "q" * 64
+
+
+@pytest.mark.parametrize(("text", "renewed"), [
+    (f"FADEN_LOKI_TOKEN=short\nFADEN_LOKI_TOKEN={_GOOD}\n", []),
+    (f"FADEN_LOKI_TOKEN={_GOOD}\nFADEN_LOKI_TOKEN=short\n", ["FADEN_LOKI_TOKEN"]),
+    ("export FADEN_LOKI_TOKEN=short\n", []),
+    ("# FADEN_LOKI_TOKEN=short\n", []),
+    ("FADEN_LOKI_TOKEN=\nFADEN_PROMETHEUS_TOKEN\n", []),
+    ("  FADEN_LOKI_TOKEN = short  \n", ["FADEN_LOKI_TOKEN"]),
+    ("FADEN_PROMETHEUS_TOKEN=a=b\x85FADEN_LOKI_TOKEN=short", ["FADEN_PROMETHEUS_TOKEN", "FADEN_LOKI_TOKEN"]),
+    (f"FADEN_LOKI_TOKEN=short\x0cFADEN_GATEWAY_ENCRYPTION_KEY=x\u2028FADEN_PROMETHEUS_TOKEN={_GOOD}",
+     ["FADEN_LOKI_TOKEN"]),
+])
+def test_a_renewal_reads_env_as_read_env_file_reads_it(text: str, renewed: list[str]) -> None:
+    """Set twice, the last line counts; an export or comment line is no key; only a renewed line changes."""
+    data = text.encode("utf-8")
+
+    new, keys = env_gen.renew_gate_tokens(data)
+
+    assert keys == renewed
+    before, after = key_record.parse_env(data), key_record.parse_env(new)
+    assert after.keys() == before.keys()
+    assert {k: v for k, v in after.items() if k not in keys} == {
+        k: v for k, v in before.items() if k not in keys
+    }
+    assert all(env_gen.usable_gate_token(after[key]) for key in keys)
+    old_lines, new_lines = text.splitlines(keepends=True), new.decode("utf-8").splitlines(keepends=True)
+    assert len(new_lines) == len(old_lines)
+    changed = sum(a != b for a, b in zip(old_lines, new_lines, strict=True))
+    assert changed == len(keys), "only the renewed lines"
+
+
+def test_a_renewal_leaves_an_env_that_is_not_utf_8_as_it_is() -> None:
+    data = b"FADEN_LOKI_TOKEN=short\n\xff\n"
+    assert env_gen.renew_gate_tokens(data) == (data, [])
 
 
 def test_a_usable_gate_token_goes_in_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

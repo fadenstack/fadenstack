@@ -100,6 +100,39 @@ def _install(tmp_path: Path, values: dict[str, str]) -> ComposeContext:
     )
 
 
+@pytest.mark.parametrize("usable", [False, True])
+def test_faden_up_names_an_unusable_gate_token_before_it_writes_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usable: bool,
+) -> None:
+    """The provenance keys' step can write .env and the data folders' step moves files: neither runs first."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from click.testing import CliRunner  # noqa: PLC0415
+
+    from faden_cli.commands import up  # noqa: PLC0415
+    from faden_cli.core import backup, provenance_keys  # noqa: PLC0415
+
+    token = "q" * GATE_TOKEN_MIN if usable else "set-by-hand"
+    ctx = _install(tmp_path, {**KEYS, "FADEN_LOKI_TOKEN": token})
+    ran: list[str] = []
+    monkeypatch.setattr(up, "load_config", lambda: SimpleNamespace(install_dir=str(tmp_path), profiles=[]))
+    monkeypatch.setattr(up, "build_context_from_config", lambda cfg: ctx)
+    monkeypatch.setattr(provenance_keys, "ensure_step", lambda *a, **k: ran.append("provenance"))
+    monkeypatch.setattr(backup, "keep_company_files", lambda *a, **k: ran.append("files"))
+    monkeypatch.setattr(up, "compose_up", lambda ctx, **kw: ran.append("up") or 0)
+    monkeypatch.setattr(up, "compose_ps", lambda ctx: [])
+    monkeypatch.setattr(up, "report_inactive_modules", lambda ctx: None)
+
+    result = CliRunner().invoke(up.up_cmd, ["--no-wait"])
+
+    if usable:
+        assert result.exit_code == 0 and ran == ["provenance", "files", "up"], result.output
+    else:
+        said = " ".join(result.output.split())
+        assert result.exit_code == 1 and ran == [], result.output
+        assert "FADEN_LOKI_TOKEN" in said and token not in said and "run `faden up` again" in said
+
+
 def test_every_compose_command_writes_the_files_from_env_first(tmp_path: Path) -> None:
     ctx = _install(tmp_path, {**KEYS, "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS": "old-chat-key"})
     ctx.base_cmd()
