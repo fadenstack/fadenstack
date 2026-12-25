@@ -378,10 +378,8 @@ def _swap_in(
     result = RestoreResult(databases_restored=list(prepared.names))
     held = _Held()
     # From the swap to the drop of the old databases, every way out goes back: a step's error, a step that
-    # ends the process (sys.exit), Ctrl+C and the other stops (_Stops). An error no step caught, such as a
-    # full disk while a key file was written, left the backup's databases and .env in place and the services
-    # stopped. A key file that cannot be written raises here instead of ending the process
-    # (ComposeContext.raise_key_file_errors).
+    # ends the process (sys.exit), Ctrl+C and the other stops (_Stops). A key file that cannot be written, on
+    # a full disk for one, raises here instead of ending the process (ComposeContext.raise_key_file_errors).
     with _Stops() as stops:
         try:
             swapped = restore_swap.swap_in(prepared.names, prepared.live)
@@ -558,9 +556,9 @@ class _Stops:
 def _close_opened(source: Path, backup_path: Path | None) -> None:
     """Going back never reads the backup: the decrypted copy of an encrypted one goes at once.
 
-    Going back can take minutes. A ``kill -9`` during it (a stop timeout after a kill) left the copy, which
-    holds every key in plain form, as the end of the restore removes it (``backup_crypto.close_backup``). A
-    backup restored as it is (*source* is *backup_path*) stays.
+    Going back can take minutes, and a ``kill -9`` cannot be caught: the copy goes first, not at the end of
+    the restore (``backup_crypto.close_backup``). A backup restored as it is (*source* is *backup_path*)
+    stays.
     """
     if backup_path is not None and source != backup_path:
         with suppress(Exception):

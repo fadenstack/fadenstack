@@ -356,8 +356,7 @@ CLOSING_SIGNALS: tuple[int, ...] = tuple(
 def closed_on_signals(backup_dir: Path) -> Iterator[None]:
     """While a restore uses *backup_dir*'s decrypted copy, a closed terminal or a kill removes the copy first.
 
-    The process then ends as the signal ends it, at once, as before: only the copy is removed on the way out.
-    Without this the copy stayed in the backup folder, every key in plain form, until a later restore.
+    The process then ends as the signal ends it, at once: only the copy is removed on the way out.
     """
     if threading.current_thread() is not threading.main_thread():  # signal handlers live in the main thread
         yield

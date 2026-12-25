@@ -1,12 +1,10 @@
 """Every way out of a restore between its swap and the drop of the old databases goes back.
 
-After the swap a restore puts the backup's ``.env`` and files in and starts everything. An error no step
-caught there ended the process. A full disk while a key file was written stopped the compose command that
-writes the keys' files (``ComposeContext.write_secret_files``), whose last line said that nothing was
-written. The backup's databases and ``.env`` stayed in place and the services stayed stopped. Now every
-error, a step that ends the process, Ctrl+C and the other signals a process can catch go back the one way
-(``restore._swap_in``). Going back runs each of its steps whatever the one before did, and starts the install
-once its databases and files are back.
+After the swap a restore puts the backup's ``.env`` and files in and starts everything. Every error there,
+a step that ends the process, Ctrl+C and the other signals a process can catch go back the one way
+(``restore._swap_in``), a full disk while the keys' files are written (``ComposeContext.write_secret_files``)
+too. Going back runs each of its steps whatever the one before did, and starts the install once its
+databases and files are back.
 
 The database steps are faked; the ``.env``, the keys' files, the kept copies and the going back are real.
 """
@@ -197,7 +195,7 @@ def test_a_restore_without_errors_drops_the_old_databases(install: SimpleNamespa
 def test_a_key_file_that_cannot_be_written_after_the_swap_goes_back(
     install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """What left the backup's databases in place: a full disk at the first key file after the swap."""
+    """A full disk at the first key file after the swap."""
     install.disk.free_at = "swap_back"
     _disk_full_at_the_swap(install, monkeypatch)
 
@@ -454,7 +452,7 @@ def test_a_signal_ignored_before_the_restore_stays_ignored(
 def test_going_back_removes_the_decrypted_copy_of_an_encrypted_backup_first(
     install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, *, encrypted: bool,
 ) -> None:
-    """Going back can take minutes; a kill -9 in that time left the copy, every key in plain form."""
+    """Going back can take minutes, and a kill -9 cannot be caught: the copy goes first."""
     opened = install.source / backup_crypto.OPENED
     opened.mkdir()
     (opened / ".env.bak").write_bytes((install.source / ".env.bak").read_bytes())
