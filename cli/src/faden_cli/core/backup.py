@@ -317,6 +317,11 @@ def _compose_flags(ctx: ComposeContext) -> list[str]:
 # ── .env snapshot ─────────────────────────────────────────────────
 
 
+#: The ``.env``'s copy in a backup, the one file a restore puts in as ``.env``: the manifest names it
+#: (``env_snapshot``), and :func:`verify_backup` refuses a manifest that names another.
+ENV_SNAPSHOT = ".env.bak"
+
+
 def snapshot_env(env_path: Path, backup_dir: Path) -> str:
     """Copy the .env file into the backup directory.
 
@@ -325,9 +330,9 @@ def snapshot_env(env_path: Path, backup_dir: Path) -> str:
     if not env_path.exists():
         warning("  No .env file found — skipping env snapshot.")
         return ""
-    dest = backup_dir / ".env.bak"
+    dest = backup_dir / ENV_SNAPSHOT
     write_private(dest, env_path.read_bytes())
-    return ".env.bak"
+    return ENV_SNAPSHOT
 
 
 #: The key record's name inside a backup (core/key_record.py): beside ``.env.bak``, the record written for it.
@@ -367,7 +372,7 @@ def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") 
     from faden_cli.core import key_record, provenance_keys  # noqa: PLC0415
     from faden_cli.core.env_gen import read_env_file, replace_file  # noqa: PLC0415
 
-    src = backup_dir / ".env.bak"
+    src = backup_dir / ENV_SNAPSHOT
     if not src.exists():
         warning("  No .env snapshot in backup.")
         return False
@@ -1181,8 +1186,14 @@ def verify_backup(backup_dir: Path, manifest: dict) -> list[str]:
         error_text = _volume_archive_error(backup_dir, archive, expected)
         if error_text:
             errors.append(error_text)
-    env_snapshot, env_expected = manifest.get("env_snapshot") or "", manifest.get("env_sha256") or ""
-    if env_snapshot and env_expected:  # a manifest from before .env.bak had a checksum has none
+    env_snapshot = str(manifest.get("env_snapshot") or "")
+    env_expected = str(manifest.get("env_sha256") or "")
+    # The name is checked whenever there is one: the file checked is the one a restore puts in (restore_env).
+    if env_snapshot and env_snapshot != ENV_SNAPSHOT:
+        errors.append(
+            f"The manifest names {env_snapshot!r} as the .env snapshot: a backup's is {ENV_SNAPSHOT}",
+        )
+    elif env_snapshot and env_expected:  # a manifest from before .env.bak had a checksum has none
         env_path = backup_dir / env_snapshot
         if not env_path.is_file():
             errors.append(f"Missing .env snapshot: {env_snapshot}")

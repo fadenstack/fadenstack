@@ -41,6 +41,7 @@ from faden_cli.core.backup import (
     Kept,
     Prepared,
     RestoreResult,
+    ENV_SNAPSHOT,
     describe_release,
     keep_before_restore,
     prepare_restore,
@@ -194,7 +195,7 @@ def _restore_cmd(
 
     cfg = load_config()
     if not db_only and not skip_env and manifest.get("env_snapshot"):
-        _refuse_lost_keys(source / ".env.bak", cfg)
+        _refuse_lost_keys(source / ENV_SNAPSHOT, cfg)
 
     # ── Confirm ───────────────────────────────────────────────
     if not yes:
@@ -738,7 +739,7 @@ def _refuse_made_up_keys(install: Path, env_path: Path, source: Path) -> None:
     """
     from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
 
-    backup_env = source / ".env.bak"
+    backup_env = source / ENV_SNAPSHOT
     taking = read_env_file(backup_env) if backup_env.is_file() else {}
     secret_files.check(install, env_path, taking=taking)
 
