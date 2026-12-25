@@ -112,22 +112,61 @@ def restore_cmd(
     # An encrypted backup names its release in the clear (its index): a newer one is refused before the key is
     # asked for.
     _refuse_newer(backup_crypto.read_index(backup_path) or {})
+    cfg = load_config()
+    if not cfg.install_dir:
+        error(
+            "Opening an encrypted backup takes the install folder that faden.yaml names (install_dir), and "
+            "none is set: `faden deploy` sets it. Nothing was changed."
+        )
+        sys.exit(1)
+    folder = _claim_room(backup_path, cfg.install_path)
     # A closed terminal or a kill removes the decrypted copy before the process ends (a Ctrl+C reaches finally).
-    with backup_crypto.closed_on_signals(backup_path):
-        opened = _open(backup_path, key_file)
+    with backup_crypto.closed_on_signals(folder):
         try:
-            _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
+            opened = _open(backup_path, key_file, folder)
+            _restore_cmd(
+                backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes,
+                opened_in=folder,
+            )
         finally:
-            backup_crypto.close_backup(backup_path)
+            if not backup_crypto.close_opened(folder):
+                warning(f"The decrypted backup could not be removed: {folder}. Remove it.")
 
 
-def _open(backup_path: Path, key_file: Path | None) -> Path:
-    """Decrypt the encrypted backup with the recovery key: from --key-file, still on the server, or asked."""
+def _claim_room(backup_path: Path, install: Path) -> Path:
+    """The owner-only folder in *install* the encrypted backup is opened in, on the server's own disk.
+
+    Before the recovery key is asked for, and before anything is written: the restore stops when the disk has
+    less room than the backup takes, or when another restore holds the folder. It never opens the backup on
+    its own medium.
+    """
+    need, free = backup_crypto.open_need(backup_path), shutil.disk_usage(install).free
+    if free < need:
+        error(
+            f"Opening the encrypted backup takes {restore_swap.human(need)} in {install}; "
+            f"{restore_swap.human(free)} is free there. Make room, then run the restore again. "
+            "Nothing was changed."
+        )
+        sys.exit(1)
+    try:
+        return backup_crypto.claim_opened(install)
+    except (backup_crypto.OpenError, OSError) as exc:
+        error(f"{exc} Nothing was changed.")
+        sys.exit(1)
+
+
+def _open(backup_path: Path, key_file: Path | None, folder: Path) -> Path:
+    """Decrypt the backup into *folder*, with the recovery key from --key-file, the server, or asked for."""
     from faden_cli.commands.backup import with_recovery_key  # noqa: PLC0415
 
     def open_it(key: backup_crypto.RecoveryKey) -> Path:
         info("Opening the backup…")
-        return backup_crypto.open_backup(backup_path, key)
+        opened = backup_crypto.open_backup(backup_path, key, folder)
+        left = backup_path / backup_crypto.OPENED  # an older release's copy, which open_backup removes
+        if left.exists() or left.is_symlink():
+            warning(f"A decrypted copy an older release left in the backup could not be removed: {left}. "
+                    "Remove it.")
+        return opened
 
     cfg = load_config()
     return with_recovery_key(backup_path, key_file, cfg.install_path if cfg.install_dir else None, open_it)
@@ -162,8 +201,9 @@ def _refuse_newer(manifest: dict) -> None:
 
 def _restore_cmd(
     backup_path: Path, source: Path, *, db_only: bool, skip_env: bool, verify_only: bool, yes: bool,
+    opened_in: Path | None = None,
 ) -> None:
-    """Check the backup in *source* (the backup itself, or its decrypted copy) and restore it."""
+    """Check the backup in *source* (the backup, or its decrypted copy in *opened_in*) and restore it."""
     manifest = read_manifest(source)
     if manifest is None:
         error(f"No manifest.json found in {source}")
@@ -232,7 +272,7 @@ def _restore_cmd(
     # until the end. Lifted however this ends. nginx holds none of the volumes a restore writes.
     with maintenance.during(install, reason="restore"):
         outcome = _swap_in(ctx, cfg, source, manifest, prepared, install / f".restore-{stamp}",
-                           db_only=db_only, skip_env=skip_env, backup_path=backup_path)
+                           db_only=db_only, skip_env=skip_env, opened_in=opened_in)
 
     console.print()
     if not outcome.ok:
@@ -355,11 +395,11 @@ def _swap_in(
     *,
     db_only: bool,
     skip_env: bool,
-    backup_path: Path | None = None,
+    opened_in: Path | None = None,
 ) -> Outcome:
     """Phase 2: stop, swap, put the backup's files in, start; healthy: drop the old databases; else go back.
 
-    *backup_path* is the backup itself when *source* is its decrypted copy.
+    *opened_in* holds *source* when it is an encrypted backup's decrypted copy (backup_crypto.claim_opened).
     """
     console.print("\n[bold cyan]Stopping application services…[/bold cyan]")
     names = service_names(ctx)
@@ -401,10 +441,11 @@ def _swap_in(
                     f"(the ones before kept as <name>{restore_swap.OLD_SUFFIX}).")
             unchecked = _put_in(ctx, cfg, source, manifest, prepared, work_dir=work_dir, names=names,
                                 result=result, held=held, db_only=db_only, skip_env=skip_env)
+            _close_opened(opened_in)  # the backup's files are in: its decrypted copy goes
             stops.hold()  # through the drop of the old databases
         except BaseException as exc:  # going back is the one way out until drop_old (see above)
             stops.hold()
-            _close_opened(source, backup_path)
+            _close_opened(opened_in)
             return _go_back(ctx, cfg, names, swapped=swapped, kept=held.kept, result=result,
                             why=_why_back(exc))
         finally:
@@ -427,10 +468,7 @@ class _GoBack(Exception):  # noqa: N818 -- says what follows it, like FilesNotKe
 #: What stops a restore from outside besides Ctrl+C: a plain kill and a closed terminal (backup_crypto), and
 #: Ctrl+\ (SIGQUIT) or Ctrl+Break (SIGBREAK, Windows). A closed console window and Stop-Process on Windows,
 #: ``kill -9`` and a power cut cannot be caught.
-_STOPS: tuple[int, ...] = (
-    *backup_crypto.CLOSING_SIGNALS,
-    *(getattr(signal, name) for name in ("SIGQUIT", "SIGBREAK") if hasattr(signal, name)),
-)
+_STOPS: tuple[int, ...] = backup_crypto.STOPPING_SIGNALS
 _STOPPED_BY = {
     "SIGHUP": "a closed terminal", "SIGTERM": "a kill", "SIGQUIT": "Ctrl+\\", "SIGBREAK": "Ctrl+Break",
 }
@@ -553,16 +591,16 @@ class _Stops:
             self.file = None
 
 
-def _close_opened(source: Path, backup_path: Path | None) -> None:
-    """Going back never reads the backup: the decrypted copy of an encrypted one goes at once.
+def _close_opened(opened_in: Path | None) -> None:
+    """An encrypted backup's decrypted copy goes once nothing reads it: its files are in, or it goes back.
 
     Going back can take minutes, and a ``kill -9`` cannot be caught: the copy goes first, not at the end of
-    the restore (``backup_crypto.close_backup``). A backup restored as it is (*source* is *backup_path*)
-    stays.
+    the restore (``backup_crypto.close_opened``). The restore keeps the lock until it ends. A backup restored
+    as it is (*opened_in* is None) stays.
     """
-    if backup_path is not None and source != backup_path:
+    if opened_in is not None:
         with suppress(Exception):
-            backup_crypto.close_backup(backup_path)
+            backup_crypto.close_opened(opened_in, unlock=False)
 
 
 @dataclass

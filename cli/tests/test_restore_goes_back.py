@@ -448,18 +448,55 @@ def test_a_signal_ignored_before_the_restore_stays_ignored(
     assert seen == [signal.SIG_IGN] and after is signal.SIG_IGN
 
 
+def _opened(install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, *, encrypted: bool) -> Path:
+    """The backup's decrypted copy, in the install's folder for one; a copy restored as it is, else."""
+    held = install.root / backup_crypto.RESTORE_OPENED
+    opened = held / "backup" if encrypted else install.source / ".opened"
+
+    def open_it(*_a: object) -> Path:
+        opened.mkdir(parents=True)
+        (opened / ".env.bak").write_bytes((install.source / ".env.bak").read_bytes())
+        return opened
+
+    if encrypted:
+        monkeypatch.setattr(backup_crypto, "is_encrypted", lambda path: path == install.source)
+        monkeypatch.setattr(backup_crypto, "read_index", lambda path: {})
+        config = SimpleNamespace(profiles=[], install_dir=str(install.root), install_path=install.root)
+        monkeypatch.setattr(restore, "load_config", lambda: config)
+        monkeypatch.setattr(restore, "_open", open_it)
+    else:
+        open_it()
+    return opened
+
+
+def test_a_restore_removes_the_decrypted_copy_once_the_backups_files_are_in(
+    install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Before the old databases are dropped, while a kill is no longer a stop."""
+    opened = _opened(install, monkeypatch, encrypted=True)
+    seen: list[bool] = []
+
+    def drop_old(*_a: object) -> list[str]:
+        seen.append(opened.exists())
+        return []
+
+    monkeypatch.setattr(restore_swap, "drop_old", drop_old)
+
+    result, text = _restore(install)
+
+    assert result.exit_code == 0, result.output
+    assert "Restore complete." in text
+    assert seen == [False]
+    assert not opened.parent.exists()
+
+
 @pytest.mark.parametrize("encrypted", [True, False], ids=["encrypted", "a-leftover-copy-restored-as-it-is"])
 def test_going_back_removes_the_decrypted_copy_of_an_encrypted_backup_first(
     install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, *, encrypted: bool,
 ) -> None:
     """Going back can take minutes, and a kill -9 cannot be caught: the copy goes first."""
-    opened = install.source / backup_crypto.OPENED
-    opened.mkdir()
-    (opened / ".env.bak").write_bytes((install.source / ".env.bak").read_bytes())
-    if encrypted:
-        monkeypatch.setattr(backup_crypto, "is_encrypted", lambda path: path == install.source)
-        monkeypatch.setattr(backup_crypto, "read_index", lambda path: {})
-        monkeypatch.setattr(restore, "_open", lambda path, key_file: opened)
+    opened = _opened(install, monkeypatch, encrypted=encrypted)
+    held = install.root / backup_crypto.RESTORE_OPENED
     seen: list[bool] = []
     calls = SimpleNamespace(stops=0)
 
@@ -476,6 +513,7 @@ def test_going_back_removes_the_decrypted_copy_of_an_encrypted_backup_first(
 
     _went_back(install, result, " ".join(result.output.split()))
     assert seen == [not encrypted], "an encrypted backup's copy goes before going back stops the services"
+    assert not held.exists()
 
 
 def test_postgres_password_is_written_from_the_env_that_went_back_when_a_volume_did_not(

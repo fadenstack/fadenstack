@@ -58,6 +58,8 @@ def cli(ctx: click.Context, *, verbose: bool, quiet: bool) -> None:
     ctx.obj["verbose"] = verbose
     ctx.obj["quiet"] = quiet
 
+    _remove_left_copy()
+
     from faden_cli.core import update_check
 
     # A newer release: checked while the command runs, said at its end.
@@ -65,6 +67,36 @@ def cli(ctx: click.Context, *, verbose: bool, quiet: bool) -> None:
 
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
+
+
+def _remove_left_copy() -> None:
+    """Remove the decrypted backup a restore that has ended left in the install folder, and say so.
+
+    A ``kill -9``, a crash or a power cut end a restore before it removes it (backup_crypto.remove_left_copy).
+    """
+    from contextlib import suppress  # noqa: PLC0415
+
+    from faden_cli.core.backup_crypto import opened_folder, remove_left_copy  # noqa: PLC0415
+    from faden_cli.core.settings import load_config  # noqa: PLC0415
+
+    with suppress(Exception):  # a faden.yaml that does not load is told by the command that needs it
+        cfg = load_config()
+        if not cfg.install_dir:
+            return
+        try:
+            found = remove_left_copy(cfg.install_path)
+        except OSError as exc:  # the lock cannot be taken, such as on a network share without locks
+            folder = opened_folder(cfg.install_path)
+            click.echo(
+                f"{folder} holds a decrypted backup, and whether a restore runs could not be checked "
+                f"({exc}). Remove it once no restore runs.",
+                err=True,
+            )
+            return
+        if found is not None and found.exists():
+            click.echo(f"A restore that ended early left a decrypted backup: {found}. Remove it.", err=True)
+        elif found is not None:
+            click.echo(f"Removed the decrypted backup a restore that ended early left: {found}", err=True)
 
 
 # ── Register subcommands ──────────────────────────────────────────
