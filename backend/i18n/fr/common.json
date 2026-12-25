@@ -3807,6 +3807,19 @@
       "host_mode": "Le chiffrement entre les machines exige que Ray tourne dans le conteneur d'exécution de l'agent. {{hosts}} exécute Ray directement sur la machine et ne peut pas l'appliquer. Lancez-y le conteneur d'exécution de l'agent.",
       "switch_off_warning": "Le trafic de Ray entre les machines traversera le réseau sans chiffrement."
     },
+    "head_models": {
+      "title": "Modèles sur la machine principale",
+      "runs": "Exécute des modèles",
+      "coordinates": "Coordination seulement",
+      "restarting": "Redémarrage",
+      "runs_detail": "La machine principale exécute des modèles comme les autres machines. Elle exécute aussi le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve.",
+      "coordinates_detail": "La machine principale exécute le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve. Elle n'offre aucun accélérateur à Ray : les modèles s'exécutent sur les autres machines.",
+      "switch": "Exécuter des modèles sur la machine principale",
+      "help": "Désactivez cette option si la machine principale héberge aussi le serveur Fadenstack. Un modèle y prend de la mémoire dont le serveur a besoin, surtout avec un GPU qui partage la mémoire système.",
+      "off_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle. Les modèles de la machine principale ont besoin de place sur les autres machines.",
+      "on_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle.",
+      "restart_confirm": "Redémarrer le cluster"
+    },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
       "title_standalone": "D'où le Mac obtient les modèles",

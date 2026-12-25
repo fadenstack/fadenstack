@@ -363,10 +363,19 @@ class RayEnvironmentManager:
             await self._ensure_runtimes(
                 session, environment, gateway=gateway, nodes=nodes, config=config
             )
-            await self._start_head(session, environment, head, credential_ref, config, gateway)
-            await self._join_workers(
-                session, environment, workers, head_address, credential_ref, config, gateway
-            )
+            if self._head_models_switched(environment, config):
+                # Ray reads a machine's resources only when it starts, and the
+                # agent's start is idempotent against a running head: only a
+                # stop and a clean start take the head's accelerator in or out.
+                await self._reform(
+                    session, environment, head, workers, gateway=gateway, config=config,
+                    credential_ref=credential_ref, head_address=head_address, attempt=0,
+                )
+            else:
+                await self._start_head(session, environment, head, credential_ref, config, gateway)
+                await self._join_workers(
+                    session, environment, workers, head_address, credential_ref, config, gateway
+                )
         except _LifecycleUnobserved as exc:
             # Outcome unknown (agent slow/offline): not a failure.  PREPARING
             # keeps the env in the queue; the next pass resumes the commands.
@@ -409,6 +418,9 @@ class RayEnvironmentManager:
             # cluster are health checks rather than another start sequence.
             observed = dict(environment.observed_status_json or {})
             observed["converged_generation"] = environment.generation
+            # What the head was started with: a later switch is told apart from
+            # a start that already has it (``_head_models_switched``).
+            observed["head_runs_models"] = config.head_runs_models
             observed.pop("recovery", None)
             environment.observed_status_json = observed
         self._observe(
@@ -423,6 +435,19 @@ class RayEnvironmentManager:
     # ------------------------------------------------------------------
     # Health check and recovery of a cluster that was up
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _head_models_switched(environment, config) -> bool:
+        """Whether the head runs with the other ``head_runs_models`` than it was last started with.
+
+        Only a cluster that came up before can differ: a first start applies
+        the setting as it is. A cluster that came up before the setting was
+        recorded was started with the head's accelerator offered (the default).
+        """
+        observed = environment.observed_status_json or {}
+        if observed.get("converged_generation") is None:
+            return False
+        return bool(observed.get("head_runs_models", True)) != config.head_runs_models
 
     @staticmethod
     def _converged(environment) -> bool:
@@ -1632,6 +1657,9 @@ class RayEnvironmentManager:
             "dashboard_host": config.dashboard_host,
             "node_ip_address": head_host,
         }
+        if not config.head_runs_models:
+            # The head offers Ray no accelerator: copies go to the other machines.
+            payload["num_gpus"] = 0
         payload["ray_tls"] = self._ray_tls_payload(environment) if config.ray_tls else False
         env_vars = await self._cluster_env(session, environment, config)
         if head_binding:

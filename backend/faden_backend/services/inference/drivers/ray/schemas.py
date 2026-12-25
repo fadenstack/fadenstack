@@ -66,6 +66,16 @@ class RayEnvironmentConfig(BaseModel):
     #: older than 0.1.18, or Ray on the host instead of in the runtime
     #: container -- is refused (``ray_tls.member_refusal``).
     ray_tls: bool = False
+    #: Whether the head machine offers its accelerator to Ray. Off, the head
+    #: starts with ``--num-gpus 0``: Serve's controller and its proxy stay
+    #: there, and every copy that needs an accelerator runs on the other
+    #: machines. Meant for a cluster whose head is the Fadenstack server's own
+    #: host, where a model would take the memory the server runs in (a GPU
+    #: without memory of its own, such as the DGX Spark's). Switching it
+    #: restarts the cluster: Ray reads a machine's resources only when it
+    #: starts. A cluster of one machine keeps it on
+    #: (``admission.RayEnvironmentManager.prepare_config``).
+    head_runs_models: bool = True
 
 
 #: Environment variables a cluster's ``node_env_vars`` may not set: Ray's
