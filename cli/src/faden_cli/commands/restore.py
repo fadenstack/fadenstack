@@ -272,10 +272,17 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
 
     A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``,
     after the swap. Tried here first on the backup's bytes: the renewed ``.env`` reads as the backup's, with
-    only the gate tokens new and each one usable, or the restore stops while nothing has changed yet.
+    only the gate tokens new and each one usable, or the restore stops while nothing has changed yet. So it
+    does for a renewal in a file with line breaks other than line feeds, which compose's own .env reader
+    does not take as line ends: there the new token could land inside another value.
     """
     from faden_cli.core import key_record  # noqa: PLC0415
-    from faden_cli.core.env_gen import lost_data_keys, read_env_file, renew_gate_tokens  # noqa: PLC0415
+    from faden_cli.core.env_gen import (  # noqa: PLC0415
+        lost_data_keys,
+        read_env_file,
+        renew_gate_tokens,
+        usable_gate_token,
+    )
     from faden_cli.core.secret_files import unusable_tokens  # noqa: PLC0415
 
     if not env_backup.is_file():
@@ -293,7 +300,10 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
     before, after = key_record.parse_env(taken), key_record.parse_env(data)
     others = [key for key in before.keys() | after.keys() if before.get(key) != after.get(key)]
     others = [key for key in others if key not in renewed]
-    if others or unusable_tokens(after):
+    text = taken.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    other_breaks = len(text.splitlines()) != len(text.split("\n")) - text.endswith("\n")
+    renewed_usable = all(usable_gate_token(after.get(key, "")) for key in renewed)
+    if (renewed and other_breaks) or others or not renewed_usable or unusable_tokens(after):
         error(
             "The backup's .env does not read the same with new gate tokens in it: its lines are not as faden "
             "writes them. Nothing was changed.\n"

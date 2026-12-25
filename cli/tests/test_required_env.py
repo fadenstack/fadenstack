@@ -284,25 +284,43 @@ def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
     assert result.exit_code == _REACHED and reached == ["restore"], result.output
 
 
-@pytest.mark.parametrize("dropped", [False, True])
+_HAND_SET = b"FADEN_LOKI_TOKEN=set-by-hand"
+_NEW = b"FADEN_LOKI_TOKEN=" + b"q" * 64
+
+
+def _glued(data: bytes) -> tuple[bytes, list[str]]:
+    """A renewal that drops the token line's ending (F64): the next line joins the new token."""
+    return data.replace(_HAND_SET + b"\n", _NEW), ["FADEN_LOKI_TOKEN"]
+
+
+def _shadowed(data: bytes) -> tuple[bytes, list[str]]:
+    """A renewal of the line a later bare FADEN_LOKI_TOKEN line shadows (F69): the token stays empty."""
+    return data.replace(_HAND_SET + b"\n", _NEW + b"\n"), ["FADEN_LOKI_TOKEN"]
+
+
+@pytest.mark.parametrize("case", [
+    (b"\n", b"", None, False),
+    (b"\x0c", b"", None, True),  # compose's .env reader ends no line there: the token in another value
+    (b"\n", b"", _glued, True),
+    (b"\n", b"FADEN_LOKI_TOKEN\n", None, False),  # the bare line counts: nothing to renew
+    (b"\n", b"FADEN_LOKI_TOKEN\n", _shadowed, True),
+])
 def test_the_restore_tries_the_token_renewal_before_anything_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: tuple[bytes, bytes, Any, bool],
 ) -> None:
-    """F64: a renewal that dropped a line ending str.splitlines knows glued the next line on."""
+    """The token line's ending, what follows it, the renewal, whether the restore stops before anything."""
+    ending, tail, renewal, stops = case
     values = {**default_env_vars(), "FADEN_LOKI_TOKEN": "set-by-hand"}
     folder, reached = _backup_with(tmp_path, monkeypatch, values)
     env = folder / ".env.bak"
-    line = b"FADEN_LOKI_TOKEN=set-by-hand"
-    env.write_bytes(env.read_bytes().replace(line + b"\n", line + b"\x0c"))
-    assert line + b"\x0c" in env.read_bytes()
-    if dropped:
-        def glued(data: bytes) -> tuple[bytes, list[str]]:
-            return data.replace(line + b"\x0c", b"FADEN_LOKI_TOKEN=" + b"q" * 64), ["FADEN_LOKI_TOKEN"]
-        monkeypatch.setattr(env_gen, "renew_gate_tokens", glued)
+    env.write_bytes(env.read_bytes().replace(_HAND_SET + b"\n", _HAND_SET + ending) + tail)
+    assert _HAND_SET + ending in env.read_bytes()
+    if renewal is not None:
+        monkeypatch.setattr(env_gen, "renew_gate_tokens", renewal)
 
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
 
-    if dropped:
+    if stops:
         said = " ".join(result.output.split())
         assert result.exit_code == 1 and reached == [], result.output
         assert "does not read the same with new gate tokens" in said and "Nothing was changed." in said
