@@ -99,7 +99,10 @@ def report(found: list[Mismatch], host: str) -> bool:
     console.print()
     for item in found:
         if item.arch is None:
-            warning(f"{item.image}: not on this host. Docker found no build of it for linux/{host}.")
+            warning(
+                f"{item.image}: not on this host. Its pull or build failed, or Docker has no build of it for"
+                f" linux/{host}."
+            )
         elif item.emulated:
             warning(f"{item.image}: built for linux/{item.arch}; this host is linux/{host} and runs it by emulation, slowly.")
         else:

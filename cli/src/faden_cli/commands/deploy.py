@@ -1004,8 +1004,8 @@ def deploy_cmd(
         installation.record_build(shared_dir, complete=rc == 0)
         if rc != 0:
             warning(
-                "Some images failed to build. Services with successful"
-                " builds will still start."
+                "Some images failed to build. An image this host does not hold stops the deploy below;"
+                " one it holds from an earlier build starts as it is."
             )
         else:
             success("All images built successfully.")
@@ -1015,7 +1015,10 @@ def deploy_cmd(
 
         rc = compose_pull(ctx)
         if rc != 0:
-            warning("Some images failed to pull. Will try to start with available images.")
+            warning(
+                "Some images failed to pull. An image this host does not hold stops the deploy below;"
+                " one it holds from before starts as it is."
+            )
         else:
             success("All images pulled successfully.")
 
