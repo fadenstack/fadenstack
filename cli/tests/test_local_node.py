@@ -171,19 +171,19 @@ def test_a_release_install_off_linux_says_why(monkeypatch: pytest.MonkeyPatch) -
 def test_a_loopback_backend_gets_this_hosts_address(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """The agent would advertise 127.0.0.1; the gateway's container cannot reach the model there."""
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(local_node, "this_host_address", lambda: "10.88.10.245")
-    assert local_node.same_host_advertise_host(url) == "10.88.10.245"
+    monkeypatch.setattr(local_node, "this_host_address", lambda: "192.0.2.245")
+    assert local_node.same_host_advertise_host(url) == "192.0.2.245"
 
 
 def test_a_given_advertise_host_wins(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(local_node, "this_host_address", lambda: "10.88.10.245")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: "192.0.2.245")
     assert local_node.same_host_advertise_host("https://localhost", " 192.168.1.7 ") == "192.168.1.7"
 
 
 def test_a_reachable_backend_leaves_the_choice_to_the_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     """The agent takes its address on the route to such a backend itself."""
     monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
-    assert local_node.same_host_advertise_host("https://10.88.10.245") == ""
+    assert local_node.same_host_advertise_host("https://192.0.2.245") == ""
     assert local_node.same_host_advertise_host("https://ai.example.internal") == ""
 
 
@@ -204,10 +204,10 @@ def test_this_host_address_is_the_default_routes_source(monkeypatch: pytest.Monk
             assert target == ("192.0.2.1", 9)  # TEST-NET-1: nothing is ever sent there
 
         def getsockname(self) -> tuple[str, int]:
-            return ("10.88.10.245", 40000)
+            return ("192.0.2.245", 40000)
 
     monkeypatch.setattr(local_node.socket, "socket", lambda *_a: Probe())
-    assert local_node.this_host_address() == "10.88.10.245"
+    assert local_node.this_host_address() == "192.0.2.245"
 
 
 def test_without_a_route_a_real_interface_is_taken(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -225,9 +225,9 @@ def test_without_a_route_a_real_interface_is_taken(monkeypatch: pytest.MonkeyPat
 
 def test_over_https_the_agent_asks_the_backend_where_its_logs_go() -> None:
     """Loki serves plain HTTP on the server's loopback: https://<host>:3100 reached nothing."""
-    lines = local_node._build_env_lines("https://localhost", "10.88.10.245", "tok")
+    lines = local_node._build_env_lines("https://localhost", "192.0.2.245", "tok")
     assert "FADEN_NODE_AGENT_BACKEND_URL=https://localhost" in lines
-    assert "FADEN_NODE_AGENT_ADVERTISE_HOST=10.88.10.245" in lines
+    assert "FADEN_NODE_AGENT_ADVERTISE_HOST=192.0.2.245" in lines
     assert not any(line.startswith("FADEN_NODE_AGENT_LOKI_URL=") for line in lines)
 
 
@@ -247,9 +247,9 @@ def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch:
         lambda cmd, **kw: envs.append(kw["env"]) or type("P", (), {"returncode": 0})(),
     )
     assert local_node._provision_release(
-        backend_url="https://localhost", advertise_host="10.88.10.245", enrollment_token="tok", use_sudo=True
+        backend_url="https://localhost", advertise_host="192.0.2.245", enrollment_token="tok", use_sudo=True
     )
-    assert envs[0]["FADEN_NODE_AGENT_ADVERTISE_HOST"] == "10.88.10.245"
+    assert envs[0]["FADEN_NODE_AGENT_ADVERTISE_HOST"] == "192.0.2.245"
     assert "FADEN_NODE_AGENT_LOKI_URL" not in envs[0]
 
 
