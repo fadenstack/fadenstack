@@ -648,6 +648,7 @@ services:
       FADEN_BACKEND_LLM_GRAPH_DB_USER: ${POSTGRES_USER:-postgres}
       FADEN_BACKEND_LLM_GRAPH_DB_PASS: ${POSTGRES_PASSWORD:?set it in .env; an install that ran without it keeps its data only with the old default value (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_LOKI_BASE_URL: http://faden-loki:3100
+      FADEN_BACKEND_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_COOKIE_SECURE: "false"
       USERS_SECRET: ${USERS_SECRET:-}
       # Asked for before the first administrator is created (POST /api/bootstrap);
@@ -790,6 +791,7 @@ services:
       FADEN_BACKEND_LLM_GRAPH_DB_USER: ${POSTGRES_USER:-postgres}
       FADEN_BACKEND_LLM_GRAPH_DB_PASS: ${POSTGRES_PASSWORD:?set it in .env; an install that ran without it keeps its data only with the old default value (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_LOKI_BASE_URL: http://faden-loki:3100
+      FADEN_BACKEND_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_COOKIE_SECURE: "false"
       USERS_SECRET: ${USERS_SECRET:-}
       # Module enabled flags + service URLs (Docker-internal for health probes)
@@ -1212,9 +1214,12 @@ services:
     container_name: faden-loki
     logging: *faden-logging
     restart: unless-stopped
-    # Loki has no authentication — it must never be reachable from the
-    # network. Default to the loopback interface only; set LOKI_BIND
-    # deliberately if you need to expose it behind a firewall/proxy.
+    # Loki has no authentication of its own: it listens on 127.0.0.1:3101
+    # inside this container only (loki/local-config.yaml). loki-gate shares
+    # this container's network and takes :3100, the address the backend,
+    # Grafana and Alloy use; it asks every request for FADEN_LOKI_TOKEN. The
+    # published port is the gate's. It stays on the loopback interface by
+    # default; set LOKI_BIND deliberately to expose it behind a firewall.
     ports:
       - "${LOKI_BIND:-127.0.0.1}:3100:3100"
     # -config.expand-env: the config file takes how long logs are kept from here, so the setting is in .env
@@ -1225,6 +1230,24 @@ services:
     volumes:
       - ./loki/local-config.yaml:/etc/loki/local-config.yaml:ro
       - loki_data:/loki
+
+  loki-gate:
+    # Asks every request to Loki for its token (gate/bearer.conf), whatever
+    # reaches the published port or the container address.
+    image: nginx:1-alpine
+    container_name: faden-loki-gate
+    logging: *faden-logging
+    restart: unless-stopped
+    network_mode: service:loki
+    environment:
+      GATE_PORT: "3100"
+      GATE_UPSTREAM_PORT: "3101"
+      GATE_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
+    volumes:
+      - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gate/bearer.conf:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      - loki
 
   grafana:
     # 12.4, the last 12.x line, security-supported until May 2027 (11.6 ended in
@@ -1265,11 +1288,13 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # The Loki data source sends it (grafana/provisioning/datasources/ds.yaml).
+      FADEN_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
-      - loki
+      - loki-gate
 
   alloy:
     # Pinned, not :latest: an install otherwise ran whatever was published
@@ -1284,12 +1309,15 @@ services:
       run --server.http.listen-addr=0.0.0.0:12345
       --disable-reporting
       /etc/alloy/config.alloy
+    environment:
+      # Its pushes to Loki carry it (alloy/config.alloy).
+      FADEN_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
       # Docker Desktop on Windows exposes the socket here; Linux path is /var/run/docker.sock
       - //var/run/docker.sock:/var/run/docker.sock:ro
     depends_on:
-      - loki
+      - loki-gate
 
 
 

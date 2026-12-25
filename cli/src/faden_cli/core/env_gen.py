@@ -26,6 +26,11 @@ _MODULES = tuple(MODULES[name] for name in BUILTIN_MODULES)
 _MODULE_SECRET_GROUPS: tuple[tuple[str, ...], ...] = tuple(g for m in _MODULES for g in m.secret_groups)
 _MODULE_SECRET_KEYS: tuple[str, ...] = tuple(key for group in _MODULE_SECRET_GROUPS for key in group)
 
+#: What Loki's gate asks every request for (shared/gate/bearer.conf): the backend, Grafana and Alloy send it.
+#: Loki has no sign-in of its own (ASVS 5.0 V13.2.1).
+#: Not a key that seals data: a new value only needs the services restarted, which every compose up does.
+LOKI_TOKEN_KEY = "FADEN_LOKI_TOKEN"  # noqa: S105 - the variable's name
+
 # Keys that contain cryptographic secrets. These must never be replaced
 # when regenerating an .env file because changing them would make
 # previously encrypted data (chat content, DB settings, etc.) unreadable.
@@ -59,6 +64,7 @@ SECRET_KEYS: frozenset[str] = frozenset({
     "FADEN_BACKEND_INTERNAL_TOKEN",
     "FADEN_PII_BACKEND_TOKEN",
     "FADEN_BACKEND_BOOTSTRAP_TOKEN",
+    LOKI_TOKEN_KEY,
 })
 
 #: What the backend asks for before it creates the first administrator (``POST /api/bootstrap``), sent by
@@ -107,6 +113,8 @@ REQUIRED_KEYS: tuple[str, ...] = (
     # Chats are sealed with it. An install from before it reached the gateway (2 October 2026) sets one by
     # hand, and `faden secrets seal` seals what was written in plain text (features/admin-guardrails.md, phase 3).
     "FADEN_GATEWAY_ENCRYPTION_KEY",
+    # What Loki's gate asks every request for (shared/gate/bearer.conf).
+    LOKI_TOKEN_KEY,
 )
 
 #: What the hashes of the machines' credentials are keyed with. It used to be the settings master key itself,
@@ -233,6 +241,7 @@ def dev_env_vars(
         "CLICKHOUSE_MIGRATION_URL": "clickhouse://clickhouse:9000",
         "CLICKHOUSE_URL": "http://clickhouse:8123",
         "REDIS_AUTH": pw,
+        LOKI_TOKEN_KEY: "dev-loki-token",
         "MINIO_ROOT_USER": "minio",
         "MINIO_ROOT_PASSWORD": pw,
         "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT": "http://minio:9000",
@@ -347,6 +356,8 @@ def default_env_vars(
         # Grafana
         "GRAFANA_ADMIN_USER": "admin",
         "GRAFANA_ADMIN_PASSWORD": _random_password(16),
+        # Loki's gate (shared/gate/bearer.conf)
+        LOKI_TOKEN_KEY: _random_secret(),
         # Langfuse
         "LANGFUSE_NEXTAUTH_SECRET": _random_secret(),
         "LANGFUSE_SALT": _random_secret(32),

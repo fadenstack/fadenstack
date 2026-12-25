@@ -434,6 +434,9 @@ class Settings(BaseSettings):
         ),
     )
     loki_base_url: str = "http://127.0.0.1:3100"
+    # What Loki's gate asks every request for (shared/gate/bearer.conf; FADEN_LOKI_TOKEN in .env, which the
+    # compose file hands in). Empty sends none, for a bare Loki without the gate.
+    loki_token: str = ""
     # Where node agents push their logs. Empty means derive it: keep Loki's
     # port and use the address the agent itself reached this backend on --
     # right whenever Loki is published on the backend's host (LOKI_BIND).

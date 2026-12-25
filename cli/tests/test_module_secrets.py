@@ -20,6 +20,9 @@ PROVENANCE_TOKENS = (
     "FADEN_PROVENANCE_SERVICE_TOKEN",
 )
 
+#: Loki's gate (shared/gate/bearer.conf), since 0.7.5: one key, not a group.
+LOKI_TOKEN = "FADEN_LOKI_TOKEN"
+
 OLD_TOKEN_GROUPS = (
     ("FADEN_GATEWAY_MCP_SERVICE_TOKEN", "FADEN_BACKEND_MCP_SERVICE_TOKEN", "FADEN_MCP_SERVICE_TOKEN"),
     (
@@ -93,12 +96,12 @@ OLD_DEFAULT_KEYS = frozenset({
 
 def test_the_secret_keys_are_the_old_ones_and_provenance_s() -> None:
     secret_keys = env_gen.SECRET_KEYS
-    assert secret_keys == OLD_SECRET_KEYS | set(PROVENANCE_TOKENS)
+    assert secret_keys == OLD_SECRET_KEYS | set(PROVENANCE_TOKENS) | {LOKI_TOKEN}
 
 
 def test_the_required_keys_are_the_old_ones_and_provenance_s() -> None:
     assert len(env_gen.REQUIRED_KEYS) == len(set(env_gen.REQUIRED_KEYS)), "no key twice"
-    assert set(env_gen.REQUIRED_KEYS) == set(OLD_REQUIRED_KEYS) | set(PROVENANCE_TOKENS)
+    assert set(env_gen.REQUIRED_KEYS) == set(OLD_REQUIRED_KEYS) | set(PROVENANCE_TOKENS) | {LOKI_TOKEN}
 
 
 def test_the_token_groups_are_the_old_ones_and_provenance_s() -> None:
@@ -107,7 +110,7 @@ def test_the_token_groups_are_the_old_ones_and_provenance_s() -> None:
 
 def test_a_new_install_gets_the_keys_it_got_and_provenance_s() -> None:
     values = env_gen.default_env_vars()
-    new = {*PROVENANCE_TOKENS, "FADEN_PROVENANCE_ENVIRONMENT", "FADEN_LOG_RETENTION_DAYS"}
+    new = {*PROVENANCE_TOKENS, "FADEN_PROVENANCE_ENVIRONMENT", "FADEN_LOG_RETENTION_DAYS", LOKI_TOKEN}
     assert set(values) == OLD_DEFAULT_KEYS | new
     assert values["FADEN_PROVENANCE_ENVIRONMENT"] == "production"
 

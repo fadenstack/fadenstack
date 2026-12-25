@@ -276,7 +276,7 @@ def _ensure_backend_env(backend_dir: Path, workspace: Path) -> None:
     rewrite = {
         k: v
         for k, v in desired.items()
-        if k in ("FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS")
+        if k in ("FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS", "FADEN_BACKEND_LOKI_TOKEN")
     }
     # Keys added in newer CLI versions: appended if the file predates them.
     append = {

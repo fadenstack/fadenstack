@@ -2,9 +2,11 @@ logging {
   level = "info"
 }
 
+// Loki's gate asks every push for the token (shared/gate/bearer.conf; the compose file hands it in).
 loki.write "default" {
   endpoint {
-    url = "http://loki:3100/loki/api/v1/push"
+    url          = "http://loki:3100/loki/api/v1/push"
+    bearer_token = sys.env("FADEN_LOKI_TOKEN")
   }
 }
 
