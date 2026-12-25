@@ -51,6 +51,7 @@ import logging
 import os
 import re
 import stat
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -77,14 +78,19 @@ DEFAULT_SESSION_DIR = "/var/lib/faden/ray"
 _REPLICA_FILE = re.compile(r"^replica_(?P<rest>.+)\.log(?:\.\d+)?$")
 #: A Ray worker process's console, and its rotations.
 _WORKER_FILE = re.compile(r"^worker-[0-9a-f]+-.+\.(?:out|err)(?:\.\d+)?$")
-#: Read-only, never through a link, never blocking on a pipe.
+#: Read-only, never through a link, never blocking on a pipe, never taking a terminal.
 _OPEN_FLAGS = (
     os.O_RDONLY
     | getattr(os, "O_NOFOLLOW", 0)
     | getattr(os, "O_NONBLOCK", 0)
     | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_NOCTTY", 0)
     | getattr(os, "O_BINARY", 0)
 )
+#: Linux: a file is looked at through an ``O_PATH`` handle first, which opens
+#: nothing, and opened to read only once it has passed every check.
+_LINUX = sys.platform.startswith("linux")
+_O_PATH = getattr(os, "O_PATH", 0) if _LINUX else 0
 
 
 def _open_regular(
@@ -101,35 +107,65 @@ def _open_regular(
     *root*, the opened file must lie inside that folder: the kernel's own
     path of the open file is checked, so a folder above it that was swapped
     for a link after the folder check is not followed either.
+
+    On Linux the checks run on an ``O_PATH`` handle, and the file is opened
+    to read only after them, through that handle: opening a device node can
+    act by itself (a watchdog arms on open), so a device swapped in after
+    the file was looked at is never opened.
     """
     if path.is_symlink():
         raise OSError(errno.ELOOP, "a link, not a log file", str(path))
+    if _O_PATH:
+        probe = os.open(path, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            info = _check_open_file(probe, path, key, root)
+            # The handle's own entry, a link to exactly this file: not O_NOFOLLOW.
+            fd = os.open(f"/proc/self/fd/{probe}", _OPEN_FLAGS & ~os.O_NOFOLLOW)
+        finally:
+            os.close(probe)
+        try:
+            again = os.fstat(fd)
+            if (again.st_dev, again.st_ino) != (info.st_dev, info.st_ino):
+                raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
     fd = os.open(path, _OPEN_FLAGS)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError(errno.EINVAL, "not a regular file", str(path))
-        if info.st_nlink > 1:
-            raise OSError(errno.EMLINK, "a file with more than one name", str(path))
-        if key is not None and (info.st_dev, info.st_ino) != key:
-            raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
-        if root is not None:
-            where = Path(_opened_path(fd, path))
-            if not where.is_relative_to(os.path.realpath(root)):
-                raise OSError(errno.EXDEV, "outside the session folder", str(path))
+        _check_open_file(fd, path, key, root)
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
         raise
 
 
+def _check_open_file(
+    fd: int, path: Path, key: tuple[int, int] | None, root: Path | None,
+) -> os.stat_result:
+    """The checks of :func:`_open_regular`, on the open file or handle *fd*."""
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(errno.EINVAL, "not a regular file", str(path))
+    if info.st_nlink > 1:
+        raise OSError(errno.EMLINK, "a file with more than one name", str(path))
+    if key is not None and (info.st_dev, info.st_ino) != key:
+        raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+    if root is not None:
+        where = Path(_opened_path(fd, path))
+        if not where.is_relative_to(os.path.realpath(root)):
+            raise OSError(errno.EXDEV, "outside the session folder", str(path))
+    return info
+
+
 def _opened_path(fd: int, path: Path) -> str:
     """Where the open file *fd* lies, as the kernel has it, not the name it was opened by.
 
-    Linux: ``/proc/self/fd``. macOS: ``F_GETPATH``. Elsewhere (Windows, which
-    runs no Ray host) the name it was opened by, its links resolved.
+    Linux: ``/proc/self/fd``; without it the file is refused, not guessed.
+    macOS: ``F_GETPATH``. Elsewhere (Windows, which runs no Ray host) the
+    name it was opened by, its links resolved.
     """
-    if os.path.isdir("/proc/self/fd"):
+    if _LINUX:
         return os.readlink(f"/proc/self/fd/{fd}")
     get_path = getattr(fcntl, "F_GETPATH", None) if fcntl is not None else None
     if get_path is not None:
