@@ -437,7 +437,7 @@ class VllmMetalDeploymentManager:
 
         native.pop("restarts", None)  # it serves: the count starts over
         # The gateway dials from a container; people read the machine's own address.
-        base = f"https://{dial_host(node.host)}:{public_port}"
+        base = f"https://{dial_host(node)}:{public_port}"
         await self._publish(session, deployment, base, spec, served_name, watermark_record=published_watermark)
         self._observe(
             deployment, DeploymentPhase.RUNNING, f"Serving on https://{node.host}:{public_port}/v1",

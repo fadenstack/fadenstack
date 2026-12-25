@@ -424,7 +424,7 @@ async def test_a_model_on_this_host_is_published_at_the_address_containers_dial(
 ) -> None:
     monkeypatch.setattr(settings, "this_host_address", "host.docker.internal")
     env, mac = await _ready_environment(dbsession)
-    mac.host = "127.0.0.1"
+    mac.host, mac.labels_json = "127.0.0.1", {"this_host": True}
     dep = await _deployment(dbsession, env)
     script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
     script.status = {"state": "ready"}
@@ -466,7 +466,7 @@ async def test_a_running_model_keeps_its_share_when_the_budget_shrinks(
     dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env, mac = await _ready_environment(dbsession)
-    mac.host = "127.0.0.1"
+    mac.host, mac.labels_json = "127.0.0.1", {"this_host": True}
     dep = await _deployment(dbsession, env)
     ctx = _Ctx(dbsession)
     script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
@@ -488,7 +488,7 @@ async def test_a_share_admitted_on_another_mac_is_checked_again(
     dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env, mac = await _ready_environment(dbsession)
-    mac.host = "127.0.0.1"
+    mac.host, mac.labels_json = "127.0.0.1", {"this_host": True}
     dep = await _deployment(dbsession, env, engine={"name": "vllm", "config": {"gpu_memory_utilization": 0.5}})
     ctx = _Ctx(dbsession)
     script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))
@@ -510,7 +510,7 @@ async def test_a_new_generation_is_checked_against_the_budget_again(
     dbsession: AsyncSession, script: Script, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env, mac = await _ready_environment(dbsession)
-    mac.host = "127.0.0.1"
+    mac.host, mac.labels_json = "127.0.0.1", {"this_host": True}
     dep = await _deployment(dbsession, env, engine={"name": "vllm", "config": {"gpu_memory_utilization": 0.5}})
     ctx = _Ctx(dbsession)
     script.steps.update(start=StepOutcome("done", {}), route=StepOutcome("done", {}))

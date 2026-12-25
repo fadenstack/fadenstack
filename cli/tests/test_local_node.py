@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from test_provenance_keys import _deploy, deployable  # noqa: F401
 
@@ -354,13 +355,13 @@ def test_without_a_terminal_the_command_is_printed(
 ) -> None:
     run = _mac(monkeypatch, tty=False)
     ca = tmp_path / "ca.crt"
-    assert not local_node._provision_release(**MAC, ca_file=ca)
+    assert not local_node._provision_release(**{**MAC, "backend_url": "https://server.example"}, ca_file=ca)
     assert run == []
     out = capsys.readouterr().out
     assert (
         'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
-        f'curl -fsS --cacert {ca} -o "$d/faden-agent.sh" https://localhost/api/install/faden-agent.sh && '
-        f'sudo sh "$d/faden-agent.sh" --join https://localhost --ca-file {ca}; rm -rf "$d"'
+        f'curl -fsS --cacert {ca} -o "$d/faden-agent.sh" https://server.example/api/install/faden-agent.sh && '
+        f'sudo sh "$d/faden-agent.sh" --join https://server.example --ca-file {ca}; rm -rf "$d"'
     ) in out
     assert "tok" not in out.split()  # a printed token can end up in a log
     assert "approve this Mac in the console" in out
@@ -451,17 +452,54 @@ def test_the_enrollment_token_is_made_over_the_installs_own_certificate(
     assert local_node.create_enrollment_token(url, "api", install_dir=tmp_path / "missing") is None
 
 
-def test_a_refused_password_leaves_the_command_to_run(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+def test_a_token_for_this_host_is_asked_for_as_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[dict[str, Any]] = []
+
+    def post(_url: str, **kw: Any) -> httpx.Response:
+        asked.append(kw["json"])
+        return httpx.Response(201, json={"token": "tok"})
+
+    monkeypatch.setattr(local_node.httpx, "post", post)
+    local_node.create_enrollment_token("https://localhost", "api")
+    local_node.create_enrollment_token("https://localhost", "api", this_host=True)
+    assert asked == [{"note": "Auto-enrolled local node"}, {"note": "Auto-enrolled local node", "this_host": True}]
+
+
+@pytest.mark.parametrize(
+    ("system", "url", "given", "at_loopback"),
+    [
+        ("Darwin", "https://localhost", "", True),
+        ("Darwin", "https://127.0.0.1:8443", " 127.0.0.1 ", True),
+        ("Darwin", "https://localhost", "192.168.1.7", False),
+        ("Darwin", "https://server.example", "", False),
+        ("Linux", "https://localhost", "", False),
+        ("Linux", "https://localhost", "127.0.0.1", False),
+    ],
+)
+def test_only_a_mac_with_its_own_server_offers_models_at_loopback(
+    monkeypatch: pytest.MonkeyPatch, system: str, url: str, given: str, at_loopback: bool,
 ) -> None:
+    monkeypatch.setattr(local_node.platform, "system", lambda: system)
+    assert local_node.offers_models_at_loopback(url, given) is at_loopback
+
+
+@pytest.mark.parametrize("url", ["https://localhost", "https://server.example"])
+def test_a_refused_password_leaves_the_command_to_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], url: str,
+) -> None:
+    """On the server's own Mac the deploy again: joined through the console it would be any machine."""
     run = _mac(monkeypatch)
     refused = type("P", (), {"returncode": 1})()
     monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or refused)
-    assert not local_node._provision_release(**MAC)
+    assert not local_node._provision_release(**{**MAC, "backend_url": url})
     assert run == [["sudo", "-v"]]
     out = capsys.readouterr().out
     assert "did not accept the password" in out
-    assert "--join https://localhost" in out
+    if url == "https://localhost":
+        assert "faden deploy --local-node" in " ".join(out.split())
+        assert "--join" not in out
+    else:
+        assert "--join https://server.example" in out
     assert "tok" not in out.split()
 
 
@@ -493,7 +531,7 @@ def one_machine(deployable: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
     }
 
     def token(url: str, api_token: str, **kw: Any) -> str:
-        seen.update(url=url, api_token=api_token, install_dir=kw.get("install_dir"))
+        seen.update(url=url, api_token=api_token, install_dir=kw.get("install_dir"), this_host=kw.get("this_host"))
         return "tok"
 
     def provision(**kw: Any) -> bool:
@@ -562,3 +600,32 @@ def test_a_machine_set_up_over_ssh_gets_no_loki_address() -> None:
     )
     assert "LOKI" not in script and ":3100" not in script
     assert 'printf "FADEN_NODE_AGENT_BACKEND_URL=%s\\n" "$BACKEND_URL"' in script
+
+
+@pytest.mark.parametrize(
+    ("system", "extra", "this_host"),
+    [
+        ("Darwin", (), True),
+        ("Darwin", ("--local-node-advertise-host", "192.168.1.7"), False),
+        ("Linux", ("--local-node-advertise-host", "192.168.1.7"), False),
+    ],
+)
+def test_a_deploy_says_when_the_token_is_for_the_servers_own_mac(
+    one_machine: dict[str, Any], monkeypatch: pytest.MonkeyPatch, system: str, extra: tuple[str, ...], this_host: bool,
+) -> None:
+    monkeypatch.setattr(local_node.platform, "system", lambda: system)
+    result = _deploy(one_machine["workspace"], "--local-node", "--tls", "generate", *extra)
+    assert result.exit_code == 0, result.output
+    assert one_machine["this_host"] is this_host
+
+
+def test_a_token_from_elsewhere_is_said_not_to_do_on_the_servers_own_mac(
+    one_machine: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    result = _deploy(
+        one_machine["workspace"], "--local-node", "--tls", "generate", "--local-node-enrollment-token", "given",
+    )
+    assert result.exit_code == 0, result.output
+    assert "leave out --local-node-enrollment-token" in " ".join(result.output.split())
+    assert one_machine["node"]["enrollment_token"] == "given"

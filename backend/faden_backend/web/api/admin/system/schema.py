@@ -144,6 +144,9 @@ class NodeEnrollmentTokenCreateRequest(BaseModel):
     """Create one-time node enrollment token."""
 
     note: str | None = None
+    #: For the machine this server runs on, a Mac that offers its models at its own loopback
+    #: (``faden deploy --local-node``): the server trusts that address from no other machine.
+    this_host: bool = False
 
 
 class NodeEnrollmentTokenCreateResponse(BaseModel):

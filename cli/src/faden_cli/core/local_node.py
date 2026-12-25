@@ -32,11 +32,13 @@ def create_enrollment_token(
     *,
     note: str = "Auto-enrolled local node",
     install_dir: Path | None = None,
+    this_host: bool = False,
 ) -> str | None:
     """Create an enrollment token via the backend API.
 
     Returns the plaintext token string, or None on failure. *install_dir* is the install the console's
-    certificate is checked against (verify_for).
+    certificate is checked against (verify_for). *this_host* asks for a token that marks the machine as the
+    server's own (``offers_models_at_loopback``).
     """
     url = f"{backend_url.rstrip('/')}/api/admin/system/nodes/enrollment-tokens"
     headers = {
@@ -44,8 +46,9 @@ def create_enrollment_token(
         "Content-Type": "application/json",
     }
     try:
+        body = {"note": note, **({"this_host": True} if this_host else {})}
         resp = httpx.post(
-            url, json={"note": note}, headers=headers, timeout=15,
+            url, json=body, headers=headers, timeout=15,
             verify=verify_for(backend_url, install_dir),
         )
         if resp.status_code in (200, 201):
@@ -172,6 +175,15 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
 def is_loopback_url(url: str) -> bool:
     """Whether *url* names this machine only (``https://localhost``, ``http://127.0.0.1:8000``)."""
     return _is_loopback_host(urlparse(url).hostname or "")
+
+
+def offers_models_at_loopback(backend_url: str, advertise_host: str = "") -> bool:
+    """Whether the agent on the server's own host will offer its models at loopback: a Mac, given no other address.
+
+    The server trusts that address only from a machine that joins with a token made for its own host.
+    """
+    own = advertise_host.strip()
+    return platform.system() == "Darwin" and is_loopback_url(backend_url) and (not own or _is_loopback_host(own))
 
 
 def loopback_is_unreachable(backend_url: str) -> bool:
@@ -404,6 +416,10 @@ def _provision_mac_release(
             if subprocess.run(["sudo", "-v"], check=False).returncode != 0:  # noqa: S607
                 why = "sudo did not accept the password, so the agent was not installed."
         if why:
+            if offers_models_at_loopback(backend_url, advertise_host):
+                # Joined through the console it would be any machine, not the server's own.
+                error(f"{why} Run `faden deploy --local-node` again in a terminal.")
+                return False
             # Asking to join, not with the token: what is printed here may end up in a log.
             error(f"{why} Run this in a terminal:")
             join = _install_line_args(backend_url, "", True, ca)

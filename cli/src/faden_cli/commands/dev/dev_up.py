@@ -1311,6 +1311,7 @@ def dev_up(
     if local_node:
         from faden_cli.core.local_node import (  # noqa: PLC0415
             create_enrollment_token,
+            offers_models_at_loopback,
             provision_local_node_agent,
         )
 
@@ -1330,6 +1331,9 @@ def dev_up(
             shared_dir = workspace / "shared"
             if not shared_dir.is_dir():
                 shared_dir = workspace / "fadenstack" / "shared"
+            this_host = not local_node_host.strip() and offers_models_at_loopback(
+                dev_backend_url, local_node_advertise_host
+            )
             console.print("  [dim]Waiting for backend to become healthy…[/dim]")
             if wait_for_backend(dev_backend_url, timeout=60, install_dir=shared_dir):
                 creds = bootstrap_interactive(
@@ -1341,7 +1345,10 @@ def dev_up(
                     info("No enrollment token provided — creating one automatically…")
                     api_token = creds["api_token"]
                     enrollment_token = (
-                        create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                        create_enrollment_token(
+                            dev_backend_url, api_token, install_dir=shared_dir, this_host=this_host
+                        )
+                        or ""
                     )
                 elif not creds:
                     # Already bootstrapped: sign in as the administrator saved then (the setup token
@@ -1350,7 +1357,10 @@ def dev_up(
                     if api_token:
                         info("Signed in with the saved credentials — creating an enrollment token…")
                         enrollment_token = (
-                            create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                            create_enrollment_token(
+                                dev_backend_url, api_token, install_dir=shared_dir, this_host=this_host
+                            )
+                            or ""
                         )
             else:
                 warning("Backend not healthy — cannot auto-create enrollment token.")

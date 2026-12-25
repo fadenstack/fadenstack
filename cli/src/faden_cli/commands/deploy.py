@@ -1159,6 +1159,7 @@ def deploy_cmd(
         from faden_cli.core.local_node import (  # noqa: PLC0415
             create_enrollment_token,
             loopback_is_unreachable,
+            offers_models_at_loopback,
             provision_local_node_agent,
             same_host_advertise_host,
         )
@@ -1172,12 +1173,23 @@ def deploy_cmd(
         # Without an enrollment token one is made: with the token of the setup that just ran, else signed in
         # as the administrator, whose saved password is tried before asking.
         enrollment_token = local_node_enrollment_token
+        this_host = not local_node_host.strip() and offers_models_at_loopback(
+            local_node_backend_url.strip() or backend_url, local_node_advertise_host
+        )
+        if enrollment_token.strip() and this_host:
+            warning(
+                "The server reaches models on its own Mac only when this command makes the enrollment token:"
+                " leave out --local-node-enrollment-token."
+            )
         if not enrollment_token.strip():
             _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
         if not enrollment_token.strip() and creds and creds.get("api_token"):
             info("No enrollment token provided — creating one automatically…")
             enrollment_token = (
-                create_enrollment_token(backend_url, creds["api_token"], install_dir=shared_dir) or ""
+                create_enrollment_token(
+                    backend_url, creds["api_token"], install_dir=shared_dir, this_host=this_host
+                )
+                or ""
             )
         if not enrollment_token.strip():
             # No setup ran in this deploy, or its token made none: sign in as the administrator, with the
@@ -1188,7 +1200,8 @@ def deploy_cmd(
             )
             if api_token:
                 enrollment_token = (
-                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir) or ""
+                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir, this_host=this_host)
+                    or ""
                 )
         if not enrollment_token.strip():
             warning(
