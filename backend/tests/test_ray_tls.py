@@ -177,8 +177,38 @@ async def test_a_member_gets_its_fabric_address_and_its_own(
         )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["names"] == ["192.168.100.10", "192.0.2.49", "spark-a", "127.0.0.1", "localhost"]
-    _load(body["certificate_pem"]).verify_directly_issued_by(_load(body["ca_pem"]))
+    assert body["names"] == ["192.168.100.10", "192.0.2.49", "127.0.0.1", "localhost"]
+    certificate = _load(body["certificate_pem"])
+    certificate.verify_directly_issued_by(_load(body["ca_pem"]))
+    # Not the hostname the machine reports in its capabilities: it could name
+    # any other machine, the head included, and Ray never dials it.
+    san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert "spark-a" not in san.get_values_for_type(x509.DNSName)
+
+
+@pytest.mark.anyio
+async def test_a_member_cannot_name_another_members_fabric_address(
+    fastapi_app: FastAPI, client: AsyncClient, dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "settings_master_key", MASTER)
+    env, head = await _cluster(dbsession, fabric_ip="192.168.100.10")
+    # A worker whose heartbeat advertised the head's fabric address as its own.
+    worker = InfraNode(
+        id=uuid.uuid4(), agent_id=f"agent-{uuid.uuid4().hex[:8]}", host="192.168.100.10", capabilities_json={},
+    )
+    dbsession.add(worker)
+    await dbsession.flush()
+    dbsession.add(InferenceEnvironmentNode(environment_id=env.id, node_id=worker.id, role="worker"))
+    env.observed_status_json = {"resolved_fabric": {"node_bindings": {
+        str(head.id): {"ip": "192.168.100.10"}, str(worker.id): {"ip": "192.168.100.11"},
+    }}}
+    await dbsession.flush()
+    with _as_node(fastapi_app, dbsession, worker):
+        response = await client.post(
+            "/api/node-files/ray-tls/certificate", json={"environment_id": str(env.id), "csr_pem": _csr()},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["names"] == ["192.168.100.11", "127.0.0.1", "localhost"]
 
 
 @pytest.mark.anyio
