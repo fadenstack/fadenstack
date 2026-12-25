@@ -443,15 +443,21 @@ class LLMService:
         self,
         model_dao: ModelDAO,
         artifact_dao: ArtifactDAO,
+        *,
+        host_cache: bool = False,
     ) -> list[LLMModel]:
         """Scan HF cache directories and auto-import any new models.
 
-        Scans the app-managed cache (``model_store_root``), the
-        default HuggingFace cache (``~/.cache/huggingface/hub``), and
-        the host-mounted HF cache (``host_hf_cache_dir``) if configured.
+        Scans the app-managed cache (``model_store_root``). With
+        *host_cache* also the default HuggingFace cache
+        (``~/.cache/huggingface/hub``) and the host-mounted HF cache
+        (``host_hf_cache_dir``) if configured: those hold what other tools
+        on the machine fetched, so only an administrator's explicit scan
+        brings them in, not the scan that runs when the tab opens.
         Models whose ``hf_repo_id`` is already registered are skipped.
-        Newly imported models are tagged ``["local"]`` and set to
-        AVAILABLE.
+        Newly imported models are tagged ``["local"]``, set to AVAILABLE
+        and pinned to the cached snapshot's commit (``hf_revision``), so a
+        later download fetches the files that were imported.
 
         Returns the list of newly created model records.
         """
@@ -466,9 +472,11 @@ class LLMService:
         app_cache = Path(settings.model_store_root)
         default_cache = Path.home() / ".cache" / "huggingface" / "hub"
 
-        candidates = [app_cache, default_cache]
-        if settings.host_hf_cache_dir:
-            candidates.append(Path(settings.host_hf_cache_dir))
+        candidates = [app_cache]
+        if host_cache:
+            candidates.append(default_cache)
+            if settings.host_hf_cache_dir:
+                candidates.append(Path(settings.host_hf_cache_dir))
 
         for d in candidates:
             resolved = d.resolve()
@@ -515,6 +523,7 @@ class LLMService:
                     display_name=repo.repo_id,
                     source=ModelSource.HUGGINGFACE,
                     hf_repo_id=repo.repo_id,
+                    hf_revision=revisions[0].commit_hash,
                     tags=["local"],
                     status=ModelStatus.AVAILABLE,
                 )

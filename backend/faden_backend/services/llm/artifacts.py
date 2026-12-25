@@ -24,11 +24,27 @@ log = logging.getLogger(__name__)
 
 
 def model_cache_dir(hf_repo_id: str) -> Path | None:
-    """Return the ``models--org--name`` cache directory, or *None*."""
-    cache_root = Path(settings.model_store_root)
+    """Return the ``models--org--name`` cache directory, or *None*.
+
+    The server's own store comes first while its folder holds a finished
+    file. Otherwise the host's Hugging Face cache (``host_hf_cache_dir``),
+    which deploy mounts read-only: a model imported from there is sent to
+    the machines from there, instead of being downloaded a second time.
+    Callers only read the folder. Removing a model's files goes through the
+    store alone (``LLMService``), so the host's cache is never changed.
+    """
     dir_name = f"models--{hf_repo_id.replace('/', '--')}"
-    model_dir = cache_root / dir_name
-    return model_dir if model_dir.is_dir() else None
+    store_dir = Path(settings.model_store_root) / dir_name
+    host_dir = Path(settings.host_hf_cache_dir) / dir_name if settings.host_hf_cache_dir else None
+    host_has_it = host_dir is not None and host_dir.is_dir()
+    if store_dir.is_dir() and (not host_has_it or _holds_files(store_dir)):
+        return store_dir
+    return host_dir if host_has_it else None
+
+
+def _holds_files(model_dir: Path) -> bool:
+    blobs = model_dir / "blobs"
+    return blobs.is_dir() and any(_complete_blob(p) for p in blobs.iterdir())
 
 
 def server_has_files(hf_repo_id: str) -> bool:
@@ -38,8 +54,7 @@ def server_has_files(hf_repo_id: str) -> bool:
     the machines have, and an import can leave an empty folder behind.
     """
     model_dir = model_cache_dir(hf_repo_id)
-    blobs = model_dir / "blobs" if model_dir is not None else None
-    return bool(blobs is not None and blobs.is_dir() and any(_complete_blob(p) for p in blobs.iterdir()))
+    return model_dir is not None and _holds_files(model_dir)
 
 
 def _complete_blob(entry: Path) -> bool:
