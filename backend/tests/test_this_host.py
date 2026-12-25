@@ -108,6 +108,17 @@ def test_plan_and_admission_give_the_same_lower_ceiling(one_mac: None) -> None:
     assert fit_mod.plan_metal(_needs(32), metal_from_node(_node())).status == "too_large"
 
 
+def test_a_mac_with_the_server_is_offered_fewer_chats_and_keeps_the_choice(one_mac: None) -> None:
+    small = _needs(1)
+    alone = fit_mod.plan_metal(small, metal_from_node(_node("10.0.0.9")))
+    shared = fit_mod.plan_metal(small, metal_from_node(_node()))
+    assert (alone.max_num_seqs, shared.max_num_seqs) == (8, 4)
+    assert "sequences_reduced" not in shared.notes  # it is the suggestion, nothing was cut
+    assert shared.suggested_gpu_memory_utilization < alone.suggested_gpu_memory_utilization
+    asked = fit_mod.plan_metal(small, metal_from_node(_node()), sequences=8)
+    assert (asked.status, asked.max_num_seqs) == ("fits", 8)
+
+
 def test_a_budget_above_todays_ceiling_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     before = (admission.memory_budget(_node(), None), admission.memory_ceiling(_node()))
     monkeypatch.setattr(settings, "model_memory_bytes", 500 * GiB)

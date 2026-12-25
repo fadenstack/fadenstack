@@ -314,6 +314,10 @@ METAL_MAX_UTILIZATION = 0.95
 
 #: Parallel sequences planned for, tried in this order until the cache fits.
 METAL_SEQUENCES = (8, 4, 2, 1)
+#: The same on a Mac that also runs the server. macOS takes an idle engine's memory back, and the first answer after a
+#: pause waits until it is returned: measured on a 64 GB M5 Pro (Qwen3-0.6B, 32k context), 60 s idle, 1.0-1.3 s with
+#: room for eight, 0.3 s for four, at three fifths of the memory in use. Eight chats at once then share four places.
+METAL_SEQUENCES_WITH_SERVER = (4, 2, 1)
 
 #: The context the plan starts from and the least it will shrink to.
 METAL_DEFAULT_CONTEXT = 32768
@@ -396,7 +400,8 @@ def plan_metal(needs: ModelNeeds, metal: dict[str, Any], *, context: int | None 
         # A start with more context than the model has fails; plan for what it can do.
         wanted_ctx = needs.max_context
         notes.append("context_over_model_max")
-    seq_options = (RECURRENT_SEQUENCES,) if needs.recurrent else METAL_SEQUENCES
+    shared = METAL_SEQUENCES if model_budget is None else METAL_SEQUENCES_WITH_SERVER
+    seq_options = (RECURRENT_SEQUENCES,) if needs.recurrent else shared
     if sequences and not needs.recurrent:
         seq_options = (int(sequences),)
 
