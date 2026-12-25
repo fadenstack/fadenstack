@@ -1222,15 +1222,22 @@ services:
     logging: *faden-logging
     restart: unless-stopped
     network_mode: service:prometheus
+    # Stops when a restart of prometheus leaves it behind; its restart policy starts it again (gate/run.sh).
+    entrypoint: ["sh", "/etc/nginx/faden-gate.sh"]
     environment:
       GATE_PORT: "9090"
       GATE_UPSTREAM_PORT: "9091"
       GATE_TOKEN: ${FADEN_PROMETHEUS_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
       - ./gate/bearer.conf:/etc/nginx/templates/default.conf.template:ro
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_started
+        # `docker compose restart` restarts the gate after prometheus: started together, the gate
+        # found prometheus stopped and could not join its network.
+        restart: true
 
   loki:
     image: grafana/loki:3.0.0
@@ -1262,15 +1269,22 @@ services:
     logging: *faden-logging
     restart: unless-stopped
     network_mode: service:loki
+    # Stops when a restart of loki leaves it behind; its restart policy starts it again (gate/run.sh).
+    entrypoint: ["sh", "/etc/nginx/faden-gate.sh"]
     environment:
       GATE_PORT: "3100"
       GATE_UPSTREAM_PORT: "3101"
       GATE_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
       - ./gate/bearer.conf:/etc/nginx/templates/default.conf.template:ro
     depends_on:
-      - loki
+      loki:
+        condition: service_started
+        # `docker compose restart` restarts the gate after loki: started together, the gate
+        # found loki stopped and could not join its network.
+        restart: true
 
   grafana:
     # 12.4, the last 12.x line, security-supported until May 2027 (11.6 ended in
@@ -1337,15 +1351,22 @@ services:
     logging: *faden-logging
     restart: unless-stopped
     network_mode: service:grafana
+    # Stops when a restart of grafana leaves it behind; its restart policy starts it again (gate/run.sh).
+    entrypoint: ["sh", "/etc/nginx/faden-gate.sh"]
     environment:
       GATE_PORT: "3000"
       GATE_UPSTREAM_PORT: "3002"
       GATE_ACCESS_URL: http://faden-backend:8000/api/admin/observability/grafana-access
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
       - ./gate/console.conf:/etc/nginx/templates/default.conf.template:ro
     depends_on:
-      - grafana
+      grafana:
+        condition: service_started
+        # `docker compose restart` restarts the gate after grafana: started together, the gate
+        # found grafana stopped and could not join its network.
+        restart: true
 
   alloy:
     # Pinned, not :latest: an install otherwise ran whatever was published
