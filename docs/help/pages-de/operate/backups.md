@@ -144,7 +144,7 @@ Um eine Zeile der `.env` aus einer verschlüsselten Sicherung zu lesen, starten 
 
 Die geöffnete Kopie braucht etwa so viel Speicherplatz wie die Sicherung.
 
-Schließen Sie das erste Terminal nicht, solange der Befehl fragt. Sonst bleibt die ganze Sicherung entschlüsselt in `.opened` liegen. Diese Kopie löscht `faden restore <backup folder> --verify-only`.
+Unter Linux und macOS löscht das Schließen des ersten Terminals oder ein einfaches `kill` die geöffnete Kopie, bevor der Befehl endet. Läuft der Befehl unter `nohup`, beendet ihn das Schließen des Terminals nicht. Nach `kill -9`, einem Absturz oder einem Stromausfall bleibt die ganze Sicherung entschlüsselt in `.opened` liegen. Unter Windows bleibt sie auch, wenn Sie das Konsolenfenster schließen oder den Befehl zwangsweise beenden. Diese Kopie löscht `faden restore <backup folder> --verify-only`.
 
 Ohne den Wiederherstellungsschlüssel lässt sich die Sicherung nicht öffnen. Was dann bei Langfuse hilft, steht unter [Schlüssel von Langfuse](rotating-keys.md#langfuse-keys).
 
