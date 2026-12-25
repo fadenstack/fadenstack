@@ -556,11 +556,12 @@ def _backup_holds(backup_dir: Path, record: Record, names: list[str]) -> bool | 
             else all(held.versions.get(name, {}).get(n) == fp for n, fp in record.versions.get(name, {}).items())
             for name in names
         )
+    from faden_cli.core.backup import ENV_SNAPSHOT  # noqa: PLC0415 -- backup imports this module
+
+    # The file a restore puts in, and the one the message tells to look in (backup.verify_backup).
     try:
-        manifest = json.loads((backup_dir / "manifest.json").read_text(encoding="utf-8"))
-        snapshot = backup_dir / str(manifest.get("env_snapshot") or ".env.bak")
-        env = parse_env(snapshot.read_bytes())
-    except (OSError, ValueError, AttributeError):
+        env = parse_env((backup_dir / ENV_SNAPSHOT).read_bytes())
+    except (OSError, ValueError):
         return None
     return all(_holds(record, env, name) for name in names)
 

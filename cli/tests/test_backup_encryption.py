@@ -130,21 +130,28 @@ def test_every_file_of_a_backup_is_encrypted_and_opens_again(tmp_path: Path) -> 
     index = backup_crypto.read_index(folder)
     assert index is not None and (index["kind"], index["key_id"], index["files"]) == ("nightly", key.id, 4)
 
-    opened = backup_crypto.open_backup(folder, key)
+    install = tmp_path / "fadenstack"
+    install.mkdir()
+    sealed = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*"))
+    held = backup_crypto.claim_opened(install)
+    opened = backup_crypto.open_backup(folder, key, held)
     after = {p.relative_to(opened).as_posix(): p.read_bytes() for p in opened.rglob("*") if p.is_file()}
     assert after == before
+    assert opened.parent == held == install / backup_crypto.RESTORE_OPENED
+    assert sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")) == sealed, "none in the backup"
     if os.name != "nt":
-        assert stat.S_IMODE(opened.stat().st_mode) == 0o700
-    backup_crypto.close_backup(folder)
-    assert not opened.exists()
+        assert stat.S_IMODE(held.stat().st_mode) == stat.S_IMODE(opened.stat().st_mode) == 0o700
+    backup_crypto.close_opened(held)
+    assert not held.exists()
 
 
 def test_the_wrong_recovery_key_is_named_before_anything_is_written(tmp_path: Path) -> None:
     folder = _backup_folder(tmp_path)
     backup_crypto.encrypt_backup(folder, RecoveryKey.generate().private.public_key(), kind="manual")
     with pytest.raises(OpenError, match="encrypted to the key"):
-        backup_crypto.open_backup(folder, RecoveryKey.generate())
+        backup_crypto.open_backup(folder, RecoveryKey.generate(), tmp_path / "held")
     assert not (folder / backup_crypto.OPENED).exists()
+    assert not (tmp_path / "held").exists()
 
 
 def test_encrypted_backups_keep_their_kind_for_retention(tmp_path: Path) -> None:
@@ -219,10 +226,14 @@ def test_with_a_key_every_backup_is_encrypted_with_the_public_key_alone(tmp_path
     assert result.encrypted_to == key.id
     assert not (result.backup_dir / "manifest.json").exists() and not (result.backup_dir / ".env.bak").exists()
     assert backup_crypto.read_index(result.backup_dir)["kind"] == "nightly"  # type: ignore[index]
-    opened = backup_crypto.open_backup(result.backup_dir, key)
-    manifest = backup.read_manifest(opened)
-    assert manifest is not None and backup.verify_backup(opened, manifest) == []
-    assert (opened / ".env.bak").read_text(encoding="utf-8") == "POSTGRES_PASSWORD=pw\n"
+    held = backup_crypto.claim_opened(install)
+    try:
+        opened = backup_crypto.open_backup(result.backup_dir, key, held)
+        manifest = backup.read_manifest(opened)
+        assert manifest is not None and backup.verify_backup(opened, manifest) == []
+        assert (opened / ".env.bak").read_text(encoding="utf-8") == "POSTGRES_PASSWORD=pw\n"
+    finally:
+        backup_crypto.close_opened(held)
 
 
 @pytest.mark.usefixtures("no_docker")
@@ -376,7 +387,8 @@ def test_restore_opens_an_encrypted_backup_with_the_recovery_key(
 
     assert result.exit_code == 0, result.output
     assert "Checksums OK" in result.output
-    assert not (folder / backup_crypto.OPENED).exists(), "the decrypted copy is removed when the restore ends"
+    assert not (folder / backup_crypto.OPENED).exists(), "nothing decrypted on the backup's medium"
+    assert not (install / backup_crypto.RESTORE_OPENED).exists(), "the decrypted copy is removed when it ends"
 
     typed = CliRunner().invoke(restore_command.restore_cmd, [str(folder), "--verify-only"], input=f"{key.secret}\n")
     assert typed.exit_code == 0, typed.output

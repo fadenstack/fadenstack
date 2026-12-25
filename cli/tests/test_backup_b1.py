@@ -2,13 +2,16 @@
 
 - ``faden backup env`` shows or saves a backup's ``.env``, also an encrypted one's: decrypted in memory, nothing
   else opened, nothing written but the file ``--output`` names; the audit trail records who read it.
-- A restore of an encrypted backup removes its decrypted copy (``.opened``) when the terminal closes (SIGHUP) or
-  the process is ended (SIGTERM); one left behind anyway is named by ``faden backup`` and ``faden secrets status``.
+- A restore of an encrypted backup removes its decrypted copy (the install's ``.restore-opened``) when the
+  terminal closes (SIGHUP) or the process is ended (SIGTERM). One a restore of an older release left in a
+  backup (``.opened``) is named by ``faden backup`` and ``faden secrets status``.
 - A failed backup and the nightly schedule are recorded, so the console tells administrators of a failed night.
 """
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
 import signal
 import stat
@@ -16,6 +19,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +31,10 @@ from faden_cli.commands import secrets as secrets_command
 from faden_cli.core import backend_tool, backup, backup_crypto, backup_key
 from faden_cli.core.backup_crypto import RecoveryKey
 
+#: The real os.kill: the suite's conftest makes it do nothing, and Popen.send_signal on POSIX goes through it.
+_KILL = os.kill
+#: The signals that stop a restore, by name (backup_crypto.STOPPING_SIGNALS).
+STOPPING = ("SIGHUP", "SIGTERM", "SIGQUIT", "SIGBREAK")
 ENV = (
     "POSTGRES_PASSWORD=pw-in-the-backup\nFADEN_BACKEND_SETTINGS_MASTER_KEY=master-in-the-backup\nOTHER=x\n"
     "export EXPORTED=y\n"
@@ -227,40 +235,130 @@ def test_read_file_decrypts_into_memory_only(tmp_path: Path) -> None:
 # ── The decrypted copy on a closed terminal ───────────────────────
 
 
-@pytest.mark.parametrize("name", [n for n in ("SIGHUP", "SIGTERM") if hasattr(signal, n)])
+@pytest.mark.parametrize("name", [n for n in STOPPING if hasattr(signal, n)])
 def test_a_closing_signal_removes_the_copy_then_ends_as_the_signal_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str,
 ) -> None:
     signum = getattr(signal, name)
-    folder = tmp_path / "b"
-    (folder / backup_crypto.OPENED).mkdir(parents=True)
-    (folder / backup_crypto.OPENED / ".env.bak").write_text(ENV, encoding="utf-8")
-    sent: list[int] = []
-    monkeypatch.setattr(backup_crypto.os, "kill", lambda _pid, sig: sent.append(sig))
+    folder = backup_crypto.claim_opened(tmp_path)
+    (folder / "backup").mkdir(parents=True)
+    (folder / "backup" / ".env.bak").write_text(ENV, encoding="utf-8")
+    sent, ended = _ending(monkeypatch)
     before = signal.getsignal(signum)
 
-    with backup_crypto.closed_on_signals(folder):
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder):
         handler = signal.getsignal(signum)
         assert callable(handler)
         handler(signum, None)
-        assert not (folder / backup_crypto.OPENED).exists()
+        assert not folder.exists()
         assert signal.getsignal(signum) == signal.SIG_DFL, "the signal then ends the process as it would have"
 
     assert sent == [signum]
+    assert ended == [128 + signum]
     assert signal.getsignal(signum) == before, "the previous handler is back once the restore ends"
+    assert backup_crypto.close_opened(backup_crypto.claim_opened(tmp_path)), "and the lock is free"
+
+
+def _ending(monkeypatch: pytest.MonkeyPatch) -> tuple[list[int], list[int]]:
+    """The signals the handler sends itself and the exit codes it ends with, in place of ending the tests."""
+    sent: list[int] = []
+    ended: list[int] = []
+    monkeypatch.setattr(backup_crypto.os, "kill", lambda _pid, sig: sent.append(sig))
+    monkeypatch.setattr(backup_crypto.os, "_exit", ended.append)
+    return sent, ended
+
+
+@contextlib.contextmanager
+def _interrupt_kept() -> Iterator[None]:
+    """The handler ignores Ctrl+C on its way out; the tests get theirs back."""
+    before = signal.getsignal(signal.SIGINT)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_further_signal_during_the_removal_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    folder = backup_crypto.claim_opened(tmp_path)
+    _ending(monkeypatch)
+    during: list[list[object]] = []
+    real_close = backup_crypto.close_opened
+
+    def close(path: Path, **kwargs: bool) -> bool:
+        during.append([signal.getsignal(sig) for sig in (*backup_crypto.STOPPING_SIGNALS, signal.SIGINT)])
+        return real_close(path, **kwargs)
+
+    monkeypatch.setattr(backup_crypto, "close_opened", close)
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder):
+        signal.getsignal(signum)(signum, None)
+
+    assert during == [[signal.SIG_IGN] * (len(backup_crypto.STOPPING_SIGNALS) + 1)]
+    assert not folder.exists()
+
+
+def test_the_process_ends_by_the_signal_also_when_the_removal_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    folder = backup_crypto.claim_opened(tmp_path)
+    sent, ended = _ending(monkeypatch)
+
+    def fail(*_a: object, **_k: object) -> bool:
+        raise OSError(errno.EBUSY, "busy")
+
+    monkeypatch.setattr(backup_crypto, "close_opened", fail)
+    with _interrupt_kept(), backup_crypto.closed_on_signals(folder), pytest.raises(OSError, match="busy"):
+        signal.getsignal(signum)(signum, None)
+
+    assert sent == [signum]
+    assert ended == [128 + signum]
+    monkeypatch.undo()
+    assert backup_crypto.close_opened(folder)
+
+
+def test_a_signal_handled_outside_python_is_left_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``signal.getsignal`` gives None for a handler a host program set: the restore leaves it."""
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    real_get = signal.getsignal
+    monkeypatch.setattr(signal, "getsignal", lambda sig: None if sig == signum else real_get(sig))
+    before = real_get(signum)
+
+    with backup_crypto.closed_on_signals(tmp_path / backup_crypto.RESTORE_OPENED):
+        assert real_get(signum) == before
+
+
+def test_a_signal_ignored_before_the_restore_stays_ignored(tmp_path: Path) -> None:
+    """`nohup faden restore`: a closed terminal does not stop it."""
+    signum = backup_crypto.CLOSING_SIGNALS[-1]
+    before = signal.signal(signum, signal.SIG_IGN)
+    try:
+        with backup_crypto.closed_on_signals(tmp_path / backup_crypto.RESTORE_OPENED):
+            assert signal.getsignal(signum) == signal.SIG_IGN
+        assert signal.getsignal(signum) == signal.SIG_IGN
+    finally:
+        signal.signal(signum, before)
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGHUP"), reason="POSIX signals: a closed terminal sends SIGHUP")
 @pytest.mark.parametrize("name", ["SIGHUP", "SIGTERM"])
-def test_a_real_signal_to_a_waiting_restore_leaves_no_copy(tmp_path: Path, name: str) -> None:
-    folder = tmp_path / "b"
-    (folder / backup_crypto.OPENED).mkdir(parents=True)
+def test_a_real_signal_to_a_waiting_restore_leaves_no_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str,
+) -> None:
+    monkeypatch.setattr(os, "kill", _KILL)  # only this test's own child is signalled
+    folder = tmp_path / backup_crypto.RESTORE_OPENED
     ready = tmp_path / "ready"
     script = textwrap.dedent(f"""
         import sys, time
         from pathlib import Path
         from faden_cli.core import backup_crypto
-        with backup_crypto.closed_on_signals(Path({str(folder)!r})):
+        folder = backup_crypto.claim_opened(Path({str(tmp_path)!r}))
+        (folder / "backup").mkdir()
+        with backup_crypto.closed_on_signals(folder):
             Path({str(ready)!r}).write_text("x")
             time.sleep(60)
     """)
@@ -276,7 +374,7 @@ def test_a_real_signal_to_a_waiting_restore_leaves_no_copy(tmp_path: Path, name:
     finally:
         proc.kill()
     assert code == -getattr(signal, name)
-    assert not (folder / backup_crypto.OPENED).exists()
+    assert not folder.exists()
 
 
 def test_a_copy_left_behind_is_named_by_backup_and_secrets_status(

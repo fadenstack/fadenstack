@@ -13,7 +13,7 @@ when you install.
 | `.env` | Yes, unless `--db-only` | It holds the key the chats are encrypted with and the keys that seal stored secrets (the Hugging Face token, secret settings, the MCP servers' credentials). A database restored without its `.env` has chats and secrets nobody can read |
 | The key record (`.faden-keys.json`) | Yes, unless `--db-only` | The names and fingerprints of the keys that seal stored data, never the keys. A restore puts it back with the `.env` (see [The key record](#the-key-record)) |
 | Certificate material (`tls/`, `tls-ca/`) | Yes, unless `--db-only` | The served certificate and the server's own certificate authority with its private key. With them, a rebuilt server is one the machines still trust |
-| The release, migration versions and checksums | Yes | The release the install ran and the `faden` version that took the backup, which `faden restore` shows. It checks the database dumps, the volume archives and the certificate files before it changes anything |
+| The release, migration versions and checksums | Yes | The release the install ran and the `faden` version that took the backup, which `faden restore` shows. It checks the database dumps, the volume archives, the certificate files, `.env.bak` (from release 0.5.0 on) and the key record (from 0.7.5 on) before it changes anything |
 | Files uploaded to the knowledge base | With `--include-volumes` | Without it, only the text read from them is in the backup, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `knowledge` folder |
 | Files attached to chats | With `--include-volumes` | Without it, only the text read from them is in the database, not the files themselves. With `FADEN_DATA_DIR` set, the backup reads (and a restore writes) its `chat-files` folder |
 | Models | No | They can be downloaded again. Keep a copy of models you imported rather than downloaded |
@@ -287,10 +287,18 @@ faden restore ~/fadenstack/backups/<time>
 It asks for confirmation (`-y` skips it). An encrypted backup asks for the recovery key first, unless the recovery
 key is still on the server (see [Encrypted backups](#encrypted-backups)): then the restore uses it.
 
-The restore decrypts an encrypted backup into `.opened`, a folder inside the backup that only you can read. It
-deletes `.opened` when it ends, also when the terminal closes or the command is stopped (Ctrl+C, `kill`). Only a
-hard stop, such as `kill -9` or a power cut, leaves it behind. Then `faden backup` and `faden secrets status` name
-it, with the command that deletes it.
+The restore decrypts an encrypted backup into `.restore-opened`, a folder in the install folder on the server's own
+disk. Nothing decrypted goes into the backup's folder, so a backup on a NAS or USB disk stays encrypted. On Linux and
+macOS, only the user who runs `faden` can read the folder. On Windows, it gets an access list for its owner with
+Python 3.12.4 or later. With an older Python, it has the rights of the install folder, as `.env` has. Before it asks
+for the recovery key, the restore checks that this disk has room for the backup's encrypted files. If not, it names
+both sizes and changes nothing.
+
+The restore deletes the decrypted copy before it ends, also after Ctrl+C. On Linux and macOS, `kill` and a closed
+terminal delete it too. A `kill -9`, a crash or a power cut leave the folder, and on Windows also a closed console
+window or Stop-Process. The next `faden` command deletes it first and says so. If it cannot, it names the folder for
+you to remove. For copies an earlier release left in a backup's `.opened` folder, `faden backup` and
+`faden secrets status` give the command that deletes them.
 
 A backup of a newer release than the `faden` that restores it is refused before anything is changed. It goes by the
 release the backup holds (shown as **Backup of release …**), not by the `faden` that took it. A backup that does not
@@ -305,11 +313,11 @@ before the restore.
 ??? info "What the restore does, in order"
     1. reads the release the backup holds, and stops if it is newer than this `faden`. For an encrypted backup it
        reads it from the readable `backup.json`, so this comes before the recovery key is asked for;
-    2. opens an encrypted backup with the recovery key, into a folder inside it that only you can read and that is
-       deleted when the restore ends;
+    2. for an encrypted backup, checks the free space in the install folder, then opens the backup there with the
+       recovery key (see above);
     3. shows the backup's date, the release it holds and the `faden` version that took it, and what it holds;
-    4. checks the database dumps, the volume archives and the certificate files against the checksums in the
-       backup, and stops if one does not match;
+    4. checks the database dumps, the volume archives, the certificate files, `.env.bak` (from release 0.5.0 on) and the
+       key record (from 0.7.5 on) against the backup's checksums. It stops if one does not match;
     5. asks for confirmation (`-y` skips it);
     6. checks there is room for a copy of the databases and of the volumes it replaces (see below), and stops if
        there is not;
@@ -325,10 +333,13 @@ before the restore.
         shows none. A backup without a key record gets one now, written from the restored `.env`;
     11. only then drops the `__old` databases and the kept copies, takes the maintenance page down and says
         **Restore complete**. After this a restore cannot go back;
-    12. if the services do not become healthy, or the keys do not open the data, it stops them, puts the databases
-        before the restore back in their place, and the `.env`, the volumes and the certificate files too, starts
-        that, and ends with an error that names the services that were not healthy, or the key and the columns it
-        does not open, and anything that could not be put back.
+    12. from the swap in step 8 until step 11, an error in any step makes it go back. On Linux and macOS, so do Ctrl+C,
+        `kill`, Ctrl+\ and a closed terminal (not under `nohup`). On Windows, so do Ctrl+C and Ctrl+Break. A closed
+        console window or Stop-Process on Windows, `kill -9` and a power cut stop it without going back. Going back
+        stops the services and puts back what the restore replaced, the databases last. The install starts again only
+        once all of that is back. The restore then ends with an error that names why it went back. If a part could not
+        go back, the error names it and the folder with the kept copies. The services then stay stopped: put back what
+        it names, then run `faden up`.
 
 | A restore replaces | A restore keeps |
 |---|---|
@@ -372,8 +383,9 @@ upgrade` with a newer `faden` then upgrades it again.
 
 ### Check a backup
 
-Run `faden restore --verify-only` on a copy of a backup now and then. It tells you whether the database dumps, the volume archives and the
-certificate files are complete and unchanged, without touching the install.
+Run `faden restore --verify-only` on a copy of a backup now and then. It tells you whether the database dumps, the
+volume archives, the certificate files, `.env.bak` (from release 0.5.0 on) and the key record (from 0.7.5 on) are
+complete and unchanged. It does not touch the install.
 
 ## Rebuild a lost server
 
