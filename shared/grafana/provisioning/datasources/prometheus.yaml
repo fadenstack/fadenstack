@@ -13,3 +13,9 @@ datasources:
     url: http://prometheus:9090
     isDefault: false
     editable: true
+    # Prometheus's gate asks every request for the token (shared/gate/bearer.conf). Grafana reads it from its
+    # environment when it starts and keeps it encrypted.
+    jsonData:
+      httpHeaderName1: Authorization
+    secureJsonData:
+      httpHeaderValue1: Bearer ${FADEN_PROMETHEUS_TOKEN}

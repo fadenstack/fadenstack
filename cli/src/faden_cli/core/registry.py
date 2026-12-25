@@ -662,9 +662,11 @@ def backend_dev_env_for(shared_env_path: Path) -> dict[str, str]:
     env["FADEN_BACKEND_AUDIT_DIR"] = str(dev_data / "audit")
     env["FADEN_BACKEND_RAG_LITE_FILE_STORE_ROOT"] = str(dev_data / "rag-lite")
     shared = _read_env_values(shared_env_path)
-    # What Loki's gate asks for (shared/gate/bearer.conf): the logs page reads Loki with it.
+    # What Loki's and Prometheus's gates ask for (shared/gate/bearer.conf).
     if shared.get("FADEN_LOKI_TOKEN"):
         env["FADEN_BACKEND_LOKI_TOKEN"] = shared["FADEN_LOKI_TOKEN"]
+    if shared.get("FADEN_PROMETHEUS_TOKEN"):
+        env["FADEN_BACKEND_PROM_TOKEN"] = shared["FADEN_PROMETHEUS_TOKEN"]
     # The gateway's tables (usage, chats for the admin pages) are read with the
     # shared Postgres login, as in an install. The backend's default was
     # llm_user/llm_user, a login the shared initdb no longer makes.

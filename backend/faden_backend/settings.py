@@ -505,6 +505,9 @@ class Settings(BaseSettings):
     # Prometheus base URL, as reachable from the backend container
     # (compose service name in the shared stack, loopback in dev).
     prom_url: str = "http://127.0.0.1:9090"
+    # What Prometheus's gate asks every request for (shared/gate/bearer.conf; FADEN_PROMETHEUS_TOKEN in .env).
+    # Empty sends none, for a bare Prometheus without the gate.
+    prom_token: str = ""
     # Host path of the generated file_sd targets file (mounted into
     # both the prometheus and backend containers in the shared stack).
     prom_targets_file: str = "shared/prometheus/targets.json"
