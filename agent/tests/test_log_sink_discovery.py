@@ -251,3 +251,29 @@ async def test_pushes_refused_at_the_same_time_ask_the_backend_once() -> None:
     results = await asyncio.gather(*(loki.push([entry]) for _ in range(4)))
     assert all(results) and asked == [1] and len(through) == 4
     await loki.close()
+
+
+@pytest.mark.asyncio
+async def test_a_client_given_its_http_is_not_taken_for_one_already_moved() -> None:
+    """Built with ``http=`` (and a backend to move to), a refused push asks the backend, not the same address."""
+    from faden_agent.log_collector import LogEntry
+    from faden_agent.loki_client import LokiClient
+
+    straight: list[httpx.Request] = []
+    through: list[httpx.Request] = []
+    asked: list[int] = []
+
+    async def sink() -> str | None:
+        asked.append(1)
+        return "/api/node-files/logs"
+
+    given = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: (straight.append(r), httpx.Response(401))[1]))
+    backend = httpx.AsyncClient(base_url="https://192.0.2.61",
+                                transport=httpx.MockTransport(lambda r: (through.append(r), httpx.Response(204))[1]))
+    loki = LokiClient(loki_url="http://192.0.2.61:3100", labels={"job": "node-agent"}, http=given,
+                      backend_sink=sink, backend_http=backend, backend_credential=lambda: "cred-1")
+    assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
+    assert asked == [1] and len(straight) == 1 and len(through) == 1
+    await loki.close()
+    await given.aclose()
+    await backend.aclose()

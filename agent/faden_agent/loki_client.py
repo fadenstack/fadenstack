@@ -76,6 +76,7 @@ class LokiClient:
         self._backend_credential = backend_credential
         self._move_lock = asyncio.Lock()
         self._next_move = 0.0
+        self._moved = False
         self._retired: list[httpx.AsyncClient] = []
         if http is not None:
             self._http = http
@@ -111,7 +112,7 @@ class LokiClient:
         if self._backend_sink is None or self._backend_http is None:
             return False
         async with self._move_lock:
-            if not self._owns_http:
+            if self._moved:
                 return True  # another push moved them meanwhile
             if time.monotonic() < self._next_move:
                 return False
@@ -130,6 +131,7 @@ class LokiClient:
             self._credential = self._backend_credential
             self._owns_http = False
             self._url = path.rstrip("/") + self.PUSH_PATH
+            self._moved = True
             log.warning("Loki refused a push to its address; logs now go through the backend.")
             return True
 
