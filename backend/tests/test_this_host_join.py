@@ -132,3 +132,27 @@ async def test_the_prefix_cannot_be_put_in_front_of_another_token(service: NodeC
     for_this_host = await _token(service, this_host=True)
     with pytest.raises(PermissionError):
         await _enroll(service, for_this_host.removeprefix(TOKEN_PREFIX), _name(), "127.0.0.1")
+
+
+@pytest.mark.parametrize("name", ["host.docker.internal", "Host.Docker.Internal.", "host=host.docker.internal", "10.9.8.7"])
+async def test_no_machine_takes_the_name_containers_have_for_this_host(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, name: str,
+) -> None:
+    """Neither at the join nor later, marked or not: it would be dialled, scraped and certified there."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    for this_host in (False, True):
+        with pytest.raises(PermissionError, match="own host"):
+            await _enroll(service, await _token(service, this_host=this_host), _name(), name)
+    with pytest.raises(PermissionError, match="own host"):
+        await _approve(service, _name(), name)
+    node = await _enroll(service, await _token(service), _name(), "192.0.2.10")
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host=name)
+    assert (await _stored(service, str(node.id))).host == "192.0.2.10"
+
+
+@pytest.mark.parametrize("address", ["", "host.docker.internal"])
+async def test_a_machine_without_an_address_yet_is_not_refused(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, address: str,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", address)
+    assert (await _enroll(service, await _token(service), _name(), "")).host == ""

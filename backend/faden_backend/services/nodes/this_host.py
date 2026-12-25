@@ -37,6 +37,15 @@ def is_loopback(host: str | None) -> bool:
         return False
 
 
+def is_reserved(host: str | None) -> bool:
+    """Whether *host* is a name containers have for this server's own host: no machine may report it as its own.
+
+    The API records addresses only (nginx sets the caller's); this holds should another way in ever pass a name.
+    """
+    bare = (host or "").strip().removeprefix("host=").strip().rstrip(".").lower()
+    return bare in {"host.docker.internal", "gateway.docker.internal", settings.this_host_address.lower() or None}
+
+
 def marked(labels: dict[str, Any] | None, *, this_host: bool) -> dict[str, Any]:
     """*labels* with the mark set or taken away: a new dictionary, for the column to notice."""
     rest = {key: value for key, value in (labels or {}).items() if key != MARK}
