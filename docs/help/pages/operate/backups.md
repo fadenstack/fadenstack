@@ -138,7 +138,7 @@ To read a line of `.env` from an encrypted backup, start a restore and answer No
 
 The opened copy needs about as much disk space as the backup.
 
-Do not close the first terminal while the command asks. Otherwise the whole backup stays in `.opened`, decrypted. To delete that copy, run `faden restore <backup folder> --verify-only`.
+On Linux and macOS, closing the first terminal or a plain `kill` deletes the opened copy before the command ends. If the command runs under `nohup`, closing the terminal does not stop it. After `kill -9`, a crash or a power loss, the whole backup stays in `.opened`, decrypted. On Windows, it also stays after you close the console window or force the command to stop. To delete that copy, run `faden restore <backup folder> --verify-only`.
 
 Without the recovery key, the backup cannot be opened. For Langfuse, [Langfuse keys](rotating-keys.md#langfuse-keys) says what to do then.
 
