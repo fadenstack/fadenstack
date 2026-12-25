@@ -45,11 +45,15 @@ said, with a line in the stream, rather than silent.
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import logging
+import os
 import re
+import stat
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from faden_agent.log_cursors import LogCursors
 from faden_agent.loki_client import LokiClient
@@ -68,6 +72,40 @@ DEFAULT_SESSION_DIR = "/var/lib/faden/ray"
 _REPLICA_FILE = re.compile(r"^replica_(?P<rest>.+)\.log(?:\.\d+)?$")
 #: A Ray worker process's console, and its rotations.
 _WORKER_FILE = re.compile(r"^worker-[0-9a-f]+-.+\.(?:out|err)(?:\.\d+)?$")
+#: Read-only, never through a link, never blocking on a pipe.
+_OPEN_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_BINARY", 0)
+)
+
+
+def _open_regular(path: Path, key: tuple[int, int] | None = None) -> BinaryIO:
+    """Open *path* to read when it is a regular file, never through a link.
+
+    The runtime container writes into the session folder as well, so a name
+    there may be a link or a pipe. Only the files themselves are read: a
+    link is refused (``O_NOFOLLOW``, and an explicit check where the
+    platform has no such flag), and the opened file must be a regular file.
+    With *key*, it must also still be the file that was looked at.
+    """
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, "a link, not a log file", str(path))
+    fd = os.open(path, _OPEN_FLAGS)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+        if key is not None and (info.st_dev, info.st_ino) != key:
+            raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 #: The Ray worker id a replica log's JSON lines carry.
 _WORKER_ID = re.compile(rb'"worker_id":\s*"(?P<id>[0-9a-f]{16,})"')
 #: How much of a replica log to read for its worker id.
@@ -171,7 +209,7 @@ class RayServeLogForwarder:
         A node not running Ray simply has no directory, which is not an error.
         """
         linked = self._session_dir / "session_latest" / "logs" / "serve"
-        if linked.is_dir():
+        if linked.is_dir() and self._inside_session_dir(linked):
             return linked
 
         sessions = [
@@ -185,7 +223,19 @@ class RayServeLogForwarder:
         # old session directories, and the live one is the one being written.
         newest = max(sessions, key=lambda path: path.stat().st_mtime)
         candidate = newest / "logs" / "serve"
-        return candidate if candidate.is_dir() else None
+        return candidate if candidate.is_dir() and self._inside_session_dir(candidate) else None
+
+    def _inside_session_dir(self, path: Path) -> bool:
+        """Whether *path*, its links resolved, is still inside the session folder.
+
+        The container can replace ``session_latest``, ``logs`` or ``serve``
+        with a link. One that leads out of the folder is not followed.
+        """
+        try:
+            path.resolve(strict=True).relative_to(self._session_dir.resolve(strict=True))
+        except (OSError, ValueError):
+            return False
+        return True
 
     async def _collect_all(self) -> None:
         serve_dir = self._serve_log_dir()
@@ -243,7 +293,7 @@ class RayServeLogForwarder:
         """The Ray worker id of the process a replica log belongs to, from its first lines."""
         if self._worker_ids.get(key) is None:
             def head() -> bytes:
-                with path.open("rb") as handle:
+                with _open_regular(path, key) as handle:
                     return handle.read(_HEAD_BYTES)
 
             try:
@@ -255,14 +305,17 @@ class RayServeLogForwarder:
 
     @staticmethod
     def _identity(path: Path) -> tuple[int, int] | None:
-        stat = path.stat()
-        return (stat.st_dev, stat.st_ino)
+        """A regular file's ``(device, inode)``; None for a link, a pipe or a folder."""
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        return (info.st_dev, info.st_ino)
 
     # ── tailing ──────────────────────────────────────────────────────────
 
     async def _tail_file(self, path: Path, key: tuple[int, int], meta: dict[str, str]) -> None:
         offset = self._cursors.get(key)
-        size = await asyncio.to_thread(lambda: path.stat().st_size)
+        size = await asyncio.to_thread(lambda: path.lstat().st_size)
         self._seen[key] = (path.name, meta, size)
 
         if offset is None:
@@ -291,7 +344,7 @@ class RayServeLogForwarder:
             return
 
         lines = await asyncio.to_thread(
-            self._read_from, path, offset, min(size - offset, _MAX_READ_BYTES)
+            self._read_from, path, offset, min(size - offset, _MAX_READ_BYTES), key
         )
         for i in range(0, len(lines), _MAX_BATCH_LINES):
             batch = lines[i : i + _MAX_BATCH_LINES]
@@ -303,16 +356,18 @@ class RayServeLogForwarder:
             self._cursors[key] = offset
 
     @staticmethod
-    def _read_from(path: Path, offset: int, length: int) -> list[tuple[str, int]]:
+    def _read_from(
+        path: Path, offset: int, length: int, key: tuple[int, int] | None = None,
+    ) -> list[tuple[str, int]]:
         """The whole lines in *length* bytes from *offset*, each with its size in bytes.
 
         A pass can land mid-line. Shipping the fragment would split one log
         entry across two Loki entries and break its JSON; instead the read
         stops at the last newline, and the partial line is picked up whole on
         the next pass. The sizes let the cursor move past exactly the lines
-        that were sent.
+        that were sent. Only a regular file is read (``_open_regular``).
         """
-        with path.open("rb") as handle:
+        with _open_regular(path, key) as handle:
             handle.seek(offset)
             raw = handle.read(length)
         cut = raw.rfind(b"\n")
