@@ -21,7 +21,7 @@ from click.testing import CliRunner
 
 from faden_cli.commands import restore
 from faden_cli.core import backend_tool, env_gen, provenance_keys, restore_swap
-from faden_cli.core.backup import Kept, Prepared
+from faden_cli.core.backup import EnvSnapshot, Kept, Prepared
 
 RESTORED_ENV = (
     "RABBITMQ_ADMIN_USER=admin\nRABBITMQ_ADMIN_PASS=restored-admin\n"
@@ -37,11 +37,12 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     root.mkdir()
     (root / ".env").write_text(LIVE_ENV, encoding="utf-8")
     (tmp_path / "backup").mkdir()
+    (tmp_path / "backup" / ".env.bak").write_text(RESTORED_ENV, encoding="utf-8")
     ctx = SimpleNamespace(project_dir=root, env_file=root / ".env")
     state = SimpleNamespace(root=root, started=0, steps=[])
 
-    def fake_restore_env(_backup: Path, env_path: Path, **_: object) -> bool:
-        env_path.write_text(RESTORED_ENV, encoding="utf-8")
+    def fake_restore_env(_backup: Path, env_path: Path, *, taken: EnvSnapshot, **_: object) -> bool:
+        env_path.write_bytes(taken.env)
         return True
 
     def up(_ctx: object, *, services: list[str] | None = None, **_: object) -> int:
@@ -79,6 +80,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(restore, "_regenerate_rmq_definitions", rabbitmq_users, raising=False)
     monkeypatch.setattr(restore, "_sync_postgres_password", lambda *a, **k: None)
     monkeypatch.setattr(env_gen, "fill_required_env", lambda *a, **k: [])
+    monkeypatch.setattr(env_gen, "lost_data_keys", lambda *a, **k: [])  # not what is tested here
     monkeypatch.setattr(provenance_keys, "ensure_step", lambda *a, **k: None)
     monkeypatch.setattr(backend_tool, "record_event", lambda *a, **k: True)
     return state
