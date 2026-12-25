@@ -234,7 +234,7 @@ def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch:
     """The install line's `start` keeps every FADEN_NODE_AGENT_* it is given in the agent's env file."""
     monkeypatch.delenv("FADEN_NODE_AGENT_LOKI_URL", raising=False)
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(local_node, "_fetch_install_line", lambda url: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda _url, _ca: "#!/bin/sh\n")
     envs: list[dict[str, str]] = []
     monkeypatch.setattr(
         local_node.subprocess, "run",
