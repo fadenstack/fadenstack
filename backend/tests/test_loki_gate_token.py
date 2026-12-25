@@ -188,3 +188,34 @@ def test_the_live_tail_handshake_never_reaches_the_log_at_debug() -> None:
         assert logger.isEnabledFor(logging.INFO)
     finally:
         logging.getLogger("websockets").setLevel(before)
+
+
+def test_a_served_handshake_leaves_its_headers_out_of_the_log() -> None:
+    """The server side logs the headers to "uvicorn.error", the logger uvicorn hands websockets."""
+    import logging
+
+    from faden_backend.log import quiet_handshake_loggers
+
+    served = logging.getLogger("uvicorn.error")
+    seen: list[str] = []
+
+    class Keep(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    keep, before = Keep(), served.level
+    served.addHandler(keep)
+    served.setLevel(logging.DEBUG)
+    try:
+        quiet_handshake_loggers()
+        quiet_handshake_loggers()  # once is enough, however often the app is built
+        served.debug("< GET %s HTTP/1.1", "/ws?token=abc")
+        served.debug("< %s: %s", "Cookie", "fapiauth=secret")
+        served.debug("> %s: %s", "Set-Cookie", "fapiauth=secret")
+        served.debug("connection open")
+        served.info("< %s: %s", "an info line", "stays")
+    finally:
+        served.removeHandler(keep)
+        served.setLevel(before)
+    assert seen == ["connection open", "< an info line: stays"]
+    assert sum(type(item).__name__ == "_DropHandshakeLines" for item in served.filters) == 1

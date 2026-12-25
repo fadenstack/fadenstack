@@ -106,14 +106,30 @@ def configure_logging() -> None:  # pragma: no cover
     )
 
 
-def quiet_handshake_loggers() -> None:
-    """Keep the websockets library at INFO, whatever the service's level.
+#: What websockets logs at DEBUG for each handshake: the request line (its query string included) and every
+#: header, the cookie and the Authorization header among them.
+_HANDSHAKE_LINES = frozenset({"< GET %s HTTP/1.1", "< %s: %s", "> %s: %s"})
 
-    At DEBUG it logs each handshake's headers, "Authorization: Bearer <token>" among them: the live log
-    tail's connection to Loki's gate. Alloy collects this output into Loki, so the token would end up in the
-    logs it guards.
+
+class _DropHandshakeLines(logging.Filter):
+    """Drops websockets' handshake lines from a logger it was handed (uvicorn's server connections)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.levelno <= logging.DEBUG and record.msg in _HANDSHAKE_LINES)
+
+
+def quiet_handshake_loggers() -> None:
+    """Keep websockets' handshake headers out of the log, whatever the service's level.
+
+    At DEBUG the library logs each handshake's headers: the client's "Authorization: Bearer <token>" for the
+    live log tail's connection to Loki's gate, and for the connections uvicorn serves, the headers they came
+    with, the session cookie among them. uvicorn hands it the "uvicorn.error" logger for those. Alloy collects
+    this output into Loki, so the values would end up in the logs they guard.
     """
     logging.getLogger("websockets").setLevel(logging.INFO)
+    served = logging.getLogger("uvicorn.error")
+    if not any(isinstance(item, _DropHandshakeLines) for item in served.filters):
+        served.addFilter(_DropHandshakeLines())
 
 
 def _use_utf8_stdout() -> None:
