@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -13,15 +14,18 @@ from faden_backend.services.marketplace import fit as fit_mod
 from faden_backend.services.marketplace.hardware import metal_from_node
 from faden_backend.services.nodes import this_host
 from faden_backend.settings import Settings, settings
+from faden_backend.web.api.node_files.views import store_names
 
 GiB = 1024**3
 R64 = 55_662_788_608
 THIS = "host.docker.internal"
 
 
-def _node(host: str = "127.0.0.1", unified: int = 64, working_set: int = R64) -> SimpleNamespace:
+def _node(
+    host: str | None = "127.0.0.1", unified: int = 64, working_set: int = R64, *, marked: bool = True,
+) -> SimpleNamespace:
     return SimpleNamespace(
-        id="n", agent_id="studio", host=host,
+        id="n", agent_id="studio", host=host, labels_json=this_host.marked(None, this_host=marked),
         capabilities_json={
             "metal": {"unified_memory_bytes": unified * GiB, "recommended_max_working_set_bytes": working_set},
             "native_metrics": {"port": 9468},
@@ -47,31 +51,52 @@ def test_the_settings_are_empty_unless_the_install_names_them(monkeypatch: pytes
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "localhost"])
-def test_loopback_is_this_host(host: str, one_mac: None) -> None:
-    assert this_host.is_this_host(host)
-    assert this_host.dial_host(host) == THIS
+def test_the_marked_machine_at_loopback_is_this_host(host: str, one_mac: None) -> None:
+    assert this_host.is_this_host(_node(host))
+    assert this_host.dial_host(_node(host)) == THIS
+
+
+@pytest.mark.parametrize("labels", [{}, None, {"this_host": False}, {"this_host": "true"}, {"rack": "a"}])
+def test_a_machine_that_only_says_loopback_gains_nothing(labels: dict[str, Any] | None, one_mac: None) -> None:
+    """Any machine may report 127.0.0.1: not dialled as this host, no share of its memory, no scrape there."""
+    node = _node()
+    node.labels_json = labels
+    assert not this_host.is_this_host(node)
+    assert this_host.dial_host(node) == "127.0.0.1"
+    assert store_names(node) == ["127.0.0.1"]
+    assert this_host.model_budget_bytes(node) is None
+    target = scrape_target(node)
+    assert target is not None and target.address == "127.0.0.1"
+
+
+def test_the_mark_is_a_new_dictionary_and_leaves_the_other_labels() -> None:
+    before = {"rack": "a"}
+    after = this_host.marked(before, this_host=True)
+    assert (before, after) == ({"rack": "a"}, {"rack": "a", "this_host": True})
+    assert this_host.marked(after, this_host=False) == {"rack": "a"}
 
 
 @pytest.mark.parametrize("host", ["10.0.0.9", "mac.example", "", None])
 def test_any_other_host_is_dialled_as_before(host: str | None, one_mac: None) -> None:
-    assert not this_host.is_this_host(host)
-    assert this_host.dial_host(host) == host
+    assert not this_host.is_this_host(_node(host))
+    assert this_host.dial_host(_node(host)) == host
 
 
 def test_without_an_address_for_this_host_loopback_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "this_host_address", "")
-    assert this_host.dial_host("127.0.0.1") == "127.0.0.1"
+    assert this_host.dial_host(_node()) == "127.0.0.1"
+    assert store_names(_node()) == ["127.0.0.1"]
+
+
+def test_the_certificate_of_this_host_also_names_what_containers_dial(one_mac: None) -> None:
+    assert store_names(_node()) == ["127.0.0.1", THIS]
+    assert store_names(_node("10.0.0.9")) == ["10.0.0.9"]
+    assert store.machine_names("host=127.0.0.1", this_host=True) == ["127.0.0.1", THIS]
     assert store.machine_names("127.0.0.1") == ["127.0.0.1"]
+    assert store.machine_names(None, this_host=True) == []
 
 
-def test_the_certificate_of_a_loopback_machine_also_names_what_containers_dial(one_mac: None) -> None:
-    assert store.machine_names("127.0.0.1") == ["127.0.0.1", THIS]
-    assert store.machine_names("host=127.0.0.1") == ["127.0.0.1", THIS]
-    assert store.machine_names("10.0.0.9") == ["10.0.0.9"]
-    assert store.machine_names(None) == []
-
-
-def test_prometheus_scrapes_a_loopback_machine_through_the_host_name(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prometheus_scrapes_this_host_through_its_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "this_host_address", "")  # Prometheus is in a container either way
     for host in ("127.0.0.1", "::1"):
         target = scrape_target(_node(host))
@@ -106,6 +131,17 @@ def test_plan_and_admission_give_the_same_lower_ceiling(one_mac: None) -> None:
     assert admitted["gpu_memory_utilization"] == pytest.approx(fit.suggested_gpu_memory_utilization)
     assert admission.memory_budget(_node(), None)["gpu_memory_utilization"] == share
     assert fit_mod.plan_metal(_needs(32), metal_from_node(_node())).status == "too_large"
+
+
+def test_a_mac_with_the_server_is_offered_fewer_chats_and_keeps_the_choice(one_mac: None) -> None:
+    small = _needs(1)
+    alone = fit_mod.plan_metal(small, metal_from_node(_node("10.0.0.9")))
+    shared = fit_mod.plan_metal(small, metal_from_node(_node()))
+    assert (alone.max_num_seqs, shared.max_num_seqs) == (8, 4)
+    assert "sequences_reduced" not in shared.notes  # it is the suggestion, nothing was cut
+    assert shared.suggested_gpu_memory_utilization < alone.suggested_gpu_memory_utilization
+    asked = fit_mod.plan_metal(small, metal_from_node(_node()), sequences=8)
+    assert (asked.status, asked.max_num_seqs) == ("fits", 8)
 
 
 def test_a_budget_above_todays_ceiling_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

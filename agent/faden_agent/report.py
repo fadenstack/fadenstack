@@ -1,0 +1,230 @@
+"""``sudo faden-agent report``: what to attach when a Mac has a problem, as text on the terminal.
+
+It sends nothing and writes no file: the person reads it on the screen and copies it. It is made of a fixed set of
+facts, never of whole files: no setting's value, no address, no model or deployment name, no line of a conversation.
+What the agent logged passes ``Scrub``. The engine's own words are given only for a start that never became ready;
+once people use the model, an engine error can quote what they sent, and only the names of the errors are given.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import socket
+import stat
+import time
+import unicodedata
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from faden_agent import darwin_service
+from faden_agent.native.common import NativePaths, read_json_nofollow
+
+#: How much of the log is read from its end, and how much of it is told.
+LOG_BYTES = 4 << 20
+MAX_ENTRIES = 40
+MAX_LINE = 300
+#: The most of one line the patterns are run over: a longer one is cut first, so that no line takes them long.
+MAX_SCRUBBED = 4000
+
+_ENTRY = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ ([A-Z]+) \[([\w.]+)\] (.*)$")
+_FRAME = re.compile(r'^\s+File ".*?([\w.\-]+/[\w.\-]+\.py)", line (\d+), in ([\w<>]+)')
+_ERROR_NAME = re.compile(r"\b(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Refused|Timeout)\b")
+#: An IPv6 address, but not a time of day (10:15:20).
+_IPV6 = re.compile(
+    r"(?<![\w:])(?!\d\d:\d\d:\d\d(?![\w:]))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%\w+)?(?![\w:])", re.IGNORECASE
+)
+#: ``password=...``, ``"token": "..."``, ``Bearer ...``: the value, however short.
+_SECRET = re.compile(
+    r"((?:pass(?:word|wd|phrase)?|token|secret|credential|api[_\-]?key|private[_\-]?key|authorization|cookie)[\w\-]*[\"']?"
+    r"\s*[=:]\s*)(?:(?:bearer|basic)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s,;)}\]]+)", re.IGNORECASE
+)
+_BEARER = re.compile(r"\b(bearer|basic)\s+[\w+/=.~\-]{6,}", re.IGNORECASE)
+#: A host's full name. By its ending, so that a module (``faden_agent.service``) or a file stays readable.
+_HOST = re.compile(
+    r"(?<![\w./\-])(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    r"com|net|org|info|biz|edu|gov|cloud|dev|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?![\w\-]|\.\w)",
+    re.IGNORECASE,
+)
+#: Terminal sequences: OSC and its like up to their end, CSI, and the short ones.
+_TERMINAL = re.compile(r"\x1b[\]PX^_][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]?")
+
+
+def plain(text: str) -> str:
+    """*text* without anything a terminal acts on or a reader cannot see (ASVS 5.0 V16.4.1).
+
+    What the engine or a model's files wrote is shown on an administrator's terminal: no escape sequences, no control
+    characters, no marks that turn the direction of the text. First of all, so that none can split a word to be replaced.
+    """
+    text = _TERMINAL.sub("", text).replace("\t", " ")
+    return "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+
+
+class Scrub:
+    """Replaces what names a person, a machine or a secret. Whatever looks like a code goes, needed or not."""
+
+    def __init__(self, names: Iterable[str] = (), models: Iterable[str] = ()) -> None:
+        def words(values: Iterable[str]) -> re.Pattern[str] | None:
+            found = sorted({v for v in values if len(v) >= 3}, key=len, reverse=True)
+            return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, found))})(?![\w-])", re.IGNORECASE) if found else None
+
+        folders = set(models)
+        repos = {f.removeprefix("models--").replace("--", "/") for f in folders}
+        self._models = words(folders | repos)
+        self._names = words(names)
+
+    def __call__(self, text: str) -> str:
+        text = plain(text)
+        if len(text) > MAX_SCRUBBED:
+            # Cut between words: half a code would no longer be known as one.
+            text = (text[:MAX_SCRUBBED].rsplit(None, 1) or [""])[0] if " " in text[:MAX_SCRUBBED] else "<code>"
+        text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
+        text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
+        text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
+        text = _HOST.sub("<address>", text)  # before the names: a person's can be a part of it
+        if self._models:
+            text = self._models.sub("<model>", text)
+        text = re.sub(r"models--[\w.\-]+", "<model>", text)
+        text = re.sub(r"(/(?:Users|home|Volumes)/)[^/\s'\":]+", r"\1<name>", text)
+        if self._names:
+            text = self._names.sub("<name>", text)
+        text = re.sub(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])", "<address>", text)
+        text = _IPV6.sub("<address>", text)
+        return re.sub(r"(?<![\w/])[A-Za-z0-9_+=\-]{24,}(?![\w/])", "<code>", text)
+
+
+def _error_names(text: str) -> str:
+    names = list(dict.fromkeys(m.group(0).rsplit(".", 1)[-1] for m in _ERROR_NAME.finditer(text)))
+    return ", ".join(names[-5:]) or "no error named"
+
+
+def _read_end(path: Path) -> list[str]:
+    """The last lines of a log of the service's own (never through a link: this runs as root)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return []
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return []
+        handle.seek(max(0, info.st_size - LOG_BYTES))
+        lines = handle.read(LOG_BYTES).decode("utf-8", "replace").splitlines()
+    return lines[1:] if info.st_size > LOG_BYTES else lines
+
+
+def log_summary(lines: Sequence[str], scrub: Scrub) -> list[str]:
+    """The warnings and errors in *lines*, each told once with how often and when it came last."""
+    entries: list[tuple[str, str, list[str]]] = []
+    for line in lines:
+        head = _ENTRY.match(line)
+        if head:
+            when, level, logger, message = head.groups()
+            entries.append((when, f"{level} [{logger}]", [message]))
+        elif entries:
+            entries[-1][2].append(line)
+    told: dict[str, tuple[int, str, list[str]]] = {}
+    for when, source, body in entries:
+        if source.split(" ", 1)[0] not in ("WARNING", "ERROR", "CRITICAL"):
+            continue
+        if source.endswith("[faden_agent.native.manager]") and re.match(r"Native worker \S+ exited: ", body[0]):
+            text = [f"{source} a model's engine exited: {_error_names(chr(10).join(body))}"]
+        else:
+            text = [f"{source} {scrub(body[0])[:MAX_LINE]}"]
+            frames = [f"    {m.group(1)}:{m.group(2)} {m.group(3)}" for m in map(_FRAME.match, body[1:]) if m]
+            if frames:
+                text += [*frames[-6:], f"    {_error_names(chr(10).join(body[1:]))}"]
+        key = re.sub(r"\d+", "0", "\n".join(text))
+        count = told.pop(key, (0, "", []))[0]
+        told[key] = (count + 1, when, text)  # the last one said goes last
+    out: list[str] = []
+    for count, when, text in list(told.values())[-MAX_ENTRIES:]:
+        out += [f"{when}{f' ({count} times)' if count > 1 else ''} {text[0]}", *text[1:]]
+    return out
+
+
+def _deployments(records: Sequence[dict[str, Any]], scrub: Scrub) -> list[str]:
+    out: list[str] = []
+    for number, record in enumerate(records, 1):
+        served = bool(record.get("ready_at"))
+        size = (record.get("model") or {}).get("bytes")
+        facts = [
+            f"state {record.get('state')}",
+            f"model files {size / 2**30:.1f} GB" if isinstance(size, (int, float)) and size else None,
+            f"exit code {record['exit_code']}" if record.get("exit_code") is not None else None,
+            "answered before" if served else "never became ready",
+        ]
+        out.append(f"{number}. " + ", ".join(f for f in facts if f))
+        error = str(record.get("last_error") or "")
+        if error and served:
+            out.append(f"    errors named: {_error_names(error)}")
+        elif error:
+            out += [f"    {scrub(line)[:MAX_LINE]}" for line in error.splitlines()[-20:]]
+    return out or ["none"]
+
+
+def _names_of(folder: Path) -> list[str]:
+    try:
+        return sorted(p.name for p in folder.iterdir() if not p.name.startswith("."))
+    except OSError:
+        return []
+
+
+def make(
+    *, version: str, layout: darwin_service.Layout, runner: darwin_service.Runner, env: dict[str, str],
+    status: Sequence[str], store: Path, now: float | None = None,
+) -> str:
+    """The whole report. *env* is the agent's settings, *status* the lines ``status`` adds about this Mac."""
+    prefix = "FADEN_NODE_AGENT_"
+    backend = urlsplit(env.get(f"{prefix}BACKEND_URL", "")).hostname or ""
+    paths = NativePaths.for_state_path(layout.state_file)
+    records = [r for r in (read_json_nofollow(p) for p in sorted(paths.workers.glob("*.json"))) if r]
+    records.sort(key=lambda r: r.get("created_at") or r.get("ready_at") or 0)
+    host = socket.gethostname()
+    scrub = Scrub(
+        names=[host, host.split(".")[0], backend, os.environ.get("SUDO_USER", ""),
+               *(user for user in _names_of(layout.root / "Users") if user != "Shared"),
+               *(env.get(prefix + key, "") for key in ("AGENT_ID", "HOST", "ADVERTISE_HOST")),
+               *(str(r.get("served_model_name") or "") for r in records)],
+        models=[name for name in _names_of(store) if name.startswith("models--")],
+    )
+
+    def told(*argv: str) -> str:
+        result = runner.run(list(argv))
+        return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+    memory = told("/usr/sbin/sysctl", "-n", "hw.memsize")
+    boot = re.search(r"sec = (\d+)", told("/usr/sbin/sysctl", "-n", "kern.boottime"))
+    try:
+        disk = os.statvfs(store)
+        free = f"{disk.f_bavail * disk.f_frsize / 10**9:.0f} GB"
+    except OSError:
+        free = "unknown"
+    job = darwin_service.job_state(runner)
+    here = backend in ("localhost", "127.0.0.1", "::1")
+    lines = [
+        "Fadenstack: report about this Mac",
+        "Nothing was sent. Addresses, names and codes were replaced; read it before you attach it anywhere.",
+        "",
+        f"Agent: {version}",
+        f"macOS: {told('/usr/bin/sw_vers', '-productVersion')} ({told('/usr/bin/sw_vers', '-buildVersion')})",
+        f"Mac: {told('/usr/sbin/sysctl', '-n', 'machdep.cpu.brand_string')}, "
+        f"{told('/usr/sbin/sysctl', '-n', 'hw.ncpu')} cores, "
+        f"{int(memory) // 2**30 if memory.isdigit() else '?'} GB memory, {free} free for models",
+        *([f"Up for {(now or time.time()) - int(boot.group(1)):.0f} seconds"] if boot else []),
+        f"Server: {'on this Mac' if here else 'on another machine'}",
+        f"Service: {'running' if job.pid else 'not running'}, started {job.runs} times since the Mac started"
+        if job.loaded else "Service: not installed",
+        f"Engine: {', '.join(_names_of(paths.runtimes)) or 'none yet'}",
+        f"Settings made: {', '.join(sorted(k.removeprefix(prefix) for k in env if k.startswith(prefix))) or 'none'}",
+        *(scrub(line.strip()) for line in status),
+        "",
+        "Models hosted here",
+        *_deployments(records, scrub),
+        "",
+        "Warnings and errors of the agent",
+        *(log_summary(_read_end(layout.log_file), scrub) or ["none"]),
+    ]
+    return "\n".join(plain(line) for line in lines) + "\n"  # the facts beside the log too: a state, an engine's name

@@ -38,6 +38,7 @@ from faden_backend.services import edge_trust
 from faden_backend.services.inference import image_cache
 from faden_backend.services.inference.bundles import default_bundle_registry
 from faden_backend.services.nodes import NodeControlService
+from faden_backend.services.nodes.this_host import is_this_host
 from faden_backend.settings import settings
 
 log = logging.getLogger(__name__)
@@ -342,7 +343,7 @@ async def node_machine_tls(
         "trust_pem": trust,
         "trust_sha256": authority.bundle_sha256(trust),
         "issuer_key_id": issuer,
-        "names": store.machine_names(node.host),
+        "names": store_names(node),
         "client_name": authority.GATEWAY_CLIENT,
         "renew_before_sec": int(authority.RENEW_BEFORE.total_seconds()),
     }
@@ -374,6 +375,7 @@ async def node_machine_tls_certificate(
         try:
             issued = await store.issue_for_node(
                 session, settings.settings_master_key, node_id=node.id, host=node.host, csr_pem=csr_pem,
+                this_host=is_this_host(node),
             )
         except store.TooSoonError as exc:
             raise HTTPException(
@@ -467,7 +469,7 @@ def store_names(node: InfraNode) -> list[str]:
     """The names the machine's own certificate carries: the address the backend reaches it by."""
     from faden_backend.services.machine_tls import store  # noqa: PLC0415
 
-    return store.machine_names(node.host)
+    return store.machine_names(node.host, this_host=is_this_host(node))
 
 
 @router.get(

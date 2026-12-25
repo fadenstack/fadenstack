@@ -114,16 +114,25 @@ def _runtime_has_watermark(bundle: RuntimeBundleManifest) -> bool:
     return getattr(capabilities, "text_watermark", None) is True
 
 
+#: A SHA-256 no known token has: the agent refuses whatever is presented.
+_NOBODYS_DIGEST = "0" * 64
+
+
 def _metrics_token(node: Any) -> dict[str, str]:
     """The digest of the token Prometheus presents to the Mac's metrics port, for an agent that asks for one.
 
     The agent never gets the token itself. One that does not know the field gets nothing new, so its start
-    command stays the same.
+    command stays the same. Without a token the port stays closed, never open to all (ASVS 5.0 V13.2.1).
     """
     port = (getattr(node, "capabilities_json", None) or {}).get("native_metrics")
-    token = settings.native_metrics_token.strip()
-    if not token or not isinstance(port, dict) or port.get("token") is not True:
+    if not isinstance(port, dict) or port.get("token") is not True:
         return {}
+    token = settings.native_metrics_token.strip()
+    if not token:
+        log.warning(
+            "FADEN_BACKEND_NATIVE_METRICS_TOKEN is not set: %s gives no engine metrics.", node.agent_id or node.host,
+        )
+        return {"metrics_token_sha256": _NOBODYS_DIGEST}
     return {"metrics_token_sha256": hashlib.sha256(token.encode()).hexdigest()}
 
 
@@ -437,7 +446,7 @@ class VllmMetalDeploymentManager:
 
         native.pop("restarts", None)  # it serves: the count starts over
         # The gateway dials from a container; people read the machine's own address.
-        base = f"https://{dial_host(node.host)}:{public_port}"
+        base = f"https://{dial_host(node)}:{public_port}"
         await self._publish(session, deployment, base, spec, served_name, watermark_record=published_watermark)
         self._observe(
             deployment, DeploymentPhase.RUNNING, f"Serving on https://{node.host}:{public_port}/v1",

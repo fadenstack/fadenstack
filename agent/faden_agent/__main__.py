@@ -1948,6 +1948,28 @@ def _print_firewall_advice(layout: darwin_service.Layout) -> None:
         print(f"  {line}" if not line.startswith("  ") else f" {line}")
 
 
+def cmd_report() -> None:
+    """macOS: print what to attach to a problem report. Sends nothing and writes no file."""
+    if not _IS_DARWIN:
+        _err("report is for macOS. On Linux: faden-agent status, and journalctl -u faden-agent.")
+        sys.exit(2)
+    _require_darwin_root()  # the log and the records are the service account's
+    from faden_agent import report  # noqa: PLC0415
+
+    layout, runner = darwin_service.Layout(), darwin_service.Runner()
+    env = {k: v for k, v in _load_env_file().items() if k.startswith(_ENV_PREFIX)}
+    status = [_packet_filter_line()]
+    job = darwin_service.job_state(runner)
+    if job.pid:
+        from faden_agent.power import IdleSleepGuard  # noqa: PLC0415
+
+        status.append(_sleep_line(*IdleSleepGuard.find_holder(job.pid)))
+    print(report.make(
+        version=_AGENT_VERSION, layout=layout, runner=runner, env=env, status=status,
+        store=Path(env.get(f"{_ENV_PREFIX}MODEL_STORE") or layout.models),
+    ), end="")
+
+
 def cmd_uninstall() -> None:
     """macOS: remove the service, its account, its state and logs."""
     if not _IS_DARWIN:
@@ -2548,6 +2570,7 @@ def main() -> None:
     )
     sub.add_parser("stop", help="Stop and remove the background service")
     sub.add_parser("status", help="Show background service status")
+    sub.add_parser("report", help="macOS: print what to attach to a problem report (sends nothing)")
     sub.add_parser(
         "uninstall",
         help="macOS: remove the service, its account, state and logs",
@@ -2584,6 +2607,8 @@ def main() -> None:
         cmd_stop()
     elif args.command == "status":
         cmd_status()
+    elif args.command == "report":
+        cmd_report()
     elif args.command == "uninstall":
         cmd_uninstall()
     elif args.command == "license":

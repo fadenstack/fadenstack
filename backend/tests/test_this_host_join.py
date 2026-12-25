@@ -1,0 +1,158 @@
+"""Which machine the server takes for its own: decided at the join, by the token, never by what a machine reports.
+
+ASVS 5.0 V8.3.1. A machine that reports 127.0.0.1 would otherwise be dialled at this server's own host, get a
+certificate with that host's name, and be told the memory left there.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_backend.db.dao.node_control_dao import NodeControlDAO
+from faden_backend.db.models.node_control import InfraNode
+from faden_backend.services.nodes.service import NodeControlService
+from faden_backend.services.nodes.this_host import TOKEN_PREFIX, is_this_host
+from faden_backend.settings import settings
+from faden_backend.web.api.admin.system.schema import NodeEnrollmentTokenCreateRequest
+from faden_backend.web.api.admin.system.views import system_node_enrollment_token_create
+
+pytestmark = pytest.mark.anyio()
+
+
+@pytest.fixture()
+def service(dbsession: AsyncSession) -> NodeControlService:
+    return NodeControlService(
+        NodeControlDAO(dbsession), pepper=settings.machine_pepper,
+        enrollment_ttl_minutes=60, default_command_timeout_sec=60,
+    )
+
+
+async def _enroll(service: NodeControlService, token: str, agent_id: str, host: str) -> InfraNode:
+    joined = await service.enroll_node(
+        enrollment_token=token, agent_id=agent_id, host=host, capabilities={}, version="0.3.1",
+    )
+    return await _stored(service, joined["node_id"])
+
+
+async def _stored(service: NodeControlService, node_id: str) -> InfraNode:
+    """What the database holds, not what the session remembers."""
+    node = await service._dao.session.get(InfraNode, uuid.UUID(node_id))
+    assert node is not None
+    await service._dao.session.flush()
+    await service._dao.session.refresh(node)
+    return node
+
+
+async def _token(service: NodeControlService, **body: Any) -> str:
+    """As the console's API makes one."""
+    made = await system_node_enrollment_token_create(
+        NodeEnrollmentTokenCreateRequest(**body), SimpleNamespace(id=None), service,
+    )
+    return made.token
+
+
+async def _approve(service: NodeControlService, agent_id: str, host: str) -> InfraNode:
+    asked = await service.request_join(
+        agent_id=agent_id, host=host, capabilities={}, version="0.3.1", source_ip="192.0.2.9",
+    )
+    await service.decide_join_request(request_id=uuid.UUID(asked["id"]), approve=True, decided_by=None)
+    joined = await service.collect_join_result(request_id=uuid.UUID(asked["id"]), poll_secret=asked["poll_secret"])
+    return await _stored(service, joined["node_id"])
+
+
+def _name() -> str:
+    return f"mac-{uuid.uuid4().hex[:8]}"
+
+
+async def test_a_token_made_for_this_host_marks_the_machine(service: NodeControlService) -> None:
+    node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
+    assert is_this_host(node)
+
+
+async def test_no_other_way_in_marks_a_machine_that_says_loopback(
+    service: NodeControlService, caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        by_token = await _enroll(service, await _token(service, note="this_host here."), _name(), "127.0.0.1")
+        approved = await _approve(service, _name(), "127.0.0.1")
+    assert not is_this_host(by_token)
+    assert not is_this_host(approved)
+    said = [r.getMessage() for r in caplog.records if "faden deploy --local-node" in r.getMessage()]
+    assert [by_token.agent_id in said[0], approved.agent_id in said[1], len(said)] == [True, True, 2]
+
+
+async def test_a_later_heartbeat_does_not_make_a_machine_this_host(
+    service: NodeControlService, caplog: pytest.LogCaptureFixture,
+) -> None:
+    node = await _enroll(service, await _token(service), _name(), "192.0.2.10")
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            await service.heartbeat_node(
+                node=node, status="healthy", capabilities={"this_host": True}, host="127.0.0.1",
+            )
+    assert node.host == "127.0.0.1"
+    assert not is_this_host(node)
+    assert sum("faden deploy --local-node" in r.getMessage() for r in caplog.records) == 1, "said once, not every time"
+
+
+async def test_heartbeats_keep_the_mark(service: NodeControlService) -> None:
+    node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
+    await service.heartbeat_node(node=node, status="healthy", capabilities={"gpu_count": 1}, host="127.0.0.1")
+    assert is_this_host(await _stored(service, str(node.id)))
+
+
+@pytest.mark.parametrize("way", ["token", "approval"])
+async def test_joining_again_as_the_same_machine_takes_the_mark_away(service: NodeControlService, way: str) -> None:
+    """Anyone may ask to join under this machine's agent id."""
+    name = _name()
+    marked = await _enroll(service, await _token(service, this_host=True), name, "127.0.0.1")
+    marked_id = marked.id
+    again = (
+        await _enroll(service, await _token(service), name, "127.0.0.1")
+        if way == "token"
+        else await _approve(service, name, "127.0.0.1")
+    )
+    assert again.id == marked_id
+    assert not is_this_host(again)
+    back = await _enroll(service, await _token(service, this_host=True), name, "127.0.0.1")
+    assert is_this_host(back)
+
+
+async def test_the_prefix_cannot_be_put_in_front_of_another_token(service: NodeControlService) -> None:
+    plain = await _token(service)
+    assert "." not in plain
+    with pytest.raises(PermissionError):
+        await _enroll(service, TOKEN_PREFIX + plain, _name(), "127.0.0.1")
+    for_this_host = await _token(service, this_host=True)
+    with pytest.raises(PermissionError):
+        await _enroll(service, for_this_host.removeprefix(TOKEN_PREFIX), _name(), "127.0.0.1")
+
+
+@pytest.mark.parametrize("name", ["host.docker.internal", "Host.Docker.Internal.", "host=host.docker.internal", "10.9.8.7"])
+async def test_no_machine_takes_the_name_containers_have_for_this_host(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, name: str,
+) -> None:
+    """Neither at the join nor later, marked or not: it would be dialled, scraped and certified there."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    for this_host in (False, True):
+        with pytest.raises(PermissionError, match="own host"):
+            await _enroll(service, await _token(service, this_host=this_host), _name(), name)
+    with pytest.raises(PermissionError, match="own host"):
+        await _approve(service, _name(), name)
+    node = await _enroll(service, await _token(service), _name(), "192.0.2.10")
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host=name)
+    assert (await _stored(service, str(node.id))).host == "192.0.2.10"
+
+
+@pytest.mark.parametrize("address", ["", "host.docker.internal"])
+async def test_a_machine_without_an_address_yet_is_not_refused(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, address: str,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", address)
+    assert (await _enroll(service, await _token(service), _name(), "")).host == ""

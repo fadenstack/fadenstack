@@ -517,7 +517,9 @@ async def system_node_enrollment_token_create(
     service: NodeControlService = Depends(get_node_control_service),
 ) -> NodeEnrollmentTokenCreateResponse:
     """Create one-time enrollment token for a node agent."""
-    payload = await service.create_enrollment_token(issued_by=user.id, note=body.note)
+    payload = await service.create_enrollment_token(
+        issued_by=user.id, note=body.note, this_host=body.this_host,
+    )
     return NodeEnrollmentTokenCreateResponse(**payload)
 
 
