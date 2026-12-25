@@ -120,6 +120,15 @@ def test_no_size_check_before_the_count() -> None:
         assert bool(pattern.search(length)) is caught, length
 
 
+def test_a_gate_is_healthy_once_nginx_listens() -> None:
+    """Without a check, `up --wait` took a gate that stops for want of a token as started (live: 0, not 1)."""
+    compose = yaml.safe_load((SHARED / "docker-compose.yaml").read_text(encoding="utf-8"))
+    for gate in ("loki-gate", "prometheus-gate", "grafana-gate"):
+        check = compose["services"][gate]["healthcheck"]
+        assert check["test"] == ["CMD-SHELL", "nc -z 127.0.0.1 $$GATE_PORT"], gate
+        assert compose["services"][gate]["environment"]["GATE_PORT"], gate
+
+
 def test_the_token_check_follows_linked_template_folders() -> None:
     """The entrypoint renders with find -follow; busybox grep -r skips a linked folder, -R does not."""
     script = (SHARED / "gate" / "run.sh").read_text(encoding="utf-8")

@@ -252,8 +252,8 @@ def test_up_recreates_what_a_new_token_has_not_reached(
 
     first, second = ran
     assert first[-2:] == ["up", "-d"]
-    assert second[-9:] == [
-        "up", "-d", "--no-deps", "--force-recreate",
+    assert second[-11:] == [
+        "up", "-d", "--wait", f"--wait-timeout={compose.HEALTHY_WITHIN}", "--no-deps", "--force-recreate",
         "loki-gate", "grafana", "faden-backend", "faden-backend-worker", "grafana-gate",
     ], "alloy is off; grafana's gate goes with it"
     assert secret_files.pending_recreate(tmp_path) == [], "alloy starts with the new file whenever it starts"
@@ -268,7 +268,8 @@ def test_up_of_some_services_recreates_only_those(tmp_path: Path, monkeypatch: p
 
     assert compose.up(ctx, services=["faden-backend"]) == 0
 
-    assert ran[1][-5:] == ["up", "-d", "--no-deps", "--force-recreate", "faden-backend"]
+    waits = f"--wait-timeout={compose.HEALTHY_WITHIN}"
+    assert ran[1][-4:] == [waits, "--no-deps", "--force-recreate", "faden-backend"]
     assert secret_files.pending_recreate(tmp_path) == ["prometheus-gate", "grafana"]
 
 
@@ -284,14 +285,19 @@ def test_up_with_force_recreate_needs_no_second_step(tmp_path: Path, monkeypatch
     assert secret_files.pending_recreate(tmp_path) == []
 
 
-def test_a_failed_up_keeps_the_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_service_list_keeps_the_note_and_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The up went through, but which services run is not known: the old token is still accepted."""
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
     write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
-    failed = type("Done", (), {"returncode": 1, "stdout": ""})()
-    monkeypatch.setattr(compose, "_run", lambda cmd, **_k: failed)
+    ran = _up_with(tmp_path, monkeypatch, [])
+    said: list[str] = []
+    monkeypatch.setattr(compose, "warning", said.append)
 
     assert compose.up(ctx) == 1
+
+    assert len(ran) == 1, "the up only"
+    assert len(said) == 1 and said[0].startswith("Could not list the services.")
     assert "loki-gate" in secret_files.pending_recreate(tmp_path)
     assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
 
@@ -314,6 +320,7 @@ def test_a_failed_up_recreates_all_but_the_backend(tmp_path: Path, monkeypatch: 
     assert compose.up(ctx, wait=True, force_recreate=True) == 1, "the up's own failure stays the answer"
 
     assert ran[1][ran[1].index("--force-recreate") + 1:] == ["loki-gate", "grafana", "alloy", "grafana-gate"]
+    assert "--wait" in ran[1], "struck once healthy: a gate that refuses the new token stays noted"
     assert secret_files.pending_recreate(tmp_path) == ["faden-backend", "faden-backend-worker"]
     assert len(said) == 1 and "faden-backend, faden-backend-worker keep the old token" in said[0]
 
