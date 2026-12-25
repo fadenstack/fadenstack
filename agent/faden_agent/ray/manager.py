@@ -711,12 +711,19 @@ class RayManager:
         return status.model_dump(mode="json")
 
     async def run_serve_app(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Deploy (or update) a named LLM Serve application (Phase 3).
+        """Deploy (or update) a named LLM Serve application, from the runtime container only.
 
-        The head node builds the ingress application *in-process* with
-        ``ray.serve.llm.build_openai_app`` and runs it under an explicit
-        application name — Ray's per-application update path.  The deploy is
-        non-blocking: convergence is observed through the serve status tier.
+        The container's own helper builds the ingress application with Ray's
+        LLM stack and runs it under an explicit application name -- Ray's
+        per-application update path.  The deploy is non-blocking: convergence
+        is observed through the serve status tier.
+
+        Without ``runtime_bundle`` the command is refused: the agent builds no
+        LLM app on a host Ray installation.  Ray's LLM stack (``ray[llm]``,
+        which pins vLLM) is not among the agent's dependencies, and the
+        server places a model only on a machine with a certified runtime
+        bundle (backend ``services/inference/planner.py``).  The host path
+        keeps Ray's start, stop, status and Serve's delete (``ray-host``).
         """
         spec = RunServeAppPayload.model_validate(payload)
         if await self._use_container(payload):
@@ -739,14 +746,9 @@ class RayManager:
                 result = {**result, **tls}
             return result
 
-        # build_openai_app + serve.run are driver-side Python API calls that
-        # do GCS round-trips; run off the event loop.
-        return await asyncio.to_thread(
-            self._serve.run_app,
-            spec.app_name,
-            spec.llm_serving_args,
-            proxy_location=spec.proxy_location,
-            http_options=spec.http_options,
+        raise errors.RayServeError(
+            f"Cannot deploy {spec.app_name!r}: the command names no runtime bundle, and a model is served "
+            "only from the runtime container, never from a host Ray installation."
         )
 
     async def scale_serve_app(self, payload: dict[str, Any]) -> dict[str, Any]:
