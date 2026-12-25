@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from faden_cli.core.env_gen import (
+    GATE_TOKEN_MIN,
     LOKI_TOKEN_KEY,
     REQUIRED_KEYS,
     SECRET_KEYS,
@@ -73,7 +74,10 @@ def test_the_gate_passes_on_only_requests_with_the_token() -> None:
     conf = (SHARED / "gate" / "bearer.conf").read_text(encoding="utf-8")
     token_map = r"map \$http_authorization \$faden_gate_ok \{\s+default 0;\s+\"Bearer \$\{GATE_TOKEN\}\" 1;"
     assert re.search(token_map, conf)
-    assert re.search(r"if \(\$faden_gate_ok = 0\) \{\s+return 401;", conf)
+    catch_all = conf.split("location / {", 1)[1].split("\n    }", 1)[0]
+    assert "auth_request /_faden_gate_token;" in catch_all
+    check = conf.split("location = /_faden_gate_token {", 1)[1].split("\n    }", 1)[0]
+    assert "internal;" in check and re.search(r"if \(\$faden_gate_ok = 0\) \{\s+return 401;", check)
     assert "proxy_pass http://127.0.0.1:${GATE_UPSTREAM_PORT};" in conf
     assert 'proxy_set_header Authorization "";' in conf, "the token goes no further"
     main = (SHARED / "gate" / "nginx.conf").read_text(encoding="utf-8")
@@ -84,6 +88,23 @@ def test_the_gate_passes_on_only_requests_with_the_token() -> None:
     assert re.search(r"map_hash_bucket_size (\d+);", main)
     assert main.index("map_hash_bucket_size") < main.index("map $"), "nginx refuses it after a map"
     assert int(re.search(r"map_hash_bucket_size (\d+);", main).group(1)) > len("Bearer ") + 64
+
+
+def test_refused_requests_are_counted_and_past_the_count_not_logged() -> None:
+    """Each refused request is a log line Alloy pushes into Loki: a flood of them could fill it."""
+    main = (SHARED / "gate" / "nginx.conf").read_text(encoding="utf-8")
+    assert "limit_req_zone $faden_gate_refused_from zone=faden_gate_refused:1m rate=1r/s;" in main
+    assert "limit_req_status 429;" in main, "429 is not among the statuses the access log keeps"
+    assert "limit_req_log_level info;" in main, "nor in the error log"
+    assert "error_log /dev/stderr warn;" in main
+    conf = (SHARED / "gate" / "bearer.conf").read_text(encoding="utf-8")
+    assert re.search(r"map \$faden_gate_ok \$faden_gate_refused_from \{\s+1\s+\"\";\s+"
+                     r"default \$binary_remote_addr;", conf), "a request with the token counts for nothing"
+    catch_all = conf.split("location / {", 1)[1].split("\n    }", 1)[0]
+    assert "limit_req zone=faden_gate_refused burst=10 nodelay;" in catch_all
+    assert not re.search(r"^\s*(if|return)\b", catch_all, re.MULTILINE), (
+        "a return answers before the count (rewrite comes before preaccess)"
+    )
 
 
 def test_the_token_is_a_file_the_cli_writes_from_env() -> None:
@@ -119,7 +140,7 @@ def test_deploy_writes_a_random_token_and_upgrade_adds_one_it_then_keeps(tmp_pat
     token = values[LOKI_TOKEN_KEY]
     assert len(token) >= SHORTEST_TOKEN and token != again[LOKI_TOKEN_KEY]
     assert re.fullmatch(r"[A-Za-z0-9_-]+", token), "fits the gate's quoted map key as it is"
-    assert dev_env_vars()[LOKI_TOKEN_KEY]
+    assert len(dev_env_vars()[LOKI_TOKEN_KEY]) >= GATE_TOKEN_MIN, "a gate starts with no shorter one"
 
     env = tmp_path / ".env"
     write_env_file(env, {key: value for key, value in values.items() if key != LOKI_TOKEN_KEY})

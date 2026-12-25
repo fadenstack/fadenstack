@@ -28,17 +28,24 @@ faden_gate_watch() {
     done
 }
 
-# A token check (bearer.conf) takes its token from a file, never from .env's environment: refuse to start
-# without a usable one. An empty token would make "Bearer " pass; the characters are those deploy writes,
-# and nothing else can reach the server block.
-if [ -n "${GATE_TOKEN_FILE:-}" ]; then
-    GATE_TOKEN=$(cat "$GATE_TOKEN_FILE" 2>/dev/null || true)
+# A token check (bearer.conf) takes its token from its file only, never from the environment, and does
+# not start without a usable one. Without GATE_TOKEN the entrypoint would leave "${GATE_TOKEN}" in the
+# server block as it is, and that text would pass; an empty token would make "Bearer " pass. The
+# characters are those deploy writes, so nothing else reaches the server block, and 43 of them at least
+# (secrets.token_urlsafe(32)); deploy writes 64.
+unset GATE_TOKEN
+templates=${NGINX_ENVSUBST_TEMPLATE_DIR:-/etc/nginx/templates}
+if [ -n "${GATE_TOKEN_FILE:-}" ] || grep -qs 'GATE_TOKEN}' "$templates"/*.template; then
+    GATE_TOKEN=$(cat "${GATE_TOKEN_FILE:-/nonexistent}" 2>/dev/null || true)
     case "$GATE_TOKEN" in
-        "" | *[!A-Za-z0-9_-]*)
-            echo "faden gate: no usable token in $GATE_TOKEN_FILE; not starting (faden up writes it from .env)" >&2
-            exit 1
-            ;;
+        "" | *[!A-Za-z0-9_-]*) usable=no ;;
+        *) [ "${#GATE_TOKEN}" -ge 43 ] && usable=yes || usable=no ;;
     esac
+    if [ "$usable" = no ]; then
+        echo "faden gate: no usable token in ${GATE_TOKEN_FILE:-GATE_TOKEN_FILE (not set)}; not starting" \
+            "(faden up writes it from .env)" >&2
+        exit 1
+    fi
     export GATE_TOKEN
 fi
 

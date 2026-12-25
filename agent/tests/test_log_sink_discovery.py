@@ -275,5 +275,6 @@ async def test_a_client_given_its_http_is_not_taken_for_one_already_moved() -> N
     assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
     assert asked == [1] and len(straight) == 1 and len(through) == 1
     await loki.close()
+    assert not given.is_closed, "the caller's client is the caller's to close"
     await given.aclose()
     await backend.aclose()

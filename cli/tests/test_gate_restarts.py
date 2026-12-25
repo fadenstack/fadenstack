@@ -55,3 +55,36 @@ def test_a_token_gate_does_not_start_without_a_usable_token(tmp_path: Path, cont
             capture_output=True, text=True, check=False, timeout=30,
         )
         assert proc.returncode == 1 and "no usable token" in proc.stderr, path.name
+
+
+def _run_gate(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """run.sh up to its token check; every case here stops there, before the watch and nginx."""
+    sh = shutil.which("sh")
+    if sh is None:
+        pytest.skip("needs a POSIX sh")
+    return subprocess.run(  # noqa: S603 - the repository's own script
+        [sh, str(SHARED / "gate" / "run.sh")], env={"PATH": "/usr/bin:/bin", **env},
+        capture_output=True, text=True, check=False, timeout=30,
+    )
+
+
+def test_a_token_shorter_than_43_characters_does_not_start_a_gate(tmp_path: Path) -> None:
+    """The fixed development tokens were 14 and 20 characters; deploy writes 64."""
+    token = tmp_path / "gate_token"
+    token.write_text("a" * 42, encoding="utf-8")
+    proc = _run_gate({"GATE_TOKEN_FILE": str(token)})
+    assert proc.returncode == 1 and "no usable token" in proc.stderr
+
+
+def test_a_server_block_that_asks_for_the_token_needs_its_file(tmp_path: Path) -> None:
+    """Without GATE_TOKEN the entrypoint leaves "${GATE_TOKEN}" in the block as it is, and that text passes.
+
+    A GATE_TOKEN from the environment does not count: the token comes from its file only.
+    """
+    templates = tmp_path / "templates"
+    templates.mkdir()
+    (templates / "default.conf.template").write_text(
+        (SHARED / "gate" / "bearer.conf").read_text(encoding="utf-8"), encoding="utf-8",
+    )
+    proc = _run_gate({"NGINX_ENVSUBST_TEMPLATE_DIR": str(templates), "GATE_TOKEN": "b" * 64})
+    assert proc.returncode == 1 and "no usable token" in proc.stderr and "not set" in proc.stderr

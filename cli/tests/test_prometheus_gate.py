@@ -79,7 +79,21 @@ def test_deploy_writes_a_token_of_its_own_and_upgrade_adds_one(tmp_path: Path) -
     token = values[PROMETHEUS_TOKEN_KEY]
     assert len(token) >= SHORTEST_TOKEN and re.fullmatch(r"[A-Za-z0-9_-]+", token)
     assert token != values["FADEN_LOKI_TOKEN"], "each gate its own"
-    assert dev_env_vars()[PROMETHEUS_TOKEN_KEY]
+    assert len(dev_env_vars()[PROMETHEUS_TOKEN_KEY]) >= SHORTEST_TOKEN, "a gate starts with no shorter one"
+
+
+def test_a_development_env_with_the_old_fixed_tokens_gets_new_ones(tmp_path) -> None:  # noqa: ANN001
+    """They were 14 and 20 characters: the gates would not start with them (gate/run.sh)."""
+    from faden_cli.core.env_gen import LOKI_TOKEN_KEY, fill_dev_env  # noqa: PLC0415
+
+    env = tmp_path / ".env"
+    old = {LOKI_TOKEN_KEY: "dev-loki-token", PROMETHEUS_TOKEN_KEY: "dev-prometheus-token", "KEEP": "me"}
+    write_env_file(env, old)
+    assert {LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY} <= set(fill_dev_env(env))
+    values = read_env_file(env)
+    assert min(len(values[LOKI_TOKEN_KEY]), len(values[PROMETHEUS_TOKEN_KEY])) >= SHORTEST_TOKEN
+    assert values["KEEP"] == "me"
+    assert not {LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY} & set(fill_dev_env(env)), "a usable one stays"
     env = tmp_path / ".env"
     write_env_file(env, {key: value for key, value in values.items() if key != PROMETHEUS_TOKEN_KEY})
     fill_required_env(env)

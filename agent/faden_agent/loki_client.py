@@ -125,8 +125,9 @@ class LokiClient:
             if not path or not path.startswith("/"):
                 log.warning("Loki refused a push, and the backend offers no push path of its own.")
                 return False
-            # Requests still under way on the old client finish; it is closed with this one.
-            self._retired.append(self._http)
+            # Requests still under way on the old client finish; it is closed with this one, if it is ours.
+            if self._owns_http:
+                self._retired.append(self._http)
             self._http = self._backend_http
             self._credential = self._backend_credential
             self._owns_http = False
