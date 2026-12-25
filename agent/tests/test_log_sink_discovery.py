@@ -178,3 +178,76 @@ def test_show_does_not_call_a_missing_loki_url_a_fault(monkeypatch: pytest.Monke
     out = capsys.readouterr().out
     assert "forwarding disabled" not in out
     assert "Logs go through the backend" in out
+
+
+# ── a straight address Loki's gate refuses (shared/gate/bearer.conf) ──────────
+
+
+def _refusing_loki(
+    backend_answers: list[str | None],
+) -> tuple[Any, list[Any], list[Any], list[int]]:
+    """A LokiClient on a straight address whose Loki answers 401, and a backend that answers pushes with 204."""
+    from faden_agent.loki_client import LokiClient
+
+    straight: list[httpx.Request] = []
+    through: list[httpx.Request] = []
+    asked: list[int] = []
+
+    def loki(request: httpx.Request) -> httpx.Response:
+        straight.append(request)
+        return httpx.Response(401, text="")
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        through.append(request)
+        return httpx.Response(204)
+
+    async def sink() -> str | None:
+        asked.append(1)
+        return backend_answers.pop(0) if backend_answers else None
+
+    client = LokiClient(
+        loki_url="http://192.0.2.61:3100", labels={"job": "node-agent", "host": "192.0.2.49"},
+        backend_sink=sink,
+        backend_http=httpx.AsyncClient(base_url="https://192.0.2.61", transport=httpx.MockTransport(backend)),
+        backend_credential=lambda: "cred-1",
+    )
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(loki))  # Loki's stand-in
+    return client, straight, through, asked
+
+
+@pytest.mark.asyncio
+async def test_a_refused_straight_push_goes_through_the_backend_from_then_on() -> None:
+    """Machines set up with FADEN_NODE_AGENT_LOKI_URL pushed straight to Loki; its gate now answers 401."""
+    from faden_agent.log_collector import LogEntry
+
+    loki, straight, through, asked = _refusing_loki(["/api/node-files/logs"])
+    assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
+    assert await loki.push_streams(labels={"container": "c"}, entries=[(2, "x")])
+
+    assert len(straight) == 1 and asked == [1], "asked once, then the backend's path is kept"
+    assert [str(r.url) for r in through] == ["https://192.0.2.61/api/node-files/logs/loki/api/v1/push"] * 2
+    assert {r.headers["authorization"] for r in through} == {"Bearer cred-1"}
+    await loki.close()
+
+
+@pytest.mark.asyncio
+async def test_a_backend_without_a_push_path_is_not_asked_at_every_push() -> None:
+    from faden_agent.log_collector import LogEntry
+
+    loki, straight, through, asked = _refusing_loki([None])
+    entry = LogEntry(timestamp_ns=1, line="hello", level="info")
+    assert not await loki.push([entry])
+    assert not await loki.push([entry]), "refused again; the entries stay where they are read from"
+    assert asked == [1] and through == [] and len(straight) == 2
+    await loki.close()
+
+
+@pytest.mark.asyncio
+async def test_pushes_refused_at_the_same_time_ask_the_backend_once() -> None:
+    from faden_agent.log_collector import LogEntry
+
+    loki, _straight, through, asked = _refusing_loki(["/api/node-files/logs"])
+    entry = LogEntry(timestamp_ns=1, line="hello", level="info")
+    results = await asyncio.gather(*(loki.push([entry]) for _ in range(4)))
+    assert all(results) and asked == [1] and len(through) == 4
+    await loki.close()

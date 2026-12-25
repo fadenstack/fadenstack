@@ -642,10 +642,16 @@ class NodeAgentService:
         # A path is the backend's own address for pushes (log-sink?via=backend):
         # they go over this agent's client, with its credential.
         via_backend = loki_url.startswith("/")
+        credential = lambda: self._state_store.state.credential  # read at each push
         loki_client = LokiClient(
             loki_url=loki_url,
             http=self._client.http if via_backend else None,
-            credential=(lambda: self._state_store.state.credential) if via_backend else None,
+            credential=credential if via_backend else None,
+            # A straight address that refuses (Loki's gate asks for a token only
+            # the server holds): the backend's push path instead.
+            backend_sink=None if via_backend else self._backend_log_push_path,
+            backend_http=None if via_backend else self._client.http,
+            backend_credential=None if via_backend else credential,
             labels={
                 "job": "node-agent",
                 "host": self._config.advertise_host,
@@ -695,6 +701,14 @@ class NodeAgentService:
             ),
         )
         log.info("System log collection enabled → %s", loki_url)
+
+    async def _backend_log_push_path(self) -> str | None:
+        """The backend's own push path (``log-sink?via=backend``), or None when it offers none."""
+        credential = self._state_store.state.credential
+        if not credential:
+            return None
+        sink = await self._client.log_sink(credential=credential)
+        return sink if sink and sink.startswith("/") else None
 
     async def _discover_log_sink(self, runtime: Any) -> None:
         """Ask the backend where to send logs, until it answers.
