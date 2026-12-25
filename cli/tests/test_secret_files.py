@@ -15,9 +15,12 @@ import yaml
 
 from faden_cli.core import compose, secret_files
 from faden_cli.core.compose import ComposeContext
-from faden_cli.core.env_gen import read_env_file, write_env_file
+from faden_cli.core.env_gen import GATE_TOKEN_MIN, read_env_file, write_env_file
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
+#: Tokens as the gates take them (gate/run.sh).
+NEW_LOKI_TOKEN = "a-new-loki-token-".ljust(GATE_TOKEN_MIN, "0")
+NEW_PROMETHEUS_TOKEN = "a-new-prometheus-token-".ljust(GATE_TOKEN_MIN, "0")
 KEYS = {
     "FADEN_GATEWAY_ENCRYPTION_KEY": "chat-key",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY": "master-key",
@@ -25,8 +28,8 @@ KEYS = {
     "FADEN_BACKEND_NATIVE_METRICS_TOKEN": "metrics-token",
     "FADEN_MCP_ENCRYPTION_KEY": "mcp-key",
     # What Loki's and Prometheus's gates ask for: required too (gate/run.sh starts no gate without one).
-    "FADEN_LOKI_TOKEN": "loki-token",
-    "FADEN_PROMETHEUS_TOKEN": "prometheus-token",
+    "FADEN_LOKI_TOKEN": "loki-token-".ljust(GATE_TOKEN_MIN, "0"),
+    "FADEN_PROMETHEUS_TOKEN": "prometheus-token-".ljust(GATE_TOKEN_MIN, "0"),
 }
 
 
@@ -200,7 +203,7 @@ def test_a_new_token_notes_its_users_until_they_are_recreated(tmp_path: Path) ->
     ctx.base_cmd()
     assert secret_files.pending_recreate(tmp_path) == [], "the first files: nothing runs with an older one"
 
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     ctx.base_cmd(starts=False)  # `faden logs` writes the files too; the next `faden up` still recreates
     ctx.base_cmd()
     assert secret_files.pending_recreate(tmp_path) == list(secret_files.TOKEN_USERS["FADEN_LOKI_TOKEN"])
@@ -223,9 +226,13 @@ def test_a_lost_token_line_notes_nothing(tmp_path: Path) -> None:
 
 
 def _up_with(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: list[str], codes: tuple[int, ...] = (),
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    active: list[str],
+    codes: tuple[int, ...] = (),
+    rows: list[compose.ComposeService] | None = None,
 ) -> list[list[str]]:
-    """Each compose command recorded; the first ones answer *codes*, the rest 0."""
+    """Each compose command recorded; the first ones answer *codes*, the rest 0. *rows*: the containers."""
     ran: list[list[str]] = []
 
     def run(cmd: list[str], **_k: object) -> object:
@@ -235,6 +242,9 @@ def _up_with(
 
     monkeypatch.setattr(compose, "_run", run)
     monkeypatch.setattr(compose, "service_names", lambda _ctx: active)
+    if rows is None:
+        rows = [compose.ComposeService(service=name, state="running", health="healthy") for name in active]
+    monkeypatch.setattr(compose, "ps", lambda _ctx: rows)
     return ran
 
 
@@ -244,7 +254,7 @@ def test_up_recreates_what_a_new_token_has_not_reached(
     """Compose hashes a secret's path, not its content: a plain up would leave the gate with the old token."""
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     active = ["loki", "loki-gate", "grafana", "grafana-gate", "faden-backend", "faden-backend-worker"]
     ran = _up_with(tmp_path, monkeypatch, active)
 
@@ -262,26 +272,119 @@ def test_up_recreates_what_a_new_token_has_not_reached(
 def test_up_of_some_services_recreates_only_those(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": "a-new-prometheus-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": NEW_PROMETHEUS_TOKEN})
     active = ["prometheus", "prometheus-gate", "grafana", "grafana-gate", "faden-backend"]
     ran = _up_with(tmp_path, monkeypatch, active)
 
     assert compose.up(ctx, services=["faden-backend"]) == 0
 
     waits = f"--wait-timeout={compose.HEALTHY_WITHIN}"
-    assert ran[1][-4:] == [waits, "--no-deps", "--force-recreate", "faden-backend"]
+    assert ran[1][-7:] == ["up", "-d", "--wait", waits, "--no-deps", "--force-recreate", "faden-backend"]
     assert secret_files.pending_recreate(tmp_path) == ["prometheus-gate", "grafana"]
+
+
+def test_the_recreate_waits_as_long_as_the_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
+    ran = _up_with(tmp_path, monkeypatch, ["loki-gate"])
+    wait_seconds = 90
+
+    assert compose.up(ctx, wait=True, timeout=wait_seconds) == 0
+
+    assert ran[1][ran[1].index("--wait"):][:2] == ["--wait", f"--wait-timeout={wait_seconds}"]
+
+
+def test_a_gate_without_a_container_gets_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A development stack starts no grafana-gate: its Grafana has the gate's port."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": NEW_PROMETHEUS_TOKEN})
+    active = ["prometheus", "prometheus-gate", "grafana", "grafana-gate", "faden-backend"]
+    running = [compose.ComposeService(service=name, state="running") for name in active]
+    del running[active.index("grafana-gate")]
+    ran = _up_with(tmp_path, monkeypatch, active, rows=running)
+
+    assert compose.up(ctx) == 0
+
+    assert ran[1][ran[1].index("--force-recreate") + 1:] == ["prometheus-gate", "grafana", "faden-backend"]
+
+
+@pytest.mark.parametrize("token", ["short-token", "a token with spaces".ljust(GATE_TOKEN_MIN, "x"),
+                                   "plus+slash/".ljust(GATE_TOKEN_MIN, "x")])
+def test_a_token_the_gates_refuse_stops_the_write(tmp_path: Path, token: str) -> None:
+    """A gate stops at once on it and starts again and again; compose waited for it in vain."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    folder = tmp_path / secret_files.FOLDER
+    before = {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": token})
+
+    with pytest.raises(secret_files.UnusableToken, match="FADEN_LOKI_TOKEN") as refused:
+        secret_files.write(tmp_path, tmp_path / ".env")
+
+    assert token not in str(refused.value)
+    assert "the running gates and services keep the token they started with" in str(refused.value)
+    assert {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()} == before
+
+
+def test_without_a_container_list_each_gate_goes_with_its_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recreated alone, grafana would leave its gate behind for good (it joins the container that went)."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": NEW_PROMETHEUS_TOKEN})
+    active = ["prometheus", "prometheus-gate", "grafana", "grafana-gate", "faden-backend"]
+    ran = _up_with(tmp_path, monkeypatch, active, rows=[])
+
+    assert compose.up(ctx) == 0
+
+    targets = ran[1][ran[1].index("--force-recreate") + 1:]
+    assert targets == ["prometheus-gate", "grafana", "faden-backend", "grafana-gate"]
+
+
+@pytest.mark.parametrize("found", [
+    '{"Service": "loki", "State": "running"}\n{"Service": "loki-gate", "State": "restarting"}\n',
+    '[{"Service": "loki", "State": "running"}, {"Service": "loki-gate", "State": "restarting"}]\n',
+])
+def test_ps_reads_both_ways_compose_writes_its_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: str,
+) -> None:
+    """One object a line, or one array (an older Compose)."""
+    ctx = _install(tmp_path, KEYS)
+    done = type("Done", (), {"returncode": 0, "stdout": found})()
+    monkeypatch.setattr(compose, "_run", lambda _cmd, **_k: done)
+
+    rows = [(row.service, row.state) for row in compose.ps(ctx)]
+    assert rows == [("loki", "running"), ("loki-gate", "restarting")]
 
 
 def test_up_with_force_recreate_needs_no_second_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
+    ran = _up_with(tmp_path, monkeypatch, ["loki-gate"])
+
+    assert compose.up(ctx, force_recreate=True, wait=True) == 0
+
+    assert len(ran) == 1 and "--force-recreate" in ran[0]
+    assert secret_files.pending_recreate(tmp_path) == []
+
+
+def test_force_recreate_without_wait_leaves_the_check_to_the_recreate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without --wait a gate that stops still gives 0: the recreate that waits strikes the note."""
+    ctx = _install(tmp_path, KEYS)
+    ctx.base_cmd()
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     ran = _up_with(tmp_path, monkeypatch, ["loki-gate"])
 
     assert compose.up(ctx, force_recreate=True) == 0
 
-    assert len(ran) == 1 and "--force-recreate" in ran[0]
+    up, recreate = ran
+    assert "--wait" not in up and "--wait" in recreate
     assert secret_files.pending_recreate(tmp_path) == []
 
 
@@ -289,7 +392,7 @@ def test_no_service_list_keeps_the_note_and_fails(tmp_path: Path, monkeypatch: p
     """The up went through, but which services run is not known: the old token is still accepted."""
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     ran = _up_with(tmp_path, monkeypatch, [])
     said: list[str] = []
     monkeypatch.setattr(compose, "warning", said.append)
@@ -299,7 +402,7 @@ def test_no_service_list_keeps_the_note_and_fails(tmp_path: Path, monkeypatch: p
     assert len(ran) == 1, "the up only"
     assert len(said) == 1 and said[0].startswith("Could not list the services.")
     assert "loki-gate" in secret_files.pending_recreate(tmp_path)
-    assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == "a-new-loki-token"
+    assert read_env_file(tmp_path / ".env")["FADEN_LOKI_TOKEN"] == NEW_LOKI_TOKEN
 
 
 def test_a_failed_up_recreates_all_but_the_backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -310,7 +413,7 @@ def test_a_failed_up_recreates_all_but_the_backend(tmp_path: Path, monkeypatch: 
     """
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     active = ["loki", "loki-gate", "grafana", "grafana-gate", "alloy",
               "faden-backend", "faden-backend-worker", "faden-backend-migrator"]
     ran = _up_with(tmp_path, monkeypatch, active, codes=(1,))
@@ -325,21 +428,24 @@ def test_a_failed_up_recreates_all_but_the_backend(tmp_path: Path, monkeypatch: 
     assert len(said) == 1 and "faden-backend, faden-backend-worker keep the old token" in said[0]
 
 
-def test_a_recreate_that_fails_says_the_old_token_is_still_accepted(
+def test_a_recreate_that_fails_names_what_does_not_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": "a-new-prometheus-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_PROMETHEUS_TOKEN": NEW_PROMETHEUS_TOKEN})
     recreate_failed = 3
     active = ["prometheus", "prometheus-gate", "grafana", "faden-backend"]
-    _up_with(tmp_path, monkeypatch, active, codes=(0, recreate_failed))
+    rows = [compose.ComposeService(service=name, state="running", health="healthy") for name in active]
+    rows[1] = compose.ComposeService(service="prometheus-gate", state="restarting")
+    _up_with(tmp_path, monkeypatch, active, codes=(0, recreate_failed), rows=rows)
     said: list[str] = []
     monkeypatch.setattr(compose, "warning", said.append)
 
     assert compose.up(ctx) == recreate_failed
 
-    assert len(said) == 1 and "the gates still accept the old token" in said[0]
+    assert len(said) == 1 and "Not running and healthy: prometheus-gate (restarting)." in said[0]
+    assert "A gate not recreated still accepts the old token; one that stopped refuses" in said[0]
     assert secret_files.pending_recreate(tmp_path) == ["prometheus-gate", "grafana", "faden-backend"]
 
 
@@ -347,7 +453,7 @@ def test_the_note_is_written_before_the_token_file(tmp_path: Path, monkeypatch: 
     """A crash between the two writes loses no note: the file changed only once the note was on disk."""
     ctx = _install(tmp_path, KEYS)
     ctx.base_cmd()
-    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": "a-new-loki-token"})
+    write_env_file(tmp_path / ".env", {**KEYS, "FADEN_LOKI_TOKEN": NEW_LOKI_TOKEN})
     order: list[str] = []
     real_private, real_durable = secret_files.write_private, secret_files.write_durable
 
