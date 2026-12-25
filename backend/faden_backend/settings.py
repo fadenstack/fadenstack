@@ -447,6 +447,9 @@ class Settings(BaseSettings):
         ),
     )
     loki_base_url: str = "http://127.0.0.1:3100"
+    # What Loki's gate asks every request for (shared/gate/bearer.conf; FADEN_LOKI_TOKEN in .env, which the
+    # compose file hands in). Empty sends none, for a bare Loki without the gate.
+    loki_token: str = ""
     # Where node agents push their logs. Empty means derive it: keep Loki's
     # port and use the address the agent itself reached this backend on --
     # right whenever Loki is published on the backend's host (LOKI_BIND).
@@ -515,6 +518,9 @@ class Settings(BaseSettings):
     # Prometheus base URL, as reachable from the backend container
     # (compose service name in the shared stack, loopback in dev).
     prom_url: str = "http://127.0.0.1:9090"
+    # What Prometheus's gate asks every request for (shared/gate/bearer.conf; FADEN_PROMETHEUS_TOKEN in .env).
+    # Empty sends none, for a bare Prometheus without the gate.
+    prom_token: str = ""
     # Host path of the generated file_sd targets file (mounted into
     # both the prometheus and backend containers in the shared stack).
     prom_targets_file: str = "shared/prometheus/targets.json"

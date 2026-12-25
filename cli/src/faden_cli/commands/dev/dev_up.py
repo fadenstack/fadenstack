@@ -276,7 +276,10 @@ def _ensure_backend_env(backend_dir: Path, workspace: Path) -> None:
     rewrite = {
         k: v
         for k, v in desired.items()
-        if k in ("FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS")
+        if k in (
+            "FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS",
+            "FADEN_BACKEND_LOKI_TOKEN", "FADEN_BACKEND_PROM_TOKEN",
+        )
     }
     # Keys added in newer CLI versions: appended if the file predates them.
     append = {
@@ -1182,13 +1185,14 @@ def dev_up(
         from faden_cli.commands.dev.dev_init import _wait_for_postgres
         from faden_cli.core.compose import ComposeContext, up as compose_up
         from faden_cli.core.registry import INFRA_SERVICES
+        from faden_cli.core.workspace import dev_compose_files
 
         console.print("[cyan]Checking shared infrastructure…[/cyan]")
         compose_file = resolve_shared_compose(workspace)
         if compose_file:
             env_file = compose_file.parent / ".env"
             ctx = ComposeContext(
-                compose_files=[str(compose_file)],
+                compose_files=dev_compose_files(compose_file),
                 env_file=env_file if env_file.exists() else None,
                 project_dir=compose_file.parent,
             )

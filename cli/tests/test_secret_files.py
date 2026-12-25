@@ -24,6 +24,9 @@ KEYS = {
     "FADEN_BACKEND_CREDENTIAL_PEPPER": "pepper",
     "FADEN_BACKEND_NATIVE_METRICS_TOKEN": "metrics-token",
     "FADEN_MCP_ENCRYPTION_KEY": "mcp-key",
+    # What Loki's and Prometheus's gates ask for: required too (gate/run.sh starts no gate without one).
+    "FADEN_LOKI_TOKEN": "loki-token",
+    "FADEN_PROMETHEUS_TOKEN": "prometheus-token",
 }
 
 
@@ -62,11 +65,14 @@ def test_each_service_gets_the_keys_it_had_as_files() -> None:
         "FADEN_GATEWAY_ENCRYPTION_KEY": "./secrets/FADEN_GATEWAY_ENCRYPTION_KEY",
         "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS": "./secrets/FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS",
     }
-    assert set(targets["faden-backend"]) == set(targets["faden-backend-worker"]) == {
+    keys = {
         "FADEN_BACKEND_SETTINGS_MASTER_KEY", "FADEN_BACKEND_SETTINGS_MASTER_KEY_PREVIOUS",
         "FADEN_BACKEND_CREDENTIAL_PEPPER", "FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS",
         "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     }
+    # The gates' tokens: both read Loki, only the backend queries and reloads Prometheus.
+    assert set(targets["faden-backend"]) == keys | {"FADEN_BACKEND_LOKI_TOKEN", "FADEN_BACKEND_PROM_TOKEN"}
+    assert set(targets["faden-backend-worker"]) == keys | {"FADEN_BACKEND_LOKI_TOKEN"}
     token = "./secrets/FADEN_BACKEND_NATIVE_METRICS_TOKEN"
     assert targets["prometheus"] == {"native_metrics_token": token}
     assert targets["faden-backend"]["FADEN_BACKEND_NATIVE_METRICS_TOKEN"] == token

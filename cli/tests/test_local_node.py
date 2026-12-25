@@ -224,16 +224,11 @@ def test_without_a_route_a_real_interface_is_taken(monkeypatch: pytest.MonkeyPat
 
 
 def test_over_https_the_agent_asks_the_backend_where_its_logs_go() -> None:
-    """Loki serves plain HTTP on the server's loopback: https://<host>:3100 reached nothing."""
+    """The same host's agent gets its backend and its address, and no Loki address (Loki's gate)."""
     lines = local_node._build_env_lines("https://localhost", "192.0.2.245", "tok")
     assert "FADEN_NODE_AGENT_BACKEND_URL=https://localhost" in lines
     assert "FADEN_NODE_AGENT_ADVERTISE_HOST=192.0.2.245" in lines
     assert not any(line.startswith("FADEN_NODE_AGENT_LOKI_URL=") for line in lines)
-
-
-def test_over_http_the_loki_address_is_kept() -> None:
-    lines = local_node._build_env_lines("http://127.0.0.1:8000", "", "tok")
-    assert "FADEN_NODE_AGENT_LOKI_URL=http://127.0.0.1:3100" in lines
 
 
 def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -546,3 +541,24 @@ def test_an_agent_that_was_not_installed_does_not_cost_the_backups(one_machine: 
     assert one_machine["backup key"]
     assert "Deployment complete" not in result.output
     assert "installing the agent on the machine failed" in result.output
+
+
+# ── no direct Loki address (Loki's gate, shared/gate/bearer.conf) ──────────────
+
+
+def test_the_local_node_gets_no_loki_address() -> None:
+    """The agent asks the backend where its logs go and pushes through it: Loki's gate asks for a token."""
+    lines = local_node._build_env_lines("http://192.0.2.10:8000", "192.0.2.10", "enrol")
+    assert not [line for line in lines if "LOKI" in line]
+    assert lines[0] == "FADEN_NODE_AGENT_BACKEND_URL=http://192.0.2.10:8000"
+
+
+def test_a_machine_set_up_over_ssh_gets_no_loki_address() -> None:
+    script = local_node._build_remote_script(
+        repo_url="https://example.org/repo.git", branch="main", workdir="/opt/faden",
+        backend_url="https://faden.example.org", advertise_host="192.0.2.11",
+        enrollment_token="enrol",  # noqa: S106 - not a token
+        use_sudo=False,
+    )
+    assert "LOKI" not in script and ":3100" not in script
+    assert 'printf "FADEN_NODE_AGENT_BACKEND_URL=%s\\n" "$BACKEND_URL"' in script

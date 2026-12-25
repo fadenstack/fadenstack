@@ -149,14 +149,24 @@ PY
   else
     pass "faden secrets status: no published Langfuse key"
   fi
-  # Retention runs Loki's compactor, which also serves a delete API without sign-in: it must refuse.
+  # Loki's gate asks for FADEN_LOKI_TOKEN (shared/gate/bearer.conf): without it, 401.
   local code tries=0
   while :; do  # Loki may still be starting: up to three minutes
-    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-      'http://127.0.0.1:3100/loki/api/v1/delete?query=%7Bcontainer%3D~%22.%2B%22%7D&start=0')
+    code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/ready)
     case $code in 000|502|503) [ $((tries += 1)) -lt 36 ] && { sleep 5; continue; } ;; esac
     break
   done
+  [ "$code" = 401 ] && pass "Loki's gate refuses a request without the token (401)" \
+    || fail "Loki answered $code without the token, not 401"
+  # Retention runs Loki's compactor, which also serves a delete API: even with the token it must refuse.
+  # The token goes to curl on its standard input.
+  code=$(python3 - "$env_file" <<'PY' | curl -s -o /dev/null -w '%{http_code}' -K - -X POST \
+      'http://127.0.0.1:3100/loki/api/v1/delete?query=%7Bcontainer%3D~%22.%2B%22%7D&start=0'
+import sys
+env = dict(l.split("=", 1) for l in open(sys.argv[1], encoding="utf-8").read().splitlines() if "=" in l and not l.startswith("#"))
+print(f'header = "Authorization: Bearer {env.get("FADEN_LOKI_TOKEN", "").strip()}"')
+PY
+)
   [ "$code" = 403 ] && pass "Loki's delete API refuses (403)" || fail "Loki's delete API answered $code, not 403"
 }
 # The stack's Langfuse project key signs in to Langfuse's API. The key goes to curl on its standard input.

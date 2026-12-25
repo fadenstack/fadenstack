@@ -163,9 +163,14 @@ async def node_log_sink(
     when the front door is, and Loki stays on the server's loopback address.
     Pushed straight to Loki they were plain HTTP to a Loki without
     authentication -- and failed wherever Loki was not published at all.
+    Behind Loki's gate (``loki_token``) only the server holds the token, so
+    an agent that cannot push through the backend gets no address at all.
     """
     if via == "backend" and not settings.agent_loki_url.strip() and settings.loki_base_url.strip():
         return {"loki_url": LOG_PUSH_BASE, "via": "backend"}
+    if settings.loki_token.strip() and not settings.agent_loki_url.strip():
+        # Loki's gate asks for a token no machine holds: a straight address would answer 401 to every push.
+        return {"loki_url": None}
     return {
         "loki_url": agent_log_sink(
             settings.loki_base_url, settings.agent_loki_url, request.url.hostname,
@@ -251,10 +256,13 @@ async def node_log_push(
             stamped = _stamped_body(body, host)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from faden_backend.web.api.logs.views import loki_headers  # noqa: PLC0415
+
     base = settings.loki_base_url.rstrip("/")
     try:
         answer = await _loki_client().post(
-            f"{base}/loki/api/v1/push", content=stamped, headers={"Content-Type": "application/json"},
+            f"{base}/loki/api/v1/push", content=stamped,
+            headers={"Content-Type": "application/json", **loki_headers()},
         )
     except Exception as exc:  # noqa: BLE001 - the agent sends them again on its next pass
         log.warning("Forwarding logs from %s to Loki failed: %s", host, exc)

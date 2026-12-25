@@ -13,7 +13,7 @@ from faden_cli.core.console import console, info
 from faden_cli.core.git import current_branch
 from faden_cli.core.registry import DEV_PROCESSES
 from faden_cli.core.settings import REPO_DIR_MAP, load_config
-from faden_cli.core.workspace import find_service_dir, resolve_shared_compose
+from faden_cli.core.workspace import dev_compose_files, find_service_dir, resolve_shared_compose
 
 from .dev_group import dev_group
 
@@ -99,7 +99,7 @@ def dev_status() -> None:
 
             heal_dev_env(env_file)
         ctx = ComposeContext(
-            compose_files=[str(compose_file)],
+            compose_files=dev_compose_files(compose_file),
             env_file=str(env_file) if env_file.exists() else None,
             project_dir=str(compose_file.parent),
         )

@@ -91,6 +91,7 @@ def configure_logging() -> None:  # pragma: no cover
     # change handler for default uvicorn logger
     logging.getLogger("uvicorn").handlers = [intercept_handler]
     logging.getLogger("uvicorn.access").handlers = [intercept_handler]
+    quiet_handshake_loggers()
 
     # set logs output, level and format
     logger.remove()
@@ -103,6 +104,16 @@ def configure_logging() -> None:  # pragma: no cover
         # (prompts, provider keys, tokens).
         diagnose=False,
     )
+
+
+def quiet_handshake_loggers() -> None:
+    """Keep the websockets library at INFO, whatever the service's level.
+
+    At DEBUG it logs each handshake's headers, "Authorization: Bearer <token>" among them: the live log
+    tail's connection to Loki's gate. Alloy collects this output into Loki, so the token would end up in the
+    logs it guards.
+    """
+    logging.getLogger("websockets").setLevel(logging.INFO)
 
 
 def _use_utf8_stdout() -> None:

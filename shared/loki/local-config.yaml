@@ -1,9 +1,16 @@
 auth_enabled: false
 
 server:
-  http_listen_port: 3100
+  # This container's own loopback only: Loki has no sign-in of its own. The gate (loki-gate in the compose file)
+  # shares this container's network and takes :3100, the address everything uses; it passes on only requests
+  # that carry FADEN_LOKI_TOKEN (shared/gate/bearer.conf).
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3101
+  grpc_listen_address: 127.0.0.1
 
 common:
+  # Loki's parts find each other here (one process): the loopback it listens on.
+  instance_addr: 127.0.0.1
   path_prefix: /loki
   storage:
     filesystem:

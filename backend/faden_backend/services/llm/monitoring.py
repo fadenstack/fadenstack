@@ -316,12 +316,14 @@ class MonitoringProvisioner:
         self,
         *,
         prom_url: str = settings.prom_url,
+        prom_token: str = settings.prom_token,
         targets_file: str = settings.prom_targets_file,
         dashboard_dir: str = settings.prom_dashboard_dir,
         template_path: str = settings.dash_template,
         dashboard_folder: str = settings.dash_folder,
     ) -> None:
         self._prom_url = prom_url.rstrip("/")
+        self._prom_token = prom_token
         self._targets_file = Path(targets_file)
         self._dashboard_dir = Path(dashboard_dir)
         self._template_path = Path(template_path)
@@ -692,7 +694,7 @@ class MonitoringProvisioner:
 
     def _prom_query_sync(self, expr: str) -> float | None:
         url = f"{self._prom_url}/api/v1/query?" + urllib.parse.urlencode({"query": expr})
-        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        req = urllib.request.Request(url, headers={"Accept": "application/json", **self._prom_headers()})
         try:
             with urllib.request.urlopen(req, timeout=self._http_timeout) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
@@ -848,9 +850,16 @@ class MonitoringProvisioner:
         except (asyncio.CancelledError, Exception):  # noqa: BLE001
             pass
 
+    def _prom_headers(self) -> dict[str, str]:
+        """The token Prometheus's gate asks for (``prom_token``), if one is set."""
+        token = self._prom_token.strip()
+        return {"Authorization": f"Bearer {token}"} if token else {}
+
     def _prom_reload(self) -> bool:
         try:
-            req = urllib.request.Request(f"{self._prom_url}/-/reload", method="POST", data=b"")
+            req = urllib.request.Request(
+                f"{self._prom_url}/-/reload", method="POST", data=b"", headers=self._prom_headers(),
+            )
             with urllib.request.urlopen(req, timeout=self._http_timeout) as resp:
                 return 200 <= resp.status < 300
         except (urllib.error.URLError, OSError) as exc:

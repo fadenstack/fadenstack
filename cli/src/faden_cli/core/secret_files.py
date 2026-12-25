@@ -45,6 +45,10 @@ SECRET_FILES: tuple[str, ...] = (
     "FADEN_PROVENANCE_SIGNING_CERTS",
     "FADEN_PROVENANCE_HASH_KEYS",
     "FADEN_PROVENANCE_WATERMARK_KEYS",
+    # Not content keys: what Loki's and Prometheus's gates ask for (shared/gate/bearer.conf). As files, an
+    # older release's .env without them still passes the compose file, and docker inspect does not show them.
+    "FADEN_LOKI_TOKEN",
+    "FADEN_PROMETHEUS_TOKEN",
 )
 #: Never empty when the services start (compose refused to start without them while they were environment).
 REQUIRED: frozenset[str] = frozenset({
@@ -54,6 +58,9 @@ REQUIRED: frozenset[str] = frozenset({
     # Empty, the metrics port of a Mac would answer without a token.
     "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     "FADEN_MCP_ENCRYPTION_KEY",
+    # A gate starts without its token never (shared/gate/run.sh); faden upgrade writes one an install lacks.
+    "FADEN_LOKI_TOKEN",
+    "FADEN_PROMETHEUS_TOKEN",
 })
 _READABLE = 0o644
 

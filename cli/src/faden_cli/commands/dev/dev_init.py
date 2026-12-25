@@ -43,7 +43,7 @@ from faden_cli.core.settings import (
     load_config,
     save_config,
 )
-from faden_cli.core.workspace import detect_workspace, find_service_dir, resolve_shared_compose
+from faden_cli.core.workspace import dev_compose_files, detect_workspace, find_service_dir, resolve_shared_compose
 
 from .dev_group import dev_group
 
@@ -395,7 +395,7 @@ def _resync_rmq_credentials(shared_dir: Path, *, skip_infra: bool) -> None:
         warning("Shared compose file not found for RMQ restart.")
         return
     ctx = ComposeContext(
-        compose_files=[str(compose_file)],
+        compose_files=dev_compose_files(compose_file),
         env_file=str(env_path),
         project_dir=str(shared_dir),
     )
@@ -600,7 +600,7 @@ def dev_init(
         compose_file = _resolve_shared_compose(workspace_path)
         if compose_file:
             ctx = ComposeContext(
-                compose_files=[str(compose_file)],
+                compose_files=dev_compose_files(compose_file),
                 env_file=str(env_path) if env_path.exists() else None,
                 project_dir=str(compose_file.parent),
             )
