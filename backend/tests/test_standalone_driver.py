@@ -456,10 +456,13 @@ async def test_the_start_carries_the_digest_of_the_metrics_token_for_an_agent_th
 
     start = next(p for s, _, p in script.asked if s == "start")
     assert "a-token" not in str(start), "never the token itself"
-    if token and known.get("token"):
+    if not known.get("token"):
+        assert "metrics_token_sha256" not in start
+    elif token:
         assert start["metrics_token_sha256"] == hashlib.sha256(b"a-token").hexdigest()
     else:
-        assert "metrics_token_sha256" not in start
+        assert start["metrics_token_sha256"] == "0" * 64, "closed, not open to all"
+        assert start["metrics_token_sha256"] != hashlib.sha256(b"").hexdigest()
 
 
 async def test_a_running_model_keeps_its_share_when_the_budget_shrinks(
