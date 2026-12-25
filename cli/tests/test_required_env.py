@@ -21,7 +21,7 @@ from click.testing import CliRunner
 from test_provenance_keys import _deploy, deployable  # noqa: F401
 
 from faden_cli.commands import restore, upgrade
-from faden_cli.core import compose
+from faden_cli.core import compose, env_gen
 from faden_cli.core.env_gen import (
     ALLOW_PUBLISHED_KEYS,
     CHAT_KEY,
@@ -282,6 +282,32 @@ def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
 
     assert result.exit_code == _REACHED and reached == ["restore"], result.output
+
+
+@pytest.mark.parametrize("dropped", [False, True])
+def test_the_restore_tries_the_token_renewal_before_anything_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropped: bool,
+) -> None:
+    """F64: a renewal that dropped a line ending str.splitlines knows glued the next line on."""
+    values = {**default_env_vars(), "FADEN_LOKI_TOKEN": "set-by-hand"}
+    folder, reached = _backup_with(tmp_path, monkeypatch, values)
+    env = folder / ".env.bak"
+    line = b"FADEN_LOKI_TOKEN=set-by-hand"
+    env.write_bytes(env.read_bytes().replace(line + b"\n", line + b"\x0c"))
+    assert line + b"\x0c" in env.read_bytes()
+    if dropped:
+        def glued(data: bytes) -> tuple[bytes, list[str]]:
+            return data.replace(line + b"\x0c", b"FADEN_LOKI_TOKEN=" + b"q" * 64), ["FADEN_LOKI_TOKEN"]
+        monkeypatch.setattr(env_gen, "renew_gate_tokens", glued)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    if dropped:
+        said = " ".join(result.output.split())
+        assert result.exit_code == 1 and reached == [], result.output
+        assert "does not read the same with new gate tokens" in said and "Nothing was changed." in said
+    else:
+        assert result.exit_code == _REACHED and reached == ["restore"], result.output
 
 
 @pytest.mark.parametrize("token", _UNUSABLE_TOKENS)

@@ -47,19 +47,29 @@ def usable_gate_token(value: str) -> bool:
 def renew_gate_tokens(data: bytes) -> tuple[bytes, list[str]]:
     """An ``.env``'s *data* with a new random value for each gate token a gate would not start with.
 
-    Read as :func:`read_env_file` reads it; every other byte stays as it is. A gate token seals nothing: the
-    services that use it get the new one when faden up recreates them. Returns the keys renewed, never values.
+    Read as :func:`read_env_file` reads it: lines as ``str.splitlines`` splits them, and of a key set twice
+    the last line, the only one changed. Every other byte stays as it is, each line's own ending too. A gate
+    token seals nothing: the services that use it get the new one when faden up recreates them. Returns the
+    keys renewed, never values; *data* that is not UTF-8 as it is (read_env_file cannot read it either).
     """
-    lines = data.decode("utf-8").splitlines(keepends=True)
+    try:
+        lines = data.decode("utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError:
+        return data, []
+    seen: set[str] = set()
     renewed: list[str] = []
-    for number, line in enumerate(lines):
-        key, found, value = line.strip().partition("=")
+    for number in reversed(range(len(lines))):
+        line = lines[number]
+        body = (line.splitlines() or [""])[0]  # without its ending, whichever splitlines found
+        key, found, value = body.strip().partition("=")
         key, value = key.strip(), value.strip()
-        if found and key in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY) and value and not usable_gate_token(value):
-            ending = line[len(line.rstrip("\r\n")):]
-            lines[number] = f"{key}={_random_secret()}{ending}"
-            renewed.append(key)
-    return "".join(lines).encode("utf-8"), list(dict.fromkeys(renewed))
+        if not found or key not in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY) or key in seen:
+            continue
+        seen.add(key)
+        if value and not usable_gate_token(value):
+            lines[number] = f"{key}={_random_secret()}{line[len(body):]}"
+            renewed.insert(0, key)
+    return "".join(lines).encode("utf-8"), renewed
 
 
 # Keys that contain cryptographic secrets. These must never be replaced

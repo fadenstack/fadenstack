@@ -270,9 +270,13 @@ def _restore_cmd(
 def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
     """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data.
 
-    A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``.
+    A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``,
+    after the swap. Tried here first on the backup's bytes: the renewed ``.env`` reads as the backup's, with
+    only the gate tokens new and each one usable, or the restore stops while nothing has changed yet.
     """
-    from faden_cli.core.env_gen import lost_data_keys, read_env_file  # noqa: PLC0415
+    from faden_cli.core import key_record  # noqa: PLC0415
+    from faden_cli.core.env_gen import lost_data_keys, read_env_file, renew_gate_tokens  # noqa: PLC0415
+    from faden_cli.core.secret_files import unusable_tokens  # noqa: PLC0415
 
     if not env_backup.is_file():
         return
@@ -282,6 +286,19 @@ def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
             f"The backup's .env has no value for {', '.join(lost)}.\n"
             "  Data in the backup is sealed with it and opens with no other value. Nothing was changed.\n"
             "  If this server's own .env holds the key, restore with --skip-env, which keeps that file."
+        )
+        sys.exit(1)
+    taken = env_backup.read_bytes()
+    data, renewed = renew_gate_tokens(taken)
+    before, after = key_record.parse_env(taken), key_record.parse_env(data)
+    others = [key for key in before.keys() | after.keys() if before.get(key) != after.get(key)]
+    others = [key for key in others if key not in renewed]
+    if others or unusable_tokens(after):
+        error(
+            "The backup's .env does not read the same with new gate tokens in it: its lines are not as faden "
+            "writes them. Nothing was changed.\n"
+            "  Put its gate token lines right by hand, or restore with --skip-env, which keeps this server's "
+            ".env."
         )
         sys.exit(1)
 

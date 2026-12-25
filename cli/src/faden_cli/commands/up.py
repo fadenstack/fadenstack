@@ -34,6 +34,30 @@ def _not_healthy(ctx: ComposeContext) -> list[str]:
     return found
 
 
+def _stop_on_values_set_by_hand(ctx: ComposeContext) -> None:
+    """Values typed into .env by hand that nothing starts with: stop before a step writes or moves files.
+
+    A retention Loki cannot take, or 0 (logs kept for ever); a gate token the gates would not start with,
+    which the first compose command stops on (compose's write_secret_files).
+    """
+    from pathlib import Path  # noqa: PLC0415
+
+    if ctx.env_file is None or not Path(ctx.env_file).is_file():
+        return
+    from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
+    from faden_cli.core import secret_files  # noqa: PLC0415
+    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+
+    values = read_env_file(Path(ctx.env_file))
+    problem = log_retention_problem(values)
+    if not problem and ctx.project_dir is not None and secret_files.uses_secret_files(ctx.compose_files):
+        bad = secret_files.unusable_tokens(values)
+        problem = str(secret_files.UnusableToken(Path(ctx.env_file), bad)) if bad else None
+    if problem:
+        error(f"{problem} Set it in .env, then run `faden up` again.")
+        sys.exit(1)
+
+
 @click.command("up")
 @click.option("-d", "--detach/--no-detach", default=True, help="Run in detached mode (default).")
 @click.option("--build", "do_build", is_flag=True, help="Build images before starting.")
@@ -93,16 +117,7 @@ def up_cmd(
 
     ctx = build_context_from_config(cfg)
 
-    # A retention typed into .env by hand that Loki cannot take, or 0 (logs kept for ever): nothing starts.
-    from pathlib import Path  # noqa: PLC0415
-
-    if ctx.env_file is not None and Path(ctx.env_file).is_file():
-        from faden_cli.commands.deploy import log_retention_problem  # noqa: PLC0415
-        from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
-
-        if problem := log_retention_problem(read_env_file(Path(ctx.env_file))):
-            error(f"{problem} Set it in .env, then run `faden up` again.")
-            sys.exit(1)
+    _stop_on_values_set_by_hand(ctx)
 
     # The provenance engine's keys: made when .env lacks them, its signer issued again when it is due.
     if ctx.env_file is not None and ctx.project_dir is not None:
