@@ -40,6 +40,7 @@ class VllmMetalDriver:
 
     key: str = KEY
     label: str = "Mac (vLLM Metal)"
+    forms_cluster: bool = False  # each Mac serves on its own
     entry_points = {"environment_per_machine": create_environment_per_machine}
 
     def __init__(self) -> None:

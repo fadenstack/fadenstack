@@ -1145,8 +1145,11 @@ def deploy_cmd(
     # Machines download the container they run models in from this server,
     # so it has to be here before the first machine starts a cluster.
     console.print("\n[bold cyan]Step 7: Runtime images for machines…[/bold cyan]")
-    from faden_cli.commands.runtime_images import run_step  # noqa: PLC0415
+    from faden_cli.commands.runtime_images import for_this_mac, run_step  # noqa: PLC0415
+    from faden_cli.core.sysinfo import apple_silicon  # noqa: PLC0415
 
+    if local_node and not local_node_host.strip() and apple_silicon():
+        runtime_images = for_this_mac(cfg, runtime_images)
     run_step(cfg, value=runtime_images)
 
     # ── 8. Optional local-node provisioning ───────────────────────
@@ -1155,13 +1158,19 @@ def deploy_cmd(
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
             create_enrollment_token,
-            is_loopback_url,
+            loopback_is_unreachable,
             provision_local_node_agent,
             same_host_advertise_host,
         )
 
-        # Auto-create enrollment token if none was provided and
-        # bootstrap gave us an API token.
+        # What the install publishes for machines to trust.
+        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
+
+        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
+        own_ca = published_ca if published_ca.is_file() else None
+
+        # Without an enrollment token one is made: with the token of the setup that just ran, else signed in
+        # as the administrator, whose saved password is tried before asking.
         enrollment_token = local_node_enrollment_token
         if not enrollment_token.strip():
             _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
@@ -1195,20 +1204,17 @@ def deploy_cmd(
 
         # Default to the resolved backend URL (via nginx) if not explicitly set.
         node_backend = local_node_backend_url.strip() or backend_url
-        # On HTTPS the machine is handed what the install publishes for machines to trust.
-        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
-
-        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
-        node_ca = published_ca if node_backend.startswith("https://") and published_ca.is_file() else None
+        node_ca = own_ca if node_backend.startswith("https://") else None
 
         # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
-        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host).
+        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
+        # on a Mac by host.docker.internal, so no address is given there.
         node_advertise = local_node_advertise_host.strip()
         if remote_host is None:
             node_advertise = same_host_advertise_host(node_backend, node_advertise)
             if node_advertise:
                 info(f"The machine on this host offers its models at {node_advertise}.")
-            elif is_loopback_url(node_backend):
+            elif loopback_is_unreachable(node_backend):
                 warning(
                     "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
                     " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."

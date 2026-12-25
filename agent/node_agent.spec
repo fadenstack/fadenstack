@@ -65,11 +65,16 @@ _HF_IMPORTS += collect_submodules("huggingface_hub")
 # bytecode, so the file travels as data, where its module expects it.
 _SOURCE_DATAS = [(str(HERE / "faden_agent" / "ray" / "serve_drain_patch.py"), "faden_agent/ray")]
 
+# A Mac: "Fadenstack Agent.app", signed and zipped by macos/app/build.sh. As a zip, PyInstaller leaves its
+# signature alone; the installer unpacks it (darwin_service.install_app).
+_APP = HERE / "build" / "agent-app.zip"
+_APP_DATAS = [(str(_APP), ".")] if sys.platform == "darwin" and _APP.is_file() else []
+
 a = Analysis(
     ["faden_agent/__main__.py"],
     pathex=["."],
     binaries=[],
-    datas=_LICENCE_FILES + _HF_DATAS + _SOURCE_DATAS,
+    datas=_LICENCE_FILES + _HF_DATAS + _SOURCE_DATAS + _APP_DATAS,
     hiddenimports=_HF_IMPORTS + [
         # psutil platform backends — PyInstaller misses these on cross-collect
         "psutil._pslinux",

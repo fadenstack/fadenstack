@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from faden_backend.services.nodes.this_host import model_budget_bytes
+
 KEY = "vllm-metal"
 
 #: The agent implements the native command set (CONTRACTS § C1). Version 1.
@@ -86,6 +88,9 @@ def parse_bytes(text: str | None) -> int | None:
 #: own ceiling applies below it). A fraction of the recommended working set.
 DEFAULT_GPU_MEMORY_UTILIZATION = 0.8
 
+#: The least share an engine is started with.
+MIN_GPU_MEMORY_UTILIZATION = 0.05
+
 
 def memory_ceiling(node: Any) -> tuple[int | None, float | None]:
     """``(bytes, fraction of R)`` an engine may use on *node*, or ``(None, None)`` before it reports.
@@ -100,7 +105,19 @@ def memory_ceiling(node: Any) -> tuple[int | None, float | None]:
         return None, None
     metal = (getattr(node, "capabilities_json", None) or {}).get("metal") or {}
     unified = int(metal.get("unified_memory_bytes") or 0) if isinstance(metal, dict) else 0
-    return metal_ceiling(working_set, unified), metal_ceiling_share(working_set, unified)
+    budget = model_budget_bytes(node)
+    return metal_ceiling(working_set, unified, budget), metal_ceiling_share(working_set, unified, budget)
+
+
+def _budget_limits(node: Any, share: float | None) -> bool:
+    """Whether *share*, the ceiling on *node*, is lower because the server runs there too."""
+    from faden_backend.services.marketplace.fit import metal_ceiling_share  # noqa: PLC0415
+
+    if share is None or model_budget_bytes(node) is None:
+        return False
+    working_set, _ = working_set_bytes(node)
+    metal = (getattr(node, "capabilities_json", None) or {}).get("metal") or {}
+    return share < metal_ceiling_share(working_set, int(metal.get("unified_memory_bytes") or 0))
 
 
 def memory_budget(node: Any, memory: str | None, utilization: Any = None) -> dict[str, Any]:
@@ -118,6 +135,12 @@ def memory_budget(node: Any, memory: str | None, utilization: Any = None) -> dic
     ceiling_bytes, ceiling_fraction = memory_ceiling(node)
     base = {"working_set_bytes": working_set, "estimated": estimated, "ceiling_bytes": ceiling_bytes}
     requested = parse_bytes(memory)
+    limited = _budget_limits(node, ceiling_fraction)
+    if limited and ceiling_fraction < MIN_GPU_MEMORY_UTILIZATION:
+        raise ValueError(
+            "This Mac also runs the Fadenstack server, which leaves a model "
+            f"{ceiling_bytes / 2**30:.1f} GiB of memory: too little to start an engine."
+        )
     if utilization is None and requested is None:
         default = DEFAULT_GPU_MEMORY_UTILIZATION if ceiling_fraction is None else min(
             DEFAULT_GPU_MEMORY_UTILIZATION, ceiling_fraction,
@@ -133,8 +156,13 @@ def memory_budget(node: Any, memory: str | None, utilization: Any = None) -> dic
         raise ValueError("The memory share must be more than zero.")
     if ceiling_fraction is not None and fraction > ceiling_fraction + 1e-9:
         asked = fraction * working_set
+        if limited:
+            raise ValueError(
+                f"The model asks for {asked / 2**30:.1f} GiB but a model gets at most about "
+                f"{ceiling_bytes / 2**30:.1f} GiB on this Mac, because it also runs the Fadenstack server."
+            )
         raise ValueError(
             f"The model asks for {asked / 2**30:.1f} GiB but this Mac's GPU can give an engine at most about "
             f"{ceiling_bytes / 2**30:.1f} GiB{' (estimated)' if estimated else ''}, after keeping memory for the system."
         )
-    return {"gpu_memory_utilization": round(max(fraction, 0.05), 4), **base}
+    return {"gpu_memory_utilization": round(max(fraction, MIN_GPU_MEMORY_UTILIZATION), 4), **base}

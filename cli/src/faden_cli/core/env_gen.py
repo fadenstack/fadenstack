@@ -46,6 +46,7 @@ SECRET_KEYS: frozenset[str] = frozenset({
     "FADEN_GATEWAY_ENCRYPTION_KEY",
     # What the machines' credential hashes are keyed with: a new value would disconnect every machine.
     "FADEN_BACKEND_CREDENTIAL_PEPPER",
+    "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     "USERS_SECRET",
     # Inter-service auth tokens — each downstream service has one shared
     # value across (api → service), (backend → service), (service receiver).
@@ -102,6 +103,8 @@ REQUIRED_KEYS: tuple[str, ...] = (
     "GRAFANA_ADMIN_PASSWORD",
     "FADEN_BACKEND_SETTINGS_MASTER_KEY",
     "FADEN_BACKEND_CREDENTIAL_PEPPER",
+    # Prometheus presents it to a Mac's metrics port; the agent there gets its digest with a model's start.
+    "FADEN_BACKEND_NATIVE_METRICS_TOKEN",
     # Every module's tokens and keys (registry.MODULES): required whether the module is switched on or not.
     *_MODULE_SECRET_KEYS,
     # Chats are sealed with it. An install from before it reached the gateway (2 October 2026) sets one by
@@ -249,6 +252,7 @@ def dev_env_vars(
         "FADEN_BACKEND_SETTINGS_MASTER_KEY": "dev-settings-master-key-change-me",
         # The machines' credential hashes were keyed with the master key; a development stack keeps that.
         "FADEN_BACKEND_CREDENTIAL_PEPPER": "dev-settings-master-key-change-me",
+        "FADEN_BACKEND_NATIVE_METRICS_TOKEN": "dev-native-metrics-token",
         "FADEN_GATEWAY_ENCRYPTION_KEY": "dev-encryption-key-change-me",
         # The modules' development tokens and key, the ones `faden dev up` runs them with
         # (registry.MODULES); the compose file requires them although dev mode runs the
@@ -372,6 +376,7 @@ def default_env_vars(
         # Keys the machines' credential hashes. Its own value, so rotating the master key leaves the
         # machines connected (`faden secrets rotate`).
         "FADEN_BACKEND_CREDENTIAL_PEPPER": _random_secret(),
+        "FADEN_BACKEND_NATIVE_METRICS_TOKEN": _random_secret(),
         "FADEN_GATEWAY_ENCRYPTION_KEY": _random_secret(),
         "FADEN_GATEWAY_LANGFUSE_ENABLED": "false",
         "FADEN_BACKEND_GATEWAY_URL": "http://faden-gateway:8000",

@@ -105,6 +105,10 @@ def validate(record: Any) -> dict[str, Any]:
     out["runtime_root"] = root
     port = record.get("port")
     out["port"] = None if port is None else _int(port, "port", 1, 65535)
+    socket = record.get("socket")
+    if socket is not None and (not isinstance(socket, str) or not socket.startswith("/") or len(socket) > 1024):
+        raise BadRecord("socket is not an absolute path")
+    out["socket"] = socket
     family = record.get("family") or []
     if not isinstance(family, list) or len(family) > MAX_FAMILY:
         raise BadRecord("family is not a short list")
@@ -154,7 +158,8 @@ def matching(record: dict[str, Any], *, uid: int | None = None) -> psutil.Proces
 
     Same pid and creation time, and either the same arguments from ``serve``
     on, or a program from the recorded runtime still serving on the recorded
-    port (a retitled vLLM).
+    socket (a retitled vLLM). An engine of an agent before 0.3.1 has a port
+    instead of a socket.
     """
     try:
         rec = validate(record)
@@ -171,12 +176,8 @@ def matching(record: dict[str, Any], *, uid: int | None = None) -> psutil.Proces
         cmdline = proc.cmdline()
         if cmd_hash(cmdline) == rec["cmd_sha256"]:
             return proc
-        if (
-            _runs_from(proc, rec["runtime_root"])
-            and "serve" in cmdline
-            and rec["port"] is not None
-            and str(rec["port"]) in cmdline
-        ):
+        serves_on = rec["socket"] or (str(rec["port"]) if rec["port"] is not None else None)
+        if _runs_from(proc, rec["runtime_root"]) and "serve" in cmdline and serves_on in cmdline:
             return proc
     except (psutil.Error, ValueError, TypeError):
         return None

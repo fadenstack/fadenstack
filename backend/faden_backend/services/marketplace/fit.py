@@ -335,8 +335,11 @@ def metal_reserve_bytes(unified_bytes: int) -> int:
     return METAL_RESERVE_BYTES[128]
 
 
-def metal_ceiling_share(working_set: int, unified_bytes: int) -> float:
+def metal_ceiling_share(working_set: int, unified_bytes: int, model_budget_bytes: int | None = None) -> float:
     """The most of R an engine may be given, as a fraction of R: ``min(0.95, 1 - reserve / R)``.
+
+    A Mac that also runs the server leaves a model less (*model_budget_bytes*),
+    and then the share is at most ``budget / R``.
 
     Floored to four decimals, the precision the share is sent with, so a plan
     that uses it never takes more than the ceiling and so never eats the
@@ -346,19 +349,22 @@ def metal_ceiling_share(working_set: int, unified_bytes: int) -> float:
         return 0.0
     unified = unified_bytes or int(working_set / 0.81)
     share = min(METAL_MAX_UTILIZATION, 1 - metal_reserve_bytes(unified) / working_set)
+    if model_budget_bytes is not None:
+        share = min(share, model_budget_bytes / working_set)
     return math.floor(max(share, 0.0) * 10_000 + 1e-9) / 10_000
 
 
-def metal_ceiling(working_set: int, unified_bytes: int) -> int:
+def metal_ceiling(working_set: int, unified_bytes: int, model_budget_bytes: int | None = None) -> int:
     """The most of R an engine may be given, in bytes (``metal_ceiling_share x R``)."""
-    return int(metal_ceiling_share(working_set, unified_bytes) * working_set)
+    return int(metal_ceiling_share(working_set, unified_bytes, model_budget_bytes) * working_set)
 
 
 def plan_metal(needs: ModelNeeds, metal: dict[str, Any], *, context: int | None = None,
                kv_dtype_bytes: int = 2, sequences: int | None = None) -> Fit:
     """How *needs* runs on one Mac, or why it does not (one copy, one machine).
 
-    *metal* is ``{working_set_bytes, unified_bytes, estimated}``. The memory
+    *metal* is ``{working_set_bytes, unified_bytes, estimated}``, plus
+    ``model_budget_bytes`` on a Mac that also runs the server. The memory
     share vLLM-Metal is given covers weights, KV cache and workspace, so the
     budget is what the model needs plus a tenth, within the ceiling.
     """
@@ -381,7 +387,9 @@ def plan_metal(needs: ModelNeeds, metal: dict[str, Any], *, context: int | None 
     if kv_per_token is None:
         notes.append("kv_estimated")
     reserve = metal_reserve_bytes(unified)
-    ceiling = metal_ceiling(working_set, unified)
+    model_budget = metal.get("model_budget_bytes")
+    ceiling_share = metal_ceiling_share(working_set, unified, model_budget)
+    ceiling = metal_ceiling(working_set, unified, model_budget)
     weights = int(needs.weights_bytes)
     wanted_ctx = context or min(needs.max_context or METAL_DEFAULT_CONTEXT, METAL_DEFAULT_CONTEXT)
     if needs.max_context and wanted_ctx > needs.max_context:
@@ -423,6 +431,8 @@ def plan_metal(needs: ModelNeeds, metal: dict[str, Any], *, context: int | None 
         seqs = seq_options[-1]
         if minimum(floor_ctx, seqs) <= ceiling:
             chosen = (floor_ctx, seqs)
+    if ceiling_share < MIN_UTILIZATION:
+        chosen = None  # the least share worth giving would be more than the ceiling
     metal_info = {
         "working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated,
         "reserve_bytes": reserve, "ceiling_bytes": ceiling, "profile": METAL_PROFILE,
@@ -439,7 +449,7 @@ def plan_metal(needs: ModelNeeds, metal: dict[str, Any], *, context: int | None 
     budget = min(ceiling, math.ceil(needed * 1.1))
     # Rounded up to four decimals but never past the ceiling (itself a multiple of 0.0001),
     # so the share is admitted and the reserve stays whole.
-    utilization = min(math.ceil(budget / working_set * 10_000 - 1e-9) / 10_000, metal_ceiling_share(working_set, unified))
+    utilization = min(math.ceil(budget / working_set * 10_000 - 1e-9) / 10_000, ceiling_share)
     utilization = max(utilization, MIN_UTILIZATION)
     max_context = None
     if kv_per_token:

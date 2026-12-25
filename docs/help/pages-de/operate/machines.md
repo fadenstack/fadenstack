@@ -110,9 +110,15 @@ Systemdienst `com.fadenstack.agent`, ab dem Start des Macs und ohne dass jemand 
 | Was | Wo |
 |---|---|
 | Der Agent | `/Library/Fadenstack/agent/` und der Befehl `/usr/local/bin/faden-agent` |
+| Sein Name und sein Symbol in den **Systemeinstellungen**, ab Agent-Version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Einstellungen | `/Library/Fadenstack/agent.env` |
 | Seine Identität und sein Zustand, nur für den Agent lesbar | `/var/db/fadenstack/agent/` |
 | Protokoll, vom System rotiert | `/var/log/fadenstack/agent.log` |
+
+In den **Systemeinstellungen** unter **Allgemein** > **Anmeldeobjekte & Erweiterungen** stehen der Agent und seine
+Paketfilter-Prüfung bei den Objekten, die im Hintergrund laufen dürfen: ab Agent-Version 0.3.1 als **Fadenstack Agent**,
+davor unter dem Firmennamen des Unterzeichners. Lassen Sie den Eintrag eingeschaltet. Ist er aus, startet macOS den
+Agent nicht.
 
 !!! warning "FileVault"
     Mit eingeschaltetem FileVault startet ein Mac, der unerwartet neu gestartet ist (etwa nach einem
@@ -155,8 +161,10 @@ und protokolliert in `/var/log/fadenstack/pf.log`. Schaltet jemand den Filter au
 etwa mit `sudo pfctl -d`, oder ändert die Regel, stellt der Job beides wieder her. Die Bereitstellung kann
 vorher schon stoppen.
 
-Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. Zum Prüfen führen
-Sie `sudo faden-agent status` aus. Siehe
+Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. War die letzte Prüfung
+des Jobs in Ordnung, liegt aber mehr als 30 Sekunden zurück, etwa auf einem ausgelasteten Mac, wartet der Agent bis
+zu einer weiteren Minute auf die nächste, bevor er die Bereitstellung stoppt. Zum Prüfen der Regel führen Sie
+`sudo faden-agent status` aus. Siehe
 [Wenn der Agent eine Bereitstellung stoppt](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
 
 `sudo faden-agent uninstall` entfernt nur die eigenen Regeln und Tabellen des Agenten und beendet diesen Job. Der
@@ -166,17 +174,20 @@ Paketfilter ist dann wieder aus, sofern ihn nichts anderes eingeschaltet hält.
 
 Ein anderer Host, etwa ein Gateway oder Prometheus, erreicht die Ports 8100 bis 8999 und 9468 nur, wenn Sie ihn als
 Aufrufer hinzufügen. Damit kommt er nur durch den Paketfilter: Die Ports 8100 bis 8999 verlangen weiterhin gegenseitiges
-TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Um
-Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
+TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Ab
+Agent-Version 0.3.1 verlangt er das Token dieser Installation, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in
+`~/fadenstack/.env`. Der Prometheus des Servers legt es vor. Ein eigener Prometheus braucht es als Bearer-Token unter
+`authorization`. Um Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
 pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusätzlichen Aufrufer an. Ein Beitritt ohne
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.
 
-Auf dem Mac selbst antwortet die Engine auf einem Loopback-Port ohne Anmeldung. Dieser Port ist der Port der
-Bereitstellung plus 20000, zum Beispiel 28100. Andere Maschinen erreichen ihn nicht. Wer aber ein Konto auf diesem
-Mac hat, kann das Modell direkt nutzen. Diese Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
-[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md). Sie fehlen im Anfrageprotokoll und in
-den Zahlen unter **Nutzung**. Geben Sie Konten auf diesem Mac nur den Personen, die ihn verwalten.
+Ab Agent-Version 0.3.1 hat die Engine auf dem Mac selbst keinen Netzwerk-Port. Sie antwortet auf einem Unix-Socket in
+einem Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen
+das Modell darüber nicht. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen und das Modell direkt
+nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md) und fehlen im Anfrageprotokoll und in den
+Zahlen unter **Nutzung**. Machen Sie nur die Personen zu Administratoren dieses Macs, die ihn verwalten.
 
 Zu einem Mac mini als dauerhaft laufendem Knoten (FileVault, Energieeinstellungen, Netzwerk, Modellspeicher) siehe
 [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).

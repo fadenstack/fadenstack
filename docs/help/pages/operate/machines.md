@@ -98,9 +98,14 @@ the Mac's start and with nobody logged in. Its files:
 | What | Where |
 |---|---|
 | The agent | `/Library/Fadenstack/agent/`, and the command `/usr/local/bin/faden-agent` |
+| Its name and icon in **System Settings**, from agent version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Settings | `/Library/Fadenstack/agent.env` |
 | Its identity and state, readable only by the agent | `/var/db/fadenstack/agent/` |
 | Log, rotated by the system | `/var/log/fadenstack/agent.log` |
+
+**System Settings** > **General** > **Login Items & Extensions** lists the agent and its packet-filter check among the
+items that may run in the background: as **Fadenstack Agent** from agent version 0.3.1, under the signer's company name
+before that. Leave it switched on. If it is off, macOS does not start the agent.
 
 !!! warning "FileVault"
     With FileVault on, a Mac that restarted unexpectedly (after a power cut, for example) starts the agent only
@@ -140,8 +145,9 @@ rules unchanged. While the agent is installed, a root job checks the filter abou
 `/var/log/fadenstack/pf.log`. If someone switches the filter off, for example with `sudo pfctl -d`, or changes
 the rule, the job puts both back. The deployment may stop before that.
 
-While the rule is not active, the agent stops the deployment and refuses starts. To check it, run
-`sudo faden-agent status`. See
+While the rule is not active, the agent stops the deployment and refuses starts. When the job's last check was good
+but is more than 30 seconds old, for example on a busy Mac, the agent waits up to another minute for the next one
+before it stops the deployment. To check the rule, run `sudo faden-agent status`. See
 [When the agent stops a deployment](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
 
 `sudo faden-agent uninstall` removes only the agent's own rules and tables, and ends that job. The packet filter
@@ -151,16 +157,18 @@ is then off again, unless something else keeps it on.
 
 Another host, for example a gateway or Prometheus, reaches ports 8100 to 8999 and 9468 only if you add it as a caller.
 That only lets it through the packet filter: ports 8100 to 8999 still require mutual TLS with the server's client
-certificate. Port 9468 serves only aggregate metrics, with no prompt text. To add callers, run
+certificate. Port 9468 serves only aggregate metrics, with no prompt text. From agent version 0.3.1, it asks for this
+install's token, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in `~/fadenstack/.env`. The server's Prometheus presents it. A
+Prometheus of your own needs it as the bearer token in `authorization`. To add callers, run
 `sudo faden-agent join <server> --caller HOST` on the Mac, with one `--caller` for each host. Each join replaces the
 list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
 extra callers. Stop the deployments first, as the warning above says.
 
-On the Mac itself, the engine answers on a loopback port without a sign-in. That port is the deployment's port plus
-20000, for example 28100. Other machines cannot reach it. Anyone with an account on that Mac, though, can use the
-model directly. These requests bypass the gateway's sign-in, policies, limits,
-[AI-marking checks and receipts](../administer/content-marking.md). The request log and **Usage** figures miss them.
-Give accounts on that Mac only to the people who manage it.
+From agent version 0.3.1, the engine has no network port on the Mac itself. It answers on a Unix socket in a folder that
+only the agent's account can open. Other accounts on that Mac, containers and web pages cannot use it to reach the
+model. An administrator of the Mac can still become the agent's account and use the model directly. Such requests
+bypass the gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md),
+and the request log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
 
 For a Mac mini as an always-on node (FileVault, power settings, network, model store), see
 [Serve models on a Mac](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).

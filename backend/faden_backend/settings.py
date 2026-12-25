@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import gettempdir
 from typing import Any
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from yarl import URL
 
@@ -98,6 +98,19 @@ class Settings(BaseSettings):
     # random one into the install's .env and sends it; without one bootstrap
     # is refused, so the first admin never goes to whoever asks first.
     bootstrap_token: str = ""
+
+    # A server and its model on one computer. ``this_host_address`` is what a
+    # container reaches the computer's own loopback by (compose sets it);
+    # ``model_memory_bytes`` is what is left for a model beside the server
+    # (``faden tune`` writes it on an Apple Silicon Mac, nowhere else).
+    this_host_address: str = ""
+    model_memory_bytes: int | None = None
+
+    @field_validator("model_memory_bytes", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: Any) -> Any:
+        """Compose passes a variable nobody set as an empty string."""
+        return None if value == "" else value
 
     def __init__(self, **kwargs: Any) -> None:  # type: ignore[override]
         super().__init__(**kwargs)
@@ -505,6 +518,9 @@ class Settings(BaseSettings):
     # Host path of the generated file_sd targets file (mounted into
     # both the prometheus and backend containers in the shared stack).
     prom_targets_file: str = "shared/prometheus/targets.json"
+    # What Prometheus presents to a Mac's metrics port (shared/prometheus/prometheus.yml, job native), mounted as a
+    # file (/run/secrets). The Mac's agent gets its SHA-256 with a model's start. Empty: the port asks for none.
+    native_metrics_token: str = ""
     # Host directory the Grafana dashboard file provider reads; rendered
     # per-runtime dashboards (vllm-rt-*.json) are written here.
     prom_dashboard_dir: str = "shared/grafana/provisioning/dashboards/json"

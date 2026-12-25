@@ -9,16 +9,18 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
-from faden_cli.core.console import error, info, success, warning
+from faden_cli.core.console import console, error, info, success, warning
 from faden_cli.core.private_files import write_private
 from faden_cli.core.edge import is_this_machine_url, trust_for, verify_for
 from faden_cli.core.registry import CORE_REPO, core_repo_clone_url
+from faden_cli.core.sysinfo import apple_silicon
 
 # The agent lives in the core repository, under agent/.
 _NODE_AGENT_DIR = "agent"
@@ -55,7 +57,7 @@ def create_enrollment_token(
             return None
         error(f"Failed to create enrollment token (HTTP {resp.status_code}): {resp.text}")
         return None
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, OSError) as exc:
         error(f"Could not reach backend for enrollment token: {exc}")
         return None
 
@@ -164,11 +166,13 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
     agent takes its address on the route to the backend. With a loopback one -- ``https://localhost``, which
     ``faden deploy --local-node`` hands the agent on its own host -- this host's address: the agent would
     otherwise advertise 127.0.0.1, and the gateway, in its container, would call its own loopback for the model.
-    Empty when no address is found; the caller says so.
+    Empty when no address is found; the caller says so. On a Mac none is given either: the agent offers its
+    models at 127.0.0.1, its packet filter lets only loopback in, and Docker Desktop's containers reach that
+    at ``host.docker.internal``.
     """
     if advertise_host.strip():
         return advertise_host.strip()
-    if not is_loopback_url(backend_url):
+    if platform.system() == "Darwin" or not is_loopback_url(backend_url):
         return ""
     return this_host_address() or ""
 
@@ -176,6 +180,11 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
 def is_loopback_url(url: str) -> bool:
     """Whether *url* names this machine only (``https://localhost``, ``http://127.0.0.1:8000``)."""
     return _is_loopback_host(urlparse(url).hostname or "")
+
+
+def loopback_is_unreachable(backend_url: str) -> bool:
+    """Whether models on *backend_url*'s loopback are out of the containers' reach (not so on a Mac)."""
+    return platform.system() != "Darwin" and is_loopback_url(backend_url)
 
 
 def _build_env_lines(
@@ -315,14 +324,14 @@ def _provision_release(
     ca_file: Path | None = None,
     allow_http: bool = False,
 ) -> bool:
-    """Install the released agent through the backend's own install line (Linux).
+    """Install the released agent through the backend's own install line (Linux, or a Mac).
 
     The line downloads the build this core release pins and refuses it unless
     it hashes to the pinned SHA-256, so what runs here is what was released.
     """
-    if platform.system() != "Linux":
+    if platform.system() not in ("Linux", "Darwin"):
         error(
-            "No core checkout found, and the released agent is a Linux binary. "
+            "No core checkout found, and the released agent runs on Linux or on a Mac. "
             "Install the agent on this machine from the console's install line, "
             "or run from a development workspace."
         )
@@ -331,6 +340,14 @@ def _provision_release(
     if refused:
         error(refused)
         return False
+    if platform.system() == "Darwin":
+        return _provision_mac_release(
+            backend_url=backend_url,
+            advertise_host=advertise_host,
+            enrollment_token=enrollment_token,
+            use_sudo=use_sudo,
+            ca_file=ca_file,
+        )
     script = _fetch_install_line(backend_url, ca_file)
     if script is None:
         return False
@@ -355,6 +372,85 @@ def _provision_release(
         return False
     success("Released node agent installed.")
     return True
+
+
+def _provision_mac_release(
+    *,
+    backend_url: str,
+    advertise_host: str,
+    enrollment_token: str,
+    use_sudo: bool,
+    ca_file: Path | None,
+) -> bool:
+    """The install line on a Mac, where the agent is always a system service and the script demands root."""
+    if not apple_silicon():
+        error("This is an Intel Mac. The Fadenstack agent needs a Mac with Apple Silicon.")
+        return False
+    if not use_sudo:
+        error("On a Mac the agent is a system service, which needs sudo: leave out --local-node-no-sudo.")
+        return False
+    ca = str(ca_file) if ca_file else None
+    # The arguments carry the backend, and a file the token: neither is set in the environment as well.
+    in_args = ("FADEN_NODE_AGENT_BACKEND_URL=", f"{_TOKEN_VARIABLE}=")
+    env_lines = _build_env_lines(backend_url, advertise_host, enrollment_token)
+    kept = [line for line in env_lines if not line.startswith(in_args)]
+    env = {**os.environ, **dict(line.split("=", 1) for line in kept)}
+    sudo: list[str] = []
+    if os.geteuid() != 0:
+        # sudo drops the environment: what the arguments do not carry is set again behind it.
+        sudo = ["sudo", "env", *kept] if kept else ["sudo"]
+        why = ""
+        if not sys.stdin.isatty():
+            # Without a terminal sudo cannot ask for the password.
+            if _run(["sudo", "-n", "true"], check=False) != 0:
+                why = "Installing the agent needs your password, and there is no terminal to ask in."
+        else:
+            # Asked for on its own, so that a refused password is told from a failed installation.
+            info("The agent is a system service on this Mac: sudo asks for your Mac password.")
+            if subprocess.run(["sudo", "-v"], check=False).returncode != 0:  # noqa: S607
+                why = "sudo did not accept the password, so the agent was not installed."
+        if why:
+            # Asking to join, not with the token: what is printed here may end up in a log.
+            error(f"{why} Run this in a terminal:")
+            join = _install_line_args(backend_url, "", True, ca)
+            _print_mac_install_command(backend_url, sudo, join, ca_file)
+            return False
+    script = _fetch_install_line(backend_url, ca_file)
+    if script is None:
+        return False
+    # Root runs this file, after a wait for the password: it lies in a new folder of this user's own (0700, in
+    # the home folder, not a shared /tmp), where no other account can put something else in its place. The
+    # token is a file there (0600), not an argument: every account can read a command's arguments.
+    with tempfile.TemporaryDirectory(prefix=".faden-agent-", dir=Path.home()) as folder:
+        path = Path(folder) / "faden-agent.sh"
+        path.write_text(script, encoding="utf-8", newline="\n")
+        token_file = ""
+        if enrollment_token:
+            token_file = str(write_private(Path(folder) / "token", enrollment_token.encode()))
+        args = _install_line_args(backend_url, token_file, True, ca)
+        info(f"Installing the released node agent through the backend's install line ({path}).")
+        proc = subprocess.run([*sudo, "sh", str(path), *args], env=env, check=False)  # noqa: S603
+    if proc.returncode != 0:
+        error("Installing the released node agent failed.")
+        return False
+    success("Released node agent installed.")
+    return True
+
+
+def _print_mac_install_command(
+    backend_url: str, sudo: list[str], args: list[str], ca_file: Path | None,
+) -> None:
+    """What to run in a terminal instead: fetch the install line into a folder of one's own, then run it."""
+    trust = ["--cacert", str(ca_file)] if ca_file else []
+    url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
+    # As it is: no markup (an IPv6 address has brackets) and no wrapping, so that it can be copied.
+    command = (
+        'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
+        f'{shlex.join(["curl", "-fsS", *trust])} -o "$d/faden-agent.sh" {shlex.quote(url)} && '
+        f'{shlex.join([*sudo, "sh"])} "$d/faden-agent.sh" {shlex.join(args)}; rm -rf "$d"'
+    )
+    console.print(command, markup=False, highlight=False, soft_wrap=True)
+    info("Then approve this Mac in the console, under Machines.")
 
 
 #: Where the agent finds its enrolment token. The install line takes it from a file (--token-file).
@@ -852,14 +948,11 @@ HOME_DIR="$(eval echo ~"$SVC_USER")"
 STATE_DIR="$HOME_DIR/.local/share/faden-agent"
 [ "$(id -u)" -eq 0 ] && STATE_DIR="/var/lib/faden-agent"
 CONFIG_DIR="$HOME_DIR/.config/faden-agent"
-# Model store: standard HuggingFace cache in the service user's home, so the
-# agent owns it without a root-owned /srv path (see
-# faden_agent.config._default_model_store_root).
-MODEL_STORE="$HOME_DIR/.cache/huggingface"
+# The model store is the agent's to choose and to make (faden_agent.model_store):
+# made here with sudo, the folders above it in the user's home would be root's.
 PROTECT_HOME="yes"
-RW_PATHS="$MODEL_STORE $STATE_DIR"
+RW_PATHS="$STATE_DIR"
 case "$STATE_DIR" in "$HOME_DIR"*) PROTECT_HOME="read-only"; RW_PATHS="$RW_PATHS $CONFIG_DIR" ;; esac
-case "$MODEL_STORE" in "$HOME_DIR"*) PROTECT_HOME="read-only" ;; esac
 USER_ENV_FILE="$CONFIG_DIR/agent.env"
 
 # Find the agent binary for ExecStart
@@ -888,15 +981,12 @@ else
 fi
 rm -f "$TMP_SVC"
 
-# Ensure state and model directories exist with correct ownership
+# Ensure the state directory exists with correct ownership
 if [ -n "$SUDO_BIN" ]; then
   $SUDO_BIN mkdir -p "$STATE_DIR" || true
   $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$STATE_DIR" || true
-  $SUDO_BIN mkdir -p "$MODEL_STORE" || true
-  $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$MODEL_STORE" || true
 else
   mkdir -p "$STATE_DIR" || true
-  mkdir -p "$MODEL_STORE" || true
 fi
 
 # Derive Loki URL from backend (same host, port 3100)

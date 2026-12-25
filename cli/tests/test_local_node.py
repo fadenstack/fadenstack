@@ -8,10 +8,15 @@ the backend's install line, which checks the SHA-256 this core pins.
 
 from __future__ import annotations
 
+import http.server
+import ssl
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from test_provenance_keys import _deploy, deployable  # noqa: F401
 
 from faden_cli.core import local_node
 
@@ -165,6 +170,7 @@ def test_a_release_install_off_linux_says_why(monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize("url", ["https://localhost", "http://127.0.0.1:8000", "https://[::1]", "http://127.0.1.1"])
 def test_a_loopback_backend_gets_this_hosts_address(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """The agent would advertise 127.0.0.1; the gateway's container cannot reach the model there."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
     monkeypatch.setattr(local_node, "this_host_address", lambda: "10.88.10.245")
     assert local_node.same_host_advertise_host(url) == "10.88.10.245"
 
@@ -245,3 +251,298 @@ def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch:
     )
     assert envs[0]["FADEN_NODE_AGENT_ADVERTISE_HOST"] == "10.88.10.245"
     assert "FADEN_NODE_AGENT_LOKI_URL" not in envs[0]
+
+
+# ── The server's own host is a Mac ────────────────────────────────
+
+
+def _mac(monkeypatch: pytest.MonkeyPatch, *, silicon: bool = True, root: bool = False, tty: bool = True,
+         sudo_n: int = 1) -> list[list[str]]:
+    """A Mac as the release path sees it; returns the install commands it runs."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "apple_silicon", lambda: silicon)
+    monkeypatch.setattr(local_node.os, "geteuid", lambda: 0 if root else 501)
+    monkeypatch.setattr(local_node.sys, "stdin", type("S", (), {"isatty": lambda _s: tty})())
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda _url, _ca: "#!/bin/sh\n")
+    monkeypatch.setattr(local_node, "_run", lambda cmd, **_kw: sudo_n)
+    run: list[list[str]] = []
+    done = type("P", (), {"returncode": 0})()
+
+    def ran(cmd: list[str], **_kw: Any) -> Any:
+        if cmd != ["sudo", "-v"]:  # the password, asked for first
+            run.append(cmd)
+        return done
+
+    monkeypatch.setattr(local_node.subprocess, "run", ran)
+    return run
+
+
+MAC: dict[str, Any] = {
+    "backend_url": "https://localhost", "advertise_host": "", "enrollment_token": "tok", "use_sudo": True,
+}
+
+
+def test_a_mac_gets_no_advertise_host_and_no_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent offers 127.0.0.1, its packet filter lets only loopback in, and containers reach it there."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    assert local_node.same_host_advertise_host("https://localhost") == ""
+    assert local_node.same_host_advertise_host("https://localhost", "192.168.1.7") == "192.168.1.7"
+    assert not local_node.loopback_is_unreachable("https://localhost")
+
+
+def test_linux_still_warns_about_a_loopback_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    assert local_node.loopback_is_unreachable("https://localhost")
+    assert not local_node.loopback_is_unreachable("https://ai.example.internal")
+
+
+def test_a_mac_runs_the_install_line_with_sudo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = _mac(monkeypatch)
+    ca = tmp_path / "ca.crt"
+    assert local_node._provision_release(**MAC, ca_file=ca)
+    (cmd,) = run
+    assert cmd[:2] == ["sudo", "sh"]
+    assert cmd[3] == "--token-file"
+    assert cmd[5:] == ["--backend", "https://localhost", "--ca-file", str(ca)]
+    assert "tok" not in cmd  # every account can read a command's arguments
+    assert "No enrollment token" not in capsys.readouterr().out
+
+
+def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """Between writing it and the password, no other account may put something else in its place."""
+    _mac(monkeypatch)
+    monkeypatch.setattr(local_node.Path, "home", lambda: tmp_path)
+    seen: list[tuple[Any, ...]] = []
+
+    def run(cmd: list[str], **kw: Any) -> Any:
+        if cmd == ["sudo", "-v"]:
+            return type("P", (), {"returncode": 0})()
+        script, token = Path(cmd[2]), Path(cmd[4])
+        assert token.parent == script.parent
+        assert "FADEN_NODE_AGENT_ENROLLMENT_TOKEN" not in kw["env"]
+        seen.append((script.parent.parent, script.parent.stat().st_mode & 0o777, script.read_text(),
+                     token.stat().st_mode & 0o777, token.read_text()))
+        return type("P", (), {"returncode": 0})()
+
+    monkeypatch.setattr(local_node.subprocess, "run", run)
+    assert local_node._provision_release(**MAC)
+    assert seen == [(tmp_path, 0o700, "#!/bin/sh\n", 0o600, "tok")]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_given_advertise_host_gets_through_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """sudo drops the environment: what the arguments do not carry is set again behind it."""
+    run = _mac(monkeypatch)
+    assert local_node._provision_release(**{**MAC, "advertise_host": "192.168.1.7"})
+    assert run[0][:4] == ["sudo", "env", "FADEN_NODE_AGENT_ADVERTISE_HOST=192.168.1.7", "sh"]
+
+
+def test_root_on_a_mac_needs_no_sudo(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _mac(monkeypatch, root=True, tty=False)
+    assert local_node._provision_release(**MAC)
+    assert run[0][0] == "sh"
+
+
+def test_passwordless_sudo_needs_no_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = _mac(monkeypatch, tty=False, sudo_n=0)
+    assert local_node._provision_release(**MAC)
+    assert run[0][:2] == ["sudo", "sh"]
+
+
+def test_without_a_terminal_the_command_is_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path,
+) -> None:
+    run = _mac(monkeypatch, tty=False)
+    ca = tmp_path / "ca.crt"
+    assert not local_node._provision_release(**MAC, ca_file=ca)
+    assert run == []
+    out = capsys.readouterr().out
+    assert (
+        'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
+        f'curl -fsS --cacert {ca} -o "$d/faden-agent.sh" https://localhost/api/install/faden-agent.sh && '
+        f'sudo sh "$d/faden-agent.sh" --join https://localhost --ca-file {ca}; rm -rf "$d"'
+    ) in out
+    assert "tok" not in out.split()  # a printed token can end up in a log
+    assert "approve this Mac in the console" in out
+
+
+@pytest.mark.parametrize(
+    ("mac", "kw", "says"),
+    [({}, {"use_sudo": False}, "--local-node-no-sudo"), ({"silicon": False}, {}, "Intel Mac")],
+)
+def test_what_a_mac_cannot_do_is_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    mac: dict[str, Any], kw: dict[str, Any], says: str,
+) -> None:
+    run = _mac(monkeypatch, **mac)
+    assert not local_node._provision_release(**{**MAC, **kw})
+    assert run == []
+    assert says in " ".join(capsys.readouterr().out.split())
+
+
+@pytest.fixture()
+def https_console(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    """A console on this machine over HTTPS with a certificate of the install's own authority: its URL, the authority."""
+    from faden_cli.core import tls
+
+    install = tmp_path / "install"
+    install.mkdir()
+    tls.generate(install)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/api/install/faden-agent.sh":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"#!/bin/sh\n")
+            else:
+                self.send_response(302)
+                self.send_header("Location", "/api/install/faden-agent.sh")
+                self.end_headers()
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(201)
+            self.end_headers()
+            self.wfile.write(b'{"token": "tok"}')
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(install / tls.TLS_DIR / tls.CERT_FILE, install / tls.TLS_DIR / tls.KEY_FILE)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"https://localhost:{server.server_address[1]}", install / tls.TLS_DIR / tls.CA_PUBLIC_FILE
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_script_for_root_comes_from_a_checked_backend(https_console: tuple[str, Path], tmp_path: Path) -> None:
+    """Checked on this machine too (``trust_for``), and without a redirect: root runs what comes back."""
+    from faden_cli.core import tls
+
+    url, ca = https_console
+    assert local_node._fetch_install_line(url, ca) == "#!/bin/sh\n"
+    other = tmp_path / "other"
+    other.mkdir()
+    tls.generate(other)
+    assert local_node._fetch_install_line(url, other / tls.TLS_DIR / tls.CA_PUBLIC_FILE) is None
+    assert local_node._fetch_install_line(url, None) is None  # not a public certificate
+    assert local_node._fetch_install_line(url, tmp_path / "missing.crt") is None
+    assert local_node._fetch_install_line(f"{url}/elsewhere", ca) is None  # a redirect
+
+
+def test_the_enrollment_token_is_made_over_the_installs_own_certificate(
+    https_console: tuple[str, Path], tmp_path: Path,
+) -> None:
+    """Refusing it, the deploy asked for the administrator's password it had just made up itself."""
+    from faden_cli.core import tls
+
+    url, ca = https_console
+    install = ca.parent.parent
+    assert local_node.create_enrollment_token(url, "api", install_dir=install) == "tok"
+    assert local_node.create_enrollment_token(url, "api") is None  # the check is never switched off
+    other = tmp_path / "other"
+    other.mkdir()
+    tls.generate(other)
+    assert local_node.create_enrollment_token(url, "api", install_dir=other) is None
+    assert local_node.create_enrollment_token(url, "api", install_dir=tmp_path / "missing") is None
+
+
+def test_a_refused_password_leaves_the_command_to_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = _mac(monkeypatch)
+    refused = type("P", (), {"returncode": 1})()
+    monkeypatch.setattr(local_node.subprocess, "run", lambda cmd, **_kw: run.append(cmd) or refused)
+    assert not local_node._provision_release(**MAC)
+    assert run == [["sudo", "-v"]]
+    out = capsys.readouterr().out
+    assert "did not accept the password" in out
+    assert "--join https://localhost" in out
+    assert "tok" not in out.split()
+
+
+@pytest.mark.parametrize("tty", [True, False])
+def test_a_mac_takes_no_script_for_root_from_another_machine_over_http(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tty: bool,
+) -> None:
+    """Neither run here nor printed as a command to run, also with --local-node-allow-http."""
+    run = _mac(monkeypatch, tty=tty)
+    monkeypatch.setattr(local_node, "_fetch_install_line", lambda *_a: pytest.fail("fetched"))
+    assert not local_node._provision_release(**{**MAC, "backend_url": "http://192.0.2.7"}, allow_http=True)
+    assert run == []
+    out = capsys.readouterr().out
+    assert "HTTPS" in out
+    assert "curl" not in out
+
+
+# ── faden deploy --local-node, as a whole ─────────────────────────
+
+
+@pytest.fixture()
+def one_machine(deployable: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A deploy whose backend answers; what became of the agent and of the steps after it."""
+    from faden_cli.commands import deploy
+    from faden_cli.core import backup_key, bootstrap, compose, langfuse_login
+
+    seen: dict[str, Any] = {
+        "workspace": deployable, "creds": {"email": "admin@localhost", "api_token": "setup"}, "ok": True,
+    }
+
+    def token(url: str, api_token: str, **kw: Any) -> str:
+        seen.update(url=url, api_token=api_token, install_dir=kw.get("install_dir"))
+        return "tok"
+
+    def provision(**kw: Any) -> bool:
+        seen["node"] = kw
+        return bool(seen["ok"])
+
+    monkeypatch.setattr(compose, "up", lambda *_a, **_k: 0)
+    monkeypatch.setattr(langfuse_login, "report_first_user", lambda *_a, **_k: None)
+    monkeypatch.setattr(bootstrap, "wait_for_backend", lambda *_a, **_k: True)
+    monkeypatch.setattr(bootstrap, "bootstrap_interactive", lambda *_a, **_k: seen["creds"])
+    monkeypatch.setattr(bootstrap, "sign_in_with_saved_credentials", lambda *_a: seen.get("saved"))
+    monkeypatch.setattr(deploy, "_login_for_api_token", lambda *_a: seen.setdefault("asked", True) and None)
+    monkeypatch.setattr(local_node, "create_enrollment_token", token)
+    monkeypatch.setattr(local_node, "provision_local_node_agent", provision)
+    monkeypatch.setattr(backup_key, "key_step", lambda *_a, **_k: seen.setdefault("backup key", True))
+    return seen
+
+
+def test_a_deploy_joins_its_own_machine_without_asking(one_machine: dict[str, Any]) -> None:
+    result = _deploy(one_machine["workspace"], "--local-node", "--tls", "generate")
+    assert result.exit_code == 0, result.output
+    assert one_machine["api_token"] == "setup"
+    assert one_machine["url"].startswith("https://localhost")
+    assert one_machine["node"]["enrollment_token"] == "tok"
+    ca = one_machine["node"]["ca_file"]
+    assert ca.is_file()
+    assert ca.parent.parent == one_machine["install_dir"]
+    assert "asked" not in one_machine
+
+
+def test_a_second_deploy_signs_in_with_the_saved_password_before_asking(one_machine: dict[str, Any]) -> None:
+    one_machine.update(creds=None, saved="session")
+    assert _deploy(one_machine["workspace"], "--local-node").exit_code == 0
+    assert one_machine["api_token"] == "session"
+    assert "asked" not in one_machine
+    one_machine["saved"] = None
+    _deploy(one_machine["workspace"], "--local-node")
+    assert one_machine["asked"]
+
+
+def test_an_agent_that_was_not_installed_does_not_cost_the_backups(one_machine: dict[str, Any]) -> None:
+    one_machine["ok"] = False
+    result = _deploy(one_machine["workspace"], "--local-node")
+    assert result.exit_code == 1
+    assert one_machine["backup key"]
+    assert "Deployment complete" not in result.output
+    assert "installing the agent on the machine failed" in result.output

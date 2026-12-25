@@ -73,6 +73,11 @@ _TPL_INSTANCE = "__INSTANCE__"
 #: has nothing to show for a single vLLM container and is dropped there.
 _REPLICAS_PANEL_ID = 22
 
+
+def _environment_title(name: str, *, cluster: bool) -> str:
+    return f"{'Ray cluster' if cluster else 'Machine'} · {name}"
+
+
 #: Debounce window for Prometheus file_sd reloads (batch rapid writes).
 _RELOAD_DEBOUNCE_SEC = 2.5
 
@@ -344,7 +349,7 @@ class MonitoringProvisioner:
     ) -> tuple[Path, object]:
         """Fill the template for one runtime, or for a Ray cluster.
 
-        A cluster keeps the "Replicas" panel. With *models*, its ``model``
+        A cluster keeps the "Replicas" panel, whose counter only Ray has. With *models*, the ``model``
         choice lists those names (see :func:`_model_variable`); without them,
         for example when the list could not be read, it keeps the template's
         own query.
@@ -360,7 +365,7 @@ class MonitoringProvisioner:
         data = json.loads(rendered)
         if not cluster:
             data["panels"] = [p for p in data["panels"] if p.get("id") != _REPLICAS_PANEL_ID]
-        elif models is not None:
+        if models is not None:
             variables = data["templating"]["list"]
             data["templating"]["list"] = [
                 _model_variable(models) if v.get("name") == "model" else v for v in variables
@@ -457,8 +462,9 @@ class MonitoringProvisioner:
         environment_id: uuid.UUID | str,
         environment_name: str,
         models: Sequence[str] | None = None,
+        cluster: bool = True,
     ) -> str | None:
-        """Render the runtime dashboard for a Ray cluster.
+        """Render the runtime dashboard for a Ray cluster, or with ``cluster=False`` for a machine that serves alone.
 
         ``provision`` above is built around an ``LLMRuntime`` row: one
         container, one endpoint, one dashboard. A Ray cluster has none of
@@ -480,18 +486,18 @@ class MonitoringProvisioner:
         would be true of one machine and wrong about the rest.
         """
         environment_id = uuid.UUID(str(environment_id))
-        title = f"Ray cluster · {environment_name}"
+        title = _environment_title(environment_name, cluster=cluster)
         path, data = self._render_dashboard(
             runtime_id=environment_id,
             title=title,
             runtime_name=environment_name,
             instance=environment_name,
-            cluster=True,
+            cluster=cluster,
             models=models,
         )
         _atomic_write_json(path, data)
         log.info(
-            "monitoring: provisioned cluster dashboard for %s (%s)",
+            "monitoring: provisioned the environment dashboard for %s (%s)",
             environment_name,
             environment_id,
         )
@@ -583,19 +589,19 @@ class MonitoringProvisioner:
         # dialling their random metrics ports, each a connection that never
         # answers.
         environments = await self._monitored_environments(session)
-        existing_ids = {str(env_id) for env_id, _ in environments}
+        existing_ids = {str(env_id) for env_id, _, _ in environments}
         for existing in self._read_targets():
             env_id = existing.get("labels", {}).get("environment_id")
             if env_id and env_id in existing_ids:
                 entries.append(existing)
 
-        for env_id, env_name in environments:
+        for env_id, env_name, cluster in environments:
             path, data = self._render_dashboard(
                 runtime_id=env_id,
-                title=f"Ray cluster · {env_name}",
+                title=_environment_title(env_name, cluster=cluster),
                 runtime_name=env_name,
                 instance=env_name,
-                cluster=True,
+                cluster=cluster,
                 models=await cluster_models(session, env_id),
             )
             _atomic_write_json(path, data)
@@ -616,8 +622,8 @@ class MonitoringProvisioner:
     @staticmethod
     async def _monitored_environments(
         session: AsyncSession,
-    ) -> list[tuple[uuid.UUID, str]]:
-        """Inference environments that should carry a dashboard.
+    ) -> list[tuple[uuid.UUID, str, bool]]:
+        """Inference environments that should carry a dashboard: id, name, and whether it is a cluster.
 
         Best-effort and import-local: monitoring is a leaf service and must
         not take a hard dependency on the inference package, nor fail a
@@ -625,11 +631,16 @@ class MonitoringProvisioner:
         """
         try:
             from faden_backend.db.models.inference import (  # noqa: PLC0415
+                InferenceControlPlane,
                 InferenceEnvironment,
             )
+            from faden_backend.services.inference.registry import registry  # noqa: PLC0415
 
-            rows = await session.execute(select(InferenceEnvironment))
-            return [(env.id, env.name) for env in rows.scalars() if env.name]
+            rows = await session.execute(
+                select(InferenceEnvironment.id, InferenceEnvironment.name, InferenceControlPlane.driver)
+                .join(InferenceControlPlane, InferenceControlPlane.id == InferenceEnvironment.control_plane_id)
+            )
+            return [(env_id, name, registry.forms_cluster(driver)) for env_id, name, driver in rows.all() if name]
         except Exception:  # noqa: BLE001 - a rebuild never fails over this
             log.warning("Could not list environments for the rebuild", exc_info=True)
             return []

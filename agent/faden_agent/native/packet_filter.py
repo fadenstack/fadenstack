@@ -6,6 +6,11 @@ file and its folder belong to root and cannot be written by others, the answer
 is fresh, and it names the rules that are installed (``anchor_sha`` is the
 sha256 of ``expected.rules``, itself root's). Anything unreadable is "not
 active"; :func:`inactive_reason` never raises.
+
+A last answer that was "active" and is only old is a :class:`Late`: the job was
+held up (a busy Mac, one that slept) and nobody said that the rule is gone, which
+stays loaded in the kernel without the job. The manager waits a while for the
+next answer before it acts on it; every other reason counts at once.
 """
 
 from __future__ import annotations
@@ -22,8 +27,18 @@ from faden_agent import darwin_pf
 STATUS_PATH = Path("/var/db/fadenstack/pf.status")
 EXPECTED_PATH = Path("/Library/Fadenstack/pf/expected.rules")
 #: How old a status may be, and how far ahead of this clock.
-MAX_AGE_S = 15.0
+MAX_AGE_S = 30.0
 MAX_FUTURE_S = 5.0
+#: How long the manager waits for the next answer once the last one is late: before it stops an engine, and
+#: before it refuses a start. Then it fails closed (ASVS 5.0 V16.5.3).
+LATE_STOP_S = 60.0
+LATE_START_S = 30.0
+
+
+class Late(str):
+    """Why the rule is not known to be active when its last answer was "active" and only its time is off."""
+
+    __slots__ = ()
 
 
 def root_owned(st: os.stat_result) -> bool:
@@ -84,11 +99,6 @@ def _inactive_reason(
         checked = float(status.get("checked", ""))
     except ValueError:
         return "the status has no time"
-    age = now() - checked
-    if age > MAX_AGE_S:
-        return f"the status is {int(age)} s old"
-    if age < -MAX_FUTURE_S:
-        return "the status is dated in the future"
     problem = _file_problem(expected_path, owner_ok)
     if problem:
         return problem
@@ -98,6 +108,12 @@ def _inactive_reason(
         return "the installed rules cannot be read"
     if status.get("anchor_sha") != sha:
         return "the status is for other rules than the installed ones"
+    # Last, so that "late" says that everything else about the answer is right.
+    age = now() - checked
+    if age > MAX_AGE_S:
+        return Late(f"the status is {int(age)} s old")
+    if age < -MAX_FUTURE_S:
+        return Late("the status is dated in the future")
     return None
 
 

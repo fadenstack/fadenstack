@@ -436,18 +436,18 @@ say("bind home", lambda: bind(os.environ["HOME"] + "/made"))
 
 
 @real_sandbox
-async def test_a_worker_listens_on_its_own_port_and_on_ports_the_system_picks(setup: Setup) -> None:
+async def test_a_worker_serves_on_its_socket_and_listens_on_ports_the_system_picks(setup: Setup) -> None:
     said = await setup.run(setup.manager(sandbox=True), setup.deployment(), '''
 import socket
-port = int(sys.argv[sys.argv.index("--port") + 1])
+uds = sys.argv[sys.argv.index("--uds") + 1]
 def own():
-    with socket.socket() as server:
-        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind(("127.0.0.1", port))
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(uds)
         server.listen()
-        with socket.socket() as client:
+        with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(1.5)
-            client.connect(("127.0.0.1", port))
+            client.connect(uds)
+    os.unlink(uds)
     return "listened and connected"
 picked = []
 def system_picks():
@@ -462,11 +462,11 @@ def connect_to_picked():
         client.settimeout(1.5)
         client.connect(("127.0.0.1", picked[0].getsockname()[1]))
     return "connected"
-say("own port", own)
+say("own socket", own)
 say("picked by the system", system_picks)
 say("connect to a picked port", connect_to_picked)
 ''')
-    assert said["own port"] == "listened and connected"
+    assert said["own socket"] == "listened and connected"
     assert said["picked by the system"] == "True"
     assert said["connect to a picked port"] == REFUSED
 
@@ -597,7 +597,7 @@ async def test_the_rules_name_the_folder_itself_below_its_real_parent(tmp_path: 
     other.mkdir()
     (tmp_path / "alias").symlink_to(real)
     (real / "own").symlink_to(other)
-    text = sandbox.profile(denied=[], readable=[], writable=[tmp_path / "alias" / "own"], port=8123, tmp=tmp_path / "alias" / "own")
+    text = sandbox.profile(denied=[], readable=[], writable=[tmp_path / "alias" / "own"], tmp=tmp_path / "alias" / "own")
     assert f'(subpath "{real / "own"}")' in text
     assert str(other) not in text and "alias" not in text
 
@@ -672,7 +672,7 @@ async def test_a_worker_with_the_earlier_shared_home_is_kept_and_the_next_start_
     assert await second.reconcile() == {"adopted": [deployment_id], "failed": []}
     again = await second.start_native_worker(payload)
     assert again["existing"] is True and again["pid"] == started["pid"]
-    env_report = shared / f"env-{payload['port']}.json"
+    env_report = shared / "env.json"
     assert json.loads(env_report.read_text())["HOME"] == str(shared)
     assert (await second.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5}))["stopped"] is True
     assert env_report.exists()
