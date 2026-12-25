@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,24 @@ def test_a_model_people_used_gives_only_the_errors_names(layout: ds.Layout) -> N
     assert "a model's engine exited: ValidationError, RuntimeError" in made
 
 
+def test_a_word_that_looks_like_an_errors_name_is_not_told(layout: ds.Layout) -> None:
+    record(layout, "d", state="failed", exit_code=1, ready_at=5.0, last_error="ValueError: MyDivorceError and AlexTimeout")
+    layout.log_file.write_text(
+        "2026-12-25 08:00:00,001 WARNING [faden_agent.native.manager] Native worker x exited: MyDivorceError\n", encoding="utf-8")
+    made = text(layout)
+    assert "    errors named: ValueError, another error\n" in made
+    assert "a model's engine exited: another error" in made
+    assert "Divorce" not in made and "AlexTimeout" not in made
+
+
+def test_the_agents_own_errors_are_known() -> None:
+    package = Path(report.__file__).parent
+    ours = {name for path in package.rglob("*.py")
+            for name in re.findall(r"^\s*class ([A-Z]\w*(?:Error|Refused|Timeout))\b", path.read_text(encoding="utf-8"), re.MULTILINE)}
+    assert "NativeError" in ours
+    assert {name for name in ours if not name.startswith("Ray")} <= report.KNOWN_ERRORS  # Ray's are never on a Mac
+
+
 def test_what_repeats_is_told_once(layout: ds.Layout) -> None:
     lines = [line for line in text(layout).splitlines() if "Node stream unavailable" in line]
     assert lines == ["2026-12-25 08:00:09 (2 times) WARNING [faden_agent.service] "
@@ -115,6 +134,7 @@ def test_an_error_keeps_the_places_in_our_code(layout: ds.Layout) -> None:
     "The packet-filter check is late: no answer for 12 s", "440.1 GiB needed, 40.1 GiB allowed",
     "[faden_agent.service] stopped", "config.json has an auto_map key", "api.sock is gone, see agent.log",
     "10:15:20 build 26D123", "vllm_metal/engine.py line 40", "HTTP 503 from the server, version 0.35.0",
+    "torch.nn.functional failed", "no model.safetensors.index.json here", "libmlx.so and README.md, e.g. in 3.5GiB.",
 ])
 def test_plain_facts_stay(kept: str) -> None:
     assert report.Scrub(names=["alex", ""], models=[])(kept) == kept
@@ -123,7 +143,8 @@ def test_plain_facts_stay(kept: str) -> None:
 @pytest.mark.parametrize("private", [
     "password=hunter2", "'token': 'ab12'", '"api_key": "short one"', "Authorization: Bearer ab12cd", "sent Bearer ab12cd34",
     "FADEN_NODE_AGENT_ENROLLMENT_TOKEN=ab12", "passphrase: hunter2", "nas.office.lan", "db01.internal", "mail.hunter2.de",
-    "10.88.10.7", "[fd00::ab12]:443", "hunter2@mail.example.org", "/Users/hunter2/Documents", "Hunter2 was here",
+    "10.88.10.7", "10.88.10.7.", "10.88.10.7, then", "ab12.fritz.box", "api.ab12.app", "ab12.office.whatever", "mail.ab12.sh",
+    "ab12.example.berlin.", "[fd00::ab12]:443", "hunter2@mail.example.org", "/Users/hunter2/Documents", "Hunter2 was here",
 ])
 def test_what_must_not_be_posted_is_replaced(private: str) -> None:
     out = report.Scrub(names=["hunter2"])(f"Cannot use {private} now").lower().replace("<e-mail>", "")
@@ -166,6 +187,15 @@ def test_a_link_in_place_of_the_log_is_not_followed(layout: ds.Layout, tmp_path:
     other.write_text("2026-12-25 08:00:00,001 ERROR [x] of another file\n", encoding="utf-8")
     layout.log_file.unlink()
     layout.log_file.symlink_to(other)
+    assert text(layout).endswith("Warnings and errors of the agent\nnone\n")
+
+
+def test_a_second_name_for_another_file_is_not_read(layout: ds.Layout, tmp_path: Path) -> None:
+    """A hard link is no link to look at: the file has two names."""
+    other = tmp_path / "other"
+    other.write_text("2026-12-25 08:00:00,001 ERROR [x] of another file\n", encoding="utf-8")
+    layout.log_file.unlink()
+    layout.log_file.hardlink_to(other)
     assert text(layout).endswith("Warnings and errors of the agent\nnone\n")
 
 
