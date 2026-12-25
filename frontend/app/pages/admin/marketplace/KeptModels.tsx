@@ -91,7 +91,7 @@ export function KeptModels({ items, loading, error, onChanged, onHost, onOpen, c
     setScanning(true);
     setNotice(null);
     try {
-      const result = await modelsApi.scanLocal();
+      const result = await modelsApi.scanLocal({ hostCache: true });
       setNotice(
         result.imported_count > 0
           ? { severity: "success", text: t("marketplace.kept.scan_found", { count: result.imported_count }) }
