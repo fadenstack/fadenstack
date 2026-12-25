@@ -81,9 +81,10 @@ FIXED_MB = 2100
 PER_WORKER_MB = {"backend": 200, "gateway": 290, "pii": 1024}
 #: PII with a local model (GLiNER, GLiNER2) in place of the built-in English detector, while it loads and works.
 LOCAL_PII_MB = 3072
-#: The optional modules' own processes. Core PII has one HTTP owner and no task worker. Provenance is not
-#: measured yet: taken as skills', a service of the same kind (one web worker, a database, no models).
-MODULE_MB = {"mcp": 110, "skills": 90, "pii": 0, "provenance": 90}
+#: The optional modules' own processes. Core PII has one HTTP owner and no task worker. Provenance keeps the
+#: picture watermark's model loaded in three worker processes (two mark, one checks), whether or not a picture
+#: ever comes: 1300 MB after its start, 1520 at its peak, 1610 after two days (docker stats, 2026-12-25).
+MODULE_MB = {"mcp": 110, "skills": 90, "pii": 0, "provenance": 1500}
 #: One process of the backend's task worker (taskiq), before any download.
 TASK_WORKER_MB = 160
 #: The share of a host's memory kept for the models it runs, when its GPU has no memory of its own and the host

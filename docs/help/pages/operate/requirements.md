@@ -45,7 +45,9 @@ install publishes are free.
 | GPU machines | The runtime images for each kind of machine on disk; nothing measurable in CPU or memory |
 | Tracing | Disk for the trace store |
 
-To size the services again after changing the hardware, run `faden tune` and then `faden up`.
+To size the services again after changing the hardware, run `faden tune` and then `faden up`. `faden module enable`
+and `faden module disable` size them again too, and say so when the memory does not hold what is switched on;
+`faden up` then applies it.
 
 PII can use a compatible local NVIDIA GPU, or run on CPU without one. CPU handling is slower for concurrent
 requests and long documents. `faden doctor` reports compatibility and CPU availability. See
