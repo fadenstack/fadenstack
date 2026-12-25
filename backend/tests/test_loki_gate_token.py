@@ -212,6 +212,11 @@ def test_a_served_handshake_leaves_its_headers_out_of_the_log() -> None:
         served.debug("< GET %s HTTP/1.1", "/ws?token=abc")
         served.debug("< %s: %s", "Cookie", "fapiauth=secret")
         served.debug("> %s: %s", "Set-Cookie", "fapiauth=secret")
+        served.debug("< %s %s %s", "GET", "/ws?token=abc", "HTTP/1.1")  # how the Sans-I/O server may put it
+        served.debug("< %s", "TEXT '{\"cookie\": \"secret\"}' [22 bytes]")  # a frame's preview
+        served.debug("> EOF")
+        served.debug("! invalid handshake")
+        logging.LoggerAdapter(served, {"websocket": object()}).debug("%s", "a legacy connection's line")
         served.debug("connection open")
         served.info("< %s: %s", "an info line", "stays")
     finally:
