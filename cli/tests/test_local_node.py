@@ -157,3 +157,24 @@ def test_a_release_install_off_linux_says_why(monkeypatch: pytest.MonkeyPatch) -
     assert not local_node._provision_release(
         backend_url="http://b", advertise_host="", enrollment_token="t", use_sudo=False
     )
+
+
+# ── no direct Loki address (Loki's gate, shared/gate/bearer.conf) ──────────────
+
+
+def test_the_local_node_gets_no_loki_address() -> None:
+    """The agent asks the backend where its logs go and pushes through it: Loki's gate asks for a token."""
+    lines = local_node._build_env_lines("http://192.0.2.10:8000", "192.0.2.10", "enrol")
+    assert not [line for line in lines if "LOKI" in line]
+    assert lines[0] == "FADEN_NODE_AGENT_BACKEND_URL=http://192.0.2.10:8000"
+
+
+def test_a_machine_set_up_over_ssh_gets_no_loki_address() -> None:
+    script = local_node._build_remote_script(
+        repo_url="https://example.org/repo.git", branch="main", workdir="/opt/faden",
+        backend_url="https://faden.example.org", advertise_host="192.0.2.11",
+        enrollment_token="enrol",  # noqa: S106 - not a token
+        use_sudo=False,
+    )
+    assert "LOKI" not in script and ":3100" not in script
+    assert 'printf "FADEN_NODE_AGENT_BACKEND_URL=%s\\n" "$BACKEND_URL"' in script

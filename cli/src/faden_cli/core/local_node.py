@@ -109,24 +109,18 @@ def remove_local_node_agent(*, workspace: Path, use_sudo: bool = True) -> bool:
     return True
 
 
-def _derive_loki_url(backend_url: str) -> str:
-    """Derive Loki push URL from the backend URL (same host, port 3100)."""
-    parsed = urlparse(backend_url)
-    host = parsed.hostname or "127.0.0.1"
-    scheme = parsed.scheme or "http"
-    return f"{scheme}://{host}:3100"
-
-
 def _build_env_lines(
     backend_url: str,
     advertise_host: str,
     enrollment_token: str,
 ) -> list[str]:
-    """Build the common env lines for all provisioning paths."""
-    loki_url = _derive_loki_url(backend_url)
+    """Build the common env lines for all provisioning paths.
+
+    No Loki address: the agent asks the backend where its logs go (log-sink?via=backend) and pushes them over
+    its own authenticated connection. Loki's gate asks for a token no machine holds (shared/gate/bearer.conf).
+    """
     lines = [
         f"FADEN_NODE_AGENT_BACKEND_URL={backend_url}",
-        f"FADEN_NODE_AGENT_LOKI_URL={loki_url}",
     ]
     if advertise_host:
         lines.append(f"FADEN_NODE_AGENT_ADVERTISE_HOST={advertise_host}")
@@ -838,15 +832,11 @@ else
   mkdir -p "$MODEL_STORE" || true
 fi
 
-# Derive Loki URL from backend (same host, port 3100)
-BACKEND_HOST=$(echo "$BACKEND_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
-BACKEND_SCHEME=$(echo "$BACKEND_URL" | sed -E 's|^(https?)://.*|\1|')
-LOKI_URL="${{BACKEND_SCHEME}}://${{BACKEND_HOST}}:3100"
+# No Loki address: the agent asks the backend where its logs go and pushes them through it.
 
 TMP_ENV="$(mktemp)"
 {{
   printf "FADEN_NODE_AGENT_BACKEND_URL=%s\\n" "$BACKEND_URL"
-  printf "FADEN_NODE_AGENT_LOKI_URL=%s\\n" "$LOKI_URL"
   if [ -n "$ADVERTISE_HOST" ]; then
     printf "FADEN_NODE_AGENT_ADVERTISE_HOST=%s\\n" "$ADVERTISE_HOST"
   fi
