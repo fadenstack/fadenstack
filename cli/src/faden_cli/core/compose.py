@@ -333,7 +333,7 @@ def up(
         cmd.extend(services)
     result = _run(cmd, stream=True)
     tokens = _recreate_for_new_tokens(
-        ctx, services=services, recreated=force_recreate, failed=bool(result.returncode),
+        ctx, services=services, recreated=force_recreate, failed=bool(result.returncode), timeout=timeout,
     )
     return result.returncode or tokens
 
@@ -349,7 +349,12 @@ HELD_AFTER_FAILED_UP: frozenset[str] = frozenset({"faden-backend", "faden-backen
 
 
 def _recreate_for_new_tokens(
-    ctx: ComposeContext, *, services: list[str] | None, recreated: bool, failed: bool = False,
+    ctx: ComposeContext,
+    *,
+    services: list[str] | None,
+    recreated: bool,
+    failed: bool = False,
+    timeout: int = 0,
 ) -> int:
     """Recreate the services a changed token has not reached yet (core/secret_files.py, TOKEN_USERS).
 
@@ -372,15 +377,19 @@ def _recreate_for_new_tokens(
         secret_files.mark_recreated(project, pending)
         return 0
     held = [name for name in pending if failed and name in HELD_AFTER_FAILED_UP]
-    code = _recreate(ctx, project, [name for name in pending if name not in held])
+    code = _recreate(ctx, project, [name for name in pending if name not in held], timeout=timeout)
     if held:
         warning(f"{', '.join(held)} keep the old token: faden up did not finish. Once the gates have the new "
                 "one, they refuse it, until the next faden up that finishes recreates them.")
     return code
 
 
-def _recreate(ctx: ComposeContext, project: Path, due: list[str]) -> int:
-    """Recreate *due* (and the gate of each), then strike them from the note; name them when that fails."""
+def _recreate(ctx: ComposeContext, project: Path, due: list[str], *, timeout: int = 0) -> int:
+    """Recreate *due* (and the gate of each), then strike them from the note; name them when that fails.
+
+    Struck once they run and are healthy, within *timeout* seconds (:data:`HEALTHY_WITHIN` for 0). A gate is
+    healthy once nginx listens: one that refuses its new token stops, and stays noted.
+    """
     from faden_cli.core import secret_files  # noqa: PLC0415
 
     if not due:
@@ -390,12 +399,14 @@ def _recreate(ctx: ComposeContext, project: Path, due: list[str]) -> int:
     active = set(service_names(ctx))
     if not active:
         warning(f"Could not list the services. {still}")
-        return 0
+        return 1
     targets = [name for name in due if name in active]
     targets += [GATES[name] for name in targets if GATES.get(name) in active and GATES[name] not in targets]
     if targets:
         info(f"A token changed: recreating {', '.join(targets)}, so they use the new one.")
-        result = _run([*ctx.base_cmd(), "up", "-d", "--no-deps", "--force-recreate", *targets], stream=True)
+        waits = ["--wait", f"--wait-timeout={timeout or HEALTHY_WITHIN}"]
+        cmd = [*ctx.base_cmd(), "up", "-d", *waits, "--no-deps", "--force-recreate", *targets]
+        result = _run(cmd, stream=True)
         if result.returncode != 0:
             warning(still)
             return result.returncode

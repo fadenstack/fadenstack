@@ -21,6 +21,15 @@ x-logging: &faden-logging
     max-size: ${FADEN_LOG_MAX_SIZE:-50m}
     max-file: "${FADEN_LOG_MAX_FILE:-5}"
 
+# A gate is healthy once nginx listens on its port. A gate without a usable token stops at once (gate/run.sh);
+# without a check, `up --wait` took the instant before as started.
+x-gate-health: &faden-gate-health
+  test: ["CMD-SHELL", "nc -z 127.0.0.1 $$GATE_PORT"]
+  interval: 5s
+  timeout: 3s
+  retries: 3
+  start_period: 5s
+
 services:
   # -----------------------------
   # Platform base image (build-only, no runtime container)
@@ -1237,6 +1246,7 @@ services:
     secrets:
       - source: prometheus_token
         target: gate_token
+    healthcheck: *faden-gate-health
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
@@ -1288,6 +1298,7 @@ services:
     secrets:
       - source: loki_token
         target: gate_token
+    healthcheck: *faden-gate-health
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
@@ -1375,6 +1386,7 @@ services:
       GATE_PORT: "3000"
       GATE_UPSTREAM_PORT: "3002"
       GATE_ACCESS_URL: http://faden-backend:8000/api/admin/observability/grafana-access
+    healthcheck: *faden-gate-health
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
