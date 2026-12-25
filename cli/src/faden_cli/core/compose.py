@@ -110,6 +110,10 @@ class ComposeContext:
     #: A restore's copy of the sealing keys' files as they were (name: value), so their files may take the
     #: backup's values: the restore puts them back if it goes back (core/secret_files.py).
     kept_key_files: dict[str, str] = field(default_factory=dict)
+    #: A restore between its swap and the drop of the old databases: a key file that cannot be written raises
+    #: :class:`secret_files.SecretFileError` instead of ending the process, so the restore can go back
+    #: (commands/restore.py).
+    raise_key_file_errors: bool = False
 
     def write_secret_files(self, *, starts: bool = True) -> list[str]:
         """Write the content keys' files from .env, for a compose file that mounts them; the required keys missing.
@@ -117,7 +121,8 @@ class ComposeContext:
         Before every compose command: a file compose mounts that is not there becomes an empty folder Docker
         makes in its place (core/secret_files.py). A file that cannot be written stops a command that creates or
         starts containers (*starts*); any other (logs, down, ps, config, exec) goes on with the files as they
-        are, which the running containers already have, and says so.
+        are, which the running containers already have, and says so. A restore that can still go back gets the
+        error raised instead (:attr:`raise_key_file_errors`).
         """
         from faden_cli.core import secret_files  # noqa: PLC0415
 
@@ -130,6 +135,8 @@ class ComposeContext:
                 Path(str(self.project_dir)), Path(str(self.env_file)), kept=self.kept_key_files,
             )
         except (secret_files.SecretFileError, OSError) as exc:
+            if starts and self.raise_key_file_errors:
+                raise secret_files.SecretFileError(f"the keys' files could not be written: {exc}") from exc
             if starts:
                 error(f"The keys' files could not be written: {exc}")
                 sys.exit(1)

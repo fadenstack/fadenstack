@@ -1736,13 +1736,28 @@ def put_back(kept: Kept, ctx: ComposeContext) -> list[str]:
         except OSError as exc:
             problems.append(f"{rel}: {exc}")
     if kept.volumes:
-        failed: list[str] = []
+        problems.extend(_put_back_volumes(kept, ctx))
+    return problems
+
+
+def _put_back_volumes(kept: Kept, ctx: ComposeContext) -> list[str]:
+    """The volumes :func:`keep_before_restore` kept; what did not go back, one line each.
+
+    An error is one of the lines: :func:`put_back` keeps the lines before it, such as an ``.env`` that did not
+    go back.
+    """
+    failed: list[str] = []
+    problems: list[str] = []
+    try:
         restore_volumes(
             kept.work_dir, {"volumes": kept.volumes}, data_dir=data_dir_of(ctx.env_file), ctx=ctx, failed=failed
         )
-        problems.extend(
-            f"the volume {vol}: still the backup's (its content before the restore: "
-            f"{kept.work_dir / (vol + '.tar.gz')})"
-            for vol in failed
-        )
+    except (Exception, SystemExit) as exc:  # a step that ends the process too: the lines before it stay
+        why = "it stopped with the error above" if isinstance(exc, SystemExit) else str(exc)
+        problems.append(f"the volumes: {why} (their content before the restore is in {kept.work_dir})")
+    problems.extend(
+        f"the volume {vol}: still the backup's (its content before the restore: "
+        f"{kept.work_dir / (vol + '.tar.gz')})"
+        for vol in failed
+    )
     return problems
