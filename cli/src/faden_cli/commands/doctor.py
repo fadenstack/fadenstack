@@ -88,10 +88,16 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     gpu = report.gpu
     if gpu.has_gpu:
         for dev in gpu.devices:
+            memory = "uses this host's memory" if dev.unified_memory else f"{dev.vram_mb} MB"
             console.print(
                 f"[cyan]i[/cyan]  GPU: [bold]{dev.name}[/bold] "
-                f"({dev.vram_mb} MB) -- add this server as a machine to use it"
+                f"({memory}) -- add this server as a machine to use it"
             )
+            if dev.unified_memory:
+                console.print(
+                    "[cyan]i[/cyan]  Models on it share the memory with the server: faden tune sizes the services"
+                    " for what the models leave (--model-reserve-pct)."
+                )
     else:
         console.print("[cyan]i[/cyan]  GPU: none on this server (models run on the machines you add)")
 

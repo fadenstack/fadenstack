@@ -1019,6 +1019,15 @@ def deploy_cmd(
         else:
             success("All images pulled successfully.")
 
+    # Every image against this host's processor: one with no build for it would stop its service later with
+    # "exec format error", or not start at all (core/image_platform.py).
+    from faden_cli.core import image_platform  # noqa: PLC0415
+
+    host_arch = image_platform.host_arch()
+    if not image_platform.report(image_platform.mismatches(image_platform.compose_images(ctx), host_arch), host_arch):
+        error(f"Some images cannot run on this linux/{host_arch} host, so nothing was started.")
+        sys.exit(1)
+
     # ── 6. Start services ─────────────────────────────────────────
     console.print("\n[bold cyan]Step 5: Starting services…[/bold cyan]")
 
@@ -1143,7 +1152,9 @@ def deploy_cmd(
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
             create_enrollment_token,
+            is_loopback_url,
             provision_local_node_agent,
+            same_host_advertise_host,
         )
 
         # Auto-create enrollment token if none was provided and
@@ -1187,11 +1198,24 @@ def deploy_cmd(
         published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
         node_ca = published_ca if node_backend.startswith("https://") and published_ca.is_file() else None
 
+        # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
+        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host).
+        node_advertise = local_node_advertise_host.strip()
+        if remote_host is None:
+            node_advertise = same_host_advertise_host(node_backend, node_advertise)
+            if node_advertise:
+                info(f"The machine on this host offers its models at {node_advertise}.")
+            elif is_loopback_url(node_backend):
+                warning(
+                    "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
+                    " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
+                )
+
         ok = provision_local_node_agent(
             workspace=workspace_for_node,
             branch=branch,
             backend_url=node_backend,
-            advertise_host=local_node_advertise_host,
+            advertise_host=node_advertise,
             enrollment_token=enrollment_token,
             remote_host=remote_host,
             use_sudo=local_node_sudo,

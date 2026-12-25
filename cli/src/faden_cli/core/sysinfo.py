@@ -81,6 +81,13 @@ PER_WORKER_MB = {"backend": 200, "gateway": 290, "pii": 1024}
 MODULE_MB = {"mcp": 110, "skills": 90, "pii": 0, "provenance": 90}
 #: One process of the backend's task worker (taskiq), before any download.
 TASK_WORKER_MB = 160
+#: The share of a host's memory kept for the models it runs, when its GPU has no memory of its own and the host
+#: is a machine of its own server too (one NVIDIA DGX Spark running everything). vLLM asks for its share of all
+#: of the memory (the compiler's default for one model alone is 0.80); with 0.70 for models, the stack, the
+#: operating system and the page cache keep about a quarter. ``faden tune --model-reserve-pct`` changes it.
+UNIFIED_MODEL_RESERVE_PCT = 0.70
+#: More than this would leave the stack too little to start.
+MAX_MODEL_RESERVE_PCT = 0.90
 #: A model download holds up to one xet range (64 MB) per range it fetches at once.
 XET_RANGE_MB = 64
 #: Ranges fetched at once: fewer on a small server, never so few a download crawls.
@@ -176,6 +183,8 @@ class TuneProfile:
     download_ranges: int = MAX_DOWNLOAD_RANGES
     #: Workers the CPU budget allowed, before the memory had its say.
     cpu_workers: int = 0
+    #: The share of the host's memory kept for models running on this host (``UNIFIED_MODEL_RESERVE_PCT``).
+    model_reserve_pct: float = 0.0
 
     # ── Prefix map ────────────────────────────────────────────
     _ENV_PREFIX: dict[str, str] = field(
@@ -202,9 +211,14 @@ class TuneProfile:
 
     @property
     def memory_budget_mb(self) -> int:
-        """The memory Fadenstack may take on this host: all of it but the OS reserve."""
+        """The memory Fadenstack may take on this host: all of it but the OS reserve and the models' share."""
         total_mb = self.system.total_ram_bytes // (1024**2)
-        return max(0, int(total_mb - OS_RESERVE_MB - total_mb * OS_RESERVE_PCT))
+        return max(0, int(total_mb - OS_RESERVE_MB - total_mb * OS_RESERVE_PCT - total_mb * self.model_reserve_pct))
+
+    @property
+    def model_reserve_mb(self) -> int:
+        """The memory kept for models running on this host."""
+        return int(self.system.total_ram_bytes // (1024**2) * self.model_reserve_pct)
 
     def memory_mb(self) -> dict[str, int]:
         """What each part takes at its sizing, in MB: at rest, and a download under way."""
@@ -260,6 +274,7 @@ class TuneProfile:
             # What deploy and upgrade tune with again.
             "FADEN_TUNE_PROFILE": self.profile,
             "FADEN_TUNE_RESOURCE_PCT": str(self.resource_pct),
+            "FADEN_TUNE_MODEL_RESERVE_PCT": str(self.model_reserve_pct),
             # Sized by the memory (see ``_fit_memory``).
             "FADEN_BACKEND_TASK_WORKERS": str(self.task_workers),
             "FADEN_BACKEND_DOWNLOAD_RANGES": str(self.download_ranges),
@@ -294,6 +309,7 @@ def calculate_tune_profile(
     resource_pct: float = DEFAULT_RESOURCE_PCT,
     modules: frozenset[str] | set[str] = frozenset(),
     pii_backend: str = "presidio",
+    model_reserve_pct: float = 0.0,
 ) -> TuneProfile:
     """Calculate optimal scalability parameters for *profile*.
 
@@ -312,13 +328,17 @@ def calculate_tune_profile(
     modules
         The optional modules switched on (``pii``, ``mcp``, ``skills``, ``provenance``):
         they take memory, and PII's workers are counted only with it on.
+    model_reserve_pct
+        The share of the host's memory kept for models that run on this host in the same
+        memory (a GPU with no memory of its own); 0 counts all of it for the stack.
 
     The CPU sets the number of workers, and the memory then cuts it to what
     the host holds -- see ``TuneProfile._fit_memory``.
     """
     sys = system or detect_system()
     tp = TuneProfile(profile=profile, system=sys, resource_pct=resource_pct, modules=frozenset(modules),
-                     pii_memory_mb=1024 if pii_backend == "presidio" else 3072)
+                     pii_memory_mb=1024 if pii_backend == "presidio" else 3072,
+                     model_reserve_pct=min(MAX_MODEL_RESERVE_PCT, max(0.0, model_reserve_pct)))
 
     # Workers: dev keeps things light (1-2); prod scales within the CPU
     # budget (resource_pct of the physical cores, e.g. 2 of 8 at 25 %).

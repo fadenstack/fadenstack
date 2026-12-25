@@ -18,7 +18,9 @@ from faden_cli.core.sysinfo import (
     ALL_SERVICES,
     DB_SERVICES,
     DEFAULT_RESOURCE_PCT,
+    MAX_MODEL_RESERVE_PCT,
     RABBIT_SERVICES,
+    UNIFIED_MODEL_RESERVE_PCT,
     TuneProfile,
     calculate_tune_profile,
     detect_system,
@@ -57,11 +59,39 @@ def _resource_pct_of(env: dict[str, str]) -> float:
     return pct if _PCT_MIN <= pct <= _PCT_MAX else DEFAULT_RESOURCE_PCT
 
 
+def unified_memory_gpu() -> bool:
+    """Whether this host has a GPU with no memory of its own (core/detect.py): its models share the host's."""
+    from faden_cli.core.detect import detect_gpu  # noqa: PLC0415
+
+    try:
+        return any(device.unified_memory for device in detect_gpu().devices)
+    except Exception:  # sizing never fails on an inventory question
+        return False
+
+
+def _model_reserve_of(env: dict[str, str]) -> float:
+    """The models' share the install was tuned with; without one, ``UNIFIED_MODEL_RESERVE_PCT`` on such a host.
+
+    On a host whose GPU uses the host's memory, the stack is sized for what the models leave, whether or not a
+    machine has joined yet: the first model started next to a stack sized for all of it found too little free.
+    """
+    raw = (env.get("FADEN_TUNE_MODEL_RESERVE_PCT") or "").strip()
+    if raw:
+        try:
+            pct = float(raw)
+        except ValueError:
+            pct = -1.0
+        if 0.0 <= pct <= MAX_MODEL_RESERVE_PCT:
+            return pct
+    return UNIFIED_MODEL_RESERVE_PCT if unified_memory_gpu() else 0.0
+
+
 def tune_env(
     env_path: Path,
     *,
     profile: str | None = None,
     resource_pct: float | None = None,
+    model_reserve_pct: float | None = None,
     dry_run: bool = False,
 ) -> TuneProfile:
     """Size the services for this host, show it, and write it to *env_path*.
@@ -73,9 +103,11 @@ def tune_env(
     env = read_env_file(env_path)
     profile = profile or _profile_of(env)
     resource_pct = resource_pct or _resource_pct_of(env)
+    if model_reserve_pct is None:
+        model_reserve_pct = _model_reserve_of(env)
     tp = calculate_tune_profile(
         profile, system=detect_system(), resource_pct=resource_pct, modules=_modules_of(env),
-        pii_backend=env.get("FADEN_PII_BACKEND", "presidio"),
+        pii_backend=env.get("FADEN_PII_BACKEND", "presidio"), model_reserve_pct=model_reserve_pct,
     )
     show(tp)
     if dry_run:
@@ -139,8 +171,16 @@ def show_memory(tp: TuneProfile) -> None:
     for name, mb in parts.items():
         mem_table.add_row(name, str(mb))
     mem_table.add_row("[bold]total[/bold]", f"[bold]{sum(parts.values())}[/bold]")
+    if tp.model_reserve_pct:
+        mem_table.add_row(f"kept for models on this host ({round(tp.model_reserve_pct * 100)} %)", str(tp.model_reserve_mb))
     mem_table.add_row("available to Fadenstack", str(tp.memory_budget_mb))
     console.print(mem_table)
+    if tp.model_reserve_pct:
+        console.print(
+            f"[dim]This host's GPU uses the host's memory. Models started here should ask for no more than"
+            f" {round(tp.model_reserve_pct * 100)} % of it together (their memory share in the console); change"
+            f" the split with: faden tune --model-reserve-pct <0-{MAX_MODEL_RESERVE_PCT}>.[/dim]"
+        )
     workers = max(tp.workers.values())
     if workers < tp.cpu_workers:
         console.print(
