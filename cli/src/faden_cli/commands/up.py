@@ -35,10 +35,11 @@ def _not_healthy(ctx: ComposeContext) -> list[str]:
 
 
 def _stop_on_values_set_by_hand(ctx: ComposeContext) -> None:
-    """Values typed into .env by hand that nothing starts with: stop before a step writes or moves files.
+    """Values typed into .env by hand that nothing starts with: stop before later steps write or move files.
 
     A retention Loki cannot take, or 0 (logs kept for ever); a gate token the gates would not start with,
-    which the first compose command stops on (compose's write_secret_files).
+    which the first compose command stops on (compose's write_secret_files). After --env-gen and its tuning,
+    which write .env as asked.
     """
     from pathlib import Path  # noqa: PLC0415
 

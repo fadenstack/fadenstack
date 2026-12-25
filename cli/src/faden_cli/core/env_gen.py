@@ -63,10 +63,10 @@ def renew_gate_tokens(data: bytes) -> tuple[bytes, list[str]]:
         body = (line.splitlines() or [""])[0]  # without its ending, whichever splitlines found
         key, found, value = body.strip().partition("=")
         key, value = key.strip(), value.strip()
-        if not found or key not in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY) or key in seen:
+        if key not in (LOKI_TOKEN_KEY, PROMETHEUS_TOKEN_KEY) or key in seen:
             continue
-        seen.add(key)
-        if value and not usable_gate_token(value):
+        seen.add(key)  # with "=" or without: read_env_file takes the key from this line (bare: no value)
+        if found and value and not usable_gate_token(value):
             lines[number] = f"{key}={_random_secret()}{line[len(body):]}"
             renewed.insert(0, key)
     return "".join(lines).encode("utf-8"), renewed
