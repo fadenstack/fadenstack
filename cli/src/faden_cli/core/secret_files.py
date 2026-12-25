@@ -21,10 +21,11 @@ value. :class:`KeyFileDiffers` names the file, and nothing is written (ASVS 5.0 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from faden_cli.core.env_gen import read_env_file
+from faden_cli.core.env_gen import GATE_TOKEN_MIN, read_env_file
 from faden_cli.core.private_files import private_dir, sync_dir, write_durable, write_private
 
 FOLDER = "secrets"
@@ -65,6 +66,8 @@ TOKEN_USERS: dict[str, tuple[str, ...]] = {
     "FADEN_LOKI_TOKEN": ("loki-gate", "grafana", "alloy", "faden-backend", "faden-backend-worker"),
     "FADEN_PROMETHEUS_TOKEN": ("prometheus-gate", "grafana", "faden-backend"),
 }
+#: A token a gate starts with (gate/run.sh): the characters deploy writes, GATE_TOKEN_MIN of them at least.
+_GATE_TOKEN = re.compile(rf"[A-Za-z0-9_-]{{{GATE_TOKEN_MIN},}}")
 #: The services a changed token has not reached yet, one name a line (in the folder, beside the files).
 RECREATE = ".recreate"
 _READABLE = 0o644
@@ -89,6 +92,18 @@ class KeyFileDiffers(SecretFileError):  # noqa: N818 -- named like env_gen's Dat
             "  If .env holds the right value and no stored data needs the file's value any more, move the file out of "
             "the folder.\n"
             "  Then run the command again (Help: Backups, The key record)."
+        )
+
+
+class UnusableToken(SecretFileError):  # noqa: N818 -- named like KeyFileDiffers
+    """A token in ``.env`` that the gates would not start with: nothing was written."""
+
+    def __init__(self, env_file: Path, names: list[str]) -> None:
+        self.names = names
+        super().__init__(
+            f"{', '.join(names)} in {env_file}: a gate starts only with a token of {GATE_TOKEN_MIN} "
+            "characters or more, letters, digits, - and _ only, as faden deploy writes them. "
+            "Nothing was written."
         )
 
 
@@ -217,14 +232,22 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
 
     Those keep the file they have: it can be the last copy of a key whose line was lost, and an empty one would
     stop the service that reads it. A sealing key's file that holds another value, kept nowhere, stops the
-    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back). A token that
-    replaces another notes its users for ``faden up`` to recreate (:func:`pending_recreate`).
+    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back), as does a token
+    the gates would not start with. A token that replaces another notes its users for ``faden up`` to recreate
+    (:func:`pending_recreate`).
     """
     from faden_cli.core.registry import SECRET_FILE_KEYS  # noqa: PLC0415 -- an add-on's keys, added at start
 
     values = read_env_file(env_file) if env_file.is_file() else {}
     if found := replaced(project_dir, values, kept=kept):
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
+    # Checked here, not by a gate that stops at once and starts again and again: compose waits for it in vain.
+    unusable = [
+        name for name in TOKEN_USERS
+        if values.get(name, "").strip() and not _GATE_TOKEN.fullmatch(values[name])
+    ]
+    if unusable:
+        raise UnusableToken(env_file, unusable)
     folder = private_dir(project_dir / FOLDER)
     changed = False
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):

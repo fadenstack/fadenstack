@@ -333,7 +333,8 @@ def up(
         cmd.extend(services)
     result = _run(cmd, stream=True)
     tokens = _recreate_for_new_tokens(
-        ctx, services=services, recreated=force_recreate, failed=bool(result.returncode), timeout=timeout,
+        ctx, services=services, recreated=force_recreate, waited=wait, failed=bool(result.returncode),
+        timeout=timeout,
     )
     return result.returncode or tokens
 
@@ -353,6 +354,7 @@ def _recreate_for_new_tokens(
     *,
     services: list[str] | None,
     recreated: bool,
+    waited: bool = False,
     failed: bool = False,
     timeout: int = 0,
 ) -> int:
@@ -373,7 +375,7 @@ def _recreate_for_new_tokens(
     project = Path(str(ctx.project_dir))
     pending = secret_files.pending_recreate(project)
     pending = [name for name in pending if services is None or name in services]
-    if recreated and not failed:  # --force-recreate: up just did it
+    if recreated and waited and not failed:  # --force-recreate --wait: up just did it, and they are healthy
         secret_files.mark_recreated(project, pending)
         return 0
     held = [name for name in pending if failed and name in HELD_AFTER_FAILED_UP]
@@ -394,21 +396,29 @@ def _recreate(ctx: ComposeContext, project: Path, due: list[str], *, timeout: in
 
     if not due:
         return 0
-    still = (f"Not recreated for the new token: {', '.join(due)}. Until they are, the gates still accept the "
-             "old token. The next faden up that finishes recreates them.")
     active = set(service_names(ctx))
     if not active:
-        warning(f"Could not list the services. {still}")
+        warning(f"Could not list the services. Not recreated for the new token: {', '.join(due)}. Until they "
+                "are, the gates still accept the old token. The next faden up that finishes recreates them.")
         return 1
+    rows = ps(ctx)
+    # A gate that has no container gets none: a development stack starts no grafana-gate, its Grafana takes
+    # the gate's port (docker-compose.dev-infra.yaml).
+    gates = active & ({row.service for row in rows} or active)
     targets = [name for name in due if name in active]
-    targets += [GATES[name] for name in targets if GATES.get(name) in active and GATES[name] not in targets]
+    targets += [GATES[name] for name in targets if GATES.get(name) in gates and GATES[name] not in targets]
     if targets:
         info(f"A token changed: recreating {', '.join(targets)}, so they use the new one.")
         waits = ["--wait", f"--wait-timeout={timeout or HEALTHY_WITHIN}"]
         cmd = [*ctx.base_cmd(), "up", "-d", *waits, "--no-deps", "--force-recreate", *targets]
         result = _run(cmd, stream=True)
         if result.returncode != 0:
-            warning(still)
+            sick = [f"{row.service} ({row.health or row.state})" for row in ps(ctx) if row.service in targets
+                    and (row.state != "running" or row.health in ("unhealthy", "starting"))]
+            warning(f"Recreating for the new token did not finish: {', '.join(targets)}. "
+                    + (f"Not running and healthy: {', '.join(sick)}. " if sick else "")
+                    + "A gate not recreated still accepts the old token; one that stopped refuses every "
+                    "request. The next faden up that finishes recreates them.")
             return result.returncode
     # A service of a module that is off starts with the files as they are, whenever it starts.
     secret_files.mark_recreated(project, due)

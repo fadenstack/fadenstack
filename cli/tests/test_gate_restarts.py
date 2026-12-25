@@ -7,6 +7,7 @@ service stopped and did not start again.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -127,6 +128,28 @@ def test_a_gate_is_healthy_once_nginx_listens() -> None:
         check = compose["services"][gate]["healthcheck"]
         assert check["test"] == ["CMD-SHELL", "nc -z 127.0.0.1 $$GATE_PORT"], gate
         assert compose["services"][gate]["environment"]["GATE_PORT"], gate
+
+
+def test_compose_hands_each_gate_the_port_check(tmp_path: Path) -> None:
+    """The anchor and the $$ as compose reads them: a shell variable, not one from .env. nc: tried live."""
+    from faden_cli.core.env_gen import default_env_vars, write_env_file  # noqa: PLC0415
+
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("needs the docker CLI (not its daemon)")
+    env = tmp_path / ".env"
+    write_env_file(env, default_env_vars())
+    gates = ["loki-gate", "prometheus-gate", "grafana-gate"]
+    result = subprocess.run(  # noqa: S603 - docker from PATH, the repository's own compose file
+        [docker, "compose", "-f", str(SHARED / "docker-compose.yaml"), "--env-file", str(env),
+         "--project-directory", str(tmp_path), "config", "--format", "json", *gates],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr[-400:]
+    services = json.loads(result.stdout)["services"]
+    for gate in gates:
+        # Its output writes a $ that reaches the container as $$ again; one taken from .env would be gone.
+        assert services[gate]["healthcheck"]["test"] == ["CMD-SHELL", "nc -z 127.0.0.1 $$GATE_PORT"], gate
 
 
 def test_the_token_check_follows_linked_template_folders() -> None:
