@@ -587,3 +587,58 @@ async def test_two_tracebacks_in_one_second_come_back_in_the_order_they_were_wri
     assert [text for _, text in sent] == [*one, *two, one[0]]
     stamps = [ts for ts, _ in sent]
     assert len(set(stamps)) == len(stamps), "no two lines of a file share a time"
+
+
+# ── only the log files themselves ────────────────────────────────────────
+
+
+def _link(link: Path, target: Path, *, directory: bool = False) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except (OSError, NotImplementedError):  # pragma: no cover - needs privilege
+        pytest.skip("this platform will not create the symlink")
+
+
+async def test_a_link_among_the_logs_is_not_read(serve_dir: Path, tmp_path: Path) -> None:
+    """The container writes into the session folder too; a name there may lead anywhere on the machine."""
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.txt"
+    outside.write_text(_entry("not a log line") + "\n", encoding="utf-8")
+    loki = _Loki()
+    forwarder = _forwarder(tmp_path, loki)
+    (serve_dir / REPLICA_FILE).write_text(_entry("first") + "\n", encoding="utf-8")
+    await forwarder._collect_all()  # the first pass
+
+    _link(serve_dir / REPLICA_FILE.replace(".log", "x.log"), outside)  # appears while watching
+    with (serve_dir / REPLICA_FILE).open("a", encoding="utf-8") as handle:
+        handle.write(_entry("second") + "\n")
+    await forwarder._collect_all()
+
+    assert any("second" in line for line in loki.lines)
+    assert not any("not a log line" in line for line in loki.lines)
+    outside.unlink()
+
+
+async def test_a_serve_folder_leading_out_of_the_session_folder_is_not_followed(tmp_path: Path) -> None:
+    session_dir = tmp_path / "ray"
+    elsewhere = tmp_path / "elsewhere" / "logs" / "serve"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / REPLICA_FILE).write_text(_entry("a") + "\n", encoding="utf-8")
+    session_dir.mkdir()
+    _link(session_dir / "session_latest", tmp_path / "elsewhere", directory=True)
+
+    forwarder = RayServeLogForwarder(loki=_Loki(), host="192.0.2.71", session_dir=str(session_dir))
+
+    assert forwarder._serve_log_dir() is None
+
+
+async def test_a_file_swapped_after_it_was_looked_at_is_not_read(serve_dir: Path, tmp_path: Path) -> None:
+    log_file = serve_dir / REPLICA_FILE
+    log_file.write_text(_entry("first") + "\n", encoding="utf-8")
+    key = RayServeLogForwarder._identity(log_file)
+    log_file.unlink()
+    log_file.write_text(_entry("another") + "\n", encoding="utf-8")
+    if RayServeLogForwarder._identity(log_file) == key:  # pragma: no cover - the file system reused the inode
+        pytest.skip("the new file got the same inode")
+
+    with pytest.raises(OSError):
+        RayServeLogForwarder._read_from(log_file, 0, 1024, key)
