@@ -97,11 +97,13 @@ def restore_cmd(
     if not backup_crypto.is_encrypted(backup_path):
         _restore_cmd(backup_path, backup_path, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
         return
-    opened = _open(backup_path, key_file)
-    try:
-        _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
-    finally:
-        backup_crypto.close_backup(backup_path)
+    # SIGHUP or SIGTERM removes the decrypted copy before the process ends; a Ctrl+C reaches finally.
+    with backup_crypto.closed_on_signals(backup_path):
+        opened = _open(backup_path, key_file)
+        try:
+            _restore_cmd(backup_path, opened, db_only=db_only, skip_env=skip_env, verify_only=verify_only, yes=yes)
+        finally:
+            backup_crypto.close_backup(backup_path)
 
 
 #: Recovery keys typed wrong before the restore stops.

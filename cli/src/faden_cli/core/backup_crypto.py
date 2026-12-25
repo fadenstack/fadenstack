@@ -23,11 +23,14 @@ import hashlib
 import json
 import os
 import shutil
+import signal
+import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -332,3 +335,47 @@ def close_backup(backup_dir: Path) -> None:
     opened = backup_dir / OPENED
     if opened.exists():
         shutil.rmtree(opened, ignore_errors=os.name == "nt")
+
+
+#: What a closed terminal (SIGHUP) and a plain ``kill`` (SIGTERM) send. Python defines SIGTERM on Windows too,
+#: but a closed console window or a forced stop there is no signal it sees.
+CLOSING_SIGNALS: tuple[int, ...] = tuple(
+    getattr(signal, name) for name in ("SIGHUP", "SIGTERM") if hasattr(signal, name)
+)
+
+
+@contextmanager
+def closed_on_signals(backup_dir: Path) -> Iterator[None]:
+    """While a restore uses *backup_dir*'s decrypted copy, SIGHUP or SIGTERM removes the copy first.
+
+    The process then ends as that signal ends it, also when the removal fails; a further signal meanwhile
+    is ignored. A signal the process ignores already (``nohup``), or one handled outside Python, is left as
+    it is, so such a restore goes on. SIGKILL, a crash or a power loss can still leave the copy; the next
+    restore of that backup removes it first (:func:`open_backup`). For Linux and macOS. Outside the main
+    thread it installs nothing.
+    ASVS 5.0 V14.2.7 (sensitive data deleted once it is no longer needed).
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    chosen = [sig for sig in CLOSING_SIGNALS if signal.getsignal(sig) not in (signal.SIG_IGN, None)]
+
+    def remove_and_end(signum: int, _frame: object) -> None:
+        for sig in (*chosen, signal.SIGINT):  # one removal, then the end
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            shutil.rmtree(backup_dir / OPENED, ignore_errors=True)
+        finally:
+            signal.signal(signum, signal.SIG_DFL)
+            os.kill(os.getpid(), signum)
+            os._exit(128 + signum)
+
+    previous: dict[int, Any] = {}
+    try:
+        for sig in chosen:
+            previous[sig] = signal.signal(sig, remove_and_end)
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
