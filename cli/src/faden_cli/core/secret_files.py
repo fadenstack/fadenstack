@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from faden_cli.core.env_gen import read_env_file
-from faden_cli.core.private_files import private_dir, sync_dir, write_private
+from faden_cli.core.private_files import private_dir, sync_dir, write_durable, write_private
 
 FOLDER = "secrets"
 #: The files, by the .env key each is written from; compose's ``secrets:`` names them.
@@ -197,10 +197,9 @@ def pending_recreate(project_dir: Path) -> list[str]:
 
 
 def _note_recreate(folder: Path, services: list[str]) -> None:
-    """Note *services* durably, before the token file changes: a crash between the two loses no note."""
+    """Note *services* before the token file changes, whole or not at all: a crash loses no name noted."""
     names = list(dict.fromkeys([*pending_recreate(folder.parent), *services]))
-    data = "".join(f"{name}\n" for name in names).encode("utf-8")
-    write_private(folder / RECREATE, data, mode=0o600, durable=True)
+    write_durable(folder / RECREATE, "".join(f"{name}\n" for name in names).encode("utf-8"), mode=0o600)
 
 
 def mark_recreated(project_dir: Path, services: list[str]) -> None:
@@ -210,7 +209,7 @@ def mark_recreated(project_dir: Path, services: list[str]) -> None:
     if not left:
         path.unlink(missing_ok=True)
     else:
-        write_private(path, "".join(f"{name}\n" for name in left).encode("utf-8"), mode=0o600)
+        write_durable(path, "".join(f"{name}\n" for name in left).encode("utf-8"), mode=0o600)
 
 
 def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None = None) -> list[str]:
