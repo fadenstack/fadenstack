@@ -345,6 +345,7 @@ def test_without_a_container_list_each_gate_goes_with_its_service(
     '[{"Service": "loki", "State": "running"}, {"Service": "loki-gate", "State": "restarting"}]\nmore text\n',
     ('{"Service": "loki", "State": "running"}\nnot json\n["a list"]\n'
      '{"Service": "loki-gate", "State": "restarting"}'),
+    '  {"Service": "loki", "State": "running"}\n\t{"Service": "loki-gate", "State": "restarting"}\n',
 ])
 def test_ps_reads_both_ways_compose_writes_its_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: str,

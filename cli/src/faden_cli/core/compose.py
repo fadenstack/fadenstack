@@ -637,7 +637,7 @@ def ps(ctx: ComposeContext) -> list[ComposeService]:
     rows: list[object] = []
     for line in [found] if found.startswith("[") else found.splitlines():
         try:
-            parsed = _json.JSONDecoder().raw_decode(line)[0] if line.strip() else []
+            parsed = _json.JSONDecoder().raw_decode(line.strip())[0] if line.strip() else []
         except ValueError:
             continue
         rows.extend(parsed if isinstance(parsed, list) else [parsed])

@@ -276,7 +276,7 @@ _UNUSABLE_TOKENS = ["set-by-hand", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEf
 def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str,
 ) -> None:
-    """It seals nothing: fill_required_env writes a new one after the swap, before a compose command."""
+    """It seals nothing: restore_env puts a new one in with .env (test_backup_keys_r0.py)."""
     folder, reached = _backup_with(tmp_path, monkeypatch, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
 
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
@@ -285,19 +285,14 @@ def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
 
 
 @pytest.mark.parametrize("token", _UNUSABLE_TOKENS)
-def test_an_unusable_gate_token_gets_a_new_one(tmp_path: Path, token: str) -> None:
+def test_the_fill_leaves_an_unusable_gate_token_as_it_is(tmp_path: Path, token: str) -> None:
+    """The live .env: the next command that starts services names it (secret_files.UnusableToken)."""
     env = tmp_path / ".env"
-    values = {**default_env_vars(), "FADEN_LOKI_TOKEN": token}
-    write_env_file(env, values)
+    write_env_file(env, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
 
-    notes = fill_required_env(env)
-
-    after = read_env_file(env)
-    assert after["FADEN_LOKI_TOKEN"] != token and usable_gate_token(after["FADEN_LOKI_TOKEN"])
-    assert after["FADEN_PROMETHEUS_TOKEN"] == values["FADEN_PROMETHEUS_TOKEN"], "a usable one stays"
-    said = " ".join(" ".join(notes).split())
-    assert len(notes) == 1 and "FADEN_LOKI_TOKEN" in said and "It seals nothing" in said
-    assert token not in said and after["FADEN_LOKI_TOKEN"] not in said
+    assert fill_required_env(env) == []
+    assert read_env_file(env)["FADEN_LOKI_TOKEN"] == token
+    assert not usable_gate_token(token)
 
 
 def test_a_token_group_holds_one_value(tmp_path: Path) -> None:

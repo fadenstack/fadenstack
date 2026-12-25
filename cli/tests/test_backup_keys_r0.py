@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-from faden_cli.core import backup, backup_crypto, backup_key, key_record
+from faden_cli.core import backup, backup_crypto, backup_key, env_gen, key_record
 from faden_cli.core.compose import ComposeContext
 
 
@@ -101,6 +101,54 @@ def test_a_backup_without_a_record_leaves_the_install_without_one_after_its_rest
     assert backup.restore_env(folder, ctx.env_file, key_record_file="")  # type: ignore[arg-type]
 
     assert not key_record.path_for(ctx.env_file).exists()  # type: ignore[arg-type]
+
+
+#: Gate tokens set by hand that a gate does not start with: too short; base64 as openssl writes it; quoted
+#: (read_env_file keeps the quotes, and so does the file the gate reads).
+_UNUSABLE = ["set-by-hand", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEfGh==", '"' + "q" * 50 + '"']
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+@pytest.mark.parametrize("token", _UNUSABLE)
+def test_a_gate_token_the_gates_refuse_goes_in_as_a_new_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str, ending: str,
+) -> None:
+    """The live .env never holds it: every command that starts services stops on it, going back too."""
+    _, ctx = _install(tmp_path, record=True)
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    kept = "q" * 64
+    lines = ["VERSION=0.7.5", "FADEN_BACKEND_SETTINGS_MASTER_KEY=master", f"FADEN_LOKI_TOKEN={token}",
+             f"FADEN_PROMETHEUS_TOKEN={kept}"]
+    (folder / ".env.bak").write_bytes(ending.join([*lines, ""]).encode("utf-8"))
+    key_record.save_from_env(folder / ".env.bak")
+    said: list[str] = []
+    monkeypatch.setattr(backup, "warning", said.append)
+
+    assert backup.restore_env(folder, ctx.env_file, key_record_file=key_record.FILE)  # type: ignore[arg-type]
+
+    restored = ctx.env_file.read_bytes().decode("utf-8").split(ending)  # type: ignore[union-attr]
+    renewed = restored[2].removeprefix("FADEN_LOKI_TOKEN=")
+    assert renewed != token and env_gen.usable_gate_token(renewed)
+    assert [restored[0], restored[1], restored[3], restored[4]] == [*lines[:2], lines[3], ""], "byte for byte"
+    assert key_record.state(ctx.env_file) == "fresh", "the record follows the renewed .env"  # type: ignore[arg-type]
+    assert len(said) == 1 and "FADEN_LOKI_TOKEN" in said[0] and "It seals nothing" in said[0]
+    assert token not in said[0] and renewed not in said[0]
+
+
+def test_a_usable_gate_token_goes_in_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, ctx = _install(tmp_path, record=False)
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    text = "VERSION=0.7.5\nFADEN_LOKI_TOKEN=" + "q" * 64 + "\n# FADEN_PROMETHEUS_TOKEN=short\n"
+    data = text.encode("utf-8")
+    (folder / ".env.bak").write_bytes(data)
+    said: list[str] = []
+    monkeypatch.setattr(backup, "warning", said.append)
+
+    assert backup.restore_env(folder, ctx.env_file)  # type: ignore[arg-type]
+
+    assert ctx.env_file.read_bytes() == data and said == []  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize("name", ["../outside", "..", "sub/record", "..\\outside", "C:outside", "/etc/hostname"])

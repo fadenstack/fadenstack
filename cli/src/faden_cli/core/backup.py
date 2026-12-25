@@ -363,22 +363,34 @@ def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") 
 
     The provenance hash-key and watermark-key versions the install had stay beside the backup's: what was
     hashed or watermarked with any of them is checked with it (core/provenance_keys.py).
+
+    A gate token the gates would not start with (one set by hand, which faden up refused while the gates
+    ran on the one before) goes in as a new one: every command that starts services stops on it, the way
+    back after a restore's swap too. The record follows the renewed ``.env``.
     """
     from faden_cli.core import key_record, provenance_keys  # noqa: PLC0415
-    from faden_cli.core.env_gen import read_env_file, replace_file  # noqa: PLC0415
+    from faden_cli.core.env_gen import read_env_file, renew_gate_tokens, replace_file  # noqa: PLC0415
 
     src = backup_dir / ".env.bak"
     if not src.exists():
         warning("  No .env snapshot in backup.")
         return False
     before = read_env_file(env_path) if env_path.is_file() else {}
-    replace_file(env_path, src.read_bytes())
+    taken = src.read_bytes()
+    data, renewed = renew_gate_tokens(taken)
+    replace_file(env_path, data)
     # Only a file of the backup's own folder, whatever the manifest says (verify_backup refuses the backup too).
     record = backup_dir / key_record_file if _plain_name(key_record_file) else None
     if record is not None and record.is_file():
         replace_file(key_record.path_for(env_path), record.read_bytes())
     else:
         key_record.path_for(env_path).unlink(missing_ok=True)
+    if renewed:
+        key_record.carry(env_path, taken, data, keys_changed=False)
+        warning(
+            f"  {', '.join(renewed)} in the backup's .env: not a token the gates start with, so a new one "
+            "went in. It seals nothing: faden up recreates the services that use it."
+        )
     for note in provenance_keys.keep_after_restore(env_path, before):
         warning(f"  {note}")
     return True

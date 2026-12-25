@@ -270,8 +270,7 @@ def _restore_cmd(
 def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
     """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data.
 
-    A gate token the gates would not start with seals nothing: fill_required_env writes a new one after the
-    swap.
+    A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``.
     """
     from faden_cli.core.env_gen import lost_data_keys, read_env_file  # noqa: PLC0415
 
@@ -412,9 +411,7 @@ def _swap_in(
         if result.env_restored:
             env_path = kept.env_path or Path(str(ctx.env_file))
             # A .env backed up before a release required it may lack a key the compose file now requires. One
-            # that seals stored data is there: _refuse_lost_keys looked before anything stopped. A gate token
-            # set by hand that the gates would not start with gets a new one here, before the first compose
-            # command, which stops on it (secret_files.UnusableToken) where going back no longer runs.
+            # that seals stored data is there: _refuse_lost_keys looked before anything stopped.
             from faden_cli.core.env_gen import fill_required_env  # noqa: PLC0415
 
             for note in fill_required_env(env_path, profiles=list(cfg.profiles)):
