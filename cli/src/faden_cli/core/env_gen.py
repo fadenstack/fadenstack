@@ -89,13 +89,6 @@ DEPLOY_SETTINGS: dict[str, str] = {
     "FADEN_DATA_DIR": "",
 }
 
-#: What only a development stack sets (``faden dev up``, :func:`fill_dev_env`). Grafana takes its port itself
-#: there: the stack starts no grafana-gate, and the dev backend runs on the host, out of the gate's reach.
-DEV_SETTINGS: dict[str, str] = {
-    "FADEN_GRAFANA_HTTP_ADDR": "0.0.0.0",  # noqa: S104 - inside Grafana's container; published on 127.0.0.1
-    "FADEN_GRAFANA_HTTP_PORT": "3000",
-}
-
 BOOTSTRAP_TOKEN_KEY = "FADEN_BACKEND_BOOTSTRAP_TOKEN"  # noqa: S105 - the variable's name
 
 #: What the compose file has no fallback for (``${NAME:?...}``): compose stops on any of them missing, for
@@ -123,7 +116,8 @@ REQUIRED_KEYS: tuple[str, ...] = (
     # Chats are sealed with it. An install from before it reached the gateway (2 October 2026) sets one by
     # hand, and `faden secrets seal` seals what was written in plain text (features/admin-guardrails.md, phase 3).
     "FADEN_GATEWAY_ENCRYPTION_KEY",
-    # What Loki's and Prometheus's gates ask every request for (shared/gate/bearer.conf).
+    # What Loki's and Prometheus's gates ask every request for (shared/gate/bearer.conf). Compose mounts
+    # them as files (core/secret_files.py); `faden up` stops without them.
     LOKI_TOKEN_KEY,
     PROMETHEUS_TOKEN_KEY,
 )
@@ -254,7 +248,6 @@ def dev_env_vars(
         "REDIS_AUTH": pw,
         LOKI_TOKEN_KEY: "dev-loki-token",
         PROMETHEUS_TOKEN_KEY: "dev-prometheus-token",
-        **DEV_SETTINGS,
         "MINIO_ROOT_USER": "minio",
         "MINIO_ROOT_PASSWORD": pw,
         "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT": "http://minio:9000",
@@ -692,8 +685,6 @@ def fill_dev_env(env_path: Path) -> list[str]:
     current = read_env_file(env_path)
     dev = dev_env_vars()
     added = {key: dev[key] for key in REQUIRED_KEYS if not current.get(key)}
-    # Grafana without its gate; a value already set stays.
-    added.update({key: value for key, value in DEV_SETTINGS.items() if key not in current})
     if CREDENTIAL_PEPPER in added and current.get(SETTINGS_MASTER_KEY):
         added[CREDENTIAL_PEPPER] = current[SETTINGS_MASTER_KEY]  # what keyed the hashes before the setting
     if added:

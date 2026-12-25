@@ -28,6 +28,20 @@ faden_gate_watch() {
     done
 }
 
+# A token check (bearer.conf) takes its token from a file, never from .env's environment: refuse to start
+# without a usable one. An empty token would make "Bearer " pass; the characters are those deploy writes,
+# and nothing else can reach the server block.
+if [ -n "${GATE_TOKEN_FILE:-}" ]; then
+    GATE_TOKEN=$(cat "$GATE_TOKEN_FILE" 2>/dev/null || true)
+    case "$GATE_TOKEN" in
+        "" | *[!A-Za-z0-9_-]*)
+            echo "faden gate: no usable token in $GATE_TOKEN_FILE; not starting (faden up writes it from .env)" >&2
+            exit 1
+            ;;
+    esac
+    export GATE_TOKEN
+fi
+
 faden_gate_watch &
 # The image's own entrypoint fills the server block from /etc/nginx/templates, then runs nginx.
 exec /docker-entrypoint.sh nginx -g 'daemon off;'

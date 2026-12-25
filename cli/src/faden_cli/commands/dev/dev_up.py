@@ -1185,13 +1185,14 @@ def dev_up(
         from faden_cli.commands.dev.dev_init import _wait_for_postgres
         from faden_cli.core.compose import ComposeContext, up as compose_up
         from faden_cli.core.registry import INFRA_SERVICES
+        from faden_cli.core.workspace import dev_compose_files
 
         console.print("[cyan]Checking shared infrastructure…[/cyan]")
         compose_file = resolve_shared_compose(workspace)
         if compose_file:
             env_file = compose_file.parent / ".env"
             ctx = ComposeContext(
-                compose_files=[str(compose_file)],
+                compose_files=dev_compose_files(compose_file),
                 env_file=env_file if env_file.exists() else None,
                 project_dir=compose_file.parent,
             )

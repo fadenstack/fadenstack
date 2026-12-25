@@ -24,10 +24,15 @@ from faden_cli.core.env_gen import (
 )
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
-SERVICES = yaml.safe_load((SHARED / "docker-compose.yaml").read_text(encoding="utf-8"))["services"]
-REQUIRED = "${FADEN_PROMETHEUS_TOKEN:?"
+COMPOSE = yaml.safe_load((SHARED / "docker-compose.yaml").read_text(encoding="utf-8"))
+SERVICES = COMPOSE["services"]
 #: secrets.token_urlsafe(32) is 43 characters; deploy writes 48 bytes' worth.
 SHORTEST_TOKEN = 43
+
+
+def mounted(service: str) -> dict[str, str]:
+    """The compose secrets a service gets: source, target."""
+    return {item["source"]: item["target"] for item in SERVICES[service].get("secrets", [])}
 
 
 def test_prometheus_listens_on_its_own_loopback_only() -> None:
@@ -43,7 +48,9 @@ def test_the_gate_takes_prometheus_s_port_in_its_network() -> None:
     assert "ports" not in gate
     assert gate["environment"]["GATE_PORT"] == "9090"
     assert gate["environment"]["GATE_UPSTREAM_PORT"] == "9091"
-    assert gate["environment"]["GATE_TOKEN"].startswith(REQUIRED)
+    assert gate["environment"]["GATE_TOKEN_FILE"] == "/run/secrets/gate_token"
+    assert mounted("prometheus-gate") == {"prometheus_token": "gate_token"}
+    assert COMPOSE["secrets"]["prometheus_token"] == {"file": "./secrets/FADEN_PROMETHEUS_TOKEN"}
     assert gate["volumes"] == SERVICES["loki-gate"]["volumes"], "the same gate as Loki's"
     assert gate["image"] == SERVICES["loki-gate"]["image"]
 
@@ -51,17 +58,23 @@ def test_the_gate_takes_prometheus_s_port_in_its_network() -> None:
 def test_the_backend_and_grafana_send_the_token() -> None:
     backend = SERVICES["faden-backend"]["environment"]
     assert backend["FADEN_BACKEND_PROM_URL"] == "http://prometheus:9090"
-    assert backend["FADEN_BACKEND_PROM_TOKEN"].startswith(REQUIRED)
-    assert SERVICES["grafana"]["environment"]["FADEN_PROMETHEUS_TOKEN"].startswith(REQUIRED)
+    assert "FADEN_BACKEND_PROM_TOKEN" not in backend, "a file, never environment"
+    assert mounted("faden-backend")["prometheus_token"] == "FADEN_BACKEND_PROM_TOKEN"
+    assert mounted("grafana")["prometheus_token"] == "FADEN_PROMETHEUS_TOKEN"
+    assert "${FADEN_PROMETHEUS_TOKEN" not in (SHARED / "docker-compose.yaml").read_text(encoding="utf-8")
     sources_file = SHARED / "grafana" / "provisioning" / "datasources" / "prometheus.yaml"
     source = yaml.safe_load(sources_file.read_text(encoding="utf-8"))["datasources"][0]
     assert source["uid"] == "prometheus" and source["url"] == "http://prometheus:9090"
     assert source["jsonData"]["httpHeaderName1"] == "Authorization"
-    assert source["secureJsonData"]["httpHeaderValue1"] == "Bearer ${FADEN_PROMETHEUS_TOKEN}"
+    header = source["secureJsonData"]["httpHeaderValue1"]
+    assert header == "Bearer $__file{/run/secrets/FADEN_PROMETHEUS_TOKEN}"
 
 
 def test_deploy_writes_a_token_of_its_own_and_upgrade_adds_one(tmp_path: Path) -> None:
+    from faden_cli.core.secret_files import REQUIRED, SECRET_FILES  # noqa: PLC0415
+
     assert PROMETHEUS_TOKEN_KEY in REQUIRED_KEYS and PROMETHEUS_TOKEN_KEY in SECRET_KEYS
+    assert PROMETHEUS_TOKEN_KEY in SECRET_FILES and PROMETHEUS_TOKEN_KEY in REQUIRED
     values = default_env_vars()
     token = values[PROMETHEUS_TOKEN_KEY]
     assert len(token) >= SHORTEST_TOKEN and re.fullmatch(r"[A-Za-z0-9_-]+", token)

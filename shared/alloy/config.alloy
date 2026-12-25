@@ -2,11 +2,17 @@ logging {
   level = "info"
 }
 
-// Loki's gate asks every push for the token (shared/gate/bearer.conf; the compose file hands it in).
+// Loki's gate asks every push for the token (shared/gate/bearer.conf). The compose file mounts it as a file;
+// local.file reads it again when it changes.
+local.file "loki_token" {
+  filename  = "/run/secrets/FADEN_LOKI_TOKEN"
+  is_secret = true
+}
+
 loki.write "default" {
   endpoint {
     url          = "http://loki:3100/loki/api/v1/push"
-    bearer_token = sys.env("FADEN_LOKI_TOKEN")
+    bearer_token = local.file.loki_token.content
   }
 }
 

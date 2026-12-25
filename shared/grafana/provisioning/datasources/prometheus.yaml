@@ -18,4 +18,4 @@ datasources:
     jsonData:
       httpHeaderName1: Authorization
     secureJsonData:
-      httpHeaderValue1: Bearer ${FADEN_PROMETHEUS_TOKEN}
+      httpHeaderValue1: Bearer $__file{/run/secrets/FADEN_PROMETHEUS_TOKEN}

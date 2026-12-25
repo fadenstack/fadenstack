@@ -614,6 +614,11 @@ services:
       # The text watermark keys: the current one goes to the models it starts (core/provenance_keys.py).
       - source: provenance_watermark_keys
         target: FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS
+      # What Loki's and Prometheus's gates ask for (gate/bearer.conf).
+      - source: loki_token
+        target: FADEN_BACKEND_LOKI_TOKEN
+      - source: prometheus_token
+        target: FADEN_BACKEND_PROM_TOKEN
     environment:
       FADEN_BACKEND_HOST: 0.0.0.0
       FADEN_BACKEND_PORT: 8000
@@ -648,7 +653,6 @@ services:
       FADEN_BACKEND_LLM_GRAPH_DB_USER: ${POSTGRES_USER:-postgres}
       FADEN_BACKEND_LLM_GRAPH_DB_PASS: ${POSTGRES_PASSWORD:?set it in .env; an install that ran without it keeps its data only with the old default value (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_LOKI_BASE_URL: http://faden-loki:3100
-      FADEN_BACKEND_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_COOKIE_SECURE: "false"
       USERS_SECRET: ${USERS_SECRET:-}
       # Asked for before the first administrator is created (POST /api/bootstrap);
@@ -697,7 +701,6 @@ services:
       # FADEN_BACKEND_LLM_MONITORING_ENABLED=false.
       FADEN_BACKEND_LLM_MONITORING_ENABLED: ${FADEN_BACKEND_LLM_MONITORING_ENABLED:-true}
       FADEN_BACKEND_PROM_URL: http://prometheus:9090
-      FADEN_BACKEND_PROM_TOKEN: ${FADEN_PROMETHEUS_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_PROM_TARGETS_FILE: /opt/faden/monitoring/prometheus/targets.json
       FADEN_BACKEND_PROM_DASHBOARD_DIR: /opt/faden/monitoring/dashboards
       FADEN_BACKEND_DASH_TEMPLATE: /opt/faden/monitoring/templates/vllm-runtime.json
@@ -772,6 +775,9 @@ services:
       # The text watermark keys: the current one goes to the models it starts (core/provenance_keys.py).
       - source: provenance_watermark_keys
         target: FADEN_BACKEND_PROVENANCE_WATERMARK_KEYS
+      # What Loki's gate asks for (gate/bearer.conf).
+      - source: loki_token
+        target: FADEN_BACKEND_LOKI_TOKEN
     environment:
       FADEN_BACKEND_ENVIRONMENT: ${FADEN_BACKEND_ENVIRONMENT:-production}
       FADEN_BACKEND_DB_HOST: postgres
@@ -792,7 +798,6 @@ services:
       FADEN_BACKEND_LLM_GRAPH_DB_USER: ${POSTGRES_USER:-postgres}
       FADEN_BACKEND_LLM_GRAPH_DB_PASS: ${POSTGRES_PASSWORD:?set it in .env; an install that ran without it keeps its data only with the old default value (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_LOKI_BASE_URL: http://faden-loki:3100
-      FADEN_BACKEND_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
       FADEN_BACKEND_COOKIE_SECURE: "false"
       USERS_SECRET: ${USERS_SECRET:-}
       # Module enabled flags + service URLs (Docker-internal for health probes)
@@ -1227,7 +1232,11 @@ services:
     environment:
       GATE_PORT: "9090"
       GATE_UPSTREAM_PORT: "9091"
-      GATE_TOKEN: ${FADEN_PROMETHEUS_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
+      # run.sh reads it into the server block, and starts no gate without one.
+      GATE_TOKEN_FILE: /run/secrets/gate_token
+    secrets:
+      - source: prometheus_token
+        target: gate_token
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
@@ -1274,7 +1283,11 @@ services:
     environment:
       GATE_PORT: "3100"
       GATE_UPSTREAM_PORT: "3101"
-      GATE_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
+      # run.sh reads it into the server block, and starts no gate without one.
+      GATE_TOKEN_FILE: /run/secrets/gate_token
+    secrets:
+      - source: loki_token
+        target: gate_token
     volumes:
       - ./gate/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gate/run.sh:/etc/nginx/faden-gate.sh:ro
@@ -1313,15 +1326,18 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_AUTH_ANONYMOUS_ORG_NAME: Main Org.
+      # No version for the anonymous viewer: /api/health stays open at the gate for the backend's check.
+      GF_AUTH_ANONYMOUS_HIDE_VERSION: "true"
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_AUTH_BASIC_ENABLED: "false"
-      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/grafana/"
-      # This container's own loopback only: the anonymous viewer reads every
-      # data source. grafana-gate shares this container's network and takes
-      # :3000 (gate/console.conf). `faden dev up` starts no gate; its .env
-      # sets 0.0.0.0 and 3000, so Grafana takes the port itself there.
-      GF_SERVER_HTTP_ADDR: ${FADEN_GRAFANA_HTTP_ADDR:-127.0.0.1}
-      GF_SERVER_HTTP_PORT: ${FADEN_GRAFANA_HTTP_PORT:-3002}
+      # :3000, the gate's port, not http_port: links and redirects go where requests come in.
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:3000/grafana/"
+      # This container's own loopback only, and no setting in .env moves it:
+      # the anonymous viewer reads every data source. grafana-gate shares this
+      # container's network and takes :3000 (gate/console.conf). `faden dev up`
+      # starts no gate and adds docker-compose.dev-infra.yaml instead.
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: "3002"
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_PLUGINS_PREINSTALL: ""
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
@@ -1332,10 +1348,12 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_SECURITY_DISABLE_GRAVATAR: "true"
-      # The Loki data source sends it (grafana/provisioning/datasources/ds.yaml).
-      FADEN_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
-      # The Prometheus data source sends it (grafana/provisioning/datasources/prometheus.yaml).
-      FADEN_PROMETHEUS_TOKEN: ${FADEN_PROMETHEUS_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
+    # The Loki and Prometheus data sources send them (grafana/provisioning/datasources, $__file{...}).
+    secrets:
+      - source: loki_token
+        target: FADEN_LOKI_TOKEN
+      - source: prometheus_token
+        target: FADEN_PROMETHEUS_TOKEN
     volumes:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
@@ -1382,9 +1400,10 @@ services:
       run --server.http.listen-addr=127.0.0.1:12345
       --disable-reporting
       /etc/alloy/config.alloy
-    environment:
-      # Its pushes to Loki carry it (alloy/config.alloy).
-      FADEN_LOKI_TOKEN: ${FADEN_LOKI_TOKEN:?set it in .env, as faden deploy and faden upgrade do (Help, Installing, Secrets in .env)}
+    # Its pushes to Loki carry it (alloy/config.alloy, local.file).
+    secrets:
+      - source: loki_token
+        target: FADEN_LOKI_TOKEN
     volumes:
       - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
       # Docker Desktop on Windows exposes the socket here; Linux path is /var/run/docker.sock
@@ -1463,3 +1482,10 @@ secrets:
     # The keys of the text watermark the model runtimes put into answers (vLLM's --watermark-config): every
     # version ever used, the highest current (`1:<whole number>,...`). Empty while the module is off.
     file: ./secrets/FADEN_PROVENANCE_WATERMARK_KEYS
+  loki_token:
+    # What Loki's gate asks every request for (gate/bearer.conf). As a file, not environment: docker inspect
+    # does not show it, and an older release's .env without it still passes the compose file (going back).
+    file: ./secrets/FADEN_LOKI_TOKEN
+  prometheus_token:
+    # The same for Prometheus's gate.
+    file: ./secrets/FADEN_PROMETHEUS_TOKEN

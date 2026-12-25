@@ -12,4 +12,4 @@ datasources:
     jsonData:
       httpHeaderName1: Authorization
     secureJsonData:
-      httpHeaderValue1: Bearer ${FADEN_LOKI_TOKEN}
+      httpHeaderValue1: Bearer $__file{/run/secrets/FADEN_LOKI_TOKEN}

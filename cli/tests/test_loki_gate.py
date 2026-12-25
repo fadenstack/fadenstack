@@ -27,16 +27,22 @@ from faden_cli.core.env_gen import (
     write_env_file,
 )
 from faden_cli.core.registry import INFRA_SERVICES
+from faden_cli.core.secret_files import REQUIRED, SECRET_FILES
 
 SHARED = Path(__file__).resolve().parents[2] / "shared"
-SERVICES = yaml.safe_load((SHARED / "docker-compose.yaml").read_text(encoding="utf-8"))["services"]
-REQUIRED = "${FADEN_LOKI_TOKEN:?"
+COMPOSE = yaml.safe_load((SHARED / "docker-compose.yaml").read_text(encoding="utf-8"))
+SERVICES = COMPOSE["services"]
 #: Where Loki listens inside its container (loki/local-config.yaml); the gate takes 3100.
 LOKI_OWN_PORT = 3101
 #: secrets.token_urlsafe(32) is 43 characters; deploy writes 48 bytes' worth.
 SHORTEST_TOKEN = 43
 #: subprocess.run before any test's monkeypatch of it.
 REAL_RUN = subprocess.run
+
+
+def mounted(service: str) -> dict[str, str]:
+    """The compose secrets a service gets: source, target."""
+    return {item["source"]: item["target"] for item in SERVICES[service].get("secrets", [])}
 
 
 def test_loki_listens_on_its_own_loopback_only() -> None:
@@ -55,7 +61,9 @@ def test_the_gate_takes_loki_s_port_in_loki_s_network() -> None:
     assert SERVICES["loki"]["ports"] == ["${LOKI_BIND:-127.0.0.1}:3100:3100"]
     assert gate["environment"]["GATE_PORT"] == "3100"
     assert gate["environment"]["GATE_UPSTREAM_PORT"] == "3101"
-    assert gate["environment"]["GATE_TOKEN"].startswith(REQUIRED), "no gate without a token"
+    assert gate["environment"]["GATE_TOKEN_FILE"] == "/run/secrets/gate_token", "run.sh refuses it empty"
+    assert "GATE_TOKEN" not in gate["environment"], "never environment: docker inspect shows that"
+    assert mounted("loki-gate") == {"loki_token": "gate_token"}
     assert gate["image"] == SERVICES["nginx"]["image"], "the image the stack already has"
     assert "./gate/bearer.conf:/etc/nginx/templates/default.conf.template:ro" in gate["volumes"]
     assert "./gate/nginx.conf:/etc/nginx/nginx.conf:ro" in gate["volumes"]
@@ -69,27 +77,40 @@ def test_the_gate_passes_on_only_requests_with_the_token() -> None:
     assert "proxy_pass http://127.0.0.1:${GATE_UPSTREAM_PORT};" in conf
     assert 'proxy_set_header Authorization "";' in conf, "the token goes no further"
     main = (SHARED / "gate" / "nginx.conf").read_text(encoding="utf-8")
-    assert "access_log off;" in main, "Alloy would push the gate's own line for every push"
+    assert "access_log /dev/stdout combined if=$faden_gate_refused;" in main, "refused requests only"
+    assert re.search(r"map \$status \$faden_gate_refused \{\s+401\s+1;\s+403\s+1;\s+default 0;", main), (
+        "a line for every push would feed itself: Alloy pushes the gate's output through the gate"
+    )
     assert re.search(r"map_hash_bucket_size (\d+);", main)
+    assert main.index("map_hash_bucket_size") < main.index("map $"), "nginx refuses it after a map"
     assert int(re.search(r"map_hash_bucket_size (\d+);", main).group(1)) > len("Bearer ") + 64
+
+
+def test_the_token_is_a_file_the_cli_writes_from_env() -> None:
+    """As a file: docker inspect does not show it, and an older release's .env passes the compose file."""
+    assert COMPOSE["secrets"]["loki_token"] == {"file": "./secrets/FADEN_LOKI_TOKEN"}
+    assert LOKI_TOKEN_KEY in SECRET_FILES and LOKI_TOKEN_KEY in REQUIRED, "faden up stops without it"
+    compose = (SHARED / "docker-compose.yaml").read_text(encoding="utf-8")
+    assert "${FADEN_LOKI_TOKEN" not in compose, "no service gets it as environment"
 
 
 def test_every_loki_client_sends_the_token() -> None:
     for name in ("faden-backend", "faden-backend-worker"):
-        environment = SERVICES[name]["environment"]
-        assert environment["FADEN_BACKEND_LOKI_BASE_URL"] == "http://faden-loki:3100"
-        assert environment["FADEN_BACKEND_LOKI_TOKEN"].startswith(REQUIRED)
+        assert SERVICES[name]["environment"]["FADEN_BACKEND_LOKI_BASE_URL"] == "http://faden-loki:3100"
+        assert mounted(name)["loki_token"] == "FADEN_BACKEND_LOKI_TOKEN", "the settings' secrets_dir reads it"
     for name in ("grafana", "alloy"):
-        assert SERVICES[name]["environment"]["FADEN_LOKI_TOKEN"].startswith(REQUIRED)
+        assert mounted(name)["loki_token"] == "FADEN_LOKI_TOKEN"
         assert "loki-gate" in SERVICES[name]["depends_on"]
     alloy = (SHARED / "alloy" / "config.alloy").read_text(encoding="utf-8")
-    assert re.search(r'bearer_token\s+=\s+sys\.env\("FADEN_LOKI_TOKEN"\)', alloy)
+    assert re.search(r'local\.file "loki_token" \{\s+filename\s+=\s+"/run/secrets/FADEN_LOKI_TOKEN"\s+'
+                     r"is_secret\s+=\s+true", alloy)
+    assert re.search(r"bearer_token\s+=\s+local\.file\.loki_token\.content", alloy)
     sources_file = SHARED / "grafana" / "provisioning" / "datasources" / "ds.yaml"
     sources = yaml.safe_load(sources_file.read_text(encoding="utf-8"))
     loki = next(source for source in sources["datasources"] if source["type"] == "loki")
     assert loki["url"] == "http://loki:3100"
     assert loki["jsonData"]["httpHeaderName1"] == "Authorization"
-    assert loki["secureJsonData"]["httpHeaderValue1"] == "Bearer ${FADEN_LOKI_TOKEN}"
+    assert loki["secureJsonData"]["httpHeaderValue1"] == "Bearer $__file{/run/secrets/FADEN_LOKI_TOKEN}"
 
 
 def test_deploy_writes_a_random_token_and_upgrade_adds_one_it_then_keeps(tmp_path: Path) -> None:
@@ -121,7 +142,7 @@ def test_a_development_stack_starts_the_gate_with_loki() -> None:
     assert INFRA_SERVICES.index("loki-gate") == INFRA_SERVICES.index("loki") + 1
 
 
-def test_compose_hands_the_gate_and_its_clients_the_one_token(tmp_path: Path) -> None:
+def test_compose_hands_the_gate_and_its_clients_the_one_file(tmp_path: Path) -> None:
     docker = shutil.which("docker")
     if docker is None:
         pytest.skip("needs the docker CLI (not its daemon)")
@@ -135,18 +156,17 @@ def test_compose_hands_the_gate_and_its_clients_the_one_token(tmp_path: Path) ->
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr[-400:]
-    services = json.loads(result.stdout)["services"]
-    token = values[LOKI_TOKEN_KEY]
-    assert services["loki-gate"]["environment"]["GATE_TOKEN"] == token
-    assert services["loki-gate"]["network_mode"] == "service:loki"
-    assert services["grafana"]["environment"]["FADEN_LOKI_TOKEN"] == token
-    assert services["alloy"]["environment"]["FADEN_LOKI_TOKEN"] == token
-    assert services["faden-backend"]["environment"]["FADEN_BACKEND_LOKI_TOKEN"] == token
+    config = json.loads(result.stdout)
+    assert values[LOKI_TOKEN_KEY] not in result.stdout, "in no service's environment"
+    assert Path(config["secrets"]["loki_token"]["file"]) == tmp_path / "secrets" / LOKI_TOKEN_KEY
+    for service in ("loki-gate", "grafana", "alloy", "faden-backend"):
+        assert "loki_token" in [item["source"] for item in config["services"][service]["secrets"]], service
+    assert config["services"]["loki-gate"]["network_mode"] == "service:loki"
 
     write_env_file(env, {key: value for key, value in values.items() if key != LOKI_TOKEN_KEY})
-    refused = REAL_RUN(
+    older = REAL_RUN(
         [docker, "compose", "-f", str(SHARED / "docker-compose.yaml"), "--env-file", str(env),
          "--project-directory", str(tmp_path), "config", "--quiet", "loki-gate"],
         capture_output=True, text=True, check=False,
     )
-    assert refused.returncode != 0 and "FADEN_LOKI_TOKEN" in refused.stderr
+    assert older.returncode == 0, "an older release's .env, put back by going back, passes (gate G1)"
