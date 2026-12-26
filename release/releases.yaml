@@ -35,6 +35,8 @@ releases:
       https://fadenstack.com/security/notices/
     highlights:
       - "If the gateway could not read the console's database at its start, it keeps trying. Until it can, a tenant without its own PII policy gets `503` (`pii_settings_unavailable`) for cloud models. Local models still answer."
+      - "Apps in the pages of websites you allow, such as your own Nextcloud, can now sign in and use their agents. Set the list in **Settings** › **General** › **Allowed app websites** or with `faden app-origins`. https://help.fadenstack.com/operate/apps/#allowed-app-websites"
+      - "For HTTPS with a private certificate authority, the new console page **Access control** › **Server certificate** offers its `ca.crt` with install steps."
       - "Fixed: A model download that was stopped and started again no longer keeps the deployment on \"Downloading ... to the Fadenstack server\". Before, it started a new download every 20 seconds."
       - "Fixed: On Linux, the console's \"Add a machine\" line run with `sudo` no longer disconnects a machine after a first install or an agent update. It now updates an agent where it runs."
       - "Fixed: A first deploy no longer stalls while Langfuse's database is set up. Before, the deploy could stop with error P3009. To recover an install that stopped this way: https://help.fadenstack.com/operate/upgrading/#langfuse-stops-with-p3009"
