@@ -514,9 +514,15 @@ def _resolve_agent_host(claimed: str, request: Request) -> str:
     The whole claim is read (ASVS 5.0 V2.2.1): an address with a zone that names
     no interface is not one, and counts like a name.
     """
+    return this_host.canonical_address(claimed) or _request_source_ip(request) or claimed
+
+
+def _refusal(exc: PermissionError, claimed: str) -> str:
+    """What a machine refused for its host is told: with a name, the address it came from was refused."""
     if this_host.is_address(claimed):
-        return claimed
-    return _request_source_ip(request) or claimed
+        return str(exc)
+    return (f"{exc} It reported a name, and the address it came from leads to this server's own host: "
+            "report this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).")
 
 
 @router.post(
@@ -553,6 +559,8 @@ async def system_node_enroll(
             capabilities=body.capabilities,
             version=body.version,
         )
+    except this_host.HostRefusedError as exc:  # the token is fine: the host is not
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_refusal(exc, body.host)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     return NodeEnrollResponse(**payload)
@@ -591,7 +599,7 @@ async def system_node_join_request(
             source_ip=_request_source_ip(request),
         )
     except this_host.HostRefusedError as exc:  # final: asking again later changes nothing
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_refusal(exc, body.host)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     return NodeJoinRequestCreated(**payload)
@@ -1445,8 +1453,7 @@ async def system_node_stream(websocket: WebSocket) -> None:
                     adv_clean = adv.strip()
                     # Not an address, or a zone that names no interface: keep
                     # _client_ip (ASVS 5.0 V2.2.1).
-                    if this_host.is_address(adv_clean):
-                        _host_for_hb = adv_clean
+                    _host_for_hb = this_host.canonical_address(adv_clean) or _host_for_hb
                 await service.heartbeat_node(
                     node=node,
                     status=status_value,

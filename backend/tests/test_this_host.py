@@ -272,7 +272,7 @@ def test_ipv6_forms_of_a_reserved_ipv4_address_are_reserved(host: str, monkeypat
 def test_unspecified_and_loopback_ipv6_are_not_read_as_ipv4() -> None:
     assert str(this_host._address("::")) == "::"
     assert str(this_host._address("::1")) == "::1"
-    assert this_host.is_loopback("::1") and not this_host.is_loopback("::")
+    assert this_host.is_loopback("::1") and this_host.is_loopback("::")  # unspecified: the machine itself too
 
 
 def test_the_containers_gateway_is_reserved(monkeypatch: pytest.MonkeyPatch, gateways: set[Any]) -> None:
@@ -389,3 +389,30 @@ def test_a_budget_too_small_for_the_least_share_is_never_lifted(monkeypatch: pyt
         assert fit_mod.plan_metal(_needs(0.5), metal_from_node(_node())).status == "too_large"
         with pytest.raises(ValueError, match=r"leaves a model 0\.0 GiB"):
             admission.memory_budget(_node(), None)
+
+
+@pytest.mark.parametrize(("claimed", "stored"), [
+    ("10.1", "10.0.0.1"), ("167772161", "10.0.0.1"), ("[::1]", "::1"), ("::ffff:192.0.2.1", "192.0.2.1"),
+    ("FE80:0::1%en0", "fe80::1"), ("spark.lan", None), ("x@192.0.2.1", None),
+])
+def test_an_address_is_stored_in_one_form(claimed: str, stored: str | None) -> None:
+    """ASVS 5.0 V2.2.1: the raw text would reach the dial URL and the certificate's names."""
+    assert this_host.canonical_address(claimed) == stored
+
+
+def test_unspecified_addresses_mean_the_machine_itself() -> None:
+    assert this_host.is_loopback("0.0.0.0") and this_host.is_loopback("::")
+
+
+def test_an_ignored_address_is_logged_once_an_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    from faden_backend.services.nodes import service as node_service  # noqa: PLC0415
+
+    now = [5000.0]
+    monkeypatch.setattr(node_service.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(node_service, "_IGNORED_LOGGED", {})
+    said = [node_service._first_in_a_while("a", "172.18.0.1") for _ in range(3)]
+    assert said == [True, False, False]
+    assert node_service._first_in_a_while("a", "172.18.0.9")
+    now[0] += node_service._IGNORED_EVERY_S
+    assert node_service._first_in_a_while("a", "172.18.0.9")
+
