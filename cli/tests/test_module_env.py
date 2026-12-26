@@ -200,6 +200,40 @@ def test_a_mac_whose_docker_is_stopped_switches_no_module_on(
     assert yaml.safe_load((tmp_path / "faden.yaml").read_text(encoding="utf-8"))["profiles"] == ["pii"]
 
 
+def test_an_intel_mac_whose_docker_is_stopped_switches_no_module_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install = tmp_path / "install"
+    install.mkdir()
+    (install / ".env").write_text(TUNED, encoding="utf-8")
+    config = tmp_path / "faden.yaml"
+    config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": []}), encoding="utf-8")
+    monkeypatch.setenv("FADEN_CONFIG", str(config))
+    intel = SystemInfo(physical_cores=8, logical_cores=16, total_ram_bytes=32 * 1024**3, mac=True)
+    monkeypatch.setattr(tune, "detect_system", lambda: intel)
+    result = CliRunner().invoke(module_group, ["enable", "provenance"])
+    assert result.exit_code != 0 and (install / ".env").read_text(encoding="utf-8") == TUNED
+
+
+def test_the_host_is_looked_at_once_when_a_module_is_switched_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker stopping between the check and the sizing must not size by the whole Mac."""
+    install = tmp_path / "install"
+    install.mkdir()
+    (install / ".env").write_text(TUNED, encoding="utf-8")
+    config = tmp_path / "faden.yaml"
+    config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": []}), encoding="utf-8")
+    monkeypatch.setenv("FADEN_CONFIG", str(config))
+    mac = SystemInfo(physical_cores=18, logical_cores=18, total_ram_bytes=64 * 1024**3, apple_silicon=True,
+                     docker_ram_bytes=8 * 1024**3, docker_cpus=18)
+    hosts = iter([mac])
+    monkeypatch.setattr(tune, "detect_system", lambda: next(hosts))  # a second look raises StopIteration
+    monkeypatch.setattr(tune.console, "_width", 200)
+    result = CliRunner().invoke(module_group, ["enable", "provenance"])
+    assert result.exit_code == 0, result.output
+
+
 def test_a_mac_whose_docker_is_stopped_keeps_its_sizing_when_a_module_goes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
