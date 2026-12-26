@@ -170,3 +170,39 @@ def test_a_module_switched_off_gives_its_memory_back(tmp_path: Path, monkeypatch
 def _sized_for(ram_gb: float, modules: frozenset[str]) -> TuneProfile:
     host = SystemInfo(physical_cores=32, logical_cores=32, total_ram_bytes=int(ram_gb * 1024**3))
     return calculate_tune_profile("prod", system=host, modules=modules)
+
+
+def test_a_mac_whose_docker_is_stopped_keeps_its_sizing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without Docker's figure sizing counted the whole Mac, said all fits, and the next start ran out."""
+    install = tmp_path / "install"
+    install.mkdir()
+    (install / ".env").write_text(TUNED, encoding="utf-8")
+    config = tmp_path / "faden.yaml"
+    config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": []}), encoding="utf-8")
+    monkeypatch.setenv("FADEN_CONFIG", str(config))
+    mac = SystemInfo(physical_cores=18, logical_cores=18, total_ram_bytes=64 * 1024**3, apple_silicon=True)
+    monkeypatch.setattr(tune, "detect_system", lambda: mac)
+    monkeypatch.setattr(tune.console, "_width", 200)
+
+    result = CliRunner().invoke(module_group, ["enable", "provenance"])
+
+    assert result.exit_code == 0, result.output
+    values = read_env_file(install / ".env")
+    assert (values["FADEN_BACKEND_WORKERS_COUNT"], values["FADEN_GATEWAY_WORKERS_COUNT"]) == ("8", "2")
+    said = " ".join(result.output.split())
+    assert "Start Docker, then run faden tune" in said and "Memory (estimate)" not in said
+
+
+def test_a_mac_with_docker_running_is_sized_by_dockers_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mac = SystemInfo(physical_cores=18, logical_cores=18, total_ram_bytes=64 * 1024**3, apple_silicon=True,
+                     docker_ram_bytes=8 * 1024**3, docker_cpus=18)
+    monkeypatch.setattr(tune, "detect_system", lambda: mac)
+    env = tmp_path / ".env"
+    env.write_text(TUNED, encoding="utf-8")
+    assert tune.retune_env(env) is not None
+    assert read_env_file(env)["FADEN_BACKEND_WORKERS_COUNT"] != "8"
+
