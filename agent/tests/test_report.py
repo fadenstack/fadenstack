@@ -145,13 +145,19 @@ def test_plain_facts_stay(kept: str) -> None:
     ("ip-10-0-0-5", "10-0"), ("/net/nas.office.lan/share", "office"), ("zhāng.wèi.example", "zhāng"),
     ("ip-10-0-0-5.corp.acme.com", "acme"), ("ip-10-0-0-5.corp.acme.com", "10-0"), ("config.site1", "site1"),
     ("model.lab42.zz", "lab42"), ("config.site1:8443", "site1"), ("ray.office1.lab:8443", "office1"),
+    ("mu\u0308ller-nas.fritz.box", "ller"), ("\u0938\u0930\u094d\u0935\u0930.\u0918\u0930", "\u0938\u0930"),
+    ("/net/nas.acme.xyz/x", "acme"), ("/mnt/gpu01.lab42/", "gpu01"), ("model.acme-corp.se", "acme"),
+    ("config.lab42.priv:9000", "lab42"), ("args.acme-corp.zz", "acme"), ("ip-10-0-0-5.us-west-2.compute.internal", "west"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")
     assert hidden not in out and "<address>" in out, out
 
 
-@pytest.mark.parametrize("kept", ["self.config is None", "KeyError: model.embed_tokens.weight", "cls.registry is empty"])
+@pytest.mark.parametrize("kept", [
+    "self.config is None", "KeyError: model.embed_tokens.weight", "cls.registry is empty", "kwargs.max_tokens unset",
+    "/Applications/Docker.app/Contents/MacOS is old", "see /opt/faden/agent.json and vllm_metal/engine.py:40",
+])
 def test_names_in_the_code_stay(kept: str) -> None:
     assert report.Scrub()(kept) == kept
 
