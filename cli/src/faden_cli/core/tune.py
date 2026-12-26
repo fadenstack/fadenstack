@@ -135,6 +135,12 @@ def _sized(
     )
 
 
+def docker_missing_on_mac(system: SystemInfo | None = None) -> bool:
+    """On a Mac, whether Docker Desktop's figure is missing: the containers get only what its VM has."""
+    system = system or detect_system()
+    return system.apple_silicon and not system.docker_ram_bytes
+
+
 def retune_env(env_path: Path) -> TuneProfile | None:
     """Size the services again after a module was switched on or off, and show what that does to the memory.
 
@@ -147,7 +153,7 @@ def retune_env(env_path: Path) -> TuneProfile | None:
     the sizing stays as it was (``None``), and the person is told how to size it again.
     """
     system = detect_system()
-    if system.apple_silicon and not system.docker_ram_bytes:
+    if docker_missing_on_mac(system):
         warning("Docker did not answer, so the services keep their sizing. "
                 "Start Docker, then run faden tune.")
         return None

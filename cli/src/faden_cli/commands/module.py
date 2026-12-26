@@ -114,6 +114,17 @@ def module_enable(modules: tuple[str, ...], *, yes: bool = False, pii_profile: s
     profiles = set(cfg.profiles or [])
     enabled: list[str] = []
 
+    if (cfg.install_path / ".env").exists():
+        from faden_cli.core.tune import docker_missing_on_mac  # noqa: PLC0415
+
+        # A module switched on next to services sized before it runs the Mac out of memory at the next
+        # start, and without Docker's figure no sizing is right: nothing changes until Docker answers.
+        if docker_missing_on_mac():
+            raise click.ClickException(
+                "Docker did not answer. On a Mac the services are sized by what Docker has: "
+                "start Docker, then run this again.",
+            )
+
     if any(v is not None for v in (pii_profile, pii_model, pii_locale)) and "pii" not in {name.lower() for name in modules}:
         raise click.UsageError("PII options require module enable pii")
     if "pii" in {name.lower() for name in modules}:
