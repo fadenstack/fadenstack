@@ -80,18 +80,18 @@ _LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor end
 _LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
-    rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
+    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LEDGE}|-+{_LEDGE}|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
     re.IGNORECASE,
 )
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
+    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
     re.IGNORECASE,
 )
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``.
-_IP_NAME = re.compile(r"(?<![\w\-])ip(?:-\d{1,3}){4}(?![\w\-])", re.IGNORECASE)
+_IP_NAME = re.compile(r"(?<!\w)ip(?:-\d{1,3}){4}(?!\w)", re.IGNORECASE)  # worker-ip-10-0-0-5 too
 _FILES = frozenset("""bin bz2 cfg conf crt csv db dylib gguf gz ini jinja json jsonl key lock log metal metallib pem pid plist
 pyc safetensors sock sqlite tar tgz tmp toml txt whl yaml yml""".split())
 #: Endings of files that are a country's too: a file only with nothing but its own name before them.

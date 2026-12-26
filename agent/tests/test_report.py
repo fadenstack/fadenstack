@@ -157,7 +157,12 @@ def test_plain_facts_stay(kept: str) -> None:
     ("nas.acme.lan-", "acme"), ("nas.acme.lab42-", "acme"), ("nas.acme.lan--word", "acme"),
     ("--nas.office.lan", "office"), ("---gpu01.lab42---", "gpu01"), ("-https://u:p@nas/x", "u:p"),
     ("...https://nas/x", "nas/"), ("1.https://nas/x", "nas/"), ("failed.-nas.office.lan", "office"),
-    ("x.-gpu01.lab42", "gpu01"), ("db.acme.lan.-nas.office.lan", "office"),
+    ("x.-gpu01.lab42", "gpu01"), ("db.acme.lan.-nas.office.lan", "office"), ("*.office.lan", "office"),
+    ("NO_PROXY=localhost,.office.lan,.corp.acme.com", "office"), ("NO_PROXY=localhost,.corp.acme.com", "acme"),
+    (" .corp.acme.com", "acme"), ("x:.gpu01.lab42", "gpu01"), ("/.nas.office.lan", "office"),
+    ("._nas.office.lan", "office"), ("w-.gpu01.lab42", "gpu01"), ("worker-ip-10-0-0-5", "10-0"),
+    ("-ip-10-0-0-5", "10-0"), ("x.-ip-10-0-0-5", "10-0"), ("ip-10-0-0-5-x", "10-0"), ("nas.office.lan.1", "office"),
+    ("gpu01.lab42.x", "gpu01"), ("nas.office.lan._", "office"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")
@@ -173,6 +178,7 @@ def test_a_name_is_found_however_its_letters_are_composed(form: str) -> None:
 
 @pytest.mark.parametrize("kept", [
     "self.config is None", "KeyError: model.embed_tokens.weight", "cls.registry is empty", "kwargs.max_tokens unset",
+    "x[0].weight.data_ptr", "foo().bar_baz.qux_x", "see e.g. the log",
     "/Applications/Docker.app/Contents/MacOS is old", "see /opt/faden/agent.json and vllm_metal/engine.py:40",
 ])
 def test_names_in_the_code_stay(kept: str) -> None:
