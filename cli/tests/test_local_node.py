@@ -729,3 +729,12 @@ def test_a_token_from_elsewhere_is_said_not_to_do_on_the_servers_own_mac(
     assert result.exit_code == 0, result.output
     assert "leave out --local-node-enrollment-token" in " ".join(result.output.split())
     assert one_machine["node"]["enrollment_token"] == "given"
+
+
+def test_a_bracketed_address_is_an_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """[::1] is loopback given as an address, not a name for this host to be replaced."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", lambda *_: pytest.fail("not resolved"))
+    assert local_node.same_host_advertise_host("https://localhost", "[::1]") == "::1"
+    assert local_node.same_host_advertise_host("https://localhost", "[2001:db8::7]") == "2001:db8::7"

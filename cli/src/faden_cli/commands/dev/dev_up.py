@@ -1313,9 +1313,16 @@ def dev_up(
             create_enrollment_token,
             offers_models_at_loopback,
             provision_local_node_agent,
+            same_host_advertise_host,
         )
 
         enrollment_token = local_node_enrollment_token
+        dev_backend_url = local_node_backend_url.strip() or "http://localhost:8000"
+        # A name given is advertised as its address, the one the token's mark is decided from: with the raw
+        # name the server would refuse the join of a machine marked as its own host.
+        advertise_host = local_node_advertise_host.strip()
+        if advertise_host and not local_node_host.strip():
+            advertise_host = same_host_advertise_host(dev_backend_url, advertise_host)
 
         # Auto-create token if none provided: wait for backend,
         # then bootstrap (idempotent — skips if already done) to
@@ -1327,12 +1334,11 @@ def dev_up(
                 wait_for_backend,
             )
 
-            dev_backend_url = local_node_backend_url.strip() or "http://localhost:8000"
             shared_dir = workspace / "shared"
             if not shared_dir.is_dir():
                 shared_dir = workspace / "fadenstack" / "shared"
             this_host = not local_node_host.strip() and offers_models_at_loopback(
-                dev_backend_url, local_node_advertise_host
+                dev_backend_url, advertise_host
             )
             console.print("  [dim]Waiting for backend to become healthy…[/dim]")
             if wait_for_backend(dev_backend_url, timeout=60, install_dir=shared_dir):
@@ -1380,7 +1386,7 @@ def dev_up(
             workspace=workspace,
             branch=branch,
             backend_url=local_node_backend_url,
-            advertise_host=local_node_advertise_host,
+            advertise_host=advertise_host,
             enrollment_token=enrollment_token,
             remote_host=remote_host,
             use_sudo=local_node_sudo,
