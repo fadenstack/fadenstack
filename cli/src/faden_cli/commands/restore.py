@@ -37,15 +37,17 @@ from rich.markup import escape
 from faden_cli.core import backup_crypto, key_check, maintenance, restore_swap, secret_files
 from faden_cli.core.key_record import KeyRecordError
 from faden_cli.core.backup import (
+    EnvSnapshot,
     FilesNotKept,
     Kept,
     Prepared,
     RestoreResult,
-    ENV_SNAPSHOT,
+    SnapshotChangedError,
     describe_release,
     keep_before_restore,
     prepare_restore,
     put_back,
+    read_env_snapshot,
     read_manifest,
     restore_env,
     restore_log_path,
@@ -234,8 +236,16 @@ def _restore_cmd(
         return
 
     cfg = load_config()
-    if not db_only and not skip_env and manifest.get("env_snapshot"):
-        _refuse_lost_keys(source / ENV_SNAPSHOT, cfg)
+    # Read once: the key checks before and after the swap and the .env and record put in are these bytes.
+    env_taken: EnvSnapshot | None = None
+    if not db_only and not skip_env:
+        try:
+            env_taken = read_env_snapshot(source, manifest)
+            _refuse_lost_keys(env_taken.env if env_taken is not None else None, cfg)
+        except (SnapshotChangedError, OSError, UnicodeDecodeError) as exc:
+            error(f"The backup's .env snapshot could not be read as checked: {escape(str(exc))}. "
+                  "Nothing was changed.")
+            sys.exit(1)
 
     # ── Confirm ───────────────────────────────────────────────
     if not yes:
@@ -272,7 +282,7 @@ def _restore_cmd(
     # until the end. Lifted however this ends. nginx holds none of the volumes a restore writes.
     with maintenance.during(install, reason="restore"):
         outcome = _swap_in(ctx, cfg, source, manifest, prepared, install / f".restore-{stamp}",
-                           db_only=db_only, skip_env=skip_env, opened_in=opened_in)
+                           db_only=db_only, skip_env=skip_env, opened_in=opened_in, env_taken=env_taken)
 
     console.print()
     if not outcome.ok:
@@ -318,13 +328,17 @@ def _restore_cmd(
     console.print(f"  Log: {log_path}")
 
 
-def _refuse_lost_keys(env_backup: Path, cfg: FadenConfig) -> None:
-    """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data."""
-    from faden_cli.core.env_gen import lost_data_keys, read_env_file  # noqa: PLC0415
+def _refuse_lost_keys(env_taken: bytes | None, cfg: FadenConfig) -> None:
+    """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data.
 
-    if not env_backup.is_file():
+    *env_taken* is the backup's ``.env.bak`` as the restore read it (``read_env_snapshot``); ``None``: none.
+    """
+    from faden_cli.core.env_gen import lost_data_keys  # noqa: PLC0415
+    from faden_cli.core.key_record import parse_env  # noqa: PLC0415
+
+    if env_taken is None:
         return
-    lost = lost_data_keys(read_env_file(env_backup), profiles=list(cfg.profiles))
+    lost = lost_data_keys(parse_env(env_taken), profiles=list(cfg.profiles))
     if lost:
         error(
             f"The backup's .env has no value for {', '.join(lost)}.\n"
@@ -396,10 +410,12 @@ def _swap_in(
     db_only: bool,
     skip_env: bool,
     opened_in: Path | None = None,
+    env_taken: EnvSnapshot | None = None,
 ) -> Outcome:
     """Phase 2: stop, swap, put the backup's files in, start; healthy: drop the old databases; else go back.
 
     *opened_in* holds *source* when it is an encrypted backup's decrypted copy (backup_crypto.claim_opened).
+    *env_taken* is its ``.env.bak`` and key record as read before anything stopped (``read_env_snapshot``).
     """
     console.print("\n[bold cyan]Stopping application services…[/bold cyan]")
     names = service_names(ctx)
@@ -440,7 +456,8 @@ def _swap_in(
             success(f"Swapped in: {', '.join(prepared.names)} "
                     f"(the ones before kept as <name>{restore_swap.OLD_SUFFIX}).")
             unchecked = _put_in(ctx, cfg, source, manifest, prepared, work_dir=work_dir, names=names,
-                                result=result, held=held, db_only=db_only, skip_env=skip_env)
+                                result=result, held=held, db_only=db_only, skip_env=skip_env,
+                                env_taken=env_taken)
             _close_opened(opened_in)  # the backup's files are in: its decrypted copy goes
             stops.hold()  # through the drop of the old databases
         except BaseException as exc:  # going back is the one way out until drop_old (see above)
@@ -623,6 +640,7 @@ def _put_in(
     held: _Held,
     db_only: bool,
     skip_env: bool,
+    env_taken: EnvSnapshot | None = None,
 ) -> list[str]:
     """After the swap: keep, put the backup's files in, start, check the keys; returns what the check left.
 
@@ -641,8 +659,8 @@ def _put_in(
     ctx.kept_key_files = {
         name: data.decode("utf-8", errors="replace") for name, data in kept.key_files.items() if data is not None
     }
-    _put_files(ctx, source, manifest, kept, result, db_only=db_only)
-    _after_files(ctx, cfg, source, kept, result)
+    _put_files(ctx, source, manifest, kept, result, db_only=db_only, env_taken=env_taken)
+    _after_files(ctx, cfg, env_taken, kept, result)
 
     console.print("\n[bold cyan]Starting all services…[/bold cyan]")
     started = compose_up(ctx, detach=True, wait=True, timeout=_HEALTHY_WITHIN)
@@ -673,15 +691,20 @@ def _put_in(
 
 def _put_files(
     ctx: ComposeContext, source: Path, manifest: dict, kept: Kept, result: RestoreResult, *, db_only: bool,
+    env_taken: EnvSnapshot | None = None,
 ) -> None:
     """The backup's files: .env (with its key record), the volumes, the certificate material.
 
+    The ``.env`` and record put in are *env_taken*, the backup's as read before anything stopped.
     :class:`_GoBack` names the ones that did not go in.
     """
     if kept.env_path is not None:
         console.print("\n[bold cyan]Restoring .env…[/bold cyan]")
         record = str(manifest.get("key_record") or "")
-        result.env_restored = restore_env(source, kept.env_path, key_record_file=record)
+        if env_taken is None:
+            warning("  No .env snapshot in backup.")
+        else:
+            result.env_restored = restore_env(source, kept.env_path, key_record_file=record, taken=env_taken)
     failed: list[str] = []
     if not db_only and manifest.get("volumes"):
         console.print("\n[bold cyan]Restoring Docker volumes…[/bold cyan]")
@@ -697,7 +720,7 @@ def _put_files(
 
 
 def _after_files(
-    ctx: ComposeContext, cfg: FadenConfig, source: Path, kept: Kept, result: RestoreResult,
+    ctx: ComposeContext, cfg: FadenConfig, env_taken: EnvSnapshot | None, kept: Kept, result: RestoreResult,
 ) -> None:
     """What the restored files need before the services start.
 
@@ -705,6 +728,7 @@ def _after_files(
     the key record lists that a writer here would create or replace is refused (core/key_record.py), and
     raises :class:`_GoBack`, as any failure after the swap goes back.
     """
+    taken = env_taken.env if env_taken is not None else None
     try:
         if result.env_restored:
             env_path = kept.env_path or Path(str(ctx.env_file))
@@ -717,7 +741,7 @@ def _after_files(
             # Before _after_env: its first compose command writes the keys' files, and a restore keeps their old
             # values to put back, so a value made up just now would replace a file's without a word.
             if ctx.project_dir:
-                _refuse_made_up_keys(Path(str(ctx.project_dir)), env_path, source)
+                _refuse_made_up_keys(Path(str(ctx.project_dir)), env_path, taken)
             _after_env(ctx, cfg, env_path)
             success("RabbitMQ users written from the restored .env.")
         # The provenance signer of a .env from before the module, or issued by an authority the restore replaced.
@@ -726,7 +750,9 @@ def _after_files(
 
             provenance_keys_step(Path(ctx.project_dir), Path(str(ctx.env_file)))
         if result.env_restored and ctx.project_dir:  # again: the provenance step can write keys too
-            _refuse_made_up_keys(Path(str(ctx.project_dir)), kept.env_path or Path(str(ctx.env_file)), source)
+            _refuse_made_up_keys(
+                Path(str(ctx.project_dir)), kept.env_path or Path(str(ctx.env_file)), taken,
+            )
     except KeyRecordError as exc:
         raise _GoBack(f"A write of the restored .env was refused: {exc.message}") from exc
     except secret_files.KeyFileDiffers as exc:
@@ -766,17 +792,17 @@ def _attempt[T](problems: list[str], what: str, run: Callable[[], T]) -> T | Non
         return None
 
 
-def _refuse_made_up_keys(install: Path, env_path: Path, source: Path) -> None:
+def _refuse_made_up_keys(install: Path, env_path: Path, env_taken: bytes | None) -> None:
     """Raise :class:`secret_files.KeyFileDiffers` if the restored ``.env`` has a sealing key the backup's had not.
 
     Such a value was made up after the restore (``fill_required_env``: MCP's key while MCP is off, a published
     key with ``FADEN_ALLOW_PUBLISHED_KEYS``), while this server's key file can hold the key its data is sealed
-    with. The backup's own values may replace the files: the restore puts their data in.
+    with. The backup's own values may replace the files: the restore puts their data in. *env_taken* is the
+    backup's ``.env.bak`` as the restore read it (``read_env_snapshot``).
     """
-    from faden_cli.core.env_gen import read_env_file  # noqa: PLC0415
+    from faden_cli.core.key_record import parse_env  # noqa: PLC0415
 
-    backup_env = source / ENV_SNAPSHOT
-    taking = read_env_file(backup_env) if backup_env.is_file() else {}
+    taking = parse_env(env_taken) if env_taken is not None else {}
     secret_files.check(install, env_path, taking=taking)
 
 

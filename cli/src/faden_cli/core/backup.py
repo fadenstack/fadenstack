@@ -269,6 +269,8 @@ def get_migration_heads(ctx: ComposeContext) -> dict[str, str]:
         [docker, "compose", *_compose_flags(ctx), "config", "--services"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     active = set(listed.stdout.split()) if listed.returncode == 0 else set(_MIGRATOR_SERVICES)
@@ -286,6 +288,8 @@ def get_migration_heads(ctx: ComposeContext) -> dict[str, str]:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         head = ""
@@ -356,7 +360,58 @@ def _plain_name(name: str) -> bool:
         and "/" not in name and ":" not in name
 
 
-def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") -> bool:
+class SnapshotChangedError(RuntimeError):
+    """A file of the backup read for a restore is not the file its checksum check passed."""
+
+
+@dataclass(frozen=True)
+class EnvSnapshot:
+    """The backup's ``.env.bak`` and key record as a restore read them, once (:func:`read_env_snapshot`)."""
+
+    env: bytes
+    record: bytes | None = None
+
+
+def _read_checked(path: Path, expected: str) -> bytes | None:
+    """*path*'s bytes, checked against *expected* (a SHA-256, empty for none); ``None`` if it is missing.
+
+    Missing while a checksum is expected, it raises: the check found it, so it was removed since.
+    """
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        if expected:
+            raise SnapshotChangedError(f"{path.name} was checked but is missing") from None
+        return None
+    if expected and hashlib.sha256(data).hexdigest() != expected:
+        raise SnapshotChangedError(f"{path.name} does not match the checksum it was checked with")
+    return data
+
+
+def read_env_snapshot(backup_dir: Path, manifest: dict) -> EnvSnapshot | None:
+    """The backup's ``.env.bak`` and key record for a restore, read once: what it checks and puts in.
+
+    Checked again on these bytes against the manifest's checksums, where it has them, so a file replaced in
+    the backup's folder after :func:`verify_backup` read it is not taken (ASVS 5.0 V15.4.2). A file that
+    differs, or is missing while the manifest has its checksum, raises :class:`SnapshotChangedError`; any
+    other read error raises :class:`OSError`. ``None`` when the manifest names no snapshot or the backup
+    holds none; the record is ``None`` when the manifest names none of the backup's own files or the
+    backup lacks it.
+    """
+    if not manifest.get("env_snapshot"):
+        return None
+    env = _read_checked(backup_dir / ENV_SNAPSHOT, str(manifest.get("env_sha256") or ""))
+    if env is None:
+        return None
+    name = str(manifest.get("key_record") or "")
+    if not _plain_name(name):  # only a file of the backup's own folder (verify_backup refuses the backup too)
+        return EnvSnapshot(env)
+    return EnvSnapshot(env, _read_checked(backup_dir / name, str(manifest.get("key_record_sha256") or "")))
+
+
+def restore_env(
+    backup_dir: Path, env_path: Path, *, key_record_file: str = "", taken: EnvSnapshot | None = None,
+) -> bool:
     """Restore the .env snapshot from a backup, readable by its owner only, and the key record with it.
 
     Atomic, like every write of ``.env`` (``env_gen.replace_file``), and not refused by the key record: the
@@ -368,20 +423,26 @@ def restore_env(backup_dir: Path, env_path: Path, *, key_record_file: str = "") 
 
     The provenance hash-key and watermark-key versions the install had stay beside the backup's: what was
     hashed or watermarked with any of them is checked with it (core/provenance_keys.py).
+
+    *taken* is the ``.env`` and record as :func:`read_env_snapshot` read them for the restore, and the only
+    source then; without it both files are read here.
     """
     from faden_cli.core import key_record, provenance_keys  # noqa: PLC0415
     from faden_cli.core.env_gen import read_env_file, replace_file  # noqa: PLC0415
 
-    src = backup_dir / ENV_SNAPSHOT
-    if not src.exists():
-        warning("  No .env snapshot in backup.")
-        return False
+    if taken is None:
+        src = backup_dir / ENV_SNAPSHOT
+        if not src.exists():
+            warning("  No .env snapshot in backup.")
+            return False
+        # Only a file of the backup's own folder, whatever the manifest says (verify_backup refuses it too).
+        path = backup_dir / key_record_file if _plain_name(key_record_file) else None
+        record = path.read_bytes() if path is not None and path.is_file() else None
+        taken = EnvSnapshot(src.read_bytes(), record)
     before = read_env_file(env_path) if env_path.is_file() else {}
-    replace_file(env_path, src.read_bytes())
-    # Only a file of the backup's own folder, whatever the manifest says (verify_backup refuses the backup too).
-    record = backup_dir / key_record_file if _plain_name(key_record_file) else None
-    if record is not None and record.is_file():
-        replace_file(key_record.path_for(env_path), record.read_bytes())
+    replace_file(env_path, taken.env)
+    if taken.record is not None:
+        replace_file(key_record.path_for(env_path), taken.record)
     else:
         key_record.path_for(env_path).unlink(missing_ok=True)
     for note in provenance_keys.keep_after_restore(env_path, before):
@@ -751,7 +812,8 @@ def _helper_image(docker: str, ctx: object | None = None) -> str:
             return image
     if ctx is not None:
         proc = subprocess.run(  # noqa: S603
-            [*ctx.base_cmd(starts=False), "config", "--images"], capture_output=True, text=True, check=False  # type: ignore[attr-defined]
+            [*ctx.base_cmd(starts=False), "config", "--images"],  # type: ignore[attr-defined]
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         for line in (proc.stdout or "").splitlines():
             if proc.returncode == 0 and "/backend:" in line.strip():

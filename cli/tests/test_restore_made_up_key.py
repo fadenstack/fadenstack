@@ -19,7 +19,7 @@ from click.testing import CliRunner
 
 from faden_cli.commands import restore
 from faden_cli.core import backend_tool, env_gen, provenance_keys, restore_swap
-from faden_cli.core.backup import Prepared
+from faden_cli.core.backup import EnvSnapshot, Prepared
 from faden_cli.core.compose import ComposeContext
 from faden_cli.core.env_gen import read_env_file, write_env_file
 
@@ -50,8 +50,8 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     write_env_file(source / ".env.bak", BACKUP)
     state = SimpleNamespace(root=root, steps=[])
 
-    def restore_env(backup: Path, env_path: Path, **_: object) -> bool:
-        write_env_file(env_path, read_env_file(backup / ".env.bak"))
+    def restore_env(_backup: Path, env_path: Path, *, taken: EnvSnapshot, **_: object) -> bool:
+        env_path.write_bytes(taken.env)  # what the restore read before anything stopped
         return True
 
     def fill_required_env(env_path: Path, **_: object) -> list[str]:
