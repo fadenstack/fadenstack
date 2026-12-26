@@ -243,10 +243,11 @@ async def test_a_refused_host_is_final_for_the_join_request_view(refusal: Permis
 
 
 @pytest.mark.parametrize(("path", "claimed", "hint"), [
-    ("/api/admin/system/nodes/enroll", "spark.lan", True), ("/api/admin/system/nodes/enroll", "192.0.2.10", False),
-    ("/api/admin/system/nodes/join-requests", "spark.lan", True),
+    ("/api/admin/system/nodes/enroll", "spark.lan", "FADEN_NODE_AGENT_HOST"),
+    ("/api/admin/system/nodes/enroll", "192.0.2.10", None),
+    ("/api/admin/system/nodes/join-requests", "spark.lan", "FADEN_NODE_AGENT_ADVERTISE_HOST"),
 ])
-async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: bool) -> None:
+async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: str | None) -> None:
     """403, not "token consumed": with a name, the address the machine came from was the refused one."""
     application = get_app()
     control = AsyncMock()
@@ -256,5 +257,6 @@ async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: boo
     async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
         answer = await client.post(path, json=body)
     assert answer.status_code == 403
-    assert ("FADEN_NODE_AGENT_ADVERTISE_HOST" in answer.json()["detail"]) is hint
+    detail = answer.json()["detail"]
+    assert (f"({hint})" in detail) if hint else "FADEN_NODE_AGENT" not in detail
 

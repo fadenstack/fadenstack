@@ -44,7 +44,7 @@ from faden_backend.services.inference.drivers.vllm_metal import metal_policy
 from faden_backend.services.inference.drivers.vllm_metal.admission import KEY, memory_budget, node_refusal
 from faden_backend.services.inference.drivers.vllm_metal.commands import NativeCommands
 from faden_backend.services.llm.kinds import CHAT, deployment_kind
-from faden_backend.services.nodes.this_host import dial_host
+from faden_backend.services.nodes.this_host import dial_host, in_url
 from faden_backend.services.provenance import watermark
 from faden_backend.settings import settings
 
@@ -446,7 +446,7 @@ class VllmMetalDeploymentManager:
 
         native.pop("restarts", None)  # it serves: the count starts over
         # The gateway dials from a container; people read the machine's own address.
-        base = f"https://{dial_host(node)}:{public_port}"
+        base = f"https://{in_url(dial_host(node))}:{public_port}"
         await self._publish(session, deployment, base, spec, served_name, watermark_record=published_watermark)
         self._observe(
             deployment, DeploymentPhase.RUNNING, f"Serving on https://{node.host}:{public_port}/v1",

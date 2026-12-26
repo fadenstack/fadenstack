@@ -21,7 +21,7 @@ from faden_backend.services.inference.observability import (
     MetricsPartial,
     ScrapeTarget,
 )
-from faden_backend.services.nodes.this_host import is_this_host
+from faden_backend.services.nodes.this_host import in_url, is_this_host
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,7 +59,7 @@ def scrape_target(node: Any) -> ScrapeTarget | None:
         return None
     if is_this_host(node):
         host = CONTAINERS_HOST
-    return ScrapeTarget(node_id=str(node.id), address=host, port=port, url=f"http://{host}:{port}/metrics")
+    return ScrapeTarget(node_id=str(node.id), address=host, port=port, url=f"http://{in_url(host)}:{port}/metrics")
 
 
 async def _machines(session: Any, environment: Any) -> list[Any]:

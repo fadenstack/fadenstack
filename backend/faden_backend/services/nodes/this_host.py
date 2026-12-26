@@ -252,6 +252,18 @@ def dial_host(node: Any) -> str:
     return node.host
 
 
+def in_url(host: str) -> str:
+    """*host* as a URL carries it: an IPv6 address in brackets (RFC 3986 section 3.2.2), else as it is.
+
+    Hosts are stored as addresses (canonical_address), so a machine on IPv6 has one without brackets.
+    """
+    bare = (host or "").strip()
+    try:
+        return f"[{bare}]" if ipaddress.ip_address(bare).version == 6 else bare
+    except ValueError:
+        return bare
+
+
 def model_budget_bytes(node: Any) -> int | None:
     """The most memory a model may take on *node*, or ``None`` when the server does not share it."""
     return settings.model_memory_bytes if is_this_host(node) else None
