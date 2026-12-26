@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 
 from faden_backend.services.inference.drivers.vllm_metal import admission
@@ -413,6 +414,36 @@ def test_an_ignored_address_is_logged_once_an_hour(monkeypatch: pytest.MonkeyPat
     said = [node_service._first_in_a_while("a", "172.18.0.1") for _ in range(3)]
     assert said == [True, False, False]
     assert node_service._first_in_a_while("a", "172.18.0.9")
+    # Alternating between the two says nothing new within the hour.
+    assert not any(node_service._first_in_a_while("a", h) for h in ("172.18.0.1", "172.18.0.9") * 3)
+    assert node_service._first_in_a_while("b", "172.18.0.1")
     now[0] += node_service._IGNORED_EVERY_S
     assert node_service._first_in_a_while("a", "172.18.0.9")
+
+
+def test_the_ignored_address_log_stays_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from faden_backend.services.nodes import service as node_service  # noqa: PLC0415
+
+    monkeypatch.setattr(node_service, "_IGNORED_LOGGED", {})
+    for n in range(3000):
+        node_service._first_in_a_while(f"agent-{n}", "172.18.0.1")
+    assert len(node_service._IGNORED_LOGGED) == 1024
+    assert ("agent-2999", "172.18.0.1") in node_service._IGNORED_LOGGED
+
+
+@pytest.mark.parametrize(("host", "written"), [
+    ("192.0.2.10", "192.0.2.10"), ("2001:db8::7", "[2001:db8::7]"), ("::1", "[::1]"),
+    ("[2001:db8::7]", "[2001:db8::7]"), ("spark.lan", "spark.lan"), (" 2001:db8::7 ", "[2001:db8::7]"), ("", ""),
+])
+def test_an_ipv6_host_goes_into_a_url_in_brackets(host: str, written: str) -> None:
+    assert this_host.in_url(host) == written
+
+
+def test_a_machine_on_ipv6_is_dialled_and_scraped_by_a_valid_url() -> None:
+    node = SimpleNamespace(id="n1", host="2001:db8::7", labels_json={},
+                           capabilities_json={"native_metrics": {"port": 9468}})
+    target = scrape_target(node)
+    assert target is not None
+    assert target.url == "http://[2001:db8::7]:9468/metrics"
+    assert httpx.URL(f"https://{this_host.in_url(this_host.dial_host(node))}:8443").host == "2001:db8::7"
 

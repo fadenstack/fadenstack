@@ -71,20 +71,26 @@ class DispatchClaim(NamedTuple):
     dispatched_at: datetime | None
 
 
-#: When a machine's ignored address was last logged: (agent id) -> (address, time).
-_IGNORED_LOGGED: dict[str, tuple[str, float]] = {}
+#: When a machine's ignored address was last logged: (agent id, address) -> time.
+_IGNORED_LOGGED: dict[tuple[str, str], float] = {}
 _IGNORED_EVERY_S = 3600.0
 
 
 def _first_in_a_while(agent_id: str, host: str) -> bool:
-    """Whether to log that *agent_id*'s *host* is ignored: a new address, or an hour since."""
+    """Whether to log that *agent_id*'s *host* is ignored: once an hour for each address it reports.
+
+    Keyed by both, so a machine that alternates between two addresses is not logged at every heartbeat;
+    at most 1024 entries, the oldest going first (ASVS 5.0 V16.3.1: logs say what happened without flooding).
+    """
     now = time.monotonic()
-    last = _IGNORED_LOGGED.get(agent_id)
-    if last is not None and last[0] == host and now - last[1] < _IGNORED_EVERY_S:
+    key = (agent_id, host)
+    last = _IGNORED_LOGGED.get(key)
+    if last is not None and now - last < _IGNORED_EVERY_S:
         return False
-    if agent_id not in _IGNORED_LOGGED and len(_IGNORED_LOGGED) >= 1024:
+    _IGNORED_LOGGED.pop(key, None)  # re-added last: the dict's order is the order of logging
+    while len(_IGNORED_LOGGED) >= 1024:
         del _IGNORED_LOGGED[next(iter(_IGNORED_LOGGED))]
-    _IGNORED_LOGGED[agent_id] = (host, now)
+    _IGNORED_LOGGED[key] = now
     return True
 
 

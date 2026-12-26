@@ -517,12 +517,16 @@ def _resolve_agent_host(claimed: str, request: Request) -> str:
     return this_host.canonical_address(claimed) or _request_source_ip(request) or claimed
 
 
-def _refusal(exc: PermissionError, claimed: str) -> str:
-    """What a machine refused for its host is told: with a name, the address it came from was refused."""
+def _refusal(exc: PermissionError, claimed: str, setting: str) -> str:
+    """What a machine refused for its host is told: with a name, the address it came from was refused.
+
+    *setting* is the agent's setting that reported it: enrolling sends FADEN_NODE_AGENT_HOST, asking to join
+    FADEN_NODE_AGENT_ADVERTISE_HOST.
+    """
     if this_host.is_address(claimed):
         return str(exc)
     return (f"{exc} It reported a name, and the address it came from leads to this server's own host: "
-            "report this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).")
+            f"report this machine's own address ({setting}).")
 
 
 @router.post(
@@ -560,7 +564,8 @@ async def system_node_enroll(
             version=body.version,
         )
     except this_host.HostRefusedError as exc:  # the token is fine: the host is not
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_refusal(exc, body.host)) from exc
+        detail = _refusal(exc, body.host, "FADEN_NODE_AGENT_HOST")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     return NodeEnrollResponse(**payload)
@@ -599,7 +604,8 @@ async def system_node_join_request(
             source_ip=_request_source_ip(request),
         )
     except this_host.HostRefusedError as exc:  # final: asking again later changes nothing
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_refusal(exc, body.host)) from exc
+        detail = _refusal(exc, body.host, "FADEN_NODE_AGENT_ADVERTISE_HOST")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     return NodeJoinRequestCreated(**payload)
