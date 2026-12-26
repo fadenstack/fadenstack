@@ -175,6 +175,16 @@ async def test_no_machine_takes_the_name_containers_have_for_this_host(
     assert (await _stored(service, str(node.id))).host == "192.0.2.10"
 
 
+async def test_a_join_with_no_address_or_host_name_is_refused(service: NodeControlService) -> None:
+    """ASVS 5.0 V2.2.1: a user part or a port would change what the server dials."""
+    for host in ("x@192.0.2.10", "192.0.2.10:22"):
+        with pytest.raises(PermissionError, match="no address"):
+            await _enroll(service, await _token(service), _name(), host)
+    node = await _enroll(service, await _token(service), _name(), "192.0.2.11")
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host="x@192.0.2.12")
+    assert (await _stored(service, str(node.id))).host == "192.0.2.11"
+
+
 @pytest.mark.parametrize("address", ["", "host.docker.internal"])
 async def test_a_machine_without_an_address_yet_is_not_refused(
     service: NodeControlService, monkeypatch: pytest.MonkeyPatch, address: str,

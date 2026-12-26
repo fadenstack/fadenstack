@@ -192,7 +192,10 @@ class NodeControlService:
             PermissionError: the machine reports a name of this server's own host.
         """
         if await asyncio.to_thread(is_reserved, host):
-            raise PermissionError(f"{host} is this server's own host: a machine joins with an address of its own.")
+            raise PermissionError(
+                "The address is this server's own host, or no address this server accepts: "
+                "a machine joins with an address of its own.",
+            )
         node = await self._dao.get_node_by_agent_id(agent_id)
         if node is None:
             node = await self._dao.create_node(
@@ -768,7 +771,8 @@ class NodeControlService:
         await self._dao.session.refresh(node, attribute_names=["status", "maintenance_mode", "draining"])
         if host and host != node.host:
             if await asyncio.to_thread(is_reserved, host):
-                log.warning("%s reports %s, this server's own host, as its address: ignored.", node.agent_id, host)
+                log.warning("%s reports %r, this server's own host or no address, as its address: ignored.",
+                            node.agent_id, host)
             else:
                 node.host = host
                 self._warn_of_loopback(node)

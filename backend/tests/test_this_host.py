@@ -100,7 +100,7 @@ def test_the_address_behind_this_hosts_name_is_reserved_too(one_mac: None, monke
         now[0] += this_host._FAILED_SECONDS
         for host in ("192.168.65.254", "::ffff:192.168.65.254", "host=192.168.65.254", "FDC4:F303:9324:0::254", THIS, f"{THIS}."):
             assert this_host.is_reserved(host), host
-        for host in ("192.168.65.25", "10.0.0.9", "127.0.0.1", "mac.example", "", None):
+        for host in ("192.168.65.25", "10.0.0.9", "127.0.0.1", "", None):
             assert not this_host.is_reserved(host), host
         assert asked == [THIS, "gateway.docker.internal"] * 2
         monkeypatch.setattr(settings, "this_host_address", "")
@@ -143,6 +143,49 @@ def test_a_zone_id_does_not_get_a_reserved_address_through(host: str, monkeypatc
     monkeypatch.setattr(settings, "this_host_address", THIS)
     assert this_host.is_reserved(host)
     assert this_host.is_loopback("::1%lo0") and this_host.is_loopback("[::1%lo0]")
+
+
+def test_with_an_address_for_this_host_another_machine_joins_with_an_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V8.3.1: what a name stands for can change between the check and the dial."""
+    asked, _ = _resolver(monkeypatch, {THIS: "192.168.65.254", "mac.example": "192.168.1.20"})
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    assert this_host.is_reserved("mac.example") and this_host.is_reserved("nowhere.example")
+    assert not this_host.is_reserved("localhost") and not this_host.is_reserved("192.168.1.20")
+    assert "mac.example" not in asked
+    monkeypatch.setattr(settings, "this_host_address", "")
+    assert not this_host.is_reserved("mac.example")
+
+
+@pytest.mark.parametrize("host", ["3232252414", "0xc0a841fe", "0300.0250.0101.0376", "192.168.16894"])
+def test_other_spellings_of_a_reserved_ipv4_address_are_reserved(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V2.2.1: the resolver reads these as 192.168.65.254, so the check does too."""
+    _resolver(monkeypatch, {THIS: "192.168.65.254"})
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    assert this_host.is_reserved(host)
+    assert this_host.is_loopback("127.1") and this_host.is_loopback("2130706433")
+
+
+@pytest.mark.parametrize("host", [
+    "x@host.docker.internal", "host.docker.internal:8000", "192.0.2.10:8000", "10.0.0.1/24", "a b.example",
+    "http://192.0.2.10", "mac.example#", "-mac.example", "a" * 64 + ".example",
+    "10.0.0.1%@host.docker.internal", "fe80::1%@host.docker.internal", "10.0.0.1%:22", "10.0.0.1%eth0", "[10.0.0.1]",
+    "[fe80::1", "fe80::1]", "[[fe80::1]]", "fe80::1%", "fe80::1%a/b", "ho\u017ft.docker.internal", "\u212aey.example",
+    "host=10.0.0.9", "mac..example",
+])
+def test_what_is_no_address_or_host_name_is_refused(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V2.2.1: the reported host goes into the address the server dials, with or without a server name."""
+    _resolver(monkeypatch, {})
+    for own in ("", THIS):
+        monkeypatch.setattr(settings, "this_host_address", own)
+        assert not this_host.well_formed(host)
+        assert this_host.is_reserved(host), (own, host)
+
+
+@pytest.mark.parametrize("host", [
+    "Sachi-MacBook-Pro.local", "my_host", "dgx01", "192.168.1.20", "fe80::1%en0", "[fe80::1%25en0]", "[::1]", "mac.example.",
+])
+def test_what_machines_report_is_well_formed(host: str) -> None:
+    assert this_host.well_formed(host)
 
 
 def test_answers_and_failures_are_kept_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:

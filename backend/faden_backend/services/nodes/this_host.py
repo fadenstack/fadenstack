@@ -15,6 +15,7 @@ without the mark, or under any other address, is left exactly as it is
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import threading
 import time
@@ -27,6 +28,12 @@ MARK = "this_host"
 #: What a token made for this host starts with. The server keeps the hash of the whole token, so nobody
 #: can put it in front of another one; the dot is in no other token (``random_secret`` has none).
 TOKEN_PREFIX = "here."
+#: A host name as a machine may report one: RFC 1123 labels, and the underscore some machines' names have.
+#: Nothing else: no port, no user, no path, since the name goes into the address the server dials.
+_LABEL = r"[a-z0-9_](?:[a-z0-9_\-]{0,61}[a-z0-9_])?"
+_NAME = re.compile(rf"(?=.{{1,253}}\Z){_LABEL}(?:\.{_LABEL})*\Z", re.IGNORECASE | re.ASCII)
+#: An IPv6 zone: an interface's name or number, nothing a URL reads as more.
+_ZONE = re.compile(r"[a-z0-9_.\-]{1,32}\Z", re.IGNORECASE | re.ASCII)
 #: What containers may have for the host they run on, next to ``this_host_address``.
 _DOCKER_NAMES = ("host.docker.internal", "gateway.docker.internal")
 #: How long an answer of the resolver, or its failure, is kept: heartbeats must not wait on DNS each time.
@@ -39,16 +46,45 @@ _answers_lock = threading.Lock()
 
 
 def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """*host* as an address in one form (``::ffff:127.0.0.1`` is 127.0.0.1), or ``None`` for a name.
+    """*host* as an address in one form (``::ffff:127.0.0.1`` is 127.0.0.1), or ``None`` for anything else.
 
-    A zone ID (``fe80::1%eth0``) is dropped: it names an interface, not another address, and must not
-    get a reserved address past the check (ASVS 5.0 V2.2.1).
+    The whole text is read, never a part of it (ASVS 5.0 V2.2.1): brackets only as one pair around an IPv6
+    address, a zone (``fe80::1%eth0``) only on an IPv6 address and only an interface's name, since it names
+    an interface and not another address. The forms the resolver also reads as IPv4 (``3232252414``,
+    ``0xc0a841fe``, ``127.1``) count as the address it would dial.
     """
+    bracketed = len(host) >= 2 and host.startswith("[") and host.endswith("]")
+    text = host[1:-1] if bracketed else host
+    if "[" in text or "]" in text:
+        return None
+    text, percent, zone = text.partition("%")
+    if percent and not _ZONE.match(zone):
+        return None
     try:
-        address = ipaddress.ip_address(host.partition("%")[0].strip("[]"))
+        address = ipaddress.ip_address(text)
     except ValueError:
+        if bracketed or percent or not _NAME.fullmatch(text):
+            return None
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(text))
+        except OSError:
+            return None
+    if (bracketed or percent) and address.version != 6:
         return None
     return getattr(address, "ipv4_mapped", None) or address
+
+
+def well_formed(host: str | None) -> bool:
+    """Whether *host* is an address or a host name and nothing more (ASVS 5.0 V2.2.1).
+
+    Read as it is stored and dialled: no prefix taken away, only a name's one final dot allowed.
+    """
+    text = (host or "").strip()
+    return _address(text) is not None or _NAME.fullmatch(text.removesuffix(".")) is not None
+
+
+def _bare(host: str | None) -> str:
+    return (host or "").strip().rstrip(".").lower()
 
 
 def is_loopback(host: str | None) -> bool:
@@ -88,23 +124,34 @@ def is_reserved(host: str | None) -> bool:
     """Whether *host* is what containers have for this server's own host: no machine may report it as its own.
 
     By name, and on a server that has an address for its host also by the addresses behind that name and
-    Docker's (ASVS 5.0 V8.3.1). Not the host's address in the LAN: a machine that serves models next to the
-    server on Linux joins with that one. May wait on the resolver: from async code, call it in a thread.
+    Docker's (ASVS 5.0 V8.3.1). What is no address or host name at all is refused too: it goes into the
+    address the server dials. On such a server another machine joins with an address, never a name: what
+    a name stands for can change between this check and the dial. Not the host's address in the LAN: a
+    machine that serves models next to the server on Linux joins with that one. May wait on the resolver:
+    from async code, call it in a thread.
     """
-    bare = (host or "").strip().removeprefix("host=").strip().rstrip(".").lower()
+    if not (host or "").strip():
+        return False  # nothing reported: nothing to dial
+    if not well_formed(host):
+        return True
+    bare = _bare(host)
     own = settings.this_host_address.lower()
     if bare in {*_DOCKER_NAMES, own or None}:
         return True
-    address = _address(bare)
-    if address is None or not own:
+    if not own or bare == "localhost":
         return False
+    address = _address(bare)
+    return address is None or address in _reserved_addresses(own)
+
+
+def _reserved_addresses(own: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    found: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
     for name in dict.fromkeys((own, *_DOCKER_NAMES)):
         try:
-            if address in _addresses_of(name):
-                return True
+            found |= _addresses_of(name)
         except OSError:  # no such name here: nothing behind it to protect
             continue
-    return False
+    return frozenset(found)
 
 
 def marked(labels: dict[str, Any] | None, *, this_host: bool) -> dict[str, Any]:
