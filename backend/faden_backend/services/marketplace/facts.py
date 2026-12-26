@@ -70,7 +70,7 @@ def weight_bits(name: str, config: dict[str, Any] | None, quantization: str | No
     largest counts. The config is someone else's input: only whole numbers from 1 to 8 are taken
     (ASVS 5.0 V2.2.1).
     """
-    quant_config = (config or {}).get("quantization_config") or {}
+    quant_config = _quantization_config(config)
     bits = quant_config.get("bits")
     if _is_bits(bits):
         return bits
@@ -96,6 +96,15 @@ def weight_bits(name: str, config: dict[str, Any] | None, quantization: str | No
     # "pack-quantized" is how W8A16 is stored too: that label alone says nothing about the width.
     unsaid = quantization == "int4" and method in {"compressed-tensors", "modelopt"}
     return 4 if quantization in _FOUR_BIT and not unsaid else None
+
+
+def _quantization_config(config: Any) -> dict[str, Any]:
+    """A repository's ``quantization_config``, or nothing when its ``config.json`` has none in that form.
+
+    The file is someone else's (ASVS 5.0 V2.2.1).
+    """
+    found = config.get("quantization_config") if isinstance(config, dict) else None
+    return found if isinstance(found, dict) else {}
 
 
 def _is_bits(value: Any) -> bool:
@@ -144,7 +153,7 @@ def active_params_from_name(name: str) -> float | None:
 def detect_quantization(name: str, tags: list[str], config: dict[str, Any] | None,
                         safetensors_parameters: dict[str, int] | None) -> str | None:
     """The quantization a checkpoint carries, if any (``None`` for full precision)."""
-    quant_config = (config or {}).get("quantization_config") or {}
+    quant_config = _quantization_config(config)
     method = str(quant_config.get("quant_method") or "").lower()
     if method:
         if method in {"compressed-tensors", "modelopt"}:

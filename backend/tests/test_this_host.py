@@ -210,6 +210,18 @@ def test_answers_and_failures_are_kept_for_a_while(monkeypatch: pytest.MonkeyPat
     assert len(this_host._answers) == this_host._MOST_ANSWERS
 
 
+def test_a_failed_lookup_keeps_what_another_thread_found_meanwhile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two lookups at once: the one that failed must not write back its older ``None`` over the answer."""
+    _, now = _resolver(monkeypatch, {})
+
+    def getaddrinfo(name: str, _port: None) -> list[Any]:
+        this_host._answers[name] = (now[0] + this_host._FOUND_SECONDS, frozenset({this_host._address("10.0.0.7")}))
+        raise OSError("timed out")  # the other thread stored its answer while this one waited
+
+    monkeypatch.setattr(this_host.socket, "getaddrinfo", getaddrinfo)
+    assert this_host._addresses_of("a.example") == {this_host._address("10.0.0.7")}
+
+
 def test_without_an_address_for_this_host_loopback_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "this_host_address", "")
     assert this_host.dial_host(_node()) == "127.0.0.1"

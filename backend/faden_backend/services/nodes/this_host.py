@@ -106,14 +106,16 @@ def _addresses_of(name: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6
         try:
             entries = socket.getaddrinfo(name, None)
         except OSError:
-            seconds = _FAILED_SECONDS  # *found* stays what it was
+            fresh = None
         else:
             addresses = (_address(str(entry[4][0])) for entry in entries)
-            found = frozenset(address for address in addresses if address is not None)
-            seconds = _FOUND_SECONDS
+            fresh = frozenset(address for address in addresses if address is not None)
         with _answers_lock:
+            # A failure keeps what is known, also what another thread found while this one asked.
+            found = fresh if fresh is not None else _answers.get(name, (0.0, found))[1]
             if name not in _answers and len(_answers) >= _MOST_ANSWERS:
                 del _answers[next(iter(_answers))]
+            seconds = _FAILED_SECONDS if fresh is None else _FOUND_SECONDS
             _answers[name] = (time.monotonic() + seconds, found)
     if found is None:
         raise OSError(f"{name} stands for no address here")
