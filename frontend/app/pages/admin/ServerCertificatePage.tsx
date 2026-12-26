@@ -4,6 +4,10 @@
  * Shown only when the server serves HTTPS with a certificate its own (or an operator's private) authority
  * issued: /api/install/address then names the authority file's SHA-256. The file is public and holds no key
  * (/api/install/ca.crt). With a public issuer, or HTTPS off, there is nothing to install.
+ *
+ * The fingerprints shown are each certificate's, worked out here from the file, as devices show them. They
+ * came over the same connection as the file, so the page says to compare them with the value read on the
+ * server itself.
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +27,12 @@ import DownloadIcon from "@mui/icons-material/Download";
 
 import { nodesApi } from "~/api/nodes";
 
-import { CA_DOWNLOAD_URL, CERT_COMMANDS } from "./serverCertificateCommands";
+import {
+  CA_DOWNLOAD_URL,
+  CERT_COMMANDS,
+  fingerprintSha256,
+  pemCertificates,
+} from "./serverCertificateCommands";
 
 type Os = "windows" | "macos" | "linux" | "android" | "ios";
 const OSES: Os[] = ["windows", "macos", "linux", "android", "ios"];
@@ -75,13 +84,24 @@ export default function ServerCertificatePage() {
   const [sha256, setSha256] = useState<string | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [os, setOs] = useState<Os>("windows");
+  const [fingerprints, setFingerprints] = useState<string[]>([]);
 
   useEffect(() => {
     let live = true;
     nodesApi
       .installAddress()
       .then((address) => {
-        if (live) setSha256(address?.ca_sha256 ?? null);
+        if (!live) return;
+        setSha256(address?.ca_sha256 ?? null);
+        if (address?.ca_sha256) {
+          fetch(CA_DOWNLOAD_URL)
+            .then((response) => (response.ok ? response.text() : ""))
+            .then((pem) => Promise.all(pemCertificates(pem).map(fingerprintSha256)))
+            .then((found) => {
+              if (live) setFingerprints(found);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch(() => {
         if (live) setFailed(true);
@@ -111,13 +131,16 @@ export default function ServerCertificatePage() {
                 <Typography variant="body2" color="text.secondary">
                   {t("server_certificate.public_only")}
                 </Typography>
-                <Typography variant="subtitle2">{t("server_certificate.fingerprint")}</Typography>
-                <Command command={sha256} />
-                <Typography variant="body2">{t("server_certificate.compare")}</Typography>
-                <Typography variant="caption">{t("server_certificate.os.windows")}</Typography>
-                <Command command={CERT_COMMANDS.hashWindows} />
-                <Typography variant="caption">{t("server_certificate.mac_linux")}</Typography>
-                <Command command={CERT_COMMANDS.hashUnix} />
+                {fingerprints.length > 0 && (
+                  <>
+                    <Typography variant="subtitle2">{t("server_certificate.fingerprint")}</Typography>
+                    {fingerprints.map((fingerprint) => (
+                      <Command key={fingerprint} command={fingerprint} />
+                    ))}
+                    <Typography variant="body2">{t("server_certificate.compare")}</Typography>
+                    <Command command={CERT_COMMANDS.fingerprintOnServer} />
+                  </>
+                )}
               </Stack>
             </CardContent>
           </Card>

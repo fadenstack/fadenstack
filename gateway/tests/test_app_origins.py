@@ -104,3 +104,33 @@ def test_the_gateway_answers_outermost() -> None:
     app = FastAPI()
     register_security_middleware(app, settings)
     assert app.user_middleware[0].cls is AppOriginsCors
+
+
+def test_the_older_cors_setting_cannot_add_credentials_on_the_agent_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tls_edge_cors_origins answers with credentials; on /v1/agents/ only the app list answers, without them."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from faden_gateway.settings import settings  # noqa: PLC0415
+    from faden_gateway.web.middleware import register_security_middleware  # noqa: PLC0415
+
+    edge = SimpleNamespace(**{**settings.model_dump(), "tls_edge_cors_origins": LISTED})
+    app = FastAPI()
+
+    @app.get("/v1/agents/notes/profile")
+    async def profile() -> dict[str, str]:
+        return {"ok": "yes"}
+
+    async def listed() -> frozenset[str]:
+        return frozenset({LISTED})
+
+    monkeypatch.setattr(app_origins, "StoredOrigins", lambda: listed)
+    register_security_middleware(app, edge)
+    client = TestClient(app)
+    answer = client.get("/v1/agents/notes/profile", headers={"Origin": LISTED})
+    assert answer.headers["access-control-allow-origin"] == LISTED
+    assert "access-control-allow-credentials" not in answer.headers
+    preflight = client.options("/v1/agents/notes/profile", headers={
+        "Origin": LISTED, "Access-Control-Request-Method": "GET",
+    })
+    assert preflight.status_code == 204
+    assert "access-control-allow-credentials" not in preflight.headers

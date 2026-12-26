@@ -147,8 +147,8 @@ def _refuse_unconfirmed_switch_off(key: str, value: object) -> None:
 
 
 #: The settings whose every change is recorded with its old and new value (M08: the person-level switch, k,
-#: granularity, retention), as ``/api/admin/usage/settings`` records them.
-_RECORDED_WITH_VALUES = ("usage.", "approvals.")
+#: granularity, retention), as ``/api/admin/usage/settings`` records them; and the websites apps may call from.
+_RECORDED_WITH_VALUES = ("usage.", "approvals.", "api.app_origins")
 
 
 async def _values_before(service: SystemSettingsService, keys: list[str]) -> dict[str, object]:

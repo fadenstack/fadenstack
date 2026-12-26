@@ -118,6 +118,16 @@ def check_app_origins(value: object) -> None:
         raise ValueError(msg)
 
 
+class _Origins:
+    """The stored list as this process last loaded it (``runtime_sync``). Never read from the environment:
+    when an administrator empties the list, nothing is allowed."""
+
+    value: str = ""
+
+
+ORIGINS = _Origins()
+
+
 @lru_cache(maxsize=8)
 def allowed_set(value: str) -> frozenset[str]:
     """The setting's value as a set, for a lookup per request."""
@@ -204,7 +214,6 @@ class AppOriginsCors:
 async def backend_allowed() -> frozenset[str]:
     """The listed origins as this process knows them, brought up to date with the database first."""
     from faden_backend.services.system_settings.runtime_sync import current  # noqa: PLC0415
-    from faden_backend.settings import settings  # noqa: PLC0415
 
     await current()
-    return allowed_set(settings.app_origins)
+    return allowed_set(str(ORIGINS.value or ""))

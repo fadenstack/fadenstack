@@ -14,6 +14,7 @@ from faden_backend.services.system_settings.registry import registry_by_key, val
 from faden_backend.tools.admin import _cli_value
 from faden_backend.web.app_origins import (
     APP_ROUTES,
+    ORIGINS,
     AppOriginsCors,
     canonical_origin,
     check_app_origins,
@@ -203,9 +204,7 @@ async def test_a_listed_origin_reaches_the_sign_in_through_the_whole_stack(
     client: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Without a cookie the sign-in is no cross-site risk: the CSRF check lets it through, and the origin is named."""
-    from faden_backend.settings import settings  # noqa: PLC0415
-
-    monkeypatch.setattr(settings, "app_origins", LISTED)
+    monkeypatch.setattr(ORIGINS, "value", LISTED)
     preflight = await client.options("/api/auth/jwt/login", headers={
         "Origin": LISTED, "Access-Control-Request-Method": "POST",
     })
@@ -222,8 +221,36 @@ async def test_a_listed_origin_reaches_the_sign_in_through_the_whole_stack(
 
 @pytest.mark.anyio
 async def test_a_listed_origin_gets_nothing_on_the_admin_api(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from faden_backend.settings import settings  # noqa: PLC0415
-
-    monkeypatch.setattr(settings, "app_origins", LISTED)
+    monkeypatch.setattr(ORIGINS, "value", LISTED)
     response = await client.get("/api/admin/system/settings/schema", headers={"Origin": LISTED})
     assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.anyio
+async def test_a_cookie_from_a_listed_origin_still_meets_the_cross_site_check(
+    client: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A listed origin is no way around the cookie's protection: refused, and never with credentials."""
+    monkeypatch.setattr(ORIGINS, "value", LISTED)
+    client.cookies.set("fapiauth", "a-session")
+    response = await client.post("/api/agent-tokens", json={}, headers={"Origin": LISTED})
+    assert response.status_code == 403
+    assert "access-control-allow-credentials" not in response.headers
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/health/", "/api/healthz", "/api/agent-tokens/mine", "/api/agent-tokens/pairings/approve"],
+)
+def test_routes_next_to_the_app_routes_are_not_covered(path: str) -> None:
+    """Exact paths only: a trailing slash, a longer name or a console route of the same family gets no CORS."""
+    response = _app().get(path, headers={"Origin": LISTED}, follow_redirects=False)
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_an_emptied_list_allows_nothing_whatever_the_environment_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    from faden_backend.services.system_settings.runtime_mapping import runtime_target  # noqa: PLC0415
+    from faden_backend.settings import settings  # noqa: PLC0415
+
+    monkeypatch.setenv("FADEN_BACKEND_APP_ORIGINS", LISTED)
+    assert runtime_target("api.app_origins") is ORIGINS
+    assert not hasattr(settings, "app_origins")
