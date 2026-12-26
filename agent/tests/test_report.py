@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import unicodedata
 from pathlib import Path
 
@@ -154,6 +155,8 @@ def test_plain_facts_stay(kept: str) -> None:
     ("/net/nas.acme.app/x", "acme"), ("/net/acme.app/x", "acme"), ("ray.acme-lab.zz", "acme"),
     ("...nas.acme.lan", "acme"), ("-nas.acme.lab42", "acme"), ("nas.acme.lan->10.0.0.5", "acme"),
     ("nas.acme.lan-", "acme"), ("nas.acme.lab42-", "acme"), ("nas.acme.lan--word", "acme"),
+    ("--nas.office.lan", "office"), ("---gpu01.lab42---", "gpu01"), ("-https://u:p@nas/x", "u:p"),
+    ("...https://nas/x", "nas/"), ("1.https://nas/x", "nas/"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")
@@ -250,3 +253,14 @@ def test_the_command_needs_root_and_a_mac(monkeypatch: pytest.MonkeyPatch, capsy
     with pytest.raises(SystemExit):
         cli.cmd_report()
     assert "sudo" in capsys.readouterr().out
+
+
+def test_long_crafted_lines_are_scrubbed_quickly() -> None:
+    """A pattern tried at every character of a long word took seconds per line (ASVS 5.0 V16.4.1: the report runs)."""
+    scrub = report.Scrub(names=["hunter2"])
+    lines = ["a-" * 2000, "a.b-c.d-" * 500, "a" * 4000, "ab-c-" * 800, "-." * 2000, "a.-" * 1333, "x+y." * 1000]
+    started = time.perf_counter()
+    for line in lines:
+        scrub(line)
+    assert time.perf_counter() - started < 1.0  # about 10 ms here; before, over a second
+
