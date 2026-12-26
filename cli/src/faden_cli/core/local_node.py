@@ -194,7 +194,7 @@ def _as_address(host: str, *, warn: bool = False) -> str:
     machine only (``localhost``) is 127.0.0.1, on a Mac where the agent offers its models.
     """
     try:
-        return str(ipaddress.ip_address(host))
+        return str(ipaddress.ip_address(host.strip("[]")))
     except ValueError:
         pass
     if _is_loopback_host(host):
@@ -215,7 +215,7 @@ def _as_address(host: str, *, warn: bool = False) -> str:
 
 def _is_address(text: str) -> bool:
     try:
-        ipaddress.ip_address(text)
+        ipaddress.ip_address(text.strip("[]"))
     except ValueError:
         return False
     return True
@@ -249,7 +249,7 @@ def offers_models_at_loopback(backend_url: str, advertise_host: str = "") -> boo
     own = advertise_host.strip()
     if platform.system() != "Darwin" or not is_loopback_url(backend_url):
         return False
-    # Decided from the address that is advertised, not the name given for it.
+    # Decided from the address that is advertised (same_host_advertise_host), not the name given for it.
     return not own or _is_loopback_host(_as_address(own))
 
 

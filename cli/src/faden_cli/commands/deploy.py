@@ -1173,9 +1173,25 @@ def deploy_cmd(
         # Without an enrollment token one is made: with the token of the setup that just ran, else signed in
         # as the administrator, whose saved password is tried before asking.
         enrollment_token = local_node_enrollment_token
-        this_host = not local_node_host.strip() and offers_models_at_loopback(
-            local_node_backend_url.strip() or backend_url, local_node_advertise_host
-        )
+        remote_host = local_node_host.strip() or None
+        # Default to the resolved backend URL (via nginx) if not explicitly set.
+        node_backend = local_node_backend_url.strip() or backend_url
+
+        # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
+        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
+        # on a Mac by host.docker.internal, so no address is given there. Resolved once: the token's mark and
+        # the advertised address are decided from the same answer.
+        node_advertise = local_node_advertise_host.strip()
+        if remote_host is None:
+            node_advertise = same_host_advertise_host(node_backend, node_advertise)
+            if node_advertise:
+                info(f"The machine on this host offers its models at {node_advertise}.")
+            elif loopback_is_unreachable(node_backend):
+                warning(
+                    "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
+                    " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
+                )
+        this_host = remote_host is None and offers_models_at_loopback(node_backend, node_advertise)
         if enrollment_token.strip() and this_host:
             warning(
                 "The server reaches models on its own Mac only when this command makes the enrollment token:"
@@ -1212,26 +1228,8 @@ def deploy_cmd(
         branch = local_node_branch.strip() or (cfg.dev.branch if cfg.dev and cfg.dev.branch else "main")
         method = cfg.dev.clone_method if cfg.dev and cfg.dev.clone_method else "https"
         github_token = cfg.dev.github_token if cfg.dev else ""
-        remote_host = local_node_host.strip() or None
         workspace_for_node = shared_dir.parent
-
-        # Default to the resolved backend URL (via nginx) if not explicitly set.
-        node_backend = local_node_backend_url.strip() or backend_url
         node_ca = own_ca if node_backend.startswith("https://") else None
-
-        # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
-        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
-        # on a Mac by host.docker.internal, so no address is given there.
-        node_advertise = local_node_advertise_host.strip()
-        if remote_host is None:
-            node_advertise = same_host_advertise_host(node_backend, node_advertise)
-            if node_advertise:
-                info(f"The machine on this host offers its models at {node_advertise}.")
-            elif loopback_is_unreachable(node_backend):
-                warning(
-                    "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
-                    " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
-                )
 
         ok = provision_local_node_agent(
             workspace=workspace_for_node,
