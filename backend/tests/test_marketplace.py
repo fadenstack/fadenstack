@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.services.marketplace import facts, fit, hub, recipes, settings
-from faden_backend.services.marketplace.hardware import gpus_from_utilization
+from faden_backend.services.marketplace.hardware import cluster_hardware, gpus_from_utilization
 from faden_backend.services.marketplace.host import HostError, HostRequest, build_spec
 
 GB10_MIB = 124_610
@@ -107,6 +107,35 @@ def test_a_hub_entry_becomes_a_card() -> None:
     gguf = hub.card_from_dict({"id": "unsloth/Qwen3-8B-GGUF", "tags": ["gguf"], "pipeline_tag": "text-generation"})
     assert gguf["runnable"] is False and gguf["not_runnable_reason"] == "gguf"
     assert gguf["weights_bytes"] is None, "no size is unknown, never zero"
+
+
+def _packed(repo: str, parameters: dict[str, int], quantization: dict[str, Any], *tags: str) -> dict[str, Any]:
+    """A card as the search gets it: dtype counts and no file sizes."""
+    return hub.card_from_dict({"id": repo, "pipeline_tag": "text-generation", "tags": list(tags),
+                               "safetensors_parameters": parameters, "config": {"quantization_config": quantization}})
+
+
+@pytest.mark.parametrize(("repo", "parameters", "quantization", "tags", "files_gb"), [
+    ("Qwen/Qwen3-14B-AWQ", {"I32": 13_212_057_600, "BF16": 1_556_249_600}, {"bits": 4, "quant_method": "awq"}, (), 9.98),
+    ("Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8", {"I32": 6_525_288_448, "F16": 1_090_199_552},
+     {"bits": 8, "quant_method": "gptq"}, (), 8.86),
+    ("nvidia/Qwen3-8B-NVFP4", {"U8": 6_945_767_424, "BF16": 1_244_967_936}, {"quant_method": "modelopt"}, (), 6.40),
+    ("mlx-community/Qwen3-14B-4bit", {"U32": 14_767_882_240, "BF16": 424_960}, {"bits": 4}, ("mlx",), 8.31),
+    ("mlx-community/Qwen3-8B-8bit", {"U32": 8_190_427_136, "BF16": 308_224}, {"bits": 8}, ("mlx",), 8.70),
+])
+def test_packed_weights_are_sized_by_their_bits(repo: str, parameters: dict[str, int], quantization: dict[str, Any],
+                                                tags: tuple[str, ...], files_gb: float) -> None:
+    """Found live: the Hub counts weights, not elements, so Qwen3-14B-AWQ was 56 GB and "too large"."""
+    assert _packed(repo, parameters, quantization, *tags)["weights_bytes"] / 1e9 == pytest.approx(files_gb, rel=0.08)
+
+
+def test_an_mlx_checkpoint_is_named_by_its_bits() -> None:
+    card = _packed("mlx-community/Qwen3-14B-4bit", {"U32": 14_767_882_240}, {"bits": 4}, "mlx")
+    assert (card["format"], card["quantization"], card["params_b"]) == ("mlx", "int4", 14.0)
+    by_name = _packed("mlx-community/Qwen3-8B-6bit", {"U32": 8_190_427_136}, {}, "mlx")
+    assert by_name["quantization"] == "int6" and by_name["weights_bytes"] < 7e9
+    assert _packed("mlx-community/Qwen3-0.6B-bf16", {"BF16": 596_049_920}, {}, "mlx")["quantization"] is None
+    assert _packed("unsloth/Qwen3-14B-bnb-4bit", {"U8": 1}, {}, "safetensors")["quantization"] == "bitsandbytes"
 
 
 def test_the_readme_summary_is_the_first_real_paragraph() -> None:
@@ -369,6 +398,62 @@ async def test_search_and_detail_answer_with_fit(authed: FastAPI, client: AsyncC
     assert detail["fits"][env_id]["tensor_parallel"] == 1
     assert detail["suggested"]["config"]["tool_call_parser"] == "hermes"
     assert detail["local"] is None
+
+
+@pytest.mark.anyio
+async def test_mlx_weights_are_for_a_mac_and_nothing_else(
+    authed: FastAPI, client: AsyncClient, dbsession: AsyncSession, fake_hub: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found live: the Help says MLX models work on a Mac, and the console offered none of them there."""
+    from faden_backend.db.models.inference import InferenceDeployment
+    from faden_backend.web.api.llm.dependencies import get_llm_service
+
+    class _Llm:
+        async def start_download(self, *a: Any, **kw: Any) -> Any:
+            raise AssertionError("nothing may be downloaded")
+
+    authed.dependency_overrides[get_llm_service] = lambda: _Llm()
+    dgx = await _dgx_cluster(dbsession)
+    hardware = [
+        *await cluster_hardware(dbsession),
+        fit.ClusterHardware(environment_id=str(uuid.uuid4()), name="mac", status="ready", machines=[], metal={
+            "working_set_bytes": 55_662_788_608, "unified_bytes": 64 * 2**30, "estimated": False}),
+    ]
+    mac = hardware[-1].environment_id
+
+    async def both(_session: Any) -> list[fit.ClusterHardware]:
+        return hardware
+
+    mlx = _packed("mlx-community/Qwen3-14B-4bit", {"U32": 14_767_882_240, "BF16": 424_960}, {"bits": 4}, "mlx")
+
+    async def search(self: Any, query: str = "", **_: Any) -> list[dict[str, Any]]:
+        return [dict(mlx)]
+
+    async def detail(self: Any, repo_id: str) -> dict[str, Any]:
+        return {**mlx, "architecture_facts": {}, "max_context": 40960, "kv_bytes_per_token": 163_840, "files": []}
+
+    monkeypatch.setattr("faden_backend.web.api.llm.marketplace.cluster_hardware", both)
+    monkeypatch.setattr(hub.HubClient, "search", search)
+    monkeypatch.setattr(hub.HubClient, "detail", detail)
+
+    async def seen(cluster: str) -> list[dict[str, Any]]:
+        r = await client.get("/api/llm/marketplace/search", params={"q": "mlx", "cluster_id": cluster})
+        assert r.status_code == 200, r.text
+        d = await client.get(f"/api/llm/marketplace/models/{mlx['repo_id']}", params={"cluster_id": cluster})
+        assert d.status_code == 200, d.text
+        return [r.json()["items"][0], d.json()["model"]]
+
+    for card in await seen(mac):
+        assert card["runnable"] is True and card["not_runnable_reason"] is None
+    assert (await seen(mac))[0]["fit"]["status"] == "fits"
+    for card in await seen(dgx):
+        assert card["runnable"] is False and card["not_runnable_reason"] == "mlx"
+
+    r = await client.post("/api/llm/marketplace/host", json={
+        "repo_id": mlx["repo_id"], "environment_id": dgx, "name": "mlx-on-dgx", "copies": 1, "gpus_per_copy": 1})
+    assert r.status_code == 409 and "Apple silicon" in r.text
+    assert not (await dbsession.execute(select(InferenceDeployment))).scalars().all(), "nothing is downloaded or created"
 
 
 @pytest.mark.anyio

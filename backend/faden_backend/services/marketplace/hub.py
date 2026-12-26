@@ -255,6 +255,11 @@ def card_from_dict(data: dict[str, Any]) -> dict[str, Any]:
     params_by_dtype = data.get("safetensors_parameters") or {}
     siblings = [s.get("name") or "" for s in data.get("siblings") or []]
     fmt = facts.detect_format(tags, data.get("library_name"), bool(params_by_dtype), siblings)
+    quant = facts.detect_quantization(repo_id, tags, config, params_by_dtype)
+    bits = facts.weight_bits(repo_id, config, quant)
+    if fmt == "mlx":
+        # MLX has its own quantization, named by its bits; "4bit" in a name is not bitsandbytes there.
+        quant = f"int{bits}" if bits else None
     # Sized from the files vLLM loads when their sizes are known. The Hub's
     # dtype counts cover every safetensors file in the repository, so a model
     # that also ships a copy for other runtimes came out too large: gpt-oss-20b
@@ -266,8 +271,7 @@ def card_from_dict(data: dict[str, Any]) -> dict[str, Any]:
         if fmt == "diffusers":
             weights = facts.diffusers_memory(weights, params_by_dtype)
     else:
-        weights = facts.weights_bytes(params_by_dtype)
-    quant = facts.detect_quantization(repo_id, tags, config, params_by_dtype)
+        weights = facts.weights_bytes(params_by_dtype, bits)
     params_count = sum(int(v) for v in params_by_dtype.values()) if params_by_dtype else None
     name_params = facts.params_from_name(repo_id)
     if quant in {"awq", "gptq", "int4", "nvfp4", "mxfp4", "bitsandbytes"} and name_params:

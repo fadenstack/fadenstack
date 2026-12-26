@@ -30,6 +30,10 @@ def _write_env(cfg: FadenConfig, *, enable: list[str], disable: list[str]) -> No
     changed = set_module_env(env_path, enable=enable, disable=disable)
     if changed:
         info(f"Updated {env_path}: {', '.join(sorted(changed))}")
+    if enable or disable:
+        from faden_cli.core.tune import retune_env  # noqa: PLC0415
+
+        retune_env(env_path)
 
 
 def default_modules(cfg: FadenConfig, profiles: set[str] | list[str] | None = None) -> list[str]:

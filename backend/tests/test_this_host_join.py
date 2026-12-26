@@ -10,17 +10,26 @@ import logging
 import uuid
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
+from faden_backend.db.dao.rbac_dao import RbacDAO
+from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.node_control import InfraNode
+from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.services.nodes.this_host import TOKEN_PREFIX, is_this_host
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.system.schema import NodeEnrollmentTokenCreateRequest
-from faden_backend.web.api.admin.system.views import system_node_enrollment_token_create
+from faden_backend.web.api.admin.system.views import (
+    get_node_control_service,
+    system_node_enrollment_token_create,
+)
+from faden_backend.web.application import get_app
 
 pytestmark = pytest.mark.anyio()
 
@@ -73,6 +82,22 @@ def _name() -> str:
 async def test_a_token_made_for_this_host_marks_the_machine(service: NodeControlService) -> None:
     node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
     assert is_this_host(node)
+
+
+@pytest.mark.parametrize("body", [{"this_host": True}, {}])
+async def test_nobody_without_the_permission_gets_a_token(body: dict[str, Any]) -> None:
+    """Through the API, as a role without system.nodes:manage (ASVS 5.0 V8.2.1)."""
+    application = get_app()
+    application.dependency_overrides[get_db_session] = MagicMock
+    application.dependency_overrides[current_active_user] = lambda: MagicMock(spec=User, id=uuid.uuid4(), is_superuser=False)
+    rights, control = MagicMock(spec=RbacDAO, has_permission=AsyncMock(return_value=False)), AsyncMock()
+    application.dependency_overrides[RbacDAO] = lambda: rights
+    application.dependency_overrides[get_node_control_service] = lambda: control
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
+        answer = await client.post("/api/admin/system/nodes/enrollment-tokens", json=body)
+    assert answer.status_code == 403
+    assert rights.has_permission.await_args.args[1:] == ("system.nodes", "manage")
+    control.create_enrollment_token.assert_not_called()
 
 
 async def test_no_other_way_in_marks_a_machine_that_says_loopback(

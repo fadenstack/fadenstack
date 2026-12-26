@@ -50,7 +50,7 @@ def test_the_settings_are_empty_unless_the_install_names_them(monkeypatch: pytes
     assert Settings(_env_file=None).model_memory_bytes == 30 * GiB
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "localhost"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1", "[::1]", "::ffff:127.0.0.1", "localhost"])
 def test_the_marked_machine_at_loopback_is_this_host(host: str, one_mac: None) -> None:
     assert this_host.is_this_host(_node(host))
     assert this_host.dial_host(_node(host)) == THIS
@@ -80,6 +80,31 @@ def test_the_mark_is_a_new_dictionary_and_leaves_the_other_labels() -> None:
 def test_any_other_host_is_dialled_as_before(host: str | None, one_mac: None) -> None:
     assert not this_host.is_this_host(_node(host))
     assert this_host.dial_host(_node(host)) == host
+
+
+def test_the_address_behind_this_hosts_name_is_reserved_too(one_mac: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def getaddrinfo(name: str, _port: None) -> list[Any]:
+        asked.append(name)
+        if len(asked) == 1:
+            raise OSError("not yet")
+        return [(2, 1, 6, "", ("192.168.65.254", 0)), (30, 1, 6, "", ("fdc4:f303:9324::254", 0, 0, 0))]
+
+    monkeypatch.setattr(this_host.socket, "getaddrinfo", getaddrinfo)
+    this_host._addresses_of.cache_clear()
+    try:
+        assert not this_host.is_reserved("192.168.65.254")  # the name is unknown: asked again next time
+        for host in ("192.168.65.254", "::ffff:192.168.65.254", "host=192.168.65.254", "FDC4:F303:9324:0::254", THIS, f"{THIS}."):
+            assert this_host.is_reserved(host), host
+        for host in ("192.168.65.25", "10.0.0.9", "127.0.0.1", "mac.example", "", None):
+            assert not this_host.is_reserved(host), host
+        assert asked == [THIS, THIS]
+        monkeypatch.setattr(settings, "this_host_address", "")
+        assert not this_host.is_reserved("192.168.65.254")
+        assert asked == [THIS, THIS]
+    finally:
+        this_host._addresses_of.cache_clear()
 
 
 def test_without_an_address_for_this_host_loopback_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -193,3 +193,15 @@ def test_both_settings_reach_the_backend(service: str) -> None:
     assert spec["environment"]["FADEN_BACKEND_THIS_HOST_ADDRESS"] == "host.docker.internal"
     assert spec["environment"][KEY] == "${FADEN_BACKEND_MODEL_MEMORY_BYTES:-}"
     assert "host.docker.internal:host-gateway" in spec["extra_hosts"]
+
+
+def test_dockers_default_limit_does_not_hold_marks_and_a_local_pii_model() -> None:
+    """Measured on a Mac: with Docker Desktop at 8 GB the PII service was killed over and over; at 12 GB it fits."""
+    def short(docker_gib: int, *modules: str) -> int:
+        return calculate_tune_profile(
+            "prod", system=_mac(docker_gib=docker_gib), modules=frozenset(modules), pii_backend="gliner-onnx",
+        ).memory_short_mb
+
+    assert short(8, "provenance") == 0
+    assert short(8, "provenance", "pii") > 0
+    assert short(12, "provenance", "pii", "mcp", "skills") == 0

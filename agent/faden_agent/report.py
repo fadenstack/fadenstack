@@ -3,11 +3,12 @@
 It sends nothing and writes no file: the person reads it on the screen and copies it. It is made of a fixed set of
 facts, never of whole files: no setting's value, no address, no model or deployment name, no line of a conversation.
 What the agent logged passes ``Scrub``. The engine's own words are given only for a start that never became ready;
-once people use the model, an engine error can quote what they sent, and only the names of the errors are given.
+once people use the model, an engine error can quote what they sent, and only the names of known errors are given.
 """
 
 from __future__ import annotations
 
+import builtins
 import os
 import re
 import socket
@@ -32,6 +33,22 @@ MAX_SCRUBBED = 4000
 _ENTRY = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ ([A-Z]+) \[([\w.]+)\] (.*)$")
 _FRAME = re.compile(r'^\s+File ".*?([\w.\-]+/[\w.\-]+\.py)", line (\d+), in ([\w<>]+)')
 _ERROR_NAME = re.compile(r"\b(?:[A-Za-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Refused|Timeout)\b")
+#: The errors named after people used a model: Python's, the agent's and the engine's. A word somebody typed can look
+#: like an error's name, so any other is only counted as one.
+KNOWN_ERRORS = frozenset(name for name, value in vars(builtins).items()
+                         if isinstance(value, type) and issubclass(value, BaseException)) | frozenset("""
+AlreadyRunningError CallerError ContainerRuntimeError DarwinServiceError HelloAckTimeout HubAnswerRefusedError
+HubGuardUnavailableError ImageLoaderError ModelPullerError ModelTlsError NativeError PolicyViolationError ProxyError
+RuntimeManagerError SeedError SocketRefused
+BadRequestError ClientConnectorError ClientError ConnectError ConnectTimeout DependencyError EngineDeadError
+EngineGenerateError GatedRepoError GenerationError HTTPException HfHubHTTPError IncompleteReadError InvalidStateError
+JSONDecodeError LocalEntryNotFoundError LocalProtocolError LoRAAdapterNotFoundError NotFoundError OutOfMemoryError
+PoolTimeout ReadError ReadTimeout RemoteProtocolError RepositoryNotFoundError RequestValidationError
+RevisionNotFoundError SSLCertVerificationError SSLError SafetensorError ServerDisconnectedError TemplateError
+TemplateSyntaxError TimeoutException UndefinedError VLLMNotFoundError VLLMValidationError ValidationError
+WriteError WriteTimeout
+""".split())
+OTHER_ERROR = "another error"
 #: An IPv6 address, but not a time of day (10:15:20).
 _IPV6 = re.compile(
     r"(?<![\w:])(?!\d\d:\d\d:\d\d(?![\w:]))(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%\w+)?(?![\w:])", re.IGNORECASE
@@ -42,12 +59,29 @@ _SECRET = re.compile(
     r"\s*[=:]\s*)(?:(?:bearer|basic)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s,;)}\]]+)", re.IGNORECASE
 )
 _BEARER = re.compile(r"\b(bearer|basic)\s+[\w+/=.~\-]{6,}", re.IGNORECASE)
-#: A host's full name. By its ending, so that a module (``faden_agent.service``) or a file stays readable.
+#: A host's full name, by its ending.
 _HOST = re.compile(
     r"(?<![\w./\-])(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
-    r"com|net|org|info|biz|edu|gov|cloud|dev|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?![\w\-]|\.\w)",
+    r"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?![\w\-]|\.\w)",
     re.IGNORECASE,
 )
+#: Any other name with dots ending in letters: a host too, unless it is a file or a module of the code that runs here.
+_DOTTED = re.compile(r"(?<![\w./\-])(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+(?:[a-z_]{2,}|xn--[a-z0-9\-]+)(?![\w\-]|\.\w)", re.IGNORECASE)
+_FILES = frozenset("""bin bz2 cfg conf crt csv db dylib gguf gz ini jinja json jsonl key lock log metal metallib pem pid plist
+pyc safetensors sock sqlite tar tgz tmp toml txt whl yaml yml""".split())
+#: Endings of files that are a country's too: a file only with nothing but its own name before them.
+_FILES_OR_COUNTRIES = frozenset({"md", "py", "sh", "so"})
+_MODULES = frozenset("""aiohttp asyncio builtins concurrent faden_agent fastapi httpcore httpx huggingface_hub json mlx mlx_lm
+mlx_vlm multiprocessing numpy os pydantic pydantic_core ray safetensors socket ssl starlette subprocess tokenizers torch
+transformers uvicorn vllm vllm_metal""".split())
+
+
+def _dotted(found: re.Match[str]) -> str:
+    labels = found.group(0).lower().split(".")
+    a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
+    return found.group(0) if a_file or labels[0] in _MODULES else "<address>"
+
+
 #: Terminal sequences: OSC and its like up to their end, CSI, and the short ones.
 _TERMINAL = re.compile(r"\x1b[\]PX^_][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]?")
 
@@ -83,32 +117,36 @@ class Scrub:
         text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
         text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
         text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
-        text = _HOST.sub("<address>", text)  # before the names: a person's can be a part of it
+        text = _DOTTED.sub(_dotted, _HOST.sub("<address>", text))  # before the names: a person's can be a part of it
         if self._models:
             text = self._models.sub("<model>", text)
         text = re.sub(r"models--[\w.\-]+", "<model>", text)
         text = re.sub(r"(/(?:Users|home|Volumes)/)[^/\s'\":]+", r"\1<name>", text)
         if self._names:
             text = self._names.sub("<name>", text)
-        text = re.sub(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])", "<address>", text)
+        text = re.sub(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)", "<address>", text)
         text = _IPV6.sub("<address>", text)
         return re.sub(r"(?<![\w/])[A-Za-z0-9_+=\-]{24,}(?![\w/])", "<code>", text)
 
 
 def _error_names(text: str) -> str:
-    names = list(dict.fromkeys(m.group(0).rsplit(".", 1)[-1] for m in _ERROR_NAME.finditer(text)))
+    found = (m.group(0).rsplit(".", 1)[-1] for m in _ERROR_NAME.finditer(text))
+    names = list(dict.fromkeys(name if name in KNOWN_ERRORS else OTHER_ERROR for name in found))
     return ", ".join(names[-5:]) or "no error named"
 
 
 def _read_end(path: Path) -> list[str]:
-    """The last lines of a log of the service's own (never through a link: this runs as root)."""
+    """The last lines of a log of the service's own.
+
+    Never through a link of either kind: this runs as root, and the service's account can write its own log folder.
+    """
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError:
         return []
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             return []
         handle.seek(max(0, info.st_size - LOG_BYTES))
         lines = handle.read(LOG_BYTES).decode("utf-8", "replace").splitlines()

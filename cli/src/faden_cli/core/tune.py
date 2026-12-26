@@ -1,7 +1,8 @@
 """Size the services for this host and write it to ``.env``.
 
 The one place that does it: ``faden tune`` calls it, and so do ``deploy``,
-``upgrade`` and ``up --gen-env``. Deploy had its own copy -- the sizing baked
+``upgrade`` and ``up --gen-env``; ``module enable`` and ``disable`` size again
+with ``retune_env``. Deploy had its own copy -- the sizing baked
 into a newly generated ``.env`` -- so an existing install was never sized
 again, and a fix to the sizing reached no one who had deployed already.
 """
@@ -13,7 +14,7 @@ from pathlib import Path
 from rich.table import Table
 
 from faden_cli.core.console import console, success
-from faden_cli.core.env_gen import read_env_file, write_env_file
+from faden_cli.core.env_gen import read_env_file, set_env_values, write_env_file
 from faden_cli.core.sysinfo import (
     ALL_SERVICES,
     DB_SERVICES,
@@ -101,14 +102,7 @@ def tune_env(
     the file -- secrets included -- is kept.
     """
     env = read_env_file(env_path)
-    profile = profile or _profile_of(env)
-    resource_pct = resource_pct or _resource_pct_of(env)
-    if model_reserve_pct is None:
-        model_reserve_pct = _model_reserve_of(env)
-    tp = calculate_tune_profile(
-        profile, system=detect_system(), resource_pct=resource_pct, modules=_modules_of(env),
-        pii_backend=env.get("FADEN_PII_BACKEND", "presidio"), model_reserve_pct=model_reserve_pct,
-    )
+    tp = _sized(env, profile=profile, resource_pct=resource_pct, model_reserve_pct=model_reserve_pct)
     show(tp)
     if dry_run:
         console.print("[dim]Dry run — no files written.[/dim]")
@@ -120,6 +114,34 @@ def tune_env(
         env.pop("FADEN_BACKEND_MODEL_MEMORY_BYTES", None)
     write_env_file(env_path, env, preserve_secrets=True)
     success(f"Scalability settings written to {env_path}")
+    return tp
+
+
+def _sized(
+    env: dict[str, str],
+    *,
+    profile: str | None = None,
+    resource_pct: float | None = None,
+    model_reserve_pct: float | None = None,
+) -> TuneProfile:
+    """The sizing for this host and the modules *env* has on; what is not given is as the install was last tuned."""
+    return calculate_tune_profile(
+        profile or _profile_of(env), system=detect_system(), resource_pct=resource_pct or _resource_pct_of(env),
+        modules=_modules_of(env), pii_backend=env.get("FADEN_PII_BACKEND", "presidio"),
+        model_reserve_pct=_model_reserve_of(env) if model_reserve_pct is None else model_reserve_pct,
+    )
+
+
+def retune_env(env_path: Path) -> TuneProfile:
+    """Size the services again after a module was switched on or off, and show what that does to the memory.
+
+    PII switched on next to services sized without it took more memory than the host had, and nothing said so:
+    the PII service was killed while it loaded, started again, and the whole server stopped answering. Only the
+    sizing's own keys change; the rest of the file stays as it is.
+    """
+    tp = _sized(read_env_file(env_path))
+    show_memory(tp)
+    set_env_values(env_path, tp.to_env_dict())
     return tp
 
 
