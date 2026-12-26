@@ -266,12 +266,18 @@ def card_from_dict(data: dict[str, Any]) -> dict[str, Any]:
     # at 22.7 GB for 13.8 GB of weights, "too large" for a 24 GB card it fits.
     loaded = set(_weight_files(data, siblings))
     loaded_files = [s for s in data.get("siblings") or [] if s.get("name") in loaded]
+    # Packed weights of unknown width cannot be sized from their counts: unknown, not a guess.
+    unsized = (
+        bits is None
+        and (fmt == "mlx" or quant not in (None, "fp8"))
+        and any(str(dtype).upper() in facts.PACKED_DTYPES for dtype in params_by_dtype)
+    )
     if loaded_files and all(s.get("size") for s in loaded_files):
         weights = sum(int(s["size"]) for s in loaded_files)
         if fmt == "diffusers":
             weights = facts.diffusers_memory(weights, params_by_dtype)
     else:
-        weights = facts.weights_bytes(params_by_dtype, bits)
+        weights = None if unsized else facts.weights_bytes(params_by_dtype, bits)
     params_count = sum(int(v) for v in params_by_dtype.values()) if params_by_dtype else None
     name_params = facts.params_from_name(repo_id)
     if quant in {"awq", "gptq", "int4", "nvfp4", "mxfp4", "bitsandbytes"} and name_params:

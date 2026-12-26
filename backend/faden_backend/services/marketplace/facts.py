@@ -35,8 +35,13 @@ DTYPE_BYTES: dict[str, int] = {
 #: between 3 % below and 7 % above their files (25 Dec 2026).
 PACKED_DTYPES = frozenset({"I32", "U32", "U8"})
 _SCALE_BITS = 0.5
-_FOUR_BIT = frozenset({"awq", "gptq", "int4", "nvfp4", "mxfp4", "bitsandbytes"})
-_BITS_IN_NAME = re.compile(r"(?<![0-9])([2-8])-?bit", re.IGNORECASE)
+#: Formats of 4 bits by definition ("int4" too, unless a config that may hold other widths gave the label).
+_FOUR_BIT = frozenset({"awq", "int4", "nvfp4", "mxfp4"})
+#: "4bit", "8-bit", "Int8", "W8A16" (the weights' bits come first).
+_BITS_IN_NAME = re.compile(
+    r"(?<![0-9])([2-8])-?bit|(?<![a-z])int([2-8])(?![0-9])|(?<![a-z0-9])w([2-8])a[0-9]{1,2}(?![0-9])",
+    re.IGNORECASE,
+)
 
 #: The dtype a model computes in, by safetensors name.
 _DTYPE_NAMES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32", "F8_E4M3": "fp8", "F8_E5M2": "fp8"}
@@ -58,14 +63,43 @@ _ACTIVE_IN_NAME = re.compile(r"-A(\d+(?:\.\d+)?)B", re.IGNORECASE)
 
 
 def weight_bits(name: str, config: dict[str, Any] | None, quantization: str | None = None) -> int | None:
-    """Bits one weight of a quantized checkpoint takes: its config, its name, else its format."""
-    bits = ((config or {}).get("quantization_config") or {}).get("bits")
-    if isinstance(bits, int) and 0 < bits <= 8:
+    """Bits one weight of a quantized checkpoint takes, or ``None`` when nothing says.
+
+    Its config first, then its name, last a format that has one width only. A guess that is too low
+    halves the size and a model "fits" that runs the machine out of memory: where widths differ, the
+    largest counts. The config is someone else's input: only whole numbers from 1 to 8 are taken
+    (ASVS 5.0 V2.2.1).
+    """
+    quant_config = (config or {}).get("quantization_config") or {}
+    bits = quant_config.get("bits")
+    if _is_bits(bits):
         return bits
-    named = _BITS_IN_NAME.search(name)
+    # compressed-tensors: each group of layers names its own width.
+    groups = quant_config.get("config_groups")
+    widths = []
+    for group in groups.values() if isinstance(groups, dict) else []:
+        weights = group.get("weights") if isinstance(group, dict) else None
+        width = weights.get("num_bits") if isinstance(weights, dict) else None
+        if width is not None:
+            widths.append(width)
+    if widths:
+        return max(widths) if all(_is_bits(width) for width in widths) else None
+    if quant_config.get("load_in_4bit") is True:
+        return 4
+    if quant_config.get("load_in_8bit") is True:
+        return 8
+    found = _BITS_IN_NAME.finditer(name.rpartition("/")[2])
+    named = [int(next(filter(None, match.groups()))) for match in found]
     if named:
-        return int(named.group(1))
-    return 4 if quantization in _FOUR_BIT else None
+        return max(named)
+    method = str(quant_config.get("quant_method") or "").lower()
+    # "pack-quantized" is how W8A16 is stored too: that label alone says nothing about the width.
+    unsaid = quantization == "int4" and method in {"compressed-tensors", "modelopt"}
+    return 4 if quantization in _FOUR_BIT and not unsaid else None
+
+
+def _is_bits(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 8
 
 
 def weights_bytes(
