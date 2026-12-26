@@ -136,12 +136,15 @@ def _sized(
 
 
 def docker_missing_on_mac(system: SystemInfo | None = None) -> bool:
-    """On a Mac, whether Docker Desktop's figure is missing: the containers get only what its VM has."""
+    """On a Mac, Intel or Apple Silicon, whether Docker Desktop's figure is missing.
+
+    The containers get only what its VM has.
+    """
     system = system or detect_system()
-    return system.apple_silicon and not system.docker_ram_bytes
+    return (system.mac or system.apple_silicon) and not system.docker_ram_bytes
 
 
-def retune_env(env_path: Path) -> TuneProfile | None:
+def retune_env(env_path: Path, system: SystemInfo | None = None) -> TuneProfile | None:
     """Size the services again after a module was switched on or off, and show what that does to the memory.
 
     PII switched on next to services sized without it took more memory than the host had, and nothing said so:
@@ -152,7 +155,7 @@ def retune_env(env_path: Path) -> TuneProfile | None:
     missing, and sizing by the whole Mac would undo what deploy sized for the VM and say everything fits:
     the sizing stays as it was (``None``), and the person is told how to size it again.
     """
-    system = detect_system()
+    system = system or detect_system()
     if docker_missing_on_mac(system):
         warning("Docker did not answer, so the services keep their sizing. "
                 "Start Docker, then run faden tune.")

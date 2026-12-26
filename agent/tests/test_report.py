@@ -151,7 +151,9 @@ def test_plain_facts_stay(kept: str) -> None:
     ("config.lab42.priv:9000", "lab42"), ("args.acme-corp.zz", "acme"), ("ip-10-0-0-5.us-west-2.compute.internal", "west"),
     ("nas.acme.corp\u2192config.json", "acme"), ("nas.acme.corp\uff0cconfig.json", "acme"),
     ("nas.office.lan\u219210.0.0.5", "office"), ("ray.office.lan\u201d", "office"), ("api.acme.app/v1", "acme"),
-    ("/net/nas.acme.app/x", "acme"), ("/net/acme.app/x", "acme"),
+    ("/net/nas.acme.app/x", "acme"), ("/net/acme.app/x", "acme"), ("ray.acme-lab.zz", "acme"),
+    ("...nas.acme.lan", "acme"), ("-nas.acme.lab42", "acme"), ("nas.acme.lan->10.0.0.5", "acme"),
+    ("nas.acme.lan-", "acme"), ("nas.acme.lab42-", "acme"), ("nas.acme.lan--word", "acme"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")

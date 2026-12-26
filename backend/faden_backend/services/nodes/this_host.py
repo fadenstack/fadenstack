@@ -17,8 +17,10 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import struct
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from faden_backend.settings import settings
@@ -36,6 +38,12 @@ _NAME = re.compile(rf"(?=.{{1,253}}\Z){_LABEL}(?:\.{_LABEL})*\Z", re.IGNORECASE 
 _ZONE = re.compile(r"[a-z0-9_.\-]{1,32}\Z", re.IGNORECASE | re.ASCII)
 #: What containers may have for the host they run on, next to ``this_host_address``.
 _DOCKER_NAMES = ("host.docker.internal", "gateway.docker.internal")
+#: Docker Desktop's own range on a Mac: every address in it leads to the host or Docker's machine.
+_DOCKER_DESKTOP_NET = ipaddress.IPv4Network("192.168.65.0/24")
+#: The kernel's table of IPv4 routes (Linux).
+_ROUTES = Path("/proc/net/route")
+#: NAT64's well-known prefix (RFC 6052): the last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 #: How long an answer of the resolver, or its failure, is kept: heartbeats must not wait on DNS each time.
 _FOUND_SECONDS = 300.0
 _FAILED_SECONDS = 60.0
@@ -45,8 +53,23 @@ _answers: dict[str, tuple[float, frozenset[ipaddress.IPv4Address | ipaddress.IPv
 _answers_lock = threading.Lock()
 
 
+def _carried_ipv4(
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """The IPv4 address inside *address* (IPv4-mapped, IPv4-compatible, NAT64), else *address* itself."""
+    if isinstance(address, ipaddress.IPv6Address):
+        number = int(address)
+        # ``::`` (0) and ``::1`` (1) are unspecified and loopback, not IPv4-compatible.
+        if address.ipv4_mapped is not None or address in _NAT64 or (number > 1 and not number >> 32):
+            return ipaddress.IPv4Address(number & 0xFFFFFFFF)
+    return address
+
+
 def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     """*host* as an address in one form (``::ffff:127.0.0.1`` is 127.0.0.1), or ``None`` for anything else.
+
+    The other IPv6 forms that carry an IPv4 address count as that address too: IPv4-compatible
+    (``::192.168.65.254``, but not ``::`` and ``::1``) and NAT64 (``64:ff9b::/96``).
 
     The whole text is read, never a part of it (ASVS 5.0 V2.2.1): brackets only as one pair around an IPv6
     address, a zone (``fe80::1%eth0``) only on an IPv6 address and only an interface's name, since it names
@@ -71,15 +94,23 @@ def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
             return None
     if (bracketed or percent) and address.version != 6:
         return None
-    return getattr(address, "ipv4_mapped", None) or address
+    return _carried_ipv4(address)
+
+
+def is_address(host: str) -> bool:
+    """Whether *host* is an address the server can dial as it is written, not a name (ASVS 5.0 V2.2.1)."""
+    return _address(host) is not None
 
 
 def well_formed(host: str | None) -> bool:
     """Whether *host* is an address or a host name and nothing more (ASVS 5.0 V2.2.1).
 
-    Read as it is stored and dialled: no prefix taken away, only a name's one final dot allowed.
+    Read as it is stored and dialled: no prefix or surrounding space taken away, only a name's one final
+    dot allowed.
     """
-    text = (host or "").strip()
+    text = host or ""
+    if text != text.strip():
+        return False
     return _address(text) is not None or _NAME.fullmatch(text.removesuffix(".")) is not None
 
 
@@ -89,7 +120,7 @@ def _bare(host: str | None) -> str:
 
 def is_loopback(host: str | None) -> bool:
     """Whether *host*, a machine's recorded address, means the machine itself."""
-    bare = (host or "").strip().lower()
+    bare = (host or "").strip().lower().removesuffix(".")
     address = _address(bare)
     return bare == "localhost" or (address is not None and address.is_loopback)
 
@@ -126,13 +157,14 @@ def is_reserved(host: str | None) -> bool:
     """Whether *host* is what containers have for this server's own host: no machine may report it as its own.
 
     By name, and on a server that has an address for its host also by the addresses behind that name and
-    Docker's (ASVS 5.0 V8.3.1). What is no address or host name at all is refused too: it goes into the
+    Docker's, the container's default gateway, and Docker Desktop's range where Docker's name is in it
+    (ASVS 5.0 V8.3.1). What is no address or host name at all is refused too: it goes into the
     address the server dials. On such a server another machine joins with an address, never a name: what
     a name stands for can change between this check and the dial. Not the host's address in the LAN: a
     machine that serves models next to the server on Linux joins with that one. May wait on the resolver:
     from async code, call it in a thread.
     """
-    if not (host or "").strip():
+    if not host:
         return False  # nothing reported: nothing to dial
     if not well_formed(host):
         return True
@@ -146,14 +178,49 @@ def is_reserved(host: str | None) -> bool:
     return address is None or address in _reserved_addresses(own)
 
 
+def _default_gateways() -> frozenset[ipaddress.IPv4Address]:
+    """The gateways of this container's default routes: on a Docker network, the host.
+
+    Empty where there is no table to read (not Linux) or it cannot be read.
+    """
+    try:
+        lines = _ROUTES.read_text(encoding="ascii").splitlines()[1:]
+    except (OSError, ValueError):
+        return frozenset()
+    gateways = set()
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 3 or fields[1] != "00000000":
+            continue
+        try:  # little-endian hex
+            gateway = ipaddress.IPv4Address(struct.pack("<I", int(fields[2], 16)))
+        except (ValueError, struct.error):
+            continue
+        if int(gateway):
+            gateways.add(gateway)
+    return frozenset(gateways)
+
+
 def _reserved_addresses(own: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The addresses that lead to this server's own host from a container (ASVS 5.0 V8.3.1)."""
     found: set[ipaddress.IPv4Address | ipaddress.IPv6Address] = set()
     for name in dict.fromkeys((own, *_DOCKER_NAMES)):
         try:
             found |= _addresses_of(name)
         except OSError:  # no such name here: nothing behind it to protect
             continue
+    found |= _default_gateways()
+    try:
+        behind_docker = _addresses_of("host.docker.internal")
+    except OSError:
+        behind_docker = frozenset()
+    if any(address in _DOCKER_DESKTOP_NET for address in behind_docker):
+        found |= set(_DOCKER_DESKTOP_NET)
     return frozenset(found)
+
+
+class HostRefusedError(PermissionError):
+    """A host no machine may report as its own: final, unlike a full queue (HTTP 403, not 429)."""
 
 
 def marked(labels: dict[str, Any] | None, *, this_host: bool) -> dict[str, Any]:

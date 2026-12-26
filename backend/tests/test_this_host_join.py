@@ -21,17 +21,24 @@ from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services.nodes import this_host as this_host_mod
 from faden_backend.services.nodes.service import NodeControlService
 from faden_backend.services.nodes.this_host import TOKEN_PREFIX, is_this_host
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.system.schema import NodeEnrollmentTokenCreateRequest
 from faden_backend.web.api.admin.system.views import (
+    _resolve_agent_host,
     get_node_control_service,
     system_node_enrollment_token_create,
 )
 from faden_backend.web.application import get_app
 
 pytestmark = pytest.mark.anyio()
+
+
+@pytest.fixture(autouse=True)
+def _no_route_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(this_host_mod, "_default_gateways", frozenset)
 
 
 @pytest.fixture()
@@ -191,3 +198,45 @@ async def test_a_machine_without_an_address_yet_is_not_refused(
 ) -> None:
     monkeypatch.setattr(settings, "this_host_address", address)
     assert (await _enroll(service, await _token(service), _name(), "")).host == ""
+
+
+@pytest.mark.parametrize("host", ["host.docker.internal", "10.9.8.7", "x@192.0.2.10", " 192.0.2.10", "fe80::1%@a.example"])
+async def test_a_refused_host_never_waits_for_an_approval(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, host: str,
+) -> None:
+    """ASVS 5.0 V8.3.1: refused at the request, not at collect after an administrator approved it."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    name = _name()
+    with pytest.raises(PermissionError, match="own host"):
+        await service.request_join(
+            agent_id=name, host=host, capabilities={}, version="0.3.1", source_ip="192.0.2.9",
+        )
+    assert await service._dao.find_pending_join_request_by_agent(name) is None
+
+
+@pytest.mark.parametrize(("claimed", "resolved"), [
+    ("192.0.2.10", "192.0.2.10"),
+    ("fe80::1%eth0", "fe80::1%eth0"),
+    ("fe80::1%@host.docker.internal", "192.0.2.9"),
+    ("fe80::1%", "192.0.2.9"),
+    ("gpu-01", "192.0.2.9"),
+])
+def test_a_claim_that_is_no_address_gives_way_to_the_source(claimed: str, resolved: str) -> None:
+    """ASVS 5.0 V2.2.1."""
+    request = SimpleNamespace(headers={}, client=SimpleNamespace(host="192.0.2.9"))
+    assert _resolve_agent_host(claimed, request) == resolved
+
+
+@pytest.mark.parametrize(("refusal", "code"), [
+    (this_host_mod.HostRefusedError("own host"), 403), (PermissionError("queue full"), 429),
+])
+async def test_a_refused_host_is_final_for_the_join_request_view(refusal: PermissionError, code: int) -> None:
+    """A full queue says "later"; a host no machine may report says no for good, which the agent stops on."""
+    application = get_app()
+    control = AsyncMock()
+    control.request_join.side_effect = refusal
+    application.dependency_overrides[get_node_control_service] = lambda: control
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
+        answer = await client.post("/api/admin/system/nodes/join-requests",
+                                   json={"agent_id": "mac-a", "host": "192.0.2.10", "capabilities": {}, "version": "0.3.1"})
+    assert answer.status_code == code

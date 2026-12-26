@@ -40,7 +40,14 @@ from faden_backend.services.llm.monitoring import (
 from faden_backend.services.nodes import payload_secrets
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.nodes.auth import constant_time_equal, hash_with_pepper, random_secret
-from faden_backend.services.nodes.this_host import TOKEN_PREFIX, is_loopback, is_reserved, is_this_host, marked
+from faden_backend.services.nodes.this_host import (
+    TOKEN_PREFIX,
+    HostRefusedError,
+    is_loopback,
+    is_reserved,
+    is_this_host,
+    marked,
+)
 
 
 #: A command in one of these is over, whatever its agent says next.
@@ -191,11 +198,7 @@ class NodeControlService:
         Raises:
             PermissionError: the machine reports a name of this server's own host.
         """
-        if await asyncio.to_thread(is_reserved, host):
-            raise PermissionError(
-                "The address is this server's own host, or no address this server accepts: "
-                "a machine joins with an address of its own.",
-            )
+        await self._refuse_reserved(host)
         node = await self._dao.get_node_by_agent_id(agent_id)
         if node is None:
             node = await self._dao.create_node(
@@ -282,6 +285,15 @@ class NodeControlService:
                 return code
         raise RuntimeError("Could not allocate a join code; too many are live.")
 
+    @staticmethod
+    async def _refuse_reserved(host: str) -> None:
+        """Raise ``PermissionError`` for a host no machine may report (ASVS 5.0 V2.2.1, V8.3.1)."""
+        if await asyncio.to_thread(is_reserved, host):
+            raise HostRefusedError(
+                "The address is this server's own host, or no address this server accepts: "
+                "a machine joins with an address of its own.",
+            )
+
     async def request_join(
         self,
         *,
@@ -299,9 +311,12 @@ class NodeControlService:
         for one box and no way to tell which to approve.
 
         Raises:
-            PermissionError: the queue is full, or this source already has
-                more live requests than it should.
+            PermissionError: the machine reports a name of this server's own
+                host or no address, the queue is full, or this source already
+                has more live requests than it should.
         """
+        # Refused here, not only at collect after an administrator approved it (ASVS 5.0 V8.3.1).
+        await self._refuse_reserved(host)
         existing = await self._dao.find_pending_join_request_by_agent(agent_id)
         if existing is not None:
             # The caller cannot prove it is the original requester, so it does

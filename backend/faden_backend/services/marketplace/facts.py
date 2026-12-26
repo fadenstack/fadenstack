@@ -357,7 +357,7 @@ def architecture_from_config(config: dict[str, Any] | None) -> Architecture:
     Vision-language models keep the language model's shape under
     ``text_config``; that is the part the KV cache belongs to.
     """
-    if not config:
+    if not isinstance(config, dict) or not config:
         return Architecture()
     text = config.get("text_config") if isinstance(config.get("text_config"), dict) else {}
 

@@ -468,7 +468,9 @@ class HubClient:
                 try:
                     path = hf_hub_download(repo_id, "config.json", token=self.token, cache_dir=METADATA_CACHE)
                     with open(path, encoding="utf-8") as fh:
-                        config = json.load(fh)
+                        loaded = json.load(fh)
+                    # The repository's author wrote it: a list or a text is no config (ASVS 5.0 V2.2.1).
+                    config = loaded if isinstance(loaded, dict) else {}
                 except Exception as exc:  # noqa: BLE001 - gated or broken config: the card still stands
                     log.info("marketplace: no config.json for %s: %s", repo_id, exc)
             summary = None

@@ -124,6 +124,8 @@ class SystemInfo:
     docker_cpus: int | None = None
     #: A Mac with Apple Silicon, where models run outside Docker in the same memory.
     apple_silicon: bool = False
+    #: Any Mac, Intel ones too: the containers get only what Docker Desktop's VM has.
+    mac: bool = False
 
     @property
     def total_ram_gb(self) -> float:
@@ -188,6 +190,7 @@ def detect_system() -> SystemInfo:
         docker_ram_bytes=docker_ram,
         docker_cpus=docker_cpus,
         apple_silicon=apple_silicon(),
+        mac=platform.system() == "Darwin",
     )
 
 

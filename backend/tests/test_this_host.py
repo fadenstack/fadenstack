@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +20,17 @@ from faden_backend.web.api.node_files.views import store_names
 GiB = 1024**3
 R64 = 55_662_788_608
 THIS = "host.docker.internal"
+
+
+_READ_GATEWAYS = this_host._default_gateways
+
+
+@pytest.fixture(autouse=True)
+def gateways(monkeypatch: pytest.MonkeyPatch) -> set[Any]:
+    """The default gateways a test gives the container; the real route table is never read."""
+    given: set[Any] = set()
+    monkeypatch.setattr(this_host, "_default_gateways", lambda: frozenset(given))
+    return given
 
 
 def _node(
@@ -100,7 +112,7 @@ def test_the_address_behind_this_hosts_name_is_reserved_too(one_mac: None, monke
         now[0] += this_host._FAILED_SECONDS
         for host in ("192.168.65.254", "::ffff:192.168.65.254", "host=192.168.65.254", "FDC4:F303:9324:0::254", THIS, f"{THIS}."):
             assert this_host.is_reserved(host), host
-        for host in ("192.168.65.25", "10.0.0.9", "127.0.0.1", "", None):
+        for host in ("192.168.66.25", "10.0.0.9", "127.0.0.1", "", None):
             assert not this_host.is_reserved(host), host
         assert asked == [THIS, "gateway.docker.internal"] * 2
         monkeypatch.setattr(settings, "this_host_address", "")
@@ -244,6 +256,76 @@ def test_prometheus_scrapes_this_host_through_its_name(monkeypatch: pytest.Monke
         assert (target.address, target.url) == (THIS, f"http://{THIS}:9468/metrics")
     other = scrape_target(_node("Mac.example"))
     assert other is not None and other.url == "http://Mac.example:9468/metrics"
+
+
+@pytest.mark.parametrize("host", [
+    "::192.168.65.254", "[::192.168.65.254]", "::c0a8:41fe", "64:ff9b::c0a8:41fe", "64:ff9b::192.168.65.254",
+])
+def test_ipv6_forms_of_a_reserved_ipv4_address_are_reserved(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V2.2.1: IPv4-compatible and NAT64 carry an IPv4 address."""
+    _resolver(monkeypatch, {THIS: "192.168.65.254"})
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    assert this_host.is_reserved(host)
+    assert str(this_host._address(host)) == "192.168.65.254"
+
+
+def test_unspecified_and_loopback_ipv6_are_not_read_as_ipv4() -> None:
+    assert str(this_host._address("::")) == "::"
+    assert str(this_host._address("::1")) == "::1"
+    assert this_host.is_loopback("::1") and not this_host.is_loopback("::")
+
+
+def test_the_containers_gateway_is_reserved(monkeypatch: pytest.MonkeyPatch, gateways: set[Any]) -> None:
+    """ASVS 5.0 V8.3.1: on a Docker network the default gateway is the host; its LAN address stays allowed."""
+    _resolver(monkeypatch, {})
+    gateways.add(this_host._address("172.18.0.1"))
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    assert this_host.is_reserved("172.18.0.1") and this_host.is_reserved("::ffff:172.18.0.1")
+    assert not this_host.is_reserved("172.18.0.2") and not this_host.is_reserved("192.168.1.20")
+    monkeypatch.setattr(settings, "this_host_address", "")
+    assert not this_host.is_reserved("172.18.0.1")
+
+
+def test_the_gateway_is_read_from_the_default_route(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    table = tmp_path / "route"
+    monkeypatch.setattr(this_host, "_ROUTES", table)
+    assert _READ_GATEWAYS() == frozenset()  # no table: not Linux
+    table.write_text(
+        "Iface\tDestination\tGateway\tFlags\n"
+        "eth0\t00000000\t010012AC\t0003\n"
+        "eth0\t000012AC\t00000000\t0001\n"
+        "tun0\t00000000\t00000000\t0001\n"
+        "bad\t00000000\tnothex\t0003\n",
+        encoding="ascii",
+    )
+    assert _READ_GATEWAYS() == {this_host._address("172.18.0.1")}
+
+
+@pytest.mark.parametrize(("behind", "whole"), [("192.168.65.254", True), ("172.17.0.1", False)])
+def test_docker_desktops_range_is_reserved_where_dockers_name_is_in_it(
+    behind: str, whole: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ASVS 5.0 V8.3.1."""
+    _resolver(monkeypatch, {THIS: behind})
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    for host in ("192.168.65.0", "192.168.65.3", "192.168.65.255"):
+        assert this_host.is_reserved(host) is whole, host
+    assert not this_host.is_reserved("192.168.64.1") and not this_host.is_reserved("192.168.66.1")
+
+
+@pytest.mark.parametrize("host", [" 10.0.0.9", "10.0.0.9 ", "mac.example\n", "\tlocalhost", " ", "   ", "\n"])
+def test_surrounding_space_is_not_well_formed(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V2.2.1: the raw text is what gets stored and dialled."""
+    _resolver(monkeypatch, {})
+    for own in ("", THIS):
+        monkeypatch.setattr(settings, "this_host_address", own)
+        assert not this_host.well_formed(host)
+        assert this_host.is_reserved(host), (own, host)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1.", "localhost.", "LOCALHOST."])
+def test_one_final_dot_still_means_loopback(host: str) -> None:
+    assert this_host.is_loopback(host)
 
 
 # --- memory ---------------------------------------------------------------------------------------
