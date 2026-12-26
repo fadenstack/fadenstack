@@ -80,14 +80,14 @@ _LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor end
 _LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    rf"(?<!{_LEDGE})(?<![^.]\.)(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
     rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LEDGE})(?<![^.]\.)(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
+    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``.
@@ -109,7 +109,7 @@ _PORT = re.compile(r":\d{1,5}(?!\d)")
 
 def _app_folder(found: re.Match[str]) -> bool:
     """A Mac app's folder in an Applications folder (``/Applications/Docker.app/Contents``) is no host."""
-    name = found.group(0).lower()
+    name = found.group(0).lstrip("-").lower()
     return name.endswith(".app") and name.count(".") == 1 and found.string.endswith("Applications/", 0, found.start())
 
 
@@ -118,7 +118,7 @@ def _host(found: re.Match[str]) -> str:
 
 
 def _dotted(found: re.Match[str]) -> str:
-    labels = found.group(0).lower().split(".")
+    labels = found.group(0).lstrip("-").lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
     if a_file or _app_folder(found):
         return found.group(0)
@@ -163,9 +163,10 @@ class Scrub:
         if len(text) > MAX_SCRUBBED:
             # Cut between words: half a code would no longer be known as one.
             text = (text[:MAX_SCRUBBED].rsplit(None, 1) or [""])[0] if " " in text[:MAX_SCRUBBED] else "<code>"
-        text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
+        # Each pattern starts only where a word starts: tried at every letter of a long word, it took seconds.
+        text = re.sub(r"(?<![a-z0-9+.\-])[a-z0-9+.\-]+://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
         text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
-        text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
+        text = re.sub(r"(?<![\w.+\-])[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
         text = _DOTTED.sub(_dotted, _HOST.sub(_host, text))  # before the names: a person's can be a part of it
         text = _IP_NAME.sub("<address>", text)  # after the host names: one can start with it
         if self._models:

@@ -166,10 +166,25 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
     at ``host.docker.internal``.
     """
     if advertise_host.strip():
-        return advertise_host.strip()
+        return _as_address(advertise_host.strip())
     if platform.system() == "Darwin" or not is_loopback_url(backend_url):
         return ""
     return this_host_address() or ""
+
+
+def _as_address(host: str) -> str:
+    """*host* as this host's resolver reads it, unchanged when it is an address or does not resolve here.
+
+    A name would reach the server from the Docker gateway, which the server refuses as its own host.
+    """
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    try:
+        return str(socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0])
+    except (OSError, IndexError):
+        return host
 
 
 def is_loopback_url(url: str) -> bool:

@@ -797,6 +797,9 @@ class NodeAgentService:
                 version="0.1.0",
             )
         except HTTPStatusError as exc:
+            refused = _server_reason(exc.response) if exc.response.status_code == 403 else ""
+            if refused:  # the server refused this machine's address, not the token
+                raise RuntimeError(f"Enrollment refused (403): {refused}") from exc
             if exc.response.status_code in {401, 403}:
                 raise RuntimeError(
                     "Enrollment token rejected (401). The token was likely already "
@@ -813,3 +816,15 @@ class NodeAgentService:
             self._state_store.state.node_id = node_id
         self._state_store.save()
         log.info("Enrollment complete. node_id=%s", self._state_store.state.node_id)
+
+
+def _server_reason(response: Any) -> str:
+    """The server's own words for a refusal, as plain text of at most 300 characters (ASVS 5.0 V16.4.1)."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(detail, str):
+        return ""
+    return "".join(c for c in detail if c.isprintable())[:300].strip()
+

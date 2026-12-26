@@ -97,6 +97,15 @@ def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     return _carried_ipv4(address)
 
 
+def canonical_address(host: str) -> str | None:
+    """*host* in the one form it is stored and dialled in (``10.1`` is ``10.0.0.1``), or ``None``.
+
+    The raw text would reach the dial URL and the certificate's names (ASVS 5.0 V2.2.1).
+    """
+    address = _address(host)
+    return None if address is None else str(address)
+
+
 def is_address(host: str) -> bool:
     """Whether *host* is an address the server can dial as it is written, not a name (ASVS 5.0 V2.2.1)."""
     return _address(host) is not None
@@ -122,7 +131,8 @@ def is_loopback(host: str | None) -> bool:
     """Whether *host*, a machine's recorded address, means the machine itself."""
     bare = (host or "").strip().lower().removesuffix(".")
     address = _address(bare)
-    return bare == "localhost" or (address is not None and address.is_loopback)
+    # 0.0.0.0 and :: mean the machine itself to whoever dials them, as loopback does.
+    return bare == "localhost" or (address is not None and (address.is_loopback or address.is_unspecified))
 
 
 def _addresses_of(name: str) -> frozenset[ipaddress.IPv4Address | ipaddress.IPv6Address]:

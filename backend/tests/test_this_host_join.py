@@ -216,7 +216,7 @@ async def test_a_refused_host_never_waits_for_an_approval(
 
 @pytest.mark.parametrize(("claimed", "resolved"), [
     ("192.0.2.10", "192.0.2.10"),
-    ("fe80::1%eth0", "fe80::1%eth0"),
+    ("fe80::1%eth0", "fe80::1"),
     ("fe80::1%@host.docker.internal", "192.0.2.9"),
     ("fe80::1%", "192.0.2.9"),
     ("gpu-01", "192.0.2.9"),
@@ -240,3 +240,21 @@ async def test_a_refused_host_is_final_for_the_join_request_view(refusal: Permis
         answer = await client.post("/api/admin/system/nodes/join-requests",
                                    json={"agent_id": "mac-a", "host": "192.0.2.10", "capabilities": {}, "version": "0.3.1"})
     assert answer.status_code == code
+
+
+@pytest.mark.parametrize(("path", "claimed", "hint"), [
+    ("/api/admin/system/nodes/enroll", "spark.lan", True), ("/api/admin/system/nodes/enroll", "192.0.2.10", False),
+    ("/api/admin/system/nodes/join-requests", "spark.lan", True),
+])
+async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: bool) -> None:
+    """403, not "token consumed": with a name, the address the machine came from was the refused one."""
+    application = get_app()
+    control = AsyncMock()
+    control.enroll_node.side_effect = control.request_join.side_effect = this_host_mod.HostRefusedError("Own host.")
+    application.dependency_overrides[get_node_control_service] = lambda: control
+    body = {"agent_id": "spark-a", "host": claimed, "capabilities": {}, "version": "0.3.1", "enrollment_token": "t"}
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
+        answer = await client.post(path, json=body)
+    assert answer.status_code == 403
+    assert ("FADEN_NODE_AGENT_ADVERTISE_HOST" in answer.json()["detail"]) is hint
+

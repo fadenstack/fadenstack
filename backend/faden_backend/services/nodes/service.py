@@ -6,6 +6,7 @@ import asyncio
 import copy
 import logging
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
@@ -68,6 +69,23 @@ class DispatchClaim(NamedTuple):
 
     command_id: uuid.UUID
     dispatched_at: datetime | None
+
+
+#: When a machine's ignored address was last logged: (agent id) -> (address, time).
+_IGNORED_LOGGED: dict[str, tuple[str, float]] = {}
+_IGNORED_EVERY_S = 3600.0
+
+
+def _first_in_a_while(agent_id: str, host: str) -> bool:
+    """Whether to log that *agent_id*'s *host* is ignored: a new address, or an hour since."""
+    now = time.monotonic()
+    last = _IGNORED_LOGGED.get(agent_id)
+    if last is not None and last[0] == host and now - last[1] < _IGNORED_EVERY_S:
+        return False
+    if agent_id not in _IGNORED_LOGGED and len(_IGNORED_LOGGED) >= 1024:
+        del _IGNORED_LOGGED[next(iter(_IGNORED_LOGGED))]
+    _IGNORED_LOGGED[agent_id] = (host, now)
+    return True
 
 
 class NodeControlService:
@@ -786,8 +804,10 @@ class NodeControlService:
         await self._dao.session.refresh(node, attribute_names=["status", "maintenance_mode", "draining"])
         if host and host != node.host:
             if await asyncio.to_thread(is_reserved, host):
-                log.warning("%s reports %r, this server's own host or no address, as its address: ignored.",
-                            node.agent_id, host)
+                if _first_in_a_while(str(node.agent_id), host):  # each heartbeat would say it again
+                    log.warning("%s reports %r, this server's own host or no address, as its address: "
+                                "ignored. Set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
+                                node.agent_id, host)
             else:
                 node.host = host
                 self._warn_of_loopback(node)
