@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from faden_backend.db.models.system_settings import SystemApplyScope
 from faden_backend.settings import settings
+from faden_backend.web.app_origins import check_app_origins
 
 SettingType = Literal["string", "int", "bool", "secret", "json", "enum"]
 
@@ -987,6 +988,23 @@ SETTINGS_REGISTRY: list[SettingDefinition] = [
         apply_scope=SystemApplyScope.LIVE_RELOAD,
         service_targets=(),
         check=check_app_ids,
+    ),
+    SettingDefinition(
+        key="api.app_origins",
+        type="string",
+        category="auth",
+        group="app_origins",
+        label="Allowed app websites",
+        description=(
+            "Websites whose pages may connect an app to this server, such as your own Nextcloud: exact origins, "
+            "comma-separated (https://cloud.example.org). https only; http only for localhost. Apps there can "
+            "sign in and use their agents; the console stays closed to them."
+        ),
+        is_secret=False,
+        default="",
+        apply_scope=SystemApplyScope.LIVE_RELOAD,
+        service_targets=(),
+        check=check_app_origins,
     ),
     *USAGE_SETTINGS,
     *APPROVAL_SETTINGS,

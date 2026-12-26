@@ -21,6 +21,7 @@ from faden_backend.settings import settings
 from faden_backend.web.api.router import api_router
 from faden_backend.web.lifespan import lifespan_setup
 from faden_backend.web.middleware import SecureCookiesMiddleware
+from faden_backend.web.app_origins import AppOriginsCors, backend_allowed
 from faden_backend.web.origin import CsrfMiddleware
 
 APP_ROOT = Path(__file__).parent.parent
@@ -127,6 +128,9 @@ def get_app() -> FastAPI:
     app.add_middleware(CsrfMiddleware)
     # Who asks from where, for the audit trail (services/audit/context.py).
     app.add_middleware(AuditContextMiddleware)
+    # Apps in pages of the websites an administrator listed may call the app routes (ASVS 5.0 V3.4.2).
+    # Outermost, so a refusal from any layer below still names the origin and the app can read why.
+    app.add_middleware(AppOriginsCors, allowed=backend_allowed)
 
     # EE plugin routes are included FIRST so they shadow Core 402-gated
     # endpoints with enterprise implementations.

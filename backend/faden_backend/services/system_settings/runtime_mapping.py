@@ -57,6 +57,17 @@ _RUNTIME_SECRET_KEY_MAP: dict[str, str] = {
 #: Keys whose value goes onto an extension's own settings object rather than core's ``settings``.
 _RUNTIME_TARGETS: dict[str, Any] = {}
 
+
+def _core_targets() -> None:
+    """Core keys kept off ``settings``: the environment never sets them, so a blank stored value means blank."""
+    from faden_backend.web.app_origins import ORIGINS  # noqa: PLC0415
+
+    _RUNTIME_VALUE_KEY_MAP["api.app_origins"] = "value"
+    _RUNTIME_TARGETS["api.app_origins"] = ORIGINS
+
+
+_core_targets()
+
 #: Moves with each registration, so a process loads a key registered after it last loaded the settings.
 _GENERATION = 0
 
