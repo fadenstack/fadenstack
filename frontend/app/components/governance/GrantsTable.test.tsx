@@ -1,7 +1,7 @@
 /** Running grants: listed with what they cover, and an administrator can revoke one. */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { agentsApi } from "~/api/agents";
 import { governanceApi, type Grant } from "~/api/governance";
@@ -239,5 +239,29 @@ describe("GrantsTable", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
 
     expect(await screen.findByText("This grant had already ended.")).toBeInTheDocument();
+  });
+});
+
+/** Let the timers run on, and the requests they start settle. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+describe("GrantsTable, refreshing on its own", () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("lists the grants again every thirty seconds", async () => {
+    api.grants.mockResolvedValue([TIME]);
+    renderPage(<GrantsTable />);
+    await screen.findByText("mail.send_draft");
+    const first = api.grants.mock.calls.length;
+
+    api.grants.mockResolvedValue([TIME, WORK]);
+    await advance(30_100);
+    expect(api.grants.mock.calls.length).toBeGreaterThan(first);
+    expect(await screen.findByText("report.docx")).toBeInTheDocument();
   });
 });

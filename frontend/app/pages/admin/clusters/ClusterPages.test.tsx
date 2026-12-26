@@ -5,9 +5,9 @@
  * so the assertions are mostly about the next-step banner being right and the
  * machinery having moved out of the way — not about pixels.
  */
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { inferenceApi } from "~/api/inference";
 import { marketplaceApi } from "~/api/marketplace";
@@ -485,5 +485,49 @@ describe("ClusterDetailPage", () => {
     // The head fixture is the one bound as head_node_id.
     expect(environment.head_node_id).toBe(HEAD_NODE_ID);
     expect(within(picture).getByRole("button", { name: /gpu-02/ })).toBeInTheDocument();
+  });
+});
+
+/** Let the timers run on, and the requests they start settle. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+describe("cluster screens that change without a click", () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("lists clusters, machines and members again every ten seconds", async () => {
+    mockFleet();
+    renderPage(<ClustersPage />);
+    expect(await screen.findByText("2 machines · 1 leads")).toBeInTheDocument();
+    const clusters = vi.mocked(inferenceApi.listEnvironments).mock.calls.length;
+    const machines = vi.mocked(nodesApi.list).mock.calls.length;
+    const members = vi.mocked(inferenceApi.listEnvironmentNodes).mock.calls.length;
+
+    // The set of clusters stays the same, so only the poll can ask for members again.
+    vi.mocked(inferenceApi.listEnvironments).mockResolvedValue([{ ...environment, name: "dgx-trio" }]);
+    await advance(10_100);
+    expect(vi.mocked(inferenceApi.listEnvironments).mock.calls.length).toBeGreaterThan(clusters);
+    expect(vi.mocked(nodesApi.list).mock.calls.length).toBeGreaterThan(machines);
+    expect(vi.mocked(inferenceApi.listEnvironmentNodes).mock.calls.length).toBeGreaterThan(members);
+    expect(await screen.findByText("dgx-trio")).toBeInTheDocument();
+  });
+
+  it("reads the machines every ten seconds and the pools every thirty", async () => {
+    mockClusterDetail();
+    await renderDetail();
+    const machines = vi.mocked(nodesApi.list).mock.calls.length;
+    const pools = vi.mocked(inferenceApi.listEnvironmentPools).mock.calls.length;
+
+    await advance(10_100);
+    expect(vi.mocked(nodesApi.list).mock.calls.length).toBeGreaterThan(machines);
+    expect(vi.mocked(inferenceApi.listEnvironmentPools).mock.calls.length).toBe(pools);
+
+    await advance(10_100);
+    await advance(10_100);
+    expect(vi.mocked(inferenceApi.listEnvironmentPools).mock.calls.length).toBeGreaterThan(pools);
   });
 });

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { chatAdmin, type ChatSession } from "~/api/chat";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 
 import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
@@ -23,6 +23,8 @@ export default function ChatSessionsPage() {
     setError,
   } = useAsyncData(() => chatAdmin.listSessions(), [], {
     initialValue: [] as ChatSession[],
+    // People start chats all the time; the list is stored rows.
+    refreshMs: LIST_REFRESH_MS,
   });
 
   const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);

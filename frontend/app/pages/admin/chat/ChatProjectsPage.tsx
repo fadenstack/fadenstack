@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { chatAdmin, type ChatProject } from "~/api/chat";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
@@ -20,6 +20,7 @@ export default function ChatProjectsPage() {
     setError,
   } = useAsyncData(() => chatAdmin.listProjects(), [], {
     initialValue: [] as ChatProject[],
+    refreshMs: LIST_REFRESH_MS,
   });
 
   const [deleteTarget, setDeleteTarget] = useState<ChatProject | null>(null);

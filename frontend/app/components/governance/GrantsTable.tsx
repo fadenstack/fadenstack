@@ -35,7 +35,7 @@ import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { formatDateTime } from "~/lib/dates";
 import { useAction } from "~/lib/useAction";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 import { usePrincipalNames } from "~/lib/usePrincipalNames";
 
 /** The file name of a path; anything else as it is. */
@@ -224,7 +224,11 @@ export function GrantsTable() {
   const [gone, setGone] = useState(false);
   const revoke = useAction();
 
-  const grants = useAsyncData(governanceApi.grants, [], { initialValue: [] as Grant[] });
+  // People grant approvals in their chats, not on this page.
+  const grants = useAsyncData(governanceApi.grants, [], {
+    initialValue: [] as Grant[],
+    refreshMs: LIST_REFRESH_MS,
+  });
   const agents = useAsyncData(agentsApi.list, [], { initialValue: [] as Agent[] });
   const agentName = (id: string) => agents.data.find((a) => a.id === id)?.name ?? id;
   const userName = usePrincipalNames(

@@ -47,6 +47,9 @@ import { nodesApi, type NodeEnrollmentToken, type NodeJoinRequest } from "~/api/
 import { useAsyncData } from "~/lib/useAsyncData";
 import { installCommand } from "./installCommand";
 
+/** How often the open drawer asks for new join requests. */
+const JOIN_REQUESTS_POLL_MS = 3_000;
+
 interface NodeOnboardingDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -238,10 +241,12 @@ export default function NodeOnboardingDrawer({
 
   // Polls while the drawer is open: the operator is standing at a machine
   // waiting for this list to change, so it has to change without a refresh.
+  // Closed, it stops: nobody is looking. The list is stored rows, so a poll
+  // never waits on a machine.
   const waiting = useAsyncData(
     () => (open ? nodesApi.listJoinRequests() : Promise.resolve([])),
     [open],
-    { initialValue: [] as NodeJoinRequest[] },
+    { initialValue: [] as NodeJoinRequest[], refreshMs: open ? JOIN_REQUESTS_POLL_MS : 0 },
   );
 
   // Asked of the backend, not inferred from this page. See browserOrigin().

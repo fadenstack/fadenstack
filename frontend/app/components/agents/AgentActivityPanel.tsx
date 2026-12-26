@@ -33,7 +33,7 @@ import { fmtAgo, fmtCompact, fmtInt, fmtMs } from "~/components/dashboard/format
 import { RangeToggle, StatGrid, StatTile, TimeSeriesChart, WidgetCard } from "~/components/dashboard/kit";
 import { formatDateTime, localDay } from "~/lib/dates";
 import { useAction } from "~/lib/useAction";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 import { usePrincipalNames } from "~/lib/usePrincipalNames";
 
 import { DeviceReportToggle, shortHash } from "./DeviceReport";
@@ -56,10 +56,16 @@ export function AgentActivityPanel({ agent }: AgentActivityPanelProps) {
   const counts = useAsyncData(() => agentsApi.eventCounts(agent.slug, Number(range)), [agent.slug, range], {
     initialValue: null as AgentEventCounts | null,
   });
+  // Events and sign-ins arrive as the agent is used. Usage and counts cover
+  // closed days, so they stay as loaded.
   const events = useAsyncData(() => agentsApi.events(agent.slug, { type: eventType || undefined }), [agent.slug, eventType], {
     initialValue: [] as ClientEvent[],
+    refreshMs: LIST_REFRESH_MS,
   });
-  const signIns = useAsyncData(() => agentsApi.signIns(agent.slug), [agent.slug], { initialValue: [] as AgentSignIn[] });
+  const signIns = useAsyncData(() => agentsApi.signIns(agent.slug), [agent.slug], {
+    initialValue: [] as AgentSignIn[],
+    refreshMs: LIST_REFRESH_MS,
+  });
 
   const { t } = useTranslation();
   const namePrincipal = usePrincipalNames(
