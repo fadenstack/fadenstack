@@ -181,6 +181,24 @@ def test_a_given_advertise_host_wins(monkeypatch: pytest.MonkeyPatch) -> None:
     assert local_node.same_host_advertise_host("https://localhost", " 192.168.1.7 ") == "192.168.1.7"
 
 
+def test_a_given_name_is_advertised_as_its_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A name reaches the server from the Docker gateway, refused as its own host: the address goes."""
+    asked: list[str] = []
+
+    def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
+        asked.append(name)
+        if name != "spark.lan":
+            raise OSError("unknown")
+        return [(2, 1, 6, "", ("192.168.1.30", 0))]
+
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    assert local_node.same_host_advertise_host("https://localhost", "spark.lan") == "192.168.1.30"
+    assert local_node.same_host_advertise_host("https://localhost", "nowhere.lan") == "nowhere.lan"
+    mapped = "::ffff:192.168.1.7"
+    assert local_node.same_host_advertise_host("https://localhost", mapped) == mapped
+    assert asked == ["spark.lan", "nowhere.lan"]
+
+
 def test_a_reachable_backend_leaves_the_choice_to_the_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     """The agent takes its address on the route to such a backend itself."""
     monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
