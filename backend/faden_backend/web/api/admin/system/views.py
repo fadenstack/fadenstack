@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import ipaddress
 import json
 import logging
 import time
@@ -481,9 +482,21 @@ async def system_agent_job_status(
     return payload
 
 
+def _forwarded_address(value: str | None) -> str | None:
+    """The first entry of ``X-Forwarded-For``, only when it is an address (ASVS 5.0 V2.2.1).
+
+    It can become the address the server dials.
+    """
+    first = (value or "").split(",")[0].strip()
+    try:
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return None
+
+
 def _request_source_ip(request: Request) -> str | None:
     """Where the request actually came from, honouring one proxy hop."""
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    forwarded = _forwarded_address(request.headers.get("x-forwarded-for"))
     if forwarded:
         return forwarded
     return request.client.host if request.client else None
@@ -1287,9 +1300,9 @@ async def system_node_stream(websocket: WebSocket) -> None:
     _client_ip: str | None = None
     if websocket.client:
         _client_ip = websocket.client.host
-    forwarded = websocket.headers.get("x-forwarded-for")
+    forwarded = _forwarded_address(websocket.headers.get("x-forwarded-for"))
     if forwarded:
-        _client_ip = forwarded.split(",")[0].strip()
+        _client_ip = forwarded
     await websocket.accept()
     # Declared out here so the cleanup below can reach it however we leave the
     # loop: an abandoned receive would keep the connection's reader alive.

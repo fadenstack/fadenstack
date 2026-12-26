@@ -60,16 +60,36 @@ _SECRET = re.compile(
 )
 _BEARER = re.compile(r"\b(bearer|basic)\s+[\w+/=.~\-]{6,}", re.IGNORECASE)
 #: One part of a host's name, in any script: ``jörg-macbook``, ``müller``.
-_LABEL = r"\w(?:[\w\-]*\w)?"
+def _mark_ranges() -> str:
+    """The combining marks of the Basic Multilingual Plane, as ranges for a character class."""
+    ranges: list[tuple[int, int]] = []
+    for code in range(0x300, 0x10000):
+        if unicodedata.category(chr(code)).startswith("M"):
+            if ranges and ranges[-1][1] == code - 1:
+                ranges[-1] = (ranges[-1][0], code)
+            else:
+                ranges.append((code, code))
+    return "".join(f"\\u{a:04x}-\\u{b:04x}" for a, b in ranges)
+
+
+#: A character of a name: a letter or digit of any script, ``_``, ``-``, and a combining mark (a decomposed ``ü``,
+#: Devanagari), so that a name is not cut at one. Punctuation, symbols and spaces of any script end it.
+_MARKS = _mark_ranges()
+_LCHAR = rf"[\w\-{_MARKS}]"
+_LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor ends with one
+_LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    rf"(?<![\w.\-])(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
-    r"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?![\w\-]|\.\w)",
+    rf"(?<!{_LCHAR})(?<!\.)(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LCHAR}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
-_DOTTED = re.compile(rf"(?<![\w./\-])(?:{_LABEL}\.)+(?:[^\W\d]\w+|xn--[a-z0-9\-]+)(?![\w\-]|\.\w)", re.IGNORECASE)
+_DOTTED = re.compile(
+    rf"(?<!{_LCHAR})(?<!\.)(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LCHAR}|\.{_LEDGE})",
+    re.IGNORECASE,
+)
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``.
 _IP_NAME = re.compile(r"(?<![\w\-])ip(?:-\d{1,3}){4}(?![\w\-])", re.IGNORECASE)
 _FILES = frozenset("""bin bz2 cfg conf crt csv db dylib gguf gz ini jinja json jsonl key lock log metal metallib pem pid plist
@@ -79,14 +99,34 @@ _FILES_OR_COUNTRIES = frozenset({"md", "py", "sh", "so"})
 _MODULES = frozenset("""aiohttp asyncio builtins concurrent faden_agent fastapi httpcore httpx huggingface_hub json mlx mlx_lm
 mlx_vlm multiprocessing numpy os pydantic pydantic_core ray safetensors socket ssl starlette subprocess tokenizers torch
 transformers uvicorn vllm vllm_metal""".split())
-#: Where a name in Python code starts: the object itself, its class, and what a model's code names most.
-_CODE_NAMES = frozenset({"self", "cls", "model", "config", "args", "kwargs"})
+#: Where a name in Python code starts: the object itself and its class.
+_CODE_NAMES = frozenset({"self", "cls"})
+#: Starts a model's code shares with host names: kept only when a later part has an underscore, which no
+#: host name has (``model.embed_tokens.weight``).
+_CODE_NAMES_UNDERSCORED = frozenset({"model", "config", "args", "kwargs"})
+_PORT = re.compile(r":\d{1,5}(?!\d)")
+
+
+def _app_folder(found: re.Match[str]) -> bool:
+    """A Mac app's folder in an Applications folder (``/Applications/Docker.app/Contents``) is no host."""
+    name = found.group(0).lower()
+    return name.endswith(".app") and name.count(".") == 1 and found.string.endswith("Applications/", 0, found.start())
+
+
+def _host(found: re.Match[str]) -> str:
+    return found.group(0) if _app_folder(found) else "<address>"
 
 
 def _dotted(found: re.Match[str]) -> str:
     labels = found.group(0).lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
-    return found.group(0) if a_file or labels[0] in _MODULES or labels[0] in _CODE_NAMES else "<address>"
+    if a_file or _app_folder(found):
+        return found.group(0)
+    if _PORT.match(found.string, found.end()):
+        return "<address>"  # a port after it: a host, whatever its first part
+    code = labels[0] in _MODULES or labels[0] in _CODE_NAMES or (
+        labels[0] in _CODE_NAMES_UNDERSCORED and any("_" in label for label in labels[1:]))
+    return found.group(0) if code else "<address>"
 
 
 #: Terminal sequences: OSC and its like up to their end, CSI, and the short ones.
@@ -100,7 +140,8 @@ def plain(text: str) -> str:
     characters, no marks that turn the direction of the text. First of all, so that none can split a word to be replaced.
     """
     text = _TERMINAL.sub("", text).replace("\t", " ")
-    return "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+    return unicodedata.normalize("NFC", text)  # last: a removed character no longer stands between two to compose
 
 
 class Scrub:
@@ -108,7 +149,7 @@ class Scrub:
 
     def __init__(self, names: Iterable[str] = (), models: Iterable[str] = ()) -> None:
         def words(values: Iterable[str]) -> re.Pattern[str] | None:
-            found = sorted({v for v in values if len(v) >= 3}, key=len, reverse=True)
+            found = sorted({plain(v) for v in values if len(plain(v)) >= 3}, key=len, reverse=True)  # as the text
             return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, found))})(?![\w-])", re.IGNORECASE) if found else None
 
         folders = set(models)
@@ -124,8 +165,8 @@ class Scrub:
         text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
         text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
         text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
-        text = _IP_NAME.sub("<address>", text)
-        text = _DOTTED.sub(_dotted, _HOST.sub("<address>", text))  # before the names: a person's can be a part of it
+        text = _DOTTED.sub(_dotted, _HOST.sub(_host, text))  # before the names: a person's can be a part of it
+        text = _IP_NAME.sub("<address>", text)  # after the host names: one can start with it
         if self._models:
             text = self._models.sub("<model>", text)
         text = re.sub(r"models--[\w.\-]+", "<model>", text)

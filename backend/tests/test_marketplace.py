@@ -869,3 +869,10 @@ def test_a_split_copy_keeps_a_vision_encoder_whole_on_each_accelerator() -> None
     compiled = compile_deployment(spec_data=seeing, model_display_name="Qwen3-VL", model_source="huggingface",
                                   hf_repo_id="Qwen/Qwen3-VL-8B-Instruct")
     assert compiled["llm_configs"][0]["engine_kwargs"]["mm_encoder_tp_mode"] == "data"
+
+
+@pytest.mark.parametrize("config", [{"quantization_config": ["bits", 4]}, {"quantization_config": "awq"}, ["not", "a dict"]])
+def test_a_config_in_another_form_is_no_quantization_config(config: Any) -> None:
+    assert facts.weight_bits("org/Model-7B", config, None) is None
+    assert facts.detect_quantization("org/Model-7B", [], config, None) is None
+

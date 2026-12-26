@@ -113,6 +113,8 @@ def test_the_command_writes_the_installs_env(tmp_path: Path, monkeypatch: pytest
     config = tmp_path / "faden.yaml"
     config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": []}), encoding="utf-8")
     monkeypatch.setenv("FADEN_CONFIG", str(config))
+    monkeypatch.setattr(tune, "detect_system", lambda: SystemInfo(physical_cores=8, logical_cores=8,
+                                                                  total_ram_bytes=16 * 1024**3))
 
     result = CliRunner().invoke(module_group, ["enable", "mcp", "skills"])
 
@@ -172,26 +174,41 @@ def _sized_for(ram_gb: float, modules: frozenset[str]) -> TuneProfile:
     return calculate_tune_profile("prod", system=host, modules=modules)
 
 
-def test_a_mac_whose_docker_is_stopped_keeps_its_sizing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without Docker's figure sizing counted the whole Mac, said all fits, and the next start ran out."""
+def _stopped_docker_mac(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: str, *args: str,
+) -> tuple[int, str, Path]:
     install = tmp_path / "install"
     install.mkdir()
-    (install / ".env").write_text(TUNED, encoding="utf-8")
+    (install / ".env").write_text(env, encoding="utf-8")
     config = tmp_path / "faden.yaml"
-    config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": []}), encoding="utf-8")
+    config.write_text(yaml.safe_dump({"install_dir": str(install), "profiles": ["pii"]}), encoding="utf-8")
     monkeypatch.setenv("FADEN_CONFIG", str(config))
     mac = SystemInfo(physical_cores=18, logical_cores=18, total_ram_bytes=64 * 1024**3, apple_silicon=True)
     monkeypatch.setattr(tune, "detect_system", lambda: mac)
     monkeypatch.setattr(tune.console, "_width", 200)
+    result = CliRunner().invoke(module_group, list(args))
+    return result.exit_code, " ".join(result.output.split()), install / ".env"
 
-    result = CliRunner().invoke(module_group, ["enable", "provenance"])
 
-    assert result.exit_code == 0, result.output
-    values = read_env_file(install / ".env")
+def test_a_mac_whose_docker_is_stopped_switches_no_module_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Switched on next to the old sizing, the module ran the Mac out of memory at the next start."""
+    code, said, env = _stopped_docker_mac(tmp_path, monkeypatch, TUNED, "enable", "provenance")
+    assert code != 0 and "start Docker, then run this again" in said
+    assert env.read_text(encoding="utf-8") == TUNED
+    assert yaml.safe_load((tmp_path / "faden.yaml").read_text(encoding="utf-8"))["profiles"] == ["pii"]
+
+
+def test_a_mac_whose_docker_is_stopped_keeps_its_sizing_when_a_module_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without Docker's figure sizing counted the whole Mac, said all fits, and the next start ran out."""
+    on = TUNED + "FADEN_BACKEND_PII_ENABLED=true\n"
+    code, said, env = _stopped_docker_mac(tmp_path, monkeypatch, on, "disable", "pii")
+    assert code == 0, said
+    values = read_env_file(env)
     assert (values["FADEN_BACKEND_WORKERS_COUNT"], values["FADEN_GATEWAY_WORKERS_COUNT"]) == ("8", "2")
-    said = " ".join(result.output.split())
     assert "Start Docker, then run faden tune" in said and "Memory (estimate)" not in said
 
 
