@@ -80,20 +80,20 @@ _LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor end
 _LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS}]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
     rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LEDGE}|-+{_LEDGE}|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
     re.IGNORECASE,
 )
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
+    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.\d|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
     re.IGNORECASE,
 )
-#: A cloud machine's name made of its address: ``ip-10-0-0-5``.
-_IP_NAME = re.compile(r"(?<!\w)ip(?:-\d{1,3}){4}(?!\w)", re.IGNORECASE)  # worker-ip-10-0-0-5 too
+#: A cloud machine's name made of its address: ``ip-10-0-0-5``, also in a longer name (``worker-ip-…``, ``node_ip-…``).
+_IP_NAME = re.compile(r"(?<![^\W_])ip(?:-\d{1,3}){4}(?![^\W_])", re.IGNORECASE)
 _FILES = frozenset("""bin bz2 cfg conf crt csv db dylib gguf gz ini jinja json jsonl key lock log metal metallib pem pid plist
-pyc safetensors sock sqlite tar tgz tmp toml txt whl yaml yml""".split())
+part pyc safetensors sock sqlite tar tgz tmp toml txt whl yaml yml incomplete""".split())
 #: Endings of files that are a country's too: a file only with nothing but its own name before them.
 _FILES_OR_COUNTRIES = frozenset({"md", "py", "sh", "so"})
 _MODULES = frozenset("""aiohttp asyncio builtins concurrent faden_agent fastapi httpcore httpx huggingface_hub json mlx mlx_lm
@@ -105,6 +105,8 @@ _CODE_NAMES = frozenset({"self", "cls"})
 #: host name has (``model.embed_tokens.weight``).
 _CODE_NAMES_UNDERSCORED = frozenset({"model", "config", "args", "kwargs"})
 _PORT = re.compile(r":\d{1,5}(?!\d)")
+#: A relative import just before a name: ``from .engine.core import``.
+_RELATIVE_IMPORT = re.compile(r"(?<![\w.])from[ \t]+\.+\Z")
 
 
 def _app_folder(found: re.Match[str]) -> bool:
@@ -120,7 +122,8 @@ def _host(found: re.Match[str]) -> str:
 def _dotted(found: re.Match[str]) -> str:
     labels = found.group(0).lstrip("-").lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
-    if a_file or _app_folder(found):
+    start = found.start()
+    if a_file or _app_folder(found) or _RELATIVE_IMPORT.search(found.string, max(0, start - 64), start):
         return found.group(0)
     if _PORT.match(found.string, found.end()):
         return "<address>"  # a port after it: a host, whatever its first part
