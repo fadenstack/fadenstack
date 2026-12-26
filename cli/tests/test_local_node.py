@@ -202,29 +202,57 @@ def test_a_given_name_is_advertised_as_its_address(monkeypatch: pytest.MonkeyPat
     assert asked == ["spark.lan", "nowhere.lan"]
 
 
-def test_a_name_for_this_machine_only_is_not_advertised_as_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ubuntu maps the host name to 127.0.1.1: the gateway's container would dial itself."""
-    answers = {
-        "spark": ["127.0.1.1"],
-        "spark.lan": ["127.0.1.1", "0.0.0.0", "169.254.3.4", "192.168.1.30"],  # noqa: S104 - an answer, not bound
-        "linklocal": ["169.254.3.4"],
-    }
-
+def _resolver(answers: dict[str, list[str]]) -> object:
     def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
         if name not in answers:
             raise OSError("unknown")
         return [(2, 1, 6, "", (a, 0)) for a in answers[name]]
 
+    return getaddrinfo
+
+
+_ANSWERS = {
+    "spark": ["127.0.1.1"],
+    "spark.lan": ["127.0.1.1", "0.0.0.0", "169.254.3.4", "192.168.1.30"],  # noqa: S104 - an answer, not bound
+    "linklocal": ["169.254.3.4"],
+}
+
+
+def test_a_name_for_this_machine_only_is_not_advertised_as_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ubuntu maps the host name to 127.0.1.1: the gateway's container would dial itself."""
     warned: list[str] = []
-    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    told: list[str] = []
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(_ANSWERS))
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
     monkeypatch.setattr(local_node, "warning", warned.append)
+    monkeypatch.setattr(local_node, "info", told.append)
+    monkeypatch.setattr(local_node, "this_host_address", lambda: "192.168.1.30")
     assert local_node.same_host_advertise_host("https://localhost", "spark.lan") == "192.168.1.30"
-    assert not warned
-    assert local_node.same_host_advertise_host("https://localhost", "spark") == "spark"
-    assert local_node.same_host_advertise_host("https://localhost", "linklocal") == "linklocal"
-    assert [w.split()[0] for w in warned] == ["spark", "linklocal"]
+    assert not warned and not told
+    # The name means this host: its address on the default route goes, and the command says so.
+    assert local_node.same_host_advertise_host("https://localhost", "spark") == "192.168.1.30"
+    assert local_node.same_host_advertise_host("https://localhost", "localhost") == "192.168.1.30"
+    assert [t.split()[0] for t in told] == ["spark", "localhost"]
     # A literal address is the caller's own choice and stays.
     assert local_node.same_host_advertise_host("https://localhost", "127.0.1.1") == "127.0.1.1"
+    assert not warned
+    assert local_node.same_host_advertise_host("https://localhost", "linklocal") == "linklocal"
+    monkeypatch.setattr(local_node, "this_host_address", lambda: None)
+    assert local_node.same_host_advertise_host("https://localhost", "spark") == "spark"
+    assert [w.split()[0] for w in warned] == ["linklocal", "spark"]
+
+
+def test_on_a_mac_a_name_for_this_machine_is_its_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Mac agent offers its models at 127.0.0.1; containers reach it at host.docker.internal."""
+    warned: list[str] = []
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(_ANSWERS))
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "warning", warned.append)
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    for name in ("localhost", "LocalHost", "app.localhost", "spark"):
+        assert local_node.same_host_advertise_host("https://localhost", name) == "127.0.0.1"
+        assert local_node.offers_models_at_loopback("https://localhost", name)
+    assert not warned
 
 
 def test_a_name_the_resolver_cannot_encode_stays(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -241,20 +269,15 @@ def test_a_name_the_resolver_cannot_encode_stays(monkeypatch: pytest.MonkeyPatch
 def test_this_host_is_decided_from_the_advertised_address(monkeypatch: pytest.MonkeyPatch) -> None:
     """A Mac offers its models at loopback only when the address it advertises is loopback."""
     answers = {"mac.lan": ["192.168.1.40"], "here": ["127.0.0.1"]}
-
-    def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
-        if name not in answers:
-            raise OSError("unknown")
-        return [(2, 1, 6, "", (a, 0)) for a in answers[name]]
-
-    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(answers))
     monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
     assert local_node.offers_models_at_loopback("https://localhost")
     assert local_node.offers_models_at_loopback("https://localhost", "127.0.0.1")
     assert local_node.offers_models_at_loopback("https://localhost", "localhost")
     assert not local_node.offers_models_at_loopback("https://localhost", "mac.lan")
-    # Only loopback answers: the name itself is advertised, so the machine is not this host's.
-    assert not local_node.offers_models_at_loopback("https://localhost", "here")
+    # Only loopback answers: 127.0.0.1 is advertised, so the machine is this host's.
+    assert local_node.offers_models_at_loopback("https://localhost", "here")
+    assert not local_node.offers_models_at_loopback("https://localhost", "nowhere.lan")
     assert not local_node.offers_models_at_loopback("https://10.0.0.5", "127.0.0.1")
 
 
