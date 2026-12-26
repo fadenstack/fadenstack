@@ -13,7 +13,7 @@ from pathlib import Path
 
 from rich.table import Table
 
-from faden_cli.core.console import console, success
+from faden_cli.core.console import console, success, warning
 from faden_cli.core.env_gen import read_env_file, set_env_values, write_env_file
 from faden_cli.core.sysinfo import (
     ALL_SERVICES,
@@ -22,6 +22,7 @@ from faden_cli.core.sysinfo import (
     MAX_MODEL_RESERVE_PCT,
     RABBIT_SERVICES,
     UNIFIED_MODEL_RESERVE_PCT,
+    SystemInfo,
     TuneProfile,
     calculate_tune_profile,
     detect_system,
@@ -123,23 +124,34 @@ def _sized(
     profile: str | None = None,
     resource_pct: float | None = None,
     model_reserve_pct: float | None = None,
+    system: SystemInfo | None = None,
 ) -> TuneProfile:
     """The sizing for this host and the modules *env* has on; what is not given is as the install was last tuned."""
     return calculate_tune_profile(
-        profile or _profile_of(env), system=detect_system(), resource_pct=resource_pct or _resource_pct_of(env),
+        profile or _profile_of(env), system=system or detect_system(),
+        resource_pct=resource_pct or _resource_pct_of(env),
         modules=_modules_of(env), pii_backend=env.get("FADEN_PII_BACKEND", "presidio"),
         model_reserve_pct=_model_reserve_of(env) if model_reserve_pct is None else model_reserve_pct,
     )
 
 
-def retune_env(env_path: Path) -> TuneProfile:
+def retune_env(env_path: Path) -> TuneProfile | None:
     """Size the services again after a module was switched on or off, and show what that does to the memory.
 
     PII switched on next to services sized without it took more memory than the host had, and nothing said so:
     the PII service was killed while it loaded, started again, and the whole server stopped answering. Only the
     sizing's own keys change; the rest of the file stays as it is.
+
+    On a Mac the containers get only what Docker Desktop's VM has. With Docker stopped that figure is
+    missing, and sizing by the whole Mac would undo what deploy sized for the VM and say everything fits:
+    the sizing stays as it was (``None``), and the person is told how to size it again.
     """
-    tp = _sized(read_env_file(env_path))
+    system = detect_system()
+    if system.apple_silicon and not system.docker_ram_bytes:
+        warning("Docker did not answer, so the services keep their sizing. "
+                "Start Docker, then run faden tune.")
+        return None
+    tp = _sized(read_env_file(env_path), system=system)
     show_memory(tp)
     set_env_values(env_path, tp.to_env_dict())
     return tp

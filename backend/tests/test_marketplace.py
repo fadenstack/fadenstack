@@ -138,6 +138,44 @@ def test_an_mlx_checkpoint_is_named_by_its_bits() -> None:
     assert _packed("unsloth/Qwen3-14B-bnb-4bit", {"U8": 1}, {}, "safetensors")["quantization"] == "bitsandbytes"
 
 
+def _groups(*widths: int) -> dict[str, Any]:
+    return {"quant_method": "compressed-tensors", "format": "pack-quantized",
+            "config_groups": {f"group_{i}": {"weights": {"num_bits": w}} for i, w in enumerate(widths)}}
+
+
+@pytest.mark.parametrize(("repo", "quantization", "label", "bits"), [
+    ("Qwen/Qwen2.5-7B-Instruct-GPTQ-Int8", {"quant_method": "gptq"}, "gptq", 8),
+    ("x/Llama-3-8B-W8A16", _groups(), "int4", 8),
+    ("x/Llama-3-8B-W4A16", _groups(), "int4", 4),
+    ("x/Llama-3-8B-Int4", {}, "int4", 4),
+    ("x/Llama-3-8B", _groups(8), "int4", 8),
+    ("x/Llama-3-8B", _groups(4), "int4", 4),
+    ("x/Llama-3-8B", _groups(4, 8), "int4", 8),
+    ("x/Llama-3-8B", _groups(16), "int4", None),
+    ("x/Llama-3-8B", _groups(), "int4", None),
+    ("x/Llama-3-8B", {"quant_method": "modelopt"}, "int4", None),
+    ("x/Llama-3-8B", {"quant_method": "gptq"}, "gptq", None),
+    ("x/Llama-3-8B", {"quant_method": "gptq", "bits": True}, "gptq", None),
+    ("x/Llama-3-8B", {"quant_method": "bitsandbytes"}, "bitsandbytes", None),
+    ("x/Llama-3-8B", {"quant_method": "bitsandbytes", "load_in_8bit": True}, "bitsandbytes", 8),
+    ("x/Llama-3-8B", {"quant_method": "bitsandbytes", "load_in_4bit": True}, "bitsandbytes", 4),
+    ("x/Llama-3-8B", {"quant_method": "awq"}, "awq", 4),
+    ("x/Llama-3-8B-NVFP4", {}, "nvfp4", 4),
+    ("x/Checkpoint8-v2.8", {"quant_method": "gptq"}, "gptq", None),
+    ("int8/Llama-3-8B", {"quant_method": "gptq"}, "gptq", None),
+])
+def test_the_bits_of_a_weight_are_never_guessed_too_low(repo: str, quantization: dict[str, Any], label: str,
+                                                        bits: int | None) -> None:
+    assert facts.weight_bits(repo, {"quantization_config": quantization}, label) == bits
+
+
+def test_packed_weights_of_eight_bits_or_unknown_width_are_not_halved() -> None:
+    counts = {"I32": 8_000_000_000}
+    assert _packed("x/Llama-3-8B", counts, _groups(8))["weights_bytes"] == 8_500_000_000
+    assert _packed("x/Llama-3-8B", counts, _groups())["weights_bytes"] is None
+    assert _packed("x/Llama-3-8B", counts, {"quant_method": "gptq"})["weights_bytes"] is None
+
+
 def test_the_readme_summary_is_the_first_real_paragraph() -> None:
     text = "---\nlicense: mit\n---\n# Title\n\n[![badge](x)](y)\n\nShort.\n\n" \
            "Qwen3 is the latest generation of large language models in the Qwen series, offering dense and MoE models.\n"

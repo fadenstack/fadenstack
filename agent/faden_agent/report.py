@@ -59,14 +59,19 @@ _SECRET = re.compile(
     r"\s*[=:]\s*)(?:(?:bearer|basic)\s+)?(?:\"[^\"]*\"|'[^']*'|[^\s,;)}\]]+)", re.IGNORECASE
 )
 _BEARER = re.compile(r"\b(bearer|basic)\s+[\w+/=.~\-]{6,}", re.IGNORECASE)
-#: A host's full name, by its ending.
+#: One part of a host's name, in any script: ``jörg-macbook``, ``müller``.
+_LABEL = r"\w(?:[\w\-]*\w)?"
+#: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    r"(?<![\w./\-])(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"(?<![\w.\-])(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
     r"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?![\w\-]|\.\w)",
     re.IGNORECASE,
 )
-#: Any other name with dots ending in letters: a host too, unless it is a file or a module of the code that runs here.
-_DOTTED = re.compile(r"(?<![\w./\-])(?:[a-z0-9_](?:[a-z0-9_\-]*[a-z0-9_])?\.)+(?:[a-z_]{2,}|xn--[a-z0-9\-]+)(?![\w\-]|\.\w)", re.IGNORECASE)
+#: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
+#: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
+_DOTTED = re.compile(rf"(?<![\w./\-])(?:{_LABEL}\.)+(?:[^\W\d]\w+|xn--[a-z0-9\-]+)(?![\w\-]|\.\w)", re.IGNORECASE)
+#: A cloud machine's name made of its address: ``ip-10-0-0-5``.
+_IP_NAME = re.compile(r"(?<![\w\-])ip(?:-\d{1,3}){4}(?![\w\-])", re.IGNORECASE)
 _FILES = frozenset("""bin bz2 cfg conf crt csv db dylib gguf gz ini jinja json jsonl key lock log metal metallib pem pid plist
 pyc safetensors sock sqlite tar tgz tmp toml txt whl yaml yml""".split())
 #: Endings of files that are a country's too: a file only with nothing but its own name before them.
@@ -74,12 +79,14 @@ _FILES_OR_COUNTRIES = frozenset({"md", "py", "sh", "so"})
 _MODULES = frozenset("""aiohttp asyncio builtins concurrent faden_agent fastapi httpcore httpx huggingface_hub json mlx mlx_lm
 mlx_vlm multiprocessing numpy os pydantic pydantic_core ray safetensors socket ssl starlette subprocess tokenizers torch
 transformers uvicorn vllm vllm_metal""".split())
+#: Where a name in Python code starts: the object itself, its class, and what a model's code names most.
+_CODE_NAMES = frozenset({"self", "cls", "model", "config", "args", "kwargs"})
 
 
 def _dotted(found: re.Match[str]) -> str:
     labels = found.group(0).lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
-    return found.group(0) if a_file or labels[0] in _MODULES else "<address>"
+    return found.group(0) if a_file or labels[0] in _MODULES or labels[0] in _CODE_NAMES else "<address>"
 
 
 #: Terminal sequences: OSC and its like up to their end, CSI, and the short ones.
@@ -117,6 +124,7 @@ class Scrub:
         text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
         text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
         text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
+        text = _IP_NAME.sub("<address>", text)
         text = _DOTTED.sub(_dotted, _HOST.sub("<address>", text))  # before the names: a person's can be a part of it
         if self._models:
             text = self._models.sub("<model>", text)

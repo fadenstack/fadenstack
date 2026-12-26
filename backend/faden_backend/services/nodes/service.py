@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import secrets
@@ -190,7 +191,7 @@ class NodeControlService:
         Raises:
             PermissionError: the machine reports a name of this server's own host.
         """
-        if is_reserved(host):
+        if await asyncio.to_thread(is_reserved, host):
             raise PermissionError(f"{host} is this server's own host: a machine joins with an address of its own.")
         node = await self._dao.get_node_by_agent_id(agent_id)
         if node is None:
@@ -766,7 +767,7 @@ class NodeControlService:
         # the row offline for as long as the stream lived. Read them first.
         await self._dao.session.refresh(node, attribute_names=["status", "maintenance_mode", "draining"])
         if host and host != node.host:
-            if is_reserved(host):
+            if await asyncio.to_thread(is_reserved, host):
                 log.warning("%s reports %s, this server's own host, as its address: ignored.", node.agent_id, host)
             else:
                 node.host = host

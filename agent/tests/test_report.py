@@ -140,6 +140,20 @@ def test_plain_facts_stay(kept: str) -> None:
     assert report.Scrub(names=["alex", ""], models=[])(kept) == kept
 
 
+@pytest.mark.parametrize(("private", "hidden"), [
+    ("müller.fritz.box", "müller"), ("jörg-macbook.local", "jörg"), ("gpu01.lab42", "gpu01"), ("nas.site1:8443", "site1"),
+    ("ip-10-0-0-5", "10-0"), ("/net/nas.office.lan/share", "office"), ("zhāng.wèi.example", "zhāng"),
+])
+def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
+    out = report.Scrub()(f"Cannot use {private} now")
+    assert hidden not in out and "<address>" in out, out
+
+
+@pytest.mark.parametrize("kept", ["self.config is None", "KeyError: model.embed_tokens.weight", "cls.registry is empty"])
+def test_names_in_the_code_stay(kept: str) -> None:
+    assert report.Scrub()(kept) == kept
+
+
 @pytest.mark.parametrize("private", [
     "password=hunter2", "'token': 'ab12'", '"api_key": "short one"', "Authorization: Bearer ab12cd", "sent Bearer ab12cd34",
     "FADEN_NODE_AGENT_ENROLLMENT_TOKEN=ab12", "passphrase: hunter2", "nas.office.lan", "db01.internal", "mail.hunter2.de",
