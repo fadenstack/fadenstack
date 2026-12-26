@@ -1157,11 +1157,10 @@ def deploy_cmd(
     if local_node:
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
+            advertised_and_mark,
             create_enrollment_token,
             loopback_is_unreachable,
-            offers_models_at_loopback,
             provision_local_node_agent,
-            same_host_advertise_host,
         )
 
         # What the install publishes for machines to trust.
@@ -1181,9 +1180,10 @@ def deploy_cmd(
         # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
         # on a Mac by host.docker.internal, so no address is given there. Resolved once: the token's mark and
         # the advertised address are decided from the same answer.
-        node_advertise = local_node_advertise_host.strip()
+        node_advertise, this_host = advertised_and_mark(
+            node_backend, local_node_advertise_host, remote=remote_host is not None
+        )
         if remote_host is None:
-            node_advertise = same_host_advertise_host(node_backend, node_advertise)
             if node_advertise:
                 info(f"The machine on this host offers its models at {node_advertise}.")
             elif loopback_is_unreachable(node_backend):
@@ -1191,7 +1191,6 @@ def deploy_cmd(
                     "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
                     " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
                 )
-        this_host = remote_host is None and offers_models_at_loopback(node_backend, node_advertise)
         if enrollment_token.strip() and this_host:
             warning(
                 "The server reaches models on its own Mac only when this command makes the enrollment token:"

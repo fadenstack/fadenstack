@@ -154,36 +154,65 @@ def this_host_address() -> str | None:
     return None
 
 
-def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
+def same_host_advertise_host(  # noqa: PLR0911 - one return for each kind of host given
+    backend_url: str, advertise_host: str = "", *, gateway_in_container: bool = True
+) -> str:
     """The address an agent on the server's own host advertises for the models it serves.
 
-    One given (``--local-node-advertise-host``) wins. With a backend URL another machine could use, none: the
-    agent takes its address on the route to the backend. With a loopback one -- ``https://localhost``, which
-    ``faden deploy --local-node`` hands the agent on its own host -- this host's address: the agent would
-    otherwise advertise 127.0.0.1, and the gateway, in its container, would call its own loopback for the model.
-    Empty when no address is found; the caller says so. On a Mac none is given either: the agent offers its
-    models at 127.0.0.1, its packet filter lets only loopback in, and Docker Desktop's containers reach that
-    at ``host.docker.internal``.
+    One given (``--local-node-advertise-host``) wins, as an address. With a backend URL another machine could
+    use, none: the agent takes its address on the route to the backend. With a loopback one --
+    ``https://localhost``, which ``faden deploy --local-node`` hands the agent on its own host -- this host's
+    address: the agent would otherwise advertise 127.0.0.1, and the gateway, in its container, would call its
+    own loopback for the model. Empty when no address is found; the caller says so. On a Mac none is given
+    either: the agent offers its models at 127.0.0.1, its packet filter lets only loopback in, and Docker
+    Desktop's containers reach that at ``host.docker.internal``. *gateway_in_container* is false for
+    ``faden dev up``, whose gateway runs on the host and reaches loopback. An IPv6 address comes in brackets:
+    the agent writes it into URLs.
     """
     own = advertise_host.strip()
-    if own:
-        address = _as_address(own, warn=True)
-        if platform.system() == "Darwin" or _is_address(own) or not _is_loopback_host(address):
-            return address
-        # A name for this machine only (Ubuntu maps the host name to 127.0.1.1): advertised, the gateway's
-        # container would dial itself. This host's address on its default route is what was meant.
-        found = this_host_address()
-        if found:
-            info(f"{own} means only this host's loopback here: its models are offered at {found} instead.")
-            return found
+    darwin = platform.system() == "Darwin"
+    if not own:
+        if darwin or not gateway_in_container or not is_loopback_url(backend_url):
+            return ""
+        return this_host_address() or ""
+    address = _as_address(own, warn=True)
+    if not _is_loopback_host(address):
+        return _in_url(address)
+    if darwin:
+        return "127.0.0.1"  # where the Mac agent offers its models, ::1 included
+    if not gateway_in_container:
+        return _in_url(address)
+    if _is_address(own):
         warning(
-            f"{own} means only this host's loopback here, which the gateway's container cannot reach:"
+            f"{own} is this host's loopback, which the gateway's container cannot reach:"
             " pass this host's own address with --local-node-advertise-host."
         )
-        return own
-    if platform.system() == "Darwin" or not is_loopback_url(backend_url):
-        return ""
-    return this_host_address() or ""
+        return _in_url(address)
+    # A name for this machine only (Ubuntu maps the host name to 127.0.1.1): advertised, the gateway's
+    # container would dial itself. This host's address on its default route is what was meant.
+    found = this_host_address()
+    if found:
+        info(f"{own} means only this host's loopback here: its models are offered at {found} instead.")
+        return found
+    warning(
+        f"{own} means only this host's loopback here, which the gateway's container cannot reach:"
+        " pass this host's own address with --local-node-advertise-host."
+    )
+    return own
+
+
+def advertised_and_mark(
+    backend_url: str, advertise_host: str = "", *, remote: bool = False, gateway_in_container: bool = True
+) -> tuple[str, bool]:
+    """The address the local node's agent advertises, and whether its token marks it as the server's own host.
+
+    Both come from one lookup: a mark for this host with another address advertised would fail the join.
+    A node on another machine (*remote*) advertises what was given, unmarked.
+    """
+    if remote:
+        return advertise_host.strip(), False
+    address = same_host_advertise_host(backend_url, advertise_host, gateway_in_container=gateway_in_container)
+    return address, offers_models_at_loopback(backend_url, address)
 
 
 def _as_address(host: str, *, warn: bool = False) -> str:
@@ -191,12 +220,16 @@ def _as_address(host: str, *, warn: bool = False) -> str:
 
     A name would reach the server from the Docker gateway, which the server refuses as its own host. An answer
     another machine can dial wins over loopback (Ubuntu maps the host name to 127.0.1.1); a name for this
-    machine only (``localhost``) is 127.0.0.1, on a Mac where the agent offers its models.
+    machine only (``localhost``) is 127.0.0.1, on a Mac where the agent offers its models. An IPv4 address
+    written as IPv6 (``::ffff:192.168.1.7``) is the IPv4 one.
     """
     try:
-        return str(ipaddress.ip_address(host.strip("[]")))
+        address = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         pass
+    else:
+        mapped = getattr(address, "ipv4_mapped", None)
+        return str(mapped or address)
     if _is_loopback_host(host):
         return "127.0.0.1"
     answers = _answers(host)
@@ -219,6 +252,14 @@ def _is_address(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _in_url(host: str) -> str:
+    """*host* as a URL carries it: an IPv6 address in brackets, anything else as it is."""
+    try:
+        return f"[{host}]" if ipaddress.ip_address(host).version == 6 else host  # noqa: PLR2004 - IP version
+    except ValueError:
+        return host
 
 
 def _answers(name: str) -> list[ipaddress.IPv4Address]:

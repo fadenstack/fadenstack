@@ -9,7 +9,6 @@ the backend's install line, which checks the SHA-256 this core pins.
 from __future__ import annotations
 
 import http.server
-import ipaddress
 import ssl
 import threading
 from collections.abc import Iterator
@@ -195,10 +194,8 @@ def test_a_given_name_is_advertised_as_its_address(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
     assert local_node.same_host_advertise_host("https://localhost", "spark.lan") == "192.168.1.30"
     assert local_node.same_host_advertise_host("https://localhost", "nowhere.lan") == "nowhere.lan"
-    mapped = "::ffff:192.168.1.7"
-    # Compared as addresses: Python before 3.13 prints this one as ::ffff:c0a8:107.
-    given = local_node.same_host_advertise_host("https://localhost", mapped)
-    assert ipaddress.ip_address(given) == ipaddress.ip_address(mapped)
+    # An IPv4 address written as IPv6 is the IPv4 one (Python before 3.13 prints it as ::ffff:c0a8:107).
+    assert local_node.same_host_advertise_host("https://localhost", "::ffff:192.168.1.7") == "192.168.1.7"
     assert asked == ["spark.lan", "nowhere.lan"]
 
 
@@ -233,13 +230,13 @@ def test_a_name_for_this_machine_only_is_not_advertised_as_loopback(monkeypatch:
     assert local_node.same_host_advertise_host("https://localhost", "spark") == "192.168.1.30"
     assert local_node.same_host_advertise_host("https://localhost", "localhost") == "192.168.1.30"
     assert [t.split()[0] for t in told] == ["spark", "localhost"]
-    # A literal address is the caller's own choice and stays.
-    assert local_node.same_host_advertise_host("https://localhost", "127.0.1.1") == "127.0.1.1"
     assert not warned
+    # A literal address is the caller's own choice and stays, with a warning for loopback.
+    assert local_node.same_host_advertise_host("https://localhost", "127.0.1.1") == "127.0.1.1"
     assert local_node.same_host_advertise_host("https://localhost", "linklocal") == "linklocal"
     monkeypatch.setattr(local_node, "this_host_address", lambda: None)
     assert local_node.same_host_advertise_host("https://localhost", "spark") == "spark"
-    assert [w.split()[0] for w in warned] == ["linklocal", "spark"]
+    assert [w.split()[0] for w in warned] == ["127.0.1.1", "linklocal", "spark"]
 
 
 def test_on_a_mac_a_name_for_this_machine_is_its_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -703,20 +700,30 @@ def test_a_machine_set_up_over_ssh_gets_no_loki_address() -> None:
 
 
 @pytest.mark.parametrize(
-    ("system", "extra", "this_host"),
+    ("system", "given", "this_host", "advertised"),
     [
-        ("Darwin", (), True),
-        ("Darwin", ("--local-node-advertise-host", "192.168.1.7"), False),
-        ("Linux", ("--local-node-advertise-host", "192.168.1.7"), False),
+        ("Darwin", None, True, ""),
+        ("Darwin", "192.168.1.7", False, "192.168.1.7"),
+        ("Linux", "192.168.1.7", False, "192.168.1.7"),
+        # The token's mark and the advertised address, from one answer for the name.
+        ("Darwin", "spark", True, "127.0.0.1"),
+        ("Darwin", "[::1]", True, "127.0.0.1"),
+        ("Darwin", "mac.lan", False, "192.168.1.40"),
+        ("Linux", "[2001:db8::7]", False, "[2001:db8::7]"),
     ],
 )
-def test_a_deploy_says_when_the_token_is_for_the_servers_own_mac(
-    one_machine: dict[str, Any], monkeypatch: pytest.MonkeyPatch, system: str, extra: tuple[str, ...], this_host: bool,
+def test_a_deploy_says_when_the_token_is_for_the_servers_own_mac(  # noqa: PLR0917 - one per parameter
+    one_machine: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
+    system: str, given: str | None, this_host: bool, advertised: str,
 ) -> None:
     monkeypatch.setattr(local_node.platform, "system", lambda: system)
+    names = {"spark": ["127.0.1.1"], "mac.lan": ["192.168.1.40"]}
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(names))
+    extra = ("--local-node-advertise-host", given) if given else ()
     result = _deploy(one_machine["workspace"], "--local-node", "--tls", "generate", *extra)
     assert result.exit_code == 0, result.output
     assert one_machine["this_host"] is this_host
+    assert one_machine["node"]["advertise_host"] == advertised
 
 
 def test_a_token_from_elsewhere_is_said_not_to_do_on_the_servers_own_mac(
@@ -731,10 +738,59 @@ def test_a_token_from_elsewhere_is_said_not_to_do_on_the_servers_own_mac(
     assert one_machine["node"]["enrollment_token"] == "given"
 
 
-def test_a_bracketed_address_is_an_address(monkeypatch: pytest.MonkeyPatch) -> None:
-    """[::1] is loopback given as an address, not a name for this host to be replaced."""
+def test_an_ipv6_address_goes_to_the_agent_in_brackets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent writes the address into URLs (http://[2001:db8::7]:8000); [::1] is loopback."""
+    warned: list[str] = []
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "warning", warned.append)
     monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
     monkeypatch.setattr(local_node.socket, "getaddrinfo", lambda *_: pytest.fail("not resolved"))
-    assert local_node.same_host_advertise_host("https://localhost", "[::1]") == "::1"
-    assert local_node.same_host_advertise_host("https://localhost", "[2001:db8::7]") == "2001:db8::7"
+    for given in ("[2001:db8::7]", "2001:db8::7", " [2001:DB8::7] "):
+        assert local_node.same_host_advertise_host("https://localhost", given) == "[2001:db8::7]"
+    assert not warned
+    assert local_node.same_host_advertise_host("https://localhost", "[::1]") == "[::1]"
+    assert [w.split()[0] for w in warned] == ["[::1]"]  # the gateway's container cannot reach it
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    for given in ("[::1]", "::1", "127.0.0.1"):  # the Mac agent offers its models at 127.0.0.1 only
+        assert local_node.same_host_advertise_host("https://localhost", given) == "127.0.0.1"
+
+
+def test_dev_up_keeps_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gateway of faden dev up runs on the host: loopback reaches the models, listening on loopback."""
+    warned: list[str] = []
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(_ANSWERS))
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "warning", warned.append)
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    dev = "http://localhost:8000"
+    for given, advertised in (("localhost", "127.0.0.1"), ("spark", "127.0.0.1"), ("127.0.1.1", "127.0.1.1"),
+                              ("", ""), ("spark.lan", "192.168.1.30")):
+        assert local_node.advertised_and_mark(dev, given, gateway_in_container=False) == (advertised, False)
+    assert not warned
+
+
+def test_the_mark_and_the_advertised_address_come_from_one_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A token marked for this host with another address advertised would fail the join."""
+    answers = {"spark": ["127.0.1.1"], "mac.lan": ["192.168.1.40"]}
+    calls: list[str] = []
+    resolve = _resolver(answers)
+
+    def counted(name: str, *rest: object) -> object:
+        calls.append(name)
+        return resolve(name, *rest)
+
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", counted)
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: pytest.fail("not asked"))
+    url = "https://localhost"
+    assert local_node.advertised_and_mark(url, "spark") == ("127.0.0.1", True)
+    assert local_node.advertised_and_mark(url, "localhost") == ("127.0.0.1", True)
+    assert local_node.advertised_and_mark(url) == ("", True)
+    assert local_node.advertised_and_mark(url, "mac.lan") == ("192.168.1.40", False)
+    assert local_node.advertised_and_mark(url, "[2001:db8::7]") == ("[2001:db8::7]", False)
+    assert local_node.advertised_and_mark(url, " spark.lan ", remote=True) == ("spark.lan", False)
+    assert calls == ["spark", "mac.lan"]  # each name looked up once
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "this_host_address", lambda: "192.168.1.30")
+    monkeypatch.setattr(local_node, "info", lambda _: None)
+    assert local_node.advertised_and_mark(url, "spark") == ("192.168.1.30", False)
