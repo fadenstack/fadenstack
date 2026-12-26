@@ -143,6 +143,8 @@ def test_plain_facts_stay(kept: str) -> None:
 @pytest.mark.parametrize(("private", "hidden"), [
     ("müller.fritz.box", "müller"), ("jörg-macbook.local", "jörg"), ("gpu01.lab42", "gpu01"), ("nas.site1:8443", "site1"),
     ("ip-10-0-0-5", "10-0"), ("/net/nas.office.lan/share", "office"), ("zhāng.wèi.example", "zhāng"),
+    ("ip-10-0-0-5.corp.acme.com", "acme"), ("ip-10-0-0-5.corp.acme.com", "10-0"), ("config.site1", "site1"),
+    ("model.lab42.zz", "lab42"), ("config.site1:8443", "site1"), ("ray.office1.lab:8443", "office1"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")

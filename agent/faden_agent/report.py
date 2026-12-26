@@ -79,14 +79,24 @@ _FILES_OR_COUNTRIES = frozenset({"md", "py", "sh", "so"})
 _MODULES = frozenset("""aiohttp asyncio builtins concurrent faden_agent fastapi httpcore httpx huggingface_hub json mlx mlx_lm
 mlx_vlm multiprocessing numpy os pydantic pydantic_core ray safetensors socket ssl starlette subprocess tokenizers torch
 transformers uvicorn vllm vllm_metal""".split())
-#: Where a name in Python code starts: the object itself, its class, and what a model's code names most.
-_CODE_NAMES = frozenset({"self", "cls", "model", "config", "args", "kwargs"})
+#: Where a name in Python code starts: the object itself, its class and its arguments.
+_CODE_NAMES = frozenset({"self", "cls", "args", "kwargs"})
+#: Starts a model's code shares with host names: kept only when a later part has an underscore, which no
+#: host name has (``model.embed_tokens.weight``).
+_CODE_NAMES_UNDERSCORED = frozenset({"model", "config"})
+_PORT = re.compile(r":\d{1,5}(?!\d)")
 
 
 def _dotted(found: re.Match[str]) -> str:
     labels = found.group(0).lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
-    return found.group(0) if a_file or labels[0] in _MODULES or labels[0] in _CODE_NAMES else "<address>"
+    if a_file:
+        return found.group(0)
+    if _PORT.match(found.string, found.end()):
+        return "<address>"  # a port after it: a host, whatever its first part
+    code = labels[0] in _MODULES or labels[0] in _CODE_NAMES or (
+        labels[0] in _CODE_NAMES_UNDERSCORED and any("_" in label for label in labels[1:]))
+    return found.group(0) if code else "<address>"
 
 
 #: Terminal sequences: OSC and its like up to their end, CSI, and the short ones.
@@ -124,8 +134,8 @@ class Scrub:
         text = re.sub(r"[a-z][a-z0-9+.\-]*://[^\s'\"<>)\]]+", "<address>", text, flags=re.IGNORECASE)
         text = _BEARER.sub(r"\1 <secret>", _SECRET.sub(r"\1<secret>", text))
         text = re.sub(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+", "<e-mail>", text)
-        text = _IP_NAME.sub("<address>", text)
         text = _DOTTED.sub(_dotted, _HOST.sub("<address>", text))  # before the names: a person's can be a part of it
+        text = _IP_NAME.sub("<address>", text)  # after the host names: one can start with it
         if self._models:
             text = self._models.sub("<model>", text)
         text = re.sub(r"models--[\w.\-]+", "<model>", text)
