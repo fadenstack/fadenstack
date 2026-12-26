@@ -87,24 +87,84 @@ def test_the_address_behind_this_hosts_name_is_reserved_too(one_mac: None, monke
 
     def getaddrinfo(name: str, _port: None) -> list[Any]:
         asked.append(name)
-        if len(asked) == 1:
+        if len(asked) <= 2:  # this host's name and Docker's gateway
             raise OSError("not yet")
         return [(2, 1, 6, "", ("192.168.65.254", 0)), (30, 1, 6, "", ("fdc4:f303:9324::254", 0, 0, 0))]
 
     monkeypatch.setattr(this_host.socket, "getaddrinfo", getaddrinfo)
-    this_host._addresses_of.cache_clear()
+    now = [1000.0]
+    monkeypatch.setattr(this_host.time, "monotonic", lambda: now[0])
+    this_host._answers.clear()
     try:
-        assert not this_host.is_reserved("192.168.65.254")  # the name is unknown: asked again next time
+        assert not this_host.is_reserved("192.168.65.254")  # no name is known yet
+        now[0] += this_host._FAILED_SECONDS
         for host in ("192.168.65.254", "::ffff:192.168.65.254", "host=192.168.65.254", "FDC4:F303:9324:0::254", THIS, f"{THIS}."):
             assert this_host.is_reserved(host), host
         for host in ("192.168.65.25", "10.0.0.9", "127.0.0.1", "mac.example", "", None):
             assert not this_host.is_reserved(host), host
-        assert asked == [THIS, THIS]
+        assert asked == [THIS, "gateway.docker.internal"] * 2
         monkeypatch.setattr(settings, "this_host_address", "")
         assert not this_host.is_reserved("192.168.65.254")
-        assert asked == [THIS, THIS]
+        assert asked == [THIS, "gateway.docker.internal"] * 2
     finally:
-        this_host._addresses_of.cache_clear()
+        this_host._answers.clear()
+
+
+def _resolver(monkeypatch: pytest.MonkeyPatch, known: dict[str, str]) -> tuple[list[str], list[float]]:
+    """A resolver that knows *known* only, and a clock to move."""
+    asked: list[str] = []
+    now = [1000.0]
+
+    def getaddrinfo(name: str, _port: None) -> list[Any]:
+        asked.append(name)
+        if name not in known:
+            raise OSError("unknown")
+        return [(2, 1, 6, "", (known[name], 0))]
+
+    monkeypatch.setattr(this_host.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(this_host.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(this_host, "_answers", {})
+    return asked, now
+
+
+def test_the_addresses_behind_dockers_names_are_reserved_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V8.3.1: refusing the name alone leaves the address behind it."""
+    _resolver(monkeypatch, {THIS: "192.168.65.254", "gateway.docker.internal": "192.168.65.1", "own.example": "10.9.8.7"})
+    monkeypatch.setattr(settings, "this_host_address", "own.example")
+    for host in ("10.9.8.7", "192.168.65.254", "192.168.65.1"):
+        assert this_host.is_reserved(host), host
+    assert not this_host.is_reserved("192.168.1.20")  # the host's address in the LAN
+
+
+@pytest.mark.parametrize("host", ["fe80::1%eth0", "[fe80::1%eth0]", "host=fe80::1%25", "FE80:0::1%12"])
+def test_a_zone_id_does_not_get_a_reserved_address_through(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ASVS 5.0 V2.2.1."""
+    _resolver(monkeypatch, {THIS: "fe80::1%en0"})
+    monkeypatch.setattr(settings, "this_host_address", THIS)
+    assert this_host.is_reserved(host)
+    assert this_host.is_loopback("::1%lo0") and this_host.is_loopback("[::1%lo0]")
+
+
+def test_answers_and_failures_are_kept_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
+    known = {"a.example": "10.0.0.1"}
+    asked, now = _resolver(monkeypatch, known)
+    for _ in range(2):
+        assert this_host._addresses_of("a.example")
+        with pytest.raises(OSError):
+            this_host._addresses_of("b.example")
+    assert asked == ["a.example", "b.example"]
+    now[0] += this_host._FAILED_SECONDS
+    known["b.example"] = "10.0.0.2"
+    assert this_host._addresses_of("b.example") and this_host._addresses_of("a.example")
+    assert asked == ["a.example", "b.example", "b.example"]
+    now[0] += this_host._FOUND_SECONDS
+    del known["a.example"]  # a failure after an answer keeps the answer
+    assert this_host._addresses_of("a.example") == this_host._addresses_of("a.example")
+    assert asked[-2:] == ["b.example", "a.example"]
+    for number in range(3 * this_host._MOST_ANSWERS):
+        with pytest.raises(OSError):
+            this_host._addresses_of(f"n{number}.example")
+    assert len(this_host._answers) == this_host._MOST_ANSWERS
 
 
 def test_without_an_address_for_this_host_loopback_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
