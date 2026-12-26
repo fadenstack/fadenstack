@@ -167,33 +167,58 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
     """
     own = advertise_host.strip()
     if own:
-        return _as_address(own, warn=True)
+        address = _as_address(own, warn=True)
+        if platform.system() == "Darwin" or _is_address(own) or not _is_loopback_host(address):
+            return address
+        # A name for this machine only (Ubuntu maps the host name to 127.0.1.1): advertised, the gateway's
+        # container would dial itself. This host's address on its default route is what was meant.
+        found = this_host_address()
+        if found:
+            info(f"{own} means only this host's loopback here: its models are offered at {found} instead.")
+            return found
+        warning(
+            f"{own} means only this host's loopback here, which the gateway's container cannot reach:"
+            " pass this host's own address with --local-node-advertise-host."
+        )
+        return own
     if platform.system() == "Darwin" or not is_loopback_url(backend_url):
         return ""
     return this_host_address() or ""
 
 
 def _as_address(host: str, *, warn: bool = False) -> str:
-    """*host* as an address the gateway's container can dial; unchanged when an address or with none here.
+    """*host* as an address; unchanged when it resolves to none here, or only to link addresses.
 
-    A name would reach the server from the Docker gateway, which the server refuses as its own host. Answers
-    that mean this machine or its link only are passed over (Ubuntu maps the host name to 127.0.1.1):
-    advertised, the gateway would dial its own container.
+    A name would reach the server from the Docker gateway, which the server refuses as its own host. An answer
+    another machine can dial wins over loopback (Ubuntu maps the host name to 127.0.1.1); a name for this
+    machine only (``localhost``) is 127.0.0.1, on a Mac where the agent offers its models.
     """
     try:
         return str(ipaddress.ip_address(host))
     except ValueError:
         pass
+    if _is_loopback_host(host):
+        return "127.0.0.1"
     answers = _answers(host)
     usable = [a for a in answers if not (a.is_loopback or a.is_unspecified or a.is_link_local)]
     if usable:
         return str(usable[0])
+    if any(a.is_loopback for a in answers):
+        return "127.0.0.1"
     if answers and warn:
         warning(
-            f"{host} names only this host's loopback or link here, which the gateway's container"
-            " cannot reach: pass this host's own address with --local-node-advertise-host."
+            f"{host} names only this host's link here, which the gateway's container cannot reach:"
+            " pass this host's own address with --local-node-advertise-host."
         )
     return host
+
+
+def _is_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _answers(name: str) -> list[ipaddress.IPv4Address]:
