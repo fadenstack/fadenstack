@@ -80,14 +80,14 @@ _LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor end
 _LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
-    rf"(?<!{_LCHAR})(?<![^.]\.)-*(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
+    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:local|localdomain|lan|internal|intranet|corp|home|arpa|test|example|"
     rf"box|com|net|org|info|biz|edu|gov|cloud|dev|app|io|ai|co|eu|de|at|ch|fr|es|it|nl|be|pl|uk|us|ca|in|cn|jp|au)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LCHAR})(?<![^.]\.)-*(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
+    rf"(?<!{_LCHAR})(?:-+|(?<![^.]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``.

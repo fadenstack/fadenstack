@@ -156,7 +156,8 @@ def test_plain_facts_stay(kept: str) -> None:
     ("...nas.acme.lan", "acme"), ("-nas.acme.lab42", "acme"), ("nas.acme.lan->10.0.0.5", "acme"),
     ("nas.acme.lan-", "acme"), ("nas.acme.lab42-", "acme"), ("nas.acme.lan--word", "acme"),
     ("--nas.office.lan", "office"), ("---gpu01.lab42---", "gpu01"), ("-https://u:p@nas/x", "u:p"),
-    ("...https://nas/x", "nas/"), ("1.https://nas/x", "nas/"),
+    ("...https://nas/x", "nas/"), ("1.https://nas/x", "nas/"), ("failed.-nas.office.lan", "office"),
+    ("x.-gpu01.lab42", "gpu01"), ("db.acme.lan.-nas.office.lan", "office"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")
