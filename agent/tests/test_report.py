@@ -164,7 +164,9 @@ def test_plain_facts_stay(kept: str) -> None:
     ("-ip-10-0-0-5", "10-0"), ("x.-ip-10-0-0-5", "10-0"), ("ip-10-0-0-5-x", "10-0"), ("nas.office.lan.1", "office"),
     ("gpu01.lab42.x", "gpu01"), ("nas.office.lan._", "office"), ("foo().nas.corp.com", "corp"),
     ("x[0].nas.office.lan", "office"), ("(10.0.0.5).nas.office.lan", "office"), ("node_ip-10-0-0-5", "10-0"),
-    ("from .nas.office.lan import x", "office"),
+    ("from .nas.office.lan import x", "office"), ("gpu01.lab42.1", "gpu01"), ("gpu01.lab42.8443", "gpu01"),
+    ("nas.acme.xyz.443", "acme"), ("refused from .gpu01.lab42", "gpu01"), ("from .nas.acme.lab42:8443", "acme"),
+    ("from .nas.acme.lab42 failed", "acme"), ("model.gpu01.lab42.1", "gpu01"), ("x.acme-lab.zz.1", "acme"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")

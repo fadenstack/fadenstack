@@ -87,7 +87,7 @@ _HOST = re.compile(
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.\d|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
+    rf"(?<!{_LCHAR})(?:-+|(?<![\w{_MARKS})\]]\.))(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LEDGE}|-+{_LEDGE}|\.[^\W\d]{_LCHAR}*{_LEDGE}|\.xn--)",
     re.IGNORECASE,
 )
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``, also in a longer name (``worker-ip-…``, ``node_ip-…``).
@@ -105,8 +105,12 @@ _CODE_NAMES = frozenset({"self", "cls"})
 #: host name has (``model.embed_tokens.weight``).
 _CODE_NAMES_UNDERSCORED = frozenset({"model", "config", "args", "kwargs"})
 _PORT = re.compile(r":\d{1,5}(?!\d)")
-#: A relative import just before a name: ``from .engine.core import``.
-_RELATIVE_IMPORT = re.compile(r"(?<![\w.])from[ \t]+\.+\Z")
+#: A relative import around a name: ``from .engine.core import``.
+_RELATIVE_FROM = re.compile(r"(?<![\w.])from[ \t]+\.+\Z")
+_IMPORT_AFTER = re.compile(r"[ \t]+import\b")
+#: An index after a name in code: ``model.layers.12``, ``x.shape.1``; kept only after a start of code.
+_INDEX_AFTER = re.compile(r"\.\d")
+_INDEXED_STARTS = frozenset({"x"}) | _CODE_NAMES | _CODE_NAMES_UNDERSCORED
 
 
 def _app_folder(found: re.Match[str]) -> bool:
@@ -122,11 +126,17 @@ def _host(found: re.Match[str]) -> str:
 def _dotted(found: re.Match[str]) -> str:
     labels = found.group(0).lstrip("-").lower().split(".")
     a_file = labels[-1] in _FILES or (labels[-1] in _FILES_OR_COUNTRIES and len(labels) == 2)
-    start = found.start()
-    if a_file or _app_folder(found) or _RELATIVE_IMPORT.search(found.string, max(0, start - 64), start):
+    if a_file or _app_folder(found):
         return found.group(0)
-    if _PORT.match(found.string, found.end()):
+    text, start, end = found.string, found.start(), found.end()
+    if _PORT.match(text, end):
         return "<address>"  # a port after it: a host, whatever its first part
+    identifiers = all(label.isidentifier() for label in labels)
+    if _INDEX_AFTER.match(text, end):  # no host name ends with a number: an index in code, or a host's
+        in_code = identifiers and labels[0] in _INDEXED_STARTS and not any(c.isdigit() for c in "".join(labels))
+        return found.group(0) if in_code else "<address>"
+    if identifiers and _RELATIVE_FROM.search(text, max(0, start - 64), start) and _IMPORT_AFTER.match(text, end):
+        return found.group(0)  # from .engine.core import EngineCore
     # A "-" is in no name in Python code: ray.acme-lab.zz is a host.
     code = not any("-" in label for label in labels) and (labels[0] in _MODULES or labels[0] in _CODE_NAMES or (
         labels[0] in _CODE_NAMES_UNDERSCORED and any("_" in label for label in labels[1:])))
