@@ -9,6 +9,7 @@ the backend's install line, which checks the SHA-256 this core pins.
 from __future__ import annotations
 
 import http.server
+import ipaddress
 import ssl
 import threading
 from collections.abc import Iterator
@@ -195,8 +196,66 @@ def test_a_given_name_is_advertised_as_its_address(monkeypatch: pytest.MonkeyPat
     assert local_node.same_host_advertise_host("https://localhost", "spark.lan") == "192.168.1.30"
     assert local_node.same_host_advertise_host("https://localhost", "nowhere.lan") == "nowhere.lan"
     mapped = "::ffff:192.168.1.7"
-    assert local_node.same_host_advertise_host("https://localhost", mapped) == mapped
+    # Compared as addresses: Python before 3.13 prints this one as ::ffff:c0a8:107.
+    given = local_node.same_host_advertise_host("https://localhost", mapped)
+    assert ipaddress.ip_address(given) == ipaddress.ip_address(mapped)
     assert asked == ["spark.lan", "nowhere.lan"]
+
+
+def test_a_name_for_this_machine_only_is_not_advertised_as_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ubuntu maps the host name to 127.0.1.1: the gateway's container would dial itself."""
+    answers = {
+        "spark": ["127.0.1.1"],
+        "spark.lan": ["127.0.1.1", "0.0.0.0", "169.254.3.4", "192.168.1.30"],  # noqa: S104 - an answer, not bound
+        "linklocal": ["169.254.3.4"],
+    }
+
+    def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
+        if name not in answers:
+            raise OSError("unknown")
+        return [(2, 1, 6, "", (a, 0)) for a in answers[name]]
+
+    warned: list[str] = []
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(local_node, "warning", warned.append)
+    assert local_node.same_host_advertise_host("https://localhost", "spark.lan") == "192.168.1.30"
+    assert not warned
+    assert local_node.same_host_advertise_host("https://localhost", "spark") == "spark"
+    assert local_node.same_host_advertise_host("https://localhost", "linklocal") == "linklocal"
+    assert [w.split()[0] for w in warned] == ["spark", "linklocal"]
+    # A literal address is the caller's own choice and stays.
+    assert local_node.same_host_advertise_host("https://localhost", "127.0.1.1") == "127.0.1.1"
+
+
+def test_a_name_the_resolver_cannot_encode_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The resolver raises UnicodeError for an empty or over-long label."""
+
+    def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
+        raise UnicodeError("label empty or too long")
+
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    for name in ("spark..lan", ".lan", "a" * 70 + ".lan"):
+        assert local_node.same_host_advertise_host("https://localhost", name) == name
+
+
+def test_this_host_is_decided_from_the_advertised_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Mac offers its models at loopback only when the address it advertises is loopback."""
+    answers = {"mac.lan": ["192.168.1.40"], "here": ["127.0.0.1"]}
+
+    def getaddrinfo(name: str, *_: object) -> list[tuple[object, ...]]:
+        if name not in answers:
+            raise OSError("unknown")
+        return [(2, 1, 6, "", (a, 0)) for a in answers[name]]
+
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    assert local_node.offers_models_at_loopback("https://localhost")
+    assert local_node.offers_models_at_loopback("https://localhost", "127.0.0.1")
+    assert local_node.offers_models_at_loopback("https://localhost", "localhost")
+    assert not local_node.offers_models_at_loopback("https://localhost", "mac.lan")
+    # Only loopback answers: the name itself is advertised, so the machine is not this host's.
+    assert not local_node.offers_models_at_loopback("https://localhost", "here")
+    assert not local_node.offers_models_at_loopback("https://10.0.0.5", "127.0.0.1")
 
 
 def test_a_reachable_backend_leaves_the_choice_to_the_agent(monkeypatch: pytest.MonkeyPatch) -> None:

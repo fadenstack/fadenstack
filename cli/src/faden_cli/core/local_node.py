@@ -165,26 +165,50 @@ def same_host_advertise_host(backend_url: str, advertise_host: str = "") -> str:
     models at 127.0.0.1, its packet filter lets only loopback in, and Docker Desktop's containers reach that
     at ``host.docker.internal``.
     """
-    if advertise_host.strip():
-        return _as_address(advertise_host.strip())
+    own = advertise_host.strip()
+    if own:
+        return _as_address(own, warn=True)
     if platform.system() == "Darwin" or not is_loopback_url(backend_url):
         return ""
     return this_host_address() or ""
 
 
-def _as_address(host: str) -> str:
-    """*host* as this host's resolver reads it, unchanged when it is an address or does not resolve here.
+def _as_address(host: str, *, warn: bool = False) -> str:
+    """*host* as an address the gateway's container can dial; unchanged when an address or with none here.
 
-    A name would reach the server from the Docker gateway, which the server refuses as its own host.
+    A name would reach the server from the Docker gateway, which the server refuses as its own host. Answers
+    that mean this machine or its link only are passed over (Ubuntu maps the host name to 127.0.1.1):
+    advertised, the gateway would dial its own container.
     """
     try:
         return str(ipaddress.ip_address(host))
     except ValueError:
         pass
+    answers = _answers(host)
+    usable = [a for a in answers if not (a.is_loopback or a.is_unspecified or a.is_link_local)]
+    if usable:
+        return str(usable[0])
+    if answers and warn:
+        warning(
+            f"{host} names only this host's loopback or link here, which the gateway's container"
+            " cannot reach: pass this host's own address with --local-node-advertise-host."
+        )
+    return host
+
+
+def _answers(name: str) -> list[ipaddress.IPv4Address]:
+    """The IPv4 addresses this host's resolver gives for *name*; none for one it cannot resolve or encode."""
     try:
-        return str(socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0])
-    except (OSError, IndexError):
-        return host
+        infos = socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, UnicodeError):  # UnicodeError: an empty or over-long label ("spark..lan")
+        return []
+    answers = []
+    for info_ in infos:
+        try:
+            answers.append(ipaddress.IPv4Address(info_[4][0]))
+        except (ValueError, IndexError, TypeError):
+            continue
+    return answers
 
 
 def is_loopback_url(url: str) -> bool:
@@ -198,7 +222,10 @@ def offers_models_at_loopback(backend_url: str, advertise_host: str = "") -> boo
     The server trusts that address only from a machine that joins with a token made for its own host.
     """
     own = advertise_host.strip()
-    return platform.system() == "Darwin" and is_loopback_url(backend_url) and (not own or _is_loopback_host(own))
+    if platform.system() != "Darwin" or not is_loopback_url(backend_url):
+        return False
+    # Decided from the address that is advertised, not the name given for it.
+    return not own or _is_loopback_host(_as_address(own))
 
 
 def loopback_is_unreachable(backend_url: str) -> bool:
