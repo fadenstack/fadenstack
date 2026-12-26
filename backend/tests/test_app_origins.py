@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -194,3 +196,34 @@ def test_the_backend_answers_outermost() -> None:
 
     app = get_app()
     assert app.user_middleware[0].cls is AppOriginsCors
+
+
+@pytest.mark.anyio
+async def test_a_listed_origin_reaches_the_sign_in_through_the_whole_stack(
+    client: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a cookie the sign-in is no cross-site risk: the CSRF check lets it through, and the origin is named."""
+    from faden_backend.settings import settings  # noqa: PLC0415
+
+    monkeypatch.setattr(settings, "app_origins", LISTED)
+    preflight = await client.options("/api/auth/jwt/login", headers={
+        "Origin": LISTED, "Access-Control-Request-Method": "POST",
+    })
+    assert preflight.status_code == 204
+    response = await client.post(
+        "/api/auth/jwt/login",
+        data={"username": "nobody@example.com", "password": "wrong-password-1"},
+        headers={"Origin": LISTED},
+    )
+    assert response.status_code == 400  # wrong password: answered, not refused as cross-site
+    assert response.headers["access-control-allow-origin"] == LISTED
+    assert "access-control-allow-credentials" not in response.headers
+
+
+@pytest.mark.anyio
+async def test_a_listed_origin_gets_nothing_on_the_admin_api(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from faden_backend.settings import settings  # noqa: PLC0415
+
+    monkeypatch.setattr(settings, "app_origins", LISTED)
+    response = await client.get("/api/admin/system/settings/schema", headers={"Origin": LISTED})
+    assert "access-control-allow-origin" not in response.headers
