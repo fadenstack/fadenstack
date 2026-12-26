@@ -107,6 +107,8 @@ MAC_PKG_ID = "com.fadenstack.agent.pkg"
 MAC_PKG_LIBRARY = "/Library/Fadenstack"
 #: Where the agent's system unit and its enabled link are on Linux.
 LINUX_SYSTEMD_DIR = "/etc/systemd/system"
+#: The agent's system service settings on Linux (root's alone).
+LINUX_SYSTEM_ENV_FILE = "/etc/faden-agent.env"
 MAC_PKG_STAGING_DIR = f"{MAC_PKG_LIBRARY}/staging"
 MAC_PKG_STAGING = f"{MAC_PKG_STAGING_DIR}/"
 
@@ -481,6 +483,7 @@ fi
 # saves the credential where the service reads it.
 RUN_AS=""
 OWNER_HOME=""
+KEEP_USER=0
 if [ "$OS" = linux ] && [ "$MODE" = join ]; then
   OWNER=$(id -un)
   if [ "$(id -u)" -eq 0 ] && [ -n "${{SUDO_USER:-}}" ] && [ "$SUDO_USER" != root ]; then
@@ -494,7 +497,8 @@ if [ "$OS" = linux ] && [ "$MODE" = join ]; then
   if is_on "{LINUX_SYSTEMD_DIR}/multi-user.target.wants/faden-agent.service"; then
     HAS_SYSTEM=1
   fi
-  if [ -n "$OWNER_HOME" ] && is_on "$OWNER_HOME/.config/systemd/user/default.target.wants/faden-agent.service"; then
+  USER_WANTS="$OWNER_HOME/.config/systemd/user/default.target.wants"
+  if [ -n "$OWNER_HOME" ] && is_on "$USER_WANTS/faden-agent.service"; then
     HAS_USER=1
   fi
   if [ "$HAS_SYSTEM" = 1 ] && [ "$HAS_USER" = 1 ]; then
@@ -506,6 +510,7 @@ if [ "$OS" = linux ] && [ "$MODE" = join ]; then
   fi
   if [ "$HAS_USER" = 1 ]; then
     FORCE_USER=1
+    KEEP_USER=1
     if [ "$(id -u)" -eq 0 ] && [ "$OWNER" != root ]; then
       RUN_AS=$OWNER
     fi
@@ -516,15 +521,24 @@ if [ "$OS" = linux ] && [ "$MODE" = join ]; then
       echo "ERROR: the agent here is a system service; --user would set up a second agent beside it." >&2
       exit 2
     fi
-    SERVICE_USER=$(sed -n 's/^User=//p' "{LINUX_SYSTEMD_DIR}/faden-agent.service" 2>/dev/null | sed -n 1p) || SERVICE_USER=""
-    SERVICE_USER=${{SERVICE_USER:-root}}
-    if [ "$(id -u)" -eq 0 ]; then
-      if [ "$SERVICE_USER" != root ]; then
-        RUN_AS=$SERVICE_USER
-      fi
-    elif [ "$(id -un)" != "$SERVICE_USER" ] || ! sudo -n true 2>/dev/null; then
+    # Its settings file is root's alone, so only root can carry them over.
+    if [ "$(id -u)" -ne 0 ]; then
       echo "ERROR: the agent here is a system service. Run this line again with sudo in front." >&2
       exit 1
+    fi
+    SERVICE_USER=$(sed -n 's/^User=//p' "{LINUX_SYSTEMD_DIR}/faden-agent.service" 2>/dev/null \\
+      | sed -n 1p | tr -d '\\r ') || SERVICE_USER=""
+    case "$SERVICE_USER" in
+      '') SERVICE_USER=root ;;
+      *[!0-9]*) ;;
+      *) SERVICE_USER=$(getent passwd "$SERVICE_USER" 2>/dev/null | cut -d: -f1) || SERVICE_USER="" ;;
+    esac
+    if [ -z "$SERVICE_USER" ]; then
+      echo "ERROR: cannot tell which account the agent's system service runs as." >&2
+      exit 1
+    fi
+    if [ "$SERVICE_USER" != root ]; then
+      RUN_AS=$SERVICE_USER
     fi
     echo "  The agent here is a system service: updating it there."
     echo
@@ -548,11 +562,11 @@ if [ "$(id -u)" -ne 0 ]; then
     echo
   fi
 fi
-# A user service for the account behind sudo: its own binary, in its own home.
+# A user service kept as one, or asked for on behalf of the account behind sudo.
 USER_SCOPE=$ROOTLESS
-if [ -n "$RUN_AS" ] && [ "$FORCE_USER" = 1 ]; then
+if [ "$KEEP_USER" = 1 ] || {{ [ -n "$RUN_AS" ] && [ "$FORCE_USER" = 1 ]; }}; then
   USER_SCOPE=1
-  if [ "$INSTALL_PATH_SET" = 0 ]; then
+  if [ -n "$RUN_AS" ] && [ "$INSTALL_PATH_SET" = 0 ]; then
     INSTALL_PATH="$OWNER_HOME/.local/bin/faden-agent"
   fi
 fi
@@ -810,12 +824,44 @@ if [ "$MODE" = "token" ]; then
   FADEN_NODE_AGENT_ENROLLMENT_TOKEN="$TOKEN" \\
     $SUDO_E "$INSTALL_PATH" start $SCOPE "$@"
 elif [ -n "$RUN_AS" ]; then
-  # As the account the service runs as, with its home and its user manager.
-  # Without sudo's SUDO_USER, because the agent would set the service up for
-  # the account named there. The service and the join must be one account.
-  sudo -u "$RUN_AS" -H env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \\
-    XDG_RUNTIME_DIR="/run/user/$(id -u "$RUN_AS")" \\
-    "$INSTALL_PATH" join $SCOPE "$@" "$BACKEND"
+  # As the account the service runs as, in its home. Without sudo's SUDO_USER,
+  # because the agent would set the service up for the account named there:
+  # the service and the join must be one account.
+  RUN_AS_HOME=$(getent passwd "$RUN_AS" 2>/dev/null | cut -d: -f6) || RUN_AS_HOME=""
+  if [ -z "$RUN_AS_HOME" ]; then
+    echo "ERROR: cannot find the home folder of $RUN_AS." >&2
+    exit 1
+  fi
+  # The authority as a copy that account can read, wherever the line saved it.
+  if [ -n "$CA_FILE" ]; then
+    cp "$CA_FILE" "$TMP/server-ca.crt"
+    chmod 0644 "$TMP/server-ca.crt"
+    chmod 0755 "$TMP"
+    set -- --ca-file "$TMP/server-ca.crt"
+  fi
+  if [ "$USER_SCOPE" = 1 ]; then
+    sudo -u "$RUN_AS" env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \\
+      HOME="$RUN_AS_HOME" XDG_RUNTIME_DIR="/run/user/$(id -u "$RUN_AS")" \\
+      "$INSTALL_PATH" join --user "$@" "$BACKEND"
+  else
+    # A system service's settings are in a file only root reads. They reach the
+    # account through its environment, not its command line, which every local
+    # account can read; the agent writes them back with the service. No user
+    # manager is handed over: the agent must not fall back to a user service.
+    KEEP=""
+    if [ -f "{LINUX_SYSTEM_ENV_FILE}" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in FADEN_NODE_AGENT_*=*) ;; *) continue ;; esac
+        key=${{line%%=*}}
+        case "$key" in *[!A-Z0-9_]*) continue ;; esac
+        export "$line"
+        KEEP="${{KEEP:+$KEEP,}}$key"
+      done < "{LINUX_SYSTEM_ENV_FILE}"
+    fi
+    sudo -u "$RUN_AS" ${{KEEP:+--preserve-env=$KEEP}} \\
+      env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND HOME="$RUN_AS_HOME" \\
+      "$INSTALL_PATH" join "$@" "$BACKEND"
+  fi
 elif [ "$(id -u)" -eq 0 ]; then
   # Root's own service, for the same reason: not one for whoever ran sudo.
   env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND "$INSTALL_PATH" join $SCOPE "$@" "$BACKEND"
