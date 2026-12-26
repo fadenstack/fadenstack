@@ -274,6 +274,12 @@
     }
   },
   "page_help": {
+    "server_certificate": {
+      "title": "Serverzertifikat",
+      "description": "Die eigene Zertifizierungsstelle des Servers, damit Geräte seinem HTTPS vertrauen.",
+      "action_download": "Zertifikat herunterladen und seinen Fingerabdruck prüfen",
+      "action_install": "Sehen, wie Sie es unter Windows, macOS, Linux, Android und auf dem iPhone installieren"
+    },
     "actions_heading": "Das können Sie hier tun",
     "close": "Verstanden",
     "show_me": "Zeig mir wie",

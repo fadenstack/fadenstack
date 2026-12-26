@@ -274,6 +274,12 @@
     }
   },
   "page_help": {
+    "server_certificate": {
+      "title": "服务器证书",
+      "description": "服务器自己的证书颁发机构，让设备信任其 HTTPS。",
+      "action_download": "下载证书并核对其指纹",
+      "action_install": "查看如何在 Windows、macOS、Linux、Android 和 iPhone 上安装"
+    },
     "actions_heading": "您可以在此执行的操作",
     "close": "知道了",
     "show_me": "演示操作",

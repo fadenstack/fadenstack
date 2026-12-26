@@ -35,6 +35,7 @@
     "dark": "切换到深色模式"
   },
   "nav": {
+    "server_certificate": "服务器证书",
     "dashboard": "仪表盘",
     "containers_group": "容器",
     "containers": "容器",
@@ -1035,6 +1036,7 @@
       "approvals": "审批"
     },
     "groups": {
+      "app_origins": "允许的应用网站",
       "auth": "认证",
       "infrastructure": "基础设施",
       "pii": "PII",
@@ -6156,5 +6158,51 @@
     "memory_help": "macOS 允许模型在该 Mac 上使用的 GPU 内存。",
     "details_show": "详情",
     "details_hide": "收起详情"
+  },
+  "server_certificate": {
+    "intro": "通过 HTTPS 打开此服务器的设备必须信任其证书。如果服务器使用自己的证书颁发机构，请在每台设备上安装一次该机构的证书。之后浏览器和应用连接时不会再出现警告。",
+    "none": "此服务器未使用自己的证书颁发机构：HTTPS 已关闭，或其证书来自设备已信任的公共颁发机构。无需安装任何内容。",
+    "failed": "无法加载服务器的证书信息。请重新加载页面后重试。",
+    "download": "下载证书 (ca.crt)",
+    "public_only": "该文件只包含公开证书。私钥保留在服务器上。",
+    "fingerprint": "文件的 SHA-256",
+    "compare": "安装前，请将此值与设备输出的值进行比较：",
+    "mac_linux": "macOS 和 Linux",
+    "steps_title": "在您的设备上安装",
+    "terminal": "或在终端中：",
+    "terminal_admin": "或在以管理员身份运行的终端中：",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone 和 iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "打开下载的 ca.crt，选择“安装证书”。",
+        "2": "选择“本地计算机”，然后选择“将所有的证书都放入下列存储”。",
+        "3": "选择“受信任的根证书颁发机构”并完成。"
+      },
+      "macos": {
+        "1": "打开下载的 ca.crt。“钥匙串访问”会添加它；请选择“系统”钥匙串。",
+        "2": "在那里打开该证书，展开“信任”，将“使用此证书时”设为“始终信任”。"
+      },
+      "linux": {
+        "1": "Debian 和 Ubuntu：",
+        "2": "Fedora 和 Red Hat：",
+        "3": "Firefox 有自己的列表：设置、隐私与安全、证书、查看证书、证书颁发机构、导入。"
+      },
+      "android": {
+        "1": "打开“设置”、“安全”（或“安全和隐私”）、“更多安全设置”、“加密与凭据”。",
+        "2": "选择“安装证书”，然后选择“CA 证书”，再选择 ca.crt。",
+        "3": "菜单名称因设备制造商和 Android 版本而异。"
+      },
+      "ios": {
+        "1": "在 Safari 中打开 ca.crt，并允许下载描述文件。",
+        "2": "打开“设置”、“通用”、“VPN 与设备管理”，安装该描述文件。",
+        "3": "然后打开“设置”、“通用”、“关于本机”、“证书信任设置”，为它开启完全信任。"
+      }
+    }
   }
 }

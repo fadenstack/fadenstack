@@ -224,6 +224,8 @@ class Settings(BaseSettings):
     updates_app_news: bool = True
     #: The apps (ids of the app list, comma-separated) offered to people on their Apps page; empty: none.
     updates_apps_offered: str = ""
+    #: The origins of other websites whose pages may call the app routes (api.app_origins), comma-separated.
+    app_origins: str = ""
     # What `faden deploy`/`upgrade` recorded in .env: the release the install
     # runs (VERSION) and how the CLI was installed, for the upgrade commands
     # the console shows. Empty for a source checkout.

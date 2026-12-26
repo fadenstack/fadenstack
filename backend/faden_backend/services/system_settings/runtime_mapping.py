@@ -44,6 +44,7 @@ _RUNTIME_VALUE_KEY_MAP: dict[str, str] = {
     "updates.proxy_url": "updates_proxy_url",
     "updates.app_news": "updates_app_news",
     "updates.apps_offered": "updates_apps_offered",
+    "api.app_origins": "app_origins",
 }
 
 _RUNTIME_SECRET_KEY_MAP: dict[str, str] = {

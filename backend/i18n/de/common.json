@@ -35,6 +35,7 @@
     "dark": "Zu dunklem Modus wechseln"
   },
   "nav": {
+    "server_certificate": "Serverzertifikat",
     "dashboard": "Dashboard",
     "containers_group": "Container",
     "containers": "Container",
@@ -1035,6 +1036,7 @@
       "approvals": "Freigaben"
     },
     "groups": {
+      "app_origins": "Erlaubte App-Websites",
       "auth": "Auth",
       "infrastructure": "Infrastruktur",
       "pii": "PII",
@@ -6156,5 +6158,51 @@
     "memory_help": "GPU-Speicher, den macOS dem Modell auf dem Mac erlaubt.",
     "details_show": "Details",
     "details_hide": "Details ausblenden"
+  },
+  "server_certificate": {
+    "intro": "Geräte, die diesen Server über HTTPS öffnen, müssen seinem Zertifikat vertrauen. Nutzt der Server eine eigene Zertifizierungsstelle, installieren Sie deren Zertifikat einmal auf jedem Gerät. Browser und Apps verbinden sich dann ohne Warnung.",
+    "none": "Dieser Server nutzt keine eigene Zertifizierungsstelle: HTTPS ist aus, oder sein Zertifikat stammt von einem öffentlichen Aussteller, dem Geräte schon vertrauen. Es gibt nichts zu installieren.",
+    "failed": "Die Zertifikatsangaben des Servers konnten nicht geladen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen.",
+    "download": "Zertifikat herunterladen (ca.crt)",
+    "public_only": "Die Datei enthält nur das öffentliche Zertifikat. Der private Schlüssel bleibt auf dem Server.",
+    "fingerprint": "SHA-256 der Datei",
+    "compare": "Vergleichen Sie diesen Wert vor der Installation mit dem, was Ihr Gerät ausgibt:",
+    "mac_linux": "macOS und Linux",
+    "steps_title": "Auf Ihren Geräten installieren",
+    "terminal": "Oder im Terminal:",
+    "terminal_admin": "Oder in einem Terminal als Administrator:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone und iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Öffnen Sie die heruntergeladene ca.crt und wählen Sie Zertifikat installieren.",
+        "2": "Wählen Sie Lokaler Computer, dann Alle Zertifikate in folgendem Speicher speichern.",
+        "3": "Wählen Sie Vertrauenswürdige Stammzertifizierungsstellen und schließen Sie ab."
+      },
+      "macos": {
+        "1": "Öffnen Sie die heruntergeladene ca.crt. Die Schlüsselbundverwaltung fügt sie hinzu; wählen Sie den Schlüsselbund System.",
+        "2": "Öffnen Sie dort das Zertifikat, klappen Sie Vertrauen auf und stellen Sie Bei Verwendung dieses Zertifikats auf Immer vertrauen."
+      },
+      "linux": {
+        "1": "Debian und Ubuntu:",
+        "2": "Fedora und Red Hat:",
+        "3": "Firefox führt eine eigene Liste: Einstellungen, Datenschutz & Sicherheit, Zertifikate, Zertifikate anzeigen, Zertifizierungsstellen, Importieren."
+      },
+      "android": {
+        "1": "Öffnen Sie Einstellungen, Sicherheit (oder Sicherheit und Datenschutz), Weitere Sicherheitseinstellungen, Verschlüsselung und Anmeldedaten.",
+        "2": "Wählen Sie Zertifikat installieren, dann CA-Zertifikat, und wählen Sie ca.crt.",
+        "3": "Die Menünamen unterscheiden sich je nach Hersteller und Android-Version."
+      },
+      "ios": {
+        "1": "Öffnen Sie ca.crt in Safari und erlauben Sie das Laden des Profils.",
+        "2": "Öffnen Sie Einstellungen, Allgemein, VPN und Geräteverwaltung, und installieren Sie das Profil.",
+        "3": "Öffnen Sie dann Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen und schalten Sie volles Vertrauen dafür ein."
+      }
+    }
   }
 }

@@ -35,6 +35,7 @@
     "dark": "Switch to dark mode"
   },
   "nav": {
+    "server_certificate": "Server certificate",
     "dashboard": "Dashboard",
     "containers_group": "Containers",
     "containers": "Containers",
@@ -1030,6 +1031,7 @@
       "approvals": "Approvals"
     },
     "groups": {
+      "app_origins": "Allowed app websites",
       "auth": "Auth",
       "infrastructure": "Infrastructure",
       "pii": "PII",
@@ -6154,5 +6156,51 @@
     "memory_help": "GPU memory macOS lets the model use on the Mac.",
     "details_show": "Details",
     "details_hide": "Hide details"
+  },
+  "server_certificate": {
+    "intro": "Devices that open this server over HTTPS must trust its certificate. When the server uses a certificate authority of its own, install that authority's certificate on each device once. Browsers and apps then connect without a warning.",
+    "none": "No certificate authority of this server is in use: HTTPS is off, or its certificate comes from a public issuer that devices trust already. There is nothing to install.",
+    "failed": "The server's certificate details could not be loaded. Reload the page to try again.",
+    "download": "Download the certificate (ca.crt)",
+    "public_only": "The file holds only the public certificate. The private key stays on the server.",
+    "fingerprint": "SHA-256 of the file",
+    "compare": "Before you install it, compare this value with what your device prints:",
+    "mac_linux": "macOS and Linux",
+    "steps_title": "Install it on your devices",
+    "terminal": "Or in a terminal:",
+    "terminal_admin": "Or in a terminal run as administrator:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone and iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Open the downloaded ca.crt and choose Install Certificate.",
+        "2": "Choose Local Machine, then Place all certificates in the following store.",
+        "3": "Pick Trusted Root Certification Authorities and finish."
+      },
+      "macos": {
+        "1": "Open the downloaded ca.crt. Keychain Access adds it; pick the System keychain.",
+        "2": "Open the certificate there, expand Trust and set When using this certificate to Always Trust."
+      },
+      "linux": {
+        "1": "Debian and Ubuntu:",
+        "2": "Fedora and Red Hat:",
+        "3": "Firefox keeps a list of its own: Settings, Privacy & Security, Certificates, View Certificates, Authorities, Import."
+      },
+      "android": {
+        "1": "Open Settings, Security (or Security and privacy), More security settings, Encryption and credentials.",
+        "2": "Choose Install a certificate, then CA certificate, and pick ca.crt.",
+        "3": "The menu names differ between device makers and Android versions."
+      },
+      "ios": {
+        "1": "Open ca.crt in Safari and allow the download of the profile.",
+        "2": "Open Settings, General, VPN & Device Management, and install the profile.",
+        "3": "Then open Settings, General, About, Certificate Trust Settings and switch on full trust for it."
+      }
+    }
   }
 }

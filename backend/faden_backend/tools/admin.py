@@ -151,6 +151,7 @@ async def grant_admin(args: argparse.Namespace) -> dict[str, Any]:
 #: named person's recorded act (M02, M08 of the usage compliance report).
 _CLI_SETTINGS = frozenset({
     "chat.deleted_retention_days",
+    "api.app_origins",
     *(f"usage.{name}" for name in usage_config.NAMES if name != "person_reporting"),
 })
 
