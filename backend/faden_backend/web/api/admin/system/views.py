@@ -28,6 +28,7 @@ from faden_backend.services.module_registry import module_registry
 from faden_backend.services.nodes import NodeControlService
 from faden_backend.services.nodes.service import DispatchClaim
 from faden_backend.services.nodes import signing as command_signing
+from faden_backend.services.nodes import this_host
 from faden_backend.services.nodes.service import ProfileNameTaken
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.system_settings import SettingsCrypto, SystemSettingsService
@@ -509,14 +510,13 @@ def _resolve_agent_host(claimed: str, request: Request) -> str:
     enrolled as ``gpu-01`` would be unreachable.  Falling back to the
     request's own source address is what makes onboarding work on a plain LAN
     with no DNS.
-    """
-    import ipaddress
 
-    try:
-        ipaddress.ip_address(claimed)
-    except ValueError:
-        return _request_source_ip(request) or claimed
-    return claimed
+    The whole claim is read (ASVS 5.0 V2.2.1): an address with a zone that names
+    no interface is not one, and counts like a name.
+    """
+    if this_host.is_address(claimed):
+        return claimed
+    return _request_source_ip(request) or claimed
 
 
 @router.post(
@@ -590,6 +590,8 @@ async def system_node_join_request(
             version=body.version,
             source_ip=_request_source_ip(request),
         )
+    except this_host.HostRefusedError as exc:  # final: asking again later changes nothing
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     return NodeJoinRequestCreated(**payload)
@@ -1441,13 +1443,10 @@ async def system_node_stream(websocket: WebSocket) -> None:
                 adv = payload.get("advertise_host")
                 if isinstance(adv, str) and adv.strip():
                     adv_clean = adv.strip()
-                    try:
-                        import ipaddress
-                        ipaddress.ip_address(adv_clean)
+                    # Not an address, or a zone that names no interface: keep
+                    # _client_ip (ASVS 5.0 V2.2.1).
+                    if this_host.is_address(adv_clean):
                         _host_for_hb = adv_clean
-                    except ValueError:
-                        # Not an IP — keep _client_ip
-                        pass
                 await service.heartbeat_node(
                     node=node,
                     status=status_value,

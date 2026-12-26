@@ -876,3 +876,24 @@ def test_a_config_in_another_form_is_no_quantization_config(config: Any) -> None
     assert facts.weight_bits("org/Model-7B", config, None) is None
     assert facts.detect_quantization("org/Model-7B", [], config, None) is None
 
+
+@pytest.mark.anyio()
+@pytest.mark.parametrize("content", ['[{"model_type": "x"}]', '"a text"'])
+async def test_a_config_that_is_no_object_counts_as_no_config(
+    content: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
+) -> None:
+    """ASVS 5.0 V2.2.1: the repository's author wrote config.json; the detail view still opens."""
+    import json
+    from unittest.mock import MagicMock
+
+    assert facts.architecture_from_config(json.loads(content)) == facts.Architecture()
+    path = tmp_path / "config.json"
+    path.write_text(content, encoding="utf-8")
+    api = MagicMock()
+    api.model_info.return_value = {"id": "org/odd", "siblings": [{"rfilename": "config.json", "size": 9}]}
+    monkeypatch.setattr(hub.hub_guard, "require", lambda: None)
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *args, **kwargs: str(path))
+    monkeypatch.setattr(hub.HubClient, "_api", lambda self: api)
+    monkeypatch.setattr(hub, "_cache", hub._Cache())
+    detail = await hub.HubClient().detail("org/odd")
+    assert detail["max_context"] is None
