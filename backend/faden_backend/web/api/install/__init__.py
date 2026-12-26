@@ -105,6 +105,8 @@ MAC_PKG_BUILD = "macos-arm64"
 MAC_PKG_PIN = "macos-arm64-pkg"
 MAC_PKG_ID = "com.fadenstack.agent.pkg"
 MAC_PKG_LIBRARY = "/Library/Fadenstack"
+#: Where the agent's system unit and its enabled link are on Linux.
+LINUX_SYSTEMD_DIR = "/etc/systemd/system"
 MAC_PKG_STAGING_DIR = f"{MAC_PKG_LIBRARY}/staging"
 MAC_PKG_STAGING = f"{MAC_PKG_STAGING_DIR}/"
 
@@ -363,6 +365,9 @@ def render_installer(origin: str) -> str:
 #
 # On a Mac (Apple Silicon, macOS {MIN_MACOS_MAJOR} or newer) it must run with sudo: the agent
 # becomes a system LaunchDaemon under its own hidden account, _fadenagent.
+#
+# An agent already on this Linux machine is updated where it runs, with or
+# without sudo: a user service stays a user service, a system service stays one.
 
 set -eu
 
@@ -388,7 +393,7 @@ while [ $# -gt 0 ]; do
     --install-path) INSTALL_PATH="$2"; INSTALL_PATH_SET=1; shift ;;
     --user) FORCE_USER=1 ;;
     --ca-file) CA_FILE="$2"; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -465,6 +470,69 @@ if [ "$OS" = darwin ]; then
   fi
 fi
 
+# -- the agent already on this machine --------------------------------------
+# An update keeps the agent where it runs: the same kind of service, under the
+# same account. The join below runs as that account, finds the credential the
+# agent already has and asks nothing. Run anywhere else, it found none, asked
+# to join again, and approving that cut off the agent that was running.
+#
+# A first install follows the same rule. The service runs as the account that
+# ran the line (the one behind sudo), so the join runs as that account too and
+# saves the credential where the service reads it.
+RUN_AS=""
+OWNER_HOME=""
+if [ "$OS" = linux ] && [ "$MODE" = join ]; then
+  OWNER=$(id -un)
+  if [ "$(id -u)" -eq 0 ] && [ -n "${{SUDO_USER:-}}" ] && [ "$SUDO_USER" != root ]; then
+    OWNER=$SUDO_USER
+  fi
+  OWNER_HOME=$(getent passwd "$OWNER" 2>/dev/null | cut -d: -f6) || OWNER_HOME=""
+  # Enabled is what counts: a unit that was turned off is a leftover, not the agent.
+  is_on() {{ [ -L "$1" ] || [ -e "$1" ]; }}
+  HAS_SYSTEM=0
+  HAS_USER=0
+  if is_on "{LINUX_SYSTEMD_DIR}/multi-user.target.wants/faden-agent.service"; then
+    HAS_SYSTEM=1
+  fi
+  if [ -n "$OWNER_HOME" ] && is_on "$OWNER_HOME/.config/systemd/user/default.target.wants/faden-agent.service"; then
+    HAS_USER=1
+  fi
+  if [ "$HAS_SYSTEM" = 1 ] && [ "$HAS_USER" = 1 ]; then
+    echo "ERROR: two agents are set up here: a system service and $OWNER's user service." >&2
+    echo "       Turn off the one you no longer use, then run this again:" >&2
+    echo "         sudo systemctl disable --now faden-agent     (the system service)" >&2
+    echo "         systemctl --user disable --now faden-agent   (the user service)" >&2
+    exit 1
+  fi
+  if [ "$HAS_USER" = 1 ]; then
+    FORCE_USER=1
+    if [ "$(id -u)" -eq 0 ] && [ "$OWNER" != root ]; then
+      RUN_AS=$OWNER
+    fi
+    echo "  The agent here is $OWNER's user service: updating it there."
+    echo
+  elif [ "$HAS_SYSTEM" = 1 ]; then
+    if [ "$FORCE_USER" = 1 ]; then
+      echo "ERROR: the agent here is a system service; --user would set up a second agent beside it." >&2
+      exit 2
+    fi
+    SERVICE_USER=$(sed -n 's/^User=//p' "{LINUX_SYSTEMD_DIR}/faden-agent.service" 2>/dev/null | sed -n 1p) || SERVICE_USER=""
+    SERVICE_USER=${{SERVICE_USER:-root}}
+    if [ "$(id -u)" -eq 0 ]; then
+      if [ "$SERVICE_USER" != root ]; then
+        RUN_AS=$SERVICE_USER
+      fi
+    elif [ "$(id -un)" != "$SERVICE_USER" ] || ! sudo -n true 2>/dev/null; then
+      echo "ERROR: the agent here is a system service. Run this line again with sudo in front." >&2
+      exit 1
+    fi
+    echo "  The agent here is a system service: updating it there."
+    echo
+  elif [ "$(id -u)" -eq 0 ] && [ "$OWNER" != root ]; then
+    RUN_AS=$OWNER
+  fi
+fi
+
 # -- with what privilege ----------------------------------------------------
 # Decided once, up front, rather than discovered halfway: a run that could not
 # get root used to install the binary and then die writing the service unit,
@@ -478,6 +546,14 @@ if [ "$(id -u)" -ne 0 ]; then
     fi
     echo "  No root here, so installing for $(id -un) only: no password needed."
     echo
+  fi
+fi
+# A user service for the account behind sudo: its own binary, in its own home.
+USER_SCOPE=$ROOTLESS
+if [ -n "$RUN_AS" ] && [ "$FORCE_USER" = 1 ]; then
+  USER_SCOPE=1
+  if [ "$INSTALL_PATH_SET" = 0 ]; then
+    INSTALL_PATH="$OWNER_HOME/.local/bin/faden-agent"
   fi
 fi
 
@@ -687,17 +763,25 @@ fi
 # already owns does not, and asking for a password to write a file you own is
 # how a rootless install failed on a machine whose sudo needs one.
 INSTALL_DIR=$(dirname "$INSTALL_PATH")
-mkdir -p "$INSTALL_DIR" 2>/dev/null || true
-if [ "$(id -u)" -eq 0 ] || [ "$ROOTLESS" = 1 ]; then
-  SUDO=""
+if [ -n "$RUN_AS" ] && [ "$USER_SCOPE" = 1 ]; then
+  # That account's home, so that account writes into it: root writes nothing there.
+  chmod 0755 "$TMP"
+  sudo -u "$RUN_AS" mkdir -p "$INSTALL_DIR"
+  SUDO="sudo -u $RUN_AS"
   SUDO_E=""
-elif [ -w "$INSTALL_DIR" ]; then
-  SUDO=""
-  # A system service still needs root whatever the binary's path.
-  SUDO_E="sudo -E"
 else
-  SUDO="sudo"
-  SUDO_E="sudo -E"
+  mkdir -p "$INSTALL_DIR" 2>/dev/null || true
+  if [ "$(id -u)" -eq 0 ] || [ "$ROOTLESS" = 1 ]; then
+    SUDO=""
+    SUDO_E=""
+  elif [ -w "$INSTALL_DIR" ]; then
+    SUDO=""
+    # A system service still needs root whatever the binary's path.
+    SUDO_E="sudo -E"
+  else
+    SUDO="sudo"
+    SUDO_E="sudo -E"
+  fi
 fi
 $SUDO install -m 0755 "$TMP/faden-agent" "$INSTALL_PATH"
 echo "  Installed $INSTALL_PATH"
@@ -712,7 +796,7 @@ echo
 # -- join or enroll ---------------------------------------------------------
 # Without root the service is a systemd user service, which needs none.
 SCOPE=""
-if [ "$ROOTLESS" = 1 ]; then
+if [ "$USER_SCOPE" = 1 ]; then
   SCOPE="--user"
 fi
 # The options are all read, so the positional parameters are free to carry
@@ -725,6 +809,16 @@ if [ "$MODE" = "token" ]; then
   FADEN_NODE_AGENT_BACKEND_URL="$BACKEND" \\
   FADEN_NODE_AGENT_ENROLLMENT_TOKEN="$TOKEN" \\
     $SUDO_E "$INSTALL_PATH" start $SCOPE "$@"
+elif [ -n "$RUN_AS" ]; then
+  # As the account the service runs as, with its home and its user manager.
+  # Without sudo's SUDO_USER, because the agent would set the service up for
+  # the account named there. The service and the join must be one account.
+  sudo -u "$RUN_AS" -H env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND \\
+    XDG_RUNTIME_DIR="/run/user/$(id -u "$RUN_AS")" \\
+    "$INSTALL_PATH" join $SCOPE "$@" "$BACKEND"
+elif [ "$(id -u)" -eq 0 ]; then
+  # Root's own service, for the same reason: not one for whoever ran sudo.
+  env -u SUDO_USER -u SUDO_UID -u SUDO_GID -u SUDO_COMMAND "$INSTALL_PATH" join $SCOPE "$@" "$BACKEND"
 else
   "$INSTALL_PATH" join $SCOPE "$@" "$BACKEND"
 fi
