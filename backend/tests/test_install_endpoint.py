@@ -492,7 +492,9 @@ class TestTheJoinRunsWhereTheServiceRuns:
     def test_an_update_of_a_system_service_joins_as_its_account_with_its_settings(
         self, tmp_path: Path
     ) -> None:
-        """The settings file is root's alone; they reach the account through its environment."""
+        """The settings file is root's alone; they reach the account through its environment.
+
+        Never on a command line, which every account on the machine can read (ASVS 5.0 V13.3.2)."""
         result = self._run(
             tmp_path, system_unit="[Service]\nUser=svc\n", system_on=True,
             system_env="# kept\nFADEN_NODE_AGENT_MODEL_STORE=/data/models\nnot-a-setting=1\n",

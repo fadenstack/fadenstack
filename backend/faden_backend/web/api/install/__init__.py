@@ -107,7 +107,8 @@ MAC_PKG_ID = "com.fadenstack.agent.pkg"
 MAC_PKG_LIBRARY = "/Library/Fadenstack"
 #: Where the agent's system unit and its enabled link are on Linux.
 LINUX_SYSTEMD_DIR = "/etc/systemd/system"
-#: The agent's system service settings on Linux (root's alone).
+#: The agent's system service settings on Linux (root's alone). The installer hands them on through the
+#: environment, never on a command line (ASVS 5.0 V13.3.2).
 LINUX_SYSTEM_ENV_FILE = "/etc/faden-agent.env"
 MAC_PKG_STAGING_DIR = f"{MAC_PKG_LIBRARY}/staging"
 MAC_PKG_STAGING = f"{MAC_PKG_STAGING_DIR}/"
