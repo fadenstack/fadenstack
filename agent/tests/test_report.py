@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -148,10 +149,20 @@ def test_plain_facts_stay(kept: str) -> None:
     ("mu\u0308ller-nas.fritz.box", "ller"), ("\u0938\u0930\u094d\u0935\u0930.\u0918\u0930", "\u0938\u0930"),
     ("/net/nas.acme.xyz/x", "acme"), ("/mnt/gpu01.lab42/", "gpu01"), ("model.acme-corp.se", "acme"),
     ("config.lab42.priv:9000", "lab42"), ("args.acme-corp.zz", "acme"), ("ip-10-0-0-5.us-west-2.compute.internal", "west"),
+    ("nas.acme.corp\u2192config.json", "acme"), ("nas.acme.corp\uff0cconfig.json", "acme"),
+    ("nas.office.lan\u219210.0.0.5", "office"), ("ray.office.lan\u201d", "office"), ("api.acme.app/v1", "acme"),
+    ("/net/nas.acme.app/x", "acme"), ("/net/acme.app/x", "acme"),
 ])
 def test_host_names_in_any_script_with_digits_or_in_a_path_are_replaced(private: str, hidden: str) -> None:
     out = report.Scrub()(f"Cannot use {private} now")
     assert hidden not in out and "<address>" in out, out
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_a_name_is_found_however_its_letters_are_composed(form: str) -> None:
+    name = unicodedata.normalize("NFD", "J\u00f6rg M\u00fcller")  # as macOS may give it
+    out = report.Scrub(names=[name])("by " + unicodedata.normalize(form, "J\u00f6rg M\u00fcller") + " today")
+    assert out == "by <name> today", out
 
 
 @pytest.mark.parametrize("kept", [

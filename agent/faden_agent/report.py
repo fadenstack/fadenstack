@@ -60,10 +60,23 @@ _SECRET = re.compile(
 )
 _BEARER = re.compile(r"\b(bearer|basic)\s+[\w+/=.~\-]{6,}", re.IGNORECASE)
 #: One part of a host's name, in any script: ``jörg-macbook``, ``müller``.
-#: A character of a name: ASCII letters, digits, ``_`` and ``-``, and any character beyond ASCII but space, so that
-#: combining marks (a decomposed ``ü``, Devanagari) stay inside the name.
-_LCHAR = r"[^\s\x00-\x2c./:-@\[-^`{-\x7f]"
-_LEDGE = r"[^\s\x00-\x2f:-@\[-^`{-\x7f]"  # the same without "-": a name neither starts nor ends with one
+def _mark_ranges() -> str:
+    """The combining marks of the Basic Multilingual Plane, as ranges for a character class."""
+    ranges: list[tuple[int, int]] = []
+    for code in range(0x300, 0x10000):
+        if unicodedata.category(chr(code)).startswith("M"):
+            if ranges and ranges[-1][1] == code - 1:
+                ranges[-1] = (ranges[-1][0], code)
+            else:
+                ranges.append((code, code))
+    return "".join(f"\\u{a:04x}-\\u{b:04x}" for a, b in ranges)
+
+
+#: A character of a name: a letter or digit of any script, ``_``, ``-``, and a combining mark (a decomposed ``ü``,
+#: Devanagari), so that a name is not cut at one. Punctuation, symbols and spaces of any script end it.
+_MARKS = _mark_ranges()
+_LCHAR = rf"[\w\-{_MARKS}]"
+_LEDGE = rf"[\w{_MARKS}]"  # the same without "-": a name neither starts nor ends with one
 _LABEL = rf"{_LEDGE}(?:{_LCHAR}*{_LEDGE})?"
 #: A host's full name, by its ending; also as a part of a path (``/Volumes/nas.office.lan``).
 _HOST = re.compile(
@@ -74,7 +87,7 @@ _HOST = re.compile(
 #: Any other name with dots whose last part starts with a letter (``gpu01.lab42``): a host too, unless it is a file,
 #: a module of the code that runs here, or a name in the code (``self.config``, ``model.embed_tokens.weight``).
 _DOTTED = re.compile(
-    rf"(?<!{_LCHAR})(?<!\.)(?:{_LABEL}\.)+(?:(?:[^\W\d]|[^\x00-\x7f\s]){_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LCHAR}|\.{_LEDGE})",
+    rf"(?<!{_LCHAR})(?<!\.)(?:{_LABEL}\.)+(?:[^\W\d]{_LCHAR}*{_LEDGE}|xn--[a-z0-9\-]+)(?!{_LCHAR}|\.{_LEDGE})",
     re.IGNORECASE,
 )
 #: A cloud machine's name made of its address: ``ip-10-0-0-5``.
@@ -95,8 +108,9 @@ _PORT = re.compile(r":\d{1,5}(?!\d)")
 
 
 def _app_folder(found: re.Match[str]) -> bool:
-    """A Mac app's folder (``/Applications/Docker.app/Contents``) is no host."""
-    return found.group(0).lower().endswith(".app") and found.string.startswith("/", found.end())
+    """A Mac app's folder in an Applications folder (``/Applications/Docker.app/Contents``) is no host."""
+    name = found.group(0).lower()
+    return name.endswith(".app") and name.count(".") == 1 and found.string.endswith("Applications/", 0, found.start())
 
 
 def _host(found: re.Match[str]) -> str:
@@ -125,8 +139,9 @@ def plain(text: str) -> str:
     What the engine or a model's files wrote is shown on an administrator's terminal: no escape sequences, no control
     characters, no marks that turn the direction of the text. First of all, so that none can split a word to be replaced.
     """
-    text = unicodedata.normalize("NFC", _TERMINAL.sub("", text)).replace("\t", " ")
-    return "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+    text = _TERMINAL.sub("", text).replace("\t", " ")
+    text = "".join(c for c in text if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
+    return unicodedata.normalize("NFC", text)  # last: a removed character no longer stands between two to compose
 
 
 class Scrub:
@@ -134,7 +149,7 @@ class Scrub:
 
     def __init__(self, names: Iterable[str] = (), models: Iterable[str] = ()) -> None:
         def words(values: Iterable[str]) -> re.Pattern[str] | None:
-            found = sorted({v for v in values if len(v) >= 3}, key=len, reverse=True)
+            found = sorted({plain(v) for v in values if len(plain(v)) >= 3}, key=len, reverse=True)  # as the text
             return re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, found))})(?![\w-])", re.IGNORECASE) if found else None
 
         folders = set(models)
