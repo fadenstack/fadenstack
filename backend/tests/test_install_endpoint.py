@@ -327,6 +327,243 @@ class TestInstallLineVerification:
         assert (tmp_path / "agent-args").read_text().split() == ["start", "tok-from-file"]
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+class TestTheJoinRunsWhereTheServiceRuns:
+    """The join runs as the account the service will run as, in the same kind of service.
+
+    An update on a machine whose agent was a user service set up a system service
+    beside it and joined again as root: approving that cut the running agent off.
+    A first install under sudo saved the credential in root's place, while the new
+    service ran as the account behind sudo and looked in that account's home.
+    uname, id, getent and sudo are stand-ins; the "agent" records how it was
+    called and what it was handed.
+    """
+
+    AGENT = (b'#!/bin/sh\necho "$*|SUDO_USER=${SUDO_USER-unset}|XDG=${XDG_RUNTIME_DIR-unset}'
+             b'|HOME=$HOME|STORE=${FADEN_NODE_AGENT_MODEL_STORE-unset}" > "$AGENT_ARGS"\n'
+             b'for a in "$@"; do case "$a" in *server-ca.crt) cat "$a" > "$AGENT_ARGS.ca" ;; esac; done\n')
+
+    def _run(
+        self,
+        tmp_path: Path,
+        *,
+        uid: int = 0,
+        sudo_user: str | None = "tester",
+        user_unit: bool = False,
+        system_unit: str | None = None,
+        system_on: bool = False,
+        system_env: str | None = None,
+        passwordless: bool = True,
+        args: tuple[str, ...] = ("--join", ORIGIN),
+    ) -> subprocess.CompletedProcess[str]:
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        home = tmp_path / "home"
+        home.mkdir()
+        systemd = tmp_path / "systemd"
+        (systemd / "multi-user.target.wants").mkdir(parents=True)
+        (tmp_path / "served").write_bytes(self.AGENT)
+        sha = hashlib.sha256(self.AGENT).hexdigest()
+        (tmp_path / "plan.json").write_text(
+            f'{{"url": "https://example.invalid/agent", "sha256": "{sha}", "source": "release"}}',
+            encoding="utf-8", newline="\n",
+        )
+        _stub(bin_dir, "curl",
+              'out=""\n'
+              'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; esac; shift; done\n'
+              f'echo fetched >> "{tmp_path.as_posix()}/requests"\n'
+              f'if [ -n "$out" ]; then cat "{tmp_path.as_posix()}/served" > "$out"; '
+              f'else cat "{tmp_path.as_posix()}/plan.json"; fi')
+        _stub(bin_dir, "uname", 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac')
+        name = "root" if uid == 0 else "tester"
+        _stub(bin_dir, "id",
+              f'case "$1" in -u) if [ $# -gt 1 ]; then echo 1000; else echo {uid}; fi ;; -un) echo {name} ;; esac')
+        # $PWD, not tmp_path: a Windows path's drive colon would split the passwd line.
+        _stub(bin_dir, "getent",
+              'case "$2" in 1000) n=tester ;; *) n=$2 ;; esac\necho "$n:x:1000:1000::$PWD/home:/bin/sh"')
+        _stub(bin_dir, "sudo",
+              f'echo "$*" >> "{tmp_path.as_posix()}/sudo"\n'
+              f'case "$1" in -n) exit {0 if passwordless else 1} ;; esac\n'
+              'while [ $# -gt 0 ]; do case "$1" in -u) shift 2 ;; --preserve-env=*) shift ;; *) break ;; esac; done\n'
+              'exec "$@"')
+        if user_unit:
+            wants = home / ".config" / "systemd" / "user" / "default.target.wants"
+            wants.mkdir(parents=True)
+            (wants / "faden-agent.service").write_text("enabled", encoding="utf-8")
+        if system_unit is not None:
+            (systemd / "faden-agent.service").write_text(system_unit, encoding="utf-8", newline="\n")
+            if system_on:
+                (systemd / "multi-user.target.wants" / "faden-agent.service").write_text(
+                    system_unit, encoding="utf-8", newline="\n")
+        env_file = tmp_path / "faden-agent.env"
+        if system_env is not None:
+            env_file.write_text(system_env, encoding="utf-8", newline="\n")
+        script = tmp_path / "install.sh"
+        script.write_text(
+            _script()
+            .replace(install_api.LINUX_SYSTEMD_DIR, systemd.as_posix())
+            .replace(install_api.LINUX_SYSTEM_ENV_FILE, env_file.as_posix()),
+            encoding="utf-8", newline="\n",
+        )
+        env = {"PATH": f"{bin_dir.as_posix()}{os.pathsep}{os.environ['PATH']}",
+               "HOME": "/root" if uid == 0 else str(home), "AGENT_ARGS": str(tmp_path / "agent-args")}
+        if sudo_user is not None:
+            env["SUDO_USER"] = sudo_user
+        return subprocess.run(["sh", str(script), *args], capture_output=True, text=True,
+                              timeout=60, env=env, cwd=tmp_path)
+
+    @staticmethod
+    def _agent(tmp_path: Path) -> dict[str, str]:
+        called, *rest = (tmp_path / "agent-args").read_text().strip().split("|")
+        return {"args": called.strip(), **dict(field.split("=", 1) for field in rest)}
+
+    @staticmethod
+    def _sudo(tmp_path: Path) -> str:
+        log = tmp_path / "sudo"
+        return log.read_text() if log.exists() else ""
+
+    def _system_path(self, tmp_path: Path, *extra: str) -> tuple[str, ...]:
+        """A system install's binary goes here, not into the real /usr/local/bin."""
+        return ("--join", ORIGIN, "--install-path", (tmp_path / "out" / "faden-agent").as_posix(), *extra)
+
+    def test_an_update_under_sudo_keeps_the_user_service(self, tmp_path: Path) -> None:
+        """The DGX case: a user service, a system unit left over and turned off, the console's sudo line."""
+        result = self._run(tmp_path, user_unit=True, system_unit="[Service]\nUser=tester\n")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "tester's user service: updating it there" in result.stdout
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join --user {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        assert agent["XDG"] == "/run/user/1000"
+        assert agent["HOME"].endswith("/home")
+        assert (tmp_path / "home" / ".local" / "bin" / "faden-agent").read_bytes() == self.AGENT
+        sudo = self._sudo(tmp_path)
+        assert "-u tester install -m 0755" in sudo
+        assert "-u tester env -u SUDO_USER" in sudo
+
+    def test_an_update_without_sudo_keeps_the_user_service(self, tmp_path: Path) -> None:
+        """Passwordless sudo used to make this a system install beside the user service."""
+        result = self._run(tmp_path, uid=1000, sudo_user=None, user_unit=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert self._agent(tmp_path)["args"] == f"join --user {ORIGIN}"
+        assert (tmp_path / "home" / ".local" / "bin" / "faden-agent").read_bytes() == self.AGENT
+        assert self._sudo(tmp_path) == ""
+
+    def test_roots_own_user_service_stays_a_user_service(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, sudo_user=None, user_unit=True, args=self._system_path(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join --user {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        assert self._sudo(tmp_path) == ""
+
+    def test_a_first_install_under_sudo_joins_as_the_account_behind_sudo(self, tmp_path: Path) -> None:
+        """The service runs as that account, so the credential is saved by that account."""
+        result = self._run(tmp_path, args=self._system_path(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        # no user manager: the agent must not fall back to a user service
+        assert agent["XDG"] == "unset"
+        assert agent["HOME"].endswith("/home")
+        assert "-u tester env -u SUDO_USER" in self._sudo(tmp_path)
+        assert (tmp_path / "out" / "faden-agent").read_bytes() == self.AGENT
+
+    def test_the_account_behind_sudo_gets_a_copy_of_the_authority_it_can_read(self, tmp_path: Path) -> None:
+        ca = tmp_path / "private" / "server-ca.crt"
+        ca.parent.mkdir()
+        ca.write_text("the authority\n", encoding="utf-8")
+        result = self._run(tmp_path, args=self._system_path(tmp_path, "--ca-file", ca.as_posix()))
+        assert result.returncode == 0, result.stdout + result.stderr
+        called = self._agent(tmp_path)["args"].split()
+        assert called[:2] == ["join", "--ca-file"]
+        assert "private" not in called[2]
+        assert (tmp_path / "agent-args.ca").read_text() == "the authority\n"
+
+    def test_a_first_install_as_root_itself_is_roots_service(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, sudo_user=None, args=self._system_path(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        assert self._sudo(tmp_path) == ""
+
+    def test_an_update_of_a_system_service_joins_as_its_account_with_its_settings(
+        self, tmp_path: Path
+    ) -> None:
+        """The settings file is root's alone; they reach the account through its environment."""
+        result = self._run(
+            tmp_path, system_unit="[Service]\nUser=svc\n", system_on=True,
+            system_env="# kept\nFADEN_NODE_AGENT_MODEL_STORE=/data/models\nnot-a-setting=1\n",
+            args=self._system_path(tmp_path),
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "a system service: updating it there" in result.stdout
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        assert agent["XDG"] == "unset"
+        assert agent["STORE"] == "/data/models"
+        sudo = self._sudo(tmp_path)
+        assert "-u svc --preserve-env=FADEN_NODE_AGENT_MODEL_STORE env -u SUDO_USER" in sudo
+        assert "/data/models" not in sudo  # never on a command line
+
+    def test_a_service_account_given_as_a_number_is_named(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, system_unit="[Service]\nUser=1000\r\n", system_on=True,
+                           args=self._system_path(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "-u tester env -u SUDO_USER" in self._sudo(tmp_path)
+
+    def test_a_system_service_of_root_is_updated_by_root(self, tmp_path: Path) -> None:
+        """Not rewritten for whoever ran sudo: that would move the agent's credential."""
+        result = self._run(tmp_path, system_unit="[Service]\nType=simple\n", system_on=True,
+                           args=self._system_path(tmp_path))
+        assert result.returncode == 0, result.stdout + result.stderr
+        agent = self._agent(tmp_path)
+        assert agent["args"] == f"join {ORIGIN}"
+        assert agent["SUDO_USER"] == "unset"
+        assert self._sudo(tmp_path) == ""
+
+    def test_two_agents_are_refused_before_anything_is_downloaded(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, user_unit=True, system_unit="[Service]\nUser=tester\n",
+                           system_on=True)
+        assert result.returncode == 1
+        assert "two agents are set up here" in result.stderr
+        assert not (tmp_path / "requests").exists()
+        assert not (tmp_path / "agent-args").exists()
+
+    @pytest.mark.parametrize("passwordless", [True, False])
+    def test_a_system_service_without_sudo_is_refused_before_anything_is_downloaded(
+        self, tmp_path: Path, passwordless: bool
+    ) -> None:
+        """Without root its settings cannot be read, and a user install beside it would cut it off."""
+        result = self._run(tmp_path, uid=1000, sudo_user=None, system_unit="[Service]\nUser=tester\n",
+                           system_on=True, passwordless=passwordless)
+        assert result.returncode == 1
+        assert "with sudo in front" in result.stderr
+        assert not (tmp_path / "requests").exists()
+
+    def test_user_scope_beside_a_system_service_is_refused(self, tmp_path: Path) -> None:
+        result = self._run(tmp_path, system_unit="[Service]\nUser=tester\n", system_on=True,
+                           args=("--user", "--join", ORIGIN))
+        assert result.returncode == 2
+        assert "second agent" in result.stderr
+        assert not (tmp_path / "requests").exists()
+
+    def test_a_token_enrolment_is_left_as_it_was(self, tmp_path: Path) -> None:
+        """The token path enrols from the service itself, under its own account: not changed here."""
+        token = tmp_path / "token"
+        token.write_text("tok\n")
+        result = self._run(tmp_path, user_unit=True,
+                           args=("--backend", ORIGIN, "--token-file", str(token),
+                                 "--install-path", (tmp_path / "out" / "faden-agent").as_posix()))
+        assert result.returncode == 0, result.stdout + result.stderr
+        agent = self._agent(tmp_path)
+        assert agent["args"] == "start"
+        assert agent["SUDO_USER"] == "tester"
+
+
 def _stub(bin_dir: Path, name: str, body: str) -> None:
     path = bin_dir / name
     path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8", newline="\n")
@@ -708,7 +945,8 @@ def _outside_darwin(script: str) -> str:
 #: when it is not given. The Mac changes must leave the rest byte for byte;
 #: a deliberate change to the Linux installer updates this digest with it.
 #: Since node agent 0.3.2: AGENT_VERSION="0.3.2" is the one line that differs.
-LINUX_SCRIPT_SHA256 = "9287bcf53f7234b23872c7b2050f8829a112618b98e1ea38b605f39bfafad8c3"
+#: Since 0.7.4.1: the join runs where the service runs (TestTheJoinRunsWhereTheServiceRuns).
+LINUX_SCRIPT_SHA256 = "58e6525062611fcf4d8a60855d75d0c78cdc3a47d5c82cd6b7e0386a2faa0450"
 
 
 def test_the_linux_script_is_unchanged_by_the_mac_work() -> None:
@@ -1123,6 +1361,8 @@ def _decide(tmp_path: Path, *, sudo_ok: bool, uid: int = 1000, extra: str = "") 
         "set -eu\n"
         'INSTALL_PATH="/usr/local/bin/faden-agent"\n'
         "INSTALL_PATH_SET=0\nFORCE_USER=0\n"
+        # set by the block before it: nobody else's agent is on the machine
+        'RUN_AS=""\nOWNER_HOME=""\nKEEP_USER=0\n'
         f"{extra}\n"
         + _privilege_block()
         + 'echo "ROOTLESS=$ROOTLESS"\necho "INSTALL_PATH=$INSTALL_PATH"\n',
