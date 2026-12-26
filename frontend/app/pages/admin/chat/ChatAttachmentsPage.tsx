@@ -4,7 +4,7 @@ import { chatAdmin, type ChatAttachment, type ChatStats } from "~/api/chat";
 import { StatGrid, StatTile } from "~/components/dashboard/kit";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { ConfirmDialog } from "~/components/ConfirmDialog";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
@@ -35,6 +35,7 @@ export default function ChatAttachmentsPage() {
     setError,
   } = useAsyncData(() => chatAdmin.listAttachments(), [], {
     initialValue: [] as ChatAttachment[],
+    refreshMs: LIST_REFRESH_MS,
   });
 
   // Starts as null, not as zeros. A card reading "0 projects" while the count
@@ -42,6 +43,7 @@ export default function ChatAttachmentsPage() {
   // honest one.
   const statsLoad = useAsyncData(() => chatAdmin.stats(), [], {
     initialValue: null as ChatStats | null,
+    refreshMs: LIST_REFRESH_MS,
   });
   const stats = statsLoad.data;
 

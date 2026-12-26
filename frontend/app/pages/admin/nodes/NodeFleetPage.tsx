@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { nodesApi, type ManagedNode } from "~/api/nodes";
@@ -34,6 +34,15 @@ import Inventory2Icon from "@mui/icons-material/Inventory2";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import { DrainPlanDialog } from "../clusters/DrainPlanDialog";
 
+/** The list refreshes on its own: states, heartbeats and drains change without a click. */
+const FLEET_POLL_MS = 10_000;
+/**
+ * After an approval the machine makes its own row, a moment later (about 2 s on
+ * a lab server). Until that row is here, look every second, for at most a minute.
+ */
+const JOINING_POLL_MS = 1_000;
+const JOINING_WAIT_MS = 60_000;
+
 function statusColor(
   status: string,
 ): "success" | "warning" | "error" | "default" {
@@ -63,11 +72,27 @@ function gpuCount(node: ManagedNode): number {
 export default function NodeFleetPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // The machines listed when an approval was made, while the new one is awaited.
+  const [joiningKnown, setJoiningKnown] = useState<Set<string> | null>(null);
+  // Stored rows only (a poll never waits on a machine), and never overlapping.
   const { data, loading, error, refresh, setError } = useAsyncData(
     () => nodesApi.list(),
     [],
-    { initialValue: [] as ManagedNode[] },
+    {
+      initialValue: [] as ManagedNode[],
+      refreshMs: joiningKnown ? JOINING_POLL_MS : FLEET_POLL_MS,
+    },
   );
+  // The approved machine's row is here: back to the normal pace.
+  useEffect(() => {
+    if (joiningKnown && data.some((node) => !joiningKnown.has(node.id))) setJoiningKnown(null);
+  }, [data, joiningKnown]);
+  // It never came (the machine went away, or its agent cannot reach us): stop looking fast.
+  useEffect(() => {
+    if (!joiningKnown) return;
+    const timer = window.setTimeout(() => setJoiningKnown(null), JOINING_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [joiningKnown]);
   const [drainTarget, setDrainTarget] = useState<ManagedNode | null>(null);
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
@@ -384,8 +409,12 @@ export default function NodeFleetPage() {
         }}
         // An approved machine is a new row here, and the operator is watching
         // for it — they should not have to reload to see the thing they just
-        // let in.
-        onJoined={() => void refresh()}
+        // let in. The row comes a moment after the approval, so look again
+        // quickly until it is here.
+        onJoined={() => {
+          setJoiningKnown(new Set(data.map((node) => node.id)));
+          void refresh(true);
+        }}
       />
       <DrainPlanDialog
         open={drainTarget !== null}

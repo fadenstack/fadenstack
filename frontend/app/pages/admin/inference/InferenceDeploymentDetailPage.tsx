@@ -396,7 +396,7 @@ export default function InferenceDeploymentDetailPage() {
   const environmentLoad = useAsyncData(
     () => (envId ? inferenceApi.getEnvironment(envId) : Promise.resolve(null)),
     [envId],
-    { initialValue: null as InferenceEnvironment | null },
+    { initialValue: null as InferenceEnvironment | null, refreshMs: followMs },
   );
   // The driver decides how a machine is described: a Mac (standalone) has no Ray and no head.
   const controlPlaneId = environmentLoad.data?.control_plane_id ?? null;
@@ -431,9 +431,11 @@ export default function InferenceDeploymentDetailPage() {
     [id],
     { initialValue: null as DeploymentMetrics | null, refreshMs: 15_000 },
   );
-  // Fleet-wide lookups, independent of which deployment this is.
+  // Fleet-wide lookups, independent of which deployment this is. The machines
+  // are followed while the deployment settles, as its cluster is.
   const fleet = useAsyncData(() => nodesApi.list(), [], {
     initialValue: [] as ManagedNode[],
+    refreshMs: followMs,
   });
   const allModels = useAsyncData(() => modelsApi.list(), [], {
     initialValue: [] as Model[],

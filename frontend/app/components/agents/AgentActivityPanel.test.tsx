@@ -2,10 +2,10 @@
  * An agent's activity names nobody but the viewer: figures about fewer than k people are hidden (and a day
  * about fewer is a gap), and another person's event shows no name (M02, M04).
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { agentsApi, type AgentUsage, type ClientEvent } from "~/api/agents";
 import { getAppTheme } from "~/theme";
@@ -209,5 +209,37 @@ describe("an agent's activity", () => {
     await userEvent.type(screen.getAllByPlaceholderText(/Search/)[0], "write_range");
     await waitFor(() => expect(screen.queryByText("me@plant.example")).toBeNull());
     expect(screen.getByText("Not shown")).toBeInTheDocument();
+  });
+});
+
+/** Let the timers run on, and the requests they start settle. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+describe("an agent's activity, refreshing on its own", () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => vi.useRealTimers());
+
+  it("reads events and sign-ins again every thirty seconds, but not the usage or the counts", async () => {
+    show();
+    await waitFor(() => expect(api.signIns).toHaveBeenCalled());
+    await waitFor(() => expect(api.usage).toHaveBeenCalled());
+    await waitFor(() => expect(api.eventCounts).toHaveBeenCalled());
+    await advance(0);
+    const events = api.events.mock.calls.length;
+    const signIns = api.signIns.mock.calls.length;
+    const used = api.usage.mock.calls.length;
+    const counted = api.eventCounts.mock.calls.length;
+
+    api.events.mockResolvedValue([event({ data: { tool: "late_tool", outcome: "ok" } })]);
+    await advance(30_100);
+    expect(api.events.mock.calls.length).toBeGreaterThan(events);
+    expect(api.signIns.mock.calls.length).toBeGreaterThan(signIns);
+    expect(api.usage.mock.calls.length).toBe(used);
+    expect(api.eventCounts.mock.calls.length).toBe(counted);
+    expect(await screen.findByText("late_tool")).toBeInTheDocument();
   });
 });

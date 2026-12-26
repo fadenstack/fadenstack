@@ -10,7 +10,7 @@
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { inferenceApi } from "~/api/inference";
 import { models as modelsApi } from "~/api/llm";
@@ -654,5 +654,46 @@ describe("InferenceDeploymentDetailPage", () => {
     expect(screen.getByRole("button", { name: "Open Grafana dashboard" })).toBeInTheDocument();
     expect(screen.queryByText(/metrics unavailable/i)).not.toBeInTheDocument();
     expect(screen.getByText(/http:\/\/10\.0\.0\.9:9468\/metrics/)).toBeInTheDocument();
+  });
+});
+
+/** Let the timers run on, and the requests they start settle. */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+describe("InferenceDeploymentDetailPage, refreshing on its own", () => {
+  beforeEach(() => {
+    mockAll();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("follows the cluster and the machines every ten seconds while the deployment is settling", async () => {
+    vi.spyOn(inferenceApi, "getDeployment").mockResolvedValue({ ...deployment, phase: "applying" });
+    await renderDetail();
+    await screen.findByText("dgx-pair");
+    const cluster = vi.mocked(inferenceApi.getEnvironment).mock.calls.length;
+    const machines = vi.mocked(nodesApi.list).mock.calls.length;
+
+    vi.mocked(inferenceApi.getEnvironment).mockResolvedValue({ ...environment, name: "dgx-renamed" });
+    await advance(10_100);
+    expect(vi.mocked(inferenceApi.getEnvironment).mock.calls.length).toBeGreaterThan(cluster);
+    expect(vi.mocked(nodesApi.list).mock.calls.length).toBeGreaterThan(machines);
+    expect(await screen.findByText("dgx-renamed")).toBeInTheDocument();
+  });
+
+  it("leaves the cluster and the machines alone while the deployment is running", async () => {
+    await renderDetail();
+    await screen.findByText("dgx-pair");
+    const cluster = vi.mocked(inferenceApi.getEnvironment).mock.calls.length;
+    const machines = vi.mocked(nodesApi.list).mock.calls.length;
+
+    await advance(10_100);
+    await advance(10_100);
+    expect(vi.mocked(inferenceApi.getEnvironment).mock.calls.length).toBe(cluster);
+    expect(vi.mocked(nodesApi.list).mock.calls.length).toBe(machines);
   });
 });

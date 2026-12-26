@@ -50,6 +50,9 @@ interface FleetData {
 
 const EMPTY: FleetData = { clusters: [], nodes: [], members: {} };
 
+/** How often the page refreshes what changes on its own. */
+const FLEET_REFRESH_MS = 10_000;
+
 /**
  * Which nodes belong to which cluster — one call per cluster.
  *
@@ -79,19 +82,25 @@ export default function ClustersPage() {
   const navigate = useNavigate();
   // The cluster list is the page. The fleet and the memberships decorate it
   // and arrive when they arrive.
+  // Clusters start and stop, and machines come and go, without a click here.
+  // All three read stored rows, so a poll never waits on a machine.
   const clusters = useAsyncData(() => inferenceApi.listEnvironments(), [], {
     initialValue: [] as InferenceEnvironment[],
+    refreshMs: FLEET_REFRESH_MS,
   });
   const nodes = useAsyncData(() => nodesApi.list(), [], {
     initialValue: [] as ManagedNode[],
+    refreshMs: FLEET_REFRESH_MS,
   });
+  // Asked again when the set of clusters changes, not on every poll of them.
+  const clusterKey = clusters.data.map((c) => c.id).join(",");
   const members = useAsyncData(
     () =>
       clusters.data.length === 0
         ? Promise.resolve({} as Record<string, EnvironmentNode[]>)
         : loadMembers(clusters.data),
-    [clusters.data],
-    { initialValue: {} as Record<string, EnvironmentNode[]> },
+    [clusterKey],
+    { initialValue: {} as Record<string, EnvironmentNode[]>, refreshMs: FLEET_REFRESH_MS },
   );
 
   const data: FleetData = {
