@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -1345,27 +1346,76 @@ class ToolRule(Base):
     )
 
 
+#: Where a classification row comes from (``ToolClassification.origin``).
+TOOL_CLASS_ORIGINS = ("admin", "default", "sdk")
+
+
 class ToolClassification(Base):
-    """An admin's word on what tools do: their class, or "trust the server's annotations".
+    """A word on what tools do: their class, or "trust the server's annotations".
 
     ``tool_class`` is ``read``, ``write``, ``destructive`` or ``annotations``;
     the lowest ``priority`` that matches decides. ``open_world`` is recorded
     and shown; no mode acts on it yet.
+
+    ``origin`` says whose word it is (``tool_classes.Classifier`` tries them in this order, with the gateway's own
+    tools and the agent's contract between the first and the others):
+
+    - ``admin``: an admin's rule, a glob, tried first;
+    - ``sdk``: an SDK's own tool an admin accepted for one agent (``agent_id``), by its exact name. An SDK's
+      declaration in the app's manifest is only a proposal until then (ASVS 5.0 V8.3.1);
+    - ``default``: core's word on the SDKs' own tools, seeded per tenant (``tool_classes.DEFAULTS``) where the
+      gateway's constant was. An admin may change it (it becomes ``admin``) or delete it (the tool is unknown).
     """
 
     __tablename__ = "llm_gateway_tool_classification"
+    __table_args__ = (
+        CheckConstraint("origin IN ('admin', 'default', 'sdk')", name="ck_tool_class_origin"),
+        CheckConstraint("(origin = 'sdk') = (agent_id IS NOT NULL)", name="ck_tool_class_sdk_agent"),
+        Index(
+            "uq_tool_class_default", "tenant_id", "tool_pattern", unique=True,
+            postgresql_where=text("origin = 'default'"), sqlite_where=text("origin = 'default'"),
+        ),
+        Index(
+            "uq_tool_class_sdk", "tenant_id", "agent_id", "tool_pattern", unique=True,
+            postgresql_where=text("origin = 'sdk'"), sqlite_where=text("origin = 'sdk'"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    #: A glob over tool names: ``mcp.github.*``, ``read_page``.
+    #: A glob over tool names: ``mcp.github.*``, ``read_page``. An exact name for ``default`` and ``sdk``.
     tool_pattern: Mapped[str] = mapped_column(String(256), nullable=False)
     tool_class: Mapped[str] = mapped_column(String(16), nullable=False)
     open_world: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    #: ``admin``, ``default`` or ``sdk`` (:data:`TOOL_CLASS_ORIGINS`).
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="admin", server_default="admin")
+    #: For ``sdk`` only: the agent the admin accepted the SDK's tool for; another agent's call stays unknown.
+    agent_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: For ``sdk`` only: the SDK that declared it (language and version), as its manifest said; for display.
+    declared_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: The console user who made (or accepted) it, and who changed it last; ``None`` for seeded rows.
+    created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now(),
+    )
+
+
+class ToolDefaultsSeed(Base):
+    """Which version of core's tool defaults a tenant was given (``tool_classes.DEFAULTS``).
+
+    Seeding adds only the defaults of later versions, so one an admin deleted does not come back.
+    """
+
+    __tablename__ = "llm_gateway_tool_defaults_seed"
+
+    tenant_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    seeded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
