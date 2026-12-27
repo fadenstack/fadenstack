@@ -48,6 +48,7 @@ from faden_backend.services.nodes.this_host import (
     is_reserved,
     is_this_host,
     marked,
+    moves_across_loopback,
 )
 
 
@@ -814,6 +815,12 @@ class NodeControlService:
                     log.warning("%s reports %r, this server's own host or no address, as its address: "
                                 "ignored. Set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
                                 node.agent_id, host)
+            elif moves_across_loopback(node, host):
+                if _first_in_a_while(str(node.agent_id), host):
+                    log.warning("%s joined as this server's own machine at %s and now reports %r: ignored. "
+                                "A heartbeat does not change whether the server reaches it at loopback; "
+                                "join it again with `faden deploy --local-node`.",
+                                node.agent_id, node.host, host)
             else:
                 node.host = host
                 self._warn_of_loopback(node)

@@ -133,13 +133,29 @@ async def test_a_later_heartbeat_does_not_make_a_machine_this_host(
     assert sum("faden deploy --local-node" in r.getMessage() for r in caplog.records) == 1, "said once, not every time"
 
 
-async def test_a_marked_machine_at_its_own_address_is_never_this_host(service: NodeControlService) -> None:
-    """On Linux, faden deploy --local-node: marked, and at the address it advertises from the join on."""
+async def test_a_marked_machine_at_its_own_address_is_never_this_host(
+    service: NodeControlService, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """On Linux, faden deploy --local-node: marked, and at its own address from the join on."""
     node = await _enroll(service, await _token(service, this_host=True), _name(), "192.0.2.10")
     assert (node.labels_json or {}).get(MARK) is True
     assert not is_this_host(node)
-    await service.heartbeat_node(node=node, status="healthy", capabilities={"gpu_count": 1}, host="192.0.2.10")
-    assert not is_this_host(await _stored(service, str(node.id)))
+    with caplog.at_level(logging.WARNING):
+        for reported in ("192.0.2.10", "127.0.0.1", "0.0.0.0", "::", "::ffff:127.0.0.1", "localhost"):  # noqa: S104
+            await service.heartbeat_node(node=node, status="healthy", capabilities={}, host=reported)
+            stored = await _stored(service, str(node.id))
+            assert (stored.host, is_this_host(stored)) == ("192.0.2.10", False), reported
+    assert any("join it again" in r.getMessage() for r in caplog.records)
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host="192.0.2.11")
+    assert (await _stored(service, str(node.id))).host == "192.0.2.11"  # another address of its own moves it
+
+
+async def test_a_heartbeat_keeps_the_servers_own_mac_at_loopback(service: NodeControlService) -> None:
+    """The join decides, either way: an address a Mac reports later does not take it away from loopback."""
+    node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host="192.0.2.10")
+    stored = await _stored(service, str(node.id))
+    assert (stored.host, is_this_host(stored)) == ("127.0.0.1", True)
 
 
 async def test_heartbeats_keep_the_mark(service: NodeControlService) -> None:
