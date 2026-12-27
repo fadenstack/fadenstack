@@ -88,43 +88,95 @@ def test_the_reusable_build_hands_on_the_digest_of_the_index_it_pushed() -> None
     assert _index_step()["env"]["VERSION"] == "${{ needs.prepare.outputs.version }}"
 
 
-def _fake_docker(tmp_path: Path, manifest: str) -> dict[str, str]:
+def test_the_merge_job_records_the_index_it_pushes_before_it_pushes_it() -> None:
+    (create,) = [
+        s for s in _load("docker-build-reusable.yml")["jobs"]["merge"]["steps"]
+        if s.get("name") == "Create the image index and push its tags"
+    ]
+    lines = [line.strip() for line in create["run"].splitlines()]
+    dry = 'docker buildx imagetools create --dry-run "${args[@]}" "${sources[@]}" > "$RUNNER_TEMP/index.json"'
+    push = 'docker buildx imagetools create "${args[@]}" "${sources[@]}"'
+    assert lines.index(dry) < lines.index(push) == len(lines) - 1
+
+
+def test_one_publish_run_per_ref_at_a_time() -> None:
+    assert _load("docker-publish.yml")["concurrency"] == {
+        "group": "docker-publish-${{ github.ref }}", "cancel-in-progress": False,
+    }
+
+
+BUILT = (
+    '{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":['
+    '{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:' + "a" * 64 + '","size":1,'
+    '"platform":{"architecture":"amd64","os":"linux"}},'
+    '{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:' + "b" * 64 + '","size":1,'
+    '"platform":{"architecture":"arm64","os":"linux"}}],'
+    '"annotations":{"org.opencontainers.image.title":"Fadenstack base"}}'
+)
+# The same index as the registry stores it: other whitespace, other key order.
+SAME = (
+    '{\n  "annotations": {"org.opencontainers.image.title": "Fadenstack base"},\n  "mediaType": '
+    '"application/vnd.oci.image.index.v1+json",\n  "schemaVersion": 2,\n  "manifests": ['
+    '{"digest": "sha256:' + "a" * 64 + '", "mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, '
+    '"platform": {"os": "linux", "architecture": "amd64"}}, '
+    '{"digest": "sha256:' + "b" * 64 + '", "mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 1, '
+    '"platform": {"os": "linux", "architecture": "arm64"}}]\n}\n'
+)
+
+
+def _manifest(digest: str) -> str:
+    return '{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"' + digest + '","size":1609}'
+
+
+def _fake_docker(tmp_path: Path, manifest: str, pushed: str, built: str | None) -> dict[str, str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
-    # Only `docker buildx imagetools inspect IMAGE:VERSION [--format '{{json .Manifest}}']` is expected.
+    # Only `docker buildx imagetools inspect IMAGE:VERSION [--format '{{json .Manifest}}']` and
+    # `docker buildx imagetools inspect --raw IMAGE@DIGEST` are expected.
     docker.write_text(
         "#!/usr/bin/env bash\n"
         'echo "$*" >> "$CALLS"\n'
         '[ "$1 $2 $3" = "buildx imagetools inspect" ] || exit 9\n'
+        'if [ "${4:-}" = "--raw" ]; then printf \'%s\' "$PUSHED"; exit 0; fi\n'
         'if [ "${5:-} ${6:-}" = "--format {{json .Manifest}}" ]; then printf \'%s\\n\' "$MANIFEST"; else echo "Name: $4"; fi\n',
         encoding="utf-8",
         newline="\n",
     )
     docker.chmod(0o755)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    if built is not None:
+        (temp / "index.json").write_text(built + "\n", encoding="utf-8", newline="\n")
     return {
-        **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "MANIFEST": manifest,
-        "CALLS": str(tmp_path / "calls"), "GITHUB_OUTPUT": str(tmp_path / "out"),
+        **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "MANIFEST": manifest, "PUSHED": pushed,
+        "CALLS": str(tmp_path / "calls"), "GITHUB_OUTPUT": str(tmp_path / "out"), "RUNNER_TEMP": str(temp),
         "IMAGE": "ghcr.io/fadenstack/base", "VERSION": "0.7.5",
     }
 
 
 INDEX_CASES = [
-    ('{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"' + GOOD_DIGEST + '","size":1609}', 0),
-    ('{"mediaType":"application/vnd.oci.image.index.v1+json","size":1609}', 1),
-    ('{"digest":"sha256:' + "0" * 63 + '"}', 1),
-    ('{"digest":"sha256:' + "0" * 64 + 'x"}', 1),
-    ('{"digest":"' + GOOD_DIGEST + '\\nsha256:' + "1" * 64 + '"}', 1),
-    ("not json", 1),
+    pytest.param(_manifest(GOOD_DIGEST), SAME, BUILT, 0, id="the-index-this-run-built"),
+    pytest.param(_manifest(GOOD_DIGEST), BUILT.replace("b" * 64, "c" * 64), BUILT, 1, id="tag-moved-to-another-index"),
+    pytest.param(_manifest(GOOD_DIGEST), BUILT.replace("Fadenstack base", "other"), BUILT, 1, id="other-annotations"),
+    pytest.param(_manifest(GOOD_DIGEST), "not json", BUILT, 1, id="pushed-not-json"),
+    pytest.param(_manifest(GOOD_DIGEST), SAME, None, 1, id="no-dry-run-record"),
+    pytest.param('{"mediaType":"application/vnd.oci.image.index.v1+json","size":1609}', SAME, BUILT, 1, id="no-digest"),
+    pytest.param(_manifest("sha256:" + "0" * 63), SAME, BUILT, 1, id="short-digest"),
+    pytest.param(_manifest("sha256:" + "0" * 64 + "x"), SAME, BUILT, 1, id="digest-with-tail"),
+    pytest.param(_manifest(GOOD_DIGEST + "\\nsha256:" + "1" * 64), SAME, BUILT, 1, id="two-digests"),
+    pytest.param("not json", SAME, BUILT, 1, id="manifest-not-json"),
 ]
 
 
-@pytest.mark.parametrize(("manifest", "code"), INDEX_CASES)
-def test_the_index_step_writes_the_digest_of_the_tag_it_pushed(tmp_path: Path, manifest: str, code: int) -> None:
+@pytest.mark.parametrize(("manifest", "pushed", "built", "code"), INDEX_CASES)
+def test_the_index_step_hands_on_only_the_index_this_run_pushed(
+    tmp_path: Path, manifest: str, pushed: str, built: str | None, code: int
+) -> None:
     bash = _git_bash()
-    if bash is None or shutil.which("jq") is None:
-        pytest.skip("no bash or jq here")
-    env = _fake_docker(tmp_path, manifest)
+    if bash is None or shutil.which("jq") is None or shutil.which("cmp") is None:
+        pytest.skip("no bash, jq or cmp here")
+    env = _fake_docker(tmp_path, manifest, pushed, built)
     result = subprocess.run(
         [bash, "-c", _index_step()["run"]], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
         check=False,
@@ -132,9 +184,12 @@ def test_the_index_step_writes_the_digest_of_the_tag_it_pushed(tmp_path: Path, m
     assert (result.returncode == 0) == (code == 0), result.stdout + result.stderr
     out = tmp_path / "out"
     calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
-    assert all(c.startswith("buildx imagetools inspect ghcr.io/fadenstack/base:0.7.5") for c in calls)
+    for call in calls:
+        assert call.startswith(("buildx imagetools inspect ghcr.io/fadenstack/base:0.7.5",
+                                f"buildx imagetools inspect --raw ghcr.io/fadenstack/base@{GOOD_DIGEST}")), call
     if code == 0:
         assert out.read_text(encoding="utf-8") == f"digest={GOOD_DIGEST}\n"
+        assert f"buildx imagetools inspect --raw ghcr.io/fadenstack/base@{GOOD_DIGEST}" in calls
     else:
         assert not out.exists() or out.read_text(encoding="utf-8") == ""
 

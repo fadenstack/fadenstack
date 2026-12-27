@@ -354,9 +354,15 @@ jobs:
           done <<< "$ANNOTATIONS"
           sources=()
           for digest in "${digests[@]}"; do sources+=("$IMAGE@sha256:$digest"); done
+          # The dry run prints the index this run pushes next; the step below accepts no other index under the tag.
+          docker buildx imagetools create --dry-run "${args[@]}" "${sources[@]}" > "$RUNNER_TEMP/index.json"
+          jq -e '.manifests | length > 0' "$RUNNER_TEMP/index.json" > /dev/null
           docker buildx imagetools create "${args[@]}" "${sources[@]}"
 
       # The index's digest is the job's output: a caller signs the index by it, and a consumer pins that digest.
+      # Between the push and this read, any run with write access to the package can point the tag elsewhere. So
+      # the index the tag names is read by its digest and must be the one this run built: the same platform images
+      # and annotations as the dry run above (ASVS 5.0 V15.4, safe concurrency). Otherwise the job stops.
       - name: Inspect the index
         id: index
         shell: bash
@@ -368,4 +374,8 @@ jobs:
           docker buildx imagetools inspect "$IMAGE:$VERSION"
           digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r '.digest')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest for $IMAGE:$VERSION"; exit 1; }
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" | jq -S . > "$RUNNER_TEMP/pushed.json"
+          jq -S . "$RUNNER_TEMP/index.json" > "$RUNNER_TEMP/built.json"
+          cmp -s "$RUNNER_TEMP/built.json" "$RUNNER_TEMP/pushed.json" \
+            || { echo "::error::$IMAGE:$VERSION names an index this run did not push"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"

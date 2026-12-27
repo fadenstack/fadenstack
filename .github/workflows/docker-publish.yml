@@ -64,6 +64,12 @@ permissions:
 env:
   REGISTRY: ${{ github.event.inputs.registry || 'ghcr.io/fadenstack' }}
 
+# One run per ref at a time: two runs of one ref push the same tags, and each merge job would then refuse the
+# other's index. A newer run waits; it never cancels a run that is pushing.
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # ── Determine which services to build ───────────────────────────────
   changes:
