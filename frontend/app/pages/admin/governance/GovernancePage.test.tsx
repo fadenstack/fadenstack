@@ -15,7 +15,16 @@ import GovernancePage from "./GovernancePage";
 vi.mock("~/api/governance", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/governance")>();
   const rules = () => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() });
-  return { ...actual, governanceApi: { toolRules: rules(), toolClasses: rules(), decisions: vi.fn() } };
+  return {
+    ...actual,
+    governanceApi: {
+      toolRules: rules(),
+      toolClasses: rules(),
+      decisions: vi.fn(),
+      sdkTools: vi.fn(),
+      acceptSdkTool: vi.fn(),
+    },
+  };
 });
 vi.mock("~/api/agents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/agents")>();
@@ -77,6 +86,7 @@ beforeEach(() => {
   api.toolRules.list.mockResolvedValue([RULE]);
   api.toolClasses.list.mockResolvedValue([]);
   api.decisions.mockResolvedValue([]);
+  api.sdkTools.mockResolvedValue([]);
   vi.mocked(hasFeature).mockResolvedValue(false);
 });
 

@@ -1,0 +1,76 @@
+/** SDK tool proposals: listed per agent, and an administrator accepts one with a class. */
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { governanceApi, type SdkTool } from "~/api/governance";
+import { renderPage } from "~/test/renderPage";
+
+import { SdkToolProposals } from "./SdkToolProposals";
+
+vi.mock("~/api/governance", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/api/governance")>();
+  return {
+    ...actual,
+    governanceApi: { sdkTools: vi.fn(), acceptSdkTool: vi.fn() },
+  };
+});
+
+const api = vi.mocked(governanceApi, { deep: true });
+
+const PROPOSED: SdkTool = {
+  agent_id: "office",
+  name: "insert_table",
+  status: "proposed",
+  declared_class: "write",
+  declared_open_world: false,
+  declared: true,
+  declared_by: ["fadenstack-ts/0.3.6"],
+  apps: ["office"],
+  description: "Inserts a table into the document.",
+  first_seen_at: "2026-12-27T10:00:00Z",
+  last_seen_at: "2026-12-27T10:00:00Z",
+  accepted_id: null,
+  accepted_class: null,
+  accepted_open_world: null,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("SdkToolProposals", () => {
+  it("says so when no app proposed a tool", async () => {
+    api.sdkTools.mockResolvedValue([]);
+    renderPage(<SdkToolProposals />);
+    expect(
+      await screen.findByText("No app has proposed SDK tools."),
+    ).toBeInTheDocument();
+  });
+
+  it("accepts a proposed tool for its agent with the proposed class", async () => {
+    api.sdkTools.mockResolvedValue([PROPOSED]);
+    api.acceptSdkTool.mockResolvedValue({ ...PROPOSED, status: "accepted" });
+    const onAccepted = vi.fn();
+    renderPage(<SdkToolProposals onAccepted={onAccepted} />);
+
+    expect(await screen.findByText("insert_table")).toBeInTheDocument();
+    expect(screen.getByText("Proposed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Accept" }),
+    );
+
+    await waitFor(() =>
+      expect(api.acceptSdkTool).toHaveBeenCalledWith({
+        agent_id: "office",
+        name: "insert_table",
+        tool_class: "write",
+        open_world: false,
+      }),
+    );
+    await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+    expect(api.sdkTools).toHaveBeenCalledTimes(2);
+  });
+});
