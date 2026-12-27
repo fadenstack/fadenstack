@@ -245,6 +245,18 @@ def is_this_host(node: Any) -> bool:
     return labels.get(MARK) is True and is_loopback(getattr(node, "host", None))
 
 
+def moves_across_loopback(node: Any, host: str | None) -> bool:
+    """Whether *host* would move a marked *node* between loopback and another address.
+
+    The join decides whether the server reaches its own machine at loopback (``is_this_host``). A later
+    heartbeat does not change that, either way. A machine that joined at its own address and then reports
+    127.0.0.1 or 0.0.0.0 (its advertised address taken away, or found no more) would otherwise be dialled at
+    this server's host and named so in its certificate. Joining again decides anew.
+    """
+    labels = getattr(node, "labels_json", None) or {}
+    return labels.get(MARK) is True and is_loopback(host) != is_loopback(getattr(node, "host", None))
+
+
 def dial_host(node: Any) -> str:
     """The address the server's containers reach *node* by."""
     if is_this_host(node) and settings.this_host_address:

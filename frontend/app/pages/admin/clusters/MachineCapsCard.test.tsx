@@ -63,6 +63,7 @@ describe("MachineCapsCard", () => {
     expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).not.toBeChecked();
     expect(screen.getByText("Found automatically")).toBeInTheDocument();
+    expect(screen.getByText(/Untick it and save to check no machine/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
@@ -117,6 +118,7 @@ describe("MachineCapsCard", () => {
 
     expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
     expect(screen.queryByText("Found automatically")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Untick it and save to check no machine/)).not.toBeInTheDocument();
   });
 
   it("saves no server's host when it is unticked", async () => {

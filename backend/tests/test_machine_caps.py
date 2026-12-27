@@ -194,15 +194,21 @@ async def test_an_empty_pick_turns_the_automatic_pick_off(
     assert machine_caps.server_machine([node], RayEnvironmentConfig(server_host_machine="")) is None
 
 
-async def test_a_mark_the_server_did_not_write_picks_no_machine(
-    deployment_env, dbsession: AsyncSession, reserve,
+@pytest.mark.parametrize(("mark", "capped"), [(True, True), ("true", False), (1, False)])
+async def test_only_the_mark_the_server_writes_picks_the_machine(
+    deployment_env, dbsession: AsyncSession, reserve, mark: Any, capped: bool,
 ) -> None:
     reserve(0.7)
     env, _dep, node = await _one_box(dbsession, deployment_env)
-    node.labels_json = {**(node.labels_json or {}), MARK: "true"}
+    node.labels_json = {**(node.labels_json or {}), MARK: mark}
     await dbsession.flush()
+    admitted = _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.50))  # 0.45 + 0.50 = 95 %
 
-    await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.50))
+    if capped:
+        with pytest.raises(AdmissionRefused, match="70 %"):
+            await admitted
+    else:
+        await admitted
 
 
 async def test_an_operators_pick_wins_over_the_mark(probe_env, dbsession: AsyncSession) -> None:

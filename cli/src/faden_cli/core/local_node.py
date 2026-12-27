@@ -222,21 +222,45 @@ def advertised_and_mark(
     return address, offers_models_at_loopback(backend_url, address)
 
 
+#: NAT64's well-known prefix (RFC 6052): the last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 def _own_address(address: str) -> str:
-    """*address* without brackets when it is an address other than loopback; else empty."""
-    bare = address.strip().strip("[]")
-    return bare if _is_address(bare) and not _is_loopback_host(bare) else ""
+    """*address* as the server stores it, when it is an address of this host on a network; else empty.
 
-
-def _join_host(backend_url: str, advertise_host: str) -> str:
-    """The address an agent on the server's own Linux host joins with; empty to leave it to the agent.
-
-    Left to it, the agent joins with its address on the route to the backend: 127.0.0.1 for a backend at
-    loopback (``https://localhost``). A machine that joins at loopback with a token made for the server's own
-    host counts as that host until its first heartbeat (the backend's ``nodes/this_host.py``). So it joins
-    with the address it advertises. A Mac keeps loopback: there the server reaches its models at loopback.
+    By the server's rules (the backend's ``nodes/this_host.py``): an IPv4 address inside IPv6 (mapped,
+    compatible, NAT64) is that IPv4 address, and 0.0.0.0 and :: mean the machine itself, as loopback does.
+    A link-local address (169.254.0.0/16, fe80::/10, any with a zone) reaches no container either.
     """
-    if platform.system() == "Darwin" or not is_loopback_url(backend_url):
+    bare = address.strip()
+    if len(bare) >= 2 and bare.startswith("[") and bare.endswith("]"):  # noqa: PLR2004 - one pair of brackets
+        bare = bare[1:-1]
+    if "%" in bare:
+        return ""
+    try:
+        parsed: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(bare)
+    except ValueError:
+        return ""
+    if isinstance(parsed, ipaddress.IPv6Address):
+        number = int(parsed)
+        # ``::`` (0) and ``::1`` (1) are unspecified and loopback, not IPv4-compatible.
+        if parsed.ipv4_mapped is not None or parsed in _NAT64 or (number > 1 and not number >> 32):
+            parsed = ipaddress.IPv4Address(number & 0xFFFFFFFF)
+    if parsed.is_loopback or parsed.is_unspecified or parsed.is_link_local:
+        return ""
+    return str(parsed)
+
+
+def _join_host(advertise_host: str) -> str:
+    """The address an agent off a Mac joins with: the one it advertises, when ``_own_address`` takes it.
+
+    Left to it, the agent joins with its address on the route to the backend: 127.0.0.1 for
+    ``https://localhost``, or for a host name that Ubuntu maps to 127.0.1.1. A machine that joins at loopback
+    with a token made for the server's own host counts as that host (the backend's ``nodes/this_host.py``).
+    Empty on a Mac, where the server reaches the models at loopback.
+    """
+    if platform.system() == "Darwin":
         return ""
     return _own_address(advertise_host)
 
@@ -340,7 +364,7 @@ def _build_env_lines(
     ]
     if advertise_host:
         lines.append(f"FADEN_NODE_AGENT_ADVERTISE_HOST={advertise_host}")
-    join_host = _join_host(backend_url, advertise_host)
+    join_host = _join_host(advertise_host)
     if join_host:
         lines.append(f"FADEN_NODE_AGENT_HOST={join_host}")
     if enrollment_token:
