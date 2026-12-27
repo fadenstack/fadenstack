@@ -379,6 +379,7 @@ def cap_reasoning(payload: dict[str, Any], top: str | None) -> dict[str, Any]:
 
 def apply_agent(
     profile: AgentProfile, payload: dict[str, Any], *, local_mcp: bool = False, local_skills: bool = False,
+    accepted_sdk: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The request body as the agent's version shapes it, and the tools it held back.
 
@@ -391,6 +392,9 @@ def apply_agent(
     The SDKs' own tools (``tool_classes.SDK_TOOLS``) are not the app's: the contract never holds back the
     ones the profile allows, and the ones it does not allow (*local_mcp*, *local_skills*:
     ``tool_classes.sdk_tools_allowed``) are held back with or without a contract.
+
+    An SDK tool an admin accepted for this agent (*accepted_sdk*, ``tool_classes.accepted_sdk_tools``) is not
+    held back by the contract either; one only declared is, as any tool the contract does not list.
 
     The version's ``ui.reasoning.max`` caps ``reasoning_effort``: see ``cap_reasoning``.
     """
@@ -407,7 +411,9 @@ def apply_agent(
     payload, held = hold_back(payload, frozenset(names - (tool_classes.SDK_TOOL_NAMES - sdk_allowed)))
     if profile.host_tool_contract and not local_mcp:
         # The SDKs' tools are theirs, not host tools the contract lists: the allowed ones are never held back.
-        payload, more = hold_back(payload, profile.host_tools | sdk_allowed)
+        # An accepted SDK tool passes; the SDKs' reserved names stay with the profile's switches above.
+        passes = profile.host_tools | sdk_allowed | (accepted_sdk - tool_classes.SDK_TOOL_NAMES)
+        payload, more = hold_back(payload, passes)
         held += more
     shaped = cap_reasoning(dict(payload), reasoning_max(profile))
     if profile.model_alias:
@@ -467,10 +473,15 @@ async def agent_chat_completions(
     # Its knowledge searches stay within the collections it was given; with none, what its person may read.
     auth = dataclasses.replace(auth, knowledge=tuple(agent.agent.knowledge) or None)
     held: list[dict[str, Any]] = []
+    # The SDK tools an admin accepted for this agent pass its contract (the class rows, at most 30 s old).
+    accepted = tool_classes.accepted_sdk_tools(
+        await tool_classes.class_rules.for_tenant(service.dao.session, auth.tenant_id), agent.agent.id,
+    )
 
     def prepare(payload: dict[str, Any]) -> dict[str, Any]:
         shaped, held_now = apply_agent(
             agent.agent, payload, local_mcp=agent.local_mcp_allowed, local_skills=agent.local_skills_allowed,
+            accepted_sdk=accepted,
         )
         held.extend(held_now)
         return shaped
@@ -596,6 +607,14 @@ async def agent_profile(
         "images": image_generation.ENABLED and await dao.image_alias(auth.tenant_id) is not None,
         "instructions_sha256": profile.instructions_sha256,
         "host_tool_contract": list(profile.host_tool_contract),
+        # The SDK's own tools this server knows for the tenant and agent, with their class: core's defaults and
+        # the ones an admin accepted from the SDK's declaration (``sdk_tools`` in the manifest). One not listed
+        # is unknown here, and held back where the agent has a contract.
+        "sdk_tools": tool_classes.sdk_tools_of(tool_classes.Classifier(
+            rules=await tool_classes.class_rules.for_tenant(dao.session, auth.tenant_id),
+            contract={str(t.get("name", "")): str(t.get("risk") or "") for t in profile.host_tool_contract},
+            agent_id=profile.id,
+        )),
         "server_tools": list(profile.server_tools) if profile.server_tools is not None else None,
         "knowledge": list(profile.knowledge),
         "local_mcp": {
@@ -642,7 +661,9 @@ async def agent_profile(
         "extensions": profile.extensions,
         "required_client_modules": registry.client_modules(profile.extensions),
         "edition": registry.edition,
-        "features": sorted({*registry.features, "host_tools.dispatch_check"}),
+        "features": sorted({
+            *registry.features, "host_tools.dispatch_check", tool_classes.SDK_TOOLS_DECLARE_FEATURE,
+        }),
         "principal": principal(auth, agent),
     }
 
@@ -1206,5 +1227,7 @@ async def features(
     del verified
     return {
         "edition": registry.edition,
-        "features": sorted({*registry.features, "host_tools.dispatch_check"}),
+        "features": sorted({
+            *registry.features, "host_tools.dispatch_check", tool_classes.SDK_TOOLS_DECLARE_FEATURE,
+        }),
     }

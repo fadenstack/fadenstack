@@ -459,6 +459,40 @@ async def seed_defaults(bind: Any, tenant_id: str, *, after: int = 0) -> bool:
 #: The priority of a seeded default row: exact names, so it only orders the console's list.
 DEFAULT_PRIORITY = 1000
 
+#: The profile feature that tells an SDK it may declare its own tools in the app's manifest (``sdk_tools``).
+SDK_TOOLS_DECLARE_FEATURE = "sdk_tools.declare"
+
+
+def accepted_sdk_tools(rules: Iterable[ClassRule], agent_id: str | None) -> frozenset[str]:
+    """The SDK tools an admin accepted for *agent_id*: the agent's contract does not hold them back."""
+    if agent_id is None:
+        return frozenset()
+    return frozenset(r.pattern for r in rules if r.origin == "sdk" and r.agent_id == agent_id)
+
+
+def sdk_tools_of(classifier: Classifier) -> list[dict[str, Any]]:
+    """The SDK tools this server knows for the tenant and agent, with the class it gives each (profile).
+
+    ``source``: ``default`` (core's default, as the tenant holds it) or ``accepted`` (an admin accepted the
+    SDK's declaration for this agent). The class is the classifier's: an admin's rule or the agent's contract
+    may say more than the row. A tool not listed is unknown here. The profile's switches still hold tools back
+    (:func:`sdk_tools_allowed`).
+    """
+    rules = classifier.rules
+    if isinstance(rules, TenantRules) and rules.seeded:
+        names = {r.pattern: "default" for r in rules if r.origin == "default"}
+    else:
+        names = dict.fromkeys(SDK_TOOLS, "default")
+    names.update(dict.fromkeys(accepted_sdk_tools(rules, classifier.agent_id), "accepted"))
+    out = []
+    for name in sorted(names):
+        found = classifier.classify(name)
+        out.append({
+            "name": name, "class": found.tool_class.value, "open_world": found.open_world is True,
+            "source": names[name],
+        })
+    return out
+
 
 class_rules = ClassRules()
 

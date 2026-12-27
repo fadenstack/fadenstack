@@ -19,7 +19,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,39 @@ class ManifestTool(BaseModel):
     #: The class the app gives it -- a suggestion until a maintainer accepts it into the contract.
     tool_class: Literal["read", "write", "destructive", "unknown"] = Field(default="unknown", alias="class")
     open_world: bool | None = None
+
+    @field_validator("parameters")
+    @classmethod
+    def _small(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None and len(canonical(value).encode()) > MAX_SCHEMA_BYTES:
+            raise ValueError(f"a tool's parameters may be {MAX_SCHEMA_BYTES} bytes at most")
+        return value
+
+
+#: An SDK's own tool name: lower case, as the SDKs name theirs (``find_tool``, ``update_plan``).
+SDK_TOOL_NAME = r"^[a-z][a-z0-9_]{0,63}$"
+#: The SDK's own tools a manifest may declare at most.
+MAX_SDK_TOOLS = 50
+#: Kept by the SDKs and never offered (``tool_classes.SDK_RUN_SKILL_SCRIPT``): no declaration can bring it.
+_NEVER_DECLARED = frozenset({"run_skill_script"})
+
+
+class ManifestSdkTool(BaseModel):
+    """One of the SDK's own tools as the SDK declares it (``sdk_tools``): a proposal, never applied.
+
+    The gateway gives it a class only once an admin accepted it for the agent, by its exact name
+    (``tool_classes.Classifier``, step 4; ASVS 5.0 V8.3.1). Until then it is unknown, and held back where the
+    agent has a contract, as any tool the contract does not list.
+    """
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    name: str = Field(pattern=SDK_TOOL_NAME)
+    #: The class the SDK proposes; the admin picks the one that counts when accepting.
+    tool_class: Literal["read", "write", "destructive", "unknown"] = Field(default="unknown", alias="class")
+    open_world: bool | None = None
+    description: str | None = Field(default=None, max_length=1000)
+    parameters: dict[str, Any] | None = None
 
     @field_validator("parameters")
     @classmethod
@@ -167,6 +200,9 @@ class AppManifest(BaseModel):
     ui: ManifestUi | None = None
     #: The device's own block: kept per device (:func:`keep_device`), not part of what is stored here.
     device: ManifestDevice | None = None
+    #: The SDK's own tools with the class it proposes for each (0.7.5, profile feature ``sdk_tools.declare``):
+    #: kept for an admin to accept, never applied (:class:`ManifestSdkTool`).
+    sdk_tools: list[ManifestSdkTool] = Field(default_factory=list, max_length=MAX_SDK_TOOLS)
 
     @field_validator("tools")
     @classmethod
@@ -176,11 +212,35 @@ class AppManifest(BaseModel):
             raise ValueError("tool names must be unique")
         return tools
 
+    @field_validator("sdk_tools")
+    @classmethod
+    def _unique_sdk(cls, tools: list[ManifestSdkTool]) -> list[ManifestSdkTool]:
+        names = [t.name for t in tools]
+        if len(names) != len(set(names)):
+            raise ValueError("SDK tool names must be unique")
+        if _NEVER_DECLARED & set(names):
+            raise ValueError("run_skill_script cannot be declared")
+        return tools
+
+    @model_validator(mode="after")
+    def _apart(self) -> AppManifest:
+        """An SDK tool and an app tool never share a name: the one is not the other's to vouch for."""
+        shared = {t.name for t in self.tools} & {t.name for t in self.sdk_tools}
+        if shared:
+            raise ValueError(f"a name is both an app tool and an SDK tool: {', '.join(sorted(shared))}")
+        return self
+
     def stored(self) -> dict[str, Any]:
-        """The manifest as kept: tools and context in name order, each schema with its hash; no device."""
+        """The manifest as kept: tools and context in name order, each schema with its hash; no device.
+
+        ``sdk_tools`` only when the SDK declared some, so a manifest from before keeps its ``sha256``.
+        """
         data = self.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"device"})
         data["tools"] = [_with_schema_hash(t) for t in sorted(data.get("tools", []), key=lambda t: t["name"])]
         data["context"] = sorted(data.get("context", []), key=lambda c: c["id"])
+        sdk_tools = data.pop("sdk_tools", None)
+        if sdk_tools:
+            data["sdk_tools"] = [_with_schema_hash(t) for t in sorted(sdk_tools, key=lambda t: t["name"])]
         return data
 
 
