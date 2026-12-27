@@ -31,14 +31,19 @@ SERVICES = ("backend", "gateway")
 RUNTIMES = ("Dockerfile.x86_64", "Dockerfile.gb10-vllm")
 
 
+def _files(folder: Path) -> list[str]:
+    """The folder's file names, without the bytecode Python may write beside a module it loaded."""
+    return sorted(path.name for path in folder.iterdir() if path.name != "__pycache__")
+
+
 def _text(path: Path) -> str:
     return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
 def test_the_runtime_images_carry_the_same_files_as_the_base() -> None:
-    names = sorted(path.name for path in BASE.iterdir())
+    names = _files(BASE)
     assert names == ["README.md", "faden-test.woff2", "swap_pillow_brotli.py"]
-    assert sorted(path.name for path in RUNTIME.iterdir()) == names
+    assert _files(RUNTIME) == names
     for name in names:
         if name.endswith(".woff2"):
             assert (RUNTIME / name).read_bytes() == (BASE / name).read_bytes()
