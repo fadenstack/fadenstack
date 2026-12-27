@@ -451,6 +451,11 @@ export const NAV: NavEntry[] = [
         icon: <VpnKeyIcon />,
         module: "auth",
       },
+      {
+        to: "/admin/server-certificate",
+        labelKey: "nav.server_certificate",
+        icon: <ShieldIcon />,
+      },
     ],
   },
   {
@@ -664,6 +669,8 @@ export function adminPageTitle(
   if (pathname.startsWith("/admin/api-tokens")) return t("api_tokens.title");
   if (pathname.startsWith("/admin/auth-providers"))
     return t("auth_providers.title");
+  if (pathname.startsWith("/admin/server-certificate"))
+    return t("nav.server_certificate");
   if (pathname.startsWith("/admin/rag/runtime")) return t("rag_runtime.title");
   if (pathname.startsWith("/admin/rag/collectors"))
     return t("rag_collectors.title");

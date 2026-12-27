@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 15,
-  "last_updated": "2026-12-24T23:07:00Z",
+  "version": 16,
+  "last_updated": "2026-12-27T11:51:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -17730,6 +17730,486 @@
       "status": "not_affected",
       "justification": "component_not_present",
       "impact_statement": "orjson 3.13.0 is in the Mac runtime's requirements lock as a dependency of vLLM 0.35.0, but the image does not contain it. The image's build removes the orjson package and its metadata (runtime-image/mac/native_swaps.py), because the vLLM files that imported it use the standard json module instead (patch set vllm_text_and_images_only). The build's smoke check fails if orjson can still be imported (runtime-image/mac/smoke_inputs.py, REMOVED_PACKAGES)."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2024-53177",
+        "aliases": [
+          "CVE-2024-53177"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2025-68178",
+        "aliases": [
+          "CVE-2025-68178"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2026-72463",
+        "aliases": [
+          "CVE-2026-72463"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2026-80581",
+        "aliases": [
+          "CVE-2026-80581"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2026-80728",
+        "aliases": [
+          "CVE-2026-80728"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "DEBIAN-CVE-2026-90170",
+        "aliases": [
+          "CVE-2026-90170"
+        ]
+      },
+      "timestamp": "2026-12-27T11:51:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/linux-libc-dev@6.1.195-1"
+            },
+            {
+              "@id": "pkg:deb/debian/linux@6.1.195-1"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
     }
   ]
 }

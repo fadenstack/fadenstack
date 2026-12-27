@@ -116,6 +116,12 @@ const PAGES: PageHelpDef[] = [
     actions: ["residency", "where", "volume"],
     doc: "administer/providers",
   },
+  {
+    prefix: "/admin/server-certificate",
+    id: "server_certificate",
+    actions: ["download", "install"],
+    doc: "operate/https",
+  },
 
   // LLM
   {
