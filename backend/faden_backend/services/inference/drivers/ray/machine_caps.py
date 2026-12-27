@@ -17,6 +17,12 @@ reads as ``model_reserve_pct``). The check reads it each time, so a later
 ``.env``; no share is copied into the cluster. Caps for other machines are not
 offered: a stored share per machine would need a move to bytes later.
 
+Without an operator's pick, the server's machine is the one that joined with a
+token made for the server's own host (``server_machine``): ``faden deploy
+--local-node`` asks for such a token on that host, so a fresh one-box install
+needs no step in the console. An operator who unticks it in the console stores
+an empty pick (``server_host_machine: ""``), and no machine is checked.
+
 A new deployment whose copies take whole accelerators and that asks for no
 share of their memory gets the room its capped machine has left, at most the
 compiler's default (``fill_default_share``). Without that, the default of 0.80
@@ -49,6 +55,7 @@ from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.drivers.ray.compiler import DEFAULT_GPU_MEMORY_UTILIZATION
 from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig
+from faden_backend.services.nodes.this_host import MARK
 from faden_backend.settings import settings
 
 #: The least share a filled-in default may be. With less room left, nothing is
@@ -125,6 +132,36 @@ def landing_machine(
         return machine_named(machines, pin)
     runs_models = [m for m in machines if config.head_runs_models or str(m.id) != str(head_id)]
     return runs_models[0] if len(runs_models) == 1 else None
+
+
+def server_machine(machines: list[InfraNode], config: RayEnvironmentConfig) -> InfraNode | None:
+    """The machine of the cluster that also runs the Fadenstack server, or None.
+
+    The operator's pick (``server_host_machine``) wins, and an empty one
+    picks none. Without one, it is the one machine that joined with a token
+    made for the server's own host: the mark in ``labels_json``
+    (``nodes.this_host.MARK``), which only the server writes, at a join with a
+    token an administrator's session asked for. Not what a machine reports
+    about itself. None when no machine of the cluster carries the mark, or
+    more than one does.
+    """
+    if config.server_host_machine is not None:
+        return next((m for m in machines if str(m.id) == config.server_host_machine), None)
+    marked = [m for m in machines if (m.labels_json or {}).get(MARK) is True]
+    return marked[0] if len(marked) == 1 else None
+
+
+def with_server_machine(config: RayEnvironmentConfig, machines: list[InfraNode]) -> RayEnvironmentConfig:
+    """*config* with the server's machine in it while the operator has stored no pick (``server_machine``).
+
+    Read on every check and never stored, so the operator's later pick wins.
+    An empty pick stays empty: the operator unticked the machine, and no
+    machine is checked.
+    """
+    if config.server_host_machine is not None:
+        return config
+    found = server_machine(machines, config)
+    return config if found is None else config.model_copy(update={"server_host_machine": str(found.id)})
 
 
 def cap_of(node: InfraNode, config: RayEnvironmentConfig) -> tuple[float, str] | None:
@@ -218,13 +255,13 @@ async def fill_default_share(
 
     Returns the share written, or None.
     """
-    config = RayEnvironmentConfig.model_validate(environment.config_json or {})
-    if not config.server_host_machine:
-        return None
     copies = copy_count(spec, DeploymentDesiredState.ACTIVE.value)
     if copies <= 0 or not _asks_for_no_share(spec):
         return None
     machines = await EnvironmentNodeDAO(session).machines(environment.id)
+    config = with_server_machine(RayEnvironmentConfig.model_validate(environment.config_json or {}), machines)
+    if not config.server_host_machine:
+        return None
     node = landing_machine(spec, machines, config, environment.head_node_id) if machines else None
     capped = cap_of(node, config) if node is not None else None
     if node is None or capped is None:
@@ -262,11 +299,9 @@ async def check(
         AdmissionRefused: naming the machine, its cap, what the other models
             already take and what this deployment would take.
     """
-    config = RayEnvironmentConfig.model_validate(environment.config_json or {})
-    if not config.server_host_machine:
-        return
     machines = await EnvironmentNodeDAO(session).machines(environment.id)
-    if not machines:
+    config = with_server_machine(RayEnvironmentConfig.model_validate(environment.config_json or {}), machines)
+    if not machines or not config.server_host_machine:
         return
     head_id = environment.head_node_id
 

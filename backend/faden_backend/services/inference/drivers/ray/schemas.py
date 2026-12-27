@@ -79,7 +79,8 @@ class RayEnvironmentConfig(BaseModel):
     #: The node id of the machine that also runs the Fadenstack server. The
     #: cluster's models there may take together the share ``faden tune`` keeps
     #: for models on that host (``settings.model_reserve_pct``); other machines
-    #: are not checked (``machine_caps.check``).
+    #: are not checked (``machine_caps.check``). Unset, the machine that joined
+    #: as the server's own counts (``machine_caps.server_machine``); empty, none.
     server_host_machine: str | None = None
 
 

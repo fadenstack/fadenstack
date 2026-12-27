@@ -91,7 +91,8 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
         models there (``machine_caps``); a cap per machine is not offered, and
         the config model would drop one without a word. A value the cluster
         already has passes, so saving other settings of a cluster that lost a
-        machine since does not fail here.
+        machine since does not fail here. An empty server's host turns the
+        automatic pick off (``machine_caps.server_machine``).
         """
         config = config or {}
         previous = (current.config_json or {}) if current is not None else {}
@@ -102,7 +103,7 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
                 "checked, against the share faden tune keeps for models there. Set server_host_machine instead."
             )
         host = config.get("server_host_machine")
-        if host is None:
+        if host is None or host == "":
             return
         machines = await EnvironmentNodeDAO(session).machines(current.id) if current is not None else []
         ids = {str(m.id) for m in machines}
