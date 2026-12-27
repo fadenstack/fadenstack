@@ -1357,14 +1357,15 @@ class ToolClassification(Base):
     the lowest ``priority`` that matches decides. ``open_world`` is recorded
     and shown; no mode acts on it yet.
 
-    ``origin`` says whose word it is (``tool_classes.Classifier`` tries them in this order, with the gateway's own
-    tools and the agent's contract between the first and the others):
+    ``origin`` says whose word it is (``tool_classes.Classifier`` tries them in this order, with the gateway's
+    own tools and the agent's contract between the first and the others):
 
     - ``admin``: an admin's rule, a glob, tried first;
     - ``sdk``: an SDK's own tool an admin accepted for one agent (``agent_id``), by its exact name. An SDK's
       declaration in the app's manifest is only a proposal until then (ASVS 5.0 V8.3.1);
     - ``default``: core's word on the SDKs' own tools, seeded per tenant (``tool_classes.DEFAULTS``) where the
-      gateway's constant was. An admin may change it (it becomes ``admin``) or delete it (the tool is unknown).
+      gateway's constant was. An admin may change it (it becomes ``admin``) or delete it (then the tool is
+      unknown).
     """
 
     __tablename__ = "llm_gateway_tool_classification"

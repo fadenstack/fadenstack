@@ -1,0 +1,173 @@
+"""Core's tool defaults as data (``tool_classes.DEFAULTS``, ``ClassRules.for_tenant``, migration ``t00ld3f5``).
+
+Upgrading loosens nothing: a tenant's seeded defaults give every tool, in every mode and beside every other
+source of a class, the decision the ``SDK_TOOLS`` constant gave in 0.7.4.1. An SDK's tool counts only once an
+admin accepted it, for that agent and that exact name (ASVS 5.0 V8.3.1).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import itertools
+from pathlib import Path
+
+import pytest
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_gateway.db.models.gateway import ToolClassification, ToolDefaultsSeed, ToolRule
+from faden_gateway.services.gateway import tool_classes as tc
+
+M, C, D = tc.ToolMode, tc.ToolClass, tc.Decision
+
+_MIGRATION = (
+    Path(__file__).resolve().parents[1]
+    / "faden_gateway/db/migrations/versions/2026-12-28-12-00_t00ld3f5.py"
+)
+
+
+def _seeded_rows(tenant_rules: tuple[tc.ClassRule, ...] = ()) -> tc.TenantRules:
+    """The rows a freshly seeded tenant holds: core's defaults version 1, plus *tenant_rules*."""
+    defaults = (
+        tc.ClassRule(name, cls.value, open_world, "default") for name, (cls, open_world) in tc.SDK_TOOLS.items()
+    )
+    return tc.TenantRules((*tenant_rules, *defaults), seeded=True)
+
+
+#: Every SDK tool, the held-back one, one the SDKs may bring later, and one nobody knows.
+_NAMES = (*tc.SDK_TOOLS, tc.SDK_RUN_SKILL_SCRIPT, "update_plan", "some_mcp_tool")
+#: What else may classify a tool: nothing, an admin's rule, the agent's contract (each risk), an author's approval.
+_CONTEXTS = (
+    {},
+    {"rules": (tc.ClassRule("*", "destructive"),)},
+    {"rules": (tc.ClassRule("web_*", "read", open_world=False),)},
+    {"contract": "read"},
+    {"contract": "write"},
+    {"contract": "destructive"},
+    {"contract": ""},
+    {"approval": "never"},
+    {"approval": "ask"},
+    {"approval": "always"},
+)
+
+
+def _pair(name: str, context: dict) -> tuple[tc.Classifier, tc.Classifier]:
+    rules = context.get("rules", ())
+    contract = {name: context["contract"]} if "contract" in context else None
+    approvals = {name: context["approval"]} if "approval" in context else None
+    before = tc.Classifier(rules=rules, contract=contract, approvals=approvals)  # 0.7.4.1: the constant
+    after = tc.Classifier(rules=_seeded_rows(rules), contract=contract, approvals=approvals, agent_id="agent-1")
+    return before, after
+
+
+@pytest.mark.parametrize(("name", "context", "mode"), list(itertools.product(_NAMES, _CONTEXTS, list(M))))
+def test_seeded_defaults_decide_as_the_constant_did(name: str, context: dict, mode: tc.ToolMode) -> None:
+    """F8: every tool x mode x class source -- the same class, source, open-world mark and decision."""
+    before, after = _pair(name, context)
+    old, new = before.classify(name), after.classify(name)
+    assert (new.tool_class, new.source, new.open_world, new.approval) == (
+        old.tool_class, old.source, old.open_world, old.approval,
+    )
+    assert tc.decide(mode, new) is tc.decide(mode, old)
+
+
+def test_the_migration_seeds_the_constant_row_for_row() -> None:
+    """The migration keeps its own copy of version 1; it must be the 0.7.4.1 constant."""
+    spec = importlib.util.spec_from_file_location("t00ld3f5", _MIGRATION)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    seeded = {name: (C(cls), open_world) for name, cls, open_world, _note in vars(module)["_DEFAULTS_V1"]}
+    assert seeded == dict(tc.SDK_TOOLS)
+    assert dict(tc.DEFAULTS[1]) == dict(tc.SDK_TOOLS)
+
+
+def test_web_search_stays_open_world_whatever_its_row_says() -> None:
+    """The open-world mark of the SDKs' web search is a code floor, not data."""
+    rows = tc.TenantRules((tc.ClassRule("web_search", "read", False, "default"),), seeded=True)
+    assert tc.Classifier(rules=rows).classify("web_search").open_world is True
+    assert tc.decide(M.ASK, tc.Classifier(rules=rows).classify("web_search")) is D.ASK
+
+
+def test_a_deleted_default_leaves_the_tool_unknown() -> None:
+    """A seeded tenant without the row: the admin deleted it, so the tool is unknown and asks."""
+    rows = tc.TenantRules(
+        (r for r in _seeded_rows() if r.pattern != "find_tool"), seeded=True,
+    )
+    found = tc.Classifier(rules=rows).classify("find_tool")
+    assert (found.tool_class, found.source) == (C.UNKNOWN, "none")
+    assert tc.decide(M.ASK, found) is D.ASK
+    assert tc.decide(M.READ_ONLY, found) is D.HIDDEN
+
+
+def test_an_edited_default_is_the_admins_rule() -> None:
+    """A default changed in the console becomes an ``admin`` row: it is tried first, before the contract."""
+    rows = _seeded_rows((tc.ClassRule("find_tool", "write"),))
+    found = tc.Classifier(rules=rows, contract={"find_tool": "read"}).classify("find_tool")
+    assert (found.tool_class, found.source) == (C.WRITE, "rule")
+
+
+def test_an_accepted_sdk_tool_counts_for_its_agent_and_name_only() -> None:
+    """F1, F9: bound to the agent and the exact name; a declaration alone, another agent or a rename: unknown."""
+    accepted = tc.ClassRule("update_plan", "read", False, "sdk", "agent-1")
+    rows = _seeded_rows((accepted,))
+    mine = tc.Classifier(rules=rows, agent_id="agent-1").classify("update_plan")
+    assert (mine.tool_class, mine.source) == (C.READ, "declared")
+    assert tc.decide(M.ASK, mine) is D.RUN
+    assert tc.Classifier(rules=rows, agent_id="agent-2").classify("update_plan").tool_class is C.UNKNOWN
+    assert tc.Classifier(rules=rows).classify("update_plan").tool_class is C.UNKNOWN, "no agent"
+    assert tc.Classifier(rules=rows, agent_id="agent-1").classify("update_plans").tool_class is C.UNKNOWN
+    assert tc.Classifier(rules=_seeded_rows(), agent_id="agent-1").classify("update_plan").tool_class is C.UNKNOWN
+    # The agent's contract still has the word before an accepted SDK tool, as it had before the defaults.
+    found = tc.Classifier(rules=rows, agent_id="agent-1", contract={"update_plan": "write"}).classify("update_plan")
+    assert found.tool_class is C.WRITE
+
+
+@pytest.mark.anyio
+async def test_a_new_tenant_is_seeded_once_on_its_first_read(db_session: AsyncSession) -> None:
+    """Core has no moment when a tenant is made: its first read seeds it, and a deleted default stays deleted."""
+    tenant = "tenant-seed-check"
+    tc.class_rules.invalidate()
+    try:
+        rules = await tc.class_rules.for_tenant(db_session, tenant)
+        assert rules.seeded is True
+        defaults = {r.pattern: (C(r.tool_class), r.open_world) for r in rules if r.origin == "default"}
+        assert defaults == dict(tc.SDK_TOOLS)
+        marker = await db_session.get(ToolDefaultsSeed, tenant)
+        assert marker is not None and marker.version == tc.DEFAULTS_VERSION
+        # C2: nothing is seeded among the tool rules: no allow lifts the open-world ask until an admin sets one.
+        count = await db_session.scalar(select(func.count()).select_from(ToolRule).where(ToolRule.tenant_id == tenant))
+        assert count == 0
+        assert tc.decide(M.ASK, tc.Classifier(rules=rules).classify("web_search")) is D.ASK
+
+        await db_session.execute(delete(ToolClassification).where(
+            ToolClassification.tenant_id == tenant, ToolClassification.tool_pattern == "find_tool",
+        ))
+        tc.class_rules.invalidate()
+        again = await tc.class_rules.for_tenant(db_session, tenant)
+        assert "find_tool" not in {r.pattern for r in again}, "a deleted default is not seeded again"
+        assert tc.Classifier(rules=again).classify("find_tool").tool_class is C.UNKNOWN
+        rows = await db_session.scalar(
+            select(func.count()).select_from(ToolClassification).where(ToolClassification.tenant_id == tenant),
+        )
+        assert rows == len(tc.SDK_TOOLS) - 1
+    finally:
+        tc.class_rules.invalidate()
+
+
+@pytest.mark.anyio
+async def test_seeding_that_fails_classifies_as_before(db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F7, F8: a tenant that could not be seeded gets the built-in defaults, never anything looser."""
+
+    async def broken(*_args: object, **_kwargs: object) -> bool:
+        return False
+
+    monkeypatch.setattr(tc, "seed_defaults", broken)
+    tc.class_rules.invalidate()
+    try:
+        rules = await tc.class_rules.for_tenant(db_session, "tenant-not-seeded")
+        assert rules.seeded is False
+        found = tc.Classifier(rules=rules).classify("find_tool")
+        assert (found.tool_class, found.source) == (C.READ, "sdk")
+    finally:
+        tc.class_rules.invalidate()

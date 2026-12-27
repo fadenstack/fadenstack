@@ -51,7 +51,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -227,8 +227,9 @@ SDK_READ_RESULT = "read_result"
 #: ``run_skill_script`` has no class here (unknown): it is always held back (:func:`sdk_tools_allowed`).
 #:
 #: Since 0.7.5 these are core's defaults, version 1 (:data:`DEFAULTS`): each tenant gets them as rows
-#: (``origin`` ``default``), which an admin may change or delete in the console. The classifier reads the tenant's
-#: rows once the tenant is seeded (:class:`TenantRules`), and this constant only where it is not (yet).
+#: (``origin`` ``default``), which an admin may change or delete in the console. The classifier reads the
+#: tenant's rows once the tenant is seeded (:class:`TenantRules`), and this constant only where it is not
+#: (yet).
 SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
     SDK_TOOL_SEARCH: (ToolClass.READ, False),
     SDK_LOAD_SKILL: (ToolClass.READ, False),
@@ -239,8 +240,8 @@ SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
 #: Every name the SDKs keep for their own tools.
 SDK_TOOL_NAMES = frozenset({*SDK_TOOLS, SDK_RUN_SKILL_SCRIPT})
 #: Core's defaults for the SDKs' own tools, by version. A tenant is given each version once
-#: (``llm_gateway_tool_defaults_seed``), so a default an admin deleted stays deleted. A later release adds a version;
-#: it never changes an earlier one (the 0.7.5 migration seeds version 1 as written there).
+#: (``llm_gateway_tool_defaults_seed``), so a default an admin deleted stays deleted. A later release adds a
+#: version; it never changes an earlier one (the 0.7.5 migration seeds version 1 as written there).
 DEFAULTS: Mapping[int, Mapping[str, tuple[ToolClass, bool]]] = MappingProxyType({1: SDK_TOOLS})
 DEFAULTS_VERSION = max(DEFAULTS)
 #: Tools that reach outside whatever any row or contract says: the query of the SDKs' web search leaves the
@@ -267,18 +268,18 @@ def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
 
 
 class TenantRules(tuple[ClassRule, ...]):
-    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them, and whether core's defaults are
-    among them.
+    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them; *seeded* says more.
 
-    *seeded*: the tenant was given the current defaults (``llm_gateway_tool_defaults_seed``), so its ``default``
-    rows are core's word on the SDKs' tools, a missing one included (an admin deleted it: the tool is unknown).
+    *seeded*: the tenant was given the current defaults (``llm_gateway_tool_defaults_seed``), so its
+    ``default`` rows are core's word on the SDKs' tools, a missing one included (an admin deleted it: the
+    tool is unknown).
     Not seeded (seeding failed, or rows built without the database), :data:`SDK_TOOLS` stands in for them, as
     before 0.7.5: never looser than that.
     """
 
     seeded: bool
 
-    def __new__(cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False) -> TenantRules:
+    def __new__(cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False) -> Self:
         made = super().__new__(cls, rows)
         made.seeded = seeded
         return made
@@ -295,9 +296,10 @@ class Classifier:
     2. the gateway's own tools: read;
     3. the agent's host tool contract (``risk``);
     4. an SDK's tool an admin accepted for this agent (``origin`` ``sdk``, :attr:`agent_id`, the exact name):
-       an SDK's declaration is a proposal until then, and another agent's call or a renamed tool stays unknown;
-    5. core's default for the SDKs' own tools (``origin`` ``default``, the exact name), where :data:`SDK_TOOLS`
-       stood before 0.7.5, so a tenant's seeded defaults give every tool the class it had;
+       an SDK's declaration is a proposal until then, and another agent's call or a renamed tool stays
+       unknown;
+    5. core's default for the SDKs' own tools (``origin`` ``default``, the exact name), where
+       :data:`SDK_TOOLS` stood before 0.7.5, so a tenant's seeded defaults give every tool the class it had;
     6. else ``unknown``.
     """
 
@@ -352,23 +354,28 @@ class Classifier:
         risk = (self.contract or {}).get(name)
         if risk in ("read", "write", "destructive"):
             return Classified(name, ToolClass(risk), "agent")
+        sdk = self._sdk_class(name)
+        if sdk is not None:
+            return sdk
+        open_world = ((self.annotations or {}).get(name) or {}).get("openWorldHint")
+        return Classified(name, ToolClass.UNKNOWN, "none", open_world)
+
+    def _sdk_class(self, name: str) -> Classified | None:
+        """Steps 4 and 5: an SDK tool an admin accepted for this agent, else core's default for it."""
         accepted = self.accepted(name)
         if accepted is not None and accepted.tool_class in ("read", "write", "destructive"):
             return Classified(name, ToolClass(accepted.tool_class), "declared", accepted.open_world)
         default = self.default(name)
-        if default is not None:
-            return Classified(name, default[0], "sdk", default[1])
-        open_world = ((self.annotations or {}).get(name) or {}).get("openWorldHint")
-        return Classified(name, ToolClass.UNKNOWN, "none", open_world)
+        return Classified(name, default[0], "sdk", default[1]) if default is not None else None
 
 
 class ClassRules:
     """Each tenant's classification rows, read once per 30 s per worker.
 
     A tenant not yet given core's current defaults (:data:`DEFAULTS`) is given them on the first read, on a
-    session of its own: core has no moment when a tenant is made, and the 0.7.5 migration seeds only the tenants
-    it knows. Seeding that fails is logged and tried again on the next read; meanwhile :data:`SDK_TOOLS` stands
-    in (:class:`TenantRules`), as before 0.7.5.
+    session of its own: core has no moment when a tenant is made, and the 0.7.5 migration seeds only the
+    tenants it knows. Seeding that fails is logged and tried again on the next read; meanwhile
+    :data:`SDK_TOOLS` stands in (:class:`TenantRules`), as before 0.7.5.
     """
 
     def __init__(self, ttl_sec: float = 30.0) -> None:
@@ -398,7 +405,10 @@ class ClassRules:
             .order_by(ToolClassification.priority, ToolClassification.created_at),
         )).scalars().all()
         rules = TenantRules(
-            (ClassRule(r.tool_pattern, r.tool_class, r.open_world, r.origin or "admin", r.agent_id) for r in rows),
+            (
+                ClassRule(r.tool_pattern, r.tool_class, r.open_world, r.origin or "admin", r.agent_id)
+                for r in rows
+            ),
             seeded=seeded,
         )
         self._cache[tenant_id] = (time.monotonic() + self.ttl_sec, rules)
