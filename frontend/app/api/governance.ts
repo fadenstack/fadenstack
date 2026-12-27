@@ -44,13 +44,51 @@ export type ToolRule = ToolRuleFields &
 export interface ToolClassFields {
   tool_pattern: string;
   tool_class: ToolClassValue;
-  /** Reaches outside the organisation: recorded and shown; no mode acts on it yet. */
+  /** Reaches outside the organisation: below Auto, such a tool asks where the mode would run it. */
   open_world: boolean | null;
   note: string | null;
   priority: number;
 }
 
-export type ToolClassRule = ToolClassFields & Stored;
+/** `admin`: an admin's rule; `default`: core's default for an SDK tool; `sdk`: an SDK tool accepted for one agent. */
+export type ToolClassOrigin = "admin" | "default" | "sdk";
+
+export type ToolClassRule = ToolClassFields &
+  Stored & {
+    origin: ToolClassOrigin;
+    /** For `sdk` rows: the agent the tool was accepted for. */
+    agent_id: string | null;
+    /** For `sdk` rows: the SDK that declared it. */
+    declared_by: string | null;
+    created_by: string | null;
+    updated_by: string | null;
+  };
+
+/** An SDK's own tool, as the tenant's current apps declare it, against what an admin accepted. */
+export interface SdkTool {
+  agent_id: string;
+  name: string;
+  status: "proposed" | "accepted" | "changed";
+  declared_class: "read" | "write" | "destructive" | "unknown";
+  declared_open_world: boolean;
+  /** Whether a current app declares it (an accepted tool no app declares any more is listed too). */
+  declared: boolean;
+  declared_by: string[];
+  apps: string[];
+  description: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  accepted_id: string | null;
+  accepted_class: string | null;
+  accepted_open_world: boolean | null;
+}
+
+export interface SdkToolAccept {
+  agent_id: string;
+  name: string;
+  tool_class: "read" | "write" | "destructive";
+  open_world: boolean | null;
+}
 
 export interface PolicyDecision {
   id: string;
@@ -165,11 +203,14 @@ export interface RuleApi<Fields, Rule extends Fields & Stored> {
   remove: (id: string) => Promise<void>;
 }
 
-function ruleApi<Fields, Rule extends Fields & Stored>(path: string): RuleApi<Fields, Rule> {
+function ruleApi<Fields, Rule extends Fields & Stored>(
+  path: string,
+): RuleApi<Fields, Rule> {
   return {
     list: async () => (await request<{ data: Rule[] }>(path)).data,
     create: (fields) => request<Rule>(path, json("POST", fields)),
-    update: (id, fields) => request<Rule>(`${path}/${segment(id)}`, json("PUT", fields)),
+    update: (id, fields) =>
+      request<Rule>(`${path}/${segment(id)}`, json("PUT", fields)),
     remove: (id) => request<void>(`${path}/${segment(id)}`, json("DELETE")),
   };
 }
@@ -177,10 +218,25 @@ function ruleApi<Fields, Rule extends Fields & Stored>(path: string): RuleApi<Fi
 export const governanceApi = {
   toolRules: ruleApi<ToolRuleFields, ToolRule>("/tool-rules"),
   toolClasses: ruleApi<ToolClassFields, ToolClassRule>("/tool-classes"),
+  /** The SDKs' own tools the apps propose; a proposal changes nothing until accepted. */
+  sdkTools: async () => (await request<{ data: SdkTool[] }>("/sdk-tools")).data,
+  acceptSdkTool: (fields: SdkToolAccept) =>
+    request<ToolClassRule>("/sdk-tools/accept", json("POST", fields)),
   decisions: async (filter: DecisionFilter = {}) =>
-    (await request<{ data: PolicyDecision[] }>(`/decisions${query({ limit: 200, ...filter })}`)).data,
-  grants: async () => (await request<{ data: Grant[] }>(`/grants${query({ tenant_id: "default" })}`)).data,
-  revokeGrant: (id: string) => request<void>(`/grants/${segment(id)}`, json("DELETE")),
+    (
+      await request<{ data: PolicyDecision[] }>(
+        `/decisions${query({ limit: 200, ...filter })}`,
+      )
+    ).data,
+  grants: async () =>
+    (
+      await request<{ data: Grant[] }>(
+        `/grants${query({ tenant_id: "default" })}`,
+      )
+    ).data,
+  revokeGrant: (id: string) =>
+    request<void>(`/grants/${segment(id)}`, json("DELETE")),
   /** Needs the role approvals_auditor; every read is audited. */
-  grantCalls: (id: string) => request<GrantCalls>(`/grants/${segment(id)}/calls`),
+  grantCalls: (id: string) =>
+    request<GrantCalls>(`/grants/${segment(id)}/calls`),
 };
