@@ -5,7 +5,9 @@
 #   service   — image name (api, backend, frontend, pii, mcp, skills)
 #   context   — relative path to the build context (e.g. faden_backend)
 #   registry  — GHCR registry path (default: ghcr.io/fadenstack)
-#   platforms — comma-separated platforms (default: linux/amd64)
+#   platforms — comma-separated platforms (default: linux/amd64). Each one is built
+#               on a runner of its own processor (linux/amd64 on ubuntu-latest,
+#               linux/arm64 on ubuntu-24.04-arm), not under emulation.
 #   build-contexts — named build contexts, name=path per line (optional)
 #   target    — the Dockerfile stage to publish (optional; default: the last one).
 #               The services' Dockerfiles end with `FROM prod AS dev`, so they
@@ -17,6 +19,9 @@
 #   title, description — this image's own name and what it is (plain text, at
 #               most 512 characters, no "#": metadata-action reads "#" as a
 #               comment). GHCR shows the description on the package's page.
+#               An image pushed to any registry path but ghcr.io/fadenstack is a
+#               test image: its title ends in "(test image)", and its description
+#               starts with the test note (see the step that sets them).
 #   licenses  — SPDX expression (default Apache-2.0, the repository's licence).
 #
 # Labels and annotations: metadata-action fills the OCI keys from the repository
@@ -28,6 +33,12 @@
 # label. The same three keys are LABELs in each Dockerfile's published stage, for
 # images built outside this workflow (cli/tests/test_image_labels.py keeps them
 # equal to docker-publish.yml).
+#
+# Three jobs. prepare works out the tags, labels and annotations once and
+# turns the platforms into a matrix. build pushes each platform's image by digest
+# only, with no tag. merge joins those digests into one image index, gives it the
+# tags and writes the index annotations. A tag therefore appears only once every
+# requested platform is built, never on an index that holds only some of them.
 #
 # Tags: the branch (`main`), the commit (short and full SHA), and for a release
 # tag v<version> (or core-v<version>) the version, its minor, and `latest`.
@@ -84,11 +95,17 @@ permissions:
   contents: read
 
 jobs:
-  build-and-push:
+  prepare:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+      stamp: ${{ steps.updates.outputs.stamp }}
+      tags: ${{ steps.meta.outputs.tags }}
+      labels: ${{ steps.meta.outputs.labels }}
+      annotations: ${{ steps.meta.outputs.annotations }}
+      version: ${{ steps.meta.outputs.version }}
 
     steps:
       - name: Checkout
@@ -120,21 +137,40 @@ jobs:
 
       # GHCR takes at most 512 characters of plain text; a newline would split the
       # key=value lists below, and metadata-action drops what follows a "#".
-      - name: The image's description fits
+      # An image pushed anywhere but the release packages (ghcr.io/fadenstack) is a test
+      # image: its title ends in "(test image)" and its description starts with the test
+      # note. Where the note and the description pass 512 characters together, the
+      # description's middle sentences go; its first and last sentences stay.
+      - name: The image's title and description
+        id: text
         shell: bash
         env:
           TITLE: ${{ inputs.title }}
           DESCRIPTION: ${{ inputs.description }}
+          REGISTRY: ${{ inputs.registry }}
         run: |
-          if [ -z "$TITLE" ] || [ -z "$DESCRIPTION" ]; then
-            echo "::error::Every image needs its own title and description"; exit 1
-          fi
-          if [ "${#DESCRIPTION}" -gt 512 ]; then
-            echo "::error::The description has ${#DESCRIPTION} characters; GHCR takes 512"; exit 1
-          fi
-          case "$TITLE$DESCRIPTION" in
-            *$'\n'*|*'#'*) echo "::error::No newline or # in the title or description"; exit 1 ;;
-          esac
+          python3 - <<'PY'
+          import os, re, sys
+          title, text, registry = os.environ["TITLE"], os.environ["DESCRIPTION"], os.environ["REGISTRY"]
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+          if not title or not text:
+              fail("Every image needs its own title and description")
+          if re.search(r"[\r\n#]", title + text):
+              fail("No newline or # in the title or description")
+          if re.sub(r"\s", "", registry).lower().rstrip("/") != "ghcr.io/fadenstack":
+              note = "Test build from a branch. Not a release: no support and no security updates. Do not install."
+              title += " (test image)"
+              sentences = re.split(r"(?<=\.) +", text)
+              while len(" ".join([note, *sentences])) > 512 and len(sentences) > 2:
+                  del sentences[1]
+              text = " ".join([note, *sentences])
+          if len(text) > 512:
+              fail(f"The description has {len(text)} characters; GHCR takes 512")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"title={title}\ndescription={text}\n")
+          PY
 
       - name: Docker meta
         id: meta
@@ -145,13 +181,13 @@ jobs:
         with:
           images: ${{ inputs.registry }}/${{ inputs.service }}
           labels: |
-            org.opencontainers.image.title=${{ inputs.title }}
-            org.opencontainers.image.description=${{ inputs.description }}
+            org.opencontainers.image.title=${{ steps.text.outputs.title }}
+            org.opencontainers.image.description=${{ steps.text.outputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
             org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           annotations: |
-            org.opencontainers.image.title=${{ inputs.title }}
-            org.opencontainers.image.description=${{ inputs.description }}
+            org.opencontainers.image.title=${{ steps.text.outputs.title }}
+            org.opencontainers.image.description=${{ steps.text.outputs.description }}
             org.opencontainers.image.licenses=${{ inputs.licenses }}
             org.opencontainers.image.vendor=Emagin8 UG (haftungsbeschränkt)
           # With the default (auto), every type=match tag would also move `latest`, a
@@ -170,6 +206,44 @@ jobs:
             type=sha,prefix=,format=long
             type=raw,value=latest,enable=${{ steps.release.outputs.final == 'true' }}
 
+      # One row per platform, on a runner of that processor. A platform without one stops the build here, rather than
+      # building it slowly under emulation.
+      - name: Platforms
+        id: platforms
+        shell: bash
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          rows=()
+          IFS=',' read -ra wanted <<< "$PLATFORMS"
+          for platform in "${wanted[@]}"; do
+            platform="${platform//[[:space:]]/}"
+            [ -n "$platform" ] || continue
+            case "$platform" in
+              linux/amd64) runner=ubuntu-latest ;;
+              linux/arm64) runner=ubuntu-24.04-arm ;;
+              *) echo "::error::No runner builds $platform natively"; exit 1 ;;
+            esac
+            rows+=("$(jq -cn --arg p "$platform" --arg r "$runner" '{platform: $p, runner: $r, pair: ($p | gsub("/"; "-"))}')")
+          done
+          [ "${#rows[@]}" -gt 0 ] || { echo "::error::No platform to build"; exit 1; }
+          echo "matrix=$(printf '%s\n' "${rows[@]}" | jq -cs '{include: .}')" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
@@ -180,21 +254,102 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # By digest, untagged: the merge job tags the index once every platform is in. With `sbom: true` this push is an
+      # index of its own (the image and its attestation), so the index annotations have a place here too. The cache has
+      # a scope per image and platform, so that the platforms do not replace each other's cache.
       - name: Build and push
+        id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ${{ inputs.context }}
           file: ${{ inputs.context }}/Dockerfile
           target: ${{ inputs.target }}
           build-args: |
-            SYSTEM_UPDATE=${{ steps.updates.outputs.stamp }}
+            SYSTEM_UPDATE=${{ needs.prepare.outputs.stamp }}
             ${{ inputs.base-image != '' && format('BASE_IMAGE={0}', inputs.base-image) || '' }}
           build-contexts: ${{ inputs.build-contexts }}
-          platforms: ${{ inputs.platforms }}
-          push: true
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ inputs.registry }}/${{ inputs.service }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          labels: ${{ needs.prepare.outputs.labels }}
+          annotations: ${{ needs.prepare.outputs.annotations }}
+          cache-from: type=gha,scope=${{ inputs.service }}${{ inputs.tag-suffix }}-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.service }}${{ inputs.tag-suffix }}-${{ matrix.pair }}
+
+      # One empty file per digest, named after it. The artifact's name carries the image and its tag suffix, and "--"
+      # before the platform, so that pii's merge does not also collect the digests of pii-cpu (same workflow run).
+      - name: Keep the digest for the merge
+        shell: bash
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digests-${{ inputs.service }}${{ inputs.tag-suffix }}--${{ matrix.pair }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # Joins the platforms' images into one index, tags it and writes the index annotations, where GHCR reads the
+  # description of a multi-platform image. imagetools copies each platform's image and attestation into the index.
+  merge:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ inputs.service }}${{ inputs.tag-suffix }}--*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Login to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Every platform must be there: an index without one would tag an image some hosts cannot run.
+      - name: Create the image index and push its tags
+        shell: bash
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ inputs.registry }}/${{ inputs.service }}
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
+          TAGS: ${{ needs.prepare.outputs.tags }}
+          ANNOTATIONS: ${{ needs.prepare.outputs.annotations }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          digests=(*)
+          count="$(jq '.include | length' <<< "$MATRIX")"
+          if [ "${#digests[@]}" -ne "$count" ]; then
+            echo "::error::Expected $count platform images, found ${#digests[@]}"; exit 1
+          fi
+          args=()
+          while IFS= read -r tag; do [ -z "$tag" ] || args+=(--tag "$tag"); done <<< "$TAGS"
+          while IFS= read -r note; do
+            case "$note" in index:*) args+=(--annotation "$note") ;; esac
+          done <<< "$ANNOTATIONS"
+          sources=()
+          for digest in "${digests[@]}"; do sources+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create "${args[@]}" "${sources[@]}"
+
+      - name: Inspect the index
+        shell: bash
+        env:
+          IMAGE: ${{ inputs.registry }}/${{ inputs.service }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
