@@ -813,10 +813,44 @@ def test_an_agent_on_the_servers_linux_host_joins_with_the_address_it_advertises
     assert joins_with("https://localhost", "127.0.0.1") == []  # kept at loopback with a warning, unmarked
     assert joins_with("https://localhost", "spark") == []  # a name that resolved to no address
     assert joins_with("https://localhost", "") == []
-    assert joins_with("https://192.0.2.245", "192.0.2.245") == []  # its route to the backend is its address
+    # At any backend URL: a host name Ubuntu maps to 127.0.1.1 would have the agent join at loopback.
+    assert joins_with("https://192.0.2.245", "192.0.2.245") == ["FADEN_NODE_AGENT_HOST=192.0.2.245"]
+    assert joins_with("https://spark", "192.0.2.245") == ["FADEN_NODE_AGENT_HOST=192.0.2.245"]
+    assert joins_with("https://localhost", "::ffff:192.0.2.245") == ["FADEN_NODE_AGENT_HOST=192.0.2.245"]
     monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
     assert joins_with("https://localhost", "127.0.0.1") == []
     assert joins_with("https://localhost", "192.168.1.40") == []
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "0.0.0.0",  # noqa: S104 - an advertised value under test, nothing is bound
+        "::",
+        "[::]",
+        "::127.0.0.1",
+        "64:ff9b::7f00:1",
+        "::ffff:127.0.0.1",
+        "fe80::1%eth0",
+        "[fe80::1]",
+        "169.254.3.1",
+    ],
+)
+def test_no_address_the_server_takes_for_loopback_carries_the_mark(
+    monkeypatch: pytest.MonkeyPatch, given: str,
+) -> None:
+    """0.0.0.0, :: and loopback inside IPv6 count as loopback to the server (nodes/this_host.py).
+
+    Link-local addresses reach no container.
+    """
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "warning", lambda _: None)
+    monkeypatch.setattr(local_node, "info", lambda _: None)
+    for backend in ("https://localhost", "https://192.168.1.30"):
+        address, marked = local_node.advertised_and_mark(backend, given)
+        assert not marked, (backend, address)
+        lines = local_node._build_env_lines(backend, address, "tok")
+        assert not [line for line in lines if line.startswith("FADEN_NODE_AGENT_HOST=")], (backend, address)
 
 
 def test_faden_deploy_on_linux_marks_the_servers_own_machine(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -834,6 +868,7 @@ def test_faden_deploy_on_linux_marks_the_servers_own_machine(monkeypatch: pytest
     # here to join with: unmarked.
     assert local_node.advertised_and_mark(lan) == ("", False)
     assert local_node.advertised_and_mark(lan, "192.168.1.30") == ("192.168.1.30", True)
+    assert local_node.advertised_and_mark(lan, "::ffff:192.168.1.30") == ("192.168.1.30", True)
     assert local_node.advertised_and_mark(lan, " spark.lan ", remote=True) == ("spark.lan", False)
     assert local_node.advertised_and_mark(lan, gateway_in_container=False) == ("", False)
     monkeypatch.setattr(local_node, "this_host_address", lambda: "192.168.1.30")
