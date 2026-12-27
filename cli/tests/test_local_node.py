@@ -86,6 +86,35 @@ def test_remote_follows_the_same_choice(tmp_path: Path, calls: list[str]) -> Non
     assert calls == ["_provision_remote_release", "_provision_remote"]
 
 
+@pytest.mark.parametrize(
+    ("system", "advertised", "remote", "goes"),
+    [
+        ("Linux", "", None, False),  # it would join at its route to the backend: 127.0.0.1 here
+        ("Linux", "127.0.0.1", None, False),
+        ("Linux", "0.0.0.0", None, False),  # noqa: S104 - an advertised value under test, nothing is bound
+        ("Linux", "192.0.2.245", None, True),  # it joins with that address
+        ("Darwin", "", None, True),  # the Mac's own way: the server reaches its models at loopback
+        ("Linux", "192.0.2.7", "u@h", False),  # another machine is never the server's own host
+    ],
+)
+def test_a_token_for_the_servers_own_host_goes_only_with_an_address_to_join_with(  # noqa: PLR0917
+    tmp_path: Path, calls: list[str], monkeypatch: pytest.MonkeyPatch,
+    system: str, advertised: str, remote: str | None, goes: bool,
+) -> None:
+    """A token passed by hand: the join decides for good whether the server reaches it at loopback."""
+    said: list[str] = []
+    monkeypatch.setattr(local_node.platform, "system", lambda: system)
+    monkeypatch.setattr(local_node, "error", said.append)
+    kw = {**KW, "advertise_host": advertised, "enrollment_token": "here.abc", "remote_host": remote}
+
+    assert local_node.provision_local_node_agent(workspace=tmp_path, **kw) is goes
+    assert bool(calls) is goes
+    assert bool(said) is not goes
+    calls.clear()
+    assert local_node.provision_local_node_agent(workspace=tmp_path, **{**kw, "enrollment_token": "tok"})
+    assert calls  # any other token goes as before
+
+
 def test_a_checkout_is_never_cloned_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Running from the checkout must not run git against it."""
     agent = _checkout(tmp_path)
