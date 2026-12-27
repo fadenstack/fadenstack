@@ -38,7 +38,7 @@ def create_enrollment_token(
 
     Returns the plaintext token string, or None on failure. *install_dir* is the install the console's
     certificate is checked against (verify_for). *this_host* asks for a token that marks the machine as the
-    server's own (``offers_models_at_loopback``).
+    server's own (``advertised_and_mark``).
     """
     url = f"{backend_url.rstrip('/')}/api/admin/system/nodes/enrollment-tokens"
     headers = {
@@ -206,13 +206,39 @@ def advertised_and_mark(
 ) -> tuple[str, bool]:
     """The address the local node's agent advertises, and whether its token marks it as the server's own host.
 
-    Both come from one lookup: a mark for this host with another address advertised would fail the join.
-    A node on another machine (*remote*) advertises what was given, unmarked.
+    Both come from one lookup. On a Mac the mark has the server reach the models at loopback, so it goes only
+    with a loopback address. On Linux, under ``faden deploy``, it tells the server which of its machines it
+    shares its memory with, so models there keep to the share ``faden tune`` keeps for them. There it goes
+    only with an address of this host other than loopback. The agent also joins with that address
+    (``_join_host``), so the server never takes the machine for the host it reaches at loopback. ``faden dev
+    up`` (*gateway_in_container* off) keeps no such share and marks nothing on Linux. A node on another
+    machine (*remote*) advertises what was given, unmarked.
     """
     if remote:
         return advertise_host.strip(), False
     address = same_host_advertise_host(backend_url, advertise_host, gateway_in_container=gateway_in_container)
+    if platform.system() != "Darwin":
+        return address, gateway_in_container and bool(_own_address(address))
     return address, offers_models_at_loopback(backend_url, address)
+
+
+def _own_address(address: str) -> str:
+    """*address* without brackets when it is an address other than loopback; else empty."""
+    bare = address.strip().strip("[]")
+    return bare if _is_address(bare) and not _is_loopback_host(bare) else ""
+
+
+def _join_host(backend_url: str, advertise_host: str) -> str:
+    """The address an agent on the server's own Linux host joins with; empty to leave it to the agent.
+
+    Left to it, the agent joins with its address on the route to the backend: 127.0.0.1 for a backend at
+    loopback (``https://localhost``). A machine that joins at loopback with a token made for the server's own
+    host counts as that host until its first heartbeat (the backend's ``nodes/this_host.py``). So it joins
+    with the address it advertises. A Mac keeps loopback: there the server reaches its models at loopback.
+    """
+    if platform.system() == "Darwin" or not is_loopback_url(backend_url):
+        return ""
+    return _own_address(advertise_host)
 
 
 def _as_address(host: str, *, warn: bool = False) -> str:
@@ -314,6 +340,9 @@ def _build_env_lines(
     ]
     if advertise_host:
         lines.append(f"FADEN_NODE_AGENT_ADVERTISE_HOST={advertise_host}")
+    join_host = _join_host(backend_url, advertise_host)
+    if join_host:
+        lines.append(f"FADEN_NODE_AGENT_HOST={join_host}")
     if enrollment_token:
         lines.append(f"FADEN_NODE_AGENT_ENROLLMENT_TOKEN={enrollment_token}")
     else:

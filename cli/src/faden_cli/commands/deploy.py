@@ -1193,8 +1193,9 @@ def deploy_cmd(
                 )
         if enrollment_token.strip() and this_host:
             warning(
-                "The server reaches models on its own Mac only when this command makes the enrollment token:"
-                " leave out --local-node-enrollment-token."
+                "Only an enrollment token this command makes tells the server that this machine is its"
+                " own: on a Mac to reach its models, on Linux to keep its models to the share faden tune"
+                " keeps for them: leave out --local-node-enrollment-token."
             )
         if not enrollment_token.strip():
             _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
