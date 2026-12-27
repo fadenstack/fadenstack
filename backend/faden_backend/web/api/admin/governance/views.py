@@ -33,6 +33,7 @@ from faden_backend.db.dao.rbac_dao import APPROVALS_EVIDENCE_AUDIT, RbacDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services import tool_defaults
 from faden_backend.services.agents import sdk_tools
 from faden_backend.services.tool_patterns import check_pattern
 from faden_backend.settings import settings
@@ -220,15 +221,21 @@ _CLASS_COLUMNS = (
 
 @router.get("/tool-classes", name="governance_tool_classes")
 async def list_tool_classes(
-    request: Request, _admin: ToolsReader, tenant_id: str = "default",
+    request: Request, admin: ToolsReader, session: Backend, tenant_id: str = "default",
 ) -> dict[str, Any]:
     """The tenant's classification rows by priority: the admin's rules, core's defaults, accepted SDK tools.
 
     The gateway tries the admin's rules first, then its own tools, the agent's contract, an SDK tool accepted
     for the agent, and core's default (``tool_classes.Classifier``). A tool none of them classifies is
     ``unknown``: it waits for the user in Ask, Auto and Bypass without a grant, and is hidden in Read only.
+
+    A tenant not given core's defaults yet gets them now, so each shows here to change or delete
+    (``services/tool_defaults.py``); the gateway uses the same defaults from its code until then.
     """
     async with _gateway(request)() as db:
+        if await tool_defaults.seed(db, tenant_id):
+            await _audit(session, admin, "governance.tool_defaults.seed", target=("tool_defaults", tenant_id),
+                         tenant_id=tenant_id, old=None, new={"version": tool_defaults.VERSION})
         rows = await db.execute(
             text(
                 f"SELECT {_CLASS_COLUMNS} FROM llm_gateway_tool_classification "  # noqa: S608 - fixed columns

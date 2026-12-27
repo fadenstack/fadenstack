@@ -33,6 +33,14 @@ CREATE TABLE llm_gateway_tool_classification (
     CONSTRAINT ck_tool_class_origin CHECK (origin IN ('admin', 'default', 'sdk')),
     CONSTRAINT ck_tool_class_sdk_agent CHECK ((origin = 'sdk') = (agent_id IS NOT NULL))
 )"""
+_CLASS_INDEX = (
+    "CREATE UNIQUE INDEX uq_tool_class_default ON llm_gateway_tool_classification (tenant_id, tool_pattern) "
+    "WHERE origin = 'default'"
+)
+_SEED_TABLE = """
+CREATE TABLE llm_gateway_tool_defaults_seed (
+    tenant_id varchar(128) PRIMARY KEY, version integer NOT NULL, seeded_at timestamptz NOT NULL DEFAULT now()
+)"""
 _MANIFEST_TABLE = """
 CREATE TABLE agent_client_manifest (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id varchar(128) NOT NULL, agent_id varchar(128) NOT NULL,
@@ -56,8 +64,8 @@ ROUTES = (
 
 @pytest.fixture
 async def gateway_db(fastapi_app: FastAPI, dbsession: AsyncSession) -> AsyncIterator[AsyncSession]:
-    await dbsession.execute(text(_CLASS_TABLE))
-    await dbsession.execute(text(_MANIFEST_TABLE))
+    for ddl in (_CLASS_TABLE, _CLASS_INDEX, _SEED_TABLE, _MANIFEST_TABLE):
+        await dbsession.execute(text(ddl))
     saved = getattr(fastapi_app.state, "llm_graph_trace_session_factory", None)
     fastapi_app.state.llm_graph_trace_session_factory = async_sessionmaker(dbsession.bind, expire_on_commit=False)
     yield dbsession
@@ -148,10 +156,31 @@ async def test_a_class_rule_change_is_audited_with_old_and_new(
     assert entries[2][1]["new"] is None and entries[2][1]["tenant_id"] == "default"
 
 
+async def test_opening_tool_classes_seeds_the_defaults_once(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """A tenant not given core's defaults gets them, audited; a deleted one does not come back."""
+    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
+    assert sorted((r["tool_pattern"], r["tool_class"], r["open_world"], r["origin"]) for r in listed) == [
+        ("find_tool", "read", False, "default"), ("load_skill", "read", False, "default"),
+        ("read_result", "read", False, "default"), ("read_skill_resource", "read", False, "default"),
+        ("web_search", "read", True, "default"),
+    ]
+    assert [a for a, _ in await _audit(gateway_db, "default")] == ["governance.tool_defaults.seed"]
+    find_tool = next(r for r in listed if r["tool_pattern"] == "find_tool")
+    await client.delete(f"/api/admin/governance/tool-classes/{find_tool['id']}")
+    again = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
+    assert "find_tool" not in {r["tool_pattern"] for r in again}
+    assert [a for a, _ in await _audit(gateway_db, "default")] == ["governance.tool_defaults.seed"]
+
+
 async def test_a_changed_default_becomes_the_admins_rule(
     client: AsyncClient, gateway_db: AsyncSession, admin: User,
 ) -> None:
     row_id = await _default_row(gateway_db)
+    await gateway_db.execute(text(
+        "INSERT INTO llm_gateway_tool_defaults_seed (tenant_id, version) VALUES ('default', 1)",
+    ))
     listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     assert [(r["tool_pattern"], r["origin"]) for r in listed] == [("find_tool", "default")]
 

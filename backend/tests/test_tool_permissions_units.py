@@ -5,11 +5,14 @@ No database: what an admin may write, and how the SDKs' declarations compare wit
 
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from faden_backend.services import tool_defaults
 from faden_backend.services.agents import sdk_tools
 from faden_backend.services.tool_patterns import STARS_MAX, check_pattern, only_stars
 
@@ -99,6 +102,22 @@ def test_acceptance_is_per_agent_and_an_undeclared_acceptance_is_listed() -> Non
     assert sdk_tools.declared_by_current_app(reviewed, "a1", "update_plan") is not None
     assert sdk_tools.declared_by_current_app(reviewed, "a2", "update_plan") is None, "nothing to accept"
     assert sdk_tools.declared_by_current_app(reviewed, "a1", "ask_person") is None
+
+
+_MIGRATION = (
+    Path(__file__).resolve().parents[2]
+    / "gateway/faden_gateway/db/migrations/versions/2026-12-28-12-00_t00ld3f5.py"
+)
+
+
+def test_the_console_seeds_what_the_gateway_migration_seeds() -> None:
+    """F8: the defaults the console gives a tenant are the 0.7.5 migration's, row for row."""
+    tree = ast.parse(_MIGRATION.read_text(encoding="utf-8"))
+    [value] = [
+        node.value for node in tree.body
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "_DEFAULTS_V1" for t in node.targets)
+    ]
+    assert ast.literal_eval(value) == tool_defaults.DEFAULTS_V1
 
 
 def test_a_manifest_without_sdk_tools_proposes_nothing() -> None:
