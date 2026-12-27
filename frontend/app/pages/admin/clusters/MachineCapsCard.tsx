@@ -138,7 +138,8 @@ export default function MachineCapsCard({ cluster, machines, onSaved }: MachineC
           </Table>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t("clusters.machine_caps.server_help")} {t("clusters.machine_caps.server_auto")}{" "}
+          {t("clusters.machine_caps.server_help")}{" "}
+          {automatic !== null && <>{t("clusters.machine_caps.server_auto")} </>}
           {t("clusters.machine_caps.placement_note")}
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 2 }}>
