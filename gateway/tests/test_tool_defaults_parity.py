@@ -123,19 +123,29 @@ def test_an_accepted_sdk_tool_counts_for_its_agent_and_name_only() -> None:
     assert found.tool_class is C.WRITE
 
 
+async def _seed(db: AsyncSession, tenant: str, version: int = 1) -> None:
+    """A tenant as the 0.7.5 migration (or the console) leaves it: version 1's rows and the marker."""
+    for name, (cls, open_world) in tc.DEFAULTS[version].items():
+        db.add(ToolClassification(
+            tenant_id=tenant, tool_pattern=name, tool_class=cls.value, open_world=open_world, priority=1000,
+            origin="default",
+        ))
+    db.add(ToolDefaultsSeed(tenant_id=tenant, version=version))
+    await db.flush()
+
+
 @pytest.mark.anyio
-async def test_a_new_tenant_is_seeded_once_on_its_first_read(db_session: AsyncSession) -> None:
-    """Core has no moment when a tenant is made: its first read seeds it, and a deleted default stays deleted."""
+async def test_a_seeded_tenant_reads_its_rows_and_a_deleted_default_stays_deleted(db_session: AsyncSession) -> None:
+    """The gateway reads the rows and the marker; it writes nothing on the way of a request."""
     tenant = "tenant-seed-check"
     tc.class_rules.invalidate()
     try:
+        await _seed(db_session, tenant)
         rules = await tc.class_rules.for_tenant(db_session, tenant)
-        assert rules.seeded is True
+        assert (rules.seeded, rules.version) == (True, tc.DEFAULTS_VERSION)
         defaults = {r.pattern: (C(r.tool_class), r.open_world) for r in rules if r.origin == "default"}
         assert defaults == dict(tc.SDK_TOOLS)
-        marker = await db_session.get(ToolDefaultsSeed, tenant)
-        assert marker is not None and marker.version == tc.DEFAULTS_VERSION
-        # C2: nothing is seeded among the tool rules: no allow lifts the open-world ask until an admin sets one.
+        # C2: no tool rule is seeded: no allow lifts the open-world ask until an admin sets one.
         count = await db_session.scalar(select(func.count()).select_from(ToolRule).where(ToolRule.tenant_id == tenant))
         assert count == 0
         assert tc.decide(M.ASK, tc.Classifier(rules=rules).classify("web_search")) is D.ASK
@@ -145,29 +155,37 @@ async def test_a_new_tenant_is_seeded_once_on_its_first_read(db_session: AsyncSe
         ))
         tc.class_rules.invalidate()
         again = await tc.class_rules.for_tenant(db_session, tenant)
-        assert "find_tool" not in {r.pattern for r in again}, "a deleted default is not seeded again"
+        assert "find_tool" not in {r.pattern for r in again}
         assert tc.Classifier(rules=again).classify("find_tool").tool_class is C.UNKNOWN
-        rows = await db_session.scalar(
-            select(func.count()).select_from(ToolClassification).where(ToolClassification.tenant_id == tenant),
-        )
-        assert rows == len(tc.SDK_TOOLS) - 1
+        listed = {t["name"] for t in tc.sdk_tools_of(tc.Classifier(rules=again))}
+        assert listed == set(tc.SDK_TOOLS) - {"find_tool"}
     finally:
         tc.class_rules.invalidate()
 
 
 @pytest.mark.anyio
-async def test_seeding_that_fails_classifies_as_before(db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
-    """F7, F8: a tenant that could not be seeded gets the built-in defaults, never anything looser."""
-
-    async def broken(*_args: object, **_kwargs: object) -> bool:
-        return False
-
-    monkeypatch.setattr(tc, "seed_defaults", broken)
+async def test_a_tenant_not_seeded_classifies_as_before_and_is_not_written(db_session: AsyncSession) -> None:
+    """F7, F8: no marker, so the code's defaults stand in -- and the gateway seeds nothing itself."""
+    tenant = "tenant-not-seeded"
     tc.class_rules.invalidate()
     try:
-        rules = await tc.class_rules.for_tenant(db_session, "tenant-not-seeded")
+        rules = await tc.class_rules.for_tenant(db_session, tenant)
         assert rules.seeded is False
         found = tc.Classifier(rules=rules).classify("find_tool")
         assert (found.tool_class, found.source) == (C.READ, "sdk")
+        rows = await db_session.scalar(
+            select(func.count()).select_from(ToolClassification).where(ToolClassification.tenant_id == tenant),
+        )
+        assert rows == 0
+        assert await db_session.get(ToolDefaultsSeed, tenant) is None
     finally:
         tc.class_rules.invalidate()
+
+
+def test_a_later_defaults_version_stands_in_until_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A version the tenant was not given yet: the code's word for its tools; the seeded version's rows stay."""
+    monkeypatch.setattr(tc, "DEFAULTS", {**tc.DEFAULTS, 2: {"update_plan": (C.READ, False)}})
+    rows = tc.TenantRules((r for r in _seeded_rows() if r.pattern != "find_tool"), version=1)
+    classifier = tc.Classifier(rules=rows)
+    assert classifier.classify("update_plan").tool_class is C.READ
+    assert classifier.classify("find_tool").tool_class is C.UNKNOWN, "deleted from version 1"

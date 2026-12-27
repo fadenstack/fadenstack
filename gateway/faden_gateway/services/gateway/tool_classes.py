@@ -54,7 +54,6 @@ from types import MappingProxyType
 from typing import Any, Self
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import ToolClassification, ToolDefaultsSeed
@@ -268,21 +267,29 @@ def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
 
 
 class TenantRules(tuple[ClassRule, ...]):
-    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them; *seeded* says more.
+    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them; *version* says more.
 
-    *seeded*: the tenant was given the current defaults (``llm_gateway_tool_defaults_seed``), so its
-    ``default`` rows are core's word on the SDKs' tools, a missing one included (an admin deleted it: the
-    tool is unknown).
-    Not seeded (seeding failed, or rows built without the database), :data:`SDK_TOOLS` stands in for them, as
-    before 0.7.5: never looser than that.
+    *version*: the highest version of core's defaults the tenant was given (``llm_gateway_tool_defaults_seed``;
+    0: none). For the defaults of those versions the tenant's ``default`` rows are core's word, a missing one
+    included (an admin deleted it: the tool is unknown). For the defaults of later versions, or of a tenant not
+    seeded yet, :data:`DEFAULTS` stand in as the code holds them, as before 0.7.5: never looser than that.
+    The gateway never seeds a tenant itself (no write on the way of a request); the 0.7.5 migration and the
+    console's tool classes do.
     """
 
-    seeded: bool
+    version: int
 
-    def __new__(cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False) -> Self:
+    def __new__(
+        cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False, version: int | None = None,
+    ) -> Self:
         made = super().__new__(cls, rows)
-        made.seeded = seeded
+        made.version = version if version is not None else (DEFAULTS_VERSION if seeded else 0)
         return made
+
+    @property
+    def seeded(self) -> bool:
+        """Whether the tenant was given any version of core's defaults."""
+        return self.version > 0
 
 
 @dataclass(frozen=True)
@@ -331,13 +338,18 @@ class Classifier:
         ), None)
 
     def default(self, name: str) -> tuple[ToolClass, bool | None] | None:
-        """Core's default for the SDK tool *name* in this tenant (step 5); ``None`` without one."""
-        if isinstance(self.rules, TenantRules) and self.rules.seeded:
+        """Core's default for the SDK tool *name* in this tenant (step 5); ``None`` without one.
+
+        The tenant's ``default`` row, for the versions it was given (none: an admin deleted it); for a later
+        version, or a tenant not seeded, the code's :data:`DEFAULTS`.
+        """
+        version = self.rules.version if isinstance(self.rules, TenantRules) else 0
+        if any(name in DEFAULTS[v] for v in DEFAULTS if v <= version):
             row = next((r for r in self.rules if r.origin == "default" and r.pattern == name), None)
             if row is None or row.tool_class not in ("read", "write", "destructive"):
                 return None
             return ToolClass(row.tool_class), row.open_world
-        return SDK_TOOLS.get(name)
+        return next((DEFAULTS[v][name] for v in sorted(DEFAULTS, reverse=True) if name in DEFAULTS[v]), None)
 
     def _classify(self, name: str) -> Classified:
         rule = next((
@@ -370,13 +382,7 @@ class Classifier:
 
 
 class ClassRules:
-    """Each tenant's classification rows, read once per 30 s per worker.
-
-    A tenant not yet given core's current defaults (:data:`DEFAULTS`) is given them on the first read, on a
-    session of its own: core has no moment when a tenant is made, and the 0.7.5 migration seeds only the
-    tenants it knows. Seeding that fails is logged and tried again on the next read; meanwhile
-    :data:`SDK_TOOLS` stands in (:class:`TenantRules`), as before 0.7.5.
-    """
+    """Each tenant's classification rows and its defaults version, read once per 30 s per worker."""
 
     def __init__(self, ttl_sec: float = 30.0) -> None:
         self.ttl_sec = ttl_sec
@@ -395,10 +401,6 @@ class ClassRules:
         version = await session.scalar(
             select(ToolDefaultsSeed.version).where(ToolDefaultsSeed.tenant_id == tenant_id),
         )
-        if version is None or version < DEFAULTS_VERSION:
-            seeded = await seed_defaults(session.bind, tenant_id, after=version or 0)
-        else:
-            seeded = True
         rows = (await session.execute(
             select(ToolClassification)
             .where(ToolClassification.tenant_id == tenant_id)
@@ -409,51 +411,13 @@ class ClassRules:
                 ClassRule(r.tool_pattern, r.tool_class, r.open_world, r.origin or "admin", r.agent_id)
                 for r in rows
             ),
-            seeded=seeded,
+            version=version or 0,
         )
         self._cache[tenant_id] = (time.monotonic() + self.ttl_sec, rules)
         return rules
 
 
-async def seed_defaults(bind: Any, tenant_id: str, *, after: int = 0) -> bool:
-    """Give *tenant_id* core's defaults of every version above *after*; whether the tenant has them now.
-
-    On a session of its own, so the request's own work is not committed with it. A default row already there
-    is kept as it is; another worker seeding at the same moment is no error. A failure is logged and answers
-    ``False``: the caller then classifies as before 0.7.5 (:data:`SDK_TOOLS`), never looser.
-    """
-    wanted = {
-        name: value for version, names in sorted(DEFAULTS.items()) if version > after
-        for name, value in names.items()
-    }
-    try:
-        async with AsyncSession(bind, expire_on_commit=False) as own:
-            present = set((await own.execute(
-                select(ToolClassification.tool_pattern).where(
-                    ToolClassification.tenant_id == tenant_id, ToolClassification.origin == "default",
-                ),
-            )).scalars().all())
-            for name, (tool_class, open_world) in wanted.items():
-                if name not in present:
-                    own.add(ToolClassification(
-                        tenant_id=tenant_id, tool_pattern=name, tool_class=tool_class.value,
-                        open_world=open_world, priority=DEFAULT_PRIORITY, origin="default",
-                        note="Core's default for this SDK tool.",
-                    ))
-            marker = await own.get(ToolDefaultsSeed, tenant_id)
-            if marker is None:
-                own.add(ToolDefaultsSeed(tenant_id=tenant_id, version=DEFAULTS_VERSION))
-            else:
-                marker.version = max(marker.version, DEFAULTS_VERSION)
-            await own.commit()
-    except IntegrityError:
-        # Another worker seeded the tenant at the same moment: its rows and marker stand.
-        logger.info("Tool defaults for tenant %s were seeded by another worker", tenant_id)
-        return True
-    except Exception:
-        logger.exception("Could not seed the tool defaults of tenant %s; the built-in ones apply", tenant_id)
-        return False
-    return True
+class_rules = ClassRules()
 
 
 #: The priority of a seeded default row: exact names, so it only orders the console's list.
@@ -478,12 +442,13 @@ def sdk_tools_of(classifier: Classifier) -> list[dict[str, Any]]:
     may say more than the row. A tool not listed is unknown here. The profile's switches still hold tools back
     (:func:`sdk_tools_allowed`).
     """
-    rules = classifier.rules
-    if isinstance(rules, TenantRules) and rules.seeded:
-        names = {r.pattern: "default" for r in rules if r.origin == "default"}
-    else:
-        names = dict.fromkeys(SDK_TOOLS, "default")
-    names.update(dict.fromkeys(accepted_sdk_tools(rules, classifier.agent_id), "accepted"))
+    names = {
+        name: "default"
+        for version in DEFAULTS
+        for name in DEFAULTS[version]
+        if classifier.default(name) is not None
+    }
+    names.update(dict.fromkeys(accepted_sdk_tools(classifier.rules, classifier.agent_id), "accepted"))
     out = []
     for name in sorted(names):
         found = classifier.classify(name)
@@ -492,9 +457,6 @@ def sdk_tools_of(classifier: Classifier) -> list[dict[str, Any]]:
             "source": names[name],
         })
     return out
-
-
-class_rules = ClassRules()
 
 
 # ---------------------------------------------------------------------------
