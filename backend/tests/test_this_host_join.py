@@ -23,7 +23,7 @@ from faden_backend.db.models.node_control import InfraNode
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.nodes import this_host as this_host_mod
 from faden_backend.services.nodes.service import NodeControlService
-from faden_backend.services.nodes.this_host import TOKEN_PREFIX, is_this_host
+from faden_backend.services.nodes.this_host import MARK, TOKEN_PREFIX, is_this_host
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.system.schema import NodeEnrollmentTokenCreateRequest
 from faden_backend.web.api.admin.system.views import (
@@ -131,6 +131,15 @@ async def test_a_later_heartbeat_does_not_make_a_machine_this_host(
     assert node.host == "127.0.0.1"
     assert not is_this_host(node)
     assert sum("faden deploy --local-node" in r.getMessage() for r in caplog.records) == 1, "said once, not every time"
+
+
+async def test_a_marked_machine_at_its_own_address_is_never_this_host(service: NodeControlService) -> None:
+    """On Linux, faden deploy --local-node: marked, and at the address it advertises from the join on."""
+    node = await _enroll(service, await _token(service, this_host=True), _name(), "192.0.2.10")
+    assert (node.labels_json or {}).get(MARK) is True
+    assert not is_this_host(node)
+    await service.heartbeat_node(node=node, status="healthy", capabilities={"gpu_count": 1}, host="192.0.2.10")
+    assert not is_this_host(await _stored(service, str(node.id)))
 
 
 async def test_heartbeats_keep_the_mark(service: NodeControlService) -> None:

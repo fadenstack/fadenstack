@@ -57,7 +57,69 @@ describe("MachineCapsCard", () => {
     expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).toBeChecked();
   });
 
-  it("clears the server's host when it is unticked", async () => {
+  it("ticks the machine that joined as the server's own while nothing is stored", () => {
+    render(<MachineCapsCard cluster={cluster({})} machines={[{ ...HEAD, runsServer: true }, WORKER]} />);
+
+    expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).not.toBeChecked();
+    expect(screen.getByText("Found automatically")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("saves an empty pick when the machine found automatically is unticked", async () => {
+    vi.spyOn(inferenceApi, "getEnvironment").mockResolvedValue(cluster({ ray_tls: true }));
+    const saved = vi.spyOn(inferenceApi, "updateEnvironment").mockResolvedValue({} as InferenceEnvironment);
+    render(<MachineCapsCard cluster={cluster({ ray_tls: true })} machines={[{ ...HEAD, runsServer: true }]} />);
+
+    const automatic = screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" });
+    fireEvent.click(automatic);
+    expect(automatic).not.toBeChecked();
+    expect(screen.queryByText("Found automatically")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith(ENV, { config: { ray_tls: true, server_host_machine: "" } }),
+    );
+  });
+
+  it("keeps an empty pick: nothing is ticked automatically", () => {
+    render(
+      <MachineCapsCard cluster={cluster({ server_host_machine: "" })} machines={[{ ...HEAD, runsServer: true }]} />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).not.toBeChecked();
+    expect(screen.queryByText("Found automatically")).not.toBeInTheDocument();
+  });
+
+  it("lets a tick win over the machine found automatically", () => {
+    render(
+      <MachineCapsCard
+        cluster={cluster({ server_host_machine: WORKER.id })}
+        machines={[{ ...HEAD, runsServer: true }, WORKER]}
+      />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).toBeChecked();
+    expect(screen.queryByText("Found automatically")).not.toBeInTheDocument();
+  });
+
+  it("finds no machine when two joined as the server's own", () => {
+    render(
+      <MachineCapsCard
+        cluster={cluster({})}
+        machines={[
+          { ...HEAD, runsServer: true },
+          { ...WORKER, runsServer: true },
+        ]}
+      />,
+    );
+
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
+    expect(screen.queryByText("Found automatically")).not.toBeInTheDocument();
+  });
+
+  it("saves no server's host when it is unticked", async () => {
     vi.spyOn(inferenceApi, "getEnvironment").mockResolvedValue(cluster({ server_host_machine: HEAD.id }));
     const saved = vi.spyOn(inferenceApi, "updateEnvironment").mockResolvedValue({} as InferenceEnvironment);
     render(<MachineCapsCard cluster={cluster({ server_host_machine: HEAD.id })} machines={[HEAD]} />);
@@ -65,6 +127,6 @@ describe("MachineCapsCard", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(saved).toHaveBeenCalledWith(ENV, { config: {} }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(ENV, { config: { server_host_machine: "" } }));
   });
 });

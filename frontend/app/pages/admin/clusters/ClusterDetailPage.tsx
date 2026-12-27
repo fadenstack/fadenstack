@@ -758,6 +758,7 @@ export default function ClusterDetailPage() {
           machines={data.members.map((m) => ({
             id: m.node_id,
             name: nodeOf(m.node_id)?.agent_id || nodeOf(m.node_id)?.host || m.node_id,
+            runsServer: nodeOf(m.node_id)?.labels?.this_host === true,
           }))}
           onSaved={() => void refreshCluster()}
         />

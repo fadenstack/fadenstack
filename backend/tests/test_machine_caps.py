@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.models.inference import InferenceDeployment, InferenceEnvironment
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.drivers.ray import machine_caps
+from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig
 from faden_backend.services.inference.service import ConflictError, DeploymentService
+from faden_backend.services.nodes.this_host import MARK
 from faden_backend.settings import settings
 from tests.test_inference_ray import (  # noqa: F401 - fixtures are used by name
     _deployment_spec,
@@ -147,6 +149,85 @@ async def test_without_a_stored_reserve_the_server_host_is_not_capped(
     env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
 
     await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.50))
+
+
+async def test_the_machine_that_joined_as_the_servers_own_is_capped_without_a_pick(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    """A fresh one-box install.
+
+    faden deploy --local-node joined the machine with a token made for the server's own host.
+    """
+    reserve(0.7)
+    env, _dep, node = await _one_box(dbsession, deployment_env)
+    node.labels_json = {**(node.labels_json or {}), MARK: True}
+    await dbsession.flush()
+    admit = _ray_driver().deployment_manager.admit
+
+    await admit(dbsession, env, _spec(0.10))  # 0.45 + 0.10 = 55 %
+    with pytest.raises(AdmissionRefused, match=r"70 %.*faden tune"):
+        await admit(dbsession, env, _spec(0.30))  # 0.45 + 0.30 = 75 %
+    spec = _whole()
+    await admit(dbsession, env, spec)
+    assert _asked(spec) == pytest.approx(0.25)  # the room left beside the server, with no step in the console
+    assert "server_host_machine" not in (env.config_json or {})  # read on each check, never stored
+
+
+async def test_an_empty_pick_turns_the_automatic_pick_off(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    """The operator unticked the machine that joined as the server's own, and saved: no machine is checked."""
+    reserve(0.7)
+    env, _dep, node = await _one_box(dbsession, deployment_env)
+    node.labels_json = {**(node.labels_json or {}), MARK: True}
+    await dbsession.flush()
+    driver = _ray_driver()
+
+    saved = await driver.environment_manager.prepare_config(dbsession, env, {"server_host_machine": ""})
+    assert saved == {"server_host_machine": ""}
+    env.config_json = {**(env.config_json or {}), **saved}
+    await dbsession.flush()
+    await driver.deployment_manager.admit(dbsession, env, _spec(0.50))  # 0.45 + 0.50 = 95 %: not checked
+    spec = _whole()
+    await driver.deployment_manager.admit(dbsession, env, spec)
+    assert _asked(spec) is None  # no room left to give: the compiler's default holds
+    assert machine_caps.server_machine([node], RayEnvironmentConfig(server_host_machine="")) is None
+
+
+async def test_a_mark_the_server_did_not_write_picks_no_machine(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, _dep, node = await _one_box(dbsession, deployment_env)
+    node.labels_json = {**(node.labels_json or {}), MARK: "true"}
+    await dbsession.flush()
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.50))
+
+
+async def test_an_operators_pick_wins_over_the_mark(probe_env, dbsession: AsyncSession) -> None:
+    _cp, _env, nodes = probe_env
+    nodes[0].labels_json = {**(nodes[0].labels_json or {}), MARK: True}
+    picked = RayEnvironmentConfig(server_host_machine=str(nodes[1].id))
+
+    assert machine_caps.server_machine(nodes, RayEnvironmentConfig()) is nodes[0]
+    assert machine_caps.server_machine(nodes, picked) is nodes[1]
+    assert machine_caps.with_server_machine(picked, nodes) is picked
+    found = machine_caps.with_server_machine(RayEnvironmentConfig(), nodes)
+    assert found.server_host_machine == str(nodes[0].id)
+
+
+async def test_no_machine_is_picked_when_none_or_two_carry_the_mark(
+    probe_env, dbsession: AsyncSession,
+) -> None:
+    _cp, _env, nodes = probe_env
+    unpicked = RayEnvironmentConfig()
+
+    assert machine_caps.server_machine(nodes, unpicked) is None
+    for node in nodes:
+        node.labels_json = {**(node.labels_json or {}), MARK: True}
+    assert machine_caps.server_machine(nodes, unpicked) is None
+    assert machine_caps.with_server_machine(unpicked, nodes) is unpicked
 
 
 async def test_a_stored_cap_for_a_machine_is_not_applied(deployment_env, dbsession: AsyncSession, reserve) -> None:

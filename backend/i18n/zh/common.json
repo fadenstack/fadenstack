@@ -3827,6 +3827,8 @@
       "col_server": "Fadenstack 服务器",
       "server_label": "{{machine}} 运行 Fadenstack 服务器",
       "server_help": "勾选同时运行 Fadenstack 服务器的机器。若 faden tune 未在该机器上为模型保留份额，则不做任何检查。",
+      "server_found": "已自动识别",
+      "server_auto": "在保存选择之前，由 faden deploy --local-node 在服务器所在主机上加入的机器会被自动勾选。取消勾选并保存，即不检查任何机器。",
       "placement_note": "Ray 在多台机器之间自由放置的副本不计入任何单台机器。",
       "save": "保存",
       "saved": "已保存。"

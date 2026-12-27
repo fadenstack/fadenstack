@@ -3827,6 +3827,8 @@
       "col_server": "Fadenstack-Server",
       "server_label": "{{machine}} führt den Fadenstack-Server aus",
       "server_help": "Markieren Sie die Maschine, die auch den Fadenstack-Server ausführt. Hält faden tune dort keinen Anteil für Modelle frei, wird nichts geprüft.",
+      "server_found": "Automatisch erkannt",
+      "server_auto": "Solange keine Auswahl gespeichert ist, ist die Maschine markiert, die faden deploy --local-node auf dem Host des Servers angemeldet hat. Entfernen Sie die Markierung und speichern Sie, um keine Maschine zu prüfen.",
       "placement_note": "Kopien, die Ray frei auf mehrere Maschinen verteilt, werden keiner einzelnen Maschine angerechnet.",
       "save": "Speichern",
       "saved": "Gespeichert."

@@ -7,6 +7,10 @@
  * model is saved, when its share or copies change and when it is started
  * (``drivers/ray/machine_caps.py``). Other machines are not checked. Nothing
  * restarts when this is saved.
+ *
+ * While nothing is stored, the server counts the one machine that joined with
+ * a token made for its own host (``machine_caps.server_machine``), and the card
+ * ticks it. Unticking saves an empty pick: then no machine is checked.
  */
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +34,8 @@ import { inferenceApi, type InferenceEnvironment } from "~/api/inference";
 export interface CapMachine {
   id: string;
   name: string;
+  /** Joined with a token made for the server's own host (``this_host`` in its labels). */
+  runsServer?: boolean;
 }
 
 interface MachineCapsCardProps {
@@ -38,9 +44,10 @@ interface MachineCapsCardProps {
   onSaved?: () => void;
 }
 
+/** The stored pick: a machine's id, "" when the operator picked none, or null when nothing is stored. */
 function hostOf(cluster: InferenceEnvironment | null): string | null {
   const host = cluster?.config?.server_host_machine;
-  return typeof host === "string" && host ? host : null;
+  return typeof host === "string" ? host : null;
 }
 
 export default function MachineCapsCard({ cluster, machines, onSaved }: MachineCapsCardProps) {
@@ -59,8 +66,11 @@ export default function MachineCapsCard({ cluster, machines, onSaved }: MachineC
 
   if (cluster === null || machines.length === 0) return null;
   const id = cluster.id;
+  const joinedAsServer = machines.filter((m) => m.runsServer === true);
+  const automatic = host === null && joinedAsServer.length === 1 ? joinedAsServer[0].id : null;
+  const serverId = host === null ? automatic : host || null;
 
-  function pick(next: string | null) {
+  function pick(next: string) {
     setHost(next);
     setDirty(true);
     setSaved(false);
@@ -75,8 +85,9 @@ export default function MachineCapsCard({ cluster, machines, onSaved }: MachineC
       const config: Record<string, unknown> = { ...env.config };
       // Caps per machine are not offered; the server refuses a new one.
       delete config.machine_caps;
-      if (host) config.server_host_machine = host;
-      else delete config.server_host_machine;
+      // An empty pick turns the automatic one off.
+      if (host === null) delete config.server_host_machine;
+      else config.server_host_machine = host;
       await inferenceApi.updateEnvironment(id, { config });
       setDirty(false);
       setSaved(true);
@@ -111,10 +122,15 @@ export default function MachineCapsCard({ cluster, machines, onSaved }: MachineC
                   <TableCell>{m.name}</TableCell>
                   <TableCell>
                     <Checkbox
-                      checked={host === m.id}
-                      onChange={(_, on) => pick(on ? m.id : null)}
+                      checked={serverId === m.id}
+                      onChange={(_, on) => pick(on ? m.id : "")}
                       inputProps={{ "aria-label": t("clusters.machine_caps.server_label", { machine: m.name }) }}
                     />
+                    {automatic === m.id && (
+                      <Typography component="span" variant="caption" color="text.secondary">
+                        {t("clusters.machine_caps.server_found")}
+                      </Typography>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -122,7 +138,8 @@ export default function MachineCapsCard({ cluster, machines, onSaved }: MachineC
           </Table>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t("clusters.machine_caps.server_help")} {t("clusters.machine_caps.placement_note")}
+          {t("clusters.machine_caps.server_help")} {t("clusters.machine_caps.server_auto")}{" "}
+          {t("clusters.machine_caps.placement_note")}
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 2 }}>
           <Button size="small" variant="outlined" onClick={() => void save()} disabled={!dirty || saving}>

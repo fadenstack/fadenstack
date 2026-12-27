@@ -3827,6 +3827,8 @@
       "col_server": "Serveur Fadenstack",
       "server_label": "{{machine}} exécute le serveur Fadenstack",
       "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Si faden tune n'y réserve aucune part aux modèles, rien n'est vérifié.",
+      "server_found": "Détectée automatiquement",
+      "server_auto": "Tant qu'aucun choix n'est enregistré, la machine que faden deploy --local-node a jointe sur l'hôte du serveur est cochée d'office. Décochez-la et enregistrez pour ne vérifier aucune machine.",
       "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
       "save": "Enregistrer",
       "saved": "Enregistré."

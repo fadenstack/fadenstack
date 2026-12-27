@@ -343,6 +343,7 @@ def test_the_release_path_hands_the_install_line_the_advertise_host(monkeypatch:
         backend_url="https://localhost", advertise_host="192.0.2.245", enrollment_token="tok", use_sudo=True
     )
     assert envs[0]["FADEN_NODE_AGENT_ADVERTISE_HOST"] == "192.0.2.245"
+    assert envs[0]["FADEN_NODE_AGENT_HOST"] == "192.0.2.245"  # it joins there, not at loopback
     assert "FADEN_NODE_AGENT_LOKI_URL" not in envs[0]
 
 
@@ -704,12 +705,13 @@ def test_a_machine_set_up_over_ssh_gets_no_loki_address() -> None:
     [
         ("Darwin", None, True, ""),
         ("Darwin", "192.168.1.7", False, "192.168.1.7"),
-        ("Linux", "192.168.1.7", False, "192.168.1.7"),
+        # On Linux the mark goes with every address but loopback: the server keeps its memory share there.
+        ("Linux", "192.168.1.7", True, "192.168.1.7"),
         # The token's mark and the advertised address, from one answer for the name.
         ("Darwin", "spark", True, "127.0.0.1"),
         ("Darwin", "[::1]", True, "127.0.0.1"),
         ("Darwin", "mac.lan", False, "192.168.1.40"),
-        ("Linux", "[2001:db8::7]", False, "[2001:db8::7]"),
+        ("Linux", "[2001:db8::7]", True, "[2001:db8::7]"),
     ],
 )
 def test_a_deploy_says_when_the_token_is_for_the_servers_own_mac(  # noqa: PLR0917 - one per parameter
@@ -770,7 +772,7 @@ def test_dev_up_keeps_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_mark_and_the_advertised_address_come_from_one_answer(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A token marked for this host with another address advertised would fail the join."""
+    """On a Mac, a token marked for this host goes only with the loopback address of its models."""
     answers = {"spark": ["127.0.1.1"], "mac.lan": ["192.168.1.40"]}
     calls: list[str] = []
     resolve = _resolver(answers)
@@ -793,4 +795,53 @@ def test_the_mark_and_the_advertised_address_come_from_one_answer(monkeypatch: p
     monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
     monkeypatch.setattr(local_node, "this_host_address", lambda: "192.168.1.30")
     monkeypatch.setattr(local_node, "info", lambda _: None)
-    assert local_node.advertised_and_mark(url, "spark") == ("192.168.1.30", False)
+    assert local_node.advertised_and_mark(url, "spark") == ("192.168.1.30", True)
+
+
+def test_an_agent_on_the_servers_linux_host_joins_with_the_address_it_advertises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Never at loopback, where a marked machine would count as the server's own host (is_this_host)."""
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+
+    def joins_with(backend: str, advertised: str) -> list[str]:
+        lines = local_node._build_env_lines(backend, advertised, "tok")
+        return [line for line in lines if line.startswith("FADEN_NODE_AGENT_HOST=")]
+
+    assert joins_with("https://localhost", "192.0.2.245") == ["FADEN_NODE_AGENT_HOST=192.0.2.245"]
+    assert joins_with("https://localhost:8443", "[2001:db8::7]") == ["FADEN_NODE_AGENT_HOST=2001:db8::7"]
+    assert joins_with("https://localhost", "127.0.0.1") == []  # kept at loopback with a warning, unmarked
+    assert joins_with("https://localhost", "spark") == []  # a name that resolved to no address
+    assert joins_with("https://localhost", "") == []
+    assert joins_with("https://192.0.2.245", "192.0.2.245") == []  # its route to the backend is its address
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
+    assert joins_with("https://localhost", "127.0.0.1") == []
+    assert joins_with("https://localhost", "192.168.1.40") == []
+
+
+def test_faden_deploy_on_linux_marks_the_servers_own_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mark tells the server which machine it shares its memory with.
+
+    Only an address other than loopback carries it, and the agent joins with that address.
+    """
+    warned: list[str] = []
+    monkeypatch.setattr(local_node.socket, "getaddrinfo", _resolver(_ANSWERS))
+    monkeypatch.setattr(local_node.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(local_node, "warning", warned.append)
+    monkeypatch.setattr(local_node, "info", lambda _: None)
+    lan = "https://192.168.1.30"
+    # A backend another machine could use: the agent advertises its address on the route to it. No address
+    # here to join with: unmarked.
+    assert local_node.advertised_and_mark(lan) == ("", False)
+    assert local_node.advertised_and_mark(lan, "192.168.1.30") == ("192.168.1.30", True)
+    assert local_node.advertised_and_mark(lan, " spark.lan ", remote=True) == ("spark.lan", False)
+    assert local_node.advertised_and_mark(lan, gateway_in_container=False) == ("", False)
+    monkeypatch.setattr(local_node, "this_host_address", lambda: "192.168.1.30")
+    address, marked = local_node.advertised_and_mark("https://localhost")
+    assert (address, marked) == ("192.168.1.30", True)
+    lines = local_node._build_env_lines("https://localhost", address, "tok")
+    assert "FADEN_NODE_AGENT_HOST=192.168.1.30" in lines  # it joins at the address it is marked with
+    monkeypatch.setattr(local_node, "this_host_address", lambda: None)
+    # No address found: the agent would offer its models at loopback, out of the gateway's reach.
+    assert local_node.advertised_and_mark("https://localhost") == ("", False)
+    assert local_node.advertised_and_mark(lan, "[::1]") == ("[::1]", False)
