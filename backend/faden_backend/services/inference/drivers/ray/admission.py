@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.inference_dao import EnvironmentNodeDAO
 from faden_backend.db.dao.node_control_dao import NodeControlDAO
-from faden_backend.db.models.inference import InferenceEnvironment
+from faden_backend.db.models.inference import InferenceDeployment, InferenceEnvironment
 from faden_backend.services.inference import ray_tls
 from faden_backend.services.inference.contracts import AdmissionRefused
+from faden_backend.services.inference.drivers.ray import machine_caps
 from faden_backend.services.inference.drivers.ray.addresses import machine_addresses
 from faden_backend.services.inference.drivers.ray.deployment import RayDeploymentManager as BaseRayDeploymentManager
 from faden_backend.services.inference.drivers.ray.environment import RayEnvironmentManager as BaseRayEnvironmentManager
@@ -54,6 +55,7 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
         except EnvironmentConfigRefused as exc:
             raise AdmissionRefused(str(exc)) from exc
         await self._check_head_runs_models(session, current, config)
+        await self._check_server_host_machine(session, current, config)
         return config
 
     @staticmethod
@@ -79,6 +81,36 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
             )
 
 
+    @staticmethod
+    async def _check_server_host_machine(
+        session: AsyncSession, current: InferenceEnvironment | None, config: dict[str, Any] | None,
+    ) -> None:
+        """Refuse a server's host that names no machine of the cluster, and caps for single machines.
+
+        Only the server's host is capped, by the share ``faden tune`` keeps for
+        models there (``machine_caps``); a cap per machine is not offered, and
+        the config model would drop one without a word. A value the cluster
+        already has passes, so saving other settings of a cluster that lost a
+        machine since does not fail here.
+        """
+        config = config or {}
+        previous = (current.config_json or {}) if current is not None else {}
+        caps = config.get("machine_caps")
+        if caps not in (None, {}) and caps != previous.get("machine_caps"):
+            raise AdmissionRefused(
+                "machine_caps is not available: only the machine that also runs the Fadenstack server is "
+                "checked, against the share faden tune keeps for models there. Set server_host_machine instead."
+            )
+        host = config.get("server_host_machine")
+        if host is None:
+            return
+        machines = await EnvironmentNodeDAO(session).machines(current.id) if current is not None else []
+        ids = {str(m.id) for m in machines}
+        if host != previous.get("server_host_machine") and str(host) not in ids:
+            raise AdmissionRefused(
+                f"server_host_machine names {host}, which is not a machine of this cluster."
+            )
+
 class RayDeploymentManager(BaseRayDeploymentManager):
     """Ray lifecycle and deployment admission."""
 
@@ -86,22 +118,57 @@ class RayDeploymentManager(BaseRayDeploymentManager):
         self, session: AsyncSession, environment: InferenceEnvironment, spec: dict[str, Any],
         *, previous: dict[str, Any] | None = None,
     ) -> None:
-        """Accept a deployment after shared spec validation.
+        """Accept a new deployment after shared spec validation.
 
-        A cluster whose head offers Ray no accelerator (``head_runs_models``
-        off) refuses copies pinned to the head: Ray would never place them.
+        Refused: copies pinned to the head while it runs no models
+        (``head_runs_models`` off), where Ray would never place them, and
+        copies that take the server's host past the share ``faden tune``
+        keeps for models there (``machine_caps``).
+
+        A deployment that asks for no share of its whole accelerators' memory
+        first gets the room the server's host has left, written into *spec*
+        (``machine_caps.fill_default_share``).
         """
+        await self._refuse_head_pin(session, environment, spec)
+        await machine_caps.fill_default_share(session, environment, spec)
+        await machine_caps.check(session, environment, spec)
+
+    async def admit_change(
+        self, session: AsyncSession, environment: InferenceEnvironment, deployment: InferenceDeployment,
+        spec: dict[str, Any], *, desired_state: str | None,
+    ) -> None:
+        """Accept a change of a deployment: a new spec, or a start (``contracts.DeploymentManager``).
+
+        The rules of :meth:`admit`, for what the change adds: a larger share,
+        more copies, a start, or a move onto a capped machine. A copy already
+        pinned to the head keeps its pin through other changes.
+        """
+        before = _pin(dict(deployment.spec_json or {}))
+        if _pin(spec) != before:
+            await self._refuse_head_pin(session, environment, spec)
+        await machine_caps.check(
+            session, environment, spec,
+            desired_state=desired_state,
+            previous=dict(deployment.spec_json or {}),
+            previous_state=deployment.desired_state,
+            deployment_id=deployment.id,
+        )
+
+    @staticmethod
+    async def _refuse_head_pin(session: AsyncSession, environment: InferenceEnvironment, spec: dict[str, Any]) -> None:
         if RayEnvironmentConfig.model_validate(environment.config_json or {}).head_runs_models:
             return
-        pin = str(((spec.get("resources") or {}).get("replica") or {}).get("machine") or "").strip().lower()
+        pin = _pin(spec)
         if not pin or environment.head_node_id is None:
             return
         head = await NodeControlDAO(session).get_node_by_id(environment.head_node_id)
-        if head is None:
-            return
-        names = {str(head.id), str(head.agent_id or ""), str(head.host or "").removeprefix("host=")}
-        if pin in {n.strip().lower() for n in names if n}:
+        if head is not None and machine_caps.machine_named([head], pin) is not None:
             raise AdmissionRefused(
                 "The head machine runs no models on this cluster: Run models on the head machine is off. "
                 "Pin the copies to another machine, or switch it on."
             )
+
+
+def _pin(spec: dict[str, Any]) -> str:
+    """The machine a spec pins its copies to, as written, or ''."""
+    return str(((spec.get("resources") or {}).get("replica") or {}).get("machine") or "").strip().lower()

@@ -120,6 +120,11 @@ class Settings(BaseSettings):
             import secrets  # noqa: PLC0415
 
             object.__setattr__(self, "users_secret", secrets.token_urlsafe(32))
+    # The share of this host's memory ``faden tune`` keeps for models
+    # (FADEN_TUNE_MODEL_RESERVE_PCT in the install's .env, passed in by the
+    # compose file), 0 when none: the cap of the cluster machine marked as the
+    # server's host (``drivers/ray/machine_caps.py``).
+    model_reserve_pct: float = 0.0
     # Variables for the database
     db_host: str = "127.0.0.1"
     db_port: int = 5432

@@ -76,6 +76,11 @@ class RayEnvironmentConfig(BaseModel):
     #: starts. A cluster of one machine keeps it on
     #: (``admission.RayEnvironmentManager.prepare_config``).
     head_runs_models: bool = True
+    #: The node id of the machine that also runs the Fadenstack server. The
+    #: cluster's models there may take together the share ``faden tune`` keeps
+    #: for models on that host (``settings.model_reserve_pct``); other machines
+    #: are not checked (``machine_caps.check``).
+    server_host_machine: str | None = None
 
 
 #: Environment variables a cluster's ``node_env_vars`` may not set: Ray's

@@ -660,6 +660,9 @@ services:
       FADEN_BACKEND_THIS_HOST_ADDRESS: host.docker.internal
       # What models on this Mac may take (faden tune writes it on Apple Silicon); empty elsewhere.
       FADEN_BACKEND_MODEL_MEMORY_BYTES: ${FADEN_BACKEND_MODEL_MEMORY_BYTES:-}
+      # The share of this host's memory `faden tune` keeps for models (0 when
+      # none): the cap of a cluster machine marked as the server's host.
+      FADEN_BACKEND_MODEL_RESERVE_PCT: ${FADEN_TUNE_MODEL_RESERVE_PCT:-0}
       # An install that has stored data under the published development key may
       # keep it, with a warning at every start, until it is changed (Help:
       # Installing, Secrets in .env). Outside development the service refuses it otherwise.

@@ -3818,6 +3818,17 @@
       "on_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model.",
       "restart_confirm": "Restart the cluster"
     },
+    "machine_caps": {
+      "title": "Memory for models beside the server",
+      "detail": "On the machine that also runs the Fadenstack server, this cluster's models together may take only the share faden tune keeps for models there. Saving a model, raising its share or copies, or starting it is refused when it would pass that share. Other machines are not checked.",
+      "col_machine": "Machine",
+      "col_server": "Fadenstack server",
+      "server_label": "{{machine}} runs the Fadenstack server",
+      "server_help": "Tick the machine that also runs the Fadenstack server. If faden tune keeps no share for models there, nothing is checked.",
+      "placement_note": "Copies that Ray places freely among several machines are not counted against one machine.",
+      "save": "Save",
+      "saved": "Saved."
+    },
     "model_downloads": {
       "title": "Where the machines get models",
       "title_standalone": "Where the Mac gets models",

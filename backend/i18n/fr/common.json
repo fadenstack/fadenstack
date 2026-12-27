@@ -3820,6 +3820,17 @@
       "on_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle.",
       "restart_confirm": "Redémarrer le cluster"
     },
+    "machine_caps": {
+      "title": "Mémoire pour les modèles à côté du serveur",
+      "detail": "Sur la machine qui exécute aussi le serveur Fadenstack, les modèles de ce cluster ne peuvent occuper ensemble que la part que faden tune y réserve aux modèles. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait cette part. Les autres machines ne sont pas vérifiées.",
+      "col_machine": "Machine",
+      "col_server": "Serveur Fadenstack",
+      "server_label": "{{machine}} exécute le serveur Fadenstack",
+      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Si faden tune n'y réserve aucune part aux modèles, rien n'est vérifié.",
+      "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
+      "save": "Enregistrer",
+      "saved": "Enregistré."
+    },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
       "title_standalone": "D'où le Mac obtient les modèles",
