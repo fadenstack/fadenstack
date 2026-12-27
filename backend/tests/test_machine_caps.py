@@ -254,7 +254,8 @@ async def test_machines_other_than_the_servers_host_are_not_checked(
 ) -> None:
     reserve(0.3)
     _cp, env, nodes = probe_env
-    env.config_json = {"server_host_machine": str(nodes[0].id)}
+    # A cap stored for the other machine by an earlier build no longer counts.
+    env.config_json = {"server_host_machine": str(nodes[0].id), "machine_caps": {str(nodes[1].id): 0.3}}
     spec = _whole()
     spec["resources"]["replica"]["machine"] = nodes[1].agent_id
 
