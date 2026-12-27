@@ -51,12 +51,18 @@ import logging
 import os
 import re
 import stat
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
 from faden_agent.log_cursors import LogCursors
 from faden_agent.loki_client import LokiClient
+
+try:
+    import fcntl
+except ImportError:  # Windows, which runs no Ray host
+    fcntl = None  # type: ignore[assignment]
 
 log = logging.getLogger(__name__)
 
@@ -72,38 +78,99 @@ DEFAULT_SESSION_DIR = "/var/lib/faden/ray"
 _REPLICA_FILE = re.compile(r"^replica_(?P<rest>.+)\.log(?:\.\d+)?$")
 #: A Ray worker process's console, and its rotations.
 _WORKER_FILE = re.compile(r"^worker-[0-9a-f]+-.+\.(?:out|err)(?:\.\d+)?$")
-#: Read-only, never through a link, never blocking on a pipe.
+#: Read-only, never through a link, never blocking on a pipe, never taking a terminal.
 _OPEN_FLAGS = (
     os.O_RDONLY
     | getattr(os, "O_NOFOLLOW", 0)
     | getattr(os, "O_NONBLOCK", 0)
     | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_NOCTTY", 0)
     | getattr(os, "O_BINARY", 0)
 )
+#: Linux: a file is looked at through an ``O_PATH`` handle first, which opens
+#: nothing, and opened to read only once it has passed every check.
+_LINUX = sys.platform.startswith("linux")
+_O_PATH = getattr(os, "O_PATH", 0) if _LINUX else 0
 
 
-def _open_regular(path: Path, key: tuple[int, int] | None = None) -> BinaryIO:
+def _open_regular(
+    path: Path, key: tuple[int, int] | None = None, root: Path | None = None,
+) -> BinaryIO:
     """Open *path* to read when it is a regular file, never through a link.
 
     The runtime container writes into the session folder as well, so a name
     there may be a link or a pipe. Only the files themselves are read: a
     link is refused (``O_NOFOLLOW``, and an explicit check where the
-    platform has no such flag), and the opened file must be a regular file.
-    With *key*, it must also still be the file that was looked at.
+    platform has no such flag), and the opened file must be a regular file
+    with one name only, so a hard link to a file elsewhere is not read.
+    With *key*, it must also still be the file that was looked at. With
+    *root*, the opened file must lie inside that folder: the kernel's own
+    path of the open file is checked, so a folder above it that was swapped
+    for a link after the folder check is not followed either.
+
+    On Linux the checks run on an ``O_PATH`` handle, and the file is opened
+    to read only after them, through that handle: opening a device node can
+    act by itself (a watchdog arms on open), so a device swapped in after
+    the file was looked at is never opened.
     """
     if path.is_symlink():
         raise OSError(errno.ELOOP, "a link, not a log file", str(path))
+    if _O_PATH:
+        probe = os.open(path, _O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            info = _check_open_file(probe, path, key, root)
+            # The handle's own entry, a link to exactly this file: not O_NOFOLLOW.
+            fd = os.open(f"/proc/self/fd/{probe}", _OPEN_FLAGS & ~os.O_NOFOLLOW)
+        finally:
+            os.close(probe)
+        try:
+            again = os.fstat(fd)
+            if (again.st_dev, again.st_ino) != (info.st_dev, info.st_ino):
+                raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
     fd = os.open(path, _OPEN_FLAGS)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError(errno.EINVAL, "not a regular file", str(path))
-        if key is not None and (info.st_dev, info.st_ino) != key:
-            raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+        _check_open_file(fd, path, key, root)
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
         raise
+
+
+def _check_open_file(
+    fd: int, path: Path, key: tuple[int, int] | None, root: Path | None,
+) -> os.stat_result:
+    """The checks of :func:`_open_regular`, on the open file or handle *fd*."""
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(errno.EINVAL, "not a regular file", str(path))
+    if info.st_nlink > 1:
+        raise OSError(errno.EMLINK, "a file with more than one name", str(path))
+    if key is not None and (info.st_dev, info.st_ino) != key:
+        raise OSError(errno.ESTALE, "the file changed since it was looked at", str(path))
+    if root is not None:
+        where = Path(_opened_path(fd, path))
+        if not where.is_relative_to(os.path.realpath(root)):
+            raise OSError(errno.EXDEV, "outside the session folder", str(path))
+    return info
+
+
+def _opened_path(fd: int, path: Path) -> str:
+    """Where the open file *fd* lies, as the kernel has it, not the name it was opened by.
+
+    Linux: ``/proc/self/fd``; without it the file is refused, not guessed.
+    macOS: ``F_GETPATH``. Elsewhere (Windows, which runs no Ray host) the
+    name it was opened by, its links resolved.
+    """
+    if _LINUX:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    get_path = getattr(fcntl, "F_GETPATH", None) if fcntl is not None else None
+    if get_path is not None:
+        return os.fsdecode(fcntl.fcntl(fd, get_path, bytes(1024)).split(b"\0", 1)[0])
+    return os.path.realpath(path)
 
 
 #: The Ray worker id a replica log's JSON lines carry.
@@ -293,7 +360,7 @@ class RayServeLogForwarder:
         """The Ray worker id of the process a replica log belongs to, from its first lines."""
         if self._worker_ids.get(key) is None:
             def head() -> bytes:
-                with _open_regular(path, key) as handle:
+                with _open_regular(path, key, self._session_dir) as handle:
                     return handle.read(_HEAD_BYTES)
 
             try:
@@ -344,7 +411,8 @@ class RayServeLogForwarder:
             return
 
         lines = await asyncio.to_thread(
-            self._read_from, path, offset, min(size - offset, _MAX_READ_BYTES), key
+            self._read_from, path, offset, min(size - offset, _MAX_READ_BYTES), key,
+            self._session_dir,
         )
         for i in range(0, len(lines), _MAX_BATCH_LINES):
             batch = lines[i : i + _MAX_BATCH_LINES]
@@ -358,6 +426,7 @@ class RayServeLogForwarder:
     @staticmethod
     def _read_from(
         path: Path, offset: int, length: int, key: tuple[int, int] | None = None,
+        root: Path | None = None,
     ) -> list[tuple[str, int]]:
         """The whole lines in *length* bytes from *offset*, each with its size in bytes.
 
@@ -367,7 +436,7 @@ class RayServeLogForwarder:
         the next pass. The sizes let the cursor move past exactly the lines
         that were sent. Only a regular file is read (``_open_regular``).
         """
-        with _open_regular(path, key) as handle:
+        with _open_regular(path, key, root) as handle:
             handle.seek(offset)
             raw = handle.read(length)
         cut = raw.rfind(b"\n")
