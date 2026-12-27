@@ -24,6 +24,9 @@
 #               starts with the test note (see the step that sets them).
 #   licenses  — SPDX expression (default Apache-2.0, the repository's licence).
 #
+# Output: digest — the digest (sha256:...) of the image index the merge job pushes, for a
+#         caller that signs it. The index holds every platform's image.
+#
 # Labels and annotations: metadata-action fills the OCI keys from the repository
 # (its description and the title "fadenstack" for every image); the title,
 # description and licenses here replace them, both as the image's labels and as
@@ -90,6 +93,10 @@ on:
         required: false
         type: string
         default: Apache-2.0
+    outputs:
+      digest:
+        description: The digest (sha256:...) of the pushed image index
+        value: ${{ jobs.merge.outputs.digest }}
 
 permissions:
   contents: read
@@ -303,6 +310,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
 
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -347,9 +356,16 @@ jobs:
           for digest in "${digests[@]}"; do sources+=("$IMAGE@sha256:$digest"); done
           docker buildx imagetools create "${args[@]}" "${sources[@]}"
 
+      # The index's digest is the job's output: a caller signs the index by it, and a consumer pins that digest.
       - name: Inspect the index
+        id: index
         shell: bash
         env:
           IMAGE: ${{ inputs.registry }}/${{ inputs.service }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r '.digest')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No digest for $IMAGE:$VERSION"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
