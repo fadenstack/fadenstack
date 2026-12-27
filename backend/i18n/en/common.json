@@ -3818,6 +3818,22 @@
       "on_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model.",
       "restart_confirm": "Restart the cluster"
     },
+    "machine_caps": {
+      "title": "Memory for models per machine",
+      "detail": "A cap limits how much of a machine's accelerator memory this cluster's models take together. Saving a model, raising its share or copies, or starting it is refused when it would pass the cap. A machine without a cap is not checked.",
+      "col_machine": "Machine",
+      "col_server": "Fadenstack server",
+      "col_cap": "Cap (%)",
+      "server_label": "{{machine}} runs the Fadenstack server",
+      "cap_label": "Cap for {{machine}} in percent",
+      "from_tune": "From faden tune",
+      "none": "None",
+      "server_help": "Tick the machine that also runs the Fadenstack server. Without a cap of its own, it takes the share faden tune keeps for models there.",
+      "placement_note": "Copies that Ray places freely among several machines are not counted against one machine.",
+      "invalid": "Enter a whole number from 1 to 100, or leave the field empty.",
+      "save": "Save",
+      "saved": "Saved."
+    },
     "model_downloads": {
       "title": "Where the machines get models",
       "title_standalone": "Where the Mac gets models",

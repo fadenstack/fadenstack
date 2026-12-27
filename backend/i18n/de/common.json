@@ -3820,6 +3820,22 @@
       "on_warning": "Der Cluster startet auf jeder Maschine neu. Seine Modelle halten an und laden neu, bei einem großen Modell dauert das Minuten.",
       "restart_confirm": "Cluster neu starten"
     },
+    "machine_caps": {
+      "title": "Speicher für Modelle je Maschine",
+      "detail": "Eine Obergrenze legt fest, wie viel vom Beschleunigerspeicher einer Maschine die Modelle dieses Clusters zusammen belegen. Ein Modell zu speichern, seinen Anteil oder seine Kopien zu erhöhen oder es zu starten, wird abgelehnt, wenn es die Obergrenze überschreiten würde. Eine Maschine ohne Obergrenze wird nicht geprüft.",
+      "col_machine": "Maschine",
+      "col_server": "Fadenstack-Server",
+      "col_cap": "Obergrenze (%)",
+      "server_label": "{{machine}} führt den Fadenstack-Server aus",
+      "cap_label": "Obergrenze für {{machine}} in Prozent",
+      "from_tune": "Aus faden tune",
+      "none": "Keine",
+      "server_help": "Markieren Sie die Maschine, die auch den Fadenstack-Server ausführt. Ohne eigene Obergrenze gilt für sie der Anteil, den faden tune dort für Modelle freihält.",
+      "placement_note": "Kopien, die Ray frei auf mehrere Maschinen verteilt, werden keiner einzelnen Maschine angerechnet.",
+      "invalid": "Geben Sie eine ganze Zahl von 1 bis 100 ein, oder lassen Sie das Feld leer.",
+      "save": "Speichern",
+      "saved": "Gespeichert."
+    },
     "model_downloads": {
       "title": "Woher die Maschinen Modelle bekommen",
       "title_standalone": "Woher der Mac Modelle bekommt",

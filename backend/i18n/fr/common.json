@@ -3820,6 +3820,22 @@
       "on_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle.",
       "restart_confirm": "Redémarrer le cluster"
     },
+    "machine_caps": {
+      "title": "Mémoire pour les modèles par machine",
+      "detail": "Un plafond limite la part de la mémoire des accélérateurs d'une machine que les modèles de ce cluster occupent ensemble. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait le plafond. Une machine sans plafond n'est pas vérifiée.",
+      "col_machine": "Machine",
+      "col_server": "Serveur Fadenstack",
+      "col_cap": "Plafond (%)",
+      "server_label": "{{machine}} exécute le serveur Fadenstack",
+      "cap_label": "Plafond pour {{machine}} en pourcentage",
+      "from_tune": "Depuis faden tune",
+      "none": "Aucun",
+      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Sans plafond propre, elle reçoit la part que faden tune y réserve aux modèles.",
+      "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
+      "invalid": "Saisissez un nombre entier de 1 à 100, ou laissez le champ vide.",
+      "save": "Enregistrer",
+      "saved": "Enregistré."
+    },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
       "title_standalone": "D'où le Mac obtient les modèles",
