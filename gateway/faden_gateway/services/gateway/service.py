@@ -2851,6 +2851,8 @@ class GatewayService:
             contract={str(t.get("name", "")): str(t.get("risk") or "") for t in tools} if req.agent else None,
             annotations=annotations,
             approvals={str(t.get("name", "")): str(t["approval"]) for t in tools if t.get("approval")},
+            # An SDK's tool an admin accepted counts for that agent alone (tool_classes.Classifier, step 4).
+            agent_id=req.agent.agent.id if req.agent is not None else None,
         )
         req.checks.append(ToolModeCheck(req.classifier, req.tool_mode.mode))
 

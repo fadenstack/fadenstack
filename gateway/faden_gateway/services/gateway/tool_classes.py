@@ -54,9 +54,10 @@ from types import MappingProxyType
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_gateway.db.models.gateway import ToolClassification
+from faden_gateway.db.models.gateway import ToolClassification, ToolDefaultsSeed
 
 logger = logging.getLogger(__name__)
 
@@ -177,11 +178,18 @@ class Classified:
 
 @dataclass(frozen=True, slots=True)
 class ClassRule:
-    """An admin's classification rule."""
+    """A classification row: an admin's rule, core's seeded default, or an SDK's tool an admin accepted.
+
+    ``origin`` (``ToolClassification.origin``) decides where :class:`Classifier` tries it: ``admin`` first (a
+    glob), ``sdk`` after the agent's contract and only for *agent_id* (an exact name), ``default`` after that
+    (an exact name).
+    """
 
     pattern: str
     tool_class: str  # read | write | destructive | annotations
     open_world: bool | None = None
+    origin: str = "admin"  # admin | default | sdk
+    agent_id: str | None = None
 
 
 def from_annotations(annotations: Mapping[str, Any] | None) -> tuple[ToolClass, bool | None]:
@@ -217,6 +225,10 @@ SDK_READ_RESULT = "read_result"
 #: 2026). The SDKs keep these names (0.3.0): an app cannot give one to a tool of its own, so the word reaches no other
 #: tool. An admin's rule or the agent's contract still decides the class; the open-world mark stays whatever they say.
 #: ``run_skill_script`` has no class here (unknown): it is always held back (:func:`sdk_tools_allowed`).
+#:
+#: Since 0.7.5 these are core's defaults, version 1 (:data:`DEFAULTS`): each tenant gets them as rows
+#: (``origin`` ``default``), which an admin may change or delete in the console. The classifier reads the tenant's
+#: rows once the tenant is seeded (:class:`TenantRules`), and this constant only where it is not (yet).
 SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
     SDK_TOOL_SEARCH: (ToolClass.READ, False),
     SDK_LOAD_SKILL: (ToolClass.READ, False),
@@ -226,6 +238,14 @@ SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
 })
 #: Every name the SDKs keep for their own tools.
 SDK_TOOL_NAMES = frozenset({*SDK_TOOLS, SDK_RUN_SKILL_SCRIPT})
+#: Core's defaults for the SDKs' own tools, by version. A tenant is given each version once
+#: (``llm_gateway_tool_defaults_seed``), so a default an admin deleted stays deleted. A later release adds a version;
+#: it never changes an earlier one (the 0.7.5 migration seeds version 1 as written there).
+DEFAULTS: Mapping[int, Mapping[str, tuple[ToolClass, bool]]] = MappingProxyType({1: SDK_TOOLS})
+DEFAULTS_VERSION = max(DEFAULTS)
+#: Tools that reach outside whatever any row or contract says: the query of the SDKs' web search leaves the
+#: organisation (sdk/51 F06). A code floor, not data: deleting or changing the default row does not lift it.
+OPEN_WORLD_FLOOR = frozenset({SDK_WEB_SEARCH})
 
 
 def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
@@ -246,9 +266,40 @@ def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
     return frozenset(allowed)
 
 
+class TenantRules(tuple[ClassRule, ...]):
+    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them, and whether core's defaults are
+    among them.
+
+    *seeded*: the tenant was given the current defaults (``llm_gateway_tool_defaults_seed``), so its ``default``
+    rows are core's word on the SDKs' tools, a missing one included (an admin deleted it: the tool is unknown).
+    Not seeded (seeding failed, or rows built without the database), :data:`SDK_TOOLS` stands in for them, as
+    before 0.7.5: never looser than that.
+    """
+
+    seeded: bool
+
+    def __new__(cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False) -> TenantRules:
+        made = super().__new__(cls, rows)
+        made.seeded = seeded
+        return made
+
+
 @dataclass(frozen=True)
 class Classifier:
-    """Classifies the tools of one request."""
+    """Classifies the tools of one request.
+
+    The class comes from the first that applies (ASVS 5.0 V8.3.1: the gateway decides, from what an admin
+    accepted, never from what a client claims):
+
+    1. an admin's rule (``origin`` ``admin``, a glob, by priority);
+    2. the gateway's own tools: read;
+    3. the agent's host tool contract (``risk``);
+    4. an SDK's tool an admin accepted for this agent (``origin`` ``sdk``, :attr:`agent_id`, the exact name):
+       an SDK's declaration is a proposal until then, and another agent's call or a renamed tool stays unknown;
+    5. core's default for the SDKs' own tools (``origin`` ``default``, the exact name), where :data:`SDK_TOOLS`
+       stood before 0.7.5, so a tenant's seeded defaults give every tool the class it had;
+    6. else ``unknown``.
+    """
 
     rules: tuple[ClassRule, ...] = ()
     #: The gateway's own tools: all read.
@@ -259,16 +310,37 @@ class Classifier:
     annotations: Mapping[str, Mapping[str, Any]] | None = None
     #: The agent's host tool contract: name -> approval, for the tools that set one.
     approvals: Mapping[str, str] | None = None
+    #: The agent of the request: an SDK's tool an admin accepted counts only for that agent (step 4).
+    agent_id: str | None = None
 
     def classify(self, name: str) -> Classified:
         found = self._classify(name)
-        if SDK_TOOLS.get(name, (None, False))[1] and found.open_world is not True:
+        if name in OPEN_WORLD_FLOOR and found.open_world is not True:
             found = replace(found, open_world=True)  # the SDKs' web search reaches outside, whoever set the class
         approval = (self.approvals or {}).get(name)
         return replace(found, approval=approval) if approval else found
 
+    def accepted(self, name: str) -> ClassRule | None:
+        """The SDK tool *name* an admin accepted for this request's agent (step 4); ``None`` without one."""
+        if self.agent_id is None:
+            return None
+        return next((
+            r for r in self.rules if r.origin == "sdk" and r.agent_id == self.agent_id and r.pattern == name
+        ), None)
+
+    def default(self, name: str) -> tuple[ToolClass, bool | None] | None:
+        """Core's default for the SDK tool *name* in this tenant (step 5); ``None`` without one."""
+        if isinstance(self.rules, TenantRules) and self.rules.seeded:
+            row = next((r for r in self.rules if r.origin == "default" and r.pattern == name), None)
+            if row is None or row.tool_class not in ("read", "write", "destructive"):
+                return None
+            return ToolClass(row.tool_class), row.open_world
+        return SDK_TOOLS.get(name)
+
     def _classify(self, name: str) -> Classified:
-        rule = next((r for r in self.rules if fnmatch.fnmatchcase(name, r.pattern)), None)
+        rule = next((
+            r for r in self.rules if r.origin == "admin" and fnmatch.fnmatchcase(name, r.pattern)
+        ), None)
         if rule is not None:
             if rule.tool_class == "annotations":
                 claimed, open_world = from_annotations((self.annotations or {}).get(name))
@@ -280,19 +352,28 @@ class Classifier:
         risk = (self.contract or {}).get(name)
         if risk in ("read", "write", "destructive"):
             return Classified(name, ToolClass(risk), "agent")
-        if name in SDK_TOOLS:
-            tool_class, open_world = SDK_TOOLS[name]
-            return Classified(name, tool_class, "sdk", open_world)
+        accepted = self.accepted(name)
+        if accepted is not None and accepted.tool_class in ("read", "write", "destructive"):
+            return Classified(name, ToolClass(accepted.tool_class), "declared", accepted.open_world)
+        default = self.default(name)
+        if default is not None:
+            return Classified(name, default[0], "sdk", default[1])
         open_world = ((self.annotations or {}).get(name) or {}).get("openWorldHint")
         return Classified(name, ToolClass.UNKNOWN, "none", open_world)
 
 
 class ClassRules:
-    """Each tenant's classification rules, read once per 30 s per worker."""
+    """Each tenant's classification rows, read once per 30 s per worker.
+
+    A tenant not yet given core's current defaults (:data:`DEFAULTS`) is given them on the first read, on a
+    session of its own: core has no moment when a tenant is made, and the 0.7.5 migration seeds only the tenants
+    it knows. Seeding that fails is logged and tried again on the next read; meanwhile :data:`SDK_TOOLS` stands
+    in (:class:`TenantRules`), as before 0.7.5.
+    """
 
     def __init__(self, ttl_sec: float = 30.0) -> None:
         self.ttl_sec = ttl_sec
-        self._cache: dict[str, tuple[float, tuple[ClassRule, ...]]] = {}
+        self._cache: dict[str, tuple[float, TenantRules]] = {}
 
     def invalidate(self, tenant_id: str | None = None) -> None:
         if tenant_id is None:
@@ -300,18 +381,73 @@ class ClassRules:
         else:
             self._cache.pop(tenant_id, None)
 
-    async def for_tenant(self, session: AsyncSession, tenant_id: str) -> tuple[ClassRule, ...]:
+    async def for_tenant(self, session: AsyncSession, tenant_id: str) -> TenantRules:
         cached = self._cache.get(tenant_id)
         if cached is not None and cached[0] > time.monotonic():
             return cached[1]
+        version = await session.scalar(
+            select(ToolDefaultsSeed.version).where(ToolDefaultsSeed.tenant_id == tenant_id),
+        )
+        if version is None or version < DEFAULTS_VERSION:
+            seeded = await seed_defaults(session.bind, tenant_id, after=version or 0)
+        else:
+            seeded = True
         rows = (await session.execute(
             select(ToolClassification)
             .where(ToolClassification.tenant_id == tenant_id)
             .order_by(ToolClassification.priority, ToolClassification.created_at),
         )).scalars().all()
-        rules = tuple(ClassRule(r.tool_pattern, r.tool_class, r.open_world) for r in rows)
+        rules = TenantRules(
+            (ClassRule(r.tool_pattern, r.tool_class, r.open_world, r.origin or "admin", r.agent_id) for r in rows),
+            seeded=seeded,
+        )
         self._cache[tenant_id] = (time.monotonic() + self.ttl_sec, rules)
         return rules
+
+
+async def seed_defaults(bind: Any, tenant_id: str, *, after: int = 0) -> bool:
+    """Give *tenant_id* core's defaults of every version above *after*; whether the tenant has them now.
+
+    On a session of its own, so the request's own work is not committed with it. A default row already there
+    is kept as it is; another worker seeding at the same moment is no error. A failure is logged and answers
+    ``False``: the caller then classifies as before 0.7.5 (:data:`SDK_TOOLS`), never looser.
+    """
+    wanted = {
+        name: value for version, names in sorted(DEFAULTS.items()) if version > after
+        for name, value in names.items()
+    }
+    try:
+        async with AsyncSession(bind, expire_on_commit=False) as own:
+            present = set((await own.execute(
+                select(ToolClassification.tool_pattern).where(
+                    ToolClassification.tenant_id == tenant_id, ToolClassification.origin == "default",
+                ),
+            )).scalars().all())
+            for name, (tool_class, open_world) in wanted.items():
+                if name not in present:
+                    own.add(ToolClassification(
+                        tenant_id=tenant_id, tool_pattern=name, tool_class=tool_class.value,
+                        open_world=open_world, priority=DEFAULT_PRIORITY, origin="default",
+                        note="Core's default for this SDK tool.",
+                    ))
+            marker = await own.get(ToolDefaultsSeed, tenant_id)
+            if marker is None:
+                own.add(ToolDefaultsSeed(tenant_id=tenant_id, version=DEFAULTS_VERSION))
+            else:
+                marker.version = max(marker.version, DEFAULTS_VERSION)
+            await own.commit()
+    except IntegrityError:
+        # Another worker seeded the tenant at the same moment: its rows and marker stand.
+        logger.info("Tool defaults for tenant %s were seeded by another worker", tenant_id)
+        return True
+    except Exception:
+        logger.exception("Could not seed the tool defaults of tenant %s; the built-in ones apply", tenant_id)
+        return False
+    return True
+
+
+#: The priority of a seeded default row: exact names, so it only orders the console's list.
+DEFAULT_PRIORITY = 1000
 
 
 class_rules = ClassRules()
