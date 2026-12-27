@@ -1,6 +1,6 @@
 /**
- * Caps per machine are typed in percent and saved as shares, with the rest of
- * the cluster's config; the server's host is one machine or none.
+ * Only the server's host is chosen here: one machine or none, saved with the
+ * rest of the cluster's config. Caps per machine are not offered.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,52 +22,39 @@ afterEach(() => {
 });
 
 describe("MachineCapsCard", () => {
-  it("shows the stored caps in percent and the server's host", () => {
-    render(
-      <MachineCapsCard
-        cluster={cluster({ machine_caps: { [WORKER.id]: 0.6 }, server_host_machine: HEAD.id })}
-        machines={[HEAD, WORKER]}
-      />,
-    );
+  it("shows the server's host and no cap fields", () => {
+    render(<MachineCapsCard cluster={cluster({ server_host_machine: HEAD.id })} machines={[HEAD, WORKER]} />);
 
     expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).not.toBeChecked();
-    expect(screen.getByRole("textbox", { name: "Cap for spark-b in percent" })).toHaveValue("60");
-    expect(screen.getByRole("textbox", { name: "Cap for spark-a in percent" })).toHaveAttribute(
-      "placeholder",
-      "From faden tune",
-    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("saves caps as shares and keeps the rest of the config", async () => {
-    vi.spyOn(inferenceApi, "getEnvironment").mockResolvedValue(cluster({ ray_tls: true, head_runs_models: false }));
+  it("saves the server's host, keeps the rest of the config and drops a cap per machine", async () => {
+    vi.spyOn(inferenceApi, "getEnvironment").mockResolvedValue(
+      cluster({ ray_tls: true, head_runs_models: false, machine_caps: { [WORKER.id]: 0.6 } }),
+    );
     const saved = vi.spyOn(inferenceApi, "updateEnvironment").mockResolvedValue({} as InferenceEnvironment);
     render(<MachineCapsCard cluster={cluster({ ray_tls: true })} machines={[HEAD, WORKER]} />);
 
     fireEvent.click(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Cap for spark-b in percent" }), { target: { value: "55" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith(ENV, {
-        config: {
-          ray_tls: true,
-          head_runs_models: false,
-          machine_caps: { [WORKER.id]: 0.55 },
-          server_host_machine: HEAD.id,
-        },
+        config: { ray_tls: true, head_runs_models: false, server_host_machine: HEAD.id },
       }),
     );
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
   });
 
-  it("refuses a cap that is not a whole number from 1 to 100", () => {
-    render(<MachineCapsCard cluster={cluster({})} machines={[HEAD]} />);
+  it("moves the mark when another machine is ticked", () => {
+    render(<MachineCapsCard cluster={cluster({ server_host_machine: HEAD.id })} machines={[HEAD, WORKER]} />);
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Cap for spark-a in percent" }), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" }));
 
-    expect(screen.getByText(/whole number from 1 to 100/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "spark-b runs the Fadenstack server" })).toBeChecked();
   });
 
   it("clears the server's host when it is unticked", async () => {
@@ -78,6 +65,6 @@ describe("MachineCapsCard", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "spark-a runs the Fadenstack server" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(saved).toHaveBeenCalledWith(ENV, { config: { machine_caps: {} } }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith(ENV, { config: {} }));
   });
 });

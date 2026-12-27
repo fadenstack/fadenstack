@@ -3819,18 +3819,13 @@
       "restart_confirm": "Restart the cluster"
     },
     "machine_caps": {
-      "title": "Memory for models per machine",
-      "detail": "A cap limits how much of a machine's accelerator memory this cluster's models take together. Saving a model, raising its share or copies, or starting it is refused when it would pass the cap. A machine without a cap is not checked.",
+      "title": "Memory for models beside the server",
+      "detail": "On the machine that also runs the Fadenstack server, this cluster's models together may take only the share faden tune keeps for models there. Saving a model, raising its share or copies, or starting it is refused when it would pass that share. Other machines are not checked.",
       "col_machine": "Machine",
       "col_server": "Fadenstack server",
-      "col_cap": "Cap (%)",
       "server_label": "{{machine}} runs the Fadenstack server",
-      "cap_label": "Cap for {{machine}} in percent",
-      "from_tune": "From faden tune",
-      "none": "None",
-      "server_help": "Tick the machine that also runs the Fadenstack server. Without a cap of its own, it takes the share faden tune keeps for models there.",
+      "server_help": "Tick the machine that also runs the Fadenstack server. If faden tune keeps no share for models there, nothing is checked.",
       "placement_note": "Copies that Ray places freely among several machines are not counted against one machine.",
-      "invalid": "Enter a whole number from 1 to 100, or leave the field empty.",
       "save": "Save",
       "saved": "Saved."
     },

@@ -83,7 +83,7 @@ der Seite des Macs anlegt. Hat der Mac schon eine, öffnet der Assistent sie unt
 | Eine Übersicht | Aktive **Maschinen**, **Beschleuniger**, **Freie Beschleuniger**, **Bereitstellungen**. |
 | **So ist dieser Cluster verbunden** | Die Maschinen und wie sie miteinander verbunden sind. Wählen Sie eine Maschine, um zu sehen, was sie ausführt, und um **Leeren** oder **Aus Cluster entfernen** zu wählen. Wenn der Server die Metriken des Clusters sammelt, öffnet **Metrik-Dashboard öffnen** sein Grafana-Dashboard. |
 | **Modelle auf diesem Cluster** | Jede Bereitstellung mit ihrem Zustand und ihren Kopien. |
-| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen**, **Modelle auf der Head-Maschine** (ab zwei Maschinen), **Speicher für Modelle je Maschine** und **Woher die Maschinen Modelle bekommen**. |
+| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen**, **Modelle auf der Head-Maschine** (ab zwei Maschinen) und **Woher die Maschinen Modelle bekommen**. |
 | **Erweitert** | Die **Zustandsprüfungen**, die der Server ausgeführt hat, **Netzwerk ändern** und der Rohstatus. |
 
 Wenn eine Bereitstellung auf dem Cluster nicht starten kann, sagt das ein Hinweis oben auf der Seite, mit der Meldung
@@ -290,13 +290,6 @@ Bei einem Cluster mit zwei oder mehr Maschinen können Sie **Modelle auf der Hea
 Die Head-Maschine bietet Ray dann keinen Beschleuniger an, daher laufen die Modelle auf den anderen Maschinen.
 Nutzen Sie das, wenn die Head-Maschine auch den Fadenstack-Server beherbergt. Jedes Umschalten startet den Cluster
 und seine Modelle neu.
-
-## Speicher für Modelle je Maschine {#memory-for-models-per-machine}
-
-Die Karte **Speicher für Modelle je Maschine** begrenzt, wie viel vom Beschleunigerspeicher einer Maschine die
-Modelle dieses Clusters zusammen belegen. Markieren Sie die Maschine, die auch den Fadenstack-Server ausführt. Ohne
-eigene Obergrenze gilt für sie der Anteil, den `faden tune` für Modelle freihält. Speichern, Hochskalieren oder
-Starten über eine Obergrenze hinaus wird abgelehnt. Kopien, die Ray frei verteilt, zählen nicht mit.
 
 ## Woher die Maschinen Modelle bekommen {#where-the-machines-get-models}
 

@@ -55,7 +55,7 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
         except EnvironmentConfigRefused as exc:
             raise AdmissionRefused(str(exc)) from exc
         await self._check_head_runs_models(session, current, config)
-        await self._check_machine_caps(session, current, config)
+        await self._check_server_host_machine(session, current, config)
         return config
 
     @staticmethod
@@ -82,36 +82,31 @@ class RayEnvironmentManager(BaseRayEnvironmentManager):
 
 
     @staticmethod
-    async def _check_machine_caps(
+    async def _check_server_host_machine(
         session: AsyncSession, current: InferenceEnvironment | None, config: dict[str, Any] | None,
     ) -> None:
-        """Refuse a cap that is not a share, or that names no machine of the cluster.
+        """Refuse a server's host that names no machine of the cluster, and caps for single machines.
 
-        A value the cluster already has passes, so saving other settings of a
-        cluster that lost a machine since does not fail here.
+        Only the server's host is capped, by the share ``faden tune`` keeps for
+        models there (``machine_caps``); a cap per machine is not offered, and
+        the config model would drop one without a word. A value the cluster
+        already has passes, so saving other settings of a cluster that lost a
+        machine since does not fail here.
         """
         config = config or {}
         previous = (current.config_json or {}) if current is not None else {}
         caps = config.get("machine_caps")
+        if caps not in (None, {}) and caps != previous.get("machine_caps"):
+            raise AdmissionRefused(
+                "machine_caps is not available: only the machine that also runs the Fadenstack server is "
+                "checked, against the share faden tune keeps for models there. Set server_host_machine instead."
+            )
         host = config.get("server_host_machine")
-        if caps in (None, {}) and host is None:
+        if host is None:
             return
-        if caps is not None and not isinstance(caps, dict):
-            raise AdmissionRefused("machine_caps must be an object of machine ids and shares.")
         machines = await EnvironmentNodeDAO(session).machines(current.id) if current is not None else []
         ids = {str(m.id) for m in machines}
-        old_caps = previous.get("machine_caps") or {}
-        for node_id, share in (caps or {}).items():
-            if old_caps.get(node_id) == share:
-                continue
-            number = share if isinstance(share, (int, float)) and not isinstance(share, bool) else None
-            if number is None or not 0 < number <= 1:
-                raise AdmissionRefused(
-                    f"machine_caps for {node_id} must be a share above 0 and at most 1 (0.7 is 70 %)."
-                )
-            if str(node_id) not in ids:
-                raise AdmissionRefused(f"machine_caps names {node_id}, which is not a machine of this cluster.")
-        if host is not None and host != previous.get("server_host_machine") and str(host) not in ids:
+        if host != previous.get("server_host_machine") and str(host) not in ids:
             raise AdmissionRefused(
                 f"server_host_machine names {host}, which is not a machine of this cluster."
             )
@@ -127,10 +122,11 @@ class RayDeploymentManager(BaseRayDeploymentManager):
 
         Refused: copies pinned to the head while it runs no models
         (``head_runs_models`` off), where Ray would never place them, and
-        copies that take a capped machine past its cap (``machine_caps``).
+        copies that take the server's host past the share ``faden tune``
+        keeps for models there (``machine_caps``).
 
         A deployment that asks for no share of its whole accelerators' memory
-        first gets the room its capped machine has left, written into *spec*
+        first gets the room the server's host has left, written into *spec*
         (``machine_caps.fill_default_share``).
         """
         await self._refuse_head_pin(session, environment, spec)

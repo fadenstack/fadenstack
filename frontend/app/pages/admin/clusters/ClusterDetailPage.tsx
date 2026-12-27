@@ -751,7 +751,7 @@ export default function ClusterDetailPage() {
         />
       )}
 
-      {/* --- how much memory the models may take on each machine ------------- */}
+      {/* --- the machine that also runs the server, and its memory for models --- */}
       {!standalone && driverKnown && (
         <MachineCapsCard
           cluster={cluster}

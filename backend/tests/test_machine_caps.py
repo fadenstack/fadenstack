@@ -1,9 +1,10 @@
-"""A machine's cap: how much of its accelerator memory a cluster's models may take together.
+"""The server's host's cap: how much of its accelerator memory a cluster's models may take together.
 
 On the DGX Spark the models share the machine's only memory with everything
-else on it, the Fadenstack server included when it is the server's host. The
-cap is refused past on a first save, a share change, a scale-up and a start;
-a step down always passes.
+else on it, the Fadenstack server included when it is the server's host. Only
+that machine is capped, by the share ``faden tune`` keeps for models there.
+The cap is refused past on a first save, a share change, a scale-up and a
+start; a step down always passes. Other machines are not checked.
 """
 
 from __future__ import annotations
@@ -148,15 +149,14 @@ async def test_without_a_stored_reserve_the_server_host_is_not_capped(
     await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.50))
 
 
-async def test_an_operators_cap_wins_over_the_reserve(deployment_env, dbsession: AsyncSession, reserve) -> None:
+async def test_a_stored_cap_for_a_machine_is_not_applied(deployment_env, dbsession: AsyncSession, reserve) -> None:
     reserve(0.7)
     host = str(node_id(deployment_env))
     env, _dep, _node = await _one_box(
         dbsession, deployment_env, server_host_machine=host, machine_caps={host: 0.5},
     )
 
-    with pytest.raises(AdmissionRefused, match="50 %.*the cap set for it on this cluster"):
-        await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.10))
+    await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.10))  # 55 %: only tune's 70 % counts
 
 
 def node_id(deployment_env) -> uuid.UUID:  # noqa: ANN001
@@ -168,9 +168,10 @@ def node_id(deployment_env) -> uuid.UUID:  # noqa: ANN001
 # ---------------------------------------------------------------------------
 
 
-async def test_a_share_change_past_the_cap_is_refused(deployment_env, dbsession: AsyncSession) -> None:
+async def test_a_share_change_past_the_cap_is_refused(deployment_env, dbsession: AsyncSession, reserve) -> None:
+    reserve(0.7)
     host = str(node_id(deployment_env))
-    _env, dep, node = await _one_box(dbsession, deployment_env, machine_caps={host: 0.7})
+    _env, dep, node = await _one_box(dbsession, deployment_env, server_host_machine=host)
     await _add(dbsession, dep, _spec(0.20))
     service = DeploymentService(dbsession)
 
@@ -181,9 +182,10 @@ async def test_a_share_change_past_the_cap_is_refused(deployment_env, dbsession:
     assert dep.spec_json["resources"]["replica"]["gpus"] == 0.50
 
 
-async def test_a_scale_up_past_the_cap_is_refused(deployment_env, dbsession: AsyncSession) -> None:
+async def test_a_scale_up_past_the_cap_is_refused(deployment_env, dbsession: AsyncSession, reserve) -> None:
+    reserve(0.7)
     host = str(node_id(deployment_env))
-    _env, dep, _node = await _one_box(dbsession, deployment_env, machine_caps={host: 0.7})
+    _env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
     dep.spec_json = _spec(0.30)
     service = DeploymentService(dbsession)
 
@@ -192,9 +194,12 @@ async def test_a_scale_up_past_the_cap_is_refused(deployment_env, dbsession: Asy
     await service.update(dep.id, spec=_spec(0.30, 2))
 
 
-async def test_a_start_is_refused_when_the_others_took_the_room(deployment_env, dbsession: AsyncSession) -> None:
+async def test_a_start_is_refused_when_the_others_took_the_room(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
     host = str(node_id(deployment_env))
-    _env, dep, _node = await _one_box(dbsession, deployment_env, machine_caps={host: 0.7})
+    _env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
     dep.desired_state = "stopped"
     await _add(dbsession, dep, _spec(0.40))
     service = DeploymentService(dbsession)
@@ -203,11 +208,14 @@ async def test_a_start_is_refused_when_the_others_took_the_room(deployment_env, 
         await service.update(dep.id, desired_state="active")
 
 
-async def test_a_step_down_passes_on_a_machine_over_its_cap(deployment_env, dbsession: AsyncSession) -> None:
+async def test_a_step_down_passes_on_a_machine_over_its_cap(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.3)
     host = str(node_id(deployment_env))
-    _env, dep, _node = await _one_box(dbsession, deployment_env, machine_caps={host: 0.3})
+    _env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
 
-    # 0.45 is over the cap set after it was saved; less of it is still allowed.
+    # 0.45 is over a cap lowered by faden tune after it was saved; less of it is still allowed.
     await DeploymentService(dbsession).update(dep.id, spec=_spec(0.40))
     await DeploymentService(dbsession).update(dep.id, desired_state="stopped")
 
@@ -218,10 +226,11 @@ async def test_a_step_down_passes_on_a_machine_over_its_cap(deployment_env, dbse
 
 
 async def test_copies_ray_places_freely_are_not_counted_against_one_machine(
-    probe_env, dbsession: AsyncSession,
+    probe_env, dbsession: AsyncSession, reserve,
 ) -> None:
+    reserve(0.3)
     _cp, env, nodes = probe_env
-    env.config_json = {"machine_caps": {str(nodes[0].id): 0.3}}
+    env.config_json = {"server_host_machine": str(nodes[0].id)}
     admit = _ray_driver().deployment_manager.admit
 
     await admit(dbsession, env, _spec(0.45))
@@ -230,13 +239,28 @@ async def test_copies_ray_places_freely_are_not_counted_against_one_machine(
 
 
 async def test_with_the_head_out_of_ray_the_other_machine_carries_every_copy(
-    probe_env, dbsession: AsyncSession,
+    probe_env, dbsession: AsyncSession, reserve,
 ) -> None:
+    reserve(0.5)
     _cp, env, nodes = probe_env
-    env.config_json = {"head_runs_models": False, "machine_caps": {str(nodes[1].id): 0.5}}
+    env.config_json = {"head_runs_models": False, "server_host_machine": str(nodes[1].id)}
 
     with pytest.raises(AdmissionRefused, match=nodes[1].agent_id):
         await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.60))
+
+
+async def test_machines_other_than_the_servers_host_are_not_checked(
+    probe_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.3)
+    _cp, env, nodes = probe_env
+    env.config_json = {"server_host_machine": str(nodes[0].id)}
+    spec = _whole()
+    spec["resources"]["replica"]["machine"] = nodes[1].agent_id
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.95, machine=nodes[1].agent_id))
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+    assert _asked(spec) is None  # the compiler's default stays on a machine without a cap
 
 
 # ---------------------------------------------------------------------------
@@ -247,14 +271,12 @@ async def test_with_the_head_out_of_ray_the_other_machine_carries_every_copy(
 @pytest.mark.parametrize(
     ("config", "refusal"),
     [
-        ({"machine_caps": {"HEAD": 1.5}}, "at most 1"),
-        ({"machine_caps": {"HEAD": 0}}, "above 0"),
-        ({"machine_caps": {"HEAD": "70 %"}}, "share"),
-        ({"machine_caps": {str(uuid.UUID(int=7)): 0.7}}, "not a machine of this cluster"),
+        ({"machine_caps": {"HEAD": 0.7}}, "machine_caps is not available"),
+        ({"machine_caps": "70 %"}, "machine_caps is not available"),
         ({"server_host_machine": str(uuid.UUID(int=7))}, "not a machine of this cluster"),
     ],
 )
-async def test_caps_must_be_shares_of_the_clusters_machines(
+async def test_only_the_servers_host_can_be_set_and_only_to_a_machine_of_the_cluster(
     probe_env, dbsession: AsyncSession, config: dict[str, Any], refusal: str,
 ) -> None:
     _cp, env, nodes = probe_env
@@ -267,10 +289,18 @@ async def test_caps_must_be_shares_of_the_clusters_machines(
         await _ray_driver().environment_manager.prepare_config(dbsession, env, config)
 
 
-async def test_a_cap_and_the_server_host_can_be_set_on_the_clusters_machines(
+async def test_the_server_host_can_be_set_on_the_clusters_machines(probe_env, dbsession: AsyncSession) -> None:
+    _cp, env, nodes = probe_env
+    config = {"server_host_machine": str(nodes[0].id)}
+
+    assert await _ray_driver().environment_manager.prepare_config(dbsession, env, config) == config
+
+
+async def test_a_cap_the_cluster_already_holds_does_not_block_other_settings(
     probe_env, dbsession: AsyncSession,
 ) -> None:
     _cp, env, nodes = probe_env
+    env.config_json = {"machine_caps": {str(nodes[1].id): 0.6}}
     config = {"machine_caps": {str(nodes[1].id): 0.6}, "server_host_machine": str(nodes[0].id)}
 
     assert await _ray_driver().environment_manager.prepare_config(dbsession, env, config) == config
@@ -303,9 +333,12 @@ async def test_the_server_host_gives_a_new_model_the_room_it_has_left(
     assert _asked(spec) == 0.25  # 0.70 less the 0.45 the other model takes
 
 
-async def test_the_default_is_never_more_than_the_compilers(deployment_env, dbsession: AsyncSession) -> None:
+async def test_the_default_is_never_more_than_the_compilers(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(1.0)
     host = str(node_id(deployment_env))
-    env, dep, _node = await _one_box(dbsession, deployment_env, machine_caps={host: 1.0})
+    env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
     dep.desired_state = "stopped"
     spec = _whole()
 
@@ -347,15 +380,16 @@ async def test_with_too_little_room_nothing_is_filled_in_and_the_check_refuses(
 
 
 async def test_without_a_cap_or_with_a_shared_accelerator_nothing_is_filled_in(
-    deployment_env, dbsession: AsyncSession,
+    deployment_env, dbsession: AsyncSession, reserve,
 ) -> None:
+    reserve(0.9)
     host = str(node_id(deployment_env))
     env, _dep, _node = await _one_box(dbsession, deployment_env)
     spec = _whole()
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)
     assert _asked(spec) is None
 
-    env.config_json = {**(env.config_json or {}), "machine_caps": {host: 0.9}}
+    env.config_json = {**(env.config_json or {}), "server_host_machine": host}
     shared = _spec(0.2)
     await _ray_driver().deployment_manager.admit(dbsession, env, shared)
     assert "gpu_memory_utilization" not in shared["engine"]["config"]

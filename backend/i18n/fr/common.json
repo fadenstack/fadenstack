@@ -3821,18 +3821,13 @@
       "restart_confirm": "Redémarrer le cluster"
     },
     "machine_caps": {
-      "title": "Mémoire pour les modèles par machine",
-      "detail": "Un plafond limite la part de la mémoire des accélérateurs d'une machine que les modèles de ce cluster occupent ensemble. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait le plafond. Une machine sans plafond n'est pas vérifiée.",
+      "title": "Mémoire pour les modèles à côté du serveur",
+      "detail": "Sur la machine qui exécute aussi le serveur Fadenstack, les modèles de ce cluster ne peuvent occuper ensemble que la part que faden tune y réserve aux modèles. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait cette part. Les autres machines ne sont pas vérifiées.",
       "col_machine": "Machine",
       "col_server": "Serveur Fadenstack",
-      "col_cap": "Plafond (%)",
       "server_label": "{{machine}} exécute le serveur Fadenstack",
-      "cap_label": "Plafond pour {{machine}} en pourcentage",
-      "from_tune": "Depuis faden tune",
-      "none": "Aucun",
-      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Sans plafond propre, elle reçoit la part que faden tune y réserve aux modèles.",
+      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Si faden tune n'y réserve aucune part aux modèles, rien n'est vérifié.",
       "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
-      "invalid": "Saisissez un nombre entier de 1 à 100, ou laissez le champ vide.",
       "save": "Enregistrer",
       "saved": "Enregistré."
     },

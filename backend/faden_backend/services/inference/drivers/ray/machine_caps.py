@@ -1,4 +1,4 @@
-"""How much of a machine's accelerator memory a cluster's models may take together.
+"""How much of the server's host's accelerator memory a cluster's models may take together.
 
 vLLM sizes each copy by its share of an accelerator's memory
 (``gpu_memory_utilization``), and nothing stops several copies on one
@@ -7,24 +7,23 @@ its own (a DGX Spark's), the models also take the memory the rest of the
 machine runs in, the Fadenstack server's stack included when it is the
 server's host.
 
-A machine may carry a cap: the share of each of its accelerators' memory the
-cluster's models may take together. A machine gets one in two ways:
-
-* ``machine_caps`` in the cluster's config, set by an operator for the machine;
-* ``server_host_machine`` names the machine that also runs the Fadenstack
-  server. Its cap is the share ``faden tune`` keeps for models on that host
-  (``FADEN_TUNE_MODEL_RESERVE_PCT`` in the install's ``.env``, which the
-  backend reads as ``model_reserve_pct``). The check reads it each time, so a
-  later ``faden tune --model-reserve-pct`` holds once the backend runs with the
-  new ``.env``; no share is copied into the cluster. An operator's cap for the
-  machine wins.
+Only the machine that also runs the Fadenstack server carries a cap: the
+share of each of its accelerators' memory the cluster's models may take
+together. ``server_host_machine`` in the cluster's config names it. Its cap is
+the share ``faden tune`` keeps for models on that host
+(``FADEN_TUNE_MODEL_RESERVE_PCT`` in the install's ``.env``, which the backend
+reads as ``model_reserve_pct``). The check reads it each time, so a later
+``faden tune --model-reserve-pct`` holds once the backend runs with the new
+``.env``; no share is copied into the cluster. Caps for other machines are not
+offered: a stored share per machine would need a move to bytes later.
 
 A new deployment whose copies take whole accelerators and that asks for no
 share of their memory gets the room its capped machine has left, at most the
 compiler's default (``fill_default_share``). Without that, the default of 0.80
 does not fit beside the server on the server's own host.
 
-A machine without a cap is not checked. The check runs when a deployment is
+Other machines, and the server's host while ``faden tune`` keeps no share
+there, are not checked. The check runs when a deployment is
 created, when its spec changes and when it is started again, and refuses only a
 change that adds load to a capped machine: lowering a share or the copies on a
 machine that is over its cap passes.
@@ -129,10 +128,10 @@ def landing_machine(
 
 
 def cap_of(node: InfraNode, config: RayEnvironmentConfig) -> tuple[float, str] | None:
-    """The machine's cap (a share of each accelerator's memory) and where it comes from, or None."""
-    own = config.machine_caps.get(str(node.id))
-    if own is not None:
-        return float(own), "the cap set for it on this cluster"
+    """The machine's cap (a share of each accelerator's memory) and where it comes from, or None.
+
+    Only the server's host has one, and only while ``faden tune`` keeps a share for models there.
+    """
     reserve = min(1.0, max(0.0, float(settings.model_reserve_pct or 0)))
     if config.server_host_machine and str(config.server_host_machine) == str(node.id) and reserve > 0:
         return reserve, "the share faden tune keeps for models on the server's host"
@@ -220,7 +219,7 @@ async def fill_default_share(
     Returns the share written, or None.
     """
     config = RayEnvironmentConfig.model_validate(environment.config_json or {})
-    if not config.machine_caps and not config.server_host_machine:
+    if not config.server_host_machine:
         return None
     copies = copy_count(spec, DeploymentDesiredState.ACTIVE.value)
     if copies <= 0 or not _asks_for_no_share(spec):
@@ -264,7 +263,7 @@ async def check(
             already take and what this deployment would take.
     """
     config = RayEnvironmentConfig.model_validate(environment.config_json or {})
-    if not config.machine_caps and not config.server_host_machine:
+    if not config.server_host_machine:
         return
     machines = await EnvironmentNodeDAO(session).machines(environment.id)
     if not machines:

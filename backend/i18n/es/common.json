@@ -3821,18 +3821,13 @@
       "restart_confirm": "Reiniciar el clúster"
     },
     "machine_caps": {
-      "title": "Memoria para modelos por máquina",
-      "detail": "Un límite fija cuánta memoria de los aceleradores de una máquina ocupan juntos los modelos de este clúster. Guardar un modelo, aumentar su cuota o sus copias, o iniciarlo se rechaza si superara el límite. Una máquina sin límite no se comprueba.",
+      "title": "Memoria para modelos junto al servidor",
+      "detail": "En la máquina que también ejecuta el servidor de Fadenstack, los modelos de este clúster juntos solo pueden ocupar la cuota que faden tune reserva allí para los modelos. Guardar un modelo, aumentar su cuota o sus copias, o iniciarlo se rechaza si superara esa cuota. Las demás máquinas no se comprueban.",
       "col_machine": "Máquina",
       "col_server": "Servidor de Fadenstack",
-      "col_cap": "Límite (%)",
       "server_label": "{{machine}} ejecuta el servidor de Fadenstack",
-      "cap_label": "Límite para {{machine}} en porcentaje",
-      "from_tune": "De faden tune",
-      "none": "Ninguno",
-      "server_help": "Marque la máquina que también ejecuta el servidor de Fadenstack. Sin un límite propio, se le aplica la cuota que faden tune reserva allí para los modelos.",
+      "server_help": "Marque la máquina que también ejecuta el servidor de Fadenstack. Si faden tune no reserva allí ninguna cuota para los modelos, no se comprueba nada.",
       "placement_note": "Las copias que Ray reparte libremente entre varias máquinas no se cuentan para ninguna máquina concreta.",
-      "invalid": "Introduzca un número entero de 1 a 100 o deje el campo vacío.",
       "save": "Guardar",
       "saved": "Guardado."
     },
