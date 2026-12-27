@@ -252,6 +252,34 @@ def _own_address(address: str) -> str:
     return str(parsed)
 
 
+#: What a token made for the server's own host starts with (the backend's ``nodes/this_host.TOKEN_PREFIX``).
+_THIS_HOST_TOKEN_PREFIX = "here."  # noqa: S105 - a prefix the server puts in front, no secret
+
+
+def _this_host_token_unfit(enrollment_token: str, advertise_host: str, *, remote: bool) -> str:
+    """Why a token made for the server's own host cannot go to this agent; empty when it can.
+
+    A machine that joins at loopback with such a token counts as the host the server reaches at loopback,
+    and the join decides that for good. ``faden deploy`` asks for one only on a Mac, or where the agent
+    joins with an address of its own (``_join_host``). A token passed by hand gets the same rule, and
+    another machine never takes one.
+    """
+    if not enrollment_token.startswith(_THIS_HOST_TOKEN_PREFIX):
+        return ""
+    if remote:
+        return (
+            "This enrollment token is made for the server's own host, not for another machine. Leave out"
+            " --local-node-enrollment-token: a token for that machine is made for you."
+        )
+    if platform.system() == "Darwin" or _join_host(advertise_host):
+        return ""
+    return (
+        "This enrollment token is made for the server's own host, and the agent here has no address of its"
+        " own to join with. Pass --local-node-advertise-host <this host's address>, or leave out"
+        " --local-node-enrollment-token."
+    )
+
+
 def _join_host(advertise_host: str) -> str:
     """The address an agent off a Mac joins with: the one it advertises, when ``_own_address`` takes it.
 
@@ -429,6 +457,10 @@ def provision_local_node_agent(
     backend_url = backend_url.strip() or "http://127.0.0.1:8000"
     advertise_host = advertise_host.strip()
     enrollment_token = enrollment_token.strip()
+    unfit = _this_host_token_unfit(enrollment_token, advertise_host, remote=bool(remote_host))
+    if unfit:
+        error(unfit)
+        return False
 
     if remote_host:
         if agent_dir is None:
