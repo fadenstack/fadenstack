@@ -3827,6 +3827,8 @@
       "col_server": "Servidor de Fadenstack",
       "server_label": "{{machine}} ejecuta el servidor de Fadenstack",
       "server_help": "Marque la máquina que también ejecuta el servidor de Fadenstack. Si faden tune no reserva allí ninguna cuota para los modelos, no se comprueba nada.",
+      "server_found": "Detectada automáticamente",
+      "server_auto": "Mientras no se guarde ninguna elección, queda marcada la máquina que faden deploy --local-node unió en el propio host del servidor. Desmárquela y guarde para no comprobar ninguna máquina.",
       "placement_note": "Las copias que Ray reparte libremente entre varias máquinas no se cuentan para ninguna máquina concreta.",
       "save": "Guardar",
       "saved": "Guardado."

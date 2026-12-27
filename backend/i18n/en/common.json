@@ -3825,6 +3825,8 @@
       "col_server": "Fadenstack server",
       "server_label": "{{machine}} runs the Fadenstack server",
       "server_help": "Tick the machine that also runs the Fadenstack server. If faden tune keeps no share for models there, nothing is checked.",
+      "server_found": "Found automatically",
+      "server_auto": "Until a choice is saved, the machine that faden deploy --local-node joined on the server's own host is ticked for you. Untick it and save to check no machine.",
       "placement_note": "Copies that Ray places freely among several machines are not counted against one machine.",
       "save": "Save",
       "saved": "Saved."
