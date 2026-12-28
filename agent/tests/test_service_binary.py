@@ -114,7 +114,32 @@ def test_a_file_in_a_folder_others_may_write_to_is_refused(tmp_path: Path) -> No
     problem = agent_main._service_binary_problem(str(agent))
 
     assert problem is not None
-    assert "other accounts may write to" in problem
+    assert f"every account may write to {shared}." in problem
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_a_link_to_a_file_in_such_a_folder_is_refused(tmp_path: Path) -> None:
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o777)
+    agent = _executable(shared / "faden-agent")
+    link = tmp_path / "bin" / "faden-agent"
+    link.parent.mkdir()
+    link.symlink_to(agent)
+
+    problem = agent_main._service_binary_problem(str(link))
+
+    assert problem is not None
+    assert f"every account may write to {shared}." in problem
+
+
+def test_a_relative_path_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_main, "_IS_WINDOWS", False)
+
+    problem = agent_main._service_binary_problem("bin/faden-agent")
+
+    assert problem is not None
+    assert "cannot name that path" in problem
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
@@ -133,7 +158,7 @@ def test_start_refuses_before_any_unit_is_written(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(
         agent_main, "_collect_env_lines", lambda: [f"{agent_main._ENV_PREFIX}BACKEND_URL=https://console.example"]
     )
-    monkeypatch.setattr(agent_main, "_agent_binary", lambda: "/opt/faden agent/faden-agent")
+    monkeypatch.setattr(agent_main, "_agent_binary", lambda **_k: "/opt/faden agent/faden-agent")
     for name in ("_cmd_start_linux_user", "_cmd_start_linux", "_cmd_start_windows"):
         monkeypatch.setattr(agent_main, name, lambda *_a, _n=name: written.append(_n))
 
@@ -142,3 +167,19 @@ def test_start_refuses_before_any_unit_is_written(monkeypatch: pytest.MonkeyPatc
 
     assert exited.value.code == 1
     assert written == []
+
+
+def test_join_refuses_before_it_stops_or_files_anything(monkeypatch: pytest.MonkeyPatch) -> None:
+    done: list[str] = []
+    monkeypatch.setattr(agent_main, "_IS_DARWIN", False)
+    monkeypatch.setattr(agent_main, "_IS_WINDOWS", False)
+    monkeypatch.setattr(agent_main, "_banner", lambda: None)
+    monkeypatch.setattr(agent_main, "_agent_binary", lambda **_k: "/opt/faden agent/faden-agent")
+    for name in ("_install_ca_file", "cmd_stop", "_membership_outcome", "_join_flow", "_save_env_file", "cmd_start"):
+        monkeypatch.setattr(agent_main, name, lambda *_a, _n=name, **_k: done.append(_n))
+
+    with pytest.raises(SystemExit) as exited:
+        agent_main.cmd_join("https://console.example", user=True, ca_file="ca.crt")
+
+    assert exited.value.code == 1
+    assert done == []
