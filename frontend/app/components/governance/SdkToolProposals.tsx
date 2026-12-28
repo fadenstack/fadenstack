@@ -11,6 +11,7 @@ import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 
 import {
   governanceApi,
@@ -93,12 +94,16 @@ export function SdkToolProposals({ onAccepted }: { onAccepted?: () => void }) {
     {
       key: "declared_class",
       label: t("governance.classes.sdk_declared_class"),
-      render: (r) =>
-        r.declared_class === "unknown" ? (
-          "—"
-        ) : (
-          <ToolClassChip value={r.declared_class} />
-        ),
+      render: (r) => (
+        <Stack direction="row" spacing={0.5} alignItems="center" useFlexGap flexWrap="wrap">
+          {r.declared_class === "unknown" ? "—" : <ToolClassChip value={r.declared_class} />}
+          {r.variants_disagree && (
+            <Tooltip title={t("governance.classes.sdk_variants_disagree_help")}>
+              <Chip size="small" variant="outlined" color="warning" label={t("governance.classes.sdk_variants_disagree")} />
+            </Tooltip>
+          )}
+        </Stack>
+      ),
     },
     {
       key: "declared_by",

@@ -30,6 +30,8 @@ export interface ChatShell {
   onCheckContent?: () => void;
   /** Open the user's own usage page; everyone has it. */
   onUsage?: () => void;
+  /** Open the user's own tool rules (ask first, switch off); everyone has it. */
+  onToolRules?: () => void;
   /** Open the console's Usage page; for someone with `usage:read` who has no admin button (not a superuser). */
   onTeamUsage?: () => void;
   /** Set on a phone (below 600 px). */

@@ -41,6 +41,8 @@ export default [
   layout("routes/account.tsx", [
     // Everyone's own usage of the models, its limits and who may see it.
     route("/usage", "pages/usage/MyUsagePage.tsx"),
+    // Everyone's own tool rules: ask first or switch a tool off (never allow).
+    route("/my-tool-rules", "pages/account/MyToolRulesPage.tsx"),
   ]),
   layout("routes/admin.tsx", [
     route("/admin", "pages/admin/AdminRouteRedirectPage.tsx"),

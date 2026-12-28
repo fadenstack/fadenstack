@@ -24,6 +24,7 @@ const PROPOSED: SdkTool = {
   status: "proposed",
   declared_class: "write",
   declared_open_world: false,
+  variants_disagree: false,
   declared: true,
   declared_by: ["fadenstack-ts/0.3.6"],
   apps: ["office"],
@@ -87,5 +88,18 @@ describe("SdkToolProposals", () => {
     );
     await waitFor(() => expect(onAccepted).toHaveBeenCalled());
     expect(api.sdkTools).toHaveBeenCalledTimes(2);
+  });
+
+  it("flags a tool whose app version's manifests disagree, showing the stricter class", async () => {
+    api.sdkTools.mockResolvedValue([
+      PROPOSED,
+      { ...PROPOSED, name: "delegate", declared_class: "destructive", variants_disagree: true },
+    ]);
+    renderPage(<SdkToolProposals />);
+
+    const row = (await screen.findByText("delegate")).closest("tr")!;
+    expect(within(row).getByText("Apps disagree")).toBeInTheDocument();
+    const other = screen.getByText("insert_table").closest("tr")!;
+    expect(within(other).queryByText("Apps disagree")).not.toBeInTheDocument();
   });
 });

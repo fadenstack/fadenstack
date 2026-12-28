@@ -335,6 +335,7 @@ export default function ChatPage() {
       onApps: () => navigate("/apps"),
       onCheckContent: checkAllowed ? () => navigate("/check-content") : undefined,
       onUsage: () => navigate("/usage"),
+      onToolRules: () => navigate("/my-tool-rules"),
       onTeamUsage: teamUsageAllowed ? () => navigate("/admin/usage") : undefined,
       phoneNav: isPhone
         ? { hand: navHand, open: sidebarOpen, onOpen: () => setSidebarOpen(true) }

@@ -19,6 +19,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import FactCheckIcon from "@mui/icons-material/FactCheck";
 import DataUsageIcon from "@mui/icons-material/DataUsage";
+import RuleIcon from "@mui/icons-material/Rule";
 import AppsIcon from "@mui/icons-material/Apps";
 import InsightsIcon from "@mui/icons-material/Insights";
 import PsychologyIcon from "@mui/icons-material/Psychology";
@@ -214,6 +215,12 @@ export default function ChatTopbar({
                 label: t("usage.my.menu", { ns: "common" }),
                 icon: <DataUsageIcon fontSize="small" />,
                 onClick: shell.onUsage,
+              },
+              shell.onToolRules && {
+                key: "tool-rules",
+                label: t("account.tool_rules.menu", { ns: "common" }),
+                icon: <RuleIcon fontSize="small" />,
+                onClick: shell.onToolRules,
               },
               shell.onTeamUsage && {
                 key: "team-usage",
