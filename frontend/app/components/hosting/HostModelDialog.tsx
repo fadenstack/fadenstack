@@ -31,6 +31,7 @@ import {
   DEPLOYMENT_NAME,
   PICTURE_SETTINGS,
   buildSpec,
+  copiesBesideServer,
   defaultGpuChoice,
   deployableModels,
   fitDetail,
@@ -38,6 +39,7 @@ import {
   formatParams,
   gpuChoiceLabel,
   gpuChoices,
+  shareBesideServer,
   suggestChatName,
   suggestDeploymentName,
 } from "~/lib/hosting";
@@ -251,7 +253,25 @@ export function HostModelDialog({
     () => gpuChoices(fit, chosen).filter((c) => !pictures || c.value <= 1),
     [fit, chosen, pictures],
   );
-  const maxCopies = choices.find((c) => Math.abs(c.value - gpus) < 1e-6)?.maxCopies ?? 1;
+  // Beside the server, a copy of one whole accelerator that sets no share gets
+  // the room the models there leave, shared among the copies, and asks Ray for
+  // just that share (``machine_caps.fill_default_share``). The form says what
+  // the server will write, not the engine's default or the whole accelerator.
+  const beside = chosen?.beside_server ?? null;
+  const besideFor = (value: number) => beside !== null && value === 1 && config.gpu_memory_utilization === undefined;
+  const maxCopiesFor = (value: number) =>
+    beside !== null && besideFor(value)
+      ? Math.max(1, copiesBesideServer(beside))
+      : (choices.find((c) => Math.abs(c.value - value) < 1e-6)?.maxCopies ?? 1);
+  const maxCopies = maxCopiesFor(gpus);
+  const filledShare = besideFor(gpus) ? shareBesideServer(beside, gpus, copies) : null;
+  let copiesHelp: string | undefined;
+  if (beside !== null && besideFor(gpus)) {
+    copiesHelp =
+      copiesBesideServer(beside) === 0
+        ? t("hosting.copies_help_server_full", { pct: Math.round(beside.min_share * 100) })
+        : t("hosting.copies_help_server", { count: maxCopies, pct: Math.round((filledShare ?? 0) * 100) });
+  }
 
   // The planned size follows the cluster; the suggested settings follow until the operator edits them.
   const gpusRef = useRef(gpus);
@@ -286,7 +306,7 @@ export function HostModelDialog({
   function changeSize(value: number) {
     const before = gpus;
     setGpus(value);
-    setCopies((c) => Math.min(c, choices.find((x) => Math.abs(x.value - value) < 1e-6)?.maxCopies ?? 1));
+    setCopies((c) => Math.min(c, maxCopiesFor(value)));
     setConfig((current) => sizedConfig(current, before, value));
   }
 
@@ -460,6 +480,7 @@ export function HostModelDialog({
                 onGpus={changeSize}
                 copies={copies}
                 maxCopies={maxCopies}
+                copiesHelp={copiesHelp}
                 onCopies={setCopies}
                 fit={shownFit}
                 chosen={chosen}
@@ -500,6 +521,7 @@ export function HostModelDialog({
                 value={config}
                 extra={extra}
                 target="cluster"
+                filledShare={filledShare}
                 mac={
                   chosen?.metal && detail?.metal_policy
                     ? {
@@ -677,6 +699,8 @@ interface WhereStepProps {
   onGpus: (v: number) => void;
   copies: number;
   maxCopies: number;
+  /** In place of the cluster's room at this size: what the models beside the server leave. */
+  copiesHelp?: string;
   onCopies: (n: number) => void;
   fit: Fit | null;
   chosen: MarketCluster | null;
@@ -699,6 +723,7 @@ function WhereStep({
   onGpus,
   copies,
   maxCopies,
+  copiesHelp,
   onCopies,
   fit,
   chosen,
@@ -870,7 +895,7 @@ function WhereStep({
               onChange={(e) => onCopies(Math.min(maxCopies, Math.max(1, Number(e.target.value) || 1)))}
             />
             <Typography variant="caption" color="text.secondary">
-              {t("hosting.copies_help", { count: maxCopies })}
+              {copiesHelp ?? t("hosting.copies_help", { count: maxCopies })}
             </Typography>
           </Stack>
 

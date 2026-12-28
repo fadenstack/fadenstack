@@ -76,6 +76,7 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
     )
     from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
     from faden_backend.services.inference.bundles import default_bundle_registry  # noqa: PLC0415
+    from faden_backend.services.inference.drivers.ray import machine_caps  # noqa: PLC0415
 
     environments = list((await session.execute(
         select(InferenceEnvironment).order_by(InferenceEnvironment.name),
@@ -135,6 +136,7 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
         if metal is not None:
             # The Mac runtime's own version (0.34), not the Linux engine's.
             metal = {**metal, "runtime_version": getattr(env, "runtime_version", None) or version}
+        beside_server = await machine_caps.room_beside_server(session, env) if driver == "ray" else None
         clusters.append(ClusterHardware(
             environment_id=str(env.id),
             name=env.name,
@@ -143,5 +145,6 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
             vllm_version=version or None,
             runtime=support,
             metal=metal,
+            beside_server=beside_server,
         ))
     return clusters

@@ -4165,7 +4165,8 @@
       "help": "Primero los pesos; el resto guarda conversaciones. Deje espacio si otros modelos comparten la tarjeta.",
       "help_bytes": "Hasta {{size}} de cada tarjeta de {{total}}: primero los pesos, el resto para conversaciones.",
       "help_mac": "Hasta {{size}} de los {{total}} que ofrece el Mac: primero los pesos, el resto para conversaciones.",
-      "default": "Sin definir: se usa el {{pct}} %."
+      "default": "Sin definir: se usa el {{pct}} %.",
+      "default_server": "Sin definir: se usa el {{pct}} %, el sitio que queda junto al servidor."
     },
     "kv8": {
       "label": "Caché de contexto de 8 bits",
@@ -4310,6 +4311,9 @@
     "copies_label": "Copias",
     "copies_help_one": "El clúster tiene sitio para {{count}} copia de este tamaño.",
     "copies_help_other": "El clúster tiene sitio para {{count}} copias de este tamaño. Más copias atienden a más personas a la vez.",
+    "copies_help_server_one": "Junto al servidor, los modelos que hay allí dejan sitio para {{count}} copia, con el {{pct}} % de la memoria del acelerador.",
+    "copies_help_server_other": "Junto al servidor, los modelos que hay allí dejan sitio para {{count}} copias. Con este número, cada una recibe el {{pct}} % de la memoria del acelerador.",
+    "copies_help_server_full": "Junto al servidor, los modelos que hay allí dejan menos del {{pct}} % de la memoria del acelerador. Detenga primero uno de ellos o reduzca su fracción.",
     "name_label": "Nombre del despliegue",
     "name_help": "Minúsculas, dígitos y guiones. Aparece en listas y registros.",
     "name_invalid": "Use minúsculas, dígitos y guiones, empezando por una letra o un dígito.",

@@ -18,8 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_backend.db.models.inference import InferenceDeployment, InferenceEnvironment
 from faden_backend.services.inference.contracts import AdmissionRefused
 from faden_backend.services.inference.drivers.ray import machine_caps
+from faden_backend.services.inference.drivers.ray.compiler import compile_deployment
 from faden_backend.services.inference.drivers.ray.schemas import RayEnvironmentConfig
 from faden_backend.services.inference.service import ConflictError, DeploymentService
+from faden_backend.services.marketplace.hardware import cluster_hardware
 from faden_backend.services.nodes.this_host import MARK
 from faden_backend.settings import settings
 from tests.test_inference_ray import (  # noqa: F401 - fixtures are used by name
@@ -349,6 +351,7 @@ async def test_machines_other_than_the_servers_host_are_not_checked(
     await _ray_driver().deployment_manager.admit(dbsession, env, _spec(0.95, machine=nodes[1].agent_id))
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)
     assert _asked(spec) is None  # the compiler's default stays on a machine without a cap
+    assert _gpus(spec) == 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -409,6 +412,11 @@ def _asked(spec: dict[str, Any]) -> Any:
     return spec["engine"]["config"].get("gpu_memory_utilization")
 
 
+def _gpus(spec: dict[str, Any]) -> Any:
+    """What each copy asks Ray for: accelerators, or a share of one."""
+    return spec["resources"]["replica"].get("gpus")
+
+
 async def test_the_server_host_gives_a_new_model_the_room_it_has_left(
     deployment_env, dbsession: AsyncSession, reserve,
 ) -> None:
@@ -419,6 +427,7 @@ async def test_the_server_host_gives_a_new_model_the_room_it_has_left(
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)  # 0.80 would be refused
 
     assert _asked(spec) == 0.25  # 0.70 less the 0.45 the other model takes
+    assert _gpus(spec) == 0.25  # a whole accelerator never fits where the other model holds 0.45 of it
 
 
 async def test_the_default_is_never_more_than_the_compilers(
@@ -433,6 +442,7 @@ async def test_the_default_is_never_more_than_the_compilers(
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)
 
     assert _asked(spec) == 0.80
+    assert _gpus(spec) == 0.80
 
 
 async def test_copies_share_the_room_rounded_down(deployment_env, dbsession: AsyncSession, reserve) -> None:
@@ -443,6 +453,7 @@ async def test_copies_share_the_room_rounded_down(deployment_env, dbsession: Asy
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)
 
     assert _asked(spec) == 0.12  # 0.25 for two copies
+    assert _gpus(spec) == 0.12
 
 
 async def test_an_explicit_share_is_kept_and_checked(deployment_env, dbsession: AsyncSession, reserve) -> None:
@@ -453,6 +464,7 @@ async def test_an_explicit_share_is_kept_and_checked(deployment_env, dbsession: 
     with pytest.raises(AdmissionRefused, match="would take 50 %"):
         await _ray_driver().deployment_manager.admit(dbsession, env, spec)
     assert _asked(spec) == 0.5
+    assert _gpus(spec) == 1.0
 
 
 async def test_with_too_little_room_nothing_is_filled_in_and_the_check_refuses(
@@ -465,6 +477,7 @@ async def test_with_too_little_room_nothing_is_filled_in_and_the_check_refuses(
     with pytest.raises(AdmissionRefused, match="would take 80 %"):
         await _ray_driver().deployment_manager.admit(dbsession, env, spec)  # 0.05 left: under 0.10
     assert _asked(spec) is None
+    assert _gpus(spec) == 1.0
 
 
 async def test_without_a_cap_or_with_a_shared_accelerator_nothing_is_filled_in(
@@ -476,11 +489,13 @@ async def test_without_a_cap_or_with_a_shared_accelerator_nothing_is_filled_in(
     spec = _whole()
     await _ray_driver().deployment_manager.admit(dbsession, env, spec)
     assert _asked(spec) is None
+    assert _gpus(spec) == 1.0
 
     env.config_json = {**(env.config_json or {}), "server_host_machine": host}
     shared = _spec(0.2)
     await _ray_driver().deployment_manager.admit(dbsession, env, shared)
     assert "gpu_memory_utilization" not in shared["engine"]["config"]
+    assert _gpus(shared) == 0.2
 
 
 async def test_the_saved_deployment_carries_the_filled_in_share(
@@ -494,3 +509,79 @@ async def test_the_saved_deployment_carries_the_filled_in_share(
     )
 
     assert created.spec_json["engine"]["config"]["gpu_memory_utilization"] == 0.25
+
+
+async def test_a_copy_of_several_accelerators_keeps_asking_for_whole_ones(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole()
+    spec["topology"] = {"tensor_parallel_size": 2}
+    spec["resources"]["replica"]["gpus"] = 2.0
+
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+
+    assert _asked(spec) == 0.12  # 0.25 over two accelerators
+    assert _gpus(spec) == 2.0
+
+
+async def test_a_copy_given_the_room_compiles_to_that_share_of_one_accelerator(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    spec = _whole()
+    await _ray_driver().deployment_manager.admit(dbsession, env, spec)
+
+    doc = compile_deployment(spec_data=spec, model_display_name="Qwen/Qwen2.5-0.5B", model_source="remote")
+
+    llm = doc["llm_configs"][0]
+    assert llm["placement_group_config"]["bundle_per_worker"] == {"GPU": 0.25}  # not {"GPU": 1}
+    assert llm["engine_kwargs"]["gpu_memory_utilization"] == 0.25
+
+
+async def test_the_form_reads_the_room_the_server_host_has_left(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    host = str(node_id(deployment_env))
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
+
+    room = await machine_caps.room_beside_server(dbsession, env)
+
+    assert room == {"machine": host, "room": 0.25, "default_share": 0.80, "min_share": 0.10}
+    listed = [c for c in await cluster_hardware(dbsession) if c.environment_id == str(env.id)]
+    assert listed[0].to_dict()["beside_server"] == room
+
+
+async def test_the_form_reads_no_room_without_a_cap_or_a_pick(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    host = str(node_id(deployment_env))
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=host)
+    reserve(0)
+    assert await machine_caps.room_beside_server(dbsession, env) is None  # faden tune keeps no share
+
+    reserve(0.7)
+    env.config_json = {**(env.config_json or {}), "server_host_machine": ""}
+    assert await machine_caps.room_beside_server(dbsession, env) is None  # the operator unticked it
+
+
+async def test_the_form_reads_no_room_where_ray_picks_the_machine(
+    probe_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    _cp, env, nodes = probe_env
+    env.config_json = {"server_host_machine": str(nodes[0].id)}  # two machines run models
+
+    assert await machine_caps.room_beside_server(dbsession, env) is None
+
+
+async def test_the_form_reads_no_less_than_no_room(deployment_env, dbsession: AsyncSession, reserve) -> None:
+    reserve(0.3)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+
+    room = await machine_caps.room_beside_server(dbsession, env)
+
+    assert room is not None and room["room"] == 0.0  # the other model already takes 0.45 of 0.30

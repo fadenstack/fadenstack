@@ -4165,7 +4165,8 @@
       "help": "Zuerst die Gewichte; der Rest hält Unterhaltungen. Lassen Sie Platz, wenn andere Modelle die Karte teilen.",
       "help_bytes": "Bis zu {{size}} jeder {{total}}-Karte: zuerst die Gewichte, der Rest für Unterhaltungen.",
       "help_mac": "Bis zu {{size}} der {{total}}, die der Mac bietet: zuerst die Gewichte, der Rest für Unterhaltungen.",
-      "default": "Nicht gesetzt: {{pct}} % werden verwendet."
+      "default": "Nicht gesetzt: {{pct}} % werden verwendet.",
+      "default_server": "Nicht gesetzt: {{pct}} % werden verwendet, der Platz, der neben dem Server frei ist."
     },
     "kv8": {
       "label": "8-Bit-Kontextcache",
@@ -4310,6 +4311,9 @@
     "copies_label": "Kopien",
     "copies_help_one": "Der Cluster hat bei dieser Größe Platz für {{count}} Kopie.",
     "copies_help_other": "Der Cluster hat bei dieser Größe Platz für {{count}} Kopien. Mehr Kopien bedienen mehr Menschen gleichzeitig.",
+    "copies_help_server_one": "Neben dem Server lassen die Modelle dort Platz für {{count}} Kopie, mit {{pct}} % des Beschleunigerspeichers.",
+    "copies_help_server_other": "Neben dem Server lassen die Modelle dort Platz für {{count}} Kopien. Bei dieser Zahl erhält jede {{pct}} % des Beschleunigerspeichers.",
+    "copies_help_server_full": "Neben dem Server lassen die Modelle dort weniger als {{pct}} % des Beschleunigerspeichers frei. Stoppen Sie zuerst eines davon oder senken Sie seinen Anteil.",
     "name_label": "Name der Bereitstellung",
     "name_help": "Kleinbuchstaben, Ziffern und Bindestriche. Erscheint in Listen und Logs.",
     "name_invalid": "Verwenden Sie Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben oder einer Ziffer.",

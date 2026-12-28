@@ -26,7 +26,12 @@ an empty pick (``server_host_machine: ""``), and no machine is checked.
 A new deployment whose copies take whole accelerators and that asks for no
 share of their memory gets the room its capped machine has left, at most the
 compiler's default (``fill_default_share``). Without that, the default of 0.80
-does not fit beside the server on the server's own host.
+does not fit beside the server on the server's own host. A copy of one
+accelerator then also asks Ray for that share of it, not the whole
+accelerator: the other models' shares already hold part of it, so Ray would
+never place a whole one, and the copy would wait to start for good. The
+console's form reads the same room (``room_beside_server``) to show what a new
+model gets there.
 
 Other machines, and the server's host while ``faden tune`` keeps no share
 there, are not checked. The check runs when a deployment is
@@ -235,6 +240,32 @@ def _write_share(spec: dict[str, Any], share: float) -> None:
     spec["engine"]["config"]["gpu_memory_utilization"] = share
 
 
+def _write_gpus(spec: dict[str, Any], share: float) -> None:
+    """Let each copy ask Ray for *share* of one accelerator (``resources.replica.gpus``)."""
+    if not isinstance(spec.get("resources"), dict):
+        spec["resources"] = {}
+    if not isinstance(spec["resources"].get("replica"), dict):
+        spec["resources"]["replica"] = {}
+    spec["resources"]["replica"]["gpus"] = share
+
+
+async def _room_left(
+    session: AsyncSession,
+    environment: InferenceEnvironment,
+    node: InfraNode,
+    cap: float,
+    *,
+    machines: list[InfraNode],
+    config: RayEnvironmentConfig,
+) -> float:
+    """What *node*'s cap leaves after the cluster's models there, in accelerators' worth of memory."""
+    accelerators = max(1, int((node.capabilities_json or {}).get("gpu_count") or 0))
+    used = await _used_by_others(
+        session, environment, node, machines=machines, config=config, deployment_id=None,
+    )
+    return cap * accelerators - used
+
+
 async def fill_default_share(
     session: AsyncSession, environment: InferenceEnvironment, spec: dict[str, Any],
 ) -> float | None:
@@ -247,6 +278,12 @@ async def fill_default_share(
     leaves after the other models there, shared among its copies and rounded
     down to whole percent. The value is written into ``engine.config`` of
     *spec*, so the saved deployment shows what it runs with.
+
+    A copy of one accelerator also asks Ray for that share of it
+    (``resources.replica.gpus``), as a copy the operator sized to a share
+    does. Ray holds for each copy what it asks for: a whole accelerator never
+    fits where other models hold a share of it, and the copy would wait to
+    start for good. Copies of several accelerators keep asking for whole ones.
 
     Left alone: an explicit value, copies that share an accelerator (they carry
     their share), copies Ray places among several machines, a machine without a
@@ -266,17 +303,45 @@ async def fill_default_share(
     capped = cap_of(node, config) if node is not None else None
     if node is None or capped is None:
         return None
-    accelerators = max(1, int((node.capabilities_json or {}).get("gpu_count") or 0))
-    used = await _used_by_others(
-        session, environment, node, machines=machines, config=config, deployment_id=None,
-    )
-    room = capped[0] * accelerators - used
-    room_per_copy = room / (copies * _accelerators_per_copy(spec))
+    room = await _room_left(session, environment, node, capped[0], machines=machines, config=config)
+    per_copy = _accelerators_per_copy(spec)
+    room_per_copy = room / (copies * per_copy)
     share = min(DEFAULT_GPU_MEMORY_UTILIZATION, int(room_per_copy * 100 + _EPSILON) / 100)
     if share < MIN_DEFAULT_SHARE:
         return None
     _write_share(spec, share)
+    if per_copy == 1:
+        _write_gpus(spec, share)
     return share
+
+
+async def room_beside_server(session: AsyncSession, environment: InferenceEnvironment) -> dict[str, Any] | None:
+    """The room the server's machine has left, for the console's form, or None.
+
+    Set only where a new deployment's copies land on that machine without a
+    pin (``landing_machine``) and it has a cap: there ``fill_default_share``
+    gives a copy that asks for no share the room left, shared among its
+    copies, at most ``DEFAULT_GPU_MEMORY_UTILIZATION`` and at least
+    ``MIN_DEFAULT_SHARE``. ``room`` is in accelerators' worth of memory, as
+    ``fill_default_share`` counts it, never below 0.
+    """
+    machines = await EnvironmentNodeDAO(session).machines(environment.id)
+    if not machines:
+        return None
+    config = with_server_machine(RayEnvironmentConfig.model_validate(environment.config_json or {}), machines)
+    if not config.server_host_machine:
+        return None
+    node = landing_machine({}, machines, config, environment.head_node_id)
+    capped = cap_of(node, config) if node is not None else None
+    if node is None or capped is None:
+        return None
+    room = await _room_left(session, environment, node, capped[0], machines=machines, config=config)
+    return {
+        "machine": str(node.id),
+        "room": round(max(0.0, room), 4),
+        "default_share": DEFAULT_GPU_MEMORY_UTILIZATION,
+        "min_share": MIN_DEFAULT_SHARE,
+    }
 
 
 async def check(

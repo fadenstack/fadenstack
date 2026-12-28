@@ -88,6 +88,9 @@ class ClusterHardware:
     #: A Mac: ``{"working_set_bytes", "unified_bytes", "estimated"}`` from the node's ``metal``
     #: capability. Its memory is one pool, so it is planned by :func:`plan_metal`, not per GPU.
     metal: dict[str, Any] | None = None
+    #: The room the server's machine has left where a new model lands on it
+    #: (``drivers.ray.machine_caps.room_beside_server``), else None.
+    beside_server: dict[str, Any] | None = None
 
     @property
     def gpus(self) -> list[Gpu]:

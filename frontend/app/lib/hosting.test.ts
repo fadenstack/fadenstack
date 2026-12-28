@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import type { Model } from "~/api/llm";
-import type { Fit, MarketCluster } from "~/api/marketplace";
+import type { BesideServer, Fit, MarketCluster } from "~/api/marketplace";
 
 import {
   buildSpec,
+  copiesBesideServer,
   defaultGpuChoice,
   deployableModels,
   fitDetail,
   fitSummary,
   formatParams,
   gpuChoices,
+  shareBesideServer,
   suggestChatName,
   suggestDeploymentName,
 } from "./hosting";
@@ -203,5 +205,29 @@ describe("fitDetail for a Mac with too little memory", () => {
       metal: { working_set_bytes: 12 * 2 ** 30, estimated: false, min_unified_bytes: 24 * 2 ** 30 },
     } as unknown as Fit;
     expect(fitDetail(fit)).toContain("at least 24 GB of memory");
+  });
+});
+
+describe("beside the server", () => {
+  const beside = (room: number): BesideServer => ({ machine: "n-1", room, default_share: 0.8, min_share: 0.1 });
+
+  it("gives a copy of one whole accelerator the room left, shared and rounded down, as the server does", () => {
+    expect(shareBesideServer(beside(0.25), 1, 1)).toBe(0.25);
+    expect(shareBesideServer(beside(0.25), 1, 2)).toBe(0.12);
+    expect(shareBesideServer(beside(1.4), 1, 1)).toBe(0.8); // never more than the engine's default
+  });
+
+  it("fills nothing in for another size, without the room, or below the least share", () => {
+    expect(shareBesideServer(beside(0.25), 2, 1)).toBeNull();
+    expect(shareBesideServer(beside(0.25), 0.5, 1)).toBeNull();
+    expect(shareBesideServer(null, 1, 1)).toBeNull();
+    expect(shareBesideServer(beside(0.05), 1, 1)).toBeNull();
+    expect(shareBesideServer(beside(0.25), 1, 3)).toBeNull(); // 0.08 a copy
+  });
+
+  it("counts the copies that each get at least the least share", () => {
+    expect(copiesBesideServer(beside(0.25))).toBe(2);
+    expect(copiesBesideServer(beside(0.3))).toBe(3);
+    expect(copiesBesideServer(beside(0.05))).toBe(0);
   });
 });

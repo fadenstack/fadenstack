@@ -7,7 +7,7 @@
  */
 import i18n from "i18next";
 
-import type { Fit, MarketCluster } from "~/api/marketplace";
+import type { BesideServer, Fit, MarketCluster } from "~/api/marketplace";
 import type { Model } from "~/api/llm";
 import { CLUSTER_SHAPE_KEYS, formatBytes as formatGb, type EngineConfig } from "~/lib/engine";
 
@@ -177,6 +177,29 @@ export function gpuChoices(fit: Fit | null | undefined, cluster: MarketCluster |
     if (size >= smallest && size <= count) choices.push({ value: size, maxCopies: Math.floor(count / size) });
   }
   return choices;
+}
+
+/**
+ * The share of one accelerator the server gives each copy of a model sized to
+ * one whole accelerator that sets no share, beside the server
+ * (``machine_caps.fill_default_share``): the room left, shared among the
+ * copies, rounded down to whole percent, at most the engine's default. Each
+ * copy then asks Ray for that share. null where the server fills nothing in:
+ * not beside the server, another size, or less room per copy than the least share.
+ */
+export function shareBesideServer(
+  beside: BesideServer | null | undefined,
+  gpusPerCopy: number,
+  copies: number,
+): number | null {
+  if (!beside || gpusPerCopy !== 1 || copies < 1) return null;
+  const share = Math.min(beside.default_share, Math.floor((beside.room / copies) * 100 + 1e-6) / 100);
+  return share >= beside.min_share ? share : null;
+}
+
+/** How many copies of one whole accelerator each get at least the least share beside the server. */
+export function copiesBesideServer(beside: BesideServer): number {
+  return Math.max(0, Math.floor(beside.room / beside.min_share + 1e-6));
 }
 
 /** The size the fit check planned, or the smallest there is. */

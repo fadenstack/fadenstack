@@ -4165,7 +4165,8 @@
       "help": "D'abord les poids ; le reste contient les conversations. Laissez de la place si d'autres modèles partagent la carte.",
       "help_bytes": "Jusqu'à {{size}} de chaque carte de {{total}} : d'abord les poids, le reste pour les conversations.",
       "help_mac": "Jusqu'à {{size}} des {{total}} qu'offre le Mac : d'abord les poids, le reste pour les conversations.",
-      "default": "Non défini : {{pct}} % sont utilisés."
+      "default": "Non défini : {{pct}} % sont utilisés.",
+      "default_server": "Non défini : {{pct}} % sont utilisés, la place qui reste à côté du serveur."
     },
     "kv8": {
       "label": "Cache de contexte 8 bits",
@@ -4310,6 +4311,9 @@
     "copies_label": "Copies",
     "copies_help_one": "Le cluster a de la place pour {{count}} copie de cette taille.",
     "copies_help_other": "Le cluster a de la place pour {{count}} copies de cette taille. Plus de copies servent plus de personnes à la fois.",
+    "copies_help_server_one": "À côté du serveur, les modèles qui s'y trouvent laissent de la place pour {{count}} copie, avec {{pct}} % de la mémoire de l'accélérateur.",
+    "copies_help_server_other": "À côté du serveur, les modèles qui s'y trouvent laissent de la place pour {{count}} copies. Avec ce nombre, chacune reçoit {{pct}} % de la mémoire de l'accélérateur.",
+    "copies_help_server_full": "À côté du serveur, les modèles qui s'y trouvent laissent moins de {{pct}} % de la mémoire de l'accélérateur. Arrêtez d'abord l'un d'eux ou réduisez sa part.",
     "name_label": "Nom du déploiement",
     "name_help": "Minuscules, chiffres et tirets. Affiché dans les listes et les journaux.",
     "name_invalid": "Utilisez des minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre.",
