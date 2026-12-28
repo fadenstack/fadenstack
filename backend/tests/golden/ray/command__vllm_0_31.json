@@ -50,11 +50,11 @@
     },
     "proxy_location": "HeadOnly",
     "runtime_bundle": {
-      "digest": "sha256:3668fe80d2339866752a0c146f854b61056d9e7fd939714779058368d8dac9e0",
+      "digest": "sha256:c9e6606edfaa02f0d4a2527f8290cd50d34160508863d2f26a2f8b39c5460d88",
       "env": {
         "RAY_USAGE_STATS_ENABLED": "0"
       },
-      "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0",
+      "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0-2",
       "mounts": [
         {
           "container_path": "/models",
@@ -83,7 +83,7 @@
         "shm_size": null,
         "ulimits": {}
       },
-      "rootfs_digest": "sha256:7fefab361fef4025e20243d188b6e8c2c4a4155bb2661bc8b1147f79387a153b",
+      "rootfs_digest": "sha256:6c090a5fe2b32a78813f5b3efff81786e870730467ced81377ab36607fcb8b17",
       "runtime_handler": "docker",
       "target_architecture": {
         "accelerator_families": [

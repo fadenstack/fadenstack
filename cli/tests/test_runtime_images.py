@@ -300,7 +300,9 @@ def test_shipped_runtime_manifests_classify_by_target(
     assert {name: image.target for name, image in images.items() if name not in mac_manifests} == {
         "runtime-manifest-gb10-vllm0.29.0.json": "aarch64",
         "runtime-manifest-gb10-vllm0.31.0.json": "aarch64",
+        "runtime-manifest-gb10-vllm0.31.0-2.json": "aarch64",
         "runtime-manifest-x86_64-vllm0.31.0.json": "x86_64",
+        "runtime-manifest-x86_64-vllm0.31.0-2.json": "x86_64",
         "runtime-manifest-x86_64.json": "x86_64",
     }
     assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == mac_manifests

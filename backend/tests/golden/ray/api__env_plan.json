@@ -15,14 +15,14 @@
     "recommended_head_node_id": "<id:2>",
     "rejected": [],
     "runtime": {
-      "bundle_id": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0",
+      "bundle_id": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2",
       "compatible": true,
-      "detail": "Every member node runs faden-ray-vllm-gb10-ray2.58-vllm0.31.0",
+      "detail": "Every member node runs faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2",
       "node_bundles": {
-        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
+        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2"
       },
       "node_results": {
-        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0 (image ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0)"
+        "<id:2>": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2 (image ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0-2)"
       },
       "resolved": true
     },
