@@ -3,8 +3,8 @@ Licence texts of third-party libraries in the Fadenstack GPU runtime images whos
 Each section names the library, its version, where it is in the images, and its source archive with the SHA-256.
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
-Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-x86_64:2.58.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0.
-Part K covers runtime images built with rebuild_runtime_image.py --revision 2 or later, from 0.7.4.1 on.
+Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-x86_64:2.58.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0; from 0.7.5 on also ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2.
+Part K covers runtime images built with rebuild_runtime_image.py --revision 2 or later, from 0.7.5 on. Such an image has the same versions of the libraries in this file as the image of the same tag without the suffix. Part K names the exceptions.
 
 TABLE OF CONTENTS
 
@@ -205,6 +205,9 @@ TABLE OF CONTENTS
 195. esaxx (in sentencepiece) | copy in third_party/esaxx of sentencepiece 0.2.2 | Part J | MIT (LICENSE)
 196. crc32c (google/crc32c) | 1.1.2 (commit 02e65f4fd3065d27b2e29324800ca6d04df16126) | Part J | BSD 3-Clause (LICENSE)
 197. Brotli (in Pillow, built from source for these images) | 1.2.1 | Part K | MIT licence (LICENSE)
+198. opentelemetry-cpp (in pyarrow 26.0.1), with its copy of abseil (namespace absl::otel_v1) | 1.29.0 | Part K | Apache License 2.0 (LICENSE)
+199. cJSON (in aws-sdk-cpp, in pyarrow 26.0.1) | cJSON copy shipped with aws-sdk-cpp 1.11.900 (symbols cJSON_AS4CPP_*) | Part K | MIT licence (header of cJSON.h); aws-sdk-cpp itself: Apache License 2.0 (LICENSE.txt)
+200. utf8proc (in pyarrow 26.0.1) | 2.12.0 | Part K | MIT licence and Unicode data licence (LICENSE.md)
     Appendix A. Full texts of licences that several libraries use (4 texts)
 
 Part A: libraries inside the Python package av (folder av.libs), x86_64 images only.
@@ -217,7 +220,7 @@ Part G: libraries inside the Python packages pyarrow, triton, tokenspeed-triton 
 Part H: libraries inside vllm and its GPU kernel packages (flashinfer, tilelang, xgrammar, deep_ep and others).
 Part I: libraries inside the Python packages nixl and mooncake-transfer-engine.
 Part J: libraries inside the Python packages cryptography, hf_transfer, cffi, uvloop, sentencepiece and google-crc32c.
-Part K: the Brotli build in place of Pillow's, in the runtime images built with rebuild_runtime_image.py --revision 2 or later (from 0.7.4.1 on).
+Part K: the runtime images built with rebuild_runtime_image.py --revision 2 or later (from 0.7.5 on): the Brotli build in place of Pillow's, and the libraries in pyarrow 26.0.1 whose versions differ from pyarrow 26.0.0.
 
 A library version that several packages bring has one section, in the first Part that names it. Its Where lines name every package.
 Some packages compile in parts of the Boost C++ Libraries. The Boost Software License 1.0 does not require its text for machine-executable object code, so the file has no Boost section.
@@ -9970,6 +9973,7 @@ Where: ray-runtime-x86_64:ray2.58-vllm0.31.0: torch 2.13.0 (libtorch_cpu.so, lib
        ray-runtime-x86_64:2.58.0: torch 2.11.0, pyarrow 25.0.1 (lib .so, libarrow.so.2500), av 19.0.1, tilelang 0.1.9 (libtvm.so).
        ray-runtime-gb10:ray2.58-vllm0.31.0: torch 2.13.0+cu130, pyarrow 26.0.0, instanttensor 0.2.0 (_C .so), tilelang 0.1.12.
        ray-runtime-gb10:ray2.58-vllm0.29.0: torch 2.13.0+cu130, pyarrow 26.0.0, instanttensor 0.1.9, tilelang 0.1.12 (from the file list only; no signature scan).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: the packages of the images without -2, with pyarrow 26.0.1 in place of 26.0.0 (Arrow's cpp/src/arrow/c/dlpack_abi.h defines 1.3 at apache-arrow-26.0.1).
 Licence: Apache License 2.0 (LICENSE)
 Source archive: dlpack-1.3.tar.gz
   URL: https://github.com/dmlc/dlpack/archive/refs/tags/v1.3.tar.gz
@@ -10192,6 +10196,7 @@ Where: ray-runtime-x86_64:ray2.58-vllm0.31.0: torch 2.13.0 (libtorch_cpu.so, lib
        ray-runtime-x86_64:2.58.0: torch 2.11.0 (libtorch_cpu.so, libtorch_python.so), pyarrow 25.0.1 (libarrow.so.2500).
        ray-runtime-gb10:ray2.58-vllm0.31.0: torch 2.13.0+cu130 (libtorch_cpu.so), pyarrow 26.0.0 (libarrow.so.2600).
        ray-runtime-gb10:ray2.58-vllm0.29.0: torch 2.13.0+cu130 and pyarrow 26.0.0 (from the file list only; same versions as ray-runtime-gb10:ray2.58-vllm0.31.0).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: the packages of the images without -2, with pyarrow 26.0.1 in place of 26.0.0 (libarrow.so.2600 in the x86_64 image holds nlohmann::json_abi_v3_12_0; Arrow's versions.txt and the vcpkg port at the pinned baseline give 3.12.0).
        ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
        File libarrow.so (inline namespace json_abi_v3_12_0, pulled in by opentelemetry-cpp).
@@ -12897,6 +12902,7 @@ Library: abseil-cpp (in pyarrow)
 Version: LTS 20260107 (vcpkg port 20260107.1)
 Where: ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (namespace absl::lts_20260107 in the x86_64 image; vcpkg port 20260107.1 at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47, tag apache-arrow-26.0.1).
        Files libarrow.so, libarrow_acero.so, libarrow_compute.so and others (namespace absl::lts_20260107).
        Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 9b965a116838c6cdcd36bca60d1b81b030c8ab8d in .env at tag apache-arrow-26.0.0).
 Licence: Apache License 2.0 (LICENSE)
@@ -13274,13 +13280,14 @@ Library: mimalloc (in pyarrow)
 Version: 3.4.1 (by Arrow's build pin)
 Where: ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (the same version pin and SHA-256 in cpp/thirdparty/versions.txt at tag apache-arrow-26.0.1).
        Files libarrow.so and lib.cpython-312-*.so (symbol mimalloc_memory_pool and mimalloc_version).
        Bundled build of Arrow (cpp/thirdparty/versions.txt at tags apache-arrow-26.0.0 and apache-arrow-25.0.1; mimalloc is not in the vcpkg manifest).
 Licence: MIT licence (LICENSE)
 Source archive: mimalloc-3.4.1.tar.gz
   URL: https://github.com/microsoft/mimalloc/archive/v3.4.1.tar.gz
   SHA-256: 37107a52c16baa80c5f74861dddda7b27bb9949e41a6637691867a94c88ca446
-  Verified: SHA-256 equals ARROW_MIMALLOC_BUILD_SHA256_CHECKSUM in Arrow's cpp/thirdparty/versions.txt at tags apache-arrow-26.0.0 and apache-arrow-25.0.1
+  Verified: SHA-256 equals ARROW_MIMALLOC_BUILD_SHA256_CHECKSUM in Arrow's cpp/thirdparty/versions.txt at tags apache-arrow-26.0.1, apache-arrow-26.0.0 and apache-arrow-25.0.1
 Texts:
   mimalloc-3.4.1/LICENSE
 Note: The binary shows mimalloc 3.x (option prefix mimalloc_, symbol mi_thread_locals_version), but holds no readable version string.
@@ -24759,3 +24766,71 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+==============================================================================
+Library: opentelemetry-cpp (in pyarrow 26.0.1), with its copy of abseil (namespace absl::otel_v1)
+Version: 1.29.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (opentelemetry-cpp is linked in; its nostd::variant is a copy of abseil code in namespace absl::otel_v1).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE)
+Source archive: opentelemetry-cpp-1.29.0.tar.gz
+  URL: https://github.com/open-telemetry/opentelemetry-cpp/archive/refs/tags/v1.29.0.tar.gz
+  SHA-256: 63effc2b0aaef32c9543bd95c8c227f1c80da8248392a6d97e8a2c3ffbcf7ea1
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  opentelemetry-cpp-1.29.0/LICENSE
+  opentelemetry-cpp-1.29.0/api/include/opentelemetry/nostd/internal/absl/README.md
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the path opentelemetry-cpp/src/v1.29.0-a7cfeb0d25.clean and the version string 1.29.0. The vcpkg port at the pinned baseline is 1.29.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+Note: Both texts are the same as in opentelemetry-cpp 1.27.0 (section 84).
+==============================================================================
+
+----- opentelemetry-cpp-1.29.0/LICENSE: identical to opentelemetry-cpp-1.27.0/LICENSE in section 84 (SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4) -----
+
+----- opentelemetry-cpp-1.29.0/api/include/opentelemetry/nostd/internal/absl/README.md: identical to opentelemetry-cpp-1.27.0/api/include/opentelemetry/nostd/internal/absl/README.md in section 84 (SHA-256 7581e8750757463dec471ccde5ef416444db19ca5d9327c806e21bf9b451e308) -----
+
+==============================================================================
+Library: cJSON (in aws-sdk-cpp, in pyarrow 26.0.1)
+Version: cJSON copy shipped with aws-sdk-cpp 1.11.900 (symbols cJSON_AS4CPP_*)
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600, compiled from aws-sdk-cpp 1.11.900 (src/aws-cpp-sdk-core/source/external/cjson).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT licence (header of cJSON.h); aws-sdk-cpp itself: Apache License 2.0 (LICENSE.txt)
+Source archive: aws-sdk-cpp-1.11.900.tar.gz
+  URL: https://github.com/aws/aws-sdk-cpp/archive/refs/tags/1.11.900.tar.gz
+  SHA-256: 35a895edbcf174ed8587859af62fcca85868e82034d019a5e584e27893dc7909
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  aws-sdk-cpp-1.11.900/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21
+  aws-sdk-cpp-1.11.900/LICENSE.txt
+  aws-sdk-cpp-1.11.900/NOTICE.txt
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the string 1.11.900 and the symbols cJSON_AS4CPP_*. The vcpkg port at the pinned baseline is aws-sdk-cpp 1.11.900.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+Note: The three texts are the same as in aws-sdk-cpp 1.11.800 (section 85).
+==============================================================================
+
+----- aws-sdk-cpp-1.11.900/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21: identical to aws-sdk-cpp-1.11.800/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21 in section 85 (SHA-256 3384d75264549cd04a5c00538a15871785f3f6ba60a779781df747d591655892) -----
+
+----- aws-sdk-cpp-1.11.900/LICENSE.txt: identical to aws-sdk-cpp-1.11.800/LICENSE.txt in section 85 (SHA-256 d721f7df04e3f82ff104de91a734c4e2ea40e8e4bb2f89dc4d4c7dd6ebbecb40) -----
+
+----- aws-sdk-cpp-1.11.900/NOTICE.txt: identical to aws-sdk-cpp-1.11.800/NOTICE.txt in section 85 (SHA-256 8f43c4888a1e14f48c102b3f5556d581d02ea3afc9cbe31a2b714dae9383ef36) -----
+
+==============================================================================
+Library: utf8proc (in pyarrow 26.0.1)
+Version: 2.12.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_compute.so.2600 (symbol utf8proc_version).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT licence and Unicode data licence (LICENSE.md)
+Source archive: utf8proc-2.12.0.tar.gz
+  URL: https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz
+  SHA-256: f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  utf8proc-2.12.0/LICENSE.md
+Note: Evidence for the version: libarrow_compute.so.2600 in the x86_64 image holds the string 2.12.0 (the value of utf8proc_version). The vcpkg port at the pinned baseline is 2.12.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- utf8proc-2.12.0/LICENSE.md: identical to utf8proc-2.11.3/LICENSE.md in section 87 (SHA-256 3b510150d34f248a221bb88e1d811238d6c6c18b51231822c42974c39bb07256) -----
