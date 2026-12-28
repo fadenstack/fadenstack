@@ -521,11 +521,16 @@ class GatewayDAO:
         self,
         session_id: uuid.UUID,
     ) -> SessionExecutionPolicy | None:
-        """Fetch the full execution policy for a session."""
+        """Fetch the full execution policy for a session.
+
+        Read from the database each time: the request session keeps what it loaded
+        (``expire_on_commit=False``), and a tool mode changed while a request runs holds for its next
+        tool round (ASVS 5.0 V8.3.2).
+        """
         result = await self.session.execute(
             select(SessionExecutionPolicy).where(
                 SessionExecutionPolicy.session_id == session_id,
-            ),
+            ).execution_options(populate_existing=True),
         )
         return result.scalar_one_or_none()
 
@@ -533,11 +538,11 @@ class GatewayDAO:
         self,
         session_id: uuid.UUID,
     ) -> list[SessionToolOverride]:
-        """Fetch all per-tool overrides for a session."""
+        """Fetch all per-tool overrides for a session, from the database (as the execution policy)."""
         result = await self.session.execute(
             select(SessionToolOverride).where(
                 SessionToolOverride.session_id == session_id,
-            ),
+            ).execution_options(populate_existing=True),
         )
         return list(result.scalars().all())
 
