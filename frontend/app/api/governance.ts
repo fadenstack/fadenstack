@@ -228,9 +228,29 @@ function ruleApi<Fields, Rule extends Fields & Stored>(
   };
 }
 
+const toolClassRules = ruleApi<ToolClassFields, ToolClassRule>("/tool-classes");
+
+/**
+ * Gives the tenant core's defaults it was not given yet, as rows to change or delete (a POST: reading the list
+ * writes nothing). Someone who may only read the classes is refused; the list then shows what is stored.
+ */
+async function seedToolDefaults(): Promise<void> {
+  try {
+    await request<{ seeded: boolean }>("/tool-classes/defaults", json("POST"));
+  } catch {
+    // Reading on: the list below says what there is.
+  }
+}
+
 export const governanceApi = {
   toolRules: ruleApi<ToolRuleFields, ToolRule>("/tool-rules"),
-  toolClasses: ruleApi<ToolClassFields, ToolClassRule>("/tool-classes"),
+  toolClasses: {
+    ...toolClassRules,
+    list: async () => {
+      await seedToolDefaults();
+      return toolClassRules.list();
+    },
+  } satisfies RuleApi<ToolClassFields, ToolClassRule>,
   /** The SDKs' own tools the apps propose; a proposal changes nothing until accepted. */
   sdkTools: async () => (await request<{ data: SdkTool[] }>("/sdk-tools")).data,
   acceptSdkTool: (fields: SdkToolAccept) =>

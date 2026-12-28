@@ -145,9 +145,12 @@ describe("GovernancePage", () => {
     const pattern = within(dialog).getByRole("textbox", { name: "Tool pattern" });
     const save = within(dialog).getByRole("button", { name: "Save" });
 
-    await userEvent.type(pattern, "*");
-    expect(within(dialog).getByText(/One for every tool \(\*\) is not possible/)).toBeInTheDocument();
-    expect(save).toBeDisabled();
+    for (const wide of ["*", "*_*", "we*"]) {
+      await userEvent.clear(pattern);
+      await userEvent.type(pattern, wide);
+      expect(within(dialog).getByText(/at least 3 characters before any \*/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+    }
 
     await userEvent.clear(pattern);
     await userEvent.type(pattern, "web_search");

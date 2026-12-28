@@ -31,8 +31,14 @@ const ACTION_COLOR: Record<ToolRuleAction, ChipProps["color"]> = {
   allow: "success",
 };
 
-/** Whether a pattern is only stars: an allow for every tool, which the server refuses. */
-const onlyStars = (pattern: string) => /^\*+$/.test(pattern.trim());
+/** The characters an allow's pattern starts with before any *, at least (the server's `ALLOW_PREFIX_MIN`). */
+const ALLOW_PREFIX_MIN = 3;
+
+/** Whether an allow's pattern matches nearly every tool (`*`, `*_*`, `we*`), which the server refuses. */
+const tooWide = (pattern: string) => {
+  const trimmed = pattern.trim();
+  return trimmed !== "" && trimmed.split("*", 1)[0].length < ALLOW_PREFIX_MIN;
+};
 
 const BLANK: ToolRuleFields = {
   name: "",
@@ -57,7 +63,7 @@ const fieldsOf = ({
 }: ToolRule): ToolRuleFields => ({ name, tool_pattern, action, message, category, priority, enabled, agent_id });
 
 const valid = (f: ToolRuleFields) =>
-  !(f.action === "allow" && onlyStars(f.tool_pattern)) &&
+  !(f.action === "allow" && tooWide(f.tool_pattern)) &&
   Boolean(f.name.trim() && f.tool_pattern.trim() && f.message.trim());
 
 export function ToolRuleActionChip({ action }: { action: ToolRuleAction }) {
@@ -69,7 +75,7 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
   const { t } = useTranslation();
   const set = <K extends keyof ToolRuleFields>(key: K, v: ToolRuleFields[K]) => onChange({ ...value, [key]: v });
   const allow = value.action === "allow";
-  const everyTool = allow && onlyStars(value.tool_pattern);
+  const everyTool = allow && tooWide(value.tool_pattern);
   return (
     <>
       <TextField label={t("governance.rules.name")} value={value.name} required autoFocus onChange={(e) => set("name", e.target.value)} />
