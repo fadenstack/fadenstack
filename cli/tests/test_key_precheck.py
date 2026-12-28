@@ -366,3 +366,46 @@ def test_a_check_that_cannot_run_stops_the_upgrade_before_anything_changes(
     assert "backup" not in install.events and "unpack" not in install.events
     assert backup_key.recipient(install.shared) is None
     assert (install.shared / ".env").read_bytes() == env_before
+
+
+def test_an_env_of_the_previous_release_without_this_releases_tokens_gets_its_key_check(
+    install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 0.7.4.1 .env has none of the three tokens this release requires; the upgrade writes them after the check.
+
+    PostgreSQL reads none of the keys' files, so their absence does not stop its start for the check. Services that
+    read them still do not start without them.
+    """
+    from faden_cli.core import compose  # noqa: PLC0415
+
+    (install.shared / "docker-compose.yaml").write_text(
+        "services:\n  postgres: {}\nsecrets:\n  chat:\n    file: ./secrets/FADEN_GATEWAY_ENCRYPTION_KEY\n",
+        encoding="utf-8",
+    )
+    (install.shared / ".env").write_text(
+        "VERSION=0.7.1\n" + DATA_KEY_LINES + "FADEN_BACKEND_CREDENTIAL_PEPPER=this-installs-own-pepper\n",
+        encoding="utf-8",
+    )
+    env_before = (install.shared / ".env").read_bytes()
+    runs: list[list[str]] = []
+    monkeypatch.setattr(compose.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        compose, "_run", lambda cmd, **k: runs.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""),
+    )
+    monkeypatch.setattr(upgrade_module, "compose_up", compose.up)
+    _failing(install, monkeypatch)
+
+    result = CliRunner().invoke(upgrade_module.upgrade_cmd, ["-y", "--no-build", "--skip-doctor"])
+
+    text = " ".join(result.output.split())
+    assert "Not set in .env" not in text and "PostgreSQL did not start" not in text, text
+    assert install.prechecks == [(__version__, True)], "the key check ran"
+    assert [cmd[-1] for cmd in runs if "up" in cmd] == ["postgres"]
+    assert (install.shared / ".env").read_bytes() == env_before, "the failed check changed nothing"
+
+    ctx = compose.ComposeContext(
+        compose_files=[install.shared / "docker-compose.yaml"], env_file=install.shared / ".env",
+        project_dir=install.shared,
+    )
+    assert compose.up(ctx) == 1
+    assert len([cmd for cmd in runs if "up" in cmd]) == 1, "the services that read the keys did not start"
