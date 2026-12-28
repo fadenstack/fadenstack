@@ -2872,14 +2872,11 @@ class GatewayService:
     async def _read_rules(self, read: Callable[[], Awaitable[Any]]) -> Any:
         """*read*'s rules, or ``None`` when they cannot be read: then every call that would run asks (F7).
 
-        A savepoint where the request's session holds other work, so a failed read undoes nothing else and
-        the session goes on (as ``audit._write``). ASVS 5.0 V16.5.3: fail closed, never open.
+        ASVS 5.0 V16.5.3: fail closed, never open. No savepoint: where the database itself failed, the
+        request's next statement fails too and the request ends refused, which is closed as well.
         """
-        session = self.dao.session
-        step = session.begin_nested if session.in_transaction() else session.begin
         try:
-            async with step():
-                return await read()
+            return await read()
         except Exception:
             logger.exception("Tool rules unreadable; every tool call that would run asks")
             return None

@@ -1,0 +1,310 @@
+"""Tool rules on top of the tool classes: allow, ask first and deny; the admin's and the person's own.
+
+The order (``tool_classes.permit``, ``governance.ToolRuleCheck``): a tool the mode hides stays hidden; a deny at
+any level refuses, also under a Bypass grant; the mode and the author's ``approval`` decide (``decide``,
+unchanged); an "ask first" rule asks; an admin's ``allow`` lifts the mode's question for read and write tools
+only, the open-world question below Auto included (owner decision, 27 Dec 2026), never the author's. Rules
+that cannot be read make every call that would run ask. ASVS 5.0 V8.3.1: the gateway decides.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from faden_gateway.db.models.gateway import ProviderType, ToolRule
+from faden_gateway.services.gateway import governance as gov
+from faden_gateway.services.gateway import tool_classes as tc
+from faden_gateway.services.gateway.service import ToolModeCheck
+from tests.test_gateway_knowledge_tools import _call, _Model
+from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _seed
+from tests.test_governance import EVENTS, _decisions, _faden, _headers, _rule
+
+M, C, D = tc.ToolMode, tc.ToolClass, tc.Decision
+
+_MIGRATION = (
+    Path(__file__).resolve().parents[1]
+    / "faden_gateway/db/migrations/versions/2026-12-28-13-00_t00lru1e5.py"
+)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rules() -> Iterator[None]:
+    gov.tool_rules.invalidate()
+    tc.class_rules.invalidate()
+    yield
+    gov.tool_rules.invalidate()
+    tc.class_rules.invalidate()
+
+
+# -- the order, without a database --------------------------------------------------------------------------
+
+TOOL = "the_tool"
+
+
+def _rule_of(action: str, *, level: str = "admin", rule_id: str = "", agent_id: str | None = None) -> gov.Rule:
+    return gov.Rule(
+        id=rule_id or f"{level}-{action}", name=f"{level} {action}", pattern="the_*", action=action,
+        message=f"The admin says {action}.", category="tool_rule",
+        scope="user" if level == "user" else "tenant", agent_id=agent_id,
+    )
+
+
+async def _ends(  # noqa: PLR0913, PLR0917 - one truth-table row
+    mode: M, tool_class: C, approval: str | None, open_world: bool, rules: tuple[gov.Rule, ...], grant: bool,
+) -> tuple[str, str]:
+    """How a call ends, and what decided, as the gateway's checks and a live Bypass grant settle it.
+
+    The grant covers a call only when the mode alone asks (``service._covered``): never a refusal, a rule's
+    question, or the author's ``always`` (a floor item).
+    """
+    check = gov.ToolRuleCheck(rules)
+    classifier = tc.Classifier(
+        contract={TOOL: tool_class.value}, approvals={TOOL: approval} if approval else None,
+        rules=(tc.ClassRule(TOOL, tool_class.value, open_world=open_world),) if tool_class is not C.UNKNOWN else (),
+        allows=check.allows(),
+    )
+    ctx = gov.GovernanceContext(stage=gov.GovernanceStage.TOOL, tenant_id="t", user_id="u", agent_id=None,
+                                session_id=None, request_id="r", tool_id=TOOL)
+    verdict = await gov.decide([check, ToolModeCheck(classifier, mode)], ctx)
+    if verdict is None:
+        lifted = tc.permit(mode, classifier, TOOL).lifted_by
+        return "RUN", "admin allow" if lifted else "mode"
+    by = verdict.decision.decided_by or {}
+    if verdict.blocked:
+        return ("HIDDEN", "mode") if verdict.check == ToolModeCheck.name else ("BLOCK", f"{by['level']} rule")
+    mode_only = all(r["check"] == ToolModeCheck.name for r in verdict.reasons) and approval != "always"
+    if grant and mode_only:
+        return "RUN", "grant"
+    return "ASK", f"{by['level']} rule" if by.get("kind") == "rule" else by.get("kind", "?")
+
+
+A_ALLOW, A_ASK, A_DENY = _rule_of("allow"), _rule_of("approval_required"), _rule_of("deny")
+U_ASK, U_DENY = _rule_of("approval_required", level="user"), _rule_of("deny", level="user")
+
+#: DESIGN.md 5.3, rows 1-26: mode, class, author, open-world, rules, grant -> result, decided by.
+_ROWS = [
+    (M.OFF, C.READ, None, False, (A_ALLOW,), False, ("HIDDEN", "mode")),  # 1 F4
+    (M.READ_ONLY, C.WRITE, None, False, (A_ALLOW,), False, ("HIDDEN", "mode")),  # 2 F4
+    (M.READ_ONLY, C.READ, None, False, (), False, ("RUN", "mode")),  # 3
+    (M.READ_ONLY, C.READ, None, True, (), False, ("ASK", "mode")),  # 4 open-world
+    (M.READ_ONLY, C.READ, None, True, (A_ALLOW,), False, ("RUN", "admin allow")),  # 5 D1
+    (M.ASK, C.READ, None, False, (), False, ("RUN", "mode")),  # 6
+    (M.ASK, C.READ, None, False, (U_ASK,), False, ("ASK", "user rule")),  # 7
+    (M.ASK, C.READ, None, False, (U_DENY,), False, ("BLOCK", "user rule")),  # 8
+    (M.ASK, C.WRITE, None, False, (), False, ("ASK", "mode")),  # 9
+    (M.ASK, C.WRITE, None, False, (A_ALLOW,), False, ("RUN", "admin allow")),  # 10 (O14)
+    (M.ASK, C.WRITE, None, False, (A_ALLOW, U_ASK), False, ("ASK", "user rule")),  # 11 F6
+    (M.ASK, C.WRITE, None, False, (A_ALLOW, A_DENY), False, ("BLOCK", "admin rule")),  # 12 F3
+    (M.ASK, C.WRITE, "always", False, (A_ALLOW,), False, ("ASK", "author")),  # 13
+    (M.ASK, C.WRITE, "ask", False, (A_ALLOW,), False, ("ASK", "author")),  # 14 (O2)
+    (M.ASK, C.WRITE, "never", False, (), False, ("RUN", "mode")),  # 15
+    (M.ASK, C.READ, None, True, (), False, ("ASK", "mode")),  # 16 open-world
+    (M.ASK, C.READ, None, True, (A_ALLOW,), False, ("RUN", "admin allow")),  # 17 D1
+    (M.ASK, C.DESTRUCTIVE, None, False, (A_ALLOW,), False, ("ASK", "mode")),  # 18 F5
+    (M.ASK, C.UNKNOWN, None, False, (A_ALLOW,), False, ("ASK", "mode")),  # 19 F5
+    (M.AUTO, C.WRITE, None, True, (), False, ("RUN", "mode")),  # 20
+    (M.AUTO, C.DESTRUCTIVE, None, False, (A_ALLOW,), False, ("ASK", "mode")),  # 21 F5
+    (M.BYPASS, C.DESTRUCTIVE, None, False, (), True, ("RUN", "grant")),  # 22
+    (M.BYPASS, C.DESTRUCTIVE, None, False, (A_DENY,), True, ("BLOCK", "admin rule")),  # 23 F3
+    (M.BYPASS, C.UNKNOWN, None, False, (U_DENY,), True, ("BLOCK", "user rule")),  # 24 F3
+    (M.BYPASS, C.WRITE, None, False, (A_ASK,), True, ("ASK", "admin rule")),  # 25
+    (M.BYPASS, C.DESTRUCTIVE, None, False, (), False, ("ASK", "mode")),  # 26
+]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("mode", "tool_class", "approval", "open_world", "rules", "grant", "expected"),
+    _ROWS, ids=[f"row-{n}" for n in range(1, len(_ROWS) + 1)],
+)
+async def test_the_order_of_modes_and_rules(  # noqa: PLR0913, PLR0917 - one truth-table row
+    mode: M, tool_class: C, approval: str | None, open_world: bool, rules: tuple[gov.Rule, ...], grant: bool,
+    expected: tuple[str, str],
+) -> None:
+    assert await _ends(mode, tool_class, approval, open_world, rules, grant) == expected
+
+
+@pytest.mark.parametrize("tool_class", list(C))
+@pytest.mark.parametrize("mode", list(M))
+def test_an_allow_never_shows_a_hidden_tool_nor_lifts_a_destructive_or_unknown_one(mode: M, tool_class: C) -> None:
+    """F4, F5 over every mode and class: an allow changes ``decide`` only by lifting a read or write tool's ask."""
+    rules = (tc.ClassRule(TOOL, tool_class.value),) if tool_class is not C.UNKNOWN else ()
+    plain = tc.Classifier(rules=rules)
+    allowed = tc.Classifier(rules=rules, allows=(tc.AllowRule("a1", "*"),))
+    before, after = tc.decide(mode, plain.classify(TOOL)), tc.permit(mode, allowed, TOOL).decision
+    if before is D.ASK and tool_class in (C.READ, C.WRITE):
+        assert after is D.RUN
+    else:
+        assert after is before
+
+
+def test_a_persons_allow_never_lifts_anything() -> None:
+    """F6: only an admin's ``allow`` reaches ``permit``; a person's own, were one read, is left out.
+
+    The API and the database refuse one in the first place.
+    """
+    forged = gov.Rule(id="u1", name="mine", pattern="*", action="allow", message="", category="tool_rule", scope="user")
+    assert gov.ToolRuleCheck((forged,)).allows() == ()
+
+
+def test_a_rule_for_one_agent_holds_in_that_agents_requests_only() -> None:
+    check = gov.ToolRuleCheck((_rule_of("deny", agent_id="office"),))
+    assert check.match(TOOL, "office") is not None
+    assert check.match(TOOL, "desktop") is None
+    assert check.match(TOOL, None) is None, "a plain chat is no agent's"
+    allow = tc.AllowRule("a1", "the_*", agent_id="office")
+    write = (tc.ClassRule(TOOL, "write"),)
+    assert tc.permit(M.ASK, tc.Classifier(rules=write, allows=(allow,), agent_id="office"), TOOL).decision is D.RUN
+    assert tc.permit(M.ASK, tc.Classifier(rules=write, allows=(allow,), agent_id="desktop"), TOOL).decision is D.ASK
+
+
+@pytest.mark.parametrize(("pattern", "tool", "matches"), [
+    ("own-planner__add_task", "own-planner__add_task", True),
+    ("own-planner__*", "own-planner__add_task", True),
+    ("own-planner__*", "notebook__create_note", False),
+    ("notebook__create_note", "notebook__create_note", True),
+])
+def test_plugin_tool_names_match_as_the_admin_wrote_them(pattern: str, tool: str, matches: bool) -> None:
+    """Plugin tools are named ``<plugin>__<tool>``, with hyphens: an exact name and a glob over a plugin."""
+    rule = gov.Rule(id="r1", name="n", pattern=pattern, action="deny", message="No.", category="tool_rule")
+    assert rule.applies(tool, None) is matches
+
+
+@pytest.mark.anyio
+async def test_the_reason_names_the_rule_and_its_level() -> None:
+    """F12: the pattern and the level, in the text and as ``decidedBy``."""
+    ctx = gov.GovernanceContext(stage=gov.GovernanceStage.TOOL, tenant_id="t", user_id="u", agent_id=None,
+                                session_id=None, request_id="r", tool_id=TOOL)
+    admin = await gov.ToolRuleCheck((A_ASK,)).check(ctx)
+    assert admin is not None and admin.message == 'The admin says approval_required. (rule "the_*", set by your administrator)'
+    assert admin.decided_by == {
+        "kind": "rule", "level": "admin", "action": "approval_required", "pattern": "the_*", "ruleId": A_ASK.id,
+    }
+    mine = await gov.ToolRuleCheck((U_DENY,)).check(ctx)
+    assert mine is not None and mine.message == 'You switched this tool off (your rule "the_*").'
+    assert mine.decided_by is not None and mine.decided_by["level"] == "user"
+
+
+# -- through the gateway ------------------------------------------------------------------------------------
+
+WEB_SEARCH = {"type": "function", "function": {"name": "web_search", "parameters": {"type": "object", "properties": {}}}}
+READ_RESULT = {"type": "function", "function": {"name": "read_result", "parameters": {"type": "object", "properties": {}}}}
+
+
+async def _setup(fastapi_app: FastAPI, db: AsyncSession) -> None:
+    await _seed(db, provider=ProviderType.VLLM, pii=None)
+    fastapi_app.state.gateway_observability = _Observability()
+
+
+def _marks(raw: str) -> list[dict[str, Any]]:
+    return [e["value"] for e in _faden(raw) if e.get("name") == "faden.approval_required"]
+
+
+async def _ask_once(client: AsyncClient, tool: dict[str, Any], mode: str = "ask") -> str:
+    r = await client.post("/v1/chat/completions", headers=_headers(**EVENTS, **{"X-Faden-Tool-Mode": mode}), json={
+        "model": ALIAS, "stream": True, "tools": [tool], "messages": [{"role": "user", "content": "Go."}],
+    })
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+@pytest.mark.anyio
+async def test_web_search_asks_in_ask_mode_until_an_admin_allows_it(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner's test for D1: web_search is open-world whatever its class; an admin allow runs it unasked.
+
+    Without the rule the client is told to ask (no allow is seeded: C2). With it, no question, and a decision
+    record names the rule that let the call run (C3).
+    """
+    await _setup(fastapi_app, db_session)
+    _Model(monkeypatch, _call("web_search", {"query": "launch date"}))
+    [mark] = _marks(await _ask_once(client, WEB_SEARCH))
+    assert (mark["toolClass"], mark["rule"], mark.get("openWorld")) == ("read", False, True)
+    assert mark["decidedBy"]["kind"] == "mode"
+    assert await _decisions(db_session) == []
+
+    await _rule(db_session, "web_search", "allow", "Web search may run.")
+    _Model(monkeypatch, _call("web_search", {"query": "launch date"}))
+    assert _marks(await _ask_once(client, WEB_SEARCH)) == [], "lifted by the admin's allow"
+    [record] = await _decisions(db_session)
+    rule_id = (await db_session.execute(select(ToolRule.id))).scalar_one()
+    assert (record.outcome, record.tool_id, record.policy_id) == ("allowed", "web_search", str(rule_id))
+    assert record.message == 'Ran without asking: administrator rule "web_search" (allow).'
+
+
+@pytest.mark.anyio
+async def test_an_allow_does_not_lift_web_search_in_ask_mode_for_a_deny_of_the_person(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The person's own deny wins over the admin's allow (F3, F6); another person's rule changes nothing."""
+    await _setup(fastapi_app, db_session)
+    await _rule(db_session, "web_search", "allow", "Web search may run.")
+    db_session.add(ToolRule(tenant_id="default", name="not mine", tool_pattern="web_*", action="deny", message="",
+                            scope="user", user_id="user-2"))
+    await db_session.flush()
+    _Model(monkeypatch, _call("web_search", {"query": "x"}))
+    assert _marks(await _ask_once(client, WEB_SEARCH)) == [], "another person's rule"
+
+    db_session.add(ToolRule(tenant_id="default", name="mine", tool_pattern="web_*", action="deny", message="",
+                            scope="user", user_id="user-1"))
+    await db_session.flush()
+    _Model(monkeypatch, _call("web_search", {"query": "x"}))
+    raw = await _ask_once(client, WEB_SEARCH)
+    # Refused before the model sees it: the tool is not offered (``_screen_client_tools``).
+    denied = next(e["value"] for e in _faden(raw) if e.get("name") == "faden.tool_denied")
+    assert denied["message"] == 'You switched this tool off (your rule "web_*").'
+    assert (denied["decidedBy"]["level"], denied["decidedBy"]["action"]) == ("user", "deny")
+
+
+@pytest.mark.anyio
+async def test_unreadable_rules_make_a_call_that_would_run_ask(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F7: read_result runs unasked in Ask; with the rules unreadable it asks, for this call alone."""
+    await _setup(fastapi_app, db_session)
+    _Model(monkeypatch, _call("read_result", {"id": "r1"}))
+    assert _marks(await _ask_once(client, READ_RESULT)) == []
+
+    async def broken(*_args: object, **_kwargs: object) -> tuple[gov.Rule, ...]:
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(gov.tool_rules, "for_tenant", broken)
+    _Model(monkeypatch, _call("read_result", {"id": "r1"}))
+    [mark] = _marks(await _ask_once(client, READ_RESULT))
+    assert mark["rule"] is True, "a floor item: no approval for the chat or grant answers it"
+    assert "could not be read" in mark["message"] and mark["decidedBy"] == {"kind": "unavailable"}
+
+
+@pytest.mark.anyio
+async def test_the_database_refuses_a_persons_allow(db_session: AsyncSession) -> None:
+    """F6 in the database too (``ck_tool_rule_user``)."""
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            db_session.add(ToolRule(tenant_id="default", name="mine", tool_pattern="*", action="allow", message="",
+                                    scope="user", user_id="user-1"))
+
+
+@pytest.mark.anyio
+async def test_the_upgrade_switches_off_every_old_allow(db_session: AsyncSession) -> None:
+    """F8: an ``allow`` changed nothing before 0.7.5; left on, it would lift questions after the upgrade."""
+    spec = importlib.util.spec_from_file_location("t00lru1e5", _MIGRATION)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    await _rule(db_session, "mcp.github.*", "allow", "GitHub is fine.")
+    await _rule(db_session, "mcp.github.delete_*", "deny", "Never.")
+    await db_session.execute(text(vars(module)["SWITCH_OFF_LEGACY_ALLOW"]))
+    rows = (await db_session.execute(select(ToolRule.action, ToolRule.enabled, ToolRule.disabled_reason))).all()
+    assert sorted(rows) == [("allow", False, "legacy_allow"), ("deny", True, None)]
+    assert [r.action for r in await gov.tool_rules.for_tenant(db_session, "tenant-a")] == ["deny"]
