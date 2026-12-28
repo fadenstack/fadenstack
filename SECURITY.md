@@ -64,6 +64,8 @@ and skills) comes with:
 - a signature and SLSA provenance, made by our release workflow with Sigstore (the bundle `<file>.sigstore.json`) and
   as a GitHub attestation.
 
+In an image's SBOM name, `<digest>` stands for the first 12 hex digits of the image's digest.
+
 The SBOMs of the images list the packages inside them. They leave out native libraries that some Python packages bundle,
 for example Pillow and cryptography. The images' scan result does not cover these libraries. The SBOMs of the `faden`
 programs, the wheel and the source archive are incomplete: they leave out the Python packages the command needs. For the
