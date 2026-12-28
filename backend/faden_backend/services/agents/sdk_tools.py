@@ -6,12 +6,19 @@ admin accepted it for the agent, by its exact name (``llm_gateway_tool_classific
 the gateway's ``tool_classes.Classifier``, ASVS 5.0 V8.3.1). Until then it is unknown, and held back where the
 agent has a contract.
 
+The declared set varies from run to run (an SDK declares only the tools it offers in that run), and each
+variant is a manifest of its own (its own ``sha256``). So the declarations of an app's current version are
+taken by name, as the union of all its manifests; an older version of the app no longer counts. Where they
+disagree on a name's class or open-world mark, the stricter one is shown and the tool is flagged
+(``variants_disagree``).
+
 Per agent and name this says:
 
 - ``proposed``: a current app declares it; nobody accepted it;
 - ``accepted``: accepted, and no current app proposes a riskier class or a wider reach;
 - ``changed``: accepted, but a current app now proposes a riskier class, or open-world where the accepted
-  row is not. The accepted row still holds until an admin acts.
+  row is not, or a manifest first seen after the accept proposes another class. A new proposal, never an
+  automatic change: the class the admin accepted still holds until an admin acts (accepting again confirms).
 
 Accepted SDK tools no current app declares are listed too (``declared: false``), so an admin can withdraw
 them. The SDKs declare all their own tools, core's defaults among them: a name the tenant's defaults cover
@@ -51,6 +58,8 @@ class SdkTool:
     #: The riskiest class a current app proposes (``unknown`` when none says).
     declared_class: str = "unknown"
     declared_open_world: bool = False
+    #: The current manifests disagree on its class or open-world mark: the stricter one is shown.
+    variants_disagree: bool = False
     declared: bool = False
     declared_by: list[str] = field(default_factory=list)
     apps: list[str] = field(default_factory=list)
@@ -82,6 +91,19 @@ def _sdk_label(manifest: Mapping[str, Any]) -> str | None:
     return f"{language} {sdk.get('version') or ''}".strip() if language else None
 
 
+def current_versions(manifests: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The manifests of each app's current version, per agent: every variant of the version seen last."""
+    newest: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for row in manifests:
+        key = (str(row["agent_id"]), str(row["app_name"]))
+        if key not in newest or row["last_seen_at"] > newest[key]["last_seen_at"]:
+            newest[key] = row
+    return [
+        row for row in manifests
+        if row["app_version"] == newest[(str(row["agent_id"]), str(row["app_name"]))]["app_version"]
+    ]
+
+
 def review(
     manifests: Sequence[Mapping[str, Any]],
     accepted: Sequence[Mapping[str, Any]],
@@ -90,11 +112,13 @@ def review(
     """The SDK tools of a tenant's current manifests (rows of :data:`SDK_MANIFEST_SQL`), against *accepted*.
 
     *accepted*: the tenant's ``origin = 'sdk'`` classification rows (``id``, ``agent_id``, ``tool_pattern``,
-    ``tool_class``, ``open_world``). *covered*: the names the tenant's defaults classify, left out of the
-    declarations. By agent, then name.
+    ``tool_class``, ``open_world``, and ``updated_at`` where known). *covered*: the names the tenant's
+    defaults classify, left out of the declarations. By agent, then name.
     """
     found: dict[tuple[str, str], SdkTool] = {}
-    for row in manifests:
+    #: Per agent and name: each manifest's (first seen, class, open-world) for it.
+    said: dict[tuple[str, str], list[tuple[datetime | None, str, bool]]] = {}
+    for row in current_versions(manifests):
         manifest = _manifest(row)
         label = _sdk_label(manifest)
         app = f"{row['app_name']} {row['app_version']}".strip()
@@ -106,6 +130,8 @@ def review(
             tool = found.setdefault(key, SdkTool(agent_id=key[0], name=name))
             tool.declared = True
             proposed = str(declared.get("class") or "unknown")
+            open_world = declared.get("open_world") is True
+            said.setdefault(key, []).append((row["first_seen_at"], proposed, open_world))
             if _RISK.get(proposed, -1) > _RISK.get(tool.declared_class, -1):
                 tool.declared_class = proposed
             tool.declared_open_world = tool.declared_open_world or declared.get("open_world") is True
@@ -120,6 +146,8 @@ def review(
             first, last = row["first_seen_at"], row["last_seen_at"]
             tool.first_seen_at = min(filter(None, (tool.first_seen_at, first)), default=None)
             tool.last_seen_at = max(filter(None, (tool.last_seen_at, last)), default=None)
+    for key, says in said.items():
+        found[key].variants_disagree = len({c for _, c, _ in says}) > 1 or len({o for _, _, o in says}) > 1
     for row in accepted:
         key = (str(row["agent_id"]), str(row["tool_pattern"]))
         tool = found.setdefault(key, SdkTool(agent_id=key[0], name=key[1]))
@@ -128,7 +156,12 @@ def review(
         tool.accepted_open_world = row.get("open_world")
         riskier = _RISK.get(tool.declared_class, -1) > _RISK.get(tool.accepted_class, -1)
         wider = tool.declared_open_world and tool.accepted_open_world is not True
-        tool.status = "changed" if tool.declared and (riskier or wider) else "accepted"
+        since = row.get("updated_at")
+        later = since is not None and any(
+            seen is not None and seen > since and proposed != tool.accepted_class
+            for seen, proposed, _ in said.get(key, ())
+        )
+        tool.status = "changed" if tool.declared and (riskier or wider or later) else "accepted"
     return sorted(found.values(), key=lambda t: (t.agent_id, t.name))
 
 

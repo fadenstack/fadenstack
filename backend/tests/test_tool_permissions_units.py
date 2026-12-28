@@ -66,9 +66,11 @@ def _manifest(agent: str, *tools: dict[str, Any], version: str = "2.1.0", days: 
     }
 
 
-def _accepted(agent: str, name: str, tool_class: str, open_world: bool | None = False) -> dict[str, Any]:
+def _accepted(
+    agent: str, name: str, tool_class: str, open_world: bool | None = False, updated_at: datetime | None = None,
+) -> dict[str, Any]:
     return {"id": f"row-{agent}-{name}", "agent_id": agent, "tool_pattern": name, "tool_class": tool_class,
-            "open_world": open_world}
+            "open_world": open_world, "updated_at": updated_at}
 
 
 def test_declared_tools_are_proposals_until_accepted() -> None:
@@ -81,15 +83,55 @@ def test_declared_tools_are_proposals_until_accepted() -> None:
 
 def test_the_riskiest_proposal_counts_and_a_riskier_one_shows_as_changed() -> None:
     manifests = [
-        _manifest("a1", {"name": "update_plan", "class": "read"}),
-        _manifest("a1", {"name": "update_plan", "class": "write", "open_world": True}, version="2.2.0"),
+        _manifest("a1", {"name": "update_plan", "class": "read"}, days=2),
+        _manifest("a1", {"name": "update_plan", "class": "write", "open_world": True}, days=1),
     ]
     [tool] = sdk_tools.review(manifests, [_accepted("a1", "update_plan", "read")])
     assert (tool.declared_class, tool.declared_open_world, tool.status) == ("write", True, "changed")
-    assert tool.apps == ["EPLAN add-in 2.1.0", "EPLAN add-in 2.2.0"]
+    assert tool.variants_disagree is True
 
     [same] = sdk_tools.review(manifests[:1], [_accepted("a1", "update_plan", "read")])
-    assert same.status == "accepted"
+    assert (same.status, same.variants_disagree) == ("accepted", False)
+
+
+def test_the_variants_of_an_app_version_are_one_set_and_an_older_version_no_longer_counts() -> None:
+    """The SDK declares only the tools of the run (0.3.7): each variant is its own manifest, read by name together."""
+    delegate = {"name": "delegate", "class": "write"}
+    plan = {"name": "update_plan", "class": "read"}
+    manifests = [
+        _manifest("a1", plan, version="2.2.0", days=1),  # delegation off on this computer
+        _manifest("a1", plan, delegate, version="2.2.0", days=2),
+        _manifest("a1", {**plan, "class": "destructive"}, {"name": "ask_person"}, version="2.1.0", days=5),
+    ]
+    reviewed = {t.name: t for t in sdk_tools.review(manifests, [])}
+    assert sorted(reviewed) == ["delegate", "update_plan"], "the union of 2.2.0's variants; 2.1.0 is gone"
+    assert (reviewed["update_plan"].declared_class, reviewed["update_plan"].variants_disagree) == ("read", False)
+    assert reviewed["delegate"].apps == ["EPLAN add-in 2.2.0"]
+
+
+def test_variants_that_disagree_show_the_stricter_proposal_and_are_flagged() -> None:
+    manifests = [
+        _manifest("a1", {"name": "web_lookup", "class": "read", "open_world": False}, days=1),
+        _manifest("a1", {"name": "web_lookup", "class": "write", "open_world": True}, days=2),
+    ]
+    [tool] = sdk_tools.review(manifests, [])
+    assert (tool.declared_class, tool.declared_open_world, tool.variants_disagree) == ("write", True, True)
+
+
+def test_an_accept_holds_and_a_later_proposal_of_another_class_is_a_new_proposal() -> None:
+    """The admin's class stays; a manifest first seen after the accept with another class flags it, nothing more."""
+    accepted_at = NOW - timedelta(days=3)
+    before = _manifest("a1", {"name": "delegate", "class": "write"}, days=4)
+    [tool] = sdk_tools.review([before], [_accepted("a1", "delegate", "destructive", updated_at=accepted_at)])
+    assert (tool.status, tool.accepted_class) == ("accepted", "destructive"), "the admin's stricter class stands"
+
+    lower = _manifest("a1", {"name": "delegate", "class": "read"}, days=1)
+    [tool] = sdk_tools.review([lower, before], [_accepted("a1", "delegate", "destructive", updated_at=accepted_at)])
+    assert (tool.status, tool.accepted_class) == ("changed", "destructive")
+
+    accepted_again = NOW
+    [tool] = sdk_tools.review([lower, before], [_accepted("a1", "delegate", "destructive", updated_at=accepted_again)])
+    assert tool.status == "accepted", "accepting again confirms"
 
 
 def test_acceptance_is_per_agent_and_an_undeclared_acceptance_is_listed() -> None:

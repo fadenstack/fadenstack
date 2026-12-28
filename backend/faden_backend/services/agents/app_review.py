@@ -207,13 +207,33 @@ def _app(row: ManifestRow) -> AppSeen:
     )
 
 
-def _brought(current: list[ManifestRow]) -> dict[str, ToolReview]:
-    """Every tool the current apps bring, once: the newest description and schema, the strictest class."""
+def _declared_sdk_tools(rows: list[ManifestRow], current: list[ManifestRow], now: datetime) -> frozenset[str]:
+    """The names the current apps' SDKs declare as their own tools (``sdk_tools``, 0.7.5).
+
+    From every manifest of each app's current version: the SDK declares only the tools of the run, so one
+    version sends several manifests, which count together (``sdk_tools.current_versions``).
+    """
+    versions = {row.app_name: row.app_version for row in current if row.source == "app"}
+    return frozenset(
+        str(t.get("name") or "")
+        for row in rows
+        if row.source == "app" and versions.get(row.app_name) == row.app_version
+        and row.last_seen_at >= now - timedelta(days=CURRENT_DAYS)
+        for t in row.manifest.get("sdk_tools") or []
+    )
+
+
+def _brought(current: list[ManifestRow], sdk_own: frozenset[str] = frozenset()) -> dict[str, ToolReview]:
+    """Every tool the current apps bring, once: the newest description and schema, the strictest class.
+
+    A tool held back from requests that a current app's SDK declares as its own is left out: it is reviewed
+    with the SDK tools (``sdk_tools.review``), where an admin accepts it per agent, not as an app tool.
+    """
     brought: dict[str, ToolReview] = {}
     for row in current:  # newest first
         for tool in row.manifest.get("tools") or []:
             name = str(tool.get("name") or "")
-            if not name:
+            if not name or (row.source == "request" and name in sdk_own):
                 continue
             suggested = str(tool.get("class") or "unknown")
             entry = brought.get(name)
@@ -296,7 +316,7 @@ def review(rows: list[ManifestRow], version: Any | None, *, now: datetime) -> Re
     """The current apps' tools against *version*'s contract (its ``host_tool_contract`` and ``ui``)."""
     contract = {str(t.get("name")): t for t in (getattr(version, "host_tool_contract", None) or [])}
     current = _current(rows, now)
-    brought = _brought(current)
+    brought = _brought(current, _declared_sdk_tools(rows, current, now))
     tools = [_judge(entry, contract.get(name)) for name, entry in brought.items()]
     if any(row.source == "app" for row in current):  # without an app's word, nothing is known to be unused
         tools += _unused(contract, brought)
