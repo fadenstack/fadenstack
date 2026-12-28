@@ -154,8 +154,11 @@ Diese Ports müssen auf dem Server selbst trotzdem frei sein; `faden doctor` lis
 Installation verwendet, und ob ein anderes Programm ihn belegt.
 
 !!! warning
-    Geben Sie diese Ports nicht im Netzwerk frei. Loki hat keine eigene Authentifizierung, und der eigene Port von
-    Grafana zeigt jedem, der ihn erreicht, alle Dashboards. Die Konsole erreicht beide über den Eingang.
+    Geben Sie diese Ports nicht im Netzwerk frei. Loki und Prometheus antworten nur mit dem Token, das
+    `faden deploy` für jeden der beiden schreibt (`FADEN_LOKI_TOKEN`, `FADEN_PROMETHEUS_TOKEN` in der `.env`).
+    Setzen Sie eines von Hand, nehmen Sie mindestens 43 Buchstaben, Ziffern, `-` oder `_`. Sonst bricht `faden up` ab
+    und ändert nichts. Grafana lässt nur herein, wer an der Konsole angemeldet ist und Observability-Daten, die Logs
+    und das Audit-Log lesen darf. Die Konsole erreicht Loki und Grafana über den Eingang.
 
 ## Die Maschinen und der Server {#the-machines-and-the-server}
 

@@ -18,6 +18,7 @@ from faden_backend.db.dao.container_registry_dao import ContainerRegistryDAO
 from faden_backend.db.models.containers import ContainerClass, ContainerPolicy
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.web.api.admin.dependencies import get_docker
+from faden_backend.web.api.admin.containers.views import _classify, _classify_by_name
 
 _FAKE_ID = "abc123def456" * 3  # 36-char fake container ID
 
@@ -483,3 +484,26 @@ async def test_a_runtime_container_is_classed_by_its_label_not_its_name(
     resp = await client.get(authed_app.url_path_for("list_containers"))
     assert resp.status_code == status.HTTP_200_OK, resp.text
     assert [c["container_class"] for c in resp.json()] == [ContainerClass.UNTRUSTED.value]
+
+
+@pytest.mark.parametrize("name", ["faden-ray-runtime", "faden-model-tls"])
+async def test_a_node_agents_container_on_the_servers_host_is_fadenstacks_own(
+    authed_app: FastAPI, client: AsyncClient, mock_docker: MagicMock, name: str,
+) -> None:
+    """On one machine the agent runs these on the server's Docker: they carry every prompt to its models."""
+    mock_docker.list_containers = AsyncMock(return_value=[
+        {"Id": _FAKE_ID, "Names": [f"/{name}"], "Image": "x", "Status": "Up", "State": "running",
+         "Created": "2026-01-01T00:00:00Z", "Ports": [], "Labels": {}, "NetworkSettings": {"Networks": {}}},
+    ])
+    resp = await client.get(authed_app.url_path_for("list_containers"))
+    assert resp.status_code == status.HTTP_200_OK, resp.text
+    assert [c["container_class"] for c in resp.json()] == [ContainerClass.SYSTEM_AUX.value]
+
+
+def test_a_runtime_named_like_an_agent_container_is_not_one() -> None:
+    """A runtime's container is named after the runtime: only the exact names are the agent's."""
+    assert _classify_by_name("faden-model-tls-test") == (ContainerClass.UNTRUSTED, "unknown")
+    assert _classify_by_name("FADEN-RAY-RUNTIME") == (ContainerClass.UNTRUSTED, "unknown")
+    assert _classify_by_name("faden-ray-runtime") == (ContainerClass.SYSTEM_AUX, "platform")
+    # The server's own model runtime keeps its class by its label, whatever its name.
+    assert _classify("faden-ray-runtime", {"faden.service": "llm-runtime"}) == (ContainerClass.UNTRUSTED, "platform")
