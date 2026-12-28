@@ -165,7 +165,7 @@ A copy that cannot move says why:
 | It needs … GPU; the most another machine has free is … GPU. | Not enough free accelerators elsewhere |
 | It needs about … of GPU memory; the most another machine has free is … | Not enough free GPU memory elsewhere |
 
-**A copy that cannot move is not started again elsewhere.** When you confirm, the drain lowers the model's copy
+**A copy that cannot move does not keep running elsewhere.** When you confirm, the drain lowers the model's copy
 count by its copies on this machine, and the deployment's page shows the lower count. The model runs with fewer
 copies until you stop the drain. A model with all its copies on this machine stops and reads **Stopped**. It keeps
 its count for when it starts again.
