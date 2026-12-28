@@ -236,10 +236,10 @@ Each tool an application brings has a class, which the agent's version sets:
 
 | Class | In the tool modes |
 |---|---|
-| **Read** | Runs in every tool mode but **Off**. |
-| **Write** | Asks first in **Ask** mode and runs in **Auto**. |
-| **Destructive** | Always asks. |
-| **Unclassified** | Always asks. |
+| **Read** | Runs in every tool mode but **Off**. One that reaches outside asks below **Auto**, unless an allow covers it or the version sets it to **Never ask**. |
+| **Write** | Asks first in **Ask** mode, unless an allow covers it or the version sets it to **Never ask**, and runs in **Auto**. |
+| **Destructive** | Asks first in **Ask** and **Auto**, runs in **[Bypass](policies.md#bypass)**, and is not offered in **Off** or **Read only**. |
+| **Unclassified** | Asks first in **Ask** and **Auto**, runs in **[Bypass](policies.md#bypass)**, and is not offered in **Off** or **Read only**. |
 
 People pick the tool mode in the panel, per conversation. Under **Approval levels** the version says where every
 conversation starts (**Starts in**, **Ask** unless you change it) and the highest mode people may pick

@@ -287,7 +287,7 @@ const SHOTS = [
   { name: "administer/skills", path: "/admin/skills", wait: 5000 },
   { name: "administer/agents", path: "/admin/agents" },
   { name: "administer/pii-policies", path: "/admin/pii/policies" },
-  { name: "administer/governance", path: "/admin/governance", act: withoutNotices },
+  { name: "administer/governance", path: "/admin/governance", act: withoutNotices, viewport: { width: 1920, height: 1080 } },
   { name: "administer/data-residency", path: "/admin/security-map" },
   { name: "administer/observability", path: "/admin/observability" },
   // Operate
@@ -428,8 +428,23 @@ const SHOTS = [
     },
   },
   { name: "administer/deployment-logs", path: () => `/admin/deployments/${IDS.deployment}`, act: async (p) => p.getByText(K("inference.detail.logs"), { exact: true }).last().scrollIntoViewIfNeeded() },
-  { name: "administer/governance-add-rule", path: "/admin/governance", act: async (p) => p.getByRole("button", { name: L("Add rule") }).click(), clip: (p) => p.getByRole("dialog") },
-  { name: "administer/governance-classes", path: "/admin/governance", act: async (p) => p.getByRole("tab", { name: L("Tool classes") }).click() },
+  {
+    name: "administer/governance-add-rule", path: "/admin/governance", viewport: { width: 1920, height: 1080 },
+    act: async (p) => p.getByRole("button", { name: K("governance.rules.add") }).click(), clip: (p) => p.getByRole("dialog"),
+  },
+  {
+    name: "administer/governance-classes", path: "/admin/governance", viewport: { width: 1920, height: 1080 },
+    act: async (p) => {
+      await p.getByRole("tab", { name: L("Tool classes") }).click();
+      await withoutNotices(p);
+    },
+  },
+  // A person's own tool rules (account menu, My tool rules), and the dialog that adds one. Nothing is saved.
+  { name: "use/my-tool-rules", path: "/my-tool-rules", viewport: { width: 1920, height: 1080 } },
+  {
+    name: "use/my-tool-rules-add", path: "/my-tool-rules", viewport: { width: 1920, height: 1080 },
+    act: async (p) => p.getByRole("button", { name: K("account.tool_rules.add") }).click(), clip: (p) => p.getByRole("dialog"),
+  },
   { name: "administer/governance-decisions", path: "/admin/governance", act: async (p) => p.getByRole("tab", { name: L("Decisions") }).click() },
   { name: "administer/cost-pricing", path: "/admin/observability", act: async (p) => p.getByRole("tab", { name: L("Pricing") }).click() },
   { name: "operate/add-machine", path: "/admin/nodes?add=1", clip: (p) => p.getByRole("dialog") },

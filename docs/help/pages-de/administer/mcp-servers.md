@@ -91,7 +91,7 @@ Verfügung. Eine Liste von MCP-Servern pro Person gibt es nicht. Was ausgeführt
   [Richtlinien und personenbezogene Daten](policies.md)).
 - **Tool-Klassen** unter **Agenten → Governance**: festlegen, ob ein Tool nur liest, schreibt oder löscht. Der
   Tool-Modus, den Benutzer im Chat wählen, richtet sich nach dieser Klasse. Ein Tool, das niemand eingestuft
-  hat, fragt immer, bevor es läuft.
+  hat, fragt außerhalb von **Bypass**, bevor es läuft, und **Nur lesen** bietet es nicht an.
 - **Die Server-Tools eines Agenten**: Jeder Agent erhält, was ein Chat erhält, nur die Tools, die Sie aufführen
   (z. B. `mcp.github.*`), oder keine (siehe [Agenten und Add-ins](agents.md)). Die Begrenzung gilt, wenn ein
   Tool läuft, nicht nur bei dem, was dem Modell angeboten wird: Ein Aufruf eines Tools außerhalb davon wird
