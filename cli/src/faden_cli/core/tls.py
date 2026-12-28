@@ -97,7 +97,8 @@ def machine_names() -> list[str]:
     names = ["localhost", "127.0.0.1", "::1"]
     host = socket.gethostname()
     for candidate in (host, socket.getfqdn()):
-        if candidate and candidate not in names and candidate != "localhost":
+        # A Mac without a DNS name gives the reverse name of ::1 (1.0.0…ip6.arpa): nobody reaches it by that.
+        if candidate and candidate not in names and candidate != "localhost" and not candidate.endswith(".arpa"):
             names.append(candidate)
     try:
         interfaces = psutil.net_if_addrs()

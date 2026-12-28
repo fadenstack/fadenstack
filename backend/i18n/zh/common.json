@@ -3810,6 +3810,32 @@
       "host_mode": "机器之间的加密要求 Ray 在代理的运行时容器中运行。{{hosts}} 直接在机器本身上运行 Ray，无法应用加密。请在该机器上运行代理的运行时容器。",
       "switch_off_warning": "Ray 在机器之间的流量将以未加密方式经过网络。"
     },
+    "head_models": {
+      "title": "头节点机器上的模型",
+      "runs": "运行模型",
+      "coordinates": "仅协调",
+      "restarting": "正在重启",
+      "runs_detail": "头节点机器与其他机器一样运行模型。它还运行 Ray 的控制存储以及 Serve 的控制器和代理。",
+      "coordinates_detail": "头节点机器运行 Ray 的控制存储以及 Serve 的控制器和代理。它不向 Ray 提供加速器，因此模型在其他机器上运行。",
+      "switch": "在头节点机器上运行模型",
+      "help": "当头节点机器同时承载 Fadenstack 服务器时，请关闭此项。在那里运行的模型会占用服务器所需的内存，在与系统共享内存的 GPU 上尤其如此。",
+      "off_warning": "集群将在每台机器上重启。其模型会停止并重新加载，大型模型需要几分钟。原先在头节点机器上的模型需要其他机器上有空间。",
+      "on_warning": "集群将在每台机器上重启。其模型会停止并重新加载，大型模型需要几分钟。",
+      "restart_confirm": "重启集群"
+    },
+    "machine_caps": {
+      "title": "服务器旁的模型内存",
+      "detail": "在同时运行 Fadenstack 服务器的机器上，此集群的模型合计只能占用 faden tune 在该机器上为模型保留的份额。保存模型、提高其份额或副本数，或启动模型时，如果会超过该份额，将被拒绝。其他机器不受检查。",
+      "col_machine": "机器",
+      "col_server": "Fadenstack 服务器",
+      "server_label": "{{machine}} 运行 Fadenstack 服务器",
+      "server_help": "勾选同时运行 Fadenstack 服务器的机器。若 faden tune 未在该机器上为模型保留份额，则不做任何检查。",
+      "server_found": "已自动识别",
+      "server_auto": "在保存选择之前，由 faden deploy --local-node 在服务器所在主机上加入的机器会被自动勾选。取消勾选并保存，即不检查任何机器。",
+      "placement_note": "Ray 在多台机器之间自由放置的副本不计入任何单台机器。",
+      "save": "保存",
+      "saved": "已保存。"
+    },
     "model_downloads": {
       "title": "机器从哪里获取模型",
       "title_standalone": "Mac 从哪里获取模型",

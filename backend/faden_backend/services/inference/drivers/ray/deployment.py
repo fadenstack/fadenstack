@@ -111,6 +111,7 @@ from faden_backend.services.inference.drivers.ray.schemas import (
 )
 from faden_backend.services import machine_tls
 from faden_backend.services.inference import engine_guard
+from faden_backend.services.nodes.this_host import in_url
 from faden_backend.services.provenance import watermark
 from faden_backend.settings import settings
 
@@ -2471,13 +2472,13 @@ class RayDeploymentManager:
         served = run.get("serve_http") if isinstance(run.get("serve_http"), dict) else {}
         machine = bool(tls.get("protected"))
         if machine:
-            address = f"https://{head}:{int(tls.get('public_port') or cfg.serve_http_port)}{prefix}"
+            address = f"https://{in_url(head)}:{int(tls.get('public_port') or cfg.serve_http_port)}{prefix}"
         else:
             host = cfg.serve_http_host or head
             port = int(served.get("port") or cfg.serve_http_port)
             if str(served.get("host") or "") in ("127.0.0.1", "::1", "localhost"):
                 port = int(cfg.serve_http_port)  # never publish a loopback-only port
-            address = f"http://{host}:{port}{prefix}"
+            address = f"http://{in_url(host)}:{port}{prefix}"
 
         existing = await endpoint_dao.list_for_deployment(deployment.id)
         target = next(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import ipaddress
 import json
 import logging
 import time
@@ -27,6 +28,7 @@ from faden_backend.services.module_registry import module_registry
 from faden_backend.services.nodes import NodeControlService
 from faden_backend.services.nodes.service import DispatchClaim
 from faden_backend.services.nodes import signing as command_signing
+from faden_backend.services.nodes import this_host
 from faden_backend.services.nodes.service import ProfileNameTaken
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.system_settings import SettingsCrypto, SystemSettingsService
@@ -481,9 +483,21 @@ async def system_agent_job_status(
     return payload
 
 
+def _forwarded_address(value: str | None) -> str | None:
+    """The first entry of ``X-Forwarded-For``, only when it is an address (ASVS 5.0 V2.2.1).
+
+    It can become the address the server dials.
+    """
+    first = (value or "").split(",")[0].strip()
+    try:
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return None
+
+
 def _request_source_ip(request: Request) -> str | None:
     """Where the request actually came from, honouring one proxy hop."""
-    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    forwarded = _forwarded_address(request.headers.get("x-forwarded-for"))
     if forwarded:
         return forwarded
     return request.client.host if request.client else None
@@ -496,14 +510,23 @@ def _resolve_agent_host(claimed: str, request: Request) -> str:
     enrolled as ``gpu-01`` would be unreachable.  Falling back to the
     request's own source address is what makes onboarding work on a plain LAN
     with no DNS.
-    """
-    import ipaddress
 
-    try:
-        ipaddress.ip_address(claimed)
-    except ValueError:
-        return _request_source_ip(request) or claimed
-    return claimed
+    The whole claim is read (ASVS 5.0 V2.2.1): an address with a zone that names
+    no interface is not one, and counts like a name.
+    """
+    return this_host.canonical_address(claimed) or _request_source_ip(request) or claimed
+
+
+def _refusal(exc: PermissionError, claimed: str, setting: str) -> str:
+    """What a machine refused for its host is told: with a name, the address it came from was refused.
+
+    *setting* is the agent's setting that reported it: enrolling sends FADEN_NODE_AGENT_HOST, asking to join
+    FADEN_NODE_AGENT_ADVERTISE_HOST.
+    """
+    if this_host.is_address(claimed):
+        return str(exc)
+    return (f"{exc} It reported a name, and the address it came from leads to this server's own host: "
+            f"report this machine's own address ({setting}).")
 
 
 @router.post(
@@ -517,7 +540,9 @@ async def system_node_enrollment_token_create(
     service: NodeControlService = Depends(get_node_control_service),
 ) -> NodeEnrollmentTokenCreateResponse:
     """Create one-time enrollment token for a node agent."""
-    payload = await service.create_enrollment_token(issued_by=user.id, note=body.note)
+    payload = await service.create_enrollment_token(
+        issued_by=user.id, note=body.note, this_host=body.this_host,
+    )
     return NodeEnrollmentTokenCreateResponse(**payload)
 
 
@@ -538,6 +563,9 @@ async def system_node_enroll(
             capabilities=body.capabilities,
             version=body.version,
         )
+    except this_host.HostRefusedError as exc:  # the token is fine: the host is not
+        detail = _refusal(exc, body.host, "FADEN_NODE_AGENT_HOST")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     return NodeEnrollResponse(**payload)
@@ -575,6 +603,9 @@ async def system_node_join_request(
             version=body.version,
             source_ip=_request_source_ip(request),
         )
+    except this_host.HostRefusedError as exc:  # final: asking again later changes nothing
+        detail = _refusal(exc, body.host, "FADEN_NODE_AGENT_ADVERTISE_HOST")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     return NodeJoinRequestCreated(**payload)
@@ -1285,9 +1316,9 @@ async def system_node_stream(websocket: WebSocket) -> None:
     _client_ip: str | None = None
     if websocket.client:
         _client_ip = websocket.client.host
-    forwarded = websocket.headers.get("x-forwarded-for")
+    forwarded = _forwarded_address(websocket.headers.get("x-forwarded-for"))
     if forwarded:
-        _client_ip = forwarded.split(",")[0].strip()
+        _client_ip = forwarded
     await websocket.accept()
     # Declared out here so the cleanup below can reach it however we leave the
     # loop: an abandoned receive would keep the connection's reader alive.
@@ -1426,13 +1457,9 @@ async def system_node_stream(websocket: WebSocket) -> None:
                 adv = payload.get("advertise_host")
                 if isinstance(adv, str) and adv.strip():
                     adv_clean = adv.strip()
-                    try:
-                        import ipaddress
-                        ipaddress.ip_address(adv_clean)
-                        _host_for_hb = adv_clean
-                    except ValueError:
-                        # Not an IP — keep _client_ip
-                        pass
+                    # Not an address, or a zone that names no interface: keep
+                    # _client_ip (ASVS 5.0 V2.2.1).
+                    _host_for_hb = this_host.canonical_address(adv_clean) or _host_for_hb
                 await service.heartbeat_node(
                     node=node,
                     status=status_value,

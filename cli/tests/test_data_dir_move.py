@@ -32,6 +32,15 @@ def _lines(files: dict[str, bytes]) -> bytes:
     return "".join(rows).encode()
 
 
+def _as_asked(
+    done: subprocess.CompletedProcess[bytes], *, text: bool,
+) -> subprocess.CompletedProcess[bytes] | subprocess.CompletedProcess[str]:
+    """As subprocess.run gives it: text when asked, as compose's own commands ask (compose._run)."""
+    if not text:
+        return done
+    return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode(), done.stderr.decode())
+
+
 class FakeDocker:
     """The Docker calls of the move: named volumes (``volumes``) and host folders (``folders``) holding files,
     helper containers that hash and copy as the real ones do, with faults to inject."""
@@ -46,7 +55,9 @@ class FakeDocker:
         self.corrupt_after_copy: set[str] = set()
         self.calls: list[list[str]] = []
 
-    def __call__(self, cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+    def __call__(
+        self, cmd: list[str], **kwargs: object,
+    ) -> subprocess.CompletedProcess[bytes] | subprocess.CompletedProcess[str]:
         self.calls.append(list(cmd))
         out, err, rc = b"", b"", 0
         mounts = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-v"]
@@ -78,7 +89,8 @@ class FakeDocker:
             for name in self.corrupt_after_copy:
                 target[name] = b"damaged"
             err = b"no space left on device" if rc else b""
-        return subprocess.CompletedProcess(cmd, rc, stdout=out, stderr=err)
+        done = subprocess.CompletedProcess(cmd, rc, stdout=out, stderr=err)
+        return _as_asked(done, text=bool(kwargs.get("text")))
 
     def copies(self) -> list[list[str]]:
         return [c for c in self.calls if c[1] == "run" and "--skip-old-files" in c[-1]]

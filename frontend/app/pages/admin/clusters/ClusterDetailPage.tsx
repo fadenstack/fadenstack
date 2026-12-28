@@ -35,6 +35,8 @@ import { ConfirmDialog } from "~/components/ConfirmDialog";
 import { HostModelDialog } from "~/components/hosting/HostModelDialog";
 import { useAsyncData } from "~/lib/useAsyncData";
 import StrayModelsCard from "./StrayModelsCard";
+import HeadModelsCard from "./HeadModelsCard";
+import MachineCapsCard from "./MachineCapsCard";
 import ModelTrafficCard from "./ModelTrafficCard";
 import ModelDownloadsCard from "./ModelDownloadsCard";
 import RayTlsCard from "./RayTlsCard";
@@ -745,6 +747,28 @@ export default function ClusterDetailPage() {
 
       {/* --- how its machines talk to each other ---------------------------- */}
       <RayTlsCard environmentId={id!} onSwitched={() => void deployments.refresh()} />
+
+      {/* --- whether the head machine runs models ---------------------------- */}
+      {!standalone && driverKnown && (
+        <HeadModelsCard
+          cluster={cluster}
+          machines={data.members.length}
+          onSwitched={() => void Promise.all([refreshCluster(), deployments.refresh()])}
+        />
+      )}
+
+      {/* --- the machine that also runs the server, and its memory for models --- */}
+      {!standalone && driverKnown && (
+        <MachineCapsCard
+          cluster={cluster}
+          machines={data.members.map((m) => ({
+            id: m.node_id,
+            name: nodeOf(m.node_id)?.agent_id || nodeOf(m.node_id)?.host || m.node_id,
+            runsServer: nodeOf(m.node_id)?.labels?.this_host === true,
+          }))}
+          onSaved={() => void refreshCluster()}
+        />
+      )}
 
       {/* --- where its machines get models ----------------------------------- */}
       <ModelDownloadsCard environmentId={id!} standalone={standalone} />

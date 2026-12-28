@@ -87,7 +87,8 @@ def test_all_names_the_images_and_the_agent_and_removes_them_on_yes(calls: list[
     assert result.exit_code == 0, result.output
     assert [name for name, _ in calls] == ["compose down", "images", "agent"]
     assert calls[0] == ("compose down", True)
-    assert "--all also removes every ghcr.io/fadenstack/ image on this machine" in out
+    assert "--all also removes the stack's ghcr.io/fadenstack/ images on this machine" in out
+    assert "The machines' runtime images (ghcr.io/fadenstack/ray-runtime-*) stay." in out
     # The agent sentence says what remove_local_node_agent does: the Linux system service, nothing more.
     assert "On Linux it stops the node agent's system service (faden-agent)" in out
     assert "An agent started another way can keep running" in out

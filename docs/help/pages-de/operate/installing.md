@@ -107,6 +107,22 @@ faden runtime-images            # holt, was dieses Release braucht
 faden runtime-images --check    # was der Server vorhält und was fehlt
 ```
 
+### Server und Modelle auf einer Maschine {#server-and-models-on-one-machine}
+
+Laufen die Modelle auch auf dem Host des Servers, teilen sich beide einen Docker-Host. Ein Einbruch auf einer Seite
+erreicht dann die andere. Laufen die Modelle auf einer zweiten Maschine, braucht jede Seite einen eigenen Einbruch.
+
+Um Modelle auf dem Host des Servers auszuführen, installieren Sie mit `faden deploy --local-node`. Der Befehl
+installiert einen Node-Agent auf diesem Host und verbindet ihn mit dem Server. Hat der Host außer Loopback keine
+eigene Netzwerkadresse, ergänzen Sie `--local-node-advertise-host <address>`.
+
+Der Server markiert diese Maschine als seine eigene. Die Karte
+[Speicher für Modelle neben dem Server](clusters.md#memory-for-models-beside-the-server) ihres Clusters zeigt sie als
+„Automatisch erkannt“.
+
+Ein Modell, das Sie in der Konsole herunterladen, liegt auf diesem Host zweimal. Eine Kopie liegt im Modell-Volume
+des Servers, die andere im Modellspeicher der Maschine, jede in voller Größe.
+
 ## Zum ersten Mal anmelden {#sign-in-for-the-first-time}
 
 1. Öffnen Sie die Adresse, die `faden deploy` ausgegeben hat, z. B. `https://ai.example.internal`.
@@ -253,6 +269,7 @@ Zufallswert (`openssl rand -base64 48`):
 | `POSTGRES_PASSWORD` | Die Datenbank-Anmeldung aller Dienste |
 | `FADEN_BACKEND_SETTINGS_MASTER_KEY` | Die Geheimnisse, die die Konsole speichert |
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | Die Zugangsdaten der Maschinen. Ein eigener Wert, den `faden secrets rotate` nie ändert, sodass die Maschinen verbunden bleiben |
+| `FADEN_BACKEND_NATIVE_METRICS_TOKEN` | Die Engine-Metriken eines Macs (Port 9468), die der Prometheus des Servers damit liest. Nach einer Änderung gilt der neue Wert dort, sobald der Server das laufende Modell wieder geprüft hat |
 | `FADEN_GATEWAY_ENCRYPTION_KEY` | Die Chats: Nachrichten, Titel, Gedächtnis, Notizen zu Anhängen. Erforderlich: Ohne ihn startet das Gateway nicht. Bewahren Sie ihn bei den Sicherungen auf, denn damit versiegelte Chats öffnet kein anderer Schlüssel |
 | `FADEN_MCP_ENCRYPTION_KEY` | Die Zugangsdaten der MCP-Server |
 | `FADEN_GATEWAY_MCP_SERVICE_TOKEN`, `FADEN_BACKEND_MCP_SERVICE_TOKEN`, `FADEN_MCP_SERVICE_TOKEN` | Aufrufe des MCP-Dienstes. Ein Wert für alle drei |
@@ -269,7 +286,7 @@ Entwicklungswerten, die mit dem Quellcode veröffentlicht sind, und sagen, was z
 
 ??? info "Die Schlüssel, die Inhalte öffnen, sind Dateien, keine Umgebung"
     Der Settings-Master-Key, der Pepper, der MCP-Schlüssel und der Chat-Schlüssel (und während einer Rotation ihre
-    `_PREVIOUS`-Werte) stehen in keiner Container-Umgebung, wo `docker inspect` und die Container-Seiten der
+    `_PREVIOUS`-Werte) sowie das Token für die Metriken eines Macs stehen in keiner Container-Umgebung, wo `docker inspect` und die Container-Seiten der
     Konsole sie zeigen würden. Vor jedem Compose-Befehl, den es ausführt, schreibt `faden` sie aus der `.env` nach
     `~/fadenstack/secrets/` (nur für Sie lesbar), und Compose bindet jede Datei in den Dienst ein, der sie liest,
     unter `/run/secrets`. Ändern Sie sie weiter in der `.env`: Nach einer Änderung von Hand führen Sie `faden up`
@@ -426,7 +443,8 @@ oder langen Dokumenten.
 
 ??? info "CPU-Threads und GPU-Speicher"
     `gpu-shared` ist für eine GPU vorgesehen, die auch andere Software nutzt. `gpu-dedicated` ist für eine GPU,
-    die Sie für PII freihalten. Die Auswahl sperrt andere Software nicht aus.
+    die Sie für PII freihalten. Die Auswahl sperrt andere Software nicht aus. Beide brauchen einen x86_64-Server: Für
+    arm64, etwa eine NVIDIA DGX Spark, gibt es das GPU-Image nicht, und PII läuft dort auf der CPU.
 
     Automatisch wird bei CPU-Ausführung die Hälfte der verfügbaren CPU-Threads verwendet, höchstens acht, bei
     GPU-Ausführung ein Viertel, höchstens zwei. `--pii-cpu-threads 2` setzt eine ausdrückliche Anzahl. Beim Start gelten
@@ -484,8 +502,9 @@ von einem Detektor auf einen anderen.
     erhalten. Legen Sie vorher eine Sicherung mit `faden backup --include-volumes` an und kopieren Sie sie vom
     Server weg. Modelle sind nicht in einer Sicherung.
 
-    `faden down --all` löscht sie ebenfalls. Außerdem entfernt es jedes Image `ghcr.io/fadenstack/` auf dem Server;
-    ein dort gebautes Image muss neu gebaut werden. Unter Linux stoppt es den Systemdienst des Node-Agenten
+    `faden down --all` löscht sie ebenfalls. Außerdem entfernt es die Images des Stacks unter `ghcr.io/fadenstack/`
+    auf dem Server; ein dort gebautes Image muss neu gebaut werden. Die Runtime-Images der Maschinen
+    (`ghcr.io/fadenstack/ray-runtime-*`) bleiben erhalten. Unter Linux stoppt es den Systemdienst des Node-Agenten
     (`faden-agent`) und entfernt den Dienst und seine Einstellungen. Ein anders gestarteter Agent kann
     weiterlaufen: Stoppen Sie ihn, wie unter [Eine Maschine entfernen](machines.md#remove-a-machine) beschrieben.
 

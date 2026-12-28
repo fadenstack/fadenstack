@@ -56,3 +56,14 @@ def test_other_flags_keep_their_lenient_parse(monkeypatch: pytest.MonkeyPatch) -
     assert _env_bool("SOME_FLAG", True) is False
     monkeypatch.setenv("SOME_FLAG", "y")
     assert _env_bool("SOME_FLAG", False) is True
+
+
+@pytest.mark.parametrize(("address", "alone"), [
+    ("127.0.0.1", True), ("127.8.8.8", True), ("::1", True), ("[::1]", True), ("localhost", True),
+    ("192.0.2.10", False), ("0.0.0.0", False), ("2001:db8::1", False), ("mac-mini.example.com", False),  # noqa: S104
+])
+def test_the_server_on_this_machine_is_known_by_the_advertised_address(
+    monkeypatch: pytest.MonkeyPatch, address: str, alone: bool,
+) -> None:
+    monkeypatch.setenv("FADEN_NODE_AGENT_ADVERTISE_HOST", address)
+    assert AgentConfig.from_env().loopback_only is alone

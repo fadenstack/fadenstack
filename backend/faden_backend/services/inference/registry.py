@@ -57,6 +57,10 @@ class DriverRegistry:
         """Return the registered driver's display label, or the key if unknown."""
         return getattr(self.get(key), "label", key)
 
+    def forms_cluster(self, key: str) -> bool:
+        """Whether the driver's machines serve together as one cluster (a driver says so if they do not)."""
+        return getattr(self.get(key), "forms_cluster", True)
+
     def contains(self, key: str) -> bool:
         """
         Check whether a driver key is registered.

@@ -21,6 +21,7 @@ from faden_backend.services.inference.observability import (
     MetricsPartial,
     ScrapeTarget,
 )
+from faden_backend.services.nodes.this_host import in_url, is_this_host
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
     from faden_backend.db.models.inference import InferenceDeployment, InferenceEnvironment
 
 log = logging.getLogger(__name__)
+
+#: Where Prometheus, in a container, finds the machine this server runs on (``extra_hosts`` in the compose files).
+CONTAINERS_HOST = "host.docker.internal"
 
 #: The label value every Mac target carries as ``job`` (Ray's is ``ray``).
 NATIVE_JOB = "native"
@@ -53,7 +57,9 @@ def scrape_target(node: Any) -> ScrapeTarget | None:
     host = str(getattr(node, "host", "") or "").strip()
     if port is None or not host:
         return None
-    return ScrapeTarget(node_id=str(node.id), address=host, port=port, url=f"http://{host}:{port}/metrics")
+    if is_this_host(node):
+        host = CONTAINERS_HOST
+    return ScrapeTarget(node_id=str(node.id), address=host, port=port, url=f"http://{in_url(host)}:{port}/metrics")
 
 
 async def _machines(session: Any, environment: Any) -> list[Any]:
@@ -174,6 +180,7 @@ async def sync_native_targets(session: Any, environment: Any) -> None:
             environment_id=environment.id,
             environment_name=environment.name,
             models=await cluster_models(session, environment.id),
+            cluster=False,
         )
     except Exception:  # noqa: BLE001 - monitoring never fails a reconcile
         log.exception("Could not register Prometheus targets for environment %s", getattr(environment, "id", "?"))

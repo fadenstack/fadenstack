@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 
 from faden_cli.core import secret_files
-from faden_cli.core.env_gen import default_env_vars
+from faden_cli.core.env_gen import default_env_vars, fill_required_env, read_env_file, write_env_file
 
 COMPOSE = Path(__file__).resolve().parents[2] / "shared" / "docker-compose.yaml"
 #: Read by the RAG module's own compose file, in its own repository.
@@ -75,3 +75,30 @@ def test_the_migrators_seal_provider_keys_with_the_installs_master_key() -> None
     """Without it the migration (pr0vk3ys / pr0vk3yg) sealed them with the published development default."""
     assert _mounted("faden-backend-migrator")["FADEN_BACKEND_SETTINGS_MASTER_KEY"] == "FADEN_BACKEND_SETTINGS_MASTER_KEY"
     assert _mounted("faden-gateway-migrator")["FADEN_GATEWAY_SETTINGS_MASTER_KEY"] == "FADEN_BACKEND_SETTINGS_MASTER_KEY"
+
+
+def test_the_token_for_a_macs_metrics_goes_to_the_macs_alone() -> None:
+    """ASVS 5.0 V13.2.1: Prometheus presents it to the targets the backend marks native, and to no other."""
+    path = Path(__file__).parents[2] / "shared" / "prometheus" / "prometheus.yml"
+    jobs = {job["job_name"]: job for job in yaml.safe_load(path.read_text(encoding="utf-8"))["scrape_configs"]}
+    native, others = jobs.pop("native-macs"), jobs
+    # Prometheus fills in a missing job label with the job's name: it must not be the value that is kept.
+    assert "native" not in jobs
+    assert native["authorization"] == {"type": "Bearer", "credentials_file": "/run/secrets/native_metrics_token"}
+    assert native["relabel_configs"] == [{"source_labels": ["job"], "regex": "native", "action": "keep"}]
+    for job in others.values():
+        assert "authorization" not in job
+        assert job["relabel_configs"] == [{"source_labels": ["job"], "regex": "native", "action": "drop"}]
+        assert job["file_sd_configs"] == native["file_sd_configs"]
+
+
+def test_an_older_install_gets_a_token_of_its_own_and_keeps_it(tmp_path: Path) -> None:
+    values = default_env_vars(profiles=[])
+    first = values.pop("FADEN_BACKEND_NATIVE_METRICS_TOKEN")
+    env = tmp_path / ".env"
+    write_env_file(env, values)
+    fill_required_env(env)
+    added = read_env_file(env)["FADEN_BACKEND_NATIVE_METRICS_TOKEN"]
+    assert len(added) >= 32 and added != first
+    fill_required_env(env)
+    assert read_env_file(env)["FADEN_BACKEND_NATIVE_METRICS_TOKEN"] == added

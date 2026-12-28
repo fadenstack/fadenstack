@@ -76,6 +76,7 @@ class CommandDispatcher:
         on_refresh_inventory: Callable[[], None] | None = None,
         ray_manager: RayManager | None = None,
         native_manager: Any = None,
+        page_cache: Any = None,
     ) -> None:
         self._state = state_store
         self._runtime = runtime_manager
@@ -85,6 +86,9 @@ class CommandDispatcher:
         self._ray = ray_manager
         #: ``native.manager.NativeRuntimeManager`` on a Mac; ``None`` elsewhere.
         self._native = native_manager
+        #: ``page_cache.PageCacheRelease``: lets go of model files' page cache
+        #: before a model starts where the accelerator shares system memory.
+        self._page_cache = page_cache
         # command_id -> running task.  The backend re-dispatches in-flight
         # commands on reconnect (E); the stream connection must never run
         # the same deploy twice concurrently (two ``docker run`` = two
@@ -93,6 +97,10 @@ class CommandDispatcher:
         #: Which commands may run beside which (command_order.py): they run
         #: beside the connection's reading now, not inside it.
         self._order = CommandOrder()
+
+    async def _release_page_cache(self, what: str) -> None:
+        if self._page_cache is not None:
+            await self._page_cache.before_start(what)
 
     async def handle(self, command: dict[str, Any], emit_progress: ProgressEmitter) -> dict[str, Any]:
         """Execute command and return normalized result payload."""
@@ -311,10 +319,12 @@ class CommandDispatcher:
         if command_type == NodeCommandType.RUN_SERVE_APP.value:
             if not self._ray:
                 raise RuntimeManagerError("Ray manager not available")
+            await self._release_page_cache("a model start")
             return await self._ray.run_serve_app(payload)
         if command_type == NodeCommandType.SCALE_SERVE_APP.value:
             if not self._ray:
                 raise RuntimeManagerError("Ray manager not available")
+            await self._release_page_cache("a copy count change")
             return await self._ray.scale_serve_app(payload)
         if command_type == NodeCommandType.DELETE_SERVE_APP.value:
             if not self._ray:
@@ -358,6 +368,7 @@ class CommandDispatcher:
             image = self._resolve_image(payload)
             if image:
                 self._guard.validate_image(image)
+            await self._release_page_cache("a workload start")
         if command_type == NodeCommandType.DEPLOY_WORKLOAD.value:
             return await self._runtime.deploy_workload(payload, emit_progress=emit_progress)
         if command_type == NodeCommandType.START_WORKLOAD.value:
@@ -377,7 +388,10 @@ class CommandDispatcher:
         if command_type == NodeCommandType.COLLECT_DIAGNOSTICS.value:
             return await self._runtime.collect_diagnostics()
         if command_type == NodeCommandType.SYNC_MODEL.value:
-            return await self._runtime.sync_model(payload, emit_progress=emit_progress)
+            synced = await self._runtime.sync_model(payload, emit_progress=emit_progress)
+            if self._page_cache is not None and isinstance(synced, dict):
+                await self._page_cache.after_sync(synced.get("model_dir_name"))
+            return synced
         if command_type == NodeCommandType.REMOVE_MODEL.value:
             # Capability-gated (``model_remove``, advertised only with the native runtime): a machine
             # without it answers as an unknown command, as 0.2.12 would.

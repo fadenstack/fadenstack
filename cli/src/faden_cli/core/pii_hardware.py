@@ -11,6 +11,7 @@ import shutil
 import subprocess
 
 from faden_cli.core.detect import GpuInfo, detect_gpu
+from faden_cli.core.image_platform import host_arch
 
 CPU_NOTICE = "CPU-based PII handling is slower, especially for parallel requests and long text."
 AVX2_NOTICE = (
@@ -72,6 +73,10 @@ def detect_support(gpu: GpuInfo | None = None, *, gpu_mib: int = 4096) -> PIIGpu
         support.reasons.append(
             "No supported NVIDIA CUDA GPU detected for the GLiNER2 image (AMD/Apple GPUs use CPU)."
         )
+        return support
+    # The GPU image is published for x86_64 only (.github/workflows/docker-publish.yml, pii-neural).
+    if (arch := host_arch()) != "amd64":
+        support.reasons.append(f"The GLiNER2 GPU image is built for x86_64 processors; this server is linux/{arch}.")
         return support
     version = re.fullmatch(r"(\d+)\.(\d+)", gpu.cuda_version)
     if version is None or tuple(map(int, version.groups())) < (12, 8):

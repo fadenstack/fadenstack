@@ -91,6 +91,9 @@ class GpuDevice:
     vram_mb: int
     driver_version: str
     cuda_version: str = ""
+    #: The device has no memory of its own and uses the host's (NVIDIA GB10, Jetson): models on it take from the
+    #: same memory as everything else on the host. Each vendor's collector sets it.
+    unified_memory: bool = False
 
 
 @dataclass
@@ -325,6 +328,8 @@ def detect_gpu() -> GpuInfo:
                             name=parts[1],
                             vram_mb=vram,
                             driver_version=parts[3],
+                            # nvidia-smi reports "[N/A]" for a device that has no memory of its own.
+                            unified_memory=parts[2].strip().upper() == "[N/A]",
                         )
                         info.devices.append(device)
                         info.driver_version = parts[3]

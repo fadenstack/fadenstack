@@ -21,7 +21,7 @@ from click.testing import CliRunner
 from test_provenance_keys import _deploy, deployable  # noqa: F401
 
 from faden_cli.commands import restore, upgrade
-from faden_cli.core import compose
+from faden_cli.core import compose, env_gen
 from faden_cli.core.env_gen import (
     ALLOW_PUBLISHED_KEYS,
     CHAT_KEY,
@@ -34,6 +34,7 @@ from faden_cli.core.env_gen import (
     fill_required_env,
     lost_data_keys,
     read_env_file,
+    usable_gate_token,
     write_env_file,
 )
 
@@ -227,29 +228,115 @@ def test_a_deploy_on_an_existing_env_stops_too(deployable: Path) -> None:  # noq
     assert env.read_bytes() == before
 
 
-def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The backup's own ``.env``: it would go in after the databases were swapped."""
+#: The exit a restore test's stand-in gives where the restore would start changing things.
+_REACHED = 7
+
+
+def _backup_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, values: dict[str, str],
+) -> tuple[Path, list[str]]:
+    """A backup whose ``.env.bak`` holds *values*; past the checks, the restore exits :data:`_REACHED`."""
     folder = tmp_path / "backup"
     folder.mkdir()
-    values = {key: value for key, value in default_env_vars().items() if key != CHAT_KEY}
     write_env_file(folder / ".env.bak", values)
-    monkeypatch.setattr(restore, "read_manifest", lambda _source: {"databases": {}, "env_snapshot": ".env.bak"})
+    manifest = {"databases": {}, "env_snapshot": ".env.bak"}
+    monkeypatch.setattr(restore, "read_manifest", lambda _source: manifest)
     monkeypatch.setattr(restore, "verify_backup", lambda *_a: [])
-    monkeypatch.setattr(restore, "load_config", lambda: SimpleNamespace(profiles=[], install_dir=str(tmp_path)))
+    config = SimpleNamespace(profiles=[], install_dir=str(tmp_path))
+    monkeypatch.setattr(restore, "load_config", lambda: config)
     reached: list[str] = []
 
     def build(_cfg: object) -> None:
         reached.append("restore")
-        raise SystemExit(7)
+        raise SystemExit(_REACHED)
 
     monkeypatch.setattr(restore, "build_context_from_config", build)
+    return folder, reached
+
+
+def test_a_restore_stops_before_anything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The backup's own ``.env``: it would go in after the databases were swapped."""
+    values = {key: value for key, value in default_env_vars().items() if key != CHAT_KEY}
+    folder, reached = _backup_with(tmp_path, monkeypatch, values)
 
     result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
     assert result.exit_code == 1 and reached == [], result.output
     assert CHAT_KEY in result.output and "--skip-env" in result.output
 
     for flag in ("--skip-env", "--db-only"):
-        assert CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag]).exit_code == 7, f"{flag} keeps .env"
+        kept = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y", flag])
+        assert kept.exit_code == _REACHED, f"{flag} keeps .env"
+
+
+#: Tokens set by hand that a gate does not start with (gate/run.sh): too short; base64 as openssl writes it.
+_UNUSABLE_TOKENS = ["set-by-hand", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdEfGh=="]
+
+
+@pytest.mark.parametrize("token", _UNUSABLE_TOKENS)
+def test_a_backup_s_unusable_gate_token_does_not_stop_the_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str,
+) -> None:
+    """It seals nothing: restore_env puts a new one in with .env (test_backup_keys_r0.py)."""
+    folder, reached = _backup_with(tmp_path, monkeypatch, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    assert result.exit_code == _REACHED and reached == ["restore"], result.output
+
+
+_HAND_SET = b"FADEN_LOKI_TOKEN=set-by-hand"
+_NEW = b"FADEN_LOKI_TOKEN=" + b"q" * 64
+
+
+def _glued(data: bytes) -> tuple[bytes, list[str]]:
+    """A renewal that drops the token line's ending (F64): the next line joins the new token."""
+    return data.replace(_HAND_SET + b"\n", _NEW), ["FADEN_LOKI_TOKEN"]
+
+
+def _shadowed(data: bytes) -> tuple[bytes, list[str]]:
+    """A renewal of the line a later bare FADEN_LOKI_TOKEN line shadows (F69): the token stays empty."""
+    return data.replace(_HAND_SET + b"\n", _NEW + b"\n"), ["FADEN_LOKI_TOKEN"]
+
+
+@pytest.mark.parametrize("case", [
+    (b"\n", b"", None, False),
+    (b"\x0c", b"", None, True),  # compose's .env reader ends no line there: the token in another value
+    (b"\n", b"", _glued, True),
+    (b"\n", b"FADEN_LOKI_TOKEN\n", None, False),  # the bare line counts: nothing to renew
+    (b"\n", b"FADEN_LOKI_TOKEN\n", _shadowed, True),
+])
+def test_the_restore_tries_the_token_renewal_before_anything_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: tuple[bytes, bytes, Any, bool],
+) -> None:
+    """The token line's ending, what follows it, the renewal, whether the restore stops before anything."""
+    ending, tail, renewal, stops = case
+    values = {**default_env_vars(), "FADEN_LOKI_TOKEN": "set-by-hand"}
+    folder, reached = _backup_with(tmp_path, monkeypatch, values)
+    env = folder / ".env.bak"
+    env.write_bytes(env.read_bytes().replace(_HAND_SET + b"\n", _HAND_SET + ending) + tail)
+    assert _HAND_SET + ending in env.read_bytes()
+    if renewal is not None:
+        monkeypatch.setattr(env_gen, "renew_gate_tokens", renewal)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(folder), "-y"])
+
+    if stops:
+        said = " ".join(result.output.split())
+        assert result.exit_code == 1 and reached == [], result.output
+        assert "does not read the same with new gate tokens" in said and "Nothing was changed." in said
+    else:
+        assert result.exit_code == _REACHED and reached == ["restore"], result.output
+
+
+@pytest.mark.parametrize("token", _UNUSABLE_TOKENS)
+def test_the_fill_leaves_an_unusable_gate_token_as_it_is(tmp_path: Path, token: str) -> None:
+    """The live .env: the next command that starts services names it (secret_files.UnusableToken)."""
+    env = tmp_path / ".env"
+    write_env_file(env, {**default_env_vars(), "FADEN_LOKI_TOKEN": token})
+
+    assert fill_required_env(env) == []
+    assert read_env_file(env)["FADEN_LOKI_TOKEN"] == token
+    assert not usable_gate_token(token)
 
 
 def test_a_token_group_holds_one_value(tmp_path: Path) -> None:

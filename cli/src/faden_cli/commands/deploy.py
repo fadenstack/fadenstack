@@ -1004,8 +1004,8 @@ def deploy_cmd(
         installation.record_build(shared_dir, complete=rc == 0)
         if rc != 0:
             warning(
-                "Some images failed to build. Services with successful"
-                " builds will still start."
+                "Some images failed to build. An image this host does not hold stops the deploy below;"
+                " one it holds from an earlier build starts as it is."
             )
         else:
             success("All images built successfully.")
@@ -1015,9 +1015,21 @@ def deploy_cmd(
 
         rc = compose_pull(ctx)
         if rc != 0:
-            warning("Some images failed to pull. Will try to start with available images.")
+            warning(
+                "Some images failed to pull. An image this host does not hold stops the deploy below;"
+                " one it holds from before starts as it is."
+            )
         else:
             success("All images pulled successfully.")
+
+    # Every image against this host's processor: one with no build for it would stop its service later with
+    # "exec format error", or not start at all (core/image_platform.py).
+    from faden_cli.core import image_platform  # noqa: PLC0415
+
+    host_arch = image_platform.host_arch()
+    if not image_platform.report(image_platform.mismatches(image_platform.compose_images(ctx), host_arch), host_arch):
+        error(f"Some images cannot run on this linux/{host_arch} host, so nothing was started.")
+        sys.exit(1)
 
     # ── 6. Start services ─────────────────────────────────────────
     console.print("\n[bold cyan]Step 5: Starting services…[/bold cyan]")
@@ -1133,8 +1145,11 @@ def deploy_cmd(
     # Machines download the container they run models in from this server,
     # so it has to be here before the first machine starts a cluster.
     console.print("\n[bold cyan]Step 7: Runtime images for machines…[/bold cyan]")
-    from faden_cli.commands.runtime_images import run_step  # noqa: PLC0415
+    from faden_cli.commands.runtime_images import for_this_mac, run_step  # noqa: PLC0415
+    from faden_cli.core.sysinfo import apple_silicon  # noqa: PLC0415
 
+    if local_node and not local_node_host.strip() and apple_silicon():
+        runtime_images = for_this_mac(cfg, runtime_images)
     run_step(cfg, value=runtime_images)
 
     # ── 8. Optional local-node provisioning ───────────────────────
@@ -1142,19 +1157,55 @@ def deploy_cmd(
     if local_node:
         console.print("\n[bold cyan]Step 8: Local node-agent provisioning…[/bold cyan]")
         from faden_cli.core.local_node import (  # noqa: PLC0415
+            advertised_and_mark,
             create_enrollment_token,
+            loopback_is_unreachable,
             provision_local_node_agent,
         )
 
-        # Auto-create enrollment token if none was provided and
-        # bootstrap gave us an API token.
+        # What the install publishes for machines to trust.
+        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
+
+        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
+        own_ca = published_ca if published_ca.is_file() else None
+
+        # Without an enrollment token one is made: with the token of the setup that just ran, else signed in
+        # as the administrator, whose saved password is tried before asking.
         enrollment_token = local_node_enrollment_token
+        remote_host = local_node_host.strip() or None
+        # Default to the resolved backend URL (via nginx) if not explicitly set.
+        node_backend = local_node_backend_url.strip() or backend_url
+
+        # This host is the server and a machine at once: the agent reaches the backend on localhost, but the gateway
+        # reaches the agent's models from its container, by the host's own address (same_host_advertise_host);
+        # on a Mac by host.docker.internal, so no address is given there. Resolved once: the token's mark and
+        # the advertised address are decided from the same answer.
+        node_advertise, this_host = advertised_and_mark(
+            node_backend, local_node_advertise_host, remote=remote_host is not None
+        )
+        if remote_host is None:
+            if node_advertise:
+                info(f"The machine on this host offers its models at {node_advertise}.")
+            elif loopback_is_unreachable(node_backend):
+                warning(
+                    "Found no address of this host for its models: the agent would offer them at 127.0.0.1, which"
+                    " the gateway's container cannot reach. Pass --local-node-advertise-host <this host's address>."
+                )
+        if enrollment_token.strip() and this_host:
+            warning(
+                "Only an enrollment token this command makes tells the server that this machine is its"
+                " own: on a Mac to reach its models, on Linux to keep its models to the share faden tune"
+                " keeps for them: leave out --local-node-enrollment-token."
+            )
         if not enrollment_token.strip():
             _plain_http_notice(backend_url, "the API token or sign-in for the local node's enrolment token")
         if not enrollment_token.strip() and creds and creds.get("api_token"):
             info("No enrollment token provided — creating one automatically…")
             enrollment_token = (
-                create_enrollment_token(backend_url, creds["api_token"], install_dir=shared_dir) or ""
+                create_enrollment_token(
+                    backend_url, creds["api_token"], install_dir=shared_dir, this_host=this_host
+                )
+                or ""
             )
         if not enrollment_token.strip():
             # No setup ran in this deploy, or its token made none: sign in as the administrator, with the
@@ -1165,7 +1216,8 @@ def deploy_cmd(
             )
             if api_token:
                 enrollment_token = (
-                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir) or ""
+                    create_enrollment_token(backend_url, api_token, install_dir=shared_dir, this_host=this_host)
+                    or ""
                 )
         if not enrollment_token.strip():
             warning(
@@ -1176,22 +1228,14 @@ def deploy_cmd(
         branch = local_node_branch.strip() or (cfg.dev.branch if cfg.dev and cfg.dev.branch else "main")
         method = cfg.dev.clone_method if cfg.dev and cfg.dev.clone_method else "https"
         github_token = cfg.dev.github_token if cfg.dev else ""
-        remote_host = local_node_host.strip() or None
         workspace_for_node = shared_dir.parent
-
-        # Default to the resolved backend URL (via nginx) if not explicitly set.
-        node_backend = local_node_backend_url.strip() or backend_url
-        # On HTTPS the machine is handed what the install publishes for machines to trust.
-        from faden_cli.core.tls import CA_PUBLIC_FILE, TLS_DIR  # noqa: PLC0415
-
-        published_ca = shared_dir / TLS_DIR / CA_PUBLIC_FILE
-        node_ca = published_ca if node_backend.startswith("https://") and published_ca.is_file() else None
+        node_ca = own_ca if node_backend.startswith("https://") else None
 
         ok = provision_local_node_agent(
             workspace=workspace_for_node,
             branch=branch,
             backend_url=node_backend,
-            advertise_host=local_node_advertise_host,
+            advertise_host=node_advertise,
             enrollment_token=enrollment_token,
             remote_host=remote_host,
             use_sudo=local_node_sudo,
@@ -1254,7 +1298,7 @@ def deploy_cmd(
         ("Application", base),
         ("API Docs", f"{base}/api/docs"),
         ("OpenAI-compat Gateway", f"{base}/v1/"),
-        ("Grafana", "http://localhost:3001 (local only)"),
+        ("Grafana", f"{base}/grafana/ (console sign-in)"),
         ("Langfuse", "http://localhost:3002 (local only)"),
         ("RabbitMQ Management", "http://localhost:15672 (local only)"),
     ]

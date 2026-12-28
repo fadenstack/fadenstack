@@ -15,10 +15,13 @@ from faden_cli.core.env_gen import set_module_env
 from faden_cli.core.registry import MODULES as MODULE_INFO
 from faden_cli.core.registry import MODULES_COMPAT as MODULES
 from faden_cli.core.settings import FadenConfig, config_path, load_config, save_config
+from faden_cli.core.sysinfo import SystemInfo
 from faden_cli.core.pii_runtime import options as pii_options
 
 
-def _write_env(cfg: FadenConfig, *, enable: list[str], disable: list[str]) -> None:
+def _write_env(
+    cfg: FadenConfig, *, enable: list[str], disable: list[str], system: SystemInfo | None = None,
+) -> None:
     """Carry the change into the install's ``.env``, where the services read it.
 
     Recording a module in faden.yaml only starts its containers; the
@@ -30,6 +33,10 @@ def _write_env(cfg: FadenConfig, *, enable: list[str], disable: list[str]) -> No
     changed = set_module_env(env_path, enable=enable, disable=disable)
     if changed:
         info(f"Updated {env_path}: {', '.join(sorted(changed))}")
+    if enable or disable:
+        from faden_cli.core.tune import retune_env  # noqa: PLC0415
+
+        retune_env(env_path, system)  # the host as checked before anything changed
 
 
 def default_modules(cfg: FadenConfig, profiles: set[str] | list[str] | None = None) -> list[str]:
@@ -110,6 +117,20 @@ def module_enable(modules: tuple[str, ...], *, yes: bool = False, pii_profile: s
     profiles = set(cfg.profiles or [])
     enabled: list[str] = []
 
+    system: SystemInfo | None = None
+    if (cfg.install_path / ".env").exists():
+        from faden_cli.core.tune import detect_system, docker_missing_on_mac  # noqa: PLC0415
+
+        system = detect_system()
+
+        # A module switched on next to services sized before it runs the Mac out of memory at the next
+        # start, and without Docker's figure no sizing is right: nothing changes until Docker answers.
+        if docker_missing_on_mac(system):
+            raise click.ClickException(
+                "Docker did not answer. On a Mac the services are sized by what Docker has: "
+                "start Docker, then run this again.",
+            )
+
     if any(v is not None for v in (pii_profile, pii_model, pii_locale)) and "pii" not in {name.lower() for name in modules}:
         raise click.UsageError("PII options require module enable pii")
     if "pii" in {name.lower() for name in modules}:
@@ -146,7 +167,7 @@ def module_enable(modules: tuple[str, ...], *, yes: bool = False, pii_profile: s
 
     cfg.profiles = sorted(profiles)
     save_config(cfg)
-    _write_env(cfg, enable=enabled, disable=[])
+    _write_env(cfg, enable=enabled, disable=[], system=system)
     console.print(
         "\n[dim]Run [bold]faden up[/bold] to apply changes "
         "(or [bold]faden dev up[/bold] in a dev workspace).[/dim]",

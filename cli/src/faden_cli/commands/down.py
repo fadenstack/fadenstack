@@ -15,10 +15,21 @@ from faden_cli.core.settings import load_config
 
 # Image prefixes that belong to the project (built from source).
 _PROJECT_IMAGE_PREFIX = "ghcr.io/fadenstack/"
+#: The images machines run their models in. A machine on this same host uses them (a server that is also a GPU
+#: machine), and they are fetched for machines (``faden runtime-images``), not built for the stack: 10 to 35 GB each.
+_MACHINE_IMAGE_PREFIXES = (f"{_PROJECT_IMAGE_PREFIX}ray-runtime-",)
+
+
+def stack_images(listing: str) -> list[str]:
+    """The project's images in a ``docker images`` *listing*, without the machines' runtime images."""
+    return [
+        image for image in (line.strip() for line in listing.splitlines())
+        if image.startswith(_PROJECT_IMAGE_PREFIX) and not image.startswith(_MACHINE_IMAGE_PREFIXES)
+    ]
 
 
 def _remove_project_images() -> int:
-    """Remove only locally-built faden/* images. Return count removed."""
+    """Remove the stack's ghcr.io/fadenstack/* images, keeping the machines' runtime images. Return count removed."""
     docker = shutil.which("docker")
     if not docker:
         return 0
@@ -27,7 +38,7 @@ def _remove_project_images() -> int:
          "--filter", f"reference={_PROJECT_IMAGE_PREFIX}*"],
         capture_output=True, text=True,
     )
-    images = [img for img in result.stdout.strip().splitlines() if img]
+    images = stack_images(result.stdout)
     if not images:
         return 0
     subprocess.run([docker, "image", "rm", "-f", *images],  # noqa: S603
@@ -46,8 +57,9 @@ def _confirm_data_loss(*, install: str, nuke: bool, yes: bool) -> None:
             "off the server.")
     if nuke:
         # remove_local_node_agent stops the Linux system service; an agent started another way may survive.
-        warning(f"--all also removes every {_PROJECT_IMAGE_PREFIX} image on this machine, so an image built "
-                "here has to be built again. On Linux it stops the node agent's system service (faden-agent) "
+        warning(f"--all also removes the stack's {_PROJECT_IMAGE_PREFIX} images on this machine, so an image "
+                f"built here has to be built again. The machines' runtime images ({_MACHINE_IMAGE_PREFIXES[0]}*) "
+                "stay. On Linux it stops the node agent's system service (faden-agent) "
                 "and removes the service and its settings file. An agent started another way can keep "
                 "running: Help, Machines, Remove a machine.")
     if yes:
@@ -69,8 +81,8 @@ def _confirm_data_loss(*, install: str, nuke: bool, yes: bool) -> None:
 @click.option("--remove-orphans/--no-remove-orphans", default=True, help="Remove containers for services not defined in the compose file.")
 @click.option(
     "--all", "nuke", is_flag=True,
-    help="Remove everything: containers, networks, data volumes and every local ghcr.io/fadenstack/ image "
-    "(keeps third-party images). Asks first, unless -y.",
+    help="Remove everything: containers, networks, data volumes and the stack's ghcr.io/fadenstack/ images "
+    "(keeps third-party images and the machines' runtime images). Asks first, unless -y.",
 )
 @click.option("-y", "--yes", is_flag=True, default=False, help="Do not ask before --volumes or --all.")
 def down_cmd(*, volumes: bool, remove_orphans: bool, nuke: bool, yes: bool) -> None:

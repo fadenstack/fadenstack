@@ -18,7 +18,7 @@ import pytest
 from click.testing import CliRunner
 
 from faden_cli.commands import restore
-from faden_cli.core import backend_tool, env_gen, provenance_keys, restore_swap
+from faden_cli.core import backend_tool, env_gen, provenance_keys, restore_swap, secret_files
 from faden_cli.core.backup import EnvSnapshot, Prepared
 from faden_cli.core.compose import ComposeContext
 from faden_cli.core.env_gen import read_env_file, write_env_file
@@ -30,7 +30,11 @@ MASTER, CHAT, MCP, PEPPER = (
 )
 #: Langfuse's keys seal its own data; a restore needs them in the backup's .env (env_gen.lost_data_keys).
 LANGFUSE = {"LANGFUSE_SALT": "salt", "LANGFUSE_ENCRYPTION_KEY": "0" * 64}
-LIVE = {MASTER: "master-key-now", CHAT: "chat-key-now", MCP: "mcp-key-now", PEPPER: "pepper-now", **LANGFUSE}
+LOKI, PROMETHEUS = "FADEN_LOKI_TOKEN", "FADEN_PROMETHEUS_TOKEN"
+LIVE = {MASTER: "master-key-now", CHAT: "chat-key-now", MCP: "mcp-key-now", PEPPER: "pepper-now", **LANGFUSE,
+        LOKI: "l" * 64, PROMETHEUS: "p" * 64}
+#: The fixture fakes it; a backup from before the gates needs the real one.
+REAL_FILL_REQUIRED_ENV = env_gen.fill_required_env
 #: The backup's .env: taken while MCP was off, so without MCP's key.
 BACKUP = {MASTER: "the-backups-master-key", CHAT: "the-backups-chat-key", PEPPER: "the-backups-pepper", **LANGFUSE}
 
@@ -118,3 +122,25 @@ def test_a_backup_with_the_key_is_restored(tmp_path: Path, install: SimpleNamesp
     assert result.exit_code == 0, result.output
     assert "Restore complete." in result.output
     assert (install.root / "secrets" / MCP).read_text(encoding="utf-8") == "the-backups-mcp-key"
+
+
+def test_a_backup_from_before_the_gates_gets_new_tokens_in_their_files(
+    tmp_path: Path, install: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A backup's .env without the tokens: the restore makes them up; the next compose command writes them.
+
+    fill_required_env makes them up, so no gate meets an empty file. The services that had the old ones are
+    recreated by the next faden up.
+    """
+    write_env_file(tmp_path / "backup" / ".env.bak", {**BACKUP, MCP: "the-backups-mcp-key"})
+    monkeypatch.setattr(env_gen, "fill_required_env", REAL_FILL_REQUIRED_ENV)
+
+    result = CliRunner().invoke(restore.restore_cmd, [str(tmp_path / "backup"), "-y"])
+
+    assert result.exit_code == 0, result.output
+    restored = read_env_file(install.root / ".env")
+    for key in (LOKI, PROMETHEUS):
+        held = (install.root / "secrets" / key).read_text(encoding="utf-8")
+        assert len(held) >= env_gen.GATE_TOKEN_MIN and held == restored[key] != LIVE[key], key
+    users = {*secret_files.TOKEN_USERS[LOKI], *secret_files.TOKEN_USERS[PROMETHEUS]}
+    assert set(secret_files.pending_recreate(install.root)) == users, "the next faden up recreates them"

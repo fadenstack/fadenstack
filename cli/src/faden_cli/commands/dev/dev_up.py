@@ -276,7 +276,10 @@ def _ensure_backend_env(backend_dir: Path, workspace: Path) -> None:
     rewrite = {
         k: v
         for k, v in desired.items()
-        if k in ("FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS")
+        if k in (
+            "FADEN_BACKEND_RABBIT_USER", "FADEN_BACKEND_RABBIT_PASS",
+            "FADEN_BACKEND_LOKI_TOKEN", "FADEN_BACKEND_PROM_TOKEN",
+        )
     }
     # Keys added in newer CLI versions: appended if the file predates them.
     append = {
@@ -1182,13 +1185,14 @@ def dev_up(
         from faden_cli.commands.dev.dev_init import _wait_for_postgres
         from faden_cli.core.compose import ComposeContext, up as compose_up
         from faden_cli.core.registry import INFRA_SERVICES
+        from faden_cli.core.workspace import dev_compose_files
 
         console.print("[cyan]Checking shared infrastructure…[/cyan]")
         compose_file = resolve_shared_compose(workspace)
         if compose_file:
             env_file = compose_file.parent / ".env"
             ctx = ComposeContext(
-                compose_files=[str(compose_file)],
+                compose_files=dev_compose_files(compose_file),
                 env_file=env_file if env_file.exists() else None,
                 project_dir=compose_file.parent,
             )
@@ -1306,11 +1310,20 @@ def dev_up(
     # ── Optional local-node provisioning (after backend is up) ───
     if local_node:
         from faden_cli.core.local_node import (  # noqa: PLC0415
+            advertised_and_mark,
             create_enrollment_token,
             provision_local_node_agent,
         )
 
         enrollment_token = local_node_enrollment_token
+        dev_backend_url = local_node_backend_url.strip() or "http://localhost:8000"
+        # A name given is advertised as its address, the one the token's mark is decided from: with the raw
+        # name the server would refuse the join of a machine marked as its own host. The gateway runs on this
+        # host here, so loopback stays loopback.
+        advertise_host, this_host = advertised_and_mark(
+            dev_backend_url, local_node_advertise_host, remote=bool(local_node_host.strip()),
+            gateway_in_container=False,
+        )
 
         # Auto-create token if none provided: wait for backend,
         # then bootstrap (idempotent — skips if already done) to
@@ -1322,7 +1335,6 @@ def dev_up(
                 wait_for_backend,
             )
 
-            dev_backend_url = local_node_backend_url.strip() or "http://localhost:8000"
             shared_dir = workspace / "shared"
             if not shared_dir.is_dir():
                 shared_dir = workspace / "fadenstack" / "shared"
@@ -1337,7 +1349,10 @@ def dev_up(
                     info("No enrollment token provided — creating one automatically…")
                     api_token = creds["api_token"]
                     enrollment_token = (
-                        create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                        create_enrollment_token(
+                            dev_backend_url, api_token, install_dir=shared_dir, this_host=this_host
+                        )
+                        or ""
                     )
                 elif not creds:
                     # Already bootstrapped: sign in as the administrator saved then (the setup token
@@ -1346,7 +1361,10 @@ def dev_up(
                     if api_token:
                         info("Signed in with the saved credentials — creating an enrollment token…")
                         enrollment_token = (
-                            create_enrollment_token(dev_backend_url, api_token, install_dir=shared_dir) or ""
+                            create_enrollment_token(
+                                dev_backend_url, api_token, install_dir=shared_dir, this_host=this_host
+                            )
+                            or ""
                         )
             else:
                 warning("Backend not healthy — cannot auto-create enrollment token.")
@@ -1366,7 +1384,7 @@ def dev_up(
             workspace=workspace,
             branch=branch,
             backend_url=local_node_backend_url,
-            advertise_host=local_node_advertise_host,
+            advertise_host=advertise_host,
             enrollment_token=enrollment_token,
             remote_host=remote_host,
             use_sudo=local_node_sudo,

@@ -1,32 +1,40 @@
 """The Mac's metrics-only pass-through: ``GET /metrics`` to the running worker's ``/metrics``.
 
 A Linux node's engine metrics are scraped by central Prometheus as plain HTTP
-``/metrics``. A Mac has no such endpoint (its workers listen on loopback only),
+``/metrics``. A Mac has no such endpoint (its workers have no port),
 so the agent offers exactly one: this listener forwards a single ``GET /metrics``
-to ``127.0.0.1:<the running worker's internal port>`` and streams the answer
-back. It does not parse, store, relabel or push anything, and it refuses every
+to the running worker's Unix socket (``native/engine_socket.py``) and streams the
+answer back. It does not parse, store, relabel or push anything, and it refuses every
 other path and method. With no worker running it answers 503.
 
-Same exposure as Linux: plain HTTP, aggregate counters and histograms only
-(no prompt or completion text is in a vLLM ``/metrics`` page). One port per node
-(a Mac runs one model); it binds where the model proxy binds. It runs on its own
-event loop in a thread, so the agent's other work cannot stall a scrape.
+Plain HTTP, aggregate counters and histograms only (no prompt or completion
+text is in a vLLM ``/metrics`` page). A server that sent the digest of its token
+with the start of the worker (``metrics_token_sha256``) gets the page only with
+that token (``Authorization: Bearer``, ASVS 5.0 V13.2.1); for an earlier server,
+which sends none, the port answers without one, as on Linux. One port per node (a
+Mac runs one model); it binds where the model proxy binds. It runs on its own event
+loop in a thread, so the agent's other work cannot stall a scrape.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import hmac
 import logging
 import socket
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+if TYPE_CHECKING:
+    from faden_agent.native.engine_socket import EngineSocket
 
 log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 9468  # outside the proxy's P (8100-8999) and P+20000 (28100-28999) ranges
-#: The port is unauthenticated and shares the agent's process (its FDs, the control stream): hard caps.
+#: Anyone who reaches the port may connect, and it shares the agent's process (its FDs, the control stream): hard caps.
 MAX_CONNECTIONS = 16
 MAX_PER_IP = 4
 _MAX_HEAD = 8192
@@ -37,11 +45,18 @@ _TOTAL_TIMEOUT = 120.0
 _CHUNK = 64 * 1024
 
 
+class Worker(NamedTuple):
+    """The running worker: where its page is, and the digest of the token that opens it (None: no token)."""
+
+    engine: EngineSocket
+    token_sha256: str | None = None
+
+
 class MetricsPassthrough:
-    """``port_source()`` returns the running worker's loopback port, or ``None`` when none runs."""
+    """``source()`` returns the running worker, or ``None`` when none runs."""
 
     def __init__(
-        self, port_source: Callable[[], int | None], *, port: int = DEFAULT_PORT,
+        self, source: Callable[[], Worker | None], *, port: int = DEFAULT_PORT,
         bind_hosts: tuple[str, ...] = ("0.0.0.0", "::"),  # noqa: S104 - where the model proxy binds
         max_connections: int = MAX_CONNECTIONS, max_per_ip: int = MAX_PER_IP,
     ) -> None:
@@ -49,7 +64,7 @@ class MetricsPassthrough:
         self._max_ip = max_per_ip
         self._open = 0  # every accepted connection, from accept to close (head phase included)
         self._per_ip: dict[str, int] = {}
-        self._port_source = port_source
+        self._source = source
         self._wanted = port
         self._hosts = bind_hosts
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -161,20 +176,23 @@ class MetricsPassthrough:
         if method != "GET":
             await _reply(writer, 405, "method not allowed", [("Allow", "GET")])
             return
-        internal = self._port_source()
-        if internal is None:
+        worker = self._source()
+        if worker is None:
             await _reply(writer, 503, "no model is running on this machine")
             return
+        if worker.token_sha256 is not None and not _opens(head, worker.token_sha256):
+            await _reply(writer, 401, "a token is required", [("WWW-Authenticate", "Bearer")])
+            return
         try:
-            ur, uw = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", internal), _CONNECT_TIMEOUT)
+            ur, uw = await asyncio.wait_for(worker.engine.connect(), _CONNECT_TIMEOUT)
         except (OSError, TimeoutError):
             await _reply(writer, 503, "the model server is not reachable")
             return
         try:
             # The request is built here; nothing the client sent is forwarded.
             uw.write(
-                f"GET /metrics HTTP/1.1\r\nHost: 127.0.0.1:{internal}\r\nAccept: */*\r\n"
-                "Accept-Encoding: identity\r\nConnection: close\r\n\r\n".encode("ascii")
+                b"GET /metrics HTTP/1.1\r\nHost: localhost\r\nAccept: */*\r\n"
+                b"Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
             )
             await uw.drain()
             while True:  # the worker's answer, byte for byte, with backpressure
@@ -188,8 +206,19 @@ class MetricsPassthrough:
                 uw.transport.abort()
 
 
+def _opens(head: bytes, token_sha256: str) -> bool:
+    """Whether the request carries the token with this digest, in exactly one ``Authorization`` header."""
+    values = [value.strip() for name, _, value in (line.partition(b":") for line in head.split(b"\r\n")[1:])
+              if name.lower() == b"authorization"]
+    if len(values) != 1:
+        return False
+    scheme, _, token = values[0].partition(b" ")
+    return scheme.lower() == b"bearer" and hmac.compare_digest(
+        hashlib.sha256(token.strip()).hexdigest().encode(), token_sha256.encode())
+
+
 async def _reply(writer: asyncio.StreamWriter, status: int, message: str, extra: list[tuple[str, str]] | None = None) -> None:
-    reasons: dict[int, str] = {400: "Bad Request", 403: "Forbidden", 405: "Method Not Allowed", 431: "Request Header Fields Too Large", 503: "Service Unavailable"}
+    reasons: dict[int, str] = {400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 405: "Method Not Allowed", 431: "Request Header Fields Too Large", 503: "Service Unavailable"}
     body = (message + "\n").encode()
     head = [f"HTTP/1.1 {status} {reasons.get(status, 'Error')}", "Content-Type: text/plain; charset=utf-8",
             f"Content-Length: {len(body)}", "Connection: close"]
@@ -199,12 +228,14 @@ async def _reply(writer: asyncio.StreamWriter, status: int, message: str, extra:
         await asyncio.wait_for(writer.drain(), 5)
 
 
-def worker_port(manager: Any) -> int | None:
-    """The loopback port of the one running (ready) native worker, else ``None``."""
+def running_worker(manager: Any) -> Worker | None:
+    """The one running (ready) native worker, else ``None``."""
     for record in manager._records():  # noqa: SLF001 - the manager's own scan of its worker records
         if record.get("state") == "ready" and manager._leader(record) is not None:  # noqa: SLF001
             try:
-                return int(record["port"])
+                engine = manager.engine_socket(int(record["port"]))
             except (KeyError, TypeError, ValueError):
                 return None
+            token = record.get("metrics_token_sha256")
+            return None if engine is None else Worker(engine, None if token is None else str(token))
     return None
