@@ -73,6 +73,7 @@ SDK_TOOL_NAME = r"^[a-z][a-z0-9_]{0,63}$"
 #: The SDK's own tools a manifest may declare at most.
 MAX_SDK_TOOLS = 50
 #: Kept by the SDKs and never offered (``tool_classes.SDK_RUN_SKILL_SCRIPT``): no declaration can bring it.
+#: An SDK that declares all its own tools may name it; it is dropped, not kept for review.
 _NEVER_DECLARED = frozenset({"run_skill_script"})
 
 
@@ -218,9 +219,7 @@ class AppManifest(BaseModel):
         names = [t.name for t in tools]
         if len(names) != len(set(names)):
             raise ValueError("SDK tool names must be unique")
-        if _NEVER_DECLARED & set(names):
-            raise ValueError("run_skill_script cannot be declared")
-        return tools
+        return [t for t in tools if t.name not in _NEVER_DECLARED]
 
     @model_validator(mode="after")
     def _apart(self) -> AppManifest:

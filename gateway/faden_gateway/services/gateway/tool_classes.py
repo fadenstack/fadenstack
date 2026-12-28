@@ -269,10 +269,11 @@ def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
 class TenantRules(tuple[ClassRule, ...]):
     """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them; *version* says more.
 
-    *version*: the highest version of core's defaults the tenant was given (``llm_gateway_tool_defaults_seed``;
-    0: none). For the defaults of those versions the tenant's ``default`` rows are core's word, a missing one
-    included (an admin deleted it: the tool is unknown). For the defaults of later versions, or of a tenant not
-    seeded yet, :data:`DEFAULTS` stand in as the code holds them, as before 0.7.5: never looser than that.
+    *version*: the highest version of core's defaults the tenant was given
+    (``llm_gateway_tool_defaults_seed``; 0: none). For the defaults of those versions the tenant's ``default``
+    rows are core's word, a missing one included (an admin deleted it: the tool is unknown). For the defaults
+    of later versions, or of a tenant not seeded yet, :data:`DEFAULTS` stand in as the code holds them, as
+    before 0.7.5: never looser than that.
     The gateway never seeds a tenant itself (no write on the way of a request); the 0.7.5 migration and the
     console's tool classes do.
     """
@@ -325,7 +326,7 @@ class Classifier:
     def classify(self, name: str) -> Classified:
         found = self._classify(name)
         if name in OPEN_WORLD_FLOOR and found.open_world is not True:
-            found = replace(found, open_world=True)  # the SDKs' web search reaches outside, whoever set the class
+            found = replace(found, open_world=True)  # the SDKs' web search reaches outside
         approval = (self.approvals or {}).get(name)
         return replace(found, approval=approval) if approval else found
 
@@ -350,6 +351,17 @@ class Classifier:
                 return None
             return ToolClass(row.tool_class), row.open_world
         return next((DEFAULTS[v][name] for v in sorted(DEFAULTS, reverse=True) if name in DEFAULTS[v]), None)
+
+    def covers(self, name: str) -> bool:
+        """Whether core's defaults still classify the SDK tool *name*: as core gives it, or as edited.
+
+        An edited default is the admin's rule of that exact name (the console keeps the name). The backend's
+        ``tool_defaults.covered`` says the same, so an SDK's declaration of such a name is no proposal.
+        """
+        if not any(name in DEFAULTS[v] for v in DEFAULTS):
+            return False
+        edited = any(r.origin == "admin" and r.pattern == name for r in self.rules)
+        return edited or self.default(name) is not None
 
     def _classify(self, name: str) -> Classified:
         rule = next((
@@ -442,12 +454,7 @@ def sdk_tools_of(classifier: Classifier) -> list[dict[str, Any]]:
     may say more than the row. A tool not listed is unknown here. The profile's switches still hold tools back
     (:func:`sdk_tools_allowed`).
     """
-    names = {
-        name: "default"
-        for version in DEFAULTS
-        for name in DEFAULTS[version]
-        if classifier.default(name) is not None
-    }
+    names = {name: "default" for version in DEFAULTS for name in DEFAULTS[version] if classifier.covers(name)}
     names.update(dict.fromkeys(accepted_sdk_tools(classifier.rules, classifier.agent_id), "accepted"))
     out = []
     for name in sorted(names):

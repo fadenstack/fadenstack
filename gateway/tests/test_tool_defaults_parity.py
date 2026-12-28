@@ -107,6 +107,21 @@ def test_an_edited_default_is_the_admins_rule() -> None:
     assert (found.tool_class, found.source) == (C.WRITE, "rule")
 
 
+def test_the_defaults_cover_a_name_until_deleted_also_when_edited() -> None:
+    """The profile lists a default while core's defaults classify it: not seeded, seeded, or edited by an admin."""
+    assert tc.Classifier().covers("find_tool"), "not seeded: core's code"
+    assert tc.Classifier(rules=_seeded_rows()).covers("find_tool")
+    edited = tc.TenantRules(
+        (tc.ClassRule("find_tool", "write"), *(r for r in _seeded_rows() if r.pattern != "find_tool")), seeded=True,
+    )
+    assert tc.Classifier(rules=edited).covers("find_tool"), "an edited default keeps its exact name"
+    deleted = tc.TenantRules((r for r in _seeded_rows() if r.pattern != "find_tool"), seeded=True)
+    assert not tc.Classifier(rules=deleted).covers("find_tool")
+    assert "find_tool" not in {t["name"] for t in tc.sdk_tools_of(tc.Classifier(rules=deleted))}
+    assert "find_tool" in {t["name"] for t in tc.sdk_tools_of(tc.Classifier(rules=edited))}
+    assert not tc.Classifier(rules=_seeded_rows((tc.ClassRule("find_*", "read"),))).covers("update_plan")
+
+
 def test_an_accepted_sdk_tool_counts_for_its_agent_and_name_only() -> None:
     """F1, F9: bound to the agent and the exact name; a declaration alone, another agent or a rename: unknown."""
     accepted = tc.ClassRule("update_plan", "read", False, "sdk", "agent-1")

@@ -94,6 +94,18 @@ async def test_the_manifest_keeps_the_sdks_tools_as_a_proposal(
 
 
 @pytest.mark.anyio
+async def test_a_declared_run_skill_script_is_dropped_not_kept(
+    client: AsyncClient, db_session: AsyncSession, backend: _Backend, manifests: None,  # noqa: F811
+) -> None:
+    """An SDK that declares all its own tools may name ``run_skill_script``: the manifest stands, the name goes."""
+    reserved = {**UPDATE_PLAN, "name": "run_skill_script"}
+    r = await client.put(MANIFEST_URL, headers=_headers(), json={**MANIFEST, "sdk_tools": [UPDATE_PLAN, reserved]})
+    assert r.status_code == 200, r.text
+    [row] = await _kept(db_session)
+    assert [t["name"] for t in row.manifest["sdk_tools"]] == ["update_plan"]
+
+
+@pytest.mark.anyio
 async def test_a_manifest_without_sdk_tools_is_stored_as_before(
     client: AsyncClient, db_session: AsyncSession, backend: _Backend, manifests: None,  # noqa: F811
 ) -> None:
@@ -108,12 +120,11 @@ async def test_a_manifest_without_sdk_tools_is_stored_as_before(
     [UPDATE_PLAN, UPDATE_PLAN],  # the same name twice
     [{**UPDATE_PLAN, "name": "Update-Plan"}],  # not an SDK tool name
     [{**UPDATE_PLAN, "name": "read_page"}],  # an app tool of the same manifest
-    [{**UPDATE_PLAN, "name": "run_skill_script"}],  # never declared
     [{**UPDATE_PLAN, "class": "harmless"}],
     [{**UPDATE_PLAN, "description": "x" * 1001}],
     [{**UPDATE_PLAN, "parameters": {"description": "x" * 40_000}}],
     [{**UPDATE_PLAN, "name": f"tool_{n}"} for n in range(51)],  # too many
-], ids=["twice", "name", "app-tool", "reserved", "class", "description", "parameters", "too-many"])
+], ids=["twice", "name", "app-tool", "class", "description", "parameters", "too-many"])
 @pytest.mark.anyio
 async def test_a_declaration_is_checked(
     client: AsyncClient, db_session: AsyncSession, backend: _Backend, manifests: None, bad: list,  # noqa: F811
