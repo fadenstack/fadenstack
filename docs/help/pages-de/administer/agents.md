@@ -73,10 +73,12 @@ Die Seite des Agenten öffnet sich. Sein Status in der Liste ist **Entwurf**, **
 
 ??? info "Mehr zu lokalen MCP-Servern"
     **Lokale MCP-Server**: **Nicht erlaubt** (die Voreinstellung) beschränkt den Agenten auf die Tools des Servers
-    und die Tools der Anwendung, die seine Version unter **Host-Tools** nennt; eine Version, die keine nennt, hält
-    nichts zurück, doch dann ist jedes Tool der Anwendung nicht eingestuft und fragt jedes Mal zuerst. **Erlaubt**
-    lässt ihn MCP-Server auf dem Computer der Person einbinden; deren Tools sind nicht
-    eingestuft und fragen deshalb immer zuerst. Personen im **Entwicklermodus** (siehe
+    und die Tools der Anwendung, die seine Version unter **Host-Tools** nennt. Eine Version, die keine nennt, hält
+    nichts zurück, doch dann ist jedes Tool der Anwendung nicht eingestuft. **Erlaubt** lässt ihn MCP-Server auf
+    dem Computer der Person einbinden, und auch deren Tools sind nicht eingestuft. Außerhalb von
+    [Bypass](policies.md#bypass) fragt ein nicht eingestuftes Tool vor jedem Aufruf, und **Nur lesen** bietet es
+    nicht an.
+    Personen im **Entwicklermodus** (siehe
     [Benutzer, Gruppen und Rollen](users.md#developer-mode)) dürfen sie in jedem Fall einbinden.
 
     **Erweitert** → **Unverschlüsseltes HTTP im lokalen Netz erlauben** ist in der Voreinstellung aus. Ohne diese

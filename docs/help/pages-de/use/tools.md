@@ -57,7 +57,7 @@ auch im Modus **Fragen**.
 Kein Modus bis **Automatisch** führt ein zerstörendes oder nicht eingestuftes Tool aus, ohne Sie zu fragen. Nur [Bypass](#bypass), das Ihr Administrator erlauben muss, tut das.
 
 ??? info "Warum viele Tools zuerst fragen"
-    Die Tools vieler Dienste sind nicht eingestuft, bis Ihr Administrator festlegt, was sie tun: Sie fragen immer, und **Nur lesen** lässt sie weg.
+    Die Tools vieler Dienste sind nicht eingestuft, bis Ihr Administrator festlegt, was sie tun. Sie fragen vor jedem Aufruf, außer in [Bypass](#bypass), und **Nur lesen** lässt sie weg.
 
 ## Ein Tool zulassen {#approve-a-tool}
 

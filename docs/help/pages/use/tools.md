@@ -56,7 +56,7 @@ Your administrator can let single read or write tools, such as web search, run w
 No mode up to **Auto** runs a destructive or unclassified tool without asking you. Only [Bypass](#bypass), which your administrator must allow, does.
 
 ??? info "Why many tools ask first"
-    Many services' tools are unclassified until your administrator says what they do: they always ask, and **Read only** leaves them out.
+    Many services' tools are unclassified until your administrator says what they do. They ask before each call, except in [Bypass](#bypass), and **Read only** leaves them out.
 
 ## Approve a tool
 

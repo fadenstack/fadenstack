@@ -308,7 +308,8 @@ Kein Modus bis **Automatisch** führt ein zerstörendes oder nicht eingestuftes 
 Die eigenen Tools von Fadenstack (die Suche in der Wissensdatenbank, die Uhrzeit, die Tool-Suche) sind lesende Tools.
 Ebenso `find_tool`, die Suche, die die Agenten-SDKs mitbringen, wenn ein Agent **Lokale MCP-Server** erlaubt (siehe
 [Agenten](agents.md)): Sie findet nur die Tools der MCP-Server auf dem Computer der Person und schaltet sie für den Chat
-ein. Jedes Tool, das sie findet, ist nicht eingestuft und fragt jedes Mal zuerst.
+ein. Jedes Tool, das sie findet, ist nicht eingestuft: Außerhalb von [Bypass](#bypass) fragt es vor jedem Aufruf, und
+**Nur lesen** bietet es nicht an.
 
 Die Agenten-SDKs halten sechs Tool-Namen für ihre eigenen Tools frei. Fünf davon haben eine Klasse ab Werk, solange
 die **Host-Tools** des Agenten nichts anderes sagen. Jede solche Klasse ist eine Zeile unter **Tool-Klassen**: Eine
